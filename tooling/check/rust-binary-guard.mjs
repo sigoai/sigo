@@ -1,6 +1,6 @@
 // Release binary guard (ADR-0072, ADR-0080): checks the linkage and size of a stripped `sigo`
-// executable and prints its native sections. `cargo bloat` runs from the warning watermark, or at
-// any size with --bloat, in the separate `bloat` profile so it never replaces the release binary.
+// executable and prints its native sections. It warns from the watermark. `cargo bloat`, which
+// builds `sigo` again, runs only over the budget, or at any size with --bloat, in the separate `bloat` profile so it never replaces the release binary.
 //
 // Usage: node tooling/check/rust-binary-guard.mjs [--target <triple>] [--binary <path>] [--bloat | --no-bloat]
 import { spawnSync } from "node:child_process";
@@ -100,8 +100,12 @@ const { size } = statSync(binary);
 if (size > BUDGET_BYTES) failures.push(`${size} bytes exceeds the 16 MiB size budget`);
 
 const warnings = [];
+if (size >= WATERMARK_BYTES && size <= BUDGET_BYTES) {
+  const left = ((BUDGET_BYTES - size) / 1024).toFixed(0);
+  warnings.push(`${left} KiB left of the 16 MiB size budget; see \`pnpm rust:bloat\``);
+}
 let bloat;
-if (!options["no-bloat"] && (options.bloat || size >= WATERMARK_BYTES)) {
+if (!options["no-bloat"] && (options.bloat || size > BUDGET_BYTES)) {
   const args = ["bloat", "--profile", "bloat", "--locked", "-p", "sigo", "--crates", "-n", "20"];
   if (options.target) args.push("--target", options.target);
   const result = spawnSync("cargo", args, {
@@ -120,7 +124,7 @@ if (!options["no-bloat"] && (options.bloat || size >= WATERMARK_BYTES)) {
 
 const lines = [
   `Binary: ${binary}`,
-  `Size: ${(size / MIB).toFixed(2)} MiB (${size} bytes); budget 16 MiB, cargo bloat from 14.5 MiB`,
+  `Size: ${(size / MIB).toFixed(2)} MiB (${size} bytes); budget 16 MiB`,
 ];
 if (sections) lines.push("", sections.trim());
 if (bloat) lines.push("", "cargo bloat --profile bloat (top 20 crates):", bloat.trim());
