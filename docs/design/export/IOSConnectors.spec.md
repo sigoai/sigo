@@ -3,7 +3,7 @@
 # iOS · Connectors (IOSConnectors)
 
 - Source: [IOSConnectors.dc.html](../IOSConnectors.dc.html)
-- Source hash: `sha256:1ce24b711c6b6581`
+- Source hash: `sha256:7cb96e3200848c90`
 - Page title: iOS · Connectors
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,13 +17,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | list / expired / changed / nothingOn / empty / long / loading / failed / offline / noConnection / turningOn / turnedOn / switched / turnOnFailed / turnedOff / manage / manageReadOnly / manageExpired / notSaved / review / reviewed / signIn / waiting / reconnected / cancelled / signInFailed / code / codeExpired / token | "list" |
+| `state` | enum | list / expired / changed / nothingOn / empty / long / loading / failed / offline / noConnection / turningOn / turnedOn / switched / turnOnFailed / turnedOff / manage / manageReadOnly / manageExpired / notSaved / review / reviewed / signIn / waiting / reconnected / cancelled / signInFailed / code / codeOpened / codeExpired / token | "list" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=list / expired / changed / nothingOn / empty / long / loading / failed / offline / noConnection / turningOn / turnedOn / switched / turnOnFailed / turnedOff / manage / manageReadOnly / manageExpired / notSaved / review / reviewed / signIn / waiting / reconnected / cancelled / signInFailed / code / codeExpired / token | ios | not-started | 0 |
+| platform=ios, state=list / expired / changed / nothingOn / empty / long / loading / failed / offline / noConnection / turningOn / turnedOn / switched / turnOnFailed / turnedOff / manage / manageReadOnly / manageExpired / notSaved / review / reviewed / signIn / waiting / reconnected / cancelled / signInFailed / code / codeOpened / codeExpired / token | ios | not-started | 0 |
 | platform=android, state=list / expired / turnedOn / offline / manage / review / signIn / code | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSConnectors` into `docs/design/export/IOSConnectors/`, 2×, not committed):
@@ -84,6 +84,8 @@ State screenshots (run `pnpm design:render IOSConnectors` into `docs/design/expo
 | platform=ios, state=signInFailed | light | `IOSConnectors/platform-ios__state-signInFailed.light.png` |
 | platform=ios, state=code | dark | `IOSConnectors/platform-ios__state-code.dark.png` |
 | platform=ios, state=code | light | `IOSConnectors/platform-ios__state-code.light.png` |
+| platform=ios, state=codeOpened | dark | `IOSConnectors/platform-ios__state-codeOpened.dark.png` |
+| platform=ios, state=codeOpened | light | `IOSConnectors/platform-ios__state-codeOpened.light.png` |
 | platform=ios, state=codeExpired | dark | `IOSConnectors/platform-ios__state-codeExpired.dark.png` |
 | platform=ios, state=codeExpired | light | `IOSConnectors/platform-ios__state-codeExpired.light.png` |
 | platform=ios, state=token | dark | `IOSConnectors/platform-ios__state-token.dark.png` |
@@ -177,8 +179,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - li
           - “{{c.name}}”
           - “{{c.kind}}”
-          - if `{{c.was}}` “{{c.was}}”
-          - “{{c.now}}”
+          - if `{{c.was}}` “Before: {{c.was}}”
+          - if `{{c.now}}`
+            - if `{{c.was}}` “Now:”
+            - “{{c.now}}”
   - if `{{code}}`
     - p aria-label=“Code {{code}}” “{{code}}”
   - if `{{field}}`
@@ -222,6 +226,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Loading”
 - “·”
 - “{{r.action}} {{r.name}}, {{r.line}}”
+- “Before: {{c.was}}”
+- “Now:”
 - “Code {{code}}”
 - “Paste your token”
 - “Paste”
@@ -269,14 +275,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris has no connectors yet. With one it can read and change things in services like GitHub and Linear.”
 - “did not answer.”
 - “is not affected.”
-- “Its tools changed. Sentry on-call can’t use it until you review them.”
-- “Finish the sign-in in your browser. Sigo goes on by itself.”
+- “Sentry on-call can’t use it until you allow the change. The words are the server’s own.”
+- “Sign in as Payments again in your browser. Sigo goes on by itself.”
 - “The sign-in was cancelled. Nothing was changed.”
 - “Linear did not finish the sign-in. Nothing was changed.”
-- “GitHub asks for this code. Paste it there to sign in.”
-- “This code no longer works. Get a new one for GitHub.”
+- “Enter this code on GitHub.”
+- “Enter this code on GitHub. Sigo goes on by itself.”
+- “The code was not entered in time. Nothing was changed.”
 - “GitHub no longer accepts the token that was pasted before.”
 - “Connectors could not be loaded”
+- “Acme wiki changed its tools”
 - “Reconnect Linear”
 - “Linear is not connected”
 - “Reconnect GitHub”
@@ -291,25 +299,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sentry on-call can use Acme wiki again.”
 - “Turn off”
 - “Try again”
-- “Allow changes”
+- “Allow the change”
 - “Open Linear again”
 - “Cancel”
-- “Open GitHub”
-- “Use a token”
-- “Get new code”
+- “Copy and open GitHub”
+- “Use a token instead”
+- “Open GitHub again”
+- “Get a new code”
 - “Cloud computer did not reply. Iris can still read and write.”
 - “Waiting for Linear…”
-- “Open GitHub copies the code. It works for 15 minutes.”
-- “The token stays on Cloud computer.”
+- “The code works for 15 minutes.”
+- “Waiting for GitHub…”
+- “It stays on Cloud computer. What the token may see, Iris may see.”
 - “Connectors”
 - “What”
 - “can use on”
 - “To connect a new service, open Sigo on your computer or on the web.”
 - “What Iris can do there”
-- ““Change the text of a page.””
-- ““Change the text of a page and email its readers.””
+- “Replace the text of a page.”
+- “Replace the text of a page and email everyone who follows it.”
 - “New”
-- ““Export all pages of a space as a file.””
+- “Send a link to a page to someone by email.”
+- “Removed”
 - “WDJB-MJHT”
 - “Token”
 - “Not saved.”

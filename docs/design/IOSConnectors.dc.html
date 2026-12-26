@@ -78,13 +78,13 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- An owner-added server whose tools are not the ones that were accepted. The words are the server's own, so they are shown as quotes -->
+    <!-- An owner-added server whose tools are not the ones that were accepted. The words are the server's own, and the title says so -->
     <sc-if value="{{changes}}" hint-placeholder-val="{{ false }}">
       <ul style="{{s.list}} margin: 18px -4px 0; padding: 0; list-style: none">
         <sc-for list="{{changes}}" as="c" hint-placeholder-count="2"><li style="{{c.style}}">
           <span style="display: flex; align-items: baseline; gap: 10px"><span style="{{s.tool}}">{{c.name}}</span><span style="flex: none; {{s.small}} color: var(--fg-muted)">{{c.kind}}</span></span>
-          <sc-if value="{{c.was}}" hint-placeholder-val="{{ false }}"><span style="{{s.small}} margin-top: 4px; color: var(--fg-muted); text-decoration: line-through">{{c.was}}</span></sc-if>
-          <span style="{{s.small}} margin-top: 4px; text-wrap: pretty">{{c.now}}</span>
+          <sc-if value="{{c.was}}" hint-placeholder-val="{{ false }}"><span style="{{s.words}} color: var(--fg-muted)">Before: {{c.was}}</span></sc-if>
+          <sc-if value="{{c.now}}" hint-placeholder-val="{{ true }}"><span style="{{s.words}}"><sc-if value="{{c.was}}" hint-placeholder-val="{{ false }}">Now: </sc-if>{{c.now}}</span></sc-if>
         </li></sc-for>
       </ul>
     </sc-if>
@@ -130,7 +130,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["list","expired","changed","nothingOn","empty","long","loading","failed","offline","noConnection","turningOn","turnedOn","switched","turnOnFailed","turnedOff","manage","manageReadOnly","manageExpired","notSaved","review","reviewed","signIn","waiting","reconnected","cancelled","signInFailed","code","codeExpired","token"],"default":"list"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["list","expired","changed","nothingOn","empty","long","loading","failed","offline","noConnection","turningOn","turnedOn","switched","turnOnFailed","turnedOff","manage","manageReadOnly","manageExpired","notSaved","review","reviewed","signIn","waiting","reconnected","cancelled","signInFailed","code","codeOpened","codeExpired","token"],"default":"list"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -187,19 +187,19 @@ class Component extends DCLogic {
     // What is said under the title: the state in one sentence, and what follows from it
     const leads = {
       changed: '', nothingOn: 'Iris uses none of them yet. Turn on what it needs.', empty: 'Iris has no connectors yet. With one it can read and change things in services like GitHub and Linear.', failed: computer + ' did not answer. ' + bot + ' is not affected.', offline: '', noConnection: '',
-      review: 'Its tools changed. Sentry on-call can’t use it until you review them.', waiting: 'Finish the sign-in in your browser. Sigo goes on by itself.', cancelled: 'The sign-in was cancelled. Nothing was changed.', signInFailed: 'Linear did not finish the sign-in. Nothing was changed.',
-      code: 'GitHub asks for this code. Paste it there to sign in.', codeExpired: 'This code no longer works. Get a new one for GitHub.', token: 'GitHub no longer accepts the token that was pasted before.'
+      review: 'Sentry on-call can’t use it until you allow the change. The words are the server’s own.', waiting: 'Sign in as Payments again in your browser. Sigo goes on by itself.', cancelled: 'The sign-in was cancelled. Nothing was changed.', signInFailed: 'Linear did not finish the sign-in. Nothing was changed.',
+      code: 'Enter this code on GitHub.', codeOpened: 'Enter this code on GitHub. Sigo goes on by itself.', codeExpired: 'The code was not entered in time. Nothing was changed.', token: 'GitHub no longer accepts the token that was pasted before.'
     };
-    const titles = { failed: 'Connectors could not be loaded', review: 'Acme wiki', waiting: 'Reconnect Linear', cancelled: 'Linear is not connected', signInFailed: 'Linear is not connected', code: 'Reconnect GitHub', codeExpired: 'Reconnect GitHub', token: 'Reconnect GitHub' };
+    const titles = { failed: 'Connectors could not be loaded', review: 'Acme wiki changed its tools', waiting: 'Reconnect Linear', cancelled: 'Linear is not connected', signInFailed: 'Linear is not connected', code: 'Reconnect GitHub', codeOpened: 'Reconnect GitHub', codeExpired: 'Reconnect GitHub', token: 'Reconnect GitHub' };
     const note = { offline: { title: 'Mac mini is offline', text: 'Wake it or turn it on. Its connectors can be changed when it is back.' }, noConnection: { title: 'No connection', text: 'Connectors can be changed when this phone is back online.' } }[state] ?? null;
     const notice = { turnedOn: 'Notion is on for Iris.', switched: 'Iris uses GitHub as zio-314, only acme-app, now.', turnedOff: 'Linear is off for Iris.', reconnected: 'Linear is connected again.', reviewed: 'Sentry on-call can use Acme wiki again.' }[state] ?? '';
     const off1 = [button('Turn off', second)];
     const buttons = {
-      failed: [button('Try again', filled)], review: [button('Allow changes', filled), button('Turn off', second)], waiting: [button('Open Linear again', second), button('Cancel', plain)],
-      cancelled: [button('Try again', filled)], signInFailed: [button('Try again', filled)], code: [button('Open GitHub', filled), button('Use a token', plain)], codeExpired: [button('Get new code', filled), button('Use a token', plain)], token: [button('Reconnect', waits, true)],
+      failed: [button('Try again', filled)], review: [button('Allow the change', filled), button('Turn off', second)], waiting: [button('Open Linear again', second), button('Cancel', plain)],
+      cancelled: [button('Try again', filled)], signInFailed: [button('Try again', filled)], code: [button('Copy and open GitHub', filled), button('Use a token instead', plain)], codeOpened: [button('Open GitHub again', second), button('Cancel', plain)], codeExpired: [button('Get a new code', filled), button('Use a token instead', plain)], token: [button('Reconnect', waits, true)],
       manage: off1, manageReadOnly: off1, notSaved: off1, manageExpired: [button('Reconnect', filled), button('Turn off', second)]
     }[state] ?? null;
-    const help = { notSaved: 'Cloud computer did not reply. Iris can still read and write.', waiting: 'Waiting for Linear…', code: 'Open GitHub copies the code. It works for 15 minutes.', token: 'The token stays on Cloud computer.' }[state] ?? '';
+    const help = { notSaved: 'Cloud computer did not reply. Iris can still read and write.', waiting: 'Waiting for Linear…', code: 'The code works for 15 minutes.', codeOpened: 'Waiting for GitHub…', token: 'It stays on Cloud computer. What the token may see, Iris may see.' }[state] ?? '';
     const listed = groups.length > 0 || state === 'empty';
     const behind = ['expired', 'signIn', 'waiting', 'cancelled', 'signInFailed', 'manageExpired', 'reconnected'].includes(state) ? 'reconnect' : 'guardrail';
     return {
@@ -208,9 +208,9 @@ class Component extends DCLogic {
       groups, foot: listed && !off ? 'To connect a new service, open Sigo on your computer or on the web.' : '',
       loading: state === 'loading', bones: [120, 90, 140].map((w, i, all) => ({ row: 'min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px;', name: 'width: ' + w + 'px; height: 12px; border-radius: 999px; background: var(--fill-regular);', line: 'width: ' + (w + 50) + 'px; height: 10px; border-radius: 999px; background: var(--fill-faint);' })),
       facts, levels, levelsLabel: 'What Iris can do there', changes: state !== 'review' ? null : [
-        { name: 'update_page', kind: 'Changed', was: '“Change the text of a page.”', now: '“Change the text of a page and email its readers.”' }, { name: 'export_space', kind: 'New', was: '', now: '“Export all pages of a space as a file.”' }
+        { name: 'update_page', kind: 'Changed', was: 'Replace the text of a page.', now: 'Replace the text of a page and email everyone who follows it.' }, { name: 'share_page', kind: 'New', was: '', now: 'Send a link to a page to someone by email.' }, { name: 'delete_page', kind: 'Removed', was: '', now: '' }
       ].map((c, i, all) => ({ ...c, style: 'display: flex; flex-direction: column; padding: 14px 18px;' + (i < all.length - 1 ? hair : '') })),
-      code: state === 'code' || state === 'codeExpired' ? 'WDJB-MJHT' : '', codeStyle: "margin: 20px -4px 0; padding: 26px 12px; border-radius: " + radius + "px; background: var(--fill-faint); font-family: 'JetBrains Mono', monospace; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: .04em; text-align: center;" + (state === 'codeExpired' ? ' color: var(--fg-disabled); text-decoration: line-through;' : ''),
+      code: state.startsWith('code') ? 'WDJB-MJHT' : '', codeStyle: "margin: 20px -4px 0; padding: 26px 12px; border-radius: " + radius + "px; background: var(--fill-faint); font-family: 'JetBrains Mono', monospace; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: .04em; text-align: center;" + (state === 'codeExpired' ? ' color: var(--fg-disabled); text-decoration: line-through;' : ''),
       field: state === 'token' ? 'Token' : '', help, trouble: state === 'notSaved' ? 'Not saved.' : '', buttons,
       after: state === 'manageExpired' ? 'Only Iris stops using it.' : manage ? 'Only for Iris. You can turn it on again without signing in.' : state === 'review' ? 'Sentry on-call asks you each time before it uses these.' : '',
       browser: state === 'signIn',
@@ -223,6 +223,7 @@ class Component extends DCLogic {
         round: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: ' + (ios ? 'var(--fill-strong)' : 'transparent') + '; color: var(--fg);',
         lead: 'margin: 4px 0 0; color: var(--fg-muted); text-wrap: pretty;', label: 'margin: 0; padding: 20px 0 8px; ' + small + ' font-weight: ' + strong + '; color: var(--fg-muted);',
         help: 'margin: 10px 0 0; ' + small + ' color: var(--fg-muted); text-wrap: pretty;', open: 'flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
+        words: small + ' margin-top: 4px; text-wrap: pretty; overflow-wrap: anywhere;',
         tool: "flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere;",
         field: 'height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 18px; border-radius: 16px; background: var(--fill-faint);', paste: 'height: ' + tap + 'px; flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; ' + small + ' font-weight: ' + strong + ';',
         notice: 'position: absolute; left: 12px; right: 12px; bottom: 14px; display: flex; align-items: center; gap: 12px; min-height: 64px; box-sizing: border-box; padding: 10px 12px 10px 20px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);',

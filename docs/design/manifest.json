@@ -5600,7 +5600,7 @@
       "board": "IOSConnectors",
       "state": {
         "platform": "ios",
-        "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|signIn|waiting|reconnected|cancelled|signInFailed|code|codeExpired|token"
+        "state": "list|expired|changed|nothingOn|empty|long|loading|failed|offline|noConnection|turningOn|turnedOn|switched|turnOnFailed|turnedOff|manage|manageReadOnly|manageExpired|notSaved|review|reviewed|signIn|waiting|reconnected|cancelled|signInFailed|code|codeOpened|codeExpired|token"
       },
       "platform": "ios",
       "target": {
