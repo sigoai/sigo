@@ -78,6 +78,7 @@ fn make_rpc_wiring(
         access.clone(),
         watch::channel(false).1,
         tokio_util::task::TaskTracker::new(),
+        None,
     );
     let agents = inbox_stack.agents;
     let inbox = inbox_stack.inbox;

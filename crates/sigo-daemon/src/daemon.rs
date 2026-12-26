@@ -586,6 +586,11 @@ pub async fn start_daemon_speaking(
     )
     .await;
     let environment_id = streams.local_environment_id().await;
+    let runtime = RuntimeSupervisor::with_live_preview_access(
+        RuntimeSupervisorConfig::from_env(options.state_dir.clone(), environment_id.clone()),
+        supervision.clone(),
+        access.clone(),
+    );
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         environment_id.clone(),
         inbox_origin(&options.state_dir).await,
@@ -596,6 +601,7 @@ pub async fn start_daemon_speaking(
         access.clone(),
         shutdown_rx.clone(),
         tracker.clone(),
+        Some(runtime.bot_push()),
     );
     let agents = inbox_stack.agents;
     let inbox_marks = inbox_stack.marks;
@@ -612,18 +618,6 @@ pub async fn start_daemon_speaking(
     );
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(workbench_config, &streams);
-    let runtime = RuntimeSupervisor::with_live_preview_access(
-        RuntimeSupervisorConfig::from_env(options.state_dir.clone(), environment_id.clone()),
-        supervision.clone(),
-        access.clone(),
-    );
-    notifications.set_bot_push_source(runtime.bot_push_source());
-    {
-        let notifications_for_bots = notifications.clone();
-        runtime.set_on_bots_changed(Arc::new(move || {
-            notifications_for_bots.notify_bots_changed();
-        }));
-    }
     let cloud_host = CloudHostReporter::from_env(
         sigo_environment_store::EnvironmentStore::new(&options.state_dir),
         runtime.clone(),

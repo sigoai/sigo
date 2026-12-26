@@ -97,10 +97,13 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         expo_access_token: None,
         direct_expo: true,
     };
+    let stub_bots = Arc::new(StubBots::default());
+    let changed = Arc::new(tokio::sync::Notify::new());
     let manager = NotificationsManager::new(
         Config::new(&state_dir, tasks.clone())
             .with_clock(Arc::clone(&clock))
-            .with_transport_config(transport),
+            .with_transport_config(transport)
+            .with_bot_push(stub_bots.clone(), changed.clone()),
         Arc::new(inbox.clone()),
         Arc::<FakeAccess>::clone(&access),
         Arc::<FakeTerminal>::clone(&terminal),
@@ -349,37 +352,34 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .iter()
         .filter(|r| r.path.ends_with("/send"))
         .count();
-    let stub_bots = Arc::new(StubBots {
-        alerts: Mutex::new(vec![BotPushAlert {
-            key: "bot:env:b1:c1:v1".parse().unwrap(),
-            category: BotPushCategory::Question,
-            environment_id: ENV_ID.parse().unwrap(),
-            bot_id: "b1".parse().unwrap(),
-            bot_name: "Deploy Bot".to_owned(),
-            card_id: "c1".parse().unwrap(),
-            card_version: 1,
-            task_id: None,
-            task_number: None,
-            title: "Deploy Bot".to_owned(),
-            message: "Ship to staging?".to_owned(),
-            tail: vec!["diff --stat".to_owned()],
-            options: vec![BotPushOption {
-                key: "1".into(),
-                label: "Yes".to_owned(),
-            }],
-            created_at: UnixMs(i64::try_from(handoff_now).unwrap()),
-            resolved: false,
-        }]),
-        live_activity: Mutex::new(BotLiveActivitySummary {
-            running: 1,
-            waiting: 1,
-            front_title: Some("Deploy Bot".to_owned()),
-            front_message: Some("Approve deploy?".to_owned()),
-            front_since: Some(UnixMs(i64::try_from(handoff_now).unwrap())),
-        }),
-    });
-    manager.set_bot_push_source(stub_bots);
-    manager.notify_bots_changed();
+    *stub_bots.alerts.lock().unwrap() = vec![BotPushAlert {
+        key: "bot:env:b1:c1:v1".parse().unwrap(),
+        category: BotPushCategory::Question,
+        environment_id: ENV_ID.parse().unwrap(),
+        bot_id: "b1".parse().unwrap(),
+        bot_name: "Deploy Bot".to_owned(),
+        card_id: "c1".parse().unwrap(),
+        card_version: 1,
+        task_id: None,
+        task_number: None,
+        title: "Deploy Bot".to_owned(),
+        message: "Ship to staging?".to_owned(),
+        tail: vec!["diff --stat".to_owned()],
+        options: vec![BotPushOption {
+            key: "1".into(),
+            label: "Yes".to_owned(),
+        }],
+        created_at: UnixMs(i64::try_from(handoff_now).unwrap()),
+        resolved: false,
+    }];
+    *stub_bots.live_activity.lock().unwrap() = BotLiveActivitySummary {
+        running: 1,
+        waiting: 1,
+        front_title: Some("Deploy Bot".to_owned()),
+        front_message: Some("Approve deploy?".to_owned()),
+        front_since: Some(UnixMs(i64::try_from(handoff_now).unwrap())),
+    };
+    changed.notify_one();
     wait_for(Duration::from_secs(5), || {
         http.recorded
             .lock()

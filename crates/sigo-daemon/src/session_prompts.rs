@@ -184,6 +184,7 @@ time.sleep(600)
             crate::access_ports::daemon_access(root.join("state")),
             shutdown.clone(),
             tasks.clone(),
+            None,
         )
         .agents;
         agents.spawn(shutdown.clone());

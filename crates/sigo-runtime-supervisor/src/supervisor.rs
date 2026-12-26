@@ -43,17 +43,6 @@ const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 use crate::{RuntimeExitClass, classify_runtime_exit};
 use crate::{RuntimeUnavailable, RuntimeWakeSource};
 
-/// Callback notified whenever Bot or Routine state changes inside `sigo-runtime`.
-type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
-type SharedHook = Arc<Mutex<Option<BotsChangedHook>>>;
-
-fn notify_hook(hook: &SharedHook) {
-    let callback = hook.lock_unpoisoned().clone();
-    if let Some(callback) = callback {
-        callback();
-    }
-}
-
 /// Binary-compatible service handle owned by the actor and cloned into scoped operation tasks.
 #[derive(Clone)]
 struct ActiveHandle {
@@ -202,7 +191,7 @@ struct ActorState {
 struct RuntimeSupervisorActor {
     config: RuntimeSupervisorConfig,
     supervision: SupervisionRegistry,
-    hook: SharedHook,
+    bots_changed: Arc<tokio::sync::Notify>,
     state_tx: watch::Sender<Option<State>>,
     active_pid: Arc<AtomicU32>,
     activity_tx: watch::Sender<HostActivity>,
@@ -237,7 +226,7 @@ impl RuntimeSupervisorActor {
     fn new(
         config: RuntimeSupervisorConfig,
         supervision: SupervisionRegistry,
-        hook: SharedHook,
+        bots_changed: Arc<tokio::sync::Notify>,
         state_tx: watch::Sender<Option<State>>,
         active_pid: Arc<AtomicU32>,
         activity_tx: watch::Sender<HostActivity>,
@@ -246,7 +235,7 @@ impl RuntimeSupervisorActor {
         Self {
             config,
             supervision,
-            hook,
+            bots_changed,
             state_tx,
             active_pid,
             activity_tx,
@@ -460,7 +449,7 @@ impl RuntimeSupervisorActor {
                     *snapshot = Some(State::merge(snapshot.take(), &update));
                 });
                 self.apply_wake_from_snapshot();
-                notify_hook(&self.hook);
+                self.bots_changed.notify_one();
             }
             Some(Ok(None) | Err(_)) => {
                 self.state.watch_stream = None;
@@ -479,7 +468,7 @@ impl RuntimeSupervisorActor {
         };
         if let Some(next_wake) = completion {
             self.apply_wake_target(*next_wake);
-            notify_hook(&self.hook);
+            self.bots_changed.notify_one();
         }
         self.finish_operation();
     }
@@ -500,7 +489,7 @@ impl RuntimeSupervisorActor {
         runtime.session.close("runtime process exited");
         let exit_class = classify_runtime_exit(runtime.expected_exit, exit_code);
         self.handle_runtime_exit(generation, pid, exit_class, exit_code);
-        notify_hook(&self.hook);
+        self.bots_changed.notify_one();
     }
 
     async fn handle_timer(&mut self) {
@@ -837,7 +826,7 @@ use crate::{Call, Command, OperationCompletion};
 struct SupervisorShared {
     state_dir: PathBuf,
     live_preview: LivePreviewBroker,
-    hook: SharedHook,
+    bots_changed: Arc<tokio::sync::Notify>,
     active_pid: Arc<AtomicU32>,
     activity_rx: watch::Receiver<HostActivity>,
     state_rx: watch::Receiver<Option<State>>,
@@ -878,7 +867,7 @@ impl RuntimeSupervisor {
         // several updates arrive before they read it.
         let (state_tx, state_rx) = watch::channel(State::read(&state_dir));
         let active_pid = Arc::new(AtomicU32::new(0));
-        let hook: SharedHook = Arc::new(Mutex::new(None));
+        let bots_changed = Arc::new(tokio::sync::Notify::new());
         // Commands carry replies and forwarded streams. Backpressure preserves
         // order and prevents a slow Runtime from accumulating pending calls.
         let (commands_tx, commands_rx) = mpsc::channel(64);
@@ -886,7 +875,7 @@ impl RuntimeSupervisor {
         let actor = RuntimeSupervisorActor::new(
             config,
             supervision,
-            Arc::clone(&hook),
+            Arc::clone(&bots_changed),
             state_tx,
             Arc::clone(&active_pid),
             activity_tx,
@@ -898,7 +887,7 @@ impl RuntimeSupervisor {
                 Some(access) => LivePreviewBroker::with_access(access),
                 None => LivePreviewBroker::new(),
             },
-            hook,
+            bots_changed,
             active_pid,
             activity_rx,
             state_rx,
@@ -935,21 +924,18 @@ impl RuntimeSupervisor {
         &self.inner.live_preview
     }
 
-    pub fn bot_push_source(&self) -> Arc<dyn sigo_notifications::BotPushSnapshotPort> {
+    pub fn bot_push(&self) -> sigo_notifications::BotPushFeed {
         let supervisor = self.clone();
-        State::bot_push_source(move || supervisor.runtime_state())
+        sigo_notifications::BotPushFeed {
+            source: State::bot_push_source(move || supervisor.runtime_state()),
+            changed: self.inner.bots_changed.clone(),
+        }
     }
 
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.
     fn runtime_state(&self) -> Option<State> {
         let snapshot = self.inner.state_rx.borrow().clone();
         snapshot.or_else(|| State::read(&self.inner.state_dir))
-    }
-
-    /// Registers a zero-poll callback invoked whenever Bot DecisionCards, Tasks, or Routines
-    /// change in `sigo-runtime`.
-    pub fn set_on_bots_changed(&self, hook: BotsChangedHook) {
-        *self.inner.hook.lock_unpoisoned() = Some(hook);
     }
 
     /// Flushes E2E-encrypted Bot snapshots if `sigo-runtime` is ALREADY running.

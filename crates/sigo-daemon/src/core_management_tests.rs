@@ -60,6 +60,7 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
         access.clone(),
         watch::channel(false).1,
         tokio_util::task::TaskTracker::new(),
+        None,
     );
     let agents = inbox_stack.agents;
     let inbox = inbox_stack.inbox;

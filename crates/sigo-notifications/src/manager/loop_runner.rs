@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use sigo_inbox::{InboxEntry, InboxResolution};
-use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
 use super::NotificationsManager;
@@ -133,13 +132,13 @@ impl NotificationsManager {
         self.inner.transport.sync_gateway(&trusted).await;
         self.inner.transport.sync_credentials(&trusted).await;
 
-        let bot_source = self.inner.bot_source.lock_unpoisoned().clone();
+        let bot_source = self.inner.config.bot_push.as_ref().map(|feed| &feed.source);
         let projected_raw = self.inner.inbox.current_with_origin();
         let decorated_entries: Option<Vec<InboxEntry>> = projected_raw
             .as_ref()
             .map(|(projected, _)| self.inner.inbox.decorate(&projected.inbox).entries);
 
-        let bot_la = bot_source.as_ref().map(|source| source.live_activity());
+        let bot_la = bot_source.map(|source| source.live_activity());
         let has_bot_la = bot_la
             .as_ref()
             .is_some_and(|la| la.running > 0 || la.waiting > 0);
@@ -161,7 +160,7 @@ impl NotificationsManager {
         self.inner.transport.check_receipts().await;
 
         let mut bot_more = false;
-        if let Some(ref bots) = bot_source {
+        if let Some(bots) = bot_source {
             self.withdraw_handled_bots(bots.as_ref(), &trusted).await;
             bot_more = self.send_pending_bots(bots.as_ref(), &trusted).await;
         }

@@ -271,6 +271,7 @@ pub(crate) fn wire_inbox_default(
     access: AccessManager,
     shutdown_rx: watch::Receiver<bool>,
     tasks: TaskTracker,
+    bot_push: Option<sigo_notifications::BotPushFeed>,
 ) -> InboxStack {
     let streams_for_notifications = streams.clone();
     let state_dir_for_notifications = state_dir.to_path_buf();
@@ -296,6 +297,7 @@ pub(crate) fn wire_inbox_default(
                 access.clone(),
                 streams_for_notifications.clone(),
                 handoff.clone(),
+                bot_push,
             )
         },
     )

@@ -302,8 +302,10 @@ pub(crate) fn build_notifications_manager(
     access: AccessManager,
     streams: TerminalStreamManager,
     handoff: DesktopHandoffTracker,
+    bot_push: Option<sigo_notifications::BotPushFeed>,
 ) -> NotificationsManager {
-    let config = sigo_notifications::Config::new(state_dir.to_path_buf(), tasks.clone());
+    let mut config = sigo_notifications::Config::new(state_dir.to_path_buf(), tasks.clone());
+    config.bot_push = bot_push;
     NotificationsManager::new(
         config,
         Arc::new(DaemonInboxPort::new(agents, marks, handoff)),

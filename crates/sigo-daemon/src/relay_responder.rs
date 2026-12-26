@@ -206,6 +206,7 @@ mod tests {
             access_mgr.clone(),
             watch::channel(false).1,
             TaskTracker::new(),
+            None,
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -428,6 +429,7 @@ mod tests {
             access.clone(),
             watch::channel(false).1,
             TaskTracker::new(),
+            None,
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -581,6 +583,7 @@ mod tests {
             access.clone(),
             watch::channel(false).1,
             TaskTracker::new(),
+            None,
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -744,6 +747,7 @@ mod tests {
             access.clone(),
             watch::channel(false).1,
             TaskTracker::new(),
+            None,
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
