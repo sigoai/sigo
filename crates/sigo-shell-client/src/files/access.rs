@@ -1,6 +1,6 @@
 //! Ownership and revocation of offline Files snapshots.
 
-use super::*;
+use super::{Arc, BTreeMap, BTreeSet, EnvironmentId, FilesProjection};
 use tokio::sync::watch;
 
 impl FilesProjection {

@@ -72,10 +72,7 @@ pub(crate) fn open_local_file(args: &[String]) -> bool {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
-    match status {
-        Ok(status) if status.success() => true,
-        _ => false,
-    }
+    matches!(status, Ok(status) if status.success())
 }
 
 /// Whether Finder shows this folder as one item, such as an app bundle.

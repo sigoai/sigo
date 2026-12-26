@@ -1,6 +1,11 @@
 //! Pure projection of the Files rail and peek view models.
 
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, CHANGES_LOADING, EnvironmentClientError, FilePeekSlice,
+    FilesChangeEntryInfo, FilesChangeEntrySlice, FilesChangeStatusInfo, FilesEntryKindInfo,
+    FilesRailEntrySlice, FilesRailSlice, FilesRootKindInfo, FilesState, RailPhase, SEARCH_LIMIT,
+    UnixMs, files_error_message,
+};
 
 pub(super) fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
     let (offline_title, offline_detail) = state.offline_notice(now);
