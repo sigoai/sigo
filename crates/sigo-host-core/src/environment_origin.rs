@@ -89,7 +89,7 @@ pub async fn resolve_environment_origin_on(
     let host_key = derive_host_key(
         platform_id,
         service_origin,
-        account_id.as_str(),
+        account_id,
         &host
             .os_user_id
             .map_or_else(String::new, |uid| uid.to_string()),
