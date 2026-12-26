@@ -43,8 +43,9 @@ pub use environment_store::{
 pub use files_root::{ResolvedFilesRootPath, resolve_local_root_path};
 pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,
-    STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_startup_failure,
-    record_startup_serving, startup_retry_delay_ms, startup_retry_delay_ms_with_bounds,
+    STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_failure_and_backoff,
+    record_startup_failure, record_startup_serving, startup_retry_delay_ms,
+    startup_retry_delay_ms_with_bounds,
 };
 pub use logging::{
     DAEMON_LOG_DIR_NAME, DAEMON_LOG_FILE_NAME, DEFAULT_MAX_LOG_FILE_BYTES, DEFAULT_MAX_LOG_FILES,

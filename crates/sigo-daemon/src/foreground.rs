@@ -11,10 +11,7 @@ use sigo_types::time::{UnixMs, format_rfc3339_millis};
 use tokio::sync::watch;
 
 use crate::core_probe::{CoreConfig, CoreReportJson, describe_core_human, format_core_report_json};
-use crate::daemon::{
-    DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, record_failure_and_backoff,
-    start_daemon,
-};
+use crate::daemon::{DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, start_daemon};
 
 const DAEMON_RUN_NEXT: &str = "sigo daemon run";
 
@@ -227,7 +224,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 exit_class,
             } => {
                 if managed {
-                    record_failure_and_backoff(
+                    sigo_host_core::record_failure_and_backoff(
                         &state_dir,
                         &app_version,
                         code,

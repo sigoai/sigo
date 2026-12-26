@@ -94,13 +94,16 @@ async fn find_assignment(
     {
         return Err(permission_denied());
     }
-    let attempt = ledger::for_pane_async(
-        &state.state_dir,
-        &scope,
-        pane.terminal.core_id.as_str(),
-        pane.terminal.address.as_str(),
-        created,
-    )
+    let (key, terminal) = (scope.clone(), pane.terminal.clone());
+    let attempt = ledger::with_db(&state.state_dir, move |db| {
+        ledger::for_pane(
+            db,
+            &key,
+            terminal.core_id.as_str(),
+            terminal.address.as_str(),
+            created,
+        )
+    })
     .await
     .map_err(|_| unavailable())?;
     if let Some(attempt) = attempt {

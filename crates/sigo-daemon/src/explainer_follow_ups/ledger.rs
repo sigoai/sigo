@@ -184,7 +184,7 @@ pub(super) fn open(state: &Path) -> io::Result<Connection> {
 
 /// Each operation opens and closes the ledger on the store worker. A reservation
 /// or authorization consumes its capability in one transaction, even on cancellation.
-async fn with_db<T: Send + 'static>(
+pub(super) async fn with_db<T: Send + 'static>(
     state: &Path,
     operation: impl FnOnce(&mut Connection) -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
@@ -194,32 +194,9 @@ async fn with_db<T: Send + 'static>(
         .map_err(io::Error::other)?
 }
 
-pub(super) async fn provenance_async(
-    state: &Path,
-    scope: &str,
-    id: &str,
-    version: u64,
-    html: &str,
-    note: &str,
-) -> io::Result<Option<Provenance>> {
+pub(super) async fn outstanding_async(state: &Path, scope: &str) -> io::Result<Vec<Attempt>> {
     let scope = scope.to_owned();
-    let id = id.to_owned();
-    let html = html.to_owned();
-    let note = note.to_owned();
-    with_db(state, move |db| {
-        provenance(db, &scope, &id, version, &html, &note)
-    })
-    .await
-}
-
-pub(super) async fn reserve_async(
-    state: &Path,
-    scope: &str,
-    attempt: &Attempt,
-) -> io::Result<bool> {
-    let scope = scope.to_owned();
-    let attempt = attempt.to_owned();
-    with_db(state, move |db| reserve(db, &scope, &attempt)).await
+    with_db(state, move |db| outstanding(db, &scope)).await
 }
 
 pub(super) async fn save_async(
@@ -228,124 +205,8 @@ pub(super) async fn save_async(
     prior: &Attempt,
     next: &Attempt,
 ) -> io::Result<bool> {
-    let scope = scope.to_owned();
-    let prior = prior.to_owned();
-    let next = next.to_owned();
+    let (scope, prior, next) = (scope.to_owned(), prior.clone(), next.clone());
     with_db(state, move |db| save(db, &scope, &prior, &next)).await
-}
-
-pub(super) async fn outstanding_async(state: &Path, scope: &str) -> io::Result<Vec<Attempt>> {
-    let scope = scope.to_owned();
-    with_db(state, move |db| outstanding(db, &scope)).await
-}
-
-pub(super) async fn for_pane_async(
-    state: &Path,
-    scope: &str,
-    core: &str,
-    address: &str,
-    created: u64,
-) -> io::Result<Option<Attempt>> {
-    let scope = scope.to_owned();
-    let core = core.to_owned();
-    let address = address.to_owned();
-    with_db(state, move |db| {
-        for_pane(db, &scope, &core, &address, created)
-    })
-    .await
-}
-
-pub(super) async fn revisions_async(
-    state: &Path,
-    scope: &str,
-) -> io::Result<Vec<(FollowUpClaim, u32)>> {
-    let scope = scope.to_owned();
-    with_db(state, move |db| revisions(db, &scope)).await
-}
-
-pub(super) async fn revision_reported_async(
-    state: &Path,
-    scope: &str,
-    attempt: &str,
-) -> io::Result<()> {
-    let scope = scope.to_owned();
-    let attempt = attempt.to_owned();
-    with_db(state, move |db| revision_reported(db, &scope, &attempt)).await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "matches the scoped ledger transaction"
-)]
-pub(super) async fn authorize_async(
-    state: &Path,
-    scope: &str,
-    capability: &str,
-    device: &str,
-    intent_digest: &str,
-    repository_identity: &str,
-    commit_oid: &str,
-    agent: &str,
-    provenance: &Provenance,
-) -> io::Result<()> {
-    let scope = scope.to_owned();
-    let capability = capability.to_owned();
-    let device = device.to_owned();
-    let intent_digest = intent_digest.to_owned();
-    let repository_identity = repository_identity.to_owned();
-    let commit_oid = commit_oid.to_owned();
-    let agent = agent.to_owned();
-    let provenance = provenance.to_owned();
-    with_db(state, move |db| {
-        authorize(
-            db,
-            &scope,
-            &capability,
-            &device,
-            &intent_digest,
-            &repository_identity,
-            &commit_oid,
-            &agent,
-            &provenance,
-        )
-    })
-    .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "matches the scoped ledger transaction"
-)]
-pub(super) async fn consume_authorization_async(
-    state: &Path,
-    scope: &str,
-    capability: &str,
-    device: &str,
-    intent_digest: &str,
-    repository_identity: &str,
-    commit_oid: &str,
-    agent: &str,
-) -> io::Result<Option<Provenance>> {
-    let scope = scope.to_owned();
-    let capability = capability.to_owned();
-    let device = device.to_owned();
-    let intent_digest = intent_digest.to_owned();
-    let repository_identity = repository_identity.to_owned();
-    let commit_oid = commit_oid.to_owned();
-    let agent = agent.to_owned();
-    with_db(state, move |db| {
-        consume_authorization(
-            db,
-            &scope,
-            &capability,
-            &device,
-            &intent_digest,
-            &repository_identity,
-            &commit_oid,
-            &agent,
-        )
-    })
-    .await
 }
 
 pub(crate) async fn record_publication(
@@ -473,31 +334,6 @@ pub(super) fn outstanding(db: &Connection, scope: &str) -> io::Result<Vec<Attemp
     .collect()
 }
 
-pub(super) fn active_for_pane(
-    db: &Connection,
-    scope: &str,
-    core: &str,
-    address: &str,
-    created: u64,
-) -> io::Result<Option<Attempt>> {
-    let created = i64::try_from(created).map_err(io::Error::other)?;
-    let data: Option<String> = db
-        .query_row(
-            "SELECT data FROM follow_up_attempts WHERE scope = ?
-          AND json_extract(data, '$.phase') IN ('Active', 'SendingToOriginal')
-          AND json_extract(data, '$.terminal.coreId') = ?
-          AND json_extract(data, '$.terminal.address') = ?
-          AND json_extract(data, '$.pane_created_at') = ?
-          ORDER BY rowid DESC LIMIT 1",
-            params![scope, core, address, created],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(io::Error::other)?;
-    data.map(|value| serde_json::from_str(&value).map_err(io::Error::other))
-        .transpose()
-}
-
 pub(super) fn for_pane(
     db: &Connection,
     scope: &str,
@@ -505,9 +341,6 @@ pub(super) fn for_pane(
     address: &str,
     created: u64,
 ) -> io::Result<Option<Attempt>> {
-    if let Some(active) = active_for_pane(db, scope, core, address, created)? {
-        return Ok(Some(active));
-    }
     let created = i64::try_from(created).map_err(io::Error::other)?;
     let data: Option<String> = db
         .query_row(
@@ -516,7 +349,7 @@ pub(super) fn for_pane(
           AND json_extract(data, '$.terminal.coreId') = ?
           AND json_extract(data, '$.terminal.address') = ?
           AND json_extract(data, '$.pane_created_at') = ?
-          ORDER BY rowid DESC LIMIT 1",
+          ORDER BY json_extract(data, '$.phase') IN ('Active', 'SendingToOriginal') DESC, rowid DESC LIMIT 1",
             params![scope, core, address, created],
             |row| row.get(0),
         )

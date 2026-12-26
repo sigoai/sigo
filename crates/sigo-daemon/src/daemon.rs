@@ -4,7 +4,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
@@ -12,10 +11,7 @@ use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, DegradedCapabilityCode, PrepareRestartResponse,
 };
-use sigo_store::{
-    AcquireOutcome, HolderRecord, InstanceLock, MigrationDrift, SchemaPlan,
-    open_query_only_existing, verify_existing_wal_database, verify_migration_ledger,
-};
+use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, SchemaPlan};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{mpsc, watch};
@@ -50,10 +46,7 @@ pub type ReplicaCredentialReader = Arc<
     dyn Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>> + Send + Sync,
 >;
 use sigo_conversations::resolve_claude_home;
-use sigo_host_core::{
-    DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
-    record_startup_serving, startup_retry_delay_ms,
-};
+use sigo_host_core::{DaemonExitClass, SupervisionRegistry, record_startup_serving};
 use sigo_inbox::{AgentProjectionManager, InboxService};
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
@@ -608,21 +601,17 @@ pub async fn start_daemon_speaking(
             .map(|provider| -> Arc<dyn ReplicaCredentialPort> { Arc::new(provider) }),
     );
     let tracker = TaskTracker::new();
-    let explainer_outbox = Arc::new(OnceLock::new());
-    let projection = streams.environment_projection().clone();
-    if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
+    let explainer_outbox = start_outbox(
         &options.state_dir,
-        options.replica_credential_reader.map(|provider| provider.0),
-        shutdown_rx.clone(),
-        relay_state.link_generation(),
-        Arc::new(move |ready| projection.announce_explainer_ready(ready)),
+        options.replica_credential_reader,
+        &streams,
+        &relay_state,
+        &shutdown_rx,
     )
-    .await
-    {
-        let _ = explainer_outbox.set(outbox);
-    }
+    .await;
+    let environment_id = streams.local_environment_id().await;
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        streams.local_environment_id().await,
+        environment_id.clone(),
         &options.state_dir,
         &streams,
         supervision.clone(),
@@ -647,10 +636,7 @@ pub async fn start_daemon_speaking(
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(workbench_config, &streams);
     let runtime = RuntimeSupervisor::with_live_preview_access(
-        RuntimeSupervisorConfig::from_env(
-            options.state_dir.clone(),
-            streams.local_environment_id().await,
-        ),
+        RuntimeSupervisorConfig::from_env(options.state_dir.clone(), environment_id.clone()),
         supervision.clone(),
         access.clone(),
     );
@@ -704,12 +690,8 @@ pub async fn start_daemon_speaking(
     if sigo_host_core::has_remote_updater(&options.state_dir) {
         features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
     }
-    let files = crate::files_wiring::new_files_manager(
-        &streams,
-        &agents,
-        streams.local_environment_id().await,
-        tracker.clone(),
-    );
+    let files =
+        crate::files_wiring::new_files_manager(&streams, &agents, environment_id, tracker.clone());
     let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
     let rpc_state = Arc::new(DaemonWiring {
         state_dir: options.state_dir.clone(),
@@ -854,79 +836,44 @@ pub async fn start_daemon_speaking(
     }))
 }
 
+async fn start_outbox(
+    state_dir: &Path,
+    credential: Option<ReplicaCredentialProvider>,
+    streams: &TerminalStreamManager,
+    relay_state: &RelayState,
+    shutdown_rx: &watch::Receiver<bool>,
+) -> Arc<OnceLock<crate::explainer_outbox::ExplainerOutbox>> {
+    let explainer_outbox = Arc::new(OnceLock::new());
+    let projection = streams.environment_projection().clone();
+    if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
+        state_dir,
+        credential.map(|provider| provider.0),
+        shutdown_rx.clone(),
+        relay_state.link_generation(),
+        Arc::new(move |ready| projection.announce_explainer_ready(ready)),
+    )
+    .await
+    {
+        let _ = explainer_outbox.set(outbox);
+    }
+    explainer_outbox
+}
+
 /// Validates existing non-core SQLite stores under per-module supervision.
 ///
 /// Uses ADR-0068 read-write + `PRAGMA query_only = ON` so closed WAL databases without `-wal`/`-shm`
 /// sidecars pass cleanly, while corrupt non-core stores degrade only their own module without
 /// terminating the daemon.
 pub(crate) async fn supervise_non_core_stores(state_dir: &Path, supervision: &SupervisionRegistry) {
-    let state_dir = state_dir.to_owned();
-    let supervision = supervision.clone();
-    let _ = sigo_store::run_sqlite_async(move || {
-        for &(module, filename) in SUPERVISED_NON_CORE_STORES {
-            let path = state_dir.join(filename);
-            if !path.exists() {
-                continue;
-            }
-            let recovery = format!("rm '{}' && sigo daemon restart", path.display());
-            let _ = supervision.supervise_sync(
-                module,
-                DegradedCapabilityCode::StoreDegraded,
-                &recovery,
-                || verify_existing_wal_database(&path),
-            );
-        }
-        for OwnedStore { module, file, plan } in owned_stores() {
-            if let Some(drift) = find_migration_drift(&state_dir.join(file), &plan) {
-                tracing::error!(module, %drift, "Migration drift");
-                supervision.degrade(
-                    module,
-                    DegradedCapabilityCode::StoreDegraded,
-                    drift.summary(),
-                    drift.recovery_action(),
-                );
-            }
-        }
-    })
-    .await;
-}
-
-/// Compares the ledger of an existing database with `plan` without writing.
-fn find_migration_drift(path: &Path, plan: &SchemaPlan) -> Option<MigrationDrift> {
-    if !path.exists() {
-        return None;
-    }
-    let conn = open_query_only_existing(path, -1024, Duration::from_millis(500)).ok()?;
-    let err = verify_migration_ledger(path, &conn, plan).err()?;
-    err.migration_drift().cloned()
-}
-
-/// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
-/// (interruptible immediately by `shutdown`).
-pub(crate) async fn record_failure_and_backoff(
-    state_dir: &Path,
-    version: &str,
-    code: &str,
-    message: &str,
-    mut shutdown: watch::Receiver<bool>,
-    on_backoff: impl FnOnce(u32, u64),
-) {
-    let Ok(StartupHealth::Failed {
-        consecutive_failures,
-        ..
-    }) = record_startup_failure(state_dir, version, Some(code), message, SystemClock.now().0)
-    else {
-        return;
-    };
-    let wait_ms = startup_retry_delay_ms(consecutive_failures);
-    if wait_ms == 0 {
-        return;
-    }
-    on_backoff(consecutive_failures, wait_ms);
-    tokio::select! {
-        () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
-        _ = shutdown.wait_for(|&v| v) => {}
-    }
+    let stores = owned_stores().map(|store| (store.module, store.file, store.plan));
+    supervision
+        .verify_stores(
+            DegradedCapabilityCode::StoreDegraded,
+            state_dir,
+            SUPERVISED_NON_CORE_STORES,
+            stores,
+        )
+        .await;
 }
 
 #[cfg(test)]

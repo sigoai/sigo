@@ -1,40 +1,6 @@
 # Exact production findings by rule, crate and file (ADR-0103 sections 6 and 8).
 # Lower counts as violations disappear, then remove empty groups. SIGO-1259 removes this file.
 
-[blocking.sigo-cli]
-ticket = "SIGO-1238"
-"src/update.rs" = 1
-
-[blocking.sigo-conversations]
-ticket = "SIGO-1238"
-"src/chats.rs" = 1
-"src/lists.rs" = 3
-"src/service.rs" = 1
-"src/session.rs" = 2
-
-[blocking.sigo-daemon]
-ticket = "SIGO-1238"
-"src/account_link.rs" = 1
-"src/computer.rs" = 1
-"src/explainer_outbox/mod.rs" = 1
-"src/session_prompts.rs" = 1
-"src/workbench.rs" = 1
-
-[blocking.sigo-files]
-ticket = "SIGO-1238"
-"src/diff.rs" = 4
-"src/git_changes.rs" = 1
-"src/local_source.rs" = 4
-"src/search.rs" = 3
-"src/terminal_resolve.rs" = 1
-
-[blocking.sigo-host-core]
-ticket = "SIGO-1238"
-"src/explainer_sources/mod.rs" = 1
-"src/explainer_sources/registry.rs" = 4
-"src/files_root.rs" = 3
-"src/updater.rs" = 2
-
 [blocking.sigo-native]
 ticket = "SIGO-1238"
 "src/appkit/webview/scheme_handler.rs" = 1
@@ -46,14 +12,6 @@ ticket = "SIGO-1238"
 "src/runtime.rs" = 4
 "src/updater.rs" = 2
 "src/web_surface.rs" = 1
-
-[blocking.sigo-terminal-streams]
-ticket = "SIGO-1238"
-"src/control/registry.rs" = 1
-
-[blocking.sigo-workspace-replica]
-ticket = "SIGO-1238"
-"src/manager.rs" = 2
 
 [ids.herdr-client]
 ticket = "SIGO-1241"
@@ -175,7 +133,7 @@ ticket = "SIGO-1241"
 "src/inbox_wiring.rs" = 3
 "src/live_preview.rs" = 5
 "src/relay_link.rs" = 2
-"src/relay_responder.rs" = 2
+"src/relay_responder.rs" = 1
 "src/runtime_supervisor.rs" = 4
 "src/streams.rs" = 6
 
@@ -651,7 +609,7 @@ ticket = "SIGO-1246"
 "src/conversations_port.rs" = 18
 "src/core_manage.rs" = 84
 "src/core_probe.rs" = 21
-"src/daemon.rs" = 12
+"src/daemon.rs" = 11
 "src/environment_service.rs" = 47
 "src/explainer_native.rs" = 17
 "src/explainer_outbox/mod.rs" = 4
@@ -688,7 +646,7 @@ ticket = "SIGO-1243"
 "src/client.rs" = 179
 "src/diff_support.rs" = 13
 "src/explainer_sources/diff.rs" = 2
-"src/supervisor.rs" = 16
+"src/supervisor.rs" = 10
 
 [wire.sigo-inbox]
 ticket = "SIGO-1246"
