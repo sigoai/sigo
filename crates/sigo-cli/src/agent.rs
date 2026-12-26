@@ -1,5 +1,6 @@
 //! Local CLI `sigo agent list/view/reply/stop/wait` and shared agent catalog loader (ADR-0063, ADR-0072).
 
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
@@ -17,9 +18,8 @@ use sigo_protocol::terminals::v1::{
     TerminalRef, WaitAgentEventKind, WaitAgentRequest,
 };
 use sigo_records::reference::{
-    ReferenceComputer, ReferenceLocation, ReferencePane, ReferenceResolution, ReferenceSpace,
-    ReferenceTab, ReferenceTarget, ResourceKind, is_reference_control_char, parse_reference,
-    resolve_reference,
+    ReferenceComputer, ReferenceLocation, ReferenceResolution, ResourceKind,
+    is_reference_control_char, parse_reference, resolve_reference,
 };
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -36,6 +36,9 @@ use crate::table::format_table;
 use crate::terminal::{TerminalRow, WorkbenchIssue, map_daemon_connect_error};
 use crate::workbench::{MultiComputerWorkbench, read_workbench_catalog};
 
+mod catalog;
+use catalog::{EntryKey, build_agent_catalog, entry_key};
+
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const AGENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -43,11 +46,11 @@ const AGENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
 #[serde(rename_all = "camelCase")]
 pub struct AgentRow {
     pub selector: String,
-    pub computer_id: String,
+    pub computer_id: EnvironmentId,
     pub computer: String,
-    pub target_id: String,
+    pub target_id: CoreId,
     pub target: Option<String>,
-    pub address: String,
+    pub address: TerminalId,
     pub name: String,
     pub state: &'static str,
     pub agent: Option<String>,
@@ -136,67 +139,6 @@ pub(crate) fn agent_write_failure(err: LocalClientError) -> CliError {
     CliError::from_domain(local_client_failure(err), FailureContext::AgentWrite)
 }
 
-fn entry_key(computer_id: &str, target_id: &str, address: &str) -> String {
-    format!("{computer_id}\0{target_id}\0{address}")
-}
-
-fn build_agent_catalog(
-    catalog: &[ReferenceComputer],
-    entries: &HashMap<String, InboxEntry>,
-) -> Vec<ReferenceComputer> {
-    catalog
-        .iter()
-        .map(|computer| ReferenceComputer {
-            id: computer.id.clone(),
-            name: computer.name.clone(),
-            targets: computer
-                .targets
-                .iter()
-                .map(|target| ReferenceTarget {
-                    id: target.id.clone(),
-                    name: target.name.clone(),
-                    default: target.default,
-                    socket_path: target.socket_path.clone(),
-                    spaces: target
-                        .spaces
-                        .iter()
-                        .map(|space| ReferenceSpace {
-                            id: space.id.clone(),
-                            name: space.name.clone(),
-                            checkout_directory: space.checkout_directory.clone(),
-                            tabs: space
-                                .tabs
-                                .iter()
-                                .map(|tab| ReferenceTab {
-                                    id: tab.id.clone(),
-                                    name: tab.name.clone(),
-                                    panes: tab
-                                        .panes
-                                        .iter()
-                                        .filter_map(|pane| {
-                                            let addr = pane.terminal_address.as_deref()?;
-                                            let entry = entries.get(&entry_key(
-                                                &computer.id,
-                                                &target.id,
-                                                addr,
-                                            ))?;
-                                            Some(ReferencePane {
-                                                id: pane.id.clone(),
-                                                name: Some(entry.title.clone()),
-                                                terminal_address: pane.terminal_address.clone(),
-                                            })
-                                        })
-                                        .collect(),
-                                })
-                                .collect(),
-                        })
-                        .collect(),
-                })
-                .collect(),
-        })
-        .collect()
-}
-
 async fn load_agents(
     state_dir: &Path,
     computer_filter: Option<&str>,
@@ -212,9 +154,9 @@ async fn load_agents(
     )
     .await?;
 
-    let mut entries_by_key: HashMap<String, InboxEntry> = HashMap::new();
-    let mut ordered_keys: Vec<String> = Vec::new();
-    let mut completed_computers: HashSet<String> = HashSet::new();
+    let mut entries_by_key: HashMap<EntryKey, InboxEntry> = HashMap::new();
+    let mut ordered_keys: Vec<EntryKey> = Vec::new();
+    let mut completed_computers: HashSet<EnvironmentId> = HashSet::new();
     let mut any_succeeded = false;
     let total_computers = workbench.computers.len();
 
@@ -276,13 +218,13 @@ async fn load_agents(
                     let Some(entry) = entry_from_proto(proto_entry) else {
                         continue;
                     };
-                    if entry.reference.environment_id.as_str() != comp.id {
+                    if entry.reference.environment_id != comp.id {
                         continue;
                     }
                     let key = entry_key(
-                        entry.reference.environment_id.as_str(),
-                        entry.reference.core_id.as_str(),
-                        entry.reference.address.as_str(),
+                        &entry.reference.environment_id,
+                        &entry.reference.core_id,
+                        &entry.reference.address,
                     );
                     if !entries_by_key.contains_key(&key) {
                         ordered_keys.push(key.clone());
@@ -310,7 +252,7 @@ async fn load_agents(
         return Err(issue.error.clone());
     }
 
-    let live_terminals: HashMap<String, &TerminalRow> = workbench
+    let live_terminals: HashMap<EntryKey, &TerminalRow> = workbench
         .projected
         .terminal_rows
         .iter()
@@ -413,14 +355,14 @@ fn choose_agent<'a>(
 
     match res {
         ReferenceResolution::Resolved { location } => {
-            let Some(target_id) = location.target_id.as_deref() else {
+            let Some(target_id) = location.target_id.as_ref() else {
                 return Err(CliError::new(
                     ErrorCode::Failed,
                     "The selected agent is unavailable.",
                     "sigo agent list",
                 ));
             };
-            let Some(address) = location.terminal_address.as_deref() else {
+            let Some(address) = location.terminal_address.as_ref() else {
                 return Err(CliError::new(
                     ErrorCode::Failed,
                     "The selected agent is unavailable.",
@@ -431,9 +373,9 @@ fn choose_agent<'a>(
                 .selected_order
                 .iter()
                 .find(|item| {
-                    item.row.computer_id == location.computer_id
-                        && item.row.target_id == target_id
-                        && item.row.address == address
+                    item.row.computer_id.as_str() == location.computer_id.as_str()
+                        && item.row.target_id.as_str() == target_id.as_str()
+                        && item.row.address.as_str() == address.as_str()
                 })
                 .ok_or_else(|| {
                     CliError::new(
@@ -601,9 +543,9 @@ pub async fn run_view(
         if let Some(flags) = open {
             let reference = &selected.entry.reference;
             let place = Place::Terminal {
-                environment_id: reference.environment_id.as_str().to_owned(),
-                core_id: reference.core_id.as_str().to_owned(),
-                terminal_id: reference.address.as_str().to_owned(),
+                environment_id: reference.environment_id.clone(),
+                core_id: reference.core_id.clone(),
+                terminal_id: reference.address.clone(),
             };
             let account = loaded.workbench.account.as_ref();
             return open_place(&place, &state_dir, account.map(|a| &a.service), flags)
@@ -1109,7 +1051,7 @@ pub async fn run_wait(
                     match kind {
                         WaitAgentEventKind::Agent => {
                             if let Some(entry) = resp.entry.and_then(entry_from_proto) {
-                                if entry.reference.environment_id.as_str() != row.computer_id {
+                                if entry.reference.environment_id != row.computer_id {
                                     final_exit = Some(output.failure(&CliError::new(
                                         ErrorCode::Failed,
                                         "Agent response belongs to another Computer.",
@@ -1135,7 +1077,7 @@ pub async fn run_wait(
                         WaitAgentEventKind::Done => {
                             let parsed = resp.entry.and_then(entry_from_proto);
                             if let Some(ref e) = parsed
-                                && e.reference.environment_id.as_str() != row.computer_id
+                                && e.reference.environment_id != row.computer_id
                             {
                                 final_exit = Some(output.failure(&CliError::new(
                                     ErrorCode::Failed,

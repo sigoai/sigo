@@ -1,5 +1,6 @@
 //! `sigo doctor [--offline] [--json]` diagnostic command (ADR-0062, ADR-0068, ADR-0072).
 
+use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use std::path::Path;
 use std::time::Duration;
@@ -736,7 +737,7 @@ async fn account_and_link_checks(state_dir: &Path, offline: bool) -> (DoctorChec
         state_dir,
         service.as_ref(),
         offline,
-        verified_account_id.as_deref(),
+        verified_account_id.as_ref(),
     )
     .await;
     (account_check, link_check)
@@ -746,7 +747,7 @@ async fn check_account(
     state_dir: &Path,
     service: Option<&ServiceOrigin>,
     offline: bool,
-) -> (DoctorCheck, Option<String>) {
+) -> (DoctorCheck, Option<AccountId>) {
     let Some(service) = service else {
         return (
             DoctorCheck::fail(
@@ -852,7 +853,7 @@ async fn check_account(
                 "signed_in",
                 "The Service accepted the Sigo account credential.",
             ),
-            Some(session.user.id),
+            session.user.id.parse().ok(),
         ),
         Ok(None) | Err(ServiceError::Unauthorized) => (
             DoctorCheck::fail(
@@ -901,7 +902,7 @@ async fn check_link(
     state_dir: &Path,
     service: Option<&ServiceOrigin>,
     offline: bool,
-    verified_account_id: Option<&str>,
+    verified_account_id: Option<&AccountId>,
 ) -> DoctorCheck {
     let retry_link = "sigo computer link";
     let Some(saved) = read_local_account_link(state_dir).await else {
@@ -964,8 +965,8 @@ async fn check_link(
         let client = ServiceClient::with_timeout(linked_origin, ACCOUNT_TIMEOUT).ok()?;
         client
             .environment_link_status(&EnvironmentLinkStatusRequest {
-                environment_id,
-                account_id: saved.account_id.clone(),
+                environment_id: environment_id.to_string(),
+                account_id: saved.account_id.to_string(),
                 include_active: Some(true),
                 public_key: None,
             })
@@ -1003,7 +1004,7 @@ async fn check_link(
         );
     }
     if let Some(account_id) = verified_account_id
-        && account_id != saved.account_id
+        && account_id != &saved.account_id
     {
         return DoctorCheck::fail(
             "link",

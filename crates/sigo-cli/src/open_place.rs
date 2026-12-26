@@ -2,6 +2,7 @@
 //! flags of the view commands (ADR-0098): in the Desktop app where it is installed, in the browser
 //! where it is not or when `--web` asks for it. Links carry ids only.
 
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 use std::path::Path;
 
 use serde::Serialize;
@@ -31,17 +32,17 @@ pub(crate) enum Place {
     /// The app itself, on a computer that Sigo has not set up.
     Home,
     Computer {
-        environment_id: String,
+        environment_id: EnvironmentId,
     },
     Space {
-        environment_id: String,
-        core_id: String,
-        space_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
+        space_id: SpaceId,
     },
     Terminal {
-        environment_id: String,
-        core_id: String,
-        terminal_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
+        terminal_id: TerminalId,
     },
 }
 
@@ -75,7 +76,7 @@ impl Place {
             Self::Home => None,
             Self::Computer { environment_id }
             | Self::Space { environment_id, .. }
-            | Self::Terminal { environment_id, .. } => Some(environment_id),
+            | Self::Terminal { environment_id, .. } => Some(environment_id.as_str()),
         }
     }
 
@@ -92,7 +93,7 @@ impl Place {
                 ..
             } = self
             {
-                path.extend(["terminals", core_id, terminal_id]);
+                path.extend(["terminals", core_id.as_str(), terminal_id.as_str()]);
             }
         }
         Ok(url)
@@ -108,8 +109,8 @@ impl Place {
         } = self
         {
             url.query_pairs_mut()
-                .append_pair("core", core_id)
-                .append_pair("space", space_id);
+                .append_pair("core", core_id.as_str())
+                .append_pair("space", space_id.as_str());
         }
         Ok(url.into())
     }
@@ -121,8 +122,8 @@ impl Place {
         } = self
         {
             url.query_pairs_mut()
-                .append_pair("core", &web_search_text(core_id))
-                .append_pair("space", &web_search_text(space_id));
+                .append_pair("core", &web_search_text(core_id.as_str()))
+                .append_pair("space", &web_search_text(space_id.as_str()));
         }
         url.query_pairs_mut()
             .append_pair("service", service.as_str());
@@ -152,7 +153,7 @@ async fn service_of(
     };
     let this_computer = read_environment_id_if_exists(state_dir)
         .await
-        .is_some_and(|local| local == environment_id);
+        .is_some_and(|local| local.as_str() == environment_id);
     let service = if this_computer {
         read_active_account_link(state_dir)
             .await
@@ -281,24 +282,24 @@ mod tests {
 
     fn space(core_id: &str, space_id: &str) -> Place {
         Place::Space {
-            environment_id: "env-1".to_owned(),
-            core_id: core_id.to_owned(),
-            space_id: space_id.to_owned(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: core_id.parse().unwrap(),
+            space_id: space_id.parse().unwrap(),
         }
     }
 
     fn terminal(environment_id: &str, terminal_id: &str) -> Place {
         Place::Terminal {
-            environment_id: environment_id.to_owned(),
-            core_id: "core-1".to_owned(),
-            terminal_id: terminal_id.to_owned(),
+            environment_id: environment_id.parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
         }
     }
 
     #[tokio::test]
     async fn desktop_links() {
         let computer = Place::Computer {
-            environment_id: "env/1".to_owned(),
+            environment_id: "env/1".parse().unwrap(),
         };
         assert_eq!(Place::Home.desktop_url().unwrap(), "sigo://open");
         assert_eq!(
@@ -351,7 +352,7 @@ mod tests {
             async |args: &[&str]| {
                 let mut launched = launched.borrow_mut();
                 launched.push(args.join(" "));
-                outcomes[launched.len() - 1]
+                *outcomes.get(launched.len() - 1).expect("expected launch")
             },
         )
         .await;
@@ -450,7 +451,7 @@ mod tests {
         let environment_id = crate::local_state::load_or_create_environment_id(&state)
             .await
             .unwrap();
-        let here = terminal(&environment_id, "t7");
+        let here = terminal(environment_id.as_str(), "t7");
         let account = ServiceOrigin::parse("https://api.other.example").unwrap();
         for (account, signed_in, next) in [
             (Some(&account), true, "sigo computer link"),
@@ -466,7 +467,7 @@ mod tests {
         crate::local_state::save_local_account_link(
             &state,
             "https://api.self.example",
-            "account-1",
+            &sigo_types::id::AccountId::from_static("account-1"),
             None,
         )
         .await

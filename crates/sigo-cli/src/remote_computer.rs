@@ -1,6 +1,7 @@
 //! Cross-Computer initiator CLI client over the local Host daemon's `PeerEnvironmentService`
 //! and raw `AttachTerminal` Unix socket tunnel (ADR-0063, ADR-0072).
 
+use sigo_types::id::EnvironmentId;
 use std::path::Path;
 use std::time::Duration;
 
@@ -81,7 +82,7 @@ pub struct RemoteAttachStream {
     pub writable: bool,
 }
 
-fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
+fn pending_approval_error(code: &str, computer_id: &EnvironmentId) -> RemoteConnectError {
     RemoteConnectError::PendingApproval {
         verification_code: code.to_owned(),
         error: CliError::new(
@@ -94,7 +95,7 @@ fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
     }
 }
 
-pub(crate) fn report_remote_failure(code: &str, computer_id: &str) -> RemoteConnectError {
+pub(crate) fn report_remote_failure(code: &str, computer_id: &EnvironmentId) -> RemoteConnectError {
     let error = CliError::from_domain(
         reported_failure(code),
         FailureContext::RemoteComputer { computer_id },
@@ -152,7 +153,7 @@ pub(crate) fn build_remote_target(
         require_generation(entry.generation.as_deref()).map_err(RemoteConnectError::Other)?;
     Ok(PeerEnvironmentTarget {
         service_origin: catalog.service.as_str().to_owned(),
-        environment_id: entry.computer.id.clone(),
+        environment_id: entry.computer.id.to_string(),
         generation: generation.to_owned(),
         bearer: catalog.bearer.expose_secret().to_owned(),
     })
@@ -368,9 +369,9 @@ pub(crate) async fn open_remote_terminal_attach(
         .map_err(map_local_client_error)?;
     let init = RemoteTerminalAttachInit {
         target: Some(target),
-        environment_id: reference.environment_id.clone(),
-        core_id: reference.core_id.clone(),
-        terminal_id: reference.address.clone(),
+        environment_id: reference.environment_id.to_string(),
+        core_id: reference.core_id.to_string(),
+        terminal_id: reference.address.to_string(),
     };
     let (stream, reply) = match client.open_remote_terminal_attach(&init, timeout).await {
         Ok(pair) => pair,
@@ -659,6 +660,6 @@ pub(crate) async fn update_remote_computer(
     }
 }
 
-pub(crate) fn pending_remote_approval_error(code: &str, computer_id: &str) -> CliError {
+pub(crate) fn pending_remote_approval_error(code: &str, computer_id: &EnvironmentId) -> CliError {
     pending_approval_error(code, computer_id).into_cli_error()
 }

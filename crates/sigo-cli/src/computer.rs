@@ -1,6 +1,7 @@
 //! CLI Computer commands (`sigo computer list/view/link/rename/unlink`), `sigo unlink`,
 //! and Computer-scoped routing for `sigo device *` (ADR-0063, ADR-0072).
 
+use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
@@ -15,11 +16,12 @@ use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
-use sigo_service_client::account::{AccountUser, DeviceCode, DeviceTokenPoll, format_user_code};
+use sigo_records::WireId;
+use sigo_service_client::account::{DeviceCode, DeviceTokenPoll, format_user_code};
 use sigo_service_client::environment_origin::environment_link_message;
 use sigo_service_client::environments::{
-    AccountEnvironment, ActiveComputer, EnvironmentLinkOutcome, EnvironmentLinkRequest,
-    EnvironmentLinkStatusRequest, EnvironmentTakenReason,
+    ActiveComputer, EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
+    EnvironmentTakenReason,
 };
 use sigo_service_client::pat::{
     PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
@@ -29,11 +31,11 @@ use sigo_store::{AcquireOutcome, InstanceLock};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::account::{
-    AccountSummary, ActiveCredential, CredentialSource, check_local_account, read_service_origin,
-    read_token_input, release_session_best_effort, resolve_account,
+    AccountSummary, ActiveCredential, CredentialSource, ResolvedUser, check_local_account,
+    read_service_origin, read_token_input, release_session_best_effort, resolve_account,
 };
 use crate::codes::ErrorCode;
-use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
+use crate::completion::CompletionScope;
 use crate::credential_store::CredentialKind;
 use crate::failure::{FailureContext, local_client_failure, reported_failure, service_failure};
 use crate::local_state::{
@@ -48,6 +50,9 @@ use crate::remote_computer::{RemoteConnectError, RemoteConnectInfo, connect_remo
 use crate::table::format_table;
 use crate::update::current_app_version;
 
+mod catalog;
+use catalog::{convert_environment, write_catalog_completion_cache};
+
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(16);
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(16);
 /// Each poll also checks the account link with the Service.
@@ -58,7 +63,7 @@ const MAX_COMPUTER_NAME_CHARS: usize = 64;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComputerView {
-    pub(crate) id: String,
+    pub(crate) id: EnvironmentId,
     pub(crate) name: String,
     pub(crate) local: bool,
     pub(crate) online: bool,
@@ -114,7 +119,7 @@ struct ComputerViewRecord<'a> {
 struct ComputerRenameRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    id: &'a str,
+    id: &'a EnvironmentId,
     name: &'a str,
 }
 
@@ -123,7 +128,7 @@ struct ComputerRenameRecord<'a> {
 struct ComputerConnectRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    id: &'a str,
+    id: &'a EnvironmentId,
     version: &'a str,
     update_available: bool,
 }
@@ -132,14 +137,14 @@ struct ComputerConnectRecord<'a> {
 struct ComputerUpdateRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    id: &'a str,
+    id: &'a EnvironmentId,
 }
 
 #[derive(Serialize)]
 struct ComputerUnlinkRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    id: &'a str,
+    id: &'a EnvironmentId,
 }
 
 #[derive(Serialize)]
@@ -169,7 +174,7 @@ struct DeviceListRecord<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceJson {
-    id: String,
+    id: WireId<DeviceId>,
     name: Option<String>,
     kind: Option<String>,
     added_via: String,
@@ -181,7 +186,7 @@ struct DeviceJson {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PendingJson {
-    device_id: String,
+    device_id: WireId<DeviceId>,
     name: Option<String>,
     kind: Option<String>,
     code: String,
@@ -191,7 +196,7 @@ struct PendingJson {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RevokedJson {
-    id: String,
+    id: WireId<DeviceId>,
     revoked_at: i64,
 }
 
@@ -253,49 +258,6 @@ fn map_account_api_error(err: ServiceError) -> CliError {
     CliError::from_domain(service_failure(err), FailureContext::ComputerCatalog)
 }
 
-fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> CatalogEntry {
-    let local = local_id.is_some_and(|id| id == env.id);
-    let development = env.is_development();
-    CatalogEntry {
-        generation: env.generation,
-        computer: ComputerView {
-            id: env.id,
-            name: env.name,
-            local,
-            online: env.online,
-            latency_ms: env.latency_ms,
-            linked_at: format_timestamp_value(&env.linked_at),
-            last_seen_at: format_optional_timestamp(env.last_seen_at.as_ref()),
-            development,
-        },
-    }
-}
-
-fn write_catalog_completion_cache(
-    state_dir: &Path,
-    scope: Option<&CompletionScope>,
-    entries: &[CatalogEntry],
-) {
-    let Some(scope) = scope else {
-        return;
-    };
-    let cached: Vec<CachedComputer> = entries
-        .iter()
-        .map(|entry| CachedComputer {
-            id: entry.computer.id.clone(),
-            name: entry.computer.name.clone(),
-            generation: entry.generation.clone(),
-            local: entry.computer.local,
-        })
-        .collect();
-    save_completion_computers(
-        state_dir,
-        scope,
-        &cached,
-        u64::try_from(SystemClock.now().0).unwrap_or(0),
-    );
-}
-
 pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCatalog, CliError> {
     let resolved = resolve_account(state_dir, false).await?;
     let link = check_local_account(state_dir, &resolved.service, &resolved.account.id).await?;
@@ -331,8 +293,15 @@ pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCa
     let entries: Vec<CatalogEntry> = envs
         .environments
         .into_iter()
-        .map(|env| convert_environment(env, local_id.as_deref()))
-        .collect();
+        .map(|env| convert_environment(env, local_id.as_ref()))
+        .collect::<Result<_, _>>()
+        .map_err(|_| {
+            CliError::new(
+                ErrorCode::Failed,
+                "The Service could not complete the Computer request.",
+                "sigo computer list",
+            )
+        })?;
 
     write_catalog_completion_cache(state_dir, completion_scope.as_ref(), &entries);
 
@@ -363,7 +332,7 @@ pub(crate) fn select_computer<'a>(
             .entries
             .iter()
             .find(|e| e.computer.local)
-            .map(|e| e.computer.id.clone()),
+            .map(|e| e.computer.id.to_string()),
     };
 
     let Some(raw) = chosen_raw else {
@@ -386,13 +355,18 @@ pub(crate) fn select_computer<'a>(
     let mut best_rank = 0u8;
     let mut best: Vec<&CatalogEntry> = Vec::new();
     for entry in &catalog.entries {
-        let rank = if entry.computer.id == value {
+        let rank = if entry.computer.id.as_str() == value {
             3
         } else if entry.computer.name.to_lowercase() == lower {
             2
         } else {
             u8::from(
-                entry.computer.id.to_lowercase().starts_with(&lower)
+                entry
+                    .computer
+                    .id
+                    .as_str()
+                    .to_lowercase()
+                    .starts_with(&lower)
                     || entry.computer.name.to_lowercase().starts_with(&lower),
             )
         };
@@ -480,7 +454,7 @@ pub(crate) fn require_generation(generation: Option<&str>) -> Result<&str, CliEr
     })
 }
 
-fn report_remote_mutation_error(code: &str, id: &str) -> CliError {
+fn report_remote_mutation_error(code: &str, id: &EnvironmentId) -> CliError {
     CliError::from_domain(
         reported_failure(code),
         FailureContext::RemoteMutation { computer_id: id },
@@ -510,7 +484,7 @@ pub async fn run_list(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         .map(|c| {
             [
                 sanitize_computer_name(&c.name),
-                c.id.clone(),
+                c.id.to_string(),
                 format_connection(c),
                 format_marks(c).to_owned(),
             ]
@@ -771,7 +745,7 @@ async fn mutate_computer(
             let result = client
                 .rename_environment(
                     catalog.bearer.expose_secret(),
-                    &computer.id,
+                    computer.id.as_str(),
                     generation,
                     new_name.unwrap_or_default(),
                 )
@@ -811,7 +785,7 @@ async fn mutate_computer(
                     &MutateEnvironmentRequest {
                         action: action as i32,
                         service_origin: catalog.service.as_str().to_owned(),
-                        environment_id: computer.id.clone(),
+                        environment_id: computer.id.to_string(),
                         generation: generation.to_owned(),
                         bearer: catalog.bearer.expose_secret().to_owned(),
                         name: new_name.unwrap_or_default().to_owned(),
@@ -1082,7 +1056,7 @@ pub async fn run_link(
                     &state_dir,
                     &service,
                     bearer.expose_secret(),
-                    &session.user,
+                    &ResolvedUser::try_from(session.user)?,
                     None,
                     replace,
                 )
@@ -1178,7 +1152,13 @@ pub async fn run_link(
             .personal_access_token
             .as_ref()
             .and_then(|p| p.expires_at);
-        (service, cred.bearer, session.user, expires_at, None)
+        (
+            service,
+            cred.bearer,
+            ResolvedUser::try_from(session.user)?,
+            expires_at,
+            None,
+        )
     };
 
     let linked_account = link_or_replace(
@@ -1201,10 +1181,10 @@ async fn link_or_replace(
     state_dir: &Path,
     service: &ServiceOrigin,
     bearer: &str,
-    account: &AccountUser,
+    account: &ResolvedUser,
     stored_scope: Option<CompletionScope>,
     replace: bool,
-) -> Result<AccountUser, CliError> {
+) -> Result<ResolvedUser, CliError> {
     let register = |replaces| {
         register_environment_link(
             state_dir,
@@ -1262,7 +1242,7 @@ async fn register_environment_link(
     state_dir: &Path,
     service: &ServiceOrigin,
     bearer: &str,
-    account: &AccountUser,
+    account: &ResolvedUser,
     stored_scope: Option<CompletionScope>,
     replaces: Option<String>,
 ) -> Result<LinkAttempt, CliError> {
@@ -1297,8 +1277,12 @@ async fn register_environment_link(
             "sigo computer link",
         )
     })?;
-    let proof_msg =
-        environment_link_message(service.as_str(), &account.id, &environment_id, &origin);
+    let proof_msg = environment_link_message(
+        service.as_str(),
+        account.id.as_str(),
+        environment_id.as_str(),
+        &origin,
+    );
     let proof = identity.sign_b64u(proof_msg.as_bytes()).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -1350,7 +1334,7 @@ async fn register_environment_link(
         .link_environment(
             bearer,
             &EnvironmentLinkRequest {
-                environment_id: environment_id.clone(),
+                environment_id: environment_id.to_string(),
                 public_key: identity.public_key_b64u().to_owned(),
                 name: computer_name,
                 proof,
@@ -1393,7 +1377,7 @@ async fn register_environment_link(
                 let entries: Vec<CatalogEntry> = envs
                     .environments
                     .into_iter()
-                    .map(|env| convert_environment(env, Some(&environment_id)))
+                    .filter_map(|env| convert_environment(env, Some(&environment_id)).ok())
                     .collect();
                 write_catalog_completion_cache(state_dir, Some(&scope), &entries);
             }
@@ -1441,7 +1425,7 @@ async fn register_environment_link(
 
 async fn finish_computer_link_output(
     state_dir: &Path,
-    account: &AccountUser,
+    account: &ResolvedUser,
     token_expires_at: Option<i64>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -1518,8 +1502,8 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
     })?;
     let status = client
         .environment_link_status(&EnvironmentLinkStatusRequest {
-            environment_id: environment_id.clone(),
-            account_id: link.account_id.clone(),
+            environment_id: environment_id.to_string(),
+            account_id: link.account_id.to_string(),
             include_active: Some(true),
             public_key: None,
         })
@@ -1599,7 +1583,7 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
                         "sigo status",
                     )
                 })?;
-            if session.user.id != link.account_id {
+            if session.user.id != link.account_id.as_str() {
                 return Ok(LocalUnlinkStep::WrongAccount);
             }
             let _lock = acquire_account_link_lock(&state_dir).await.map_err(|_| {
@@ -1616,7 +1600,7 @@ pub async fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), 
                 return Ok(LocalUnlinkStep::LinkChanged);
             };
             match client
-                .unlink_environment(bearer.expose_secret(), &environment_id, &generation)
+                .unlink_environment(bearer.expose_secret(), environment_id.as_str(), &generation)
                 .await
             {
                 Ok(()) => {
@@ -1727,7 +1711,7 @@ pub async fn run_device_list(
         .devices
         .into_iter()
         .map(|d| DeviceJson {
-            id: d.id,
+            id: d.id.into(),
             name: (!d.name.is_empty()).then_some(d.name),
             kind: (!d.kind.is_empty()).then_some(d.kind),
             added_via: d.added_via,
@@ -1740,7 +1724,7 @@ pub async fn run_device_list(
         .approvals
         .into_iter()
         .map(|p| PendingJson {
-            device_id: p.device_id,
+            device_id: p.device_id.into(),
             name: (!p.name.is_empty()).then_some(p.name),
             kind: (!p.kind.is_empty()).then_some(p.kind),
             code: p.code,
@@ -1751,7 +1735,7 @@ pub async fn run_device_list(
         .revoked
         .into_iter()
         .map(|r| RevokedJson {
-            id: r.id,
+            id: r.id.into(),
             revoked_at: r.revoked_at_ms,
         })
         .collect();
@@ -1888,6 +1872,8 @@ pub async fn run_device_change(action: &str, computer_ref: Option<&str>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::completion::{CachedComputer, save_completion_computers};
+    use sigo_types::id::AccountId;
 
     #[test]
     fn a_rename_says_which_name_the_computer_got_and_why() {
@@ -1912,7 +1898,7 @@ mod tests {
                 CatalogEntry {
                     generation: Some("gen-1".to_owned()),
                     computer: ComputerView {
-                        id: "11111111-1111-1111-1111-111111111111".to_owned(),
+                        id: EnvironmentId::from_static("11111111-1111-1111-1111-111111111111"),
                         name: "Studio".to_owned(),
                         local: true,
                         online: true,
@@ -1925,7 +1911,7 @@ mod tests {
                 CatalogEntry {
                     generation: Some("gen-2".to_owned()),
                     computer: ComputerView {
-                        id: "22222222-2222-2222-2222-222222222222".to_owned(),
+                        id: EnvironmentId::from_static("22222222-2222-2222-2222-222222222222"),
                         name: "Studio Mini".to_owned(),
                         local: false,
                         online: false,
@@ -1988,13 +1974,18 @@ mod tests {
             std::process::id(),
             uuid::Uuid::new_v4()
         ));
-        let receipt = uuid::Uuid::new_v4().to_string();
+        let receipt = uuid::Uuid::new_v4().to_string().parse().unwrap();
         let service = std::env::var("SIGO_SERVICE_ORIGIN")
             .unwrap_or_else(|_| "https://api.sigo.sh".to_owned());
-        crate::completion::publish_completion_scope(&dir, &service, "acct-1", &receipt);
+        crate::completion::publish_completion_scope(
+            &dir,
+            &service,
+            &AccountId::from_static("acct-1"),
+            &receipt,
+        );
         let scope = CompletionScope {
             service: service.clone(),
-            account_id: "acct-1".to_owned(),
+            account_id: AccountId::from_static("acct-1"),
             receipt_id: receipt,
             local_link_at: None,
         };
@@ -2003,13 +1994,13 @@ mod tests {
             &scope,
             &[
                 CachedComputer {
-                    id: "11111111-1111-1111-1111-111111111111".to_owned(),
+                    id: EnvironmentId::from_static("11111111-1111-1111-1111-111111111111"),
                     name: "Studio".to_owned(),
                     generation: Some("gen-1".to_owned()),
                     local: true,
                 },
                 CachedComputer {
-                    id: "22222222-2222-2222-2222-222222222222".to_owned(),
+                    id: EnvironmentId::from_static("22222222-2222-2222-2222-222222222222"),
                     name: "Studio Mini".to_owned(),
                     generation: Some("gen-2".to_owned()),
                     local: false,
@@ -2050,7 +2041,7 @@ mod tests {
                 r#"{{"id":"env","name":"MacBook Pro (main)","publicKey":"key","linkedAt":0,"online":true{origin}}}"#
             );
             let environment = serde_json::from_str(&json).expect("environment");
-            convert_environment(environment, None).computer
+            convert_environment(environment, None).unwrap().computer
         };
         let development = environment(
             r#","origin":{"kind":"development","hostKey":"host","label":"MacBook Pro (main)"}"#,
