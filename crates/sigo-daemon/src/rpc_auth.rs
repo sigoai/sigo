@@ -5,9 +5,7 @@
 
 #[cfg(test)]
 pub(crate) use sigo_access::RuntimeInternalCtx;
-pub(crate) use sigo_access::{
-    DaemonAuthorizer, LocalOwnerCtx, PublicCtx, TrustedRelayCtx, WorkbenchCtx,
-};
+pub(crate) use sigo_access::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 
 #[cfg(test)]
 mod tests;

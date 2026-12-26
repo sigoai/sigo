@@ -27,6 +27,7 @@ sigo-environment-client = { version = "0.1.0", path = "crates/sigo-environment-c
 sigo-environment-machine = { version = "0.1.0", path = "crates/sigo-environment-machine" }
 sigo-environment-store = { version = "0.1.0", path = "crates/sigo-environment-store" }
 sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capture" }
+sigo-explainers = { version = "0.1.0", path = "crates/sigo-explainers" }
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-git = { version = "0.1.0", path = "crates/sigo-git" }
 sigo-host-state = { version = "0.1.0", path = "crates/sigo-host-state" }

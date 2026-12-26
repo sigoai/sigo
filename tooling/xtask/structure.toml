@@ -20,7 +20,6 @@
 "crates/sigo-cli/src/terminal_attach.rs" = { lines = 1397, ticket = "SIGO-1258" }
 "crates/sigo-cli/src/workspace.rs" = { lines = 1283, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/claude/transcript.rs" = { lines = 1271, ticket = "SIGO-1258" }
-"crates/sigo-daemon/src/explainer_follow_ups/mod.rs" = { lines = 1186, ticket = "SIGO-1247" }
 "crates/sigo-environment-client/src/client.rs" = { lines = 1002, ticket = "SIGO-1248" }
 "crates/sigo-environment-client/src/files.rs" = { lines = 1181, ticket = "SIGO-1248" }
 "crates/sigo-environment-client/src/transport/local.rs" = { lines = 1208, ticket = "SIGO-1248" }
@@ -37,7 +36,7 @@
 "crates/sigo-workbench/src/layout/edit.rs" = { lines = 1200, ticket = "SIGO-1258" }
 
 [shells]
-sigo-daemon = { lines = 16131, ticket = "SIGO-1253" }
+sigo-daemon = { lines = 11471, ticket = "SIGO-1253" }
 sigo-native = { lines = 41272, ticket = "SIGO-1257" }
 
 [functions]
@@ -57,7 +56,7 @@ sigo-native = { lines = 41272, ticket = "SIGO-1257" }
 "crates/sigo-connectors/src/http.rs#ConnectorHttpClient::execute_first_party_tool" = { lines = 294, ticket = "SIGO-1258" }
 "crates/sigo-connectors/src/service/execute.rs#ConnectorsServiceState::execute_tool" = { lines = 307, ticket = "SIGO-1258" }
 "crates/sigo-conversations/src/codex/transcript.rs#parse_codex_item" = { lines = 268, ticket = "SIGO-1258" }
-"crates/sigo-daemon/src/daemon.rs#start_daemon_speaking" = { lines = 253, ticket = "SIGO-1253" }
+"crates/sigo-daemon/src/daemon.rs#start_daemon_speaking" = { lines = 251, ticket = "SIGO-1253" }
 "crates/sigo-daemon/src/relay_link.rs#connect_and_hold" = { lines = 315, ticket = "SIGO-1249" }
 "crates/sigo-files/src/remote_machine/diff.rs#compute_remote_file_diff" = { lines = 331, ticket = "SIGO-1258" }
 "crates/sigo-files/src/remote_machine/mod.rs#list_remote_dir" = { lines = 254, ticket = "SIGO-1258" }

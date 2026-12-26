@@ -11,8 +11,7 @@ use herdr_client::types::{
     TerminalKeysParams, TerminalSendParams, TerminalState,
 };
 use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
-use sigo_conversations::ChatTerminal;
-use sigo_conversations::{CallerContext, CallerConversation};
+use sigo_conversations::{CallerContext, CallerConversation, ChatTerminal};
 use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use tokio::sync::mpsc;
@@ -69,24 +68,6 @@ use crate::inbox_wiring::holder;
 impl ConversationsPort {
     pub(crate) fn paths(&self) -> AdapterPaths {
         AdapterPaths::new(self.claude_home.clone(), self.state_dir.join(REPORTS))
-    }
-
-    /// Who called, and when the caller's pane was made.
-    pub(crate) async fn caller_context(
-        &self,
-        peer: &PeerCredentials,
-    ) -> (CallerContext, Option<u64>) {
-        let input = self.native_caller_input_for_peer(peer).await;
-        sigo_conversations::caller_context(self, &self.paths(), input).await
-    }
-
-    pub(crate) async fn caller_conversation(
-        &self,
-        pane: &CallerPane,
-        terminal: &ChatTerminal,
-    ) -> Option<CallerConversation> {
-        let pane = pane_snapshot(&pane.terminal.environment_id, pane);
-        sigo_conversations::caller_conversation(self, &self.paths(), &pane, terminal).await
     }
 
     async fn native_caller_input_for_peer(&self, peer: &PeerCredentials) -> NativeCallerInput {
@@ -195,6 +176,41 @@ fn pane_snapshot(environment_id: &EnvironmentId, pane: &CallerPane) -> NativeCal
         agent: pane.agent.clone(),
         foreground_pid: pane.foreground_pid,
         created_at: pane.created_at,
+    }
+}
+
+impl sigo_explainers::NativeCallers for ConversationsPort {
+    fn classify<'a>(
+        &'a self,
+        peer: &'a PeerCredentials,
+        environment: &'a EnvironmentId,
+    ) -> BoxFuture<'a, AgentContext> {
+        Box::pin(crate::inbox_wiring::classify_caller(
+            peer,
+            &self.streams,
+            environment,
+        ))
+    }
+
+    fn caller_context<'a>(
+        &'a self,
+        peer: &'a PeerCredentials,
+    ) -> BoxFuture<'a, (CallerContext, Option<u64>)> {
+        Box::pin(async move {
+            let input = self.native_caller_input_for_peer(peer).await;
+            sigo_conversations::caller_context(self, &self.paths(), input).await
+        })
+    }
+
+    fn caller_conversation<'a>(
+        &'a self,
+        pane: &'a CallerPane,
+        terminal: &'a ChatTerminal,
+    ) -> BoxFuture<'a, Option<CallerConversation>> {
+        Box::pin(async move {
+            let pane = pane_snapshot(&pane.terminal.environment_id, pane);
+            sigo_conversations::caller_conversation(self, &self.paths(), &pane, terminal).await
+        })
     }
 }
 

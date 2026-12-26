@@ -12,13 +12,19 @@ fn read() { Store::new(root); }
 fn other() { env::EnvironmentStore::new(root); }
 #[cfg(test)] fn seed() { Store::new(root); }
 ";
-    for name in ["sigo-daemon", "sigo-cli", "sigo-bots", "sigo-native"] {
+    for name in [
+        "sigo-daemon",
+        "sigo-cli",
+        "sigo-bots",
+        "sigo-native",
+        "sigo-explainers",
+    ] {
         fixture
             .member(name, "")
             .write(&format!("crates/{name}/src/lib.rs"), source);
     }
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
-    assert_eq!(errors.len(), 4, "{errors:?}");
+    assert_eq!(errors.len(), 6, "{errors:?}");
     assert!(
         errors
             .iter()
@@ -112,6 +118,13 @@ local = { package = "sigo-environment-store", path = "../sigo-environment-store"
 local = { package = "sigo-environment-store", path = "../sigo-environment-store" }
 "#,
     );
+    fixture.member(
+        "sigo-explainers",
+        r#"
+[dependencies]
+local = { package = "sigo-environment-store", path = "../sigo-environment-store" }
+"#,
+    );
     let errors = fixture.violations(&[Rule::SqliteDependencies]);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("sigo-files/Cargo.toml"));
@@ -131,4 +144,23 @@ fn copy() { Db::Inbox.rehearse(root, plan); }
     );
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
     assert_eq!(errors.len(), 3, "{errors:?}");
+}
+
+#[test]
+fn only_explainers_can_open_the_explainer_outbox_and_ledger() {
+    let fixture = Fixture::new("sqlite-explainer-owner");
+    for name in ["sigo-daemon", "sigo-explainers"] {
+        let member = fixture.member(name, "");
+        member.write(
+            &format!("crates/{name}/src/explainer_follow_ups/ledger.rs"),
+            r#"fn open() { rusqlite::Connection::open(path); }"#,
+        );
+        member.write(
+            &format!("crates/{name}/src/explainer_outbox/store.rs"),
+            r#"fn open() { sigo_store::SqliteStore::open(path, None, config); }"#,
+        );
+    }
+    let errors = fixture.violations(&[Rule::SqliteOwnership]);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().all(|error| error.contains("sigo-daemon")));
 }
