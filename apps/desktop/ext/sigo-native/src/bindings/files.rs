@@ -6,8 +6,9 @@ use crate::local_files::LocalFileAction;
 use crate::{FilePeekSliceVm, ShellError};
 
 use super::signals::slice_signal;
-use nsh_core::prelude::{ModuleCx, Signal, module};
+use nsh_core::prelude::{ModuleCx, PropEnum, Signal, module};
 use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
+use snapshot::{FileViewMode, FilesRailTab};
 
 /// Native `FilesService` actions exposed to TSX via `import { SigoFiles } from "sigo-native"`
 /// (ADR-0087, SIGO-1112).
@@ -24,8 +25,8 @@ impl SigoFiles {
     }
 
     /// Switches the active right rail tab (`"files"` | `"changes"`).
-    pub fn set_rail_tab(tab: String) -> Result<(), ShellError> {
-        root()?.files.set_rail_tab(&tab);
+    pub fn set_rail_tab(tab: FilesRailTab) -> Result<(), ShellError> {
+        root()?.files.set_rail_tab(tab.js_name());
         Ok(())
     }
 
@@ -54,8 +55,10 @@ impl SigoFiles {
     }
 
     /// Opens `FilePeek` for a path in the active root.
-    pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
-        root()?.files.open_file_peek(&path, mode.as_deref());
+    pub fn open_file_peek(path: String, mode: Option<FileViewMode>) -> Result<(), ShellError> {
+        root()?
+            .files
+            .open_file_peek(&path, mode.as_ref().map(PropEnum::js_name));
         Ok(())
     }
 
@@ -106,8 +109,8 @@ impl SigoFiles {
     }
 
     /// Switches `FilePeek` view mode (`"file"` | `"diff"` | `"preview"`).
-    pub fn set_peek_view_mode(mode: String) -> Result<(), ShellError> {
-        root()?.files.set_peek_view_mode(&mode);
+    pub fn set_peek_view_mode(mode: FileViewMode) -> Result<(), ShellError> {
+        root()?.files.set_peek_view_mode(mode.js_name());
         Ok(())
     }
 
