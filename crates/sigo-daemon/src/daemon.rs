@@ -627,24 +627,31 @@ pub async fn start_daemon_speaking(
         &background,
     );
     let tracker = TaskTracker::new();
-    let explainer_outbox = start_outbox(
-        &options.state_dir,
-        options.replica_credential_reader,
-        &streams,
-        &relay_state,
-        &background,
-    )
-    .await;
-    let environment_id = streams.local_environment_id().await;
+    // The outbox and Environment identity use separate databases. Let their migrations
+    // proceed together while keeping both ready before any requests reach the router.
+    let (explainer_outbox, environment_id) = tokio::join!(
+        start_outbox(
+            &options.state_dir,
+            options.replica_credential_reader,
+            &streams,
+            &relay_state,
+            &background,
+        ),
+        streams.local_environment_id(),
+    );
     let runtime = RuntimeSupervisor::with_live_preview_access(
         RuntimeSupervisorConfig::from_env(options.state_dir.clone(), environment_id.clone()),
         supervision.clone(),
         access.clone(),
         daemon_token.child_token(),
     );
+    let (origin, listener_mode) = tokio::join!(
+        inbox_origin(&options.state_dir),
+        listener_mode(&streams, handoff.as_ref()),
+    );
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         environment_id.clone(),
-        inbox_origin(&options.state_dir).await,
+        origin,
         &options.state_dir,
         &streams,
         supervision.clone(),
@@ -661,8 +668,6 @@ pub async fn start_daemon_speaking(
         runtime.clone(),
         &background,
     );
-
-    let listener_mode = listener_mode(&streams, handoff.as_ref()).await;
 
     // Register services from the handles they consume, before opening local admission.
     let host = HostRuntime {

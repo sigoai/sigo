@@ -180,7 +180,7 @@ struct Computer {
 impl Computer {
     async fn new(environment_id: &EnvironmentId) -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-snapshots-{}", uuid::Uuid::new_v4()));
-        let store = BotsStore::open_in_state_dir(&dir).unwrap();
+        let store = BotsStore::open_in_state_dir(&dir).await.unwrap();
         let config = Config::new(
             &dir,
             environment_id.clone(),

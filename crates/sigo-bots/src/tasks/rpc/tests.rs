@@ -29,14 +29,13 @@ struct Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.state.shutdown();
-        self.state.close();
         std::fs::remove_dir_all(&self.dir).unwrap();
     }
 }
 
 async fn open() -> Fixture {
     let dir = std::env::temp_dir().join(format!("sigo-tasks-{}", uuid::Uuid::new_v4()));
-    let store = BotsStore::open_in_state_dir(&dir).unwrap();
+    let store = BotsStore::open_in_state_dir(&dir).await.unwrap();
     let state = BotsServiceState::open(Config::new(
         &dir,
         "env-1".parse().unwrap(),
@@ -190,7 +189,7 @@ async fn tool_keeps_the_store_source_and_rpc_preserves_the_internal_error() {
     use std::error::Error;
 
     let fixture = open().await;
-    fixture.state.close();
+    fixture.state.close().await;
     let tasks = &fixture.state.tasks;
     let bot_id = "bot-1".parse().unwrap();
     let rejected = tasks

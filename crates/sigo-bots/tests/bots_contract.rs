@@ -176,7 +176,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
     );
 
     // 4. Directory handle reflects existence/active state, delete removes DB row and files.
-    let directory = BotsStore::open_in_state_dir(&state_dir).unwrap();
+    let directory = BotsStore::open_in_state_dir(&state_dir).await.unwrap();
     let parsed_id = BotId::try_from(bot_id.clone()).unwrap();
     assert!(directory.bot_exists(&parsed_id).await.unwrap());
     assert!(directory.is_bot_active(&parsed_id).await.unwrap());
@@ -190,7 +190,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
     assert!(!directory.bot_exists(&parsed_id).await.unwrap());
     assert!(!state_dir.join("bots").join(&bot_id).exists());
 
-    state.close();
+    state.close().await;
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -253,7 +253,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
     );
 
     state.shutdown();
-    state.close();
+    state.close().await;
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -274,7 +274,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     sigo_store::ensure_private_dir(&state_dir).unwrap();
     let activity = FakeActivity::new();
     let active_turns_token = CancellationToken::new();
-    let store = BotsStore::open_in_state_dir(&state_dir).unwrap();
+    let store = BotsStore::open_in_state_dir(&state_dir).await.unwrap();
     let config = Config::new(
         &state_dir,
         "env-drain".parse().unwrap(),
@@ -353,7 +353,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     assert!(!*running.borrow_and_update());
 
     state.shutdown();
-    state.close();
+    state.close().await;
     hold.abort();
     let _ = std::fs::remove_dir_all(&root);
 }

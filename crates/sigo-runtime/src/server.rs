@@ -167,7 +167,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let host = Arc::new(HostClient::new(session.clone()));
-    let database = BotsDatabase::open(&config.state_dir.join(BOTS_DB_FILE))?;
+    let database = BotsDatabase::open(&config.state_dir.join(BOTS_DB_FILE)).await?;
     let migration_blocked = migration_blocked(&database);
     let sqlite = database.sqlite;
     let bots_store = database.bots;
@@ -407,7 +407,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     state_publisher.publish_now().await;
     lifecycle.tracker.close();
     lifecycle.tracker.wait().await;
-    sqlite.close();
+    sqlite.close_async().await;
     Ok(())
 }
 

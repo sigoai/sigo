@@ -68,7 +68,7 @@ pub(crate) async fn open_state(
     clock: Option<Arc<FakeClock>>,
     saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
-    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
+    let store = BotsStore::open_in_state_dir(state_dir).await.unwrap();
     let mut config = Config::new(
         state_dir,
         environment_id.parse().unwrap(),
