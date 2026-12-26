@@ -69,7 +69,7 @@ export function CatalogStep({
           autoFocus
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
-          className={STEP_INPUT}
+          className={cn(STEP_INPUT, "[&::-webkit-search-cancel-button]:hidden")}
         />
       </div>
       {list.kinds.length > 0 && (

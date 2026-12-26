@@ -206,13 +206,14 @@ export function ConnectorLevelMenu({
     .toReversed();
   return (
     <DropdownMenu>
+      {/* Taller than its line, upwards into the padding of the row, so that it is easy to hit. */}
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           aria-label={`What ${botName} may do with ${row.name}: ${words}`}
           data-slot="connector-level"
           data-level={level}
-          className="-mr-1 inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent p-0 text-body leading-5 whitespace-nowrap text-fg-subtle transition-colors outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="-mt-1.5 -mr-1 inline-flex h-6.5 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent p-0 pt-1.5 text-body leading-5 whitespace-nowrap text-fg-subtle transition-colors outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           {words}
           <ChevronsUpDown aria-hidden="true" className="size-3 flex-none" />

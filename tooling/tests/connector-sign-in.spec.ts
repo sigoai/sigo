@@ -30,7 +30,7 @@ function leaks(directory: string, secrets: readonly string[]): string[] {
   });
 }
 
-test("the owner signs in to Linear from a Bot through the account service (SIGO-1356)", async ({
+test("the owner signs in to Linear from a Bot, and another Bot uses it with one press (SIGO-1356, SIGO-1362)", async ({
   browser,
   page,
 }) => {
@@ -50,12 +50,16 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
       env: connectorServerEnv({ linear }),
     });
     const owner = await environment.owner();
-    const created = await owner("/api/bots/create", {
-      name: "Iris",
-      preset: "blank",
-      avatar: { seed: 5, tone: 5 },
-    });
-    const botId = createBotResponseSchema.parse(await created.json()).bot.id;
+    const createBot = async (name: string) => {
+      const created = await owner("/api/bots/create", {
+        name,
+        preset: "blank",
+        avatar: { seed: 5, tone: 5 },
+      });
+      return createBotResponseSchema.parse(await created.json()).bot.id;
+    };
+    const botId = await createBot("Iris");
+    const novaId = await createBot("Nova");
     const connectors = async () =>
       listConnectorsResponseSchema.parse(await (await owner("/api/connectors/list", {})).json());
 
@@ -64,32 +68,43 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     await page.goto(environment.botHref(botId), { waitUntil: "domcontentloaded" });
     await page.locator('[data-slot="bot-home-toggle"]').click();
     const panel = page.locator('[data-slot="bot-home-panel"]');
-    const row = panel.locator('[data-slot="settings-connector-row"][data-connector-id="linear"]');
+    const row = panel.locator('[data-slot="connector-row"][data-connector-id="linear"]');
+    const dialog = page.getByRole("dialog");
     await panel.getByRole("tab", { name: "Settings" }).click();
-    await row.getByRole("button", { name: "Connect" }).click();
-    await row.getByRole("button", { name: "Connect with Linear" }).click();
+    await panel.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
+    await expect(dialog.getByLabel("Search services")).toBeFocused();
 
-    // The page of the service. Denying it connects nothing.
-    await expect(page.getByRole("heading", { name: "Sigo wants to use Fake Linear" })).toBeVisible({
+    // The page of the service opens beside the dialog. Denying it connects nothing.
+    const refused = page.waitForEvent("popup");
+    await dialog.getByRole("button", { name: "Connect Linear" }).click();
+    const refusal = await refused;
+    await expect(dialog.getByText("Waiting for Linear…")).toBeVisible();
+    await expect(
+      refusal.getByRole("heading", { name: "Sigo wants to use Fake Linear" }),
+    ).toBeVisible({ timeout: 20_000 });
+    // The page of another site cannot reach the one that opened it.
+    expect(await refusal.evaluate(() => window.opener === null)).toBe(true);
+    await refusal.getByRole("link", { name: "Deny" }).click();
+    await expect(dialog.getByRole("heading", { name: "Linear is not connected" })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByRole("link", { name: "Deny" }).click();
-    await expect(page.getByRole("heading", { name: "Linear is not connected" })).toBeVisible({
-      timeout: 20_000,
-    });
-    await expect(page.getByRole("alert")).toContainText("The sign-in was cancelled.");
-    expect(new URL(page.url()).hash).toBe("");
+    await expect(dialog).toContainText("The sign-in was cancelled. Nothing was changed.");
     expect((await connectors()).connections).toEqual([]);
 
-    await page.getByRole("button", { name: "Try again" }).click();
-    const allow = page.getByRole("link", { name: "Allow" });
+    const again = page.waitForEvent("popup");
+    await dialog.getByRole("button", { name: "Try again" }).click();
+    const consent = await again;
+    const allow = consent.getByRole("link", { name: "Allow" });
     // The browser goes through the callback of the account service, not a port of the computer.
     expect(new URL((await allow.getAttribute("href")) ?? "").origin).toBe(
       environment.linked.site.service.origin.origin,
     );
     await allow.click();
-    await page.waitForURL((url) => url.pathname.endsWith(`/bots/${botId}`), { timeout: 20_000 });
-    await expect(page.getByText("Connected Linear")).toBeVisible();
+    // The dialog closes by itself, and nobody has to go back to the settings.
+    await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+    await expect(row).toContainText("Connected");
+    await expect(row.locator('[data-slot="connector-level"]')).toHaveText("Read and write");
+    expect(new URL(page.url()).pathname.endsWith(`/bots/${botId}`)).toBe(true);
 
     const { connections, grants } = await connectors();
     expect(connections.map(({ connectorId, status }) => [connectorId, status])).toEqual([
@@ -98,9 +113,6 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     expect(grants.map((grant) => [grant.botId, grant.level])).toEqual([[botId, "write"]]);
     // Both attempts used one registration.
     expect(linear.signIn?.registrations).toHaveLength(1);
-
-    await panel.getByRole("tab", { name: "Settings" }).click();
-    await expect(row).toContainText("Connected · Read and write", { timeout: 15_000 });
 
     const connectionId = connections[0]?.id;
     const listIssues = async () => {
@@ -117,6 +129,39 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     expect((await listIssues()).ok).toBe(true);
     expect(linear.signIn?.refreshes).toBe(1);
 
+    // Another Bot of the computer uses the same sign-in: one press, and no page of the service.
+    await page.goto(environment.botHref(novaId), { waitUntil: "domcontentloaded" });
+    await panel.getByRole("tab", { name: "Settings" }).click();
+    await panel.getByRole("button", { name: "Add a connector" }).click({ timeout: 15_000 });
+    const known = dialog.getByRole("region", { name: /^Already on / });
+    await expect(known).toContainText("used by Iris");
+    await known.getByRole("button", { name: "Turn on Linear" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toContainText("Connected");
+    expect(page.context().pages()).toHaveLength(1);
+
+    // The level holds at once and over a reload.
+    const level = row.locator('[data-slot="connector-level"]');
+    await level.click();
+    await page.getByRole("menuitemradio", { name: /^Read only/ }).click();
+    await expect(level).toHaveText("Read only");
+    const levels = async () =>
+      Object.fromEntries((await connectors()).grants.map((grant) => [grant.botId, grant.level]));
+    await expect.poll(levels).toEqual({ [botId]: "write", [novaId]: "read" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await panel.getByRole("tab", { name: "Settings" }).click();
+    await expect(level).toHaveText("Read only", { timeout: 15_000 });
+
+    // Turn off is for this Bot only and can be taken back.
+    await level.click();
+    await page.getByRole("menuitem", { name: /^Turn off/ }).click();
+    await expect(row).toHaveAttribute("data-state", "off");
+    await expect(row).toContainText("Only for Nova.");
+    await expect.poll(levels).toEqual({ [botId]: "write", [novaId]: "off" });
+    await row.getByRole("button", { name: "Undo Linear" }).click();
+    await expect.poll(levels).toEqual({ [botId]: "write", [novaId]: "read" });
+    expect(linear.signIn?.registrations).toHaveLength(1);
+
     // No code or token is readable: not in the state of the computer, and not at the account
     // service and the Relay, which keep their storage under the same root.
     const secrets = linear.signIn?.secrets ?? [];
@@ -128,7 +173,10 @@ test("the owner signs in to Linear from a Bot through the account service (SIGO-
     const ended = await owner("/api/connectors/disconnect", { connectionId });
     expect(disconnectConnectorResponseSchema.parse(await ended.json())).toEqual({
       connectionId,
-      endedGrants: [expect.objectContaining({ botId, level: "write" })],
+      endedGrants: expect.arrayContaining([
+        expect.objectContaining({ botId, level: "write" }),
+        expect.objectContaining({ botId: novaId, level: "read" }),
+      ]),
     });
     expect(linear.signIn?.revocations).toHaveLength(2);
     expect(await connectors()).toMatchObject({ connections: [], grants: [] });

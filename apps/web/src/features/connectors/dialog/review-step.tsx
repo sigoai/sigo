@@ -35,8 +35,8 @@ export function ReviewStep({
       title={`Let ${who} use ${serverName}?`}
       lead={
         tools.length === 1
-          ? `This is its one tool, in the server’s own words. ${askedEachTime(place)} before it is used.`
-          : `These are its ${count}, in the server’s own words. ${askedEachTime(place)} before one is used.`
+          ? `This is its one tool, in the server’s own words. ${askedEachTime(place, "it")}`
+          : `These are its ${count}, in the server’s own words. ${askedEachTime(place, "one")}`
       }
       help={
         reading.cut
@@ -113,12 +113,14 @@ export function ReviewChangeStep({
   );
 }
 
-function askedEachTime({ botName }: ConnectorPlace): string {
-  return botName ? `${botName} asks you each time` : "You are asked each time";
+function askedEachTime({ botName }: ConnectorPlace, what: "it" | "one"): string {
+  return botName
+    ? `${botName} asks you each time before it uses ${what}.`
+    : `You are asked each time before ${what} is used.`;
 }
 
 function restOf(same: number, place: ConnectorPlace): string {
-  const asks = `${askedEachTime(place)} before one is used.`;
+  const asks = askedEachTime(place, "one");
   if (same === 0) return asks;
   return same === 1
     ? `The other one is as you allowed it. ${asks}`
@@ -171,7 +173,7 @@ function ToolGroup({
 }) {
   if (tools.length === 0) return null;
   return (
-    <section aria-label={label} className="mt-3.5">
+    <section aria-label={label} className={titled ? "mt-6" : "mt-3.5"}>
       {titled && <h3 className="m-0 mb-0.5 text-label font-medium text-fg-muted">{label}</h3>}
       {tools.map((tool) => (
         <Tool key={tool.name} tool={tool} reading={reading} />
