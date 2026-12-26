@@ -52,7 +52,7 @@ jobs:
           pnpm --filter @sigo/desktop package:automation
           pnpm --filter @sigo/desktop package:mac
           pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts
-          jq -e '.stats | .skipped == 0 and .expected == 2 and .unexpected == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+          jq -e '.stats | .skipped == 0 and .expected == 3 and .unexpected == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
