@@ -25,12 +25,12 @@ pub(crate) use sigo_environment::RestartRequest;
 use crate::handoff::bind_atomic_generation_socket;
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::rpc_router::DaemonRouter;
-use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_host_state::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
 use sigo_inbox::InboxService;
 use sigo_relay_host::RelayState;
+use sigo_runtime_supervisor::RuntimeSupervisor;
 
 /// Narrow host-owned runtime context shared by the transport layers, supervisor, and
 /// Relay/loopback adapters. Domain services receive their own constructor-injected dependencies

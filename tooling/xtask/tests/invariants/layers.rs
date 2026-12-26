@@ -50,7 +50,12 @@ fn downward_and_allowlisted_same_layer_edges_pass() {
                 "sigo-explainers",
                 &["sigo-access", "sigo-explainer-capture"],
             ),
+            ("sigo-live-preview", &["sigo-access"]),
             ("sigo-relay-host", &["sigo-access"]),
+            (
+                "sigo-runtime-supervisor",
+                &["sigo-live-preview", "sigo-relay-host"],
+            ),
             ("sigo-environment", &["sigo-explainers", "sigo-relay-host"]),
             ("sigo-daemon", &["sigo-notifications", "sigo-environment"]),
             ("sigo", &["sigo-daemon"]),

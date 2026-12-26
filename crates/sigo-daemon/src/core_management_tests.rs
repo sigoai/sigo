@@ -75,8 +75,8 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(wb_config, &streams);
     let workspace_replica = crate::new_workspace_replica_manager(&dir, None);
-    let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
-        crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+    let runtime = sigo_runtime_supervisor::RuntimeSupervisor::new(
+        sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
             dir.clone(),
             streams.local_environment_id().await,
         ),

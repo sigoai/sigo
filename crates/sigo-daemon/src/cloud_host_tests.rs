@@ -8,13 +8,13 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use serde::Deserialize;
 use sigo_environment_store::EnvironmentStore;
 use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::runtime::v1::{RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot};
 use sigo_protocol::runtime_state::write_runtime_state;
 use sigo_relay_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
+use sigo_runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::{CloudEnvironmentState, CloudWakeOutcome};
 use sigo_service_client::{EnvironmentLinkOutcome, EnvironmentLinkRequest};

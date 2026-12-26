@@ -26,7 +26,7 @@ fn other() { env::EnvironmentStore::new(root); }
             .write(&format!("crates/{name}/src/lib.rs"), source);
     }
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
-    assert_eq!(errors.len(), 6, "{errors:?}");
+    assert_eq!(errors.len(), 8, "{errors:?}");
     assert!(
         errors
             .iter()

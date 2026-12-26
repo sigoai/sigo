@@ -3359,13 +3359,11 @@ dependencies = [
 name = "sigo-daemon"
 version = "0.1.0"
 dependencies = [
- "aws-lc-rs",
  "base64 0.22.1",
  "herdr-client",
  "prost",
  "serde",
  "serde_json",
- "sha2",
  "sigo-access",
  "sigo-channel",
  "sigo-conversations",
@@ -3392,13 +3390,11 @@ dependencies = [
  "sigo-types",
  "sigo-workbench",
  "sigo-workspace-replica",
- "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
  "url",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -3441,7 +3437,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
- "tracing",
  "uuid",
 ]
 
@@ -4002,6 +3997,7 @@ name = "sigo-runtime-supervisor"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sigo-access",
  "sigo-channel",
  "sigo-environment-store",
  "sigo-host-state",
@@ -4009,12 +4005,14 @@ dependencies = [
  "sigo-notifications",
  "sigo-platform",
  "sigo-protocol",
+ "sigo-relay-host",
  "sigo-rpc",
  "sigo-service-client",
  "sigo-types",
  "thiserror",
  "tokio",
  "tokio-util",
+ "tracing",
  "uuid",
 ]
 

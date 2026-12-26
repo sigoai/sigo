@@ -170,6 +170,7 @@ const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
     ("sigo-environment", "sigo-relay-host"),
     ("sigo-relay-host", "sigo-live-preview"),
     ("sigo-runtime-supervisor", "sigo-live-preview"),
+    ("sigo-runtime-supervisor", "sigo-relay-host"),
     ("sigo", "sigo-cli"),
     ("sigo", "sigo-daemon"),
     ("sigo", "sigo-runtime"),

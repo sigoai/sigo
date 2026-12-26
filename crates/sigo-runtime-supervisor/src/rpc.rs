@@ -1,5 +1,6 @@
 mod auth;
 mod operation;
+mod preview;
 pub use operation::{Call, Command, OperationCompletion};
 mod client;
 pub use client::{

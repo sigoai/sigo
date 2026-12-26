@@ -22,8 +22,6 @@ sigo-terminal-streams.workspace = true
 sigo-workbench.workspace = true
 thiserror.workspace = true
 tokio-util.workspace = true
-tracing.workspace = true
-uuid.workspace = true
 serde = { workspace = true, features = ["derive"] }
 sigo-types = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
@@ -31,7 +29,6 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 [dev-dependencies]
 serde_json.workspace = true
 sigo-platform = { workspace = true, features = ["host"] }
-sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
 uuid = { workspace = true, features = ["v4"] }
 

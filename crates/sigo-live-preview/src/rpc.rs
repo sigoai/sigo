@@ -14,20 +14,25 @@ use sigo_types::BoxFuture;
 
 use super::{IssuePreviewGrantInput, LivePreviewBroker, PreviewResult, PreviewSessionId};
 
-/// Runtime preparation is injected at composition time to keep launch policy out of the broker.
-type Prepare = dyn Fn(BotId, ProofId, bool) -> BoxFuture<'static, Result<PreviewResult, Trailer>>
-    + Send
-    + Sync;
+/// Validate a Delivery Proof against the Runtime before granting a preview.
+pub trait PreviewRuntime: Send + Sync + 'static {
+    fn prepare<'a>(
+        &'a self,
+        bot: &'a BotId,
+        proof: &'a ProofId,
+        wake: bool,
+    ) -> BoxFuture<'a, Result<PreviewResult, Trailer>>;
+}
 
 /// Generated service mounted under AUTH_POLICY_WORKBENCH (ADR-0081).
 pub struct LivePreview {
     broker: LivePreviewBroker,
-    prepare: Arc<Prepare>,
+    runtime: Arc<dyn PreviewRuntime>,
 }
 
 impl LivePreview {
-    pub fn new(broker: LivePreviewBroker, prepare: Arc<Prepare>) -> Self {
-        Self { broker, prepare }
+    pub fn new(broker: LivePreviewBroker, runtime: Arc<dyn PreviewRuntime>) -> Self {
+        Self { broker, runtime }
     }
 }
 
@@ -120,7 +125,7 @@ async fn execute_open_or_wake_preview(
     proof_id: ProofId,
     wake: bool,
 ) -> Result<OpenLivePreviewResponse, Trailer> {
-    let prep = (state.prepare)(bot_id, proof_id.clone(), wake).await?;
+    let prep = state.runtime.prepare(&bot_id, &proof_id, wake).await?;
 
     if !prep.ok {
         return Ok(OpenLivePreviewResponse {

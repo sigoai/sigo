@@ -28,7 +28,6 @@ use crate::rpc_router::{DaemonRouter, DaemonWiring};
 use crate::rpc_server::{
     ListenerStartMode, LocalRpcListener, RestartRequest, start_local_rpc_listener_with_token,
 };
-use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use sigo_environment::AccountLinker;
 use sigo_environment::CoreConfig;
@@ -36,6 +35,7 @@ use sigo_environment::CoreManager;
 use sigo_notifications::NotificationsManager;
 use sigo_relay_host::CloudHostReporter;
 use sigo_relay_host::{RelayState, RelaySupervisor};
+use sigo_runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_workspace_replica::{
     ReplicaCredentialPort, StoredReplicaCredential, WorkspaceReplicaManager,
 };
@@ -730,7 +730,7 @@ pub async fn start_daemon_speaking(
     let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand().await;
-    tracker.spawn(crate::snapshot_key_rotation::run(
+    tracker.spawn(sigo_runtime_supervisor::rotate_snapshot_keys(
         rpc_state.access.clone(),
         runtime.clone(),
         options.state_dir.clone(),

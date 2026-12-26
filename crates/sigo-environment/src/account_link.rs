@@ -23,6 +23,7 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 #[cfg(test)]
+#[cfg(test)]
 use uuid::Uuid;
 
 use sigo_relay_host::RelayState;

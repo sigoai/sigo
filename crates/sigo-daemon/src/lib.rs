@@ -19,9 +19,9 @@ mod relay_responder;
 mod rpc_auth;
 mod rpc_router;
 mod rpc_server;
-mod runtime_supervisor;
 mod session_prompts;
-mod snapshot_key_rotation;
+#[cfg(test)]
+mod snapshot_key_rotation_tests;
 mod streams;
 mod supervision;
 #[cfg(test)]
@@ -47,15 +47,19 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
 /// Every module that the Host daemon can report as degraded by itself. Clients have a name for each
 /// of them; `sigo`'s `module_names` test compares the lists.
 pub fn supervised_modules() -> Vec<&'static str> {
-    ["core", "relay", runtime_supervisor::RUNTIME_MODULE_NAME]
-        .into_iter()
-        .chain(daemon::owned_stores().map(|store| store.module))
-        .chain(
-            daemon::SUPERVISED_NON_CORE_STORES
-                .iter()
-                .map(|&(module, _)| module),
-        )
-        .collect()
+    [
+        "core",
+        "relay",
+        sigo_runtime_supervisor::RUNTIME_MODULE_NAME,
+    ]
+    .into_iter()
+    .chain(daemon::owned_stores().map(|store| store.module))
+    .chain(
+        daemon::SUPERVISED_NON_CORE_STORES
+            .iter()
+            .map(|&(module, _)| module),
+    )
+    .collect()
 }
 
 pub use sigo_environment::CoreConfig;
@@ -457,8 +461,8 @@ mod tests {
             terminal_directory,
             worktree,
             workspace_replica: crate::new_workspace_replica_manager(&state, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+            runtime: sigo_runtime_supervisor::RuntimeSupervisor::new(
+                sigo_runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),
                     "env-test".parse().unwrap(),
                 ),
