@@ -25,14 +25,14 @@ pub(crate) fn controller(dir: &Path, store: ShellStore) -> TerminalInteractionCo
 impl TerminalInteractionPort for DesktopTerminalPort {
     fn read_clipboard(&self) -> ClipboardPayload {
         #[cfg(target_os = "macos")]
-        return Self::pasteboard();
+        return crate::appkit::pane::interactions::pasteboard();
         #[cfg(not(target_os = "macos"))]
         ClipboardPayload::Empty
     }
 
     fn write_clipboard_text(&self, text: &str) -> bool {
         #[cfg(target_os = "macos")]
-        return Self::write_pasteboard(text);
+        return crate::appkit::pane::interactions::write_pasteboard(text);
         #[cfg(not(target_os = "macos"))]
         {
             let _ = text;
@@ -53,7 +53,7 @@ impl TerminalInteractionPort for DesktopTerminalPort {
 
     fn secure_input(&self, desired: bool) -> SecureInputState {
         #[cfg(target_os = "macos")]
-        return Self::set_secure_input(desired);
+        return crate::appkit::pane::interactions::set_secure_input(desired);
         #[cfg(not(target_os = "macos"))]
         SecureInputState::from_os(desired, desired)
     }

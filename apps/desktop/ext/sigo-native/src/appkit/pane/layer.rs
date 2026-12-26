@@ -154,16 +154,16 @@ define_class!(
 
         #[unsafe(method(sigoWindowDidEnterFullScreen:))]
         fn window_did_enter_full_screen(&self, _notification: &NSNotification) {
-            if let Ok((_, layout)) = crate::layout_handles() {
-                layout.set_full_screen_from_window(true);
+            if let Some(layout) = self.ivars().shared.ports.layout() {
+                layout.full_screen(true);
             }
             self.sync_geometry_after(ViewChange::Geometry);
         }
 
         #[unsafe(method(sigoWindowDidExitFullScreen:))]
         fn window_did_exit_full_screen(&self, _notification: &NSNotification) {
-            if let Ok((_, layout)) = crate::layout_handles() {
-                layout.set_full_screen_from_window(false);
+            if let Some(layout) = self.ivars().shared.ports.layout() {
+                layout.full_screen(false);
             }
             self.sync_geometry_after(ViewChange::Geometry);
         }
@@ -280,6 +280,10 @@ impl SigoPaneSurfaceView {
 
     /// Synchronizes drawable dimensions, scale factor, display refresh period, and window
     /// visibility with the pane's render thread.
+    pub(super) fn ports(&self) -> &crate::appkit::ports::Registration {
+        &self.ivars().shared.ports
+    }
+
     pub(crate) fn sync_geometry(&self) {
         self.sync_geometry_after(ViewChange::Geometry);
     }

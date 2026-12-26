@@ -1,21 +1,146 @@
-//! Native-only ownership of committed text while a split is awaiting a terminal stream.
+//! Input ownership while a split is awaiting a terminal stream.
 
+use crate::inbox_actions::PEEK_PANE_ID;
+use sigo_environment_client::WindowDemand;
+use sigo_layout_client::{LayoutSceneView, LayoutSessions};
 use sigo_types::id::{CoreId, EnvironmentId, OperationId, PaneId, TerminalId};
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use sigo_terminal_client::{
     MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalAddress, TerminalPane,
 };
 
+/// Shared by a workbench and its layout. No controller lookup is needed from a paste callback.
+pub struct LayoutInput {
+    sessions: Arc<LayoutSessions>,
+    pending: Mutex<PendingInput>,
+}
+
+impl LayoutInput {
+    pub fn new(window: WindowDemand) -> Self {
+        Self {
+            sessions: Arc::new(LayoutSessions::new(window)),
+            pending: Mutex::default(),
+        }
+    }
+
+    pub fn sessions(&self) -> Arc<LayoutSessions> {
+        Arc::clone(&self.sessions)
+    }
+
+    fn pending(&self) -> MutexGuard<'_, PendingInput> {
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn start_split(&self, id: &PaneId) -> SplitRegistration<'_> {
+        SplitRegistration::new(&self.pending, id)
+    }
+
+    pub fn waits(&self, id: &PaneId) -> bool {
+        self.pending().waits(id)
+    }
+
+    pub fn pending_text_owner(&self, responder: &PaneId) -> Option<PaneId> {
+        if responder.as_str() == PEEK_PANE_ID {
+            return None;
+        }
+        let focused = self
+            .sessions
+            .client()?
+            .with_current_view(|view| view.focused_pane_id.clone())?;
+        let input = self.pending();
+        (input.waits(&focused) || &focused != responder && input.contains(&focused))
+            .then_some(focused)
+    }
+
+    pub fn blocks(&self, responder: &PaneId) -> bool {
+        if responder.as_str() == PEEK_PANE_ID {
+            return false;
+        }
+        self.sessions.client().is_some_and(|client| {
+            client.with_current_view(|view| {
+                let input = self.pending();
+                view.closing_pane_ids.contains(responder)
+                    || view.waiting_pane_ids.contains(responder)
+                    || input.waits(responder)
+                    || view.focused_pane_id.as_ref().is_some_and(|focused| {
+                        view.waiting_pane_ids.contains(focused)
+                            || input.waits(focused)
+                            || focused != responder
+                                && (input.has_waiters() || input.contains(focused))
+                    })
+            })
+        })
+    }
+
+    pub fn recovery_ids(&self) -> Vec<OperationId> {
+        self.pending().recovery_ids()
+    }
+
+    pub fn recovery_text(&self, id: &OperationId) -> Option<String> {
+        self.pending().recovery_text(id)
+    }
+
+    pub fn discard(&self, id: &OperationId) {
+        self.pending().discard(id);
+    }
+
+    pub fn commit(
+        &self,
+        view: &LayoutSceneView,
+        environment: Option<&EnvironmentId>,
+        id: &PaneId,
+        text: &str,
+        pane: Option<&TerminalPane>,
+        secure: bool,
+    ) {
+        let mut input = self.pending();
+        if input.reconcile_binding(id, current_input_binding(view, id, environment)) {
+            input.commit(id, text, pane, secure);
+        }
+    }
+
+    pub fn drain(
+        &self,
+        view: &LayoutSceneView,
+        environment: Option<&EnvironmentId>,
+        secure: bool,
+        pane: impl Fn(&PaneId) -> Option<Arc<TerminalPane>>,
+    ) {
+        let mut input = self.pending();
+        for id in input.ids() {
+            if input.reconcile_binding(&id, current_input_binding(view, &id, environment))
+                && let Some(pane) = pane(&id)
+            {
+                input.drain(&id, &pane, secure);
+            }
+        }
+    }
+}
+
+fn current_input_binding<'a>(
+    view: &'a LayoutSceneView,
+    pane_id: &PaneId,
+    environment_id: Option<&'a EnvironmentId>,
+) -> Option<(&'a EnvironmentId, &'a CoreId, &'a TerminalId)> {
+    Some((
+        environment_id?,
+        &view.core_id,
+        view.model.locate_pane(pane_id)?.2.terminal_id()?,
+    ))
+}
+
 /// Cancelling a desktop dispatch also ends that dispatch's text admission.
-pub(super) struct SplitRegistration<'a> {
+pub struct SplitRegistration<'a> {
     input: &'a Mutex<PendingInput>,
     id: PaneId,
 }
 
 impl<'a> SplitRegistration<'a> {
-    pub(super) fn new(input: &'a Mutex<PendingInput>, id: &PaneId) -> Self {
+    fn new(input: &'a Mutex<PendingInput>, id: &PaneId) -> Self {
         input
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -26,7 +151,7 @@ impl<'a> SplitRegistration<'a> {
         }
     }
 
-    pub(super) fn confirm(
+    pub fn confirm(
         &self,
         outcome: &sigo_layout_client::LayoutEditResult,
         core_id: &CoreId,
@@ -73,7 +198,7 @@ impl Drop for SplitRegistration<'_> {
 }
 
 #[derive(Default)]
-pub(super) struct PendingInput {
+struct PendingInput {
     splits: BTreeMap<PaneId, SplitInput>,
     recovered: BTreeMap<OperationId, String>,
 }
@@ -105,34 +230,34 @@ impl PendingInput {
         }
     }
 
-    pub(super) fn waits(&self, id: &PaneId) -> bool {
+    fn waits(&self, id: &PaneId) -> bool {
         self.splits.get(id).is_some_and(|split| {
             !split.text.is_empty() || !matches!(split.destination, Destination::Ready(_))
         })
     }
 
-    pub(super) fn contains(&self, id: &PaneId) -> bool {
+    fn contains(&self, id: &PaneId) -> bool {
         self.splits.contains_key(id)
     }
 
-    pub(super) fn has_waiters(&self) -> bool {
+    fn has_waiters(&self) -> bool {
         self.splits.values().any(|split| {
             !split.text.is_empty() || !matches!(split.destination, Destination::Ready(_))
         })
     }
 
-    pub(super) fn ids(&self) -> Vec<PaneId> {
+    fn ids(&self) -> Vec<PaneId> {
         self.splits.keys().cloned().collect()
     }
 
-    pub(super) fn is_layout_pending(&self, id: &PaneId) -> bool {
+    fn is_layout_pending(&self, id: &PaneId) -> bool {
         self.splits
             .get(id)
             .is_some_and(|split| matches!(split.destination, Destination::Layout))
     }
 
     /// Reconciles the receipt owner before admitting or draining committed text.
-    pub(super) fn reconcile_binding(
+    fn reconcile_binding(
         &mut self,
         id: &PaneId,
         current: Option<(&EnvironmentId, &CoreId, &TerminalId)>,
@@ -155,13 +280,7 @@ impl PendingInput {
         matches
     }
 
-    pub(super) fn commit(
-        &mut self,
-        id: &PaneId,
-        text: &str,
-        pane: Option<&TerminalPane>,
-        secure: bool,
-    ) {
+    fn commit(&mut self, id: &PaneId, text: &str, pane: Option<&TerminalPane>, secure: bool) {
         // The AppKit caller only forwards commits from text interpretation or an owned IME
         // composition. Reject control characters as well, even when embedded in an IME commit.
         if secure || text.is_empty() || text.chars().any(char::is_control) {
@@ -191,7 +310,7 @@ impl PendingInput {
         }
     }
 
-    pub(super) fn drain(&mut self, id: &PaneId, pane: &TerminalPane, secure: bool) {
+    fn drain(&mut self, id: &PaneId, pane: &TerminalPane, secure: bool) {
         let Some(split) = self.splits.get_mut(id) else {
             return;
         };
@@ -226,21 +345,21 @@ impl PendingInput {
         }
     }
 
-    pub(super) fn fail(&mut self, id: &PaneId) {
+    fn fail(&mut self, id: &PaneId) {
         if let Some(split) = self.splits.remove(id) {
             self.recover(split.text);
         }
     }
 
-    pub(super) fn recovery_ids(&self) -> Vec<OperationId> {
+    fn recovery_ids(&self) -> Vec<OperationId> {
         self.recovered.keys().cloned().collect()
     }
 
-    pub(super) fn recovery_text(&self, id: &OperationId) -> Option<String> {
+    fn recovery_text(&self, id: &OperationId) -> Option<String> {
         self.recovered.get(id).cloned()
     }
 
-    pub(super) fn discard(&mut self, id: &OperationId) {
+    fn discard(&mut self, id: &OperationId) {
         self.recovered.remove(id);
     }
 

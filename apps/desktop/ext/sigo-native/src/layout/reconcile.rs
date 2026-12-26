@@ -1,15 +1,20 @@
 use super::{HiddenPaneSizing, LayoutController, LayoutShellSnapshot, MeasuredPane, PEEK_PANE_ID};
-use sigo_layout_client::{AgentState, LayoutSceneView, solve_layout_geometry_with_overrides};
-use sigo_types::id::{PaneId, TerminalId};
-use std::collections::HashSet;
+use sigo_layout_client::{LayoutSceneView, solve_layout_geometry_with_overrides};
+use sigo_types::id::PaneId;
 
 impl LayoutController {
     /// Mounts and publishes only the latest scene. Mounting can yield while the user navigates.
     pub(super) async fn reconcile_and_publish(&self) -> LayoutShellSnapshot {
-        let reconcile = self.inner.reconcile_lock.lock().await;
+        let mut reconcile = self.inner.reconcile_lock.lock().await;
         while let Some(client) = self.current_client() {
             let view = client.snapshot();
-            self.reconcile_mounted_panes(&view).await;
+            if let Some(states) = reconcile.reconcile(&self.inner.workbench, &view).await {
+                *self
+                    .inner
+                    .agent_states
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = states;
+            }
             #[cfg(target_os = "macos")]
             self.size_hidden_panes(&view, true);
             #[cfg(target_os = "macos")]
@@ -61,125 +66,6 @@ impl LayoutController {
             }
         }
         self.snapshot()
-    }
-
-    /// Ensures every terminal pane present in the layout is mounted with its real layout `pane_id`,
-    /// and hides panes in inactive tabs / non-zoomed siblings (0 GPU renders while VT keeps feeding).
-    pub(super) async fn reconcile_mounted_panes(&self, view: &LayoutSceneView) {
-        let visible_set: HashSet<&PaneId> = view.visible_pane_ids.iter().collect();
-        let focused_id = view.focused_pane_id.as_ref();
-
-        // Collect all terminal panes in deterministic document order (`space -> tab -> pane`).
-        let mut desired: Vec<(PaneId, TerminalId)> = Vec::new();
-        let mut desired_ids: HashSet<PaneId> = HashSet::new();
-        for space in &view.model.spaces {
-            for tab in &space.tabs {
-                for pane in tab.panes() {
-                    if let Some(tid) = pane.terminal_id()
-                        && desired_ids.insert(pane.id.clone())
-                    {
-                        desired.push((pane.id.clone(), tid.to_owned()));
-                    }
-                }
-            }
-        }
-
-        // Unmount layout panes removed from the document.
-        let removed: Vec<PaneId> = {
-            let mounted = self
-                .inner
-                .mounted_layout_panes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            mounted
-                .keys()
-                .filter(|id| !desired_ids.contains(*id) && !view.closing_pane_ids.contains(*id))
-                .cloned()
-                .collect()
-        };
-        for id in removed {
-            self.inner.workbench.unmount_pane_if_present(&id);
-            self.inner
-                .mounted_layout_panes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&id);
-        }
-
-        // Mount visible panes first (focused before non-focused) so the active tab renders
-        // immediately, then mount hidden background tabs.
-        desired.sort_by_key(|(pane_id, _)| {
-            let is_focused = focused_id == Some(pane_id);
-            let is_visible = visible_set.contains(pane_id);
-            match (is_focused, is_visible) {
-                (true, true) => 0u8,
-                (false, true) => 1u8,
-                (true, false) => 2u8,
-                (false, false) => 3u8,
-            }
-        });
-
-        let Some(handle) = self
-            .inner
-            .workbench
-            .connected_core()
-            .filter(|handle| handle.core_id == view.core_id)
-        else {
-            return;
-        };
-        let environment_id = handle.environment_id.clone();
-
-        // Mount newly added layout panes and synchronize visibility/focus on existing ones.
-        for (pane_id, terminal_id) in &desired {
-            let visible = visible_set.contains(pane_id);
-            let already_mounted = self
-                .inner
-                .workbench
-                .terminal_pane(pane_id)
-                .is_some_and(|pane| {
-                    let address = pane.address();
-                    address.environment_id == environment_id
-                        && address.core_id == view.core_id
-                        && address.terminal_id == *terminal_id
-                });
-            if already_mounted {
-                self.inner
-                    .workbench
-                    .set_pane_visibility_if_present(pane_id, visible);
-            } else {
-                self.inner.workbench.unmount_pane_if_present(pane_id);
-                self.inner
-                    .workbench
-                    .unmount_fallback_panes_for_terminal(terminal_id);
-                let _ = self
-                    .inner
-                    .workbench
-                    .mount_layout_pane(
-                        &environment_id,
-                        &view.core_id,
-                        pane_id.clone(),
-                        terminal_id.clone(),
-                        visible,
-                    )
-                    .await;
-                self.inner
-                    .mounted_layout_panes
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(pane_id.clone(), terminal_id.clone());
-            }
-        }
-
-        // Refresh catalog-derived agent state map.
-        let mut states = self
-            .inner
-            .agent_states
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        states.clear();
-        for (tid, _, state_str, _) in self.inner.workbench.catalog_terminals() {
-            states.insert(tid, AgentState::from_catalog_state(&state_str));
-        }
     }
 
     /// Gives every pane out of sight the grid it will have on screen, so it mounts, passively, and

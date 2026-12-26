@@ -77,7 +77,7 @@ impl CompositionRoot {
     }
 
     pub(crate) async fn open_terminal_from_preview(
-        &'static self,
+        &self,
         id: &PreviewWindowId,
     ) -> Result<(), ShellError> {
         let Some((environment_id, terminal)) = self.live_previews.terminal(id) else {
@@ -88,22 +88,24 @@ impl CompositionRoot {
             core_id: terminal.core_id,
             terminal_id: terminal.terminal_id,
         });
+        let inbox = self.inbox.clone();
         self.runtime
-            .run_tracked(async move { self.inbox.open_target_async(&target).await })
+            .run_tracked(async move { inbox.open_target_async(&target).await })
             .await??;
         Ok(())
     }
 
     pub(crate) async fn open_bot_from_preview(
-        &'static self,
+        &self,
         id: &PreviewWindowId,
     ) -> Result<(), ShellError> {
         let Some((environment_id, bot_id)) = self.live_previews.bot(id) else {
             return Ok(());
         };
+        let inbox = self.inbox.clone();
         self.runtime
             .run_tracked(async move {
-                self.inbox.open_bot_async(&environment_id, &bot_id).await;
+                inbox.open_bot_async(&environment_id, &bot_id).await;
             })
             .await
     }

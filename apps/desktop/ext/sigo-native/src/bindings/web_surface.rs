@@ -133,16 +133,14 @@ impl SigoWebSurface {
         theme: PreferredScheme,
         density: DisplayDensity,
     ) -> Result<WebSurfaceSnapshot, ShellError> {
-        let active = root()?;
         let parsed_theme = sigo_account_client::BridgeThemePreference::parse(theme.js_name());
         let parsed_density = sigo_account_client::BridgeDensityPreference::parse(density.js_name());
-        active
-            .runtime
-            .run_tracked(active.web_surface.set_appearance(
-                Some(parsed_theme),
-                Some(parsed_density),
-                None,
-            ))
-            .await
+        super::run(|active| async move {
+            active
+                .web_surface
+                .set_appearance(Some(parsed_theme), Some(parsed_density), None)
+                .await
+        })
+        .await
     }
 }

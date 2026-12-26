@@ -29,6 +29,7 @@ use view::build_view;
 mod closing;
 mod creation;
 mod edits;
+mod geometry;
 mod movement;
 mod pending;
 mod resize;
@@ -38,6 +39,7 @@ mod stream;
 mod tests;
 mod topic_view;
 mod view;
+pub use geometry::LayoutDividerDrag;
 
 /// Acyclic observable workbench scene snapshot broadcast by [`LayoutClient`].
 #[derive(Clone, Debug, PartialEq)]

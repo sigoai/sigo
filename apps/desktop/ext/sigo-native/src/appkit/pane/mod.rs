@@ -14,7 +14,7 @@ pub(crate) mod clipboard;
 pub(crate) mod drag_drop;
 pub(crate) mod ime;
 mod input;
-mod interactions;
+pub(crate) mod interactions;
 mod keys;
 mod layer;
 pub(crate) mod pointer;
@@ -49,6 +49,7 @@ use crate::appkit::pane::render_thread::{
     GridPadding, LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
 };
 pub(crate) use crate::appkit::pane::submitter::{GpuContext, set_current_thread_qos};
+use crate::appkit::ports::Registration;
 use crate::numeric::{narrow_f32, saturating_u16};
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
@@ -68,51 +69,30 @@ thread_local! {
 /// Moves AppKit first responder to the Scratch capture responder on the main thread right now so
 /// keys, paste, and IME commits aimed at a not-yet-ready Scratch never reach the previously
 /// focused pane or Web editor, even before the async Host summon settles (`SIGO-1189`).
-fn focus_scratch_capture_on_main() -> bool {
-    SCRATCH_CAPTURE_VIEW.with(|slot| {
-        let Some(mtm) = MainThreadMarker::new() else {
+pub(crate) fn focus_scratch_capture_if_current(generation: u64) -> bool {
+    dispatch2::run_on_main(|mtm| {
+        let Some(view) = SCRATCH_CAPTURE_VIEW.with(|slot| slot.borrow().clone()) else {
             return false;
         };
+        if !view
+            .ports()
+            .scratch()
+            .is_some_and(|port| port.capture_current(generation))
+        {
+            return false;
+        }
         let app = nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm);
-        let window = app.keyWindow().or_else(|| app.mainWindow());
-        let Some(window) = window else {
+        let Some(window) = app.keyWindow().or_else(|| app.mainWindow()) else {
             return false;
         };
-        let existing = slot.borrow().clone();
-        let view = if let Some(view) = existing {
-            if view.window().is_none() {
-                let Some(content) = window.contentView() else {
-                    return false;
-                };
-                view.removeFromSuperview();
-                content.addSubview(&view);
-            }
-            view
-        } else {
+        if view.window().as_ref() != Some(&window) {
             let Some(content) = window.contentView() else {
                 return false;
             };
-            let view = SigoPaneImeView::new(mtm, Arc::new(PaneRenderShared::new()));
+            view.removeFromSuperview();
             content.addSubview(&view);
-            *slot.borrow_mut() = Some(view.clone());
-            view
-        };
-        let Some(window) = view.window() else {
-            return false;
-        };
-        let responder: &NSResponder = &view;
-        window.makeFirstResponder(Some(responder))
-    })
-}
-
-/// Stale-safe synchronous capture handoff: moves first responder only when `generation` is still
-/// the active Scratch generation at the instant the main thread runs the handoff.
-pub(crate) fn focus_scratch_capture_if_current(generation: u64) -> bool {
-    dispatch2::run_on_main(|_| {
-        if !crate::scratch::capture_generation_current(generation) {
-            return false;
         }
-        focus_scratch_capture_on_main()
+        window.makeFirstResponder(Some(&view))
     })
 }
 
@@ -196,8 +176,8 @@ struct PaneComponent {
 }
 
 impl PaneComponent {
-    fn new(mtm: MainThreadMarker) -> Self {
-        let shared = Arc::new(PaneRenderShared::new());
+    fn new(mtm: MainThreadMarker, ports: Registration) -> Self {
+        let shared = Arc::new(PaneRenderShared::with_ports(ports));
         let surface_view = SigoPaneSurfaceView::new(mtm, Arc::clone(&shared));
         let input_view = SigoPaneInputView::new(mtm, Arc::clone(&shared));
         let ime_view = SigoPaneImeView::new(mtm, Arc::clone(&shared));
@@ -248,14 +228,15 @@ impl PaneComponent {
     }
 
     fn attach_pane(&mut self, pane_id: &PaneId) {
-        let handles = crate::workbench_handles();
-        let mounted = handles
-            .as_ref()
-            .ok()
-            .and_then(|(_, workbench)| workbench.terminal_pane(pane_id));
+        let attachment = self
+            .shared
+            .ports
+            .pane()
+            .and_then(|port| port.attach(pane_id));
+        let mounted = attachment.as_ref().map(|attachment| &attachment.pane);
         if self.pane_id.as_ref() == Some(pane_id)
             && self.render_handle.is_some()
-            && match (&self.attached, &mounted) {
+            && match (&self.attached, mounted) {
                 (Some(attached), Some(mounted)) => Arc::ptr_eq(attached, mounted),
                 // Between two mounts the last frame stays.
                 _ => true,
@@ -271,17 +252,18 @@ impl PaneComponent {
         self.ime_view.set_pane(None);
         self.attached = None;
         self.pane_id = Some(pane_id.to_owned());
-        let Ok((rt_handle, workbench)) = handles else {
-            return;
-        };
-        let Some(pane) = mounted else {
+        let Some(super::ports::Attachment {
+            pane,
+            metrics,
+            runtime,
+        }) = attachment
+        else {
             tracing::debug!(%pane_id, "sigo.pane mounted before terminal pane registered");
             return;
         };
         if let Some(colors) = self.default_colors {
             pane.set_default_colors(colors);
         }
-        let metrics = workbench.render_metrics(pane_id);
         metrics.record_mount();
         self.input_view.set_pane(Some(Arc::clone(&pane)));
         self.ime_view.set_pane(Some(Arc::clone(&pane)));
@@ -302,7 +284,7 @@ impl PaneComponent {
             Arc::clone(&self.shared),
             metrics,
             LayerHandle::new(layer_ptr),
-            rt_handle,
+            runtime,
         ) {
             Ok(handle) => {
                 self.render_handle = Some(handle);
@@ -386,8 +368,7 @@ impl NativeComponent for PaneComponent {
                 // `attach_pane` reports them when this prop arrives before `paneId`.
                 self.default_colors = Some(colors);
                 if let Some(pane_id) = &self.pane_id
-                    && let Ok((_, workbench)) = crate::workbench_handles()
-                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                    && let Some(pane) = self.shared.ports.pane().and_then(|port| port.pane(pane_id))
                 {
                     pane.set_default_colors(colors);
                 }
@@ -396,8 +377,7 @@ impl NativeComponent for PaneComponent {
                 let visible = value.and_then(JsonValue::as_bool).unwrap_or(true);
                 self.shared.set_prop_visible(visible);
                 if let Some(pane_id) = &self.pane_id
-                    && let Ok((_, workbench)) = crate::workbench_handles()
-                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                    && let Some(pane) = self.shared.ports.pane().and_then(|port| port.pane(pane_id))
                 {
                     pane.set_drawn(visible);
                 }
@@ -405,8 +385,7 @@ impl NativeComponent for PaneComponent {
             "focused" => {
                 let focused = value.and_then(JsonValue::as_bool).unwrap_or(false);
                 if let Some(pane_id) = &self.pane_id
-                    && let Ok((_, workbench)) = crate::workbench_handles()
-                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                    && let Some(pane) = self.shared.ports.pane().and_then(|port| port.pane(pane_id))
                 {
                     pane.set_focused(focused);
                 }
@@ -433,12 +412,16 @@ impl NativeComponent for PaneComponent {
 }
 
 /// Registers the Sigo-owned `sigo.pane` native component with NSH's macOS backend.
-pub(crate) fn register(components: &Components) {
+pub(crate) fn register(components: &Components, ports: Registration) {
+    // Capture also works from the Web editor when there is no mounted terminal.
+    let shared = Arc::new(PaneRenderShared::with_ports(ports.clone()));
+    let view = SigoPaneImeView::new(crate::appkit::require_main_thread(), shared);
+    SCRATCH_CAPTURE_VIEW.with(|slot| *slot.borrow_mut() = Some(view));
     components.register(
         NAME,
-        Rc::new(|_cx: ComponentContext| -> Box<dyn NativeComponent> {
+        Rc::new(move |_cx: ComponentContext| -> Box<dyn NativeComponent> {
             let mtm = crate::appkit::require_main_thread();
-            Box::new(PaneComponent::new(mtm))
+            Box::new(PaneComponent::new(mtm, ports.clone()))
         }),
     );
 }

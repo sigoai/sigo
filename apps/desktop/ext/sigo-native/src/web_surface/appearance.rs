@@ -5,7 +5,11 @@ use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
 impl WebSurfaceController {
     pub(super) async fn save_web_shortcuts(&self, preferences_json: &str) {
         let result = match serde_json::from_str(preferences_json) {
-            Ok(preferences) => self.shortcuts.save_preferences(preferences).await,
+            Ok(preferences) => {
+                self.shortcuts
+                    .apply(sigo_command_client::Command::SavePreferences(preferences))
+                    .await
+            }
             Err(err) => Err(crate::ShortcutError::InvalidPreferences(err.to_string())),
         };
         if let Err(err) = result {
@@ -31,13 +35,11 @@ impl WebSurfaceController {
         if !outcome.accepted {
             return snap;
         }
-        if let Some(proj) = self.projection.get() {
-            proj.set_appearance(
-                snap.theme.js_name(),
-                snap.resolved_theme.js_name(),
-                snap.density.js_name(),
-            );
-        }
+        self.projection.set_appearance(
+            snap.theme.js_name(),
+            snap.resolved_theme.js_name(),
+            snap.density.js_name(),
+        );
 
         if let Some(rm) = reduced_motion {
             let _ = self

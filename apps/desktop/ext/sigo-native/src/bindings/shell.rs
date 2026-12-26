@@ -52,11 +52,8 @@ impl SigoShell {
 
     /// Dispatches a typed `ShellIntent` and returns the updated view-model snapshot.
     pub async fn dispatch(command: ShellCommand) -> Result<ShellSnapshot, ShellError> {
-        let active = root()?;
         let intent = command.try_into()?;
-        active
-            .runtime
-            .run_tracked(active.workbench.dispatch_intent_async(intent))
+        super::run(|active| async move { active.workbench.dispatch_intent_async(intent).await })
             .await?
     }
 

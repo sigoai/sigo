@@ -174,73 +174,8 @@ impl AccountController {
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty());
 
-        Ok(Self::with_ports_and_official(
-            runtime,
-            store,
-            &service_origin,
-            official_origin,
-            service_origin_file,
-            service,
-            keychain,
-            launch_system_browser,
-            computer_name,
-            state_dir,
-        ))
-    }
-
-    /// Creates an `AccountController` with explicit ports for unit tests.
-    #[cfg(test)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
-    pub fn with_ports(
-        runtime: &ShellRuntime,
-        store: ShellStore,
-        service_origin: &ServiceOrigin,
-        service: Arc<dyn ServiceAccountPort>,
-        keychain: DesktopKeychain,
-        launch_system_browser: bool,
-        computer_name: Option<String>,
-        state_dir: Option<PathBuf>,
-    ) -> Self {
-        let service_origin_file = resolve_service_origin_file(
-            state_dir
-                .as_deref()
-                .unwrap_or_else(|| std::path::Path::new("/tmp")),
-        );
-        Self::with_ports_and_official(
-            runtime,
-            store,
-            service_origin,
-            ServiceOrigin::parse(DEFAULT_SERVICE_ORIGIN).expect("valid default Service"),
-            service_origin_file,
-            service,
-            keychain,
-            launch_system_browser,
-            computer_name,
-            state_dir,
-        )
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
-    fn with_ports_and_official(
-        runtime: &ShellRuntime,
-        store: ShellStore,
-        service_origin: &ServiceOrigin,
-        official_origin: ServiceOrigin,
-        service_origin_file: PathBuf,
-        service: Arc<dyn ServiceAccountPort>,
-        keychain: DesktopKeychain,
-        launch_system_browser: bool,
-        computer_name: Option<String>,
-        state_dir: Option<PathBuf>,
-    ) -> Self {
-        let (account, owner) = DesktopAccount::new(DesktopAccountPorts {
-            origin: service_origin.clone(),
+        let ports = DesktopAccountPorts {
+            origin: service_origin,
             official_origin,
             service_origin_file,
             service,
@@ -251,7 +186,41 @@ impl AccountController {
             keychain: keychain.port(),
             computer_name,
             linked_notice: Arc::new(HostNotice(state_dir)),
-        });
+        };
+        Ok(Self::start(runtime, keychain, ports))
+    }
+
+    #[cfg(test)]
+    pub fn with_ports(
+        runtime: &ShellRuntime,
+        store: ShellStore,
+        service_origin: &ServiceOrigin,
+        service: Arc<dyn ServiceAccountPort>,
+        keychain: DesktopKeychain,
+    ) -> Self {
+        let ports = DesktopAccountPorts {
+            origin: service_origin.clone(),
+            official_origin: ServiceOrigin::parse(DEFAULT_SERVICE_ORIGIN)
+                .expect("valid default Service"),
+            service_origin_file: resolve_service_origin_file(std::path::Path::new("/tmp")),
+            service,
+            browser: Arc::new(ShellExternalBrowser {
+                store,
+                launch_system_browser: false,
+            }),
+            keychain: keychain.port(),
+            computer_name: Some(String::from("Test MacBook")),
+            linked_notice: Arc::new(HostNotice(None)),
+        };
+        Self::start(runtime, keychain, ports)
+    }
+
+    fn start(
+        runtime: &ShellRuntime,
+        keychain: DesktopKeychain,
+        ports: DesktopAccountPorts,
+    ) -> Self {
+        let (account, owner) = DesktopAccount::new(ports);
         let (snapshot_rx, projection) = account.observe(AccountSnapshot::from);
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {

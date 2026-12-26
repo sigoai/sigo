@@ -11,7 +11,7 @@ pub use crate::bindings::web_surface::snapshot::{
 };
 use nsh_core::prelude::PropEnum;
 use sigo_types::id::{AccountId, BotId, PaneId, TabId};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -29,12 +29,16 @@ use sigo_web_surface_client::{
 };
 mod appearance;
 mod bridge;
+#[cfg(target_os = "macos")]
+mod platform;
 use crate::bindings::web_surface::snapshot::WebHostPhase;
-use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
+#[cfg(test)]
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore};
+use sigo_command_client::Controller as Commands;
 use sigo_environment_client::WindowWorkGate;
+use sigo_shell_client::WorkbenchProjection;
 use sigo_web_surface_client::{SLOW_AFTER, WebHostEffect, WebHostEvent, WebHostFailure};
 
 pub use sigo_web_surface_client::MAX_WEB_TABS;
@@ -112,21 +116,19 @@ pub struct WebSurfaceController {
     #[cfg(target_os = "macos")]
     pub(crate) assets: crate::worker::Worker,
     surface: WebSurface,
-    spawner: Arc<OnceLock<RuntimeSpawner>>,
-    projection: Arc<OnceLock<ShellProjectionController>>,
-    live_previews: Arc<OnceLock<LivePreviewController>>,
-    launch_system_browser: bool,
+    spawner: Option<RuntimeSpawner>,
+    projection: WorkbenchProjection,
+    live_previews: Option<LivePreviewController>,
     store: ShellStore,
     layout: LayoutController,
     account: AccountController,
-    shortcuts: ShortcutsController,
+    shortcuts: Commands,
     carrier: CarrierBridge,
     bridge: sigo_web_surface_client::BridgeRouter,
 }
 
 impl WebSurfaceController {
-    /// Creates a new `WebSurfaceController` loading persisted appearance preferences from env.
-    #[must_use]
+    #[cfg(test)]
     pub fn from_env(
         store: ShellStore,
         layout: LayoutController,
@@ -134,20 +136,30 @@ impl WebSurfaceController {
         computers: ComputersManager,
         shortcuts: ShortcutsController,
     ) -> Self {
+        Self::new(
+            store,
+            layout,
+            account,
+            computers,
+            shortcuts.client().clone(),
+            None,
+            WorkbenchProjection::new(),
+        )
+    }
+
+    pub(crate) fn new(
+        store: ShellStore,
+        layout: LayoutController,
+        account: AccountController,
+        computers: ComputersManager,
+        shortcuts: Commands,
+        previews: Option<(LivePreviewController, RuntimeSpawner)>,
+        projection: WorkbenchProjection,
+    ) -> Self {
+        let (live_previews, spawner) = previews.unzip();
         let data_dir = default_data_dir();
         let reduced_motion = store.snapshot().is_ok_and(|s| s.window.reduced_motion);
         let account_snap = account.snapshot();
-        let launch_system_browser = {
-            #[cfg(feature = "automation")]
-            {
-                std::env::var_os("SIGO_AUTOMATION_SOCKET").is_none()
-            }
-            #[cfg(not(feature = "automation"))]
-            {
-                true
-            }
-        };
-
         let surface = WebSurface::new(
             data_dir,
             Snapshot {
@@ -175,10 +187,9 @@ impl WebSurfaceController {
             bridge: sigo_web_surface_client::BridgeRouter::new(surface.clone(), carrier.clone()),
             appearance: surface.appearance_worker(),
             surface,
-            spawner: Arc::default(),
-            projection: Arc::default(),
-            live_previews: Arc::default(),
-            launch_system_browser,
+            spawner,
+            projection,
+            live_previews,
             // Bundled reads and confinement checks must not block WebKit or preference saves.
             #[cfg(target_os = "macos")]
             assets: crate::worker::Worker::new("sigo-web-assets", 64),
@@ -210,7 +221,12 @@ impl WebSurfaceController {
                 .await;
         });
 
-        let _ = self.spawner.set(runtime.spawner());
+        let snap = self.snapshot();
+        self.projection.set_appearance(
+            snap.theme.js_name(),
+            snap.resolved_theme.js_name(),
+            snap.density.js_name(),
+        );
 
         // Watch account sign-in / sign-out transitions.
         let controller_acct = self.clone();
@@ -360,7 +376,7 @@ impl WebSurfaceController {
     }
 
     fn handle_host_effect(&self, effect: WebHostEffect, current: u64) {
-        let spawner = self.spawner.get().cloned();
+        let spawner = self.spawner.clone();
         if effect == WebHostEffect::Build {
             self.build_host(current, None);
         } else if let (WebHostEffect::RetryAfter(delay), Some(spawner)) = (effect, spawner) {
@@ -391,7 +407,7 @@ impl WebSurfaceController {
     fn build_host(&self, generation: u64, wipe: Option<StoreWipe>) {
         // Streams opened by the replaced document have no reader any more.
         self.carrier.reset_all("web_host_replaced");
-        let spawner = self.spawner.get().cloned();
+        let spawner = self.spawner.clone();
         let Some(spawner) = spawner else {
             return;
         };
@@ -407,44 +423,31 @@ impl WebSurfaceController {
             }
         });
         #[cfg(target_os = "macos")]
-        crate::appkit::webview::replace(Some(generation), wipe, self.clone(), spawner);
+        crate::appkit::webview::replace(
+            Some(generation),
+            wipe.map(|wipe| (wipe.account_id, wipe.store_uuid)),
+            Arc::new(self.clone()),
+        );
         #[cfg(not(target_os = "macos"))]
         drop(wipe);
-    }
-
-    /// Attaches the unified `ShellProjectionController` so validated bridge messages
-    /// (`ReportExplainerSummary`, `PaletteSearchResponse`) update native projection slices.
-    pub fn attach_projection(&self, projection: ShellProjectionController) {
-        let snap = self.snapshot();
-        projection.set_appearance(
-            snap.theme.js_name(),
-            snap.resolved_theme.js_name(),
-            snap.density.js_name(),
-        );
-        let _ = self.projection.set(projection);
-    }
-
-    pub(crate) fn attach_live_previews(&self, previews: LivePreviewController) {
-        let _ = self.live_previews.set(previews);
     }
 
     #[cfg(feature = "automation")]
     pub(crate) fn live_preview_snapshot(&self) -> crate::LivePreviewSnapshot {
         self.live_previews
-            .get()
+            .as_ref()
             .map(LivePreviewController::snapshot)
             .unwrap_or_default()
     }
 
     fn open_live_preview(&self, mut request: PreviewRequest) {
-        let Some(previews) = self.live_previews.get() else {
+        let Some(previews) = self.live_previews.as_ref() else {
             return;
         };
-        if let Some(projection) = self.projection.get() {
-            let bots = projection.workbench();
-            let name = bots.bot_name(&request.environment_id, &request.bot_id);
-            request.bot = name.unwrap_or_default();
-        }
+        request.bot = self
+            .projection
+            .bot_name(&request.environment_id, &request.bot_id)
+            .unwrap_or_default();
         previews.open(request);
     }
 
@@ -500,11 +503,7 @@ impl WebSurfaceController {
 
     /// Validates `url` through `intent` and hands it to macOS outside automation.
     fn open_outside(&self, intent: ShellIntent, url: &str) -> Result<(), ShellError> {
-        self.store.dispatch(intent)?;
-        if self.launch_system_browser {
-            open_in_os_browser(url);
-        }
-        Ok(())
+        open_outside(&self.store, intent, url)
     }
 
     /// Opens or activates a Web surface tab in the bounded mounted tab pool and shows `sigo.webview`.
@@ -516,7 +515,15 @@ impl WebSurfaceController {
     ) -> WebSurfaceSnapshot {
         let normalized_route = normalize_web_route(route);
         if let Some(section) = settings_section_for_route(&normalized_route) {
-            self.shortcuts.try_set_settings_state(true, section);
+            if let Err(error) = self
+                .shortcuts
+                .try_send(sigo_command_client::Command::Settings {
+                    open: true,
+                    section,
+                })
+            {
+                tracing::warn!(%error, "failed to queue settings request");
+            }
             return self.snapshot();
         }
         self.surface
@@ -854,20 +861,22 @@ impl WebSurfaceController {
             service_origin: service_origin.into(),
             id: None,
         });
-        if let Some(projection) = self.projection.get() {
-            projection.reset_web_bridge_summaries();
-        }
+        self.projection.reset_web_bridge_summaries();
         let wipe = previous_account_id.and_then(StoreWipe::for_account);
         let controller = self.clone();
         self.surface
             .transition(None, WebHostEvent::Replaced, move |effect, generation| {
                 if effect == WebHostEffect::Build {
                     controller.build_host(generation, wipe);
-                } else if let Some(spawner) = controller.spawner.get().cloned() {
+                } else if controller.spawner.is_some() {
                     #[cfg(target_os = "macos")]
-                    crate::appkit::webview::replace(None, wipe, controller, spawner);
+                    crate::appkit::webview::replace(
+                        None,
+                        wipe.map(|wipe| (wipe.account_id, wipe.store_uuid)),
+                        Arc::new(controller),
+                    );
                     #[cfg(not(target_os = "macos"))]
-                    let _ = (spawner, wipe);
+                    drop(wipe);
                 }
             });
     }
@@ -892,7 +901,14 @@ impl WebSurfaceController {
     pub async fn eval_js(&self, script: String) -> Result<serde_json::Value, ShellError> {
         #[cfg(target_os = "macos")]
         {
-            crate::appkit::webview::evaluate_js_json(script).await
+            crate::appkit::webview::evaluate_js_json(script)
+                .await
+                .map_err(|error| match error {
+                    crate::appkit::webview::EvalError::Unmounted => ShellError::WebViewNotMounted,
+                    crate::appkit::webview::EvalError::Failed(message) => {
+                        ShellError::InvalidIntent(message)
+                    }
+                })
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -907,6 +923,18 @@ fn deliver_b64(b64: String) {
     crate::appkit::webview::deliver_bridge_frame_b64(b64);
     #[cfg(not(target_os = "macos"))]
     drop(b64);
+}
+
+pub(crate) fn open_outside(
+    store: &ShellStore,
+    intent: ShellIntent,
+    url: &str,
+) -> Result<(), ShellError> {
+    store.dispatch(intent)?;
+    if !cfg!(feature = "automation") || std::env::var_os("SIGO_AUTOMATION_SOCKET").is_none() {
+        open_in_os_browser(url);
+    }
+    Ok(())
 }
 
 fn open_in_os_browser(url: &str) {

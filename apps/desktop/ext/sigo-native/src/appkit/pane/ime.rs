@@ -391,7 +391,7 @@ define_class!(
                     .borrow()
                     .as_ref()
                     .map(|pane| pane.pane_id().to_owned());
-                if crate::scratch::capture_text(source.as_ref(), &text) {
+                if self.ports().scratch().is_some_and(|port| port.text(source.as_ref(), &text)) {
                     let _ = self.ivars().session.borrow_mut().unmark_text();
                     self.ivars().shared.set_preedit(None);
                     return;
@@ -409,7 +409,7 @@ define_class!(
                 if interpreting || owns_composition_is_pending {
                     match action {
                         ImeCommitAction::CommitText { text, .. } | ImeCommitAction::EncodeKey { text, .. } => {
-                            if let Ok((_, layout)) = crate::layout_handles() {
+                            if let Some(layout) = self.ports().layout() {
                                 self.with_pane(|pane| layout.commit_pending_text(&pane_id, &text, pane, secure));
                             }
                         }
@@ -432,7 +432,7 @@ define_class!(
                         self.ivars().shared.set_preedit(None);
                     }
                     self.with_pane(|pane| {
-                        if accepts_terminal_input(pane) {
+                        if self.accepts_terminal_input(pane) {
                             let _ = pane.send_text(&text);
                         }
                     });
@@ -582,14 +582,17 @@ impl SigoPaneImeView {
         if let Some(window) = self.window() {
             self.ivars().focus_on_attach.set(false);
             let pane = self.ivars().pane.borrow().clone();
-            let scratch_target = pane
-                .as_ref()
-                .is_some_and(|pane| crate::scratch::scratch_pane_should_focus(pane.pane_id()));
+            let scratch_target = pane.as_ref().is_some_and(|pane| {
+                self.ports()
+                    .scratch()
+                    .is_some_and(|port| port.wants_focus(pane.pane_id()))
+            });
             if let Some(pane) = pane
                 && !scratch_target
-                && let Ok((_, layout)) = crate::layout_handles()
+                && let Some(layout) = self.ports().layout()
                 && layout.selected_pane().is_some_and(|id| {
-                    pane.pane_id().as_str() != crate::layout::PEEK_PANE_ID && &id != pane.pane_id()
+                    pane.pane_id().as_str() != sigo_shell_client::inbox_actions::PEEK_PANE_ID
+                        && &id != pane.pane_id()
                         || super::holds_split_composition(pane.pane_id())
                 })
             {
@@ -616,12 +619,8 @@ impl SigoPaneImeView {
 
     fn composition_owner(&self) -> Option<CompositionOwner> {
         let pane = self.ivars().pane.borrow().clone()?;
-        let (_, layout) = crate::layout_handles().ok()?;
-        let pane_id = layout.pending_text_owner(pane.pane_id())?;
-        Some(CompositionOwner::Pending {
-            pane_id,
-            secure: layout.pending_text_is_secure(&pane),
-        })
+        let (pane_id, secure) = self.ports().layout()?.pending_text_owner(&pane)?;
+        Some(CompositionOwner::Pending { pane_id, secure })
     }
 
     pub(super) fn holds_composition_for(&self, id: &PaneId) -> bool {
@@ -645,16 +644,11 @@ impl SigoPaneImeView {
         };
         if ctx.key_code == 36
             && ctx.mods == KeyMods::SUPER
-            && crate::scratch::capture_should_open_as_pane(
-                self.ivars()
-                    .pane
-                    .borrow()
-                    .as_ref()
-                    .map(|pane| pane.pane_id().to_owned())
-                    .as_ref(),
-            )
+            && self.ports().scratch().is_some_and(|port| {
+                let source = self.terminal_pane();
+                port.open_as_pane(source.as_ref().map(|pane| pane.pane_id()))
+            })
         {
-            crate::scratch::capture_open_as_pane();
             return;
         }
         // Release the `RefMut` guard before calling into AppKit (`interpretKeyEvents:`) or
@@ -693,15 +687,22 @@ impl SigoPaneImeView {
             .borrow()
             .as_ref()
             .map(|pane| pane.pane_id().to_owned());
-        if crate::scratch::capture_should_claim(source.as_ref()) {
+        if self
+            .ports()
+            .scratch()
+            .is_some_and(|port| port.claims(source.as_ref()))
+        {
             if let Some(captured) = capture_key_text(ctx.key_code) {
-                let _ = crate::scratch::capture_text(source.as_ref(), captured);
+                let _ = self
+                    .ports()
+                    .scratch()
+                    .is_some_and(|port| port.text(source.as_ref(), captured));
             }
             return;
         }
         let (key, unshifted) = keys::from_macos_keycode(ctx.key_code);
         self.with_pane(|pane| {
-            if !accepts_terminal_input(pane) {
+            if !self.accepts_terminal_input(pane) {
                 return;
             }
             let _ = pane.send_key(
@@ -756,9 +757,17 @@ fn capture_key_text(key_code: u16) -> Option<&'static str> {
     }
 }
 
-pub(super) fn accepts_terminal_input(pane: &TerminalPane) -> bool {
-    !crate::layout_handles()
-        .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
+impl SigoPaneImeView {
+    pub(super) fn ports(&self) -> &crate::appkit::ports::Registration {
+        &self.ivars().shared.ports
+    }
+
+    pub(super) fn accepts_terminal_input(&self, pane: &TerminalPane) -> bool {
+        !self
+            .ports()
+            .layout()
+            .is_some_and(|port| port.blocks_pending_input(pane.pane_id()))
+    }
 }
 
 /// Test-only (`--features automation`) main-thread bridge allowing Playwright E2E specs to invoke

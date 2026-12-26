@@ -58,10 +58,8 @@ define_class!(
         fn become_first_responder(&self) -> bool {
             self.with_pane(|pane| {
                 pane.set_focused(true);
-                if let Ok((_, wb)) = crate::workbench_handles() {
-                    let _ = wb
-                        .interactions()
-                        .sync_pane_security(true, pane.is_password_input());
+                if let Some(port) = self.ivars().shared.ports.pane() {
+                    port.sync_security(true, pane.is_password_input());
                 }
             });
             true
@@ -70,8 +68,8 @@ define_class!(
         #[unsafe(method(resignFirstResponder))]
         fn resign_first_responder(&self) -> bool {
             self.with_pane(|pane| pane.set_focused(false));
-            if let Ok((_, wb)) = crate::workbench_handles() {
-                let _ = wb.interactions().sync_pane_security(false, false);
+            if let Some(port) = self.ivars().shared.ports.pane() {
+                port.sync_security(false, false);
             }
             true
         }
@@ -98,8 +96,8 @@ define_class!(
         fn mouse_down(&self, event: &NSEvent) {
             if let Some(window) = self.window() {
                 self.with_pane(|pane| {
-                    if let Ok((_, layout)) = crate::layout_handles() {
-                        layout.focus_native_terminal(pane.pane_id());
+                    if let Some(layout) = self.ivars().shared.ports.layout() {
+                        layout.focus_terminal(pane.pane_id());
                     }
                 });
                 let ime_view = self.ivars().ime_view.borrow().clone();
@@ -119,8 +117,8 @@ define_class!(
             });
             match (outcome, pane_ref) {
                 (PressOutcome::OpenLink(target), Some(pane)) => {
-                    if let Ok((_, wb)) = crate::workbench_handles() {
-                        let _ = wb.activate_pane_link(&pane, target);
+                    if let Some(port) = self.ivars().shared.ports.pane() {
+                        port.activate_link(&pane, target);
                     }
                 }
                 (PressOutcome::ShowMenu, _) => {
@@ -143,10 +141,9 @@ define_class!(
             let cell = self.cell_metrics();
             self.with_pane(|pane| {
                 if handle_mouse_up(self, pane, event, MouseButton::Left, cell)
-                    && let Ok((_, wb)) = crate::workbench_handles()
-                    && wb.interactions().settings().copy_on_select
+                    && let Some(port) = self.ivars().shared.ports.pane()
                 {
-                    let _ = wb.interactions().copy_selection(pane);
+                    port.copy(pane, true);
                 }
             });
         }
@@ -230,8 +227,8 @@ define_class!(
             } else {
                 let mut handled = false;
                 self.with_pane(|pane| {
-                    if let Ok((_, wb)) = crate::workbench_handles() {
-                        handled = wb.drop_files_onto_pane(pane, &paths).is_ok();
+                    if let Some(port) = self.ivars().shared.ports.pane() {
+                        handled = port.drop_files(pane, &paths);
                     }
                 });
                 handled

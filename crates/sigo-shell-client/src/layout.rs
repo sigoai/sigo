@@ -2,6 +2,10 @@
 
 mod actions;
 mod closing;
+pub mod history;
+pub mod input;
+pub mod mounts;
+pub mod sidebar;
 pub use actions::{LayoutActionError, LayoutEffect, terminal_launch};
 pub use closing::{
     CloseKind, CloseQuestion, CloseQuestions, StaleCloseQuestion, pane_to_close, terminal_at,

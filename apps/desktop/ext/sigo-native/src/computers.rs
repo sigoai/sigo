@@ -18,8 +18,6 @@ pub use sigo_shell_client::computers::OpenComputerTerminalRequest;
 use sigo_shell_client::computers::{self as client, ComputerError};
 use sigo_terminal_client::PasteResult;
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, PaneId, SpaceId, TerminalId};
-#[cfg(test)]
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::watch;
 
@@ -72,6 +70,14 @@ pub struct ComputersManager {
     snapshots: watch::Receiver<ComputersSnapshot>,
 }
 
+impl std::ops::Deref for ComputersManager {
+    type Target = client::ComputersManager;
+
+    fn deref(&self) -> &Self::Target {
+        &self.client
+    }
+}
+
 impl ComputersManager {
     #[must_use]
     pub fn new(
@@ -120,13 +126,6 @@ impl ComputersManager {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<ComputersSnapshot> {
         self.snapshots.clone()
-    }
-
-    pub(crate) fn hold_while_windowless(
-        &self,
-        environment_id: &EnvironmentId,
-    ) -> client::ComputerHold {
-        self.client.hold_while_windowless(environment_id)
     }
 
     pub async fn open_terminal(
@@ -218,18 +217,6 @@ impl ComputersManager {
         })
     }
 
-    pub async fn pause_window_work(&self) {
-        self.client.pause_window_work().await;
-    }
-
-    pub async fn resume_window_work(&self) {
-        self.client.resume_window_work().await;
-    }
-
-    pub async fn shutdown_async(&self) {
-        self.client.shutdown_async().await;
-    }
-
     pub async fn link_local_daemon_if_available(&self) -> Result<bool, ShellError> {
         Ok(self.client.link_local_daemon_if_available().await?)
     }
@@ -305,35 +292,15 @@ impl ComputersManager {
         Ok(label.to_owned())
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Preserve the typed Desktop automation entry point"
-    )]
     pub async fn create_terminal_on_computer(
         &self,
         environment_id: &EnvironmentId,
         core_id: Option<CoreId>,
-        space_id: Option<SpaceId>,
-        space_name: Option<String>,
-        folder: Option<String>,
-        worktree: Option<String>,
-        command: Option<String>,
-        name: Option<String>,
+        request: client::NewTerminal,
     ) -> Result<serde_json::Value, ShellError> {
         let (core, outcome) = self
             .client
-            .create_terminal_on_computer(
-                environment_id,
-                core_id,
-                client::NewTerminal {
-                    space_id,
-                    space_name,
-                    folder,
-                    worktree,
-                    command,
-                    name,
-                },
-            )
+            .create_terminal_on_computer(environment_id, core_id, request)
             .await?;
         Ok(edit_response(outcome, Some(core)))
     }
@@ -410,11 +377,6 @@ impl ComputersManager {
         Ok(self.client.reachable_computer(environment_id).await?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn remote_clients(&self) -> BTreeMap<EnvironmentId, EnvironmentClient> {
-        self.client.remote_clients()
-    }
-
     pub async fn resolve_environment_client(
         &self,
         environment_id: Option<&EnvironmentId>,
@@ -423,14 +385,6 @@ impl ComputersManager {
             .client
             .resolve_environment_client(environment_id)
             .await?)
-    }
-
-    pub(crate) fn is_this_computer(&self, environment_id: &EnvironmentId) -> bool {
-        self.client.is_this_computer(environment_id)
-    }
-
-    pub(crate) fn name(&self, environment_id: &EnvironmentId) -> Option<String> {
-        self.client.name(environment_id)
     }
 
     pub fn connected_client(

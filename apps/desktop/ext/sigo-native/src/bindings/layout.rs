@@ -7,7 +7,7 @@ use drop_zone::{DropQuery, DropResult};
 
 use super::signals::latest;
 use crate::binding_id::JsId;
-use crate::composition::{dispatch_desktop_layout_intent, root};
+use crate::composition::dispatch_desktop_layout_intent;
 use crate::layout::LayoutTarget;
 use crate::{AgentAvailabilityVm, LayoutShellSnapshot, ShellError, WorktreeStateVm};
 use nsh_core::prelude::{ModuleCx, Signal, module};
@@ -32,16 +32,11 @@ impl SigoLayout {
 
     /// Dispatches a typed `LayoutShellIntent` and returns the updated snapshot.
     pub async fn dispatch(command: LayoutCommand) -> Result<LayoutShellSnapshot, ShellError> {
-        let active = root()?;
         let intent = command.try_into()?;
-        active
-            .runtime
-            .run_tracked(dispatch_desktop_layout_intent(
-                &active.layout,
-                &active.web_surface,
-                intent,
-            ))
-            .await?
+        run(|active| async move {
+            dispatch_desktop_layout_intent(&active.layout, &active.web_surface, intent).await
+        })
+        .await?
     }
 
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
@@ -52,7 +47,7 @@ impl SigoLayout {
 
     /// Queries coding-agent CLI installation availability on the connected local core (`DP-063`).
     pub async fn agent_availability() -> Result<AgentAvailabilityVm, ShellError> {
-        run(|active| active.layout.agent_availability()).await?
+        run(|active| async move { active.layout.agent_availability().await }).await?
     }
 
     /// Reads what removing the worktree of a Space would mean. Changes nothing.
@@ -65,7 +60,13 @@ impl SigoLayout {
             environment_id: environment_id.into_inner(),
             core_id: core_id.into_inner(),
         };
-        run(|active| active.layout.worktree_state(target, space_id.into_inner())).await?
+        run(|active| async move {
+            active
+                .layout
+                .worktree_state(target, space_id.into_inner())
+                .await
+        })
+        .await?
     }
 
     /// Deletes the worktree of a Space and closes the Space. Its branch stays.
@@ -79,10 +80,11 @@ impl SigoLayout {
             environment_id: environment_id.into_inner(),
             core_id: core_id.into_inner(),
         };
-        run(|active| {
+        run(|active| async move {
             active
                 .layout
                 .remove_worktree(target, space_id.into_inner(), discard_changes)
+                .await
         })
         .await?
     }

@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::ports::{LayoutPort, Registration};
 use block2::RcBlock;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::AnyObject;
@@ -68,14 +69,14 @@ fn resize_key(key_code: u16, modifiers: NSEventModifierFlags, repeat: bool) -> R
 }
 
 /// Installs the monitor once, on the main thread.
-pub(crate) fn install() {
+pub(crate) fn install(ports: Registration) {
     MONITOR.with(|slot| {
         if slot.borrow().is_some() {
             return;
         }
-        let handler = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+        let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit passes a valid event for the duration of the call.
-            if take_event(unsafe { event.as_ref() }) {
+            if take_event(unsafe { event.as_ref() }, &ports) {
                 std::ptr::null_mut()
             } else {
                 event.as_ptr()
@@ -92,7 +93,7 @@ pub(crate) fn install() {
 }
 
 /// Handles `event` in Resize mode. Returns whether nothing else may see it.
-fn take_event(event: &NSEvent) -> bool {
+fn take_event(event: &NSEvent, ports: &Registration) -> bool {
     let kind = event.r#type();
     if kind == NSEventType::KeyUp {
         let key_code = event.keyCode();
@@ -107,22 +108,22 @@ fn take_event(event: &NSEvent) -> bool {
     if !ACTIVE.load(Ordering::Acquire) || !in_stage_window(event) {
         return false;
     }
-    let Ok((spawner, layout)) = crate::layout_handles() else {
+    let Some(layout) = ports.layout() else {
         return false;
     };
-    if !layout.is_resizing_pane() {
+    if !layout.resizing() {
         return false;
     }
     if kind != NSEventType::KeyDown {
-        return match click_target(event, &layout) {
+        return match click_target(event, layout.as_ref()) {
             ClickTarget::TitleRow => false,
             ClickTarget::Divider => {
                 // A drag would start from the sizes before this save.
-                layout.finish_pane_resize(&spawner);
+                layout.finish_resize();
                 true
             }
             ClickTarget::Elsewhere => {
-                layout.finish_pane_resize(&spawner);
+                layout.finish_resize();
                 false
             }
         };
@@ -130,15 +131,15 @@ fn take_event(event: &NSEvent) -> bool {
     let key = resize_key(event.keyCode(), event.modifierFlags(), event.isARepeat());
     match key {
         ResizeKey::Step(direction) => {
-            layout.step_pane_resize(direction);
+            layout.step_resize(direction);
         }
-        ResizeKey::Save => layout.finish_pane_resize(&spawner),
+        ResizeKey::Save => layout.finish_resize(),
         ResizeKey::Cancel => {
-            layout.cancel_pane_resize();
+            layout.cancel_resize();
         }
         ResizeKey::Ignore => {}
         ResizeKey::Shortcut => {
-            layout.finish_pane_resize(&spawner);
+            layout.finish_resize();
             return false;
         }
     }
@@ -158,14 +159,13 @@ enum ClickTarget {
     Elsewhere,
 }
 
-fn click_target(event: &NSEvent, layout: &crate::layout::LayoutController) -> ClickTarget {
+fn click_target(event: &NSEvent, layout: &dyn LayoutPort) -> ClickTarget {
     let Some(stage) = super::divider::live_stage_view() else {
         return ClickTarget::Elsewhere;
     };
     let point = stage.convertPoint_fromView(event.locationInWindow(), None);
     let size = stage.bounds().size;
-    let Some((pane_id, geometry)) =
-        layout.pane_resize_geometry(StageSize::new(size.width, size.height))
+    let Some((pane_id, geometry)) = layout.resize_geometry(StageSize::new(size.width, size.height))
     else {
         return ClickTarget::Elsewhere;
     };

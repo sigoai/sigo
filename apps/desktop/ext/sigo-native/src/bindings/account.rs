@@ -80,7 +80,7 @@ impl SigoAccount {
 
     /// Deletes `service-origin.json` and restores the official Service origin live (`DP-047`).
     pub async fn restore_official_server() -> Result<AccountSnapshot, ShellError> {
-        run(|active| active.account.use_official_service()).await?
+        run(|active| async move { active.account.use_official_service().await }).await?
     }
 
     /// Clears any inline self-host server validation alert (`DP-047`).
@@ -122,14 +122,16 @@ impl SigoAccount {
 
     /// Fetches the zero-wake Cloud computer usage summary.
     pub async fn fetch_cloud_usage() -> Result<CloudUsageSummaryVm, ShellError> {
-        let usage = run(|active| active.account.fetch_cloud_usage()).await??;
+        let usage = run(|active| async move { active.account.fetch_cloud_usage().await }).await??;
         Ok(usage.into())
     }
 
     /// Lists personal access token metadata for the signed-in account.
     pub async fn list_personal_access_tokens()
     -> Result<Vec<PersonalAccessTokenSummaryVm>, ShellError> {
-        let tokens = run(|active| active.account.list_personal_access_tokens()).await??;
+        let tokens =
+            run(|active| async move { active.account.list_personal_access_tokens().await })
+                .await??;
         Ok(tokens.into_iter().map(Into::into).collect())
     }
 

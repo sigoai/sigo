@@ -92,8 +92,8 @@ pub(crate) fn present_for_live_resize(
     CATransaction::commit();
     layer.setPresentsWithTransaction(false);
 
-    if let Ok((_, layout)) = crate::layout_handles() {
-        let _ = layout.record_live_resize_present();
+    if let Some(layout) = shared.ports.layout() {
+        layout.record_resize();
     }
 }
 
@@ -119,6 +119,7 @@ pub(crate) fn apply_solved_stage_geometry(
     CATransaction::setDisableActions(true);
     let mut pending = Vec::new();
     let mut moved = false;
+    let mut layout = None;
 
     for pane_rect in &solved.panes {
         if !pane_rect.visible {
@@ -128,6 +129,9 @@ pub(crate) fn apply_solved_stage_geometry(
         if let Some(surface) = surface
             && !surface.isHiddenOrHasHiddenAncestor()
         {
+            if layout.is_none() {
+                layout = surface.ports().layout();
+            }
             let target_frame = NSRect::new(
                 NSPoint::new(pane_rect.rect.x, pane_rect.rect.y),
                 NSSize::new(pane_rect.rect.width, pane_rect.rect.height),
@@ -194,9 +198,9 @@ pub(crate) fn apply_solved_stage_geometry(
 
     if synchronize
         && moved
-        && let Ok((_, layout)) = crate::layout_handles()
+        && let Some(layout) = layout
     {
-        let _ = layout.record_live_resize_present();
+        layout.record_resize();
     }
 }
 

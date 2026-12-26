@@ -31,6 +31,7 @@ use crate::appkit::webview::window_drag::{self, WINDOW_DRAG_HANDLER_NAME};
 use sigo_web_surface_client::WebHostFailure;
 
 pub(crate) struct DelegateIvars {
+    ports: super::Registration,
     cx: ComponentContext,
     origin_mode: RefCell<WebOriginMode>,
     /// Web surface host generation this view was built for.
@@ -90,8 +91,8 @@ define_class!(
                     origin = %origin_desc,
                     "dropped untrusted WKScriptMessage (possible sandboxed iframe or foreign origin)"
                 );
-                if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                    web_surface.record_blocked_bridge(&origin_desc);
+                if let Some(web_surface) = self.ivars().ports.web() {
+                    web_surface.blocked_bridge(&origin_desc);
                 }
                 return;
             }
@@ -107,10 +108,9 @@ define_class!(
             }
 
             if msg_name == BRIDGE_HANDLER_NAME
-                && let Ok((spawner, web_surface)) = crate::web_surface_handles()
+                && let Some(web_surface) = self.ivars().ports.web()
             {
-                web_surface.handle_incoming_bridge_frame_b64(
-                    &spawner,
+                web_surface.bridge_frame(
                     self.ivars().generation,
                     body_str,
                 );
@@ -154,21 +154,21 @@ define_class!(
                     decide.call((1,));
                 }
                 NavigationDecision::CancelAndOpenExternal => {
-                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                        let _ = web_surface.handle_external_navigation(&url);
+                    if let Some(web_surface) = self.ivars().ports.web() {
+                        web_surface.open_external(&url);
                     }
                     decide.call((0,));
                 }
                 NavigationDecision::CancelAndOpenLink => {
-                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                        let _ = web_surface.handle_link_click(&url);
+                    if let Some(web_surface) = self.ivars().ports.web() {
+                        web_surface.open_link(&url);
                     }
                     decide.call((0,));
                 }
                 NavigationDecision::Cancel => {
                     tracing::warn!(url = %policy::url_for_log(&url), is_main, "blocked disallowed WKWebView navigation");
-                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                        web_surface.record_blocked_navigation(&url);
+                    if let Some(web_surface) = self.ivars().ports.web() {
+                        web_surface.blocked_navigation(&url);
                     }
                     decide.call((0,));
                 }
@@ -187,8 +187,8 @@ define_class!(
         fn did_finish_navigation(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
             let url = web_url_string(web);
             let title = web_title_string(web);
-            if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                web_surface.on_navigation_finished(&url, &title);
+            if let Some(web_surface) = self.ivars().ports.web() {
+                web_surface.loaded(&url, &title);
             }
             self.ivars()
                 .cx
@@ -218,8 +218,8 @@ define_class!(
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn content_process_terminated(&self, _web: &AnyObject) {
             tracing::error!("WKWebView WebContent process terminated");
-            if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                web_surface.on_content_process_terminated(self.ivars().generation);
+            if let Some(web_surface) = self.ivars().ports.web() {
+                web_surface.terminated(self.ivars().generation);
             }
         }
 
@@ -257,19 +257,19 @@ define_class!(
                     }
                 }
                 NavigationDecision::CancelAndOpenExternal => {
-                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                        let _ = web_surface.handle_external_navigation(&url);
+                    if let Some(web_surface) = self.ivars().ports.web() {
+                        web_surface.open_external(&url);
                     }
                 }
                 NavigationDecision::CancelAndOpenLink => {
-                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                        let _ = web_surface.handle_link_click(&url);
+                    if let Some(web_surface) = self.ivars().ports.web() {
+                        web_surface.open_link(&url);
                     }
                 }
                 NavigationDecision::Cancel => {
                     tracing::warn!(url = %policy::url_for_log(&url), "blocked disallowed WKWebView target=_blank popup");
-                    if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                        web_surface.record_blocked_navigation(&url);
+                    if let Some(web_surface) = self.ivars().ports.web() {
+                        web_surface.blocked_navigation(&url);
                     }
                 }
             }
@@ -378,6 +378,7 @@ impl SigoWebDelegate {
         cx: ComponentContext,
         origin_mode: WebOriginMode,
         generation: u64,
+        ports: super::Registration,
     ) -> Retained<Self> {
         let auto_dialog = {
             #[cfg(feature = "automation")]
@@ -394,6 +395,7 @@ impl SigoWebDelegate {
             origin_mode: RefCell::new(origin_mode),
             generation,
             auto_dialog,
+            ports,
         });
         // SAFETY: NSObject designated initializer.
         unsafe { msg_send![super(this), init] }
@@ -414,8 +416,8 @@ impl SigoWebDelegate {
             return;
         }
         tracing::warn!(domain = %domain, code, message = %message, "WKWebView navigation failed");
-        if let Ok((_, web_surface)) = crate::web_surface_handles() {
-            web_surface.on_load_failed(self.ivars().generation, WebHostFailure::Unreachable);
+        if let Some(web_surface) = self.ivars().ports.web() {
+            web_surface.failed(self.ivars().generation, WebHostFailure::Unreachable);
         }
     }
 }

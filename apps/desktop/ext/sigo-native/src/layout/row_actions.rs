@@ -4,7 +4,6 @@
 pub use crate::bindings::layout::snapshot::WorktreeStateVm;
 use sigo_environment_client::{EnvironmentClient, WorktreeRemovalRefusalInfo};
 use sigo_layout_client::{CloseDisposition, LayoutClient, LayoutEditResult};
-use sigo_shell_client::{SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver, terminal_at};
 use sigo_types::id::{SpaceId, TabId, TerminalId};
 
 use super::{LayoutController, LayoutShellSnapshot, LayoutTarget};
@@ -30,68 +29,15 @@ const fn refusal_text(refusal: WorktreeRemovalRefusalInfo) -> &'static str {
 }
 
 impl LayoutController {
-    /// Tells the closes which terminals are agents, and which of those are busy.
-    pub(crate) fn attach_sidebar(
-        &self,
-        sidebar: SliceReceiver<SidebarSpacesSlice>,
-        inbox: SliceReceiver<SidebarInboxSlice>,
-    ) {
-        let _ = self.inner.sidebar.set(sidebar);
-        let _ = self.inner.sidebar_inbox.set(inbox);
-    }
-
-    /// What the sidebar calls a terminal: the name it was given, else the title of its agent, else
-    /// its own title.
-    pub(super) fn title_on_screen(
-        &self,
-        at: &LayoutTarget,
-        terminal_id: &TerminalId,
-    ) -> Option<String> {
-        let sidebar = self.inner.sidebar.get()?.borrow_clone();
-        let row = sidebar
-            .computers
-            .iter()
-            .filter(|computer| computer.environment_id == at.environment_id)
-            .flat_map(|computer| &computer.spaces)
-            .flat_map(|space| &space.terminals)
-            .find(|row| &row.terminal_id == terminal_id && row.core_id == at.core_id)?;
-        if let Some(name) = &row.given_name {
-            return Some(name.clone());
-        }
-        let agents = self.inner.sidebar_inbox.get()?.borrow_clone().entries;
-        agents
-            .into_iter()
-            .find(|agent| terminal_at(at, agent) == Some(terminal_id))
-            .map(|agent| agent.title)
-            .filter(|title| !title.is_empty())
-            .or_else(|| (row.title != terminal_id.as_str()).then(|| row.title.clone()))
-    }
-
     pub(super) async fn close_space(
         &self,
         client: &LayoutClient,
         space_id: SpaceId,
     ) -> Result<LayoutShellSnapshot, ShellError> {
-        let sidebar = self
+        let is_agent = self
             .inner
             .sidebar
-            .get()
-            .map(SliceReceiver::borrow_clone)
-            .unwrap_or_default();
-        let environment_id = self.environment_of_layout();
-        let is_agent = |terminal_id: &TerminalId| {
-            sidebar
-                .computers
-                .iter()
-                .filter(|computer| Some(&computer.environment_id) == environment_id.as_ref())
-                .flat_map(|computer| &computer.spaces)
-                .flat_map(|space| &space.terminals)
-                .any(|terminal| {
-                    terminal.is_agent
-                        && &terminal.terminal_id == terminal_id
-                        && &terminal.core_id == client.core_id()
-                })
-        };
+            .agents(self.environment_of_layout(), client.core_id());
         let closed = client.close_space(space_id, is_agent).await;
         // Also after a failure: some of its tabs may be closed.
         let snapshot = self.reconcile_and_publish().await;

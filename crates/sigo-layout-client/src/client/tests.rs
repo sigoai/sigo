@@ -1377,6 +1377,16 @@ async fn isolated_divider_preview_does_not_publish_or_overwrite_a_concurrent_edi
         .model
         .tab(&SpaceId::from_static("sp-1"), &TabId::from_static("tb-1"))
         .unwrap();
+    let mut preview = client
+        .divider_preview(
+            &SplitId::from_static("row-1"),
+            0,
+            crate::StageSize::new(1120.0, 740.0),
+            true,
+        )
+        .unwrap();
+    let frame = preview.update(48.0);
+    assert!(frame.divider(&SplitId::from_static("row-1"), 0).is_some());
     let mut drag = DividerDragSession::for_split(
         &SpaceId::from_static("sp-1"),
         &TabId::from_static("tb-1"),
@@ -1392,12 +1402,22 @@ async fn isolated_divider_preview_does_not_publish_or_overwrite_a_concurrent_edi
     assert!(!receiver.has_changed().unwrap());
     assert_eq!(client.snapshot().edit_write_count, 0);
 
+    // A different Computer can have the same core and document version.
+    let replacement = LayoutClient::connect_with_ports(
+        CoreId::from_static("core-1"),
+        Arc::new(FakeLayoutServer::new(seed())),
+        Arc::new(MemoryClosedHistoryStore::default()),
+        LayoutClientConfig::default(),
+    )
+    .await
+    .unwrap();
+    preview.commit(&replacement).await.unwrap();
+    assert_eq!(replacement.snapshot().edit_write_count, 0);
+    replacement.shutdown().await;
+
     server.inject_conflict_once();
     let intent = drag.into_resize_intent().unwrap();
-    let error = client
-        .edit_at_version(scene.version, intent.clone())
-        .await
-        .unwrap_err();
+    let error = preview.commit(&client).await.unwrap_err();
     assert!(matches!(
         error,
         LayoutClientError::ConflictExhausted {

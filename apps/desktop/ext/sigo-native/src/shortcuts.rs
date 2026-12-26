@@ -12,13 +12,13 @@ use crate::bindings::shortcuts::{
     preferences::KeyboardPreferences,
 };
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
 
 use crate::ShellRuntime;
 use serde::{Deserialize, Serialize};
 pub use sigo_command_client::ShortcutError;
-use sigo_command_client::{Command, Controller, KeyOwner, PaletteChange};
+use sigo_command_client::{Action, Command, Controller, Direction, DispatchPort, Layout};
 use sigo_layout_client::{CloseDisposition, SplitDirection};
+#[cfg(test)]
 use sigo_terminal_client::KeyMods;
 use sigo_types::id::{PaneId, SpaceId};
 use tokio::sync::watch;
@@ -35,10 +35,6 @@ pub use sigo_command_client::normalize_keystroke;
 use sigo_command_client::{EDITOR_PROTECTED_KEYSTROKES, MACOS_RESERVED_KEYSTROKES};
 use sigo_web_surface_client::PageZoom;
 
-mod palette;
-use palette::palette_key;
-use sigo_command_client::step_selection;
-
 /// Result returned when invoking a native menu item (`DP-108`, `DP-110`, `DP-111`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,7 +47,8 @@ pub struct MenuInvokeResult {
 }
 
 pub use sigo_command_client::ShortcutKeyEvent;
-use sigo_command_client::{encode_and_send_terminal_key, event_to_canonical_keystroke};
+use sigo_command_client::encode_and_send_terminal_key;
+use sigo_types::BoxFuture;
 
 /// Outcome of dispatching a shortcut key event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,79 +62,62 @@ pub struct KeyDispatchOutcome {
     pub snapshot: ShortcutsSnapshot,
 }
 
-impl KeyDispatchOutcome {
-    fn consumed(
-        handled_by: &str,
-        action: impl Into<String>,
-        keystroke: impl Into<String>,
-        snapshot: ShortcutsSnapshot,
-    ) -> Self {
-        Self {
-            handled_by: handled_by.to_owned(),
-            action: action.into(),
-            keystroke: keystroke.into(),
-            consumed: true,
-            sent_to_pty: false,
-            snapshot,
-        }
-    }
-
-    fn pass_through(
-        handled_by: &str,
-        keystroke: impl Into<String>,
-        snapshot: ShortcutsSnapshot,
-    ) -> Self {
-        Self {
-            handled_by: handled_by.to_owned(),
-            action: String::new(),
-            keystroke: keystroke.into(),
-            consumed: false,
-            sent_to_pty: false,
-            snapshot,
-        }
-    }
-}
-
 /// Native composition adapter for the single command owner and its effect ports.
 #[derive(Clone)]
 pub struct ShortcutsController {
     client: Controller,
-    scratch: Arc<OnceLock<ScratchController>>,
-    sidebar_chrome: Arc<OnceLock<SidebarChromeController>>,
+    scratch: Option<ScratchController>,
+    sidebar_chrome: Option<SidebarChromeController>,
 }
 
 impl ShortcutsController {
-    pub(crate) fn from_env(runtime: &ShellRuntime) -> Self {
-        Self::with_runtime(runtime, resolve_data_dir())
-    }
-
-    pub(crate) fn with_runtime(runtime: &ShellRuntime, dir: PathBuf) -> Self {
+    pub(crate) fn start_client(runtime: &ShellRuntime, dir: PathBuf) -> Controller {
         let (client, owner) = Controller::new(dir);
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             shutdown.run_until_cancelled(owner).await;
         });
-        Self::with_client(client)
+        client
     }
 
-    fn with_client(client: Controller) -> Self {
+    pub(crate) fn new(
+        client: Controller,
+        scratch: ScratchController,
+        sidebar_chrome: SidebarChromeController,
+    ) -> Self {
         Self {
             client,
-            scratch: Arc::new(OnceLock::new()),
-            sidebar_chrome: Arc::new(OnceLock::new()),
+            scratch: Some(scratch),
+            sidebar_chrome: Some(sidebar_chrome),
         }
     }
 
-    pub fn attach_scratch(&self, scratch: ScratchController) {
-        let _ = self.scratch.set(scratch);
+    #[cfg(test)]
+    pub(crate) fn from_env(runtime: &ShellRuntime) -> Self {
+        Self::with_runtime(runtime, resolve_data_dir())
     }
 
-    pub fn attach_sidebar_chrome(&self, sidebar_chrome: SidebarChromeController) {
-        let _ = self.sidebar_chrome.set(sidebar_chrome);
+    #[cfg(test)]
+    pub(crate) fn with_runtime(runtime: &ShellRuntime, dir: PathBuf) -> Self {
+        Self::with_client(Self::start_client(runtime, dir))
+    }
+
+    #[cfg(test)]
+    fn with_client(client: Controller) -> Self {
+        Self {
+            client,
+            scratch: None,
+            sidebar_chrome: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn client(&self) -> &Controller {
+        &self.client
     }
 
     fn scratch_owns_focus(&self) -> Option<&ScratchController> {
-        let scratch = self.scratch.get()?;
+        let scratch = self.scratch.as_ref()?;
         let snap = scratch.snapshot();
         (snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target)).then_some(scratch)
     }
@@ -312,642 +292,184 @@ impl ShortcutsController {
         layout: &LayoutController,
         workbench: &WorkbenchManager,
     ) -> Result<MenuInvokeResult, ShortcutError> {
-        let current = self.client.snapshot();
-        let live_layout = layout.snapshot();
-        let current_space_id = if live_layout.active_space_id.is_empty() {
-            current.menu_target_space_id.clone().into()
-        } else {
-            live_layout.active_space_id.clone()
+        let port = DesktopPort {
+            shortcuts: self,
+            layout,
+            workbench,
         };
-
-        let availability = sigo_command_client::menu_availability(
-            &current,
-            item_id,
-            expected_generation,
-            expected_space_id,
-            current_space_id.as_ref(),
-        );
-        let outcome = match availability {
-            sigo_command_client::MenuAvailability::Stale => "stale",
-            sigo_command_client::MenuAvailability::Unavailable => "unavailable",
-            sigo_command_client::MenuAvailability::Enabled => {
-                if self
-                    .execute_command_action(item_id.as_ref(), layout, workbench)
-                    .await?
-                {
-                    "executed"
-                } else {
-                    "unavailable"
-                }
-            }
-        };
-        let updated = self
-            .apply(Command::CommandResult {
-                action: item_id.as_ref().to_owned(),
-                outcome,
-            })
+        let result = self
+            .client
+            .invoke_menu_item(item_id, expected_generation, expected_space_id, &port)
             .await?;
         Ok(MenuInvokeResult {
             item_id: item_id.clone().into(),
-            outcome: outcome.to_owned(),
-            executed: outcome == "executed",
-            menu_generation: updated.menu_generation,
-            target_space_id: current_space_id,
+            outcome: result.outcome.to_owned(),
+            executed: result.outcome == "executed",
+            menu_generation: result.menu_generation,
+            target_space_id: result.target_space_id.into(),
         })
     }
 
-    /// Dispatches a keyboard event through the live registered NSH keymap, diagnostic capture,
-    /// Command palette key grammar, and enhanced terminal pass-through (`DP-104..111`, `DP-113..117`).
     pub async fn dispatch_key_event(
         &self,
         event: ShortcutKeyEvent,
         layout: &LayoutController,
         workbench: &WorkbenchManager,
     ) -> Result<KeyDispatchOutcome, ShortcutError> {
-        let keystroke = event_to_canonical_keystroke(&event);
-        let current = self.client.snapshot();
-        let mut owner = sigo_command_client::key_owner(&current, &event, &keystroke);
-        if matches!(owner, KeyOwner::Palette) {
-            if let Some(outcome) = self
-                .handle_palette_key(&event, &keystroke, layout, workbench)
-                .await?
-            {
-                return Ok(outcome);
-            }
-            if event.focus == "paletteSearch" {
-                return Ok(KeyDispatchOutcome::pass_through(
-                    "palette-input",
-                    keystroke,
-                    self.snapshot(),
-                ));
-            }
-            owner = sigo_command_client::route_binding(&current, &event, &keystroke);
-        }
-        match owner {
-            KeyOwner::Ime => {
-                let updated = if matches!(
-                    current.palette_quick_switch_phase,
-                    sigo_command_client::QuickSwitchPhase::Held
-                        | sigo_command_client::QuickSwitchPhase::Switching
-                ) {
-                    self.apply(Command::Palette(PaletteChange::QuickSwitch(
-                        sigo_command_client::QuickSwitchPhase::Open,
-                    )))
-                    .await?
-                } else {
-                    current.into()
-                };
-                return Ok(KeyDispatchOutcome::pass_through("ime", keystroke, updated));
-            }
-            KeyOwner::QuickSwitchRelease => return self.handle_quick_switch_release(layout).await,
-            KeyOwner::Release | KeyOwner::None | KeyOwner::Palette => {
-                return Ok(KeyDispatchOutcome::pass_through(
-                    "none",
-                    keystroke,
-                    current.into(),
-                ));
-            }
-            KeyOwner::Diagnostic => {
-                return self
-                    .record_diagnostic_press(&event, &keystroke, &current)
-                    .await;
-            }
-            KeyOwner::Editor => {
-                return Ok(KeyDispatchOutcome::pass_through(
-                    "editor",
-                    keystroke,
-                    current.into(),
-                ));
-            }
-            KeyOwner::Binding(binding) => {
-                // Respect NSH `repeat: false` (`DP-108` held New Space creates only one Space;
-                // `DP-110` held `Cmd+B` toggles sidebar once).
-                if event.repeat && !binding.repeat {
-                    return Ok(KeyDispatchOutcome::consumed(
-                        "keymap-repeat-ignored",
-                        binding.action.clone(),
-                        keystroke,
-                        current.into(),
-                    ));
-                }
-                let executed = self
-                    .execute_command_action(&binding.action, layout, workbench)
-                    .await?;
-                let updated = self
-                    .apply(Command::CommandResult {
-                        action: binding.action.clone(),
-                        outcome: if executed { "executed" } else { "unavailable" },
-                    })
-                    .await?;
-                return Ok(KeyDispatchOutcome::consumed(
-                    "keymap",
-                    binding.action,
-                    keystroke,
-                    updated,
-                ));
-            }
-
-            KeyOwner::Terminal => {
-                let target_pane = event
-                    .pane_id
-                    .clone()
-                    .or_else(|| layout.snapshot().focused_pane_id.into_option());
-                if let Some(pane_id) = target_pane
-                    && let Some(pane) = workbench.terminal_pane(&pane_id)
-                {
-                    let sent = encode_and_send_terminal_key(&pane, &event);
-                    return Ok(KeyDispatchOutcome {
-                        handled_by: String::from("terminal"),
-                        action: String::new(),
-                        keystroke,
-                        consumed: sent,
-                        sent_to_pty: sent,
-                        snapshot: self.snapshot(),
-                    });
-                }
-            }
-        }
-        Ok(KeyDispatchOutcome::pass_through(
-            "none",
-            keystroke,
-            self.snapshot(),
-        ))
-    }
-
-    async fn handle_quick_switch_release(
-        &self,
-        layout: &LayoutController,
-    ) -> Result<KeyDispatchOutcome, ShortcutError> {
-        let snap = self.snapshot();
-        match snap.palette_quick_switch_phase {
-            QuickSwitchPhase::Held => {
-                // Releasing Cmd after a single Cmd+P keeps the Spaces scope open for typing/Enter (`DP-105`).
-                let updated = self
-                    .apply(Command::Palette(PaletteChange::QuickSwitch(
-                        QuickSwitchPhase::Open.into(),
-                    )))
-                    .await?;
-                Ok(KeyDispatchOutcome::consumed(
-                    "palette-quick-switch",
-                    "keep-open",
-                    "meta",
-                    updated,
-                ))
-            }
-            QuickSwitchPhase::Switching => {
-                if let Some(target_space) = layout.snapshot().spaces.into_iter().find_map(|space| {
-                    (space.id.as_str() == snap.palette_selected_id.as_str())
-                        .then(|| space.id.into_inner())
-                }) {
-                    let _ = layout
-                        .dispatch_intent_async(LayoutShellIntent::SelectSpace {
-                            target: None,
-                            space_id: target_space.clone(),
-                        })
-                        .await
-                        .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                    self.record_space_visit(&target_space).await?;
-                }
-                let updated = self.close_palette().await?;
-                Ok(KeyDispatchOutcome::consumed(
-                    "palette-quick-switch",
-                    "commit-space",
-                    "meta",
-                    updated,
-                ))
-            }
-            _ => Ok(KeyDispatchOutcome::pass_through("none", "meta", snap)),
-        }
-    }
-
-    async fn handle_palette_key(
-        &self,
-        event: &ShortcutKeyEvent,
-        keystroke: &str,
-        layout: &LayoutController,
-        workbench: &WorkbenchManager,
-    ) -> Result<Option<KeyDispatchOutcome>, ShortcutError> {
-        let snap = self.snapshot();
-
-        let handled = |handler: &str, action: &str, snapshot| {
-            Ok(Some(KeyDispatchOutcome::consumed(
-                handler, action, keystroke, snapshot,
-            )))
+        let port = DesktopPort {
+            shortcuts: self,
+            layout,
+            workbench,
         };
+        let outcome = self.client.dispatch_key_event(&event, &port).await?;
+        Ok(KeyDispatchOutcome {
+            handled_by: outcome.handled_by.to_owned(),
+            action: outcome.action,
+            keystroke: outcome.keystroke,
+            consumed: outcome.consumed,
+            sent_to_pty: outcome.sent_to_pty,
+            snapshot: outcome.snapshot.into(),
+        })
+    }
+}
 
-        // DP-116: Inside palette search input, `Ctrl+J` / `Ctrl+K` / `Ctrl+N` / `Ctrl+P` always
-        // navigate results and MUST NOT re-trigger `command-palette` or close the palette.
-        if event.modifiers == KeyMods::CTRL
-            && matches!(
-                event.key.to_ascii_lowercase().as_str(),
-                "j" | "k" | "n" | "p"
-            )
-        {
-            let delta: isize = if matches!(event.key.to_ascii_lowercase().as_str(), "j" | "n") {
-                1
-            } else {
-                -1
-            };
-            let candidates = self.palette_navigable_ids(layout);
-            let next = step_selection(&candidates, snap.palette_selected_id.as_str(), delta);
-            let updated = self
-                .apply(Command::Palette(PaletteChange::Select(
-                    next.or_else(|| snap.palette_selected_id.into_inner()),
-                )))
-                .await?;
-            return handled(
-                "palette-navigation",
-                if delta > 0 {
-                    "palette-next-item"
-                } else {
-                    "palette-prev-item"
-                },
-                updated,
-            );
-        }
+struct DesktopPort<'a> {
+    shortcuts: &'a ShortcutsController,
+    layout: &'a LayoutController,
+    workbench: &'a WorkbenchManager,
+}
 
-        // DP-105: `Cmd+P` inside Spaces scope advances quick-switch on non-repeat press.
-        let search_spaces_keystroke = snap
-            .registered_bindings
-            .iter()
-            .find(|b| b.action == "search-spaces")
-            .map_or_else(
-                || String::from("cmd+p"),
-                |b| normalize_keystroke(&b.keystroke),
-            );
-        if keystroke == search_spaces_keystroke
-            && snap.palette_scope_stack.last().map(String::as_str) == Some("spaces")
-        {
-            if event.repeat {
-                // Repeat NEVER arms quick-switch (`DP-105`).
-                return handled("palette-quick-switch", "repeat-ignored", snap);
-            }
-            let ordered = self.ordered_spaces(layout);
-            let next = step_selection(&ordered, snap.palette_selected_id.as_str(), 1);
-            let updated = self
-                .apply(Command::Palette(PaletteChange::AdvanceSpace(
-                    next.and_then(|id| palette_key(&id).into_inner()),
-                )))
-                .await?;
-            return handled("palette-quick-switch", "advance-space", updated);
-        }
-
-        // DP-106 / SIGO-741: `Cmd+K` inside the palette toggles the selected item's Actions panel
-        // instead of closing the palette.
-        if keystroke == "cmd+k" && !event.repeat {
-            let updated = self
-                .apply(Command::Palette(PaletteChange::ToggleActions))
-                .await?;
-            return handled("palette-actions", "toggle-actions", updated);
-        }
-
-        // DP-104: `Tab` drills into the selected Space (`inside:<spaceId>`).
-        if event.key == "Tab" && event.modifiers == KeyMods::NONE {
-            let layout_snap = layout.snapshot();
-            let target_space = layout_snap
+impl DesktopPort<'_> {
+    fn targets(&self, snapshot: crate::layout::LayoutShellSnapshot) -> Layout {
+        Layout {
+            active: snapshot.active_space_id.into_inner(),
+            focused: snapshot.focused_pane_id.into_inner(),
+            spaces: snapshot
                 .spaces
-                .iter()
-                .find(|space| space.id.as_str() == snap.palette_selected_id.as_str())
-                .map(|space| space.id.as_ref())
-                .or_else(|| layout_snap.active_space_id.as_ref());
-            if let Some(space_id) = target_space {
-                let first_tab = layout_snap
-                    .tabs
-                    .first()
-                    .map(|tab| palette_key(tab.id.as_ref()))
-                    .unwrap_or_default();
-                let updated = self
-                    .apply(Command::Palette(PaletteChange::PushScope {
-                        scope: format!("inside:{space_id}"),
-                        first: first_tab.into_inner(),
-                    }))
-                    .await?;
-                return handled("palette-grammar", "push-scope", updated);
-            }
-        }
-
-        // DP-104 / DP-105 / DP-106: `Escape` cancels armed quick-switch (closing palette),
-        // closes Actions panel, clears query, pops scope, or closes palette restoring terminal focus.
-        if event.key == "Escape" && matches!(event.modifiers, KeyMods::NONE | KeyMods::SUPER) {
-            if snap.palette_quick_switch_phase == QuickSwitchPhase::Switching {
-                let restore = snap.palette_restore_pane_id;
-                let updated = self.close_palette().await?;
-                if let Some(pane) = restore.as_ref() {
-                    workbench.focus_pane_if_present(pane);
-                }
-                return handled("palette-quick-switch", "cancel-quick-switch", updated);
-            }
-            if snap.palette.actions_open {
-                let updated = self
-                    .apply(Command::Palette(PaletteChange::CloseActions))
-                    .await?;
-                return handled("palette-grammar", "close-actions", updated);
-            }
-            if !snap.palette_query.is_empty() {
-                let updated = self
-                    .apply(Command::Palette(PaletteChange::ClearQuery))
-                    .await?;
-                return handled("palette-grammar", "clear-query", updated);
-            }
-            if !snap.palette_scope_stack.is_empty() {
-                let updated = self
-                    .apply(Command::Palette(PaletteChange::PopScope))
-                    .await?;
-                return handled("palette-grammar", "pop-scope", updated);
-            }
-            let restore = snap.palette_restore_pane_id;
-            let updated = self.close_palette().await?;
-            if let Some(pane) = restore.as_ref() {
-                workbench.focus_pane_if_present(pane);
-            }
-            return handled("palette-grammar", "close-palette", updated);
-        }
-
-        // `Enter`: commit currently selected Space or Tab and close palette.
-        if event.key == "Enter" && event.modifiers == KeyMods::NONE {
-            let layout_snap = layout.snapshot();
-            let selected = snap.palette_selected_id.as_str();
-            if let Some(space) = layout_snap
-                .spaces
-                .iter()
-                .find(|space| space.id.as_str() == selected)
-            {
-                let selected = space.id.as_ref();
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::SelectSpace {
-                        target: None,
-                        space_id: selected.clone(),
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                self.record_space_visit(selected).await?;
-                return handled(
-                    "palette-commit",
-                    "select-space",
-                    self.close_palette().await?,
-                );
-            }
-            if let Some(tab) = layout_snap
+                .into_iter()
+                .map(|space| space.id.into_inner())
+                .collect(),
+            tabs: snapshot
                 .tabs
-                .iter()
-                .find(|tab| tab.id.as_str() == selected)
-            {
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::SelectTab {
-                        space_id: None,
-                        tab_id: tab.id.as_ref().clone(),
-                        restored: false,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                return handled("palette-commit", "select-tab", self.close_palette().await?);
-            }
-        }
-
-        Ok(None)
-    }
-
-    async fn record_diagnostic_press(
-        &self,
-        event: &ShortcutKeyEvent,
-        keystroke: &str,
-        snap: &sigo_command_client::ShortcutsSnapshot,
-    ) -> Result<KeyDispatchOutcome, ShortcutError> {
-        let (owner, action, executable) = sigo_command_client::diagnostic_press(
-            snap,
-            event,
-            keystroke,
-            PageZoom::from_keystroke(keystroke).is_some(),
-        );
-        let updated = self
-            .apply(Command::DiagnosticPress {
-                chord: keystroke.to_owned(),
-                owner,
-                action: action.clone(),
-                executable,
-            })
-            .await?;
-        Ok(KeyDispatchOutcome::consumed(
-            "diagnostic",
-            action,
-            keystroke,
-            updated,
-        ))
-    }
-
-    async fn execute_command_action(
-        &self,
-        action: &str,
-        layout: &LayoutController,
-        workbench: &WorkbenchManager,
-    ) -> Result<bool, ShortcutError> {
-        let layout_snap = layout.snapshot();
-        match action {
-            "command-palette" => {
-                let _ = self.open_palette("", layout_snap.focused_pane_id).await?;
-                Ok(true)
-            }
-            "search-commands" => {
-                let _ = self
-                    .open_palette("commands", layout_snap.focused_pane_id)
-                    .await?;
-                Ok(true)
-            }
-            "search-spaces" => {
-                let ordered = self.ordered_spaces(layout);
-                let first = ordered.first().map(palette_key).unwrap_or_default();
-                let _ = self
-                    .open_palette("spaces", layout_snap.focused_pane_id)
-                    .await?;
-                let _ = self
-                    .apply(Command::Palette(PaletteChange::Select(first.into_inner())))
-                    .await?;
-                Ok(true)
-            }
-            "keyboard-settings" => {
-                let _ = self
-                    .set_settings_state(true, String::from("keyboard"))
-                    .await?;
-                Ok(true)
-            }
-            "settings" => {
-                let _ = self.set_settings_state(true, String::new()).await?;
-                Ok(true)
-            }
-            "toggle-sidebar" => {
-                if let Some(sidebar_chrome) = self.sidebar_chrome.get() {
-                    sidebar_chrome.toggle_sidebar().await;
-                }
-                Ok(true)
-            }
-            "toggle-scratch" => {
-                if let Some(scratch) = self.scratch.get() {
-                    let _ = scratch.toggle_and_wait().await;
-                }
-                Ok(true)
-            }
-            "new-space" => {
-                let before_ids: std::collections::HashSet<SpaceId> = layout_snap
-                    .spaces
-                    .iter()
-                    .map(|space| space.id.as_ref().clone())
-                    .collect();
-                let mut next = layout
-                    .dispatch_intent_async(LayoutShellIntent::CreateSpace {
-                        name: None,
-                        folder: None,
-                        command: None,
-                        environment_id: None,
-                        machine_id: None,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                if let Some(created) = next
-                    .spaces
-                    .iter()
-                    .find(|space| !before_ids.contains(space.id.as_ref()))
-                    .map(|space| space.id.as_ref().clone())
-                    && next.active_space_id.as_ref() != Some(&created)
-                {
-                    next = layout
-                        .dispatch_intent_async(LayoutShellIntent::SelectSpace {
-                            target: None,
-                            space_id: created,
-                        })
-                        .await
-                        .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                }
-                if let Some(space) = next.active_space_id.as_ref() {
-                    self.record_space_visit(space).await?;
-                }
-                Ok(true)
-            }
-            "new-terminal" => {
-                let target_space = layout_snap.active_space_id;
-                if target_space.is_empty() {
-                    return Ok(false);
-                }
-                let _ = self
-                    .set_new_terminal_dialog_state(true, target_space.as_ref())
-                    .await?;
-                Ok(true)
-            }
-            "split-right" | "split-down" | "split-left" | "split-up" => {
-                if !layout.can_split_focused_terminal() {
-                    return Ok(false);
-                }
-                let direction = match action {
-                    "split-right" => SplitDirection::Right,
-                    "split-down" => SplitDirection::Down,
-                    "split-left" => SplitDirection::Left,
-                    _ => SplitDirection::Up,
-                };
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::CreateSplit {
-                        pane_id: None,
-                        direction,
-                        command: None,
-                        name: None,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "toggle-pane-zoom" => {
-                if let Some(scratch) = self.scratch_owns_focus() {
-                    let _ = scratch.toggle_zoom().await;
-                    return Ok(true);
-                }
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::ToggleZoomPane)
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "font-increase" => {
-                let _ = workbench
-                    .step_terminal_font_size(1)
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "font-decrease" => {
-                let _ = workbench
-                    .step_terminal_font_size(-1)
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            "font-reset" => {
-                let _ = workbench
-                    .step_terminal_font_size(0)
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            select_tab
-                if select_tab.starts_with("select-tab-") || select_tab == "select-last-tab" =>
-            {
-                let tabs = layout.snapshot().tabs;
-                let target = match select_tab.strip_prefix("select-tab-") {
-                    None => tabs.last(),
-                    Some(position) => position
-                        .parse::<usize>()
-                        .ok()
-                        .and_then(|position| tabs.get(position.checked_sub(1)?)),
-                };
-                let Some(tab) = target else {
-                    return Ok(false);
-                };
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::SelectTab {
-                        space_id: None,
-                        tab_id: tab.id.as_ref().clone(),
-                        restored: false,
-                    })
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
-            _ => {
-                let Some(intent) = layout_intent(action) else {
-                    return Ok(false);
-                };
-                layout
-                    .dispatch_intent_async(intent)
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-                Ok(true)
-            }
+                .into_iter()
+                .map(|tab| tab.id.into_inner())
+                .collect(),
+            terminals: snapshot
+                .panes
+                .into_iter()
+                .filter_map(|pane| pane.terminal_id.into_inner())
+                .collect(),
+            can_split: self.layout.can_split_focused_terminal(),
+            scratch_focused: self.shortcuts.scratch_owns_focus().is_some(),
         }
     }
 }
 
-fn layout_intent(action: &str) -> Option<LayoutShellIntent> {
-    Some(match action {
-        "new-tab" => LayoutShellIntent::CreateTab {
-            target: None,
-            space_id: None,
-            command: None,
-            name: None,
-        },
-        "close-pane" => LayoutShellIntent::ClosePane {
-            space_id: None,
-            tab_id: None,
-            pane_id: None,
-            disposition: Some(CloseDisposition::Keep),
-        },
-        "close-tab" => LayoutShellIntent::CloseTab {
-            space_id: None,
-            tab_id: None,
-            disposition: Some(CloseDisposition::Keep),
-        },
-        "reopen-closed" => LayoutShellIntent::ReopenClosed,
-        "previous-tab" => LayoutShellIntent::StepTab { delta: -1 },
-        "next-tab" => LayoutShellIntent::StepTab { delta: 1 },
-        "previous-pane" => LayoutShellIntent::StepPaneFocus { delta: -1 },
-        "next-pane" => LayoutShellIntent::StepPaneFocus { delta: 1 },
-        "insert-file" => LayoutShellIntent::InsertFile { pane_id: None },
-        "copy-terminal-id" => LayoutShellIntent::CopyTerminalId { terminal_id: None },
-        _ => return None,
-    })
+impl DispatchPort for DesktopPort<'_> {
+    fn layout(&self) -> Layout {
+        self.targets(self.layout.snapshot())
+    }
+
+    fn dispatch(&self, action: Action) -> BoxFuture<'_, Result<Layout, ShortcutError>> {
+        Box::pin(async move {
+            let intent = match action {
+                Action::ToggleSidebar => {
+                    if let Some(sidebar) = &self.shortcuts.sidebar_chrome {
+                        sidebar.toggle_sidebar().await;
+                    }
+                    return Ok(self.layout());
+                }
+                Action::ToggleScratch => {
+                    if let Some(scratch) = &self.shortcuts.scratch {
+                        let _ = scratch.toggle_and_wait().await;
+                    }
+                    return Ok(self.layout());
+                }
+                Action::ToggleScratchZoom => {
+                    if let Some(scratch) = &self.shortcuts.scratch {
+                        let _ = scratch.toggle_zoom().await;
+                    }
+                    return Ok(self.layout());
+                }
+                Action::Font(delta) => {
+                    self.workbench
+                        .step_terminal_font_size(delta)
+                        .map_err(|error| ShortcutError::Dispatch(error.to_string()))?;
+                    return Ok(self.layout());
+                }
+                Action::NewSpace => LayoutShellIntent::CreateSpace {
+                    name: None,
+                    folder: None,
+                    command: None,
+                    environment_id: None,
+                    machine_id: None,
+                },
+                Action::NewTab => LayoutShellIntent::CreateTab {
+                    target: None,
+                    space_id: None,
+                    command: None,
+                    name: None,
+                },
+                Action::ClosePane => LayoutShellIntent::ClosePane {
+                    space_id: None,
+                    tab_id: None,
+                    pane_id: None,
+                    disposition: Some(CloseDisposition::Keep),
+                },
+                Action::CloseTab => LayoutShellIntent::CloseTab {
+                    space_id: None,
+                    tab_id: None,
+                    disposition: Some(CloseDisposition::Keep),
+                },
+                Action::ReopenClosed => LayoutShellIntent::ReopenClosed,
+                Action::StepTab(delta) => LayoutShellIntent::StepTab { delta },
+                Action::StepPane(delta) => LayoutShellIntent::StepPaneFocus { delta },
+                Action::InsertFile => LayoutShellIntent::InsertFile { pane_id: None },
+                Action::CopyTerminalId => LayoutShellIntent::CopyTerminalId { terminal_id: None },
+                Action::SelectSpace(space_id) => LayoutShellIntent::SelectSpace {
+                    target: None,
+                    space_id,
+                },
+                Action::SelectTab(tab_id) => LayoutShellIntent::SelectTab {
+                    space_id: None,
+                    tab_id,
+                    restored: false,
+                },
+                Action::Split(direction) => LayoutShellIntent::CreateSplit {
+                    pane_id: None,
+                    direction: match direction {
+                        Direction::Right => SplitDirection::Right,
+                        Direction::Left => SplitDirection::Left,
+                        Direction::Up => SplitDirection::Up,
+                        Direction::Down => SplitDirection::Down,
+                    },
+                    command: None,
+                    name: None,
+                },
+                Action::ToggleZoom => LayoutShellIntent::ToggleZoomPane,
+            };
+            let snapshot = self
+                .layout
+                .dispatch_intent_async(intent)
+                .await
+                .map_err(|error| ShortcutError::Dispatch(error.to_string()))?;
+            Ok(self.targets(snapshot))
+        })
+    }
+
+    fn focus(&self, pane: &PaneId) {
+        self.workbench.focus_pane_if_present(pane);
+    }
+
+    fn send_key(&self, pane: &PaneId, event: &ShortcutKeyEvent) -> Option<bool> {
+        self.workbench
+            .terminal_pane(pane)
+            .map(|pane| encode_and_send_terminal_key(&pane, event))
+    }
+
+    fn page_zoom(&self, keystroke: &str) -> bool {
+        PageZoom::from_keystroke(keystroke).is_some()
+    }
 }
 
 pub(crate) fn resolve_data_dir() -> PathBuf {

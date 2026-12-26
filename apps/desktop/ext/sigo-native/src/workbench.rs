@@ -8,23 +8,21 @@ use crate::binding_id::OptionalJsId;
 use crate::bundled_runtime::BundledRuntime;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError, ShellSnapshot, ShellStore};
-use crate::terminal_interactions::{
-    DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
-};
+use crate::terminal_interactions::{DropOutcome, LinkActivationOutcome, PasteOutcome};
 #[cfg(feature = "automation")]
 use serde_json::{Value, json};
 use sigo_environment_client::{
     ChannelError, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
-    EnvironmentClientError, FilesTarget, HelloInfo, SocketEndpoint, WindowDemand, WindowForeground,
-    default_local_state_dir, resolve_local_socket_endpoint,
+    EnvironmentClientError, FilesTarget, HelloInfo, SocketEndpoint, default_local_state_dir,
+    resolve_local_socket_endpoint,
 };
 #[cfg(test)]
 use sigo_environment_client::{ComputerOrigin, CoreLocation};
 pub use sigo_environment_client::{ConnectedCoreHandle, ReachableComputer};
 pub use sigo_shell_client::workbench::{ActiveCatalog, computer_label, computer_offline};
 use sigo_shell_client::workbench::{MountPane, Workbench, WorkbenchError};
-use sigo_terminal_client::{LinkTarget, TerminalAddress, TerminalPane};
-use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
+use sigo_terminal_client::{LinkTarget, TerminalPane};
+use sigo_types::id::{CoreId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -147,6 +145,14 @@ pub struct WorkbenchManager {
     inner: Arc<WorkbenchInner>,
 }
 
+impl std::ops::Deref for WorkbenchManager {
+    type Target = Workbench;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner.client
+    }
+}
+
 impl WorkbenchManager {
     pub(crate) fn store(&self) -> &ShellStore {
         &self.inner.store
@@ -188,28 +194,6 @@ impl WorkbenchManager {
         &self.inner.bundled_runtime
     }
 
-    /// Returns the terminal interaction controller (clipboard, settings, File Peek, Secure Input).
-    #[must_use]
-    pub fn interactions(&self) -> &TerminalInteractionController {
-        self.inner.client.interactions()
-    }
-
-    /// Returns the shared workbench window demand owner (`ADR-0093`, `SIGO-1146`).
-    #[must_use]
-    pub fn window_demand(&self) -> WindowDemand {
-        self.inner.client.window_demand()
-    }
-
-    /// Returns whether the workbench window is in front of the user (SIGO-1202).
-    #[must_use]
-    pub fn window_foreground(&self) -> WindowForeground {
-        self.inner.client.window_foreground()
-    }
-
-    pub async fn pause_window_work(&self) {
-        self.inner.client.pause_window_work().await;
-    }
-
     pub async fn resume_window_work(&self) -> Result<(), ShellError> {
         Ok(self.inner.client.resume_window_work().await?)
     }
@@ -222,10 +206,7 @@ impl WorkbenchManager {
 
     /// Pastes clipboard contents into `pane` and refreshes the shell snapshot.
     pub fn paste_into_pane(&self, pane: &TerminalPane) -> Result<PasteOutcome, ShellError> {
-        #[cfg(target_os = "macos")]
-        if crate::layout_handles()
-            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
-        {
+        if self.layout_input().blocks(pane.pane_id()) {
             return Err(ShellError::Workbench(String::from(
                 "Wait for the focused terminal before pasting.",
             )));
@@ -240,12 +221,7 @@ impl WorkbenchManager {
 
     /// Pastes `text` into `pane` and refreshes the shell snapshot. An error means nothing was sent.
     pub fn paste_text_into_pane(&self, pane: &TerminalPane, text: &str) -> Result<(), ShellError> {
-        #[cfg(target_os = "macos")]
-        let waiting = crate::layout_handles()
-            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()));
-        #[cfg(not(target_os = "macos"))]
-        let waiting = false;
-        if waiting || pane.paste_text(text) == 0 {
+        if self.layout_input().blocks(pane.pane_id()) || pane.paste_text(text) == 0 {
             return Err(ShellError::Workbench(String::from(
                 "Wait for the focused terminal before inserting text.",
             )));
@@ -260,10 +236,7 @@ impl WorkbenchManager {
         pane: &TerminalPane,
         paths: &[PathBuf],
     ) -> Result<DropOutcome, ShellError> {
-        #[cfg(target_os = "macos")]
-        if crate::layout_handles()
-            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
-        {
+        if self.layout_input().blocks(pane.pane_id()) {
             return Err(ShellError::Workbench(String::from(
                 "Wait for the focused terminal before dropping files.",
             )));
@@ -360,33 +333,6 @@ impl WorkbenchManager {
         self.inner.viewer_fit_locked.load(Ordering::Acquire)
     }
 
-    /// Subscribes to local Environment + active core connection events (consumed by `LayoutController`).
-    #[must_use]
-    pub fn subscribe_connected_core(&self) -> watch::Receiver<Option<ConnectedCoreHandle>> {
-        self.inner.client.subscribe_connected_core()
-    }
-
-    /// Subscribes to active Environment bindings (initial connect, replacement, or offline teardown).
-    #[must_use]
-    pub fn subscribe_environment(&self) -> watch::Receiver<Option<EnvironmentClient>> {
-        self.inner.client.subscribe_environment()
-    }
-
-    /// Changes when another Sigo takes the place of this Computer in the Account, or it gets it back.
-    pub(crate) fn subscribe_superseded(&self) -> watch::Receiver<bool> {
-        self.inner.client.subscribe_superseded()
-    }
-
-    pub(crate) fn observe_superseded(&self, superseded: bool) {
-        self.inner.client.observe_superseded(superseded);
-    }
-
-    /// Returns the currently connected Environment + core handle, if any.
-    #[must_use]
-    pub fn connected_core(&self) -> Option<ConnectedCoreHandle> {
-        self.inner.client.connected_core()
-    }
-
     /// Environment and core of the current layout scene, for Files requests started by the window.
     pub fn files_target(&self) -> Result<FilesTarget, EnvironmentClientError> {
         let handle = self
@@ -450,41 +396,9 @@ impl WorkbenchManager {
             .activate_layout_target(handle, Some(catalog));
     }
 
-    pub(crate) fn release_front(&self) {
-        self.inner.client.release_front();
-    }
-
-    #[must_use]
-    pub fn catalog_terminals(&self) -> Vec<(TerminalId, String, String, bool)> {
-        self.inner.client.catalog_terminals()
-    }
-
-    #[must_use]
-    pub fn state_dir(&self) -> PathBuf {
-        self.inner.client.state_dir()
-    }
-
     #[must_use]
     pub fn active_environment(&self) -> Option<EnvironmentClient> {
         self.inner.client.local_environment()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn bind_environment(&self, env: EnvironmentClient) {
-        self.inner.client.bind_environment(env);
-    }
-
-    #[must_use]
-    pub fn local_environment(&self) -> Option<EnvironmentClient> {
-        self.inner.client.local_environment()
-    }
-
-    pub fn allow_local_connection(&self, allowed: bool) {
-        self.inner.client.allow_local_connection(allowed);
-    }
-
-    pub fn set_all_pane_input_gated(&self, gated: bool) {
-        self.inner.client.set_all_pane_input_gated(gated);
     }
 
     pub async fn recover_terminal_session(&self) -> Result<(), ShellError> {
@@ -499,29 +413,10 @@ impl WorkbenchManager {
         Ok(())
     }
 
-    pub async fn disconnect_local(&self) {
-        self.inner.client.disconnect_local().await;
-    }
-
     pub async fn ensure_local_environment(&self) -> Result<EnvironmentClient, ShellError> {
         let env = self.inner.client.ensure_local_environment().await?;
         let _ = self.sync_store_snapshot();
         Ok(env)
-    }
-
-    #[must_use]
-    pub fn terminal_pane(&self, pane_id: &PaneId) -> Option<Arc<TerminalPane>> {
-        self.inner.client.terminal_pane(pane_id)
-    }
-
-    pub(crate) fn pane_showing(&self, address: &TerminalAddress) -> Option<Arc<TerminalPane>> {
-        self.inner.client.pane_showing(address)
-    }
-
-    pub fn unmount_fallback_panes_for_terminal(&self, terminal_id: &TerminalId) {
-        self.inner
-            .client
-            .unmount_fallback_panes_for_terminal(terminal_id);
     }
 
     /// Returns (or creates) the shared render metrics record for `pane_id`.
@@ -750,10 +645,6 @@ impl WorkbenchManager {
         self.inner.client.shutdown().await;
     }
 
-    pub(crate) async fn has_unopened_connection(&self) -> bool {
-        self.inner.client.has_unopened_connection().await
-    }
-
     pub async fn mount_overlay_pane(
         &self,
         pane_id: PaneId,
@@ -772,21 +663,6 @@ impl WorkbenchManager {
             .await?;
         let _ = self.sync_store_snapshot();
         Ok(())
-    }
-
-    pub(crate) async fn mount_layout_pane(
-        &self,
-        environment_id: &EnvironmentId,
-        core_id: &CoreId,
-        pane_id: PaneId,
-        terminal_id: TerminalId,
-        visible: bool,
-    ) -> Result<(), ShellError> {
-        Ok(self
-            .inner
-            .client
-            .mount_layout_pane(environment_id, core_id, pane_id, terminal_id, visible)
-            .await?)
     }
 
     /// Returns the latest shell store snapshot without mutating state.
@@ -818,13 +694,6 @@ impl WorkbenchManager {
         let _ = self.inner.client.focus_pane(pane_id);
     }
 
-    /// Updates visibility of `pane_id` if currently mounted.
-    pub fn set_pane_visibility_if_present(&self, pane_id: &PaneId, visible: bool) {
-        if let Some(pane) = self.terminal_pane(pane_id) {
-            pane.set_visible(visible);
-        }
-    }
-
     /// Covers or uncovers the screen of a pane that the layout shows, for example with Chat.
     pub fn set_pane_drawn(&self, pane_id: &PaneId, drawn: bool) {
         if let Some(pane) = self.terminal_pane(pane_id) {
@@ -841,24 +710,12 @@ impl WorkbenchManager {
         self.sync_store_snapshot()
     }
 
-    /// The user turned to this pane (opened, selected or focused it): it takes control. Restoring
-    /// focus or showing a pane without the user is passive and does not come here (ADR-0095).
-    pub fn attend_pane(&self, pane_id: &PaneId) {
-        self.inner.client.attend_pane(pane_id);
-    }
-
     /// Releases every mounted terminal pane upon leaving the terminal view (`DP-075`), sending
     /// `UpstreamRecord::Unmount` so connected phones immediately drop `"This computer"` from
     /// viewer presence.
     pub fn leave_terminal_view(&self) -> Result<ShellSnapshot, ShellError> {
         self.inner.client.leave_terminal_view();
         self.sync_store_snapshot()
-    }
-
-    /// Returns the aggregated canonical viewer presence label across active panes (decision 0063).
-    #[must_use]
-    pub fn active_viewers_label(&self) -> Option<String> {
-        self.inner.client.active_viewers_label()
     }
 
     fn unmount_pane(&self, pane_id: &PaneId) -> Result<(), ShellError> {
@@ -880,10 +737,6 @@ impl WorkbenchManager {
             }
         }
         Ok(())
-    }
-
-    pub(crate) fn take_input_refusal(&self, visible: &[PaneId]) -> bool {
-        self.inner.client.take_input_refusal(visible)
     }
 }
 
