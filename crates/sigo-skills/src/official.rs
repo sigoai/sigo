@@ -152,8 +152,8 @@ pub(crate) fn get_official_skill(slug: &str) -> Option<&'static OfficialSkillDef
 }
 
 /// Looks up one built-in Official skill by slug or `official:<slug>` ID.
-pub(crate) fn find_official_skill(slug_or_id: &str) -> Option<&'static OfficialSkillDef> {
-    let clean = slug_or_id.strip_prefix("official:").unwrap_or(slug_or_id);
+pub(crate) fn find_official_skill(reference: &str) -> Option<&'static OfficialSkillDef> {
+    let clean = reference.strip_prefix("official:").unwrap_or(reference);
     get_official_skill(clean)
 }
 

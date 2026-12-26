@@ -2,6 +2,8 @@
 //! HMAC-SHA-256 verification, and webhook URL/dedup helpers matching `@sigo/routines` and
 //! `@sigo/cloud-environments/contract` (`sealed-box.ts` & `vault.ts`).
 
+use sigo_types::id::{WebhookDeliveryId, WebhookRouteId};
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -320,15 +322,15 @@ fn derive_box_key_iv_aad(
     shared_secret: &[u8],
     ephemeral_public: &[u8],
     recipient_public: &[u8],
-    route_id: &str,
+    route_id: &WebhookRouteId,
 ) -> Result<BoxKeyMaterial, RoutineCryptoError> {
     let mut salt_bytes = Vec::with_capacity(64);
     salt_bytes.extend_from_slice(ephemeral_public);
     salt_bytes.extend_from_slice(recipient_public);
 
-    let mut info = Vec::with_capacity(32 + route_id.len());
+    let mut info = Vec::with_capacity(32 + route_id.as_str().len());
     info.extend_from_slice(b"Sigo webhook sealed-box v1\0");
-    info.extend_from_slice(route_id.as_bytes());
+    info.extend_from_slice(route_id.as_str().as_bytes());
 
     let prk = Salt::new(HKDF_SHA256, &salt_bytes).extract(shared_secret);
     let info_slices = [info.as_slice()];
@@ -344,11 +346,11 @@ fn derive_box_key_iv_aad(
     let aes_key = SecretKey32::try_from(aes_bytes.as_slice()).map_err(|_| wrong_length())?;
     let iv: [u8; 12] = iv_bytes.try_into().map_err(|_| wrong_length())?;
 
-    let mut aad = Vec::with_capacity(1 + 32 + 32 + route_id.len());
+    let mut aad = Vec::with_capacity(1 + 32 + 32 + route_id.as_str().len());
     aad.push(1u8);
     aad.extend_from_slice(ephemeral_public);
     aad.extend_from_slice(recipient_public);
-    aad.extend_from_slice(route_id.as_bytes());
+    aad.extend_from_slice(route_id.as_str().as_bytes());
 
     Ok(BoxKeyMaterial { aes_key, iv, aad })
 }
@@ -358,7 +360,7 @@ fn derive_box_key_iv_aad(
 pub(crate) fn open_webhook_payload(
     private_key_pkcs8_b64: &str,
     ingress_public_key: &str,
-    route_id: &str,
+    route_id: &WebhookRouteId,
     sealed_box: &SealedBoxWire,
 ) -> Result<WebhookPlaintextEnvelope, RoutineCryptoError> {
     if sealed_box.version != 1 {
@@ -435,7 +437,7 @@ pub(crate) fn open_webhook_payload(
 /// Seals a `WebhookPlaintextEnvelope` for a recipient X25519 `ingress_public_key` and `route_id`.
 pub fn seal_webhook_payload(
     ingress_public_key: &str,
-    route_id: &str,
+    route_id: &WebhookRouteId,
     payload: &WebhookPlaintextEnvelope,
 ) -> Result<SealedBoxWire, RoutineCryptoError> {
     let recipient_bytes = URL_SAFE_NO_PAD
@@ -527,7 +529,7 @@ pub(crate) fn verify_webhook_hmac(
 /// Derives a deterministic deduplication key for an inbound webhook delivery matching TS
 /// `extractWebhookDedupKey`.
 pub(crate) fn extract_webhook_dedup_key(
-    delivery_id: &str,
+    delivery_id: &WebhookDeliveryId,
     headers: &BTreeMap<String, String>,
     raw_body: &[u8],
 ) -> String {
@@ -539,7 +541,7 @@ pub(crate) fn extract_webhook_dedup_key(
             return format!("{name}:{val}");
         }
     }
-    let trimmed_id = delivery_id.trim();
+    let trimmed_id = delivery_id.as_str().trim();
     if !trimmed_id.is_empty() {
         return format!("delivery:{trimmed_id}");
     }
@@ -751,7 +753,7 @@ mod tests {
         assert_eq!(mat.token_hash.len(), 64);
         assert_eq!(mat.ingress_public_key.len(), 43);
 
-        let route_id = "11111111-2222-4333-8444-555555555555";
+        let route_id = &"11111111-2222-4333-8444-555555555555".parse().unwrap();
         let mut headers = BTreeMap::new();
         headers.insert("x-github-delivery".to_owned(), "evt-123".to_owned());
         let env = WebhookPlaintextEnvelope {
@@ -778,7 +780,7 @@ mod tests {
             open_webhook_payload(
                 mat.ingress_private_key_pkcs8_b64.expose_secret(),
                 &mat.ingress_public_key,
-                "99999999-2222-4333-8444-555555555555",
+                &"99999999-2222-4333-8444-555555555555".parse().unwrap(),
                 &boxed,
             )
             .is_err()
@@ -809,7 +811,7 @@ mod tests {
 
         headers.insert("X-GitHub-Delivery".to_owned(), "del-99".to_owned());
         assert_eq!(
-            extract_webhook_dedup_key("uuid-1", &headers, body),
+            extract_webhook_dedup_key(&"uuid-1".parse().unwrap(), &headers, body),
             "x-github-delivery:del-99"
         );
         assert_eq!(

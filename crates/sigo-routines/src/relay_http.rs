@@ -1,6 +1,8 @@
 //! Signed Service/Relay webhook HTTP adapter for `sigo-runtime` (reads `environment.sqlite` in
 //! `query_only` mode without mutating daemon state).
 
+use sigo_types::id::{BotId, EnvironmentId, WebhookDeliveryId, WebhookRouteId};
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -47,9 +49,9 @@ impl RelayWebhookHttpClient {
     /// Registers a sealed webhook route on the linked Service (`POST /v1/webhooks/routes`).
     pub(crate) async fn register_route(
         &self,
-        route_id: String,
-        bot_id: String,
-        environment_id: String,
+        route_id: WebhookRouteId,
+        bot_id: BotId,
+        environment_id: EnvironmentId,
         ingress_public_key: String,
         token_hash: String,
     ) -> bool {
@@ -61,13 +63,9 @@ impl RelayWebhookHttpClient {
             return false;
         };
         let req = RegisterWebhookRouteRequest {
-            route_id,
-            bot_id,
-            environment_id: if environment_id.is_empty() {
-                creds.environment_id
-            } else {
-                environment_id
-            },
+            route_id: route_id.into_inner(),
+            bot_id: bot_id.into_inner(),
+            environment_id: environment_id.into_inner(),
             ingress_public_key,
             token_hash,
         };
@@ -94,7 +92,7 @@ impl RelayWebhookHttpClient {
     }
 
     /// Acknowledges a sealed webhook delivery via the signed HTTP fallback endpoint.
-    pub(crate) async fn ack_delivery(&self, delivery_id: &str) -> bool {
+    pub(crate) async fn ack_delivery(&self, delivery_id: &WebhookDeliveryId) -> bool {
         let creds = read_environment_credentials(&self.state_dir).await;
         let Some(creds) = creds else {
             return false;
@@ -103,7 +101,7 @@ impl RelayWebhookHttpClient {
             return false;
         };
         client
-            .ack_webhook_delivery(&creds.signer, &creds.environment_id, delivery_id)
+            .ack_webhook_delivery(&creds.signer, &creds.environment_id, delivery_id.as_str())
             .await
             .unwrap_or(false)
     }

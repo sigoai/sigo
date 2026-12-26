@@ -1,6 +1,8 @@
 //! Cron & interval schedule evaluation, deterministic FNV-1a condition stagger, and trigger
 //! formatting.
 
+use sigo_types::id::RoutineId;
+
 use std::collections::BTreeSet;
 
 use sigo_protocol::routines::v1::{
@@ -324,9 +326,9 @@ pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: UnixMs) -> 
 }
 
 /// Computes a deterministic FNV-1a stagger offset in milliseconds matching TS `computeStaggerOffsetMs`.
-pub fn compute_stagger_offset_ms(routine_id: &str, poll_interval_ms: i64) -> i64 {
+pub fn compute_stagger_offset_ms(routine_id: &RoutineId, poll_interval_ms: i64) -> i64 {
     let mut hash: u32 = 2_166_136_261;
-    for unit in routine_id.encode_utf16() {
+    for unit in routine_id.as_str().encode_utf16() {
         hash ^= u32::from(unit);
         hash = hash.wrapping_mul(16_777_619);
     }
@@ -340,7 +342,7 @@ pub fn compute_stagger_offset_ms(routine_id: &str, poll_interval_ms: i64) -> i64
 
 /// Computes the initial `next_run_at` when a Routine is created, updated, or toggled.
 pub fn initial_next_run_at(
-    routine_id: &str,
+    routine_id: &RoutineId,
     trigger: &RoutineTrigger,
     enabled: bool,
     now_ms: UnixMs,
@@ -521,11 +523,11 @@ mod tests {
             Some(UnixMs(13_500))
         );
 
-        let stagger = compute_stagger_offset_ms("rtn_abcdef012345", 60_000);
+        let stagger = compute_stagger_offset_ms(&"rtn_abcdef012345".parse().unwrap(), 60_000);
         assert!((0..15_000).contains(&stagger));
         assert_eq!(
             stagger,
-            compute_stagger_offset_ms("rtn_abcdef012345", 60_000)
+            compute_stagger_offset_ms(&"rtn_abcdef012345".parse().unwrap(), 60_000)
         );
     }
 }
