@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_protocol::environment::v1::PeerEnvironmentTarget;
+use crate::model::Target;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
@@ -15,7 +15,7 @@ use crate::prepare::run_prepare;
 
 pub(crate) enum PoolCommand {
     Prepare {
-        target: PeerEnvironmentTarget,
+        target: Target,
         timeout: Duration,
         reply: oneshot::Sender<PrepareOutcome>,
     },
@@ -55,17 +55,13 @@ enum ActorTask {
 }
 
 struct WaitEntry {
-    target: PeerEnvironmentTarget,
+    target: Target,
     timeout: Duration,
     reply: oneshot::Sender<PrepareOutcome>,
 }
 
 impl WaitEntry {
-    fn new(
-        target: PeerEnvironmentTarget,
-        timeout: Duration,
-        reply: oneshot::Sender<PrepareOutcome>,
-    ) -> Self {
+    fn new(target: Target, timeout: Duration, reply: oneshot::Sender<PrepareOutcome>) -> Self {
         Self {
             target,
             timeout,
@@ -143,10 +139,7 @@ impl Actor {
                 timeout,
                 reply,
             } => {
-                let Ok(environment) = target.environment_id.parse() else {
-                    let _ = reply.send(PrepareOutcome::Error("failed"));
-                    return;
-                };
+                let environment = target.environment_id.clone();
                 let key: PeerLockKey = (target.service_origin.clone(), environment);
                 let entry = WaitEntry::new(target.clone(), timeout, reply);
                 if let Some(in_flight) = self.in_flight.get_mut(&key) {
@@ -226,12 +219,7 @@ impl Actor {
         }
     }
 
-    fn spawn_prepare(
-        &mut self,
-        key: PeerLockKey,
-        target: PeerEnvironmentTarget,
-        timeout: Duration,
-    ) {
+    fn spawn_prepare(&mut self, key: PeerLockKey, target: Target, timeout: Duration) {
         let config = self.config.clone();
         let identity = Arc::clone(&self.identity);
         let tx = self.tx.clone();

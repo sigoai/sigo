@@ -4,14 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use sigo_channel::error::MuxError;
-use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::session::{MuxSession, MuxStream};
-use sigo_protocol::METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS;
-use sigo_protocol::environment::v1::{
-    EnvironmentServiceClient, GetRemoteStatusResponse, PingRequest,
-};
-use sigo_rpc::{OpenHeader, RpcCallOptions, RpcClient, RpcError, encode_open_header, new_trace_id};
+use crate::model::RemoteStatus;
+use sigo_channel::session::MuxSession;
+use sigo_rpc::{RpcClient, RpcError};
 use sigo_types::id::{AccountId, EnvironmentId};
 use sigo_types::sync::MutexExt;
 
@@ -19,9 +14,6 @@ pub(crate) const MAX_CACHED_PEERS: usize = 32;
 
 /// How long a call that broke off waits for its channel to report its own close.
 const CLOSE_SETTLE: Duration = Duration::from_millis(500);
-
-/// How long a Computer that left a call without an answer has to answer a ping.
-const PING_TIMEOUT_MS: u64 = 5_000;
 
 /// Cached session identity: `(service_origin, account, linked_at, source_gen, target_env,
 /// target_gen, target_public_key)`.
@@ -84,20 +76,6 @@ impl CachedRemotePeer {
         }
     }
 
-    /// Whether the other Computer still answers on this channel. An error is an answer too.
-    pub(crate) async fn answers(&self) -> bool {
-        let opts = RpcCallOptions {
-            deadline_ms: PING_TIMEOUT_MS,
-            ..Default::default()
-        };
-        !matches!(
-            EnvironmentServiceClient::new(self.rpc.clone())
-                .ping(&PingRequest {}, opts)
-                .await,
-            Err(RpcError::DeadlineExceeded | RpcError::Mux(_))
-        )
-    }
-
     pub(crate) fn pending_snapshot(&self) -> Option<(String, i64)> {
         self.pending.lock_unpoisoned().clone()
     }
@@ -105,26 +83,12 @@ impl CachedRemotePeer {
     pub(crate) fn set_pending(&self, next: Option<(String, i64)>) {
         *self.pending.lock_unpoisoned() = next;
     }
-
-    pub(crate) fn open_target_terminal_records_stream(&self) -> Result<MuxStream, MuxError> {
-        let header = OpenHeader {
-            method: METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS.to_owned(),
-            deadline_ms: 0,
-            trace_id: new_trace_id().to_string(),
-        };
-        let metadata = encode_open_header(&header);
-        self.session.open_stream(
-            &StreamOptions::new(StreamPriority::InteractiveTerminal)
-                .with_compressible(false)
-                .with_metadata(metadata),
-        )
-    }
 }
 
 pub(crate) struct ReadyRemotePeer {
     pub(crate) scope: PeerScopeKey,
     pub(crate) peer: Arc<CachedRemotePeer>,
-    pub(crate) status: GetRemoteStatusResponse,
+    pub(crate) status: RemoteStatus,
     pub(crate) source_id: EnvironmentId,
     pub(crate) source_generation: String,
     pub(crate) target_generation: String,
@@ -133,5 +97,52 @@ pub(crate) struct ReadyRemotePeer {
 pub(crate) enum PrepareOutcome {
     Ready(Box<ReadyRemotePeer>),
     Pending { code: String, expires_at_ms: i64 },
-    Error(&'static str),
+    Error(PrepareFailure),
+}
+
+/// Failures keep their underlying cause until a peer outcome is projected at the RPC boundary.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum PrepareFailure {
+    #[error("Could not prepare the remote Computer.")]
+    Failed,
+    #[error("Invalid remote Computer target.")]
+    InvalidTarget(#[source] sigo_types::id::IdError),
+    #[error("The Computers are linked to different accounts.")]
+    AccountMismatch,
+    #[error("Sign in to the Service again.")]
+    SignInRequired,
+    #[error("The Computer's account link changed.")]
+    LinkChanged,
+    #[error("The remote Computer revoked this device.")]
+    DeviceRevoked,
+    #[error("The remote Computer is offline.")]
+    Offline,
+    #[error("The Computers use different protocol versions.")]
+    Protocol(&'static str),
+    #[error("Could not verify the account link.")]
+    Service(#[source] sigo_service_client::ServiceError),
+    #[error("Could not establish a Relay connection.")]
+    Relay(#[source] sigo_relay_initiator::RelayInitiatorError),
+    #[error("Could not check the pending approval.")]
+    Approval(#[source] sigo_relay_initiator::RelayInitiatorError),
+    #[error("Could not read the remote Computer's status.")]
+    Status(#[source] RpcError),
+}
+
+impl PrepareFailure {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::Failed | Self::InvalidTarget(_) | Self::Service(_) | Self::Approval(_) => {
+                "failed"
+            }
+            Self::AccountMismatch => "account_mismatch",
+            Self::SignInRequired => "sign_in_required",
+            Self::LinkChanged => "link_changed",
+            Self::DeviceRevoked => "device_revoked",
+            Self::Offline => "computer_offline",
+            Self::Protocol(code) => code,
+            Self::Relay(err) => err.wire_code(),
+            Self::Status(err) => crate::prepare::status_refusal(err).unwrap_or("computer_offline"),
+        }
+    }
 }
