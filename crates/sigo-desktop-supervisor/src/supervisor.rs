@@ -11,11 +11,11 @@ use self::retry::LostConnection;
 pub use self::snapshot::{ConnectionState, Snapshot, Surface};
 pub use self::stream::StreamPort;
 
-use crate::host_service::{HostService, HostServiceStore};
+use crate::host_service::{HostService, HostServiceStore, UpdateFailure};
 use sigo_environment_client::{
     BackoffConfig, CoreHealthEvent, CoreHealthSnapshot, CorePowerEvent, CorePowerReport,
-    CoreStateSnapshot, DegradedCapabilityInfo, EnvironmentClient, EnvironmentConnectionSnapshot,
-    PowerMonitor, PrepareRestartInfo, jitter_seed,
+    CoreStateSnapshot, DegradedCapabilityInfo, EnvironmentClient, EnvironmentClientError,
+    EnvironmentConnectionSnapshot, PowerMonitor, PrepareRestartInfo, jitter_seed,
 };
 use sigo_types::BoxFuture;
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -24,15 +24,34 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+/// Failures across the Host supervision boundary retain their source until the shell presents them.
+#[derive(Debug, thiserror::Error)]
+pub enum SupervisorError {
+    #[error("The supervisor stopped. Reopen Sigo and try again.")]
+    Stopped,
+    #[error("The computer is busy. Try again when the current action finishes.")]
+    Busy,
+    #[error("Local environment not connected. Reconnect this computer and try again.")]
+    NoEnvironment,
+    #[error("Local core is not responding. Choose a core or try again.")]
+    CoreUnavailable,
+    #[error("{0}")]
+    Environment(#[from] EnvironmentClientError),
+    #[error("{0}")]
+    Service(#[from] UpdateFailure),
+    #[error("{0}")]
+    Workbench(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// The workbench and menu bar are owned by other Desktop contexts (ADR-0103).
 pub trait SupervisorPort: Send + Sync {
     fn surface(&self, service: &HostService, reached: bool) -> Surface;
     fn gate_input(&self, gated: bool);
-    fn open_workbench(&self) -> BoxFuture<'_, Result<(), String>>;
+    fn open_workbench(&self) -> BoxFuture<'_, Result<(), SupervisorError>>;
     fn disconnect(&self) -> BoxFuture<'_, ()>;
     fn has_unopened_connection(&self) -> BoxFuture<'_, bool>;
     fn resume_window(&self) -> BoxFuture<'_, ()>;
-    fn recover_terminals(&self, remount: bool) -> BoxFuture<'_, Result<(), String>>;
+    fn recover_terminals(&self, remount: bool) -> BoxFuture<'_, Result<(), SupervisorError>>;
     fn sync_shell(&self);
     fn disable_login(&self) -> BoxFuture<'_, ()>;
 }
@@ -53,11 +72,11 @@ enum Command {
     Reach(bool),
     StateDirChanged,
     Sync(oneshot::Sender<()>),
-    Read(oneshot::Sender<Result<CoreStateSnapshot, String>>),
+    Read(oneshot::Sender<Result<CoreStateSnapshot, SupervisorError>>),
     Action(Action, oneshot::Sender<()>),
     Restart(
         Option<String>,
-        oneshot::Sender<Result<PrepareRestartInfo, String>>,
+        oneshot::Sender<Result<PrepareRestartInfo, SupervisorError>>,
     ),
     Health(CoreHealthEvent, oneshot::Sender<()>),
     Power(
@@ -137,14 +156,13 @@ impl Supervisor {
     async fn ask<T>(
         &self,
         command: impl FnOnce(oneshot::Sender<T>) -> Command,
-    ) -> Result<T, String> {
-        let stopped = || String::from("The supervisor stopped. Reopen Sigo and try again.");
+    ) -> Result<T, SupervisorError> {
         let (tx, rx) = oneshot::channel();
         self.commands
             .send(command(tx))
             .await
-            .map_err(|_| stopped())?;
-        rx.await.map_err(|_| stopped())
+            .map_err(|_| SupervisorError::Stopped)?;
+        rx.await.map_err(|_| SupervisorError::Stopped)
     }
 
     pub async fn start(&self, stream: Arc<dyn StreamPort>, state_dir: PathBuf) {
@@ -159,12 +177,12 @@ impl Supervisor {
         let _ = self.commands.send(Command::Reach(online)).await;
     }
 
-    pub async fn sync(&self) -> Result<Snapshot, String> {
+    pub async fn sync(&self) -> Result<Snapshot, SupervisorError> {
         self.ask(Command::Sync).await?;
         Ok(self.snapshot())
     }
 
-    pub async fn core_state(&self) -> Result<CoreStateSnapshot, String> {
+    pub async fn core_state(&self) -> Result<CoreStateSnapshot, SupervisorError> {
         self.ask(Command::Read).await?
     }
 
@@ -173,7 +191,10 @@ impl Supervisor {
         self.snapshot()
     }
 
-    pub async fn restart(&self, executable: Option<String>) -> Result<PrepareRestartInfo, String> {
+    pub async fn restart(
+        &self,
+        executable: Option<String>,
+    ) -> Result<PrepareRestartInfo, SupervisorError> {
         self.ask(|reply| Command::Restart(executable, reply))
             .await?
     }
@@ -182,11 +203,11 @@ impl Supervisor {
         &self,
         event: CorePowerEvent,
         at: Option<i64>,
-    ) -> Result<CorePowerReport, String> {
+    ) -> Result<CorePowerReport, SupervisorError> {
         self.ask(|reply| Command::Power(event, at, reply)).await
     }
 
-    pub async fn health(&self, event: CoreHealthEvent) -> Result<Snapshot, String> {
+    pub async fn health(&self, event: CoreHealthEvent) -> Result<Snapshot, SupervisorError> {
         self.ask(|reply| Command::Health(event, reply)).await?;
         Ok(self.snapshot())
     }
@@ -217,10 +238,10 @@ enum Recovery {
 }
 
 enum Completed {
-    Action(Result<(), String>, oneshot::Sender<()>),
+    Action(Result<(), SupervisorError>, oneshot::Sender<()>),
     Restart(
-        Result<PrepareRestartInfo, String>,
-        oneshot::Sender<Result<PrepareRestartInfo, String>>,
+        Result<PrepareRestartInfo, SupervisorError>,
+        oneshot::Sender<Result<PrepareRestartInfo, SupervisorError>>,
     ),
     Read {
         version: u64,
@@ -228,7 +249,7 @@ enum Completed {
         env: EnvironmentClient,
         generation: u64,
         degraded: Option<Vec<DegradedCapabilityInfo>>,
-        core: Result<CoreStateSnapshot, String>,
+        core: Result<CoreStateSnapshot, SupervisorError>,
         reply: ReadReply,
     },
     Health(
@@ -247,7 +268,7 @@ enum Completed {
 enum ReadReply {
     Automatic,
     Sync(oneshot::Sender<()>),
-    State(oneshot::Sender<Result<CoreStateSnapshot, String>>),
+    State(oneshot::Sender<Result<CoreStateSnapshot, SupervisorError>>),
 }
 
 pub struct SupervisorTask {

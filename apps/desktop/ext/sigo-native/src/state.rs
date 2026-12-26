@@ -59,6 +59,10 @@ pub enum ShellError {
     #[error("workbench error: {0}")]
     Workbench(String),
 
+    /// Supervision keeps the underlying Environment or workbench error available to callers.
+    #[error("workbench error: {0}")]
+    Supervisor(#[from] sigo_desktop_supervisor::supervisor::SupervisorError),
+
     /// A typed split placement failure for `Open as pane`.
     #[error("split placement failed: {detail}")]
     SplitPlacement {

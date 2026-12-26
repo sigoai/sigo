@@ -16,7 +16,7 @@ use crate::workbench::WorkbenchManager;
 use nsh_core::prelude::PropEnum;
 use serde::{Deserialize, Serialize};
 use sigo_desktop_supervisor::host_service_port::SystemHostService;
-use sigo_desktop_supervisor::supervisor::{Action, Snapshot, Supervisor};
+use sigo_desktop_supervisor::supervisor::{Action, Snapshot, Supervisor, SupervisorError};
 use sigo_environment_client::{
     CoreHealthEvent, CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo,
     CoreStateSnapshot, DegradedCapabilityInfo, EnvironmentClient, HostDaemonStatusInfo,
@@ -233,7 +233,7 @@ impl ComputerController {
             .sync()
             .await
             .map(Into::into)
-            .map_err(ShellError::Workbench)
+            .map_err(ShellError::from)
     }
 
     pub async fn prepare_restart(
@@ -243,7 +243,7 @@ impl ComputerController {
         self.supervisor
             .restart(next_executable)
             .await
-            .map_err(ShellError::Workbench)
+            .map_err(ShellError::from)
     }
 
     /// Queries `CoreManagementService/GetLocalEnvironment` (`DP-029`).
@@ -251,14 +251,12 @@ impl ComputerController {
         let env = self.require_env()?;
         env.get_local_environment()
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+            .map_err(SupervisorError::from)
+            .map_err(ShellError::from)
     }
 
     pub async fn get_core_state(&self) -> Result<CoreStateSnapshot, ShellError> {
-        self.supervisor
-            .core_state()
-            .await
-            .map_err(ShellError::Workbench)
+        self.supervisor.core_state().await.map_err(ShellError::from)
     }
 
     /// Selects a local core socket via `CoreManagementService/SelectCore` (`DP-010`, `DP-029`).
@@ -267,7 +265,8 @@ impl ComputerController {
         let outcome = env
             .select_core(socket)
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            .map_err(SupervisorError::from)
+            .map_err(ShellError::from)?;
         if outcome == CoreSelectOutcomeInfo::Selected {
             let _ = self.get_core_state().await;
         }
@@ -279,7 +278,8 @@ impl ComputerController {
         let env = self.require_env()?;
         env.get_core_log()
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+            .map_err(SupervisorError::from)
+            .map_err(ShellError::from)
     }
 
     pub async fn report_power(
@@ -290,7 +290,7 @@ impl ComputerController {
         self.supervisor
             .power(event, at_ms)
             .await
-            .map_err(ShellError::Workbench)
+            .map_err(ShellError::from)
     }
 
     /// Queries `CoreManagementService/GetHostDaemonStatus` (`DP-029`).
@@ -298,7 +298,8 @@ impl ComputerController {
         let env = self.require_env()?;
         env.get_host_daemon_status()
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
+            .map_err(SupervisorError::from)
+            .map_err(ShellError::from)
     }
 
     pub async fn retry_core_connection(&self) -> Result<ComputerSnapshot, ShellError> {
@@ -397,13 +398,13 @@ impl ComputerController {
             .health(event)
             .await
             .map(Into::into)
-            .map_err(ShellError::Workbench)
+            .map_err(ShellError::from)
     }
 
     fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
         self.workbench
             .active_environment()
-            .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
+            .ok_or_else(|| SupervisorError::NoEnvironment.into())
     }
 
     fn spawn_account_watcher(&self, runtime: &ShellRuntime) {
@@ -470,7 +471,10 @@ mod tests {
             UpdaterStore::disabled(store, &runtime),
         );
         let result = runtime.handle().block_on(controller.prepare_restart(None));
-        assert!(result.is_err());
+        assert!(matches!(
+            result,
+            Err(ShellError::Supervisor(SupervisorError::NoEnvironment))
+        ));
         assert!(!controller.snapshot().planned_restart_in_flight);
     }
 }
