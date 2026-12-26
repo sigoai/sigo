@@ -5,8 +5,8 @@ use std::path::Path;
 
 use serde_json::json;
 use sigo_protocol::bots::v1::{
-    ChecklistFinding, GetBotRequest, GetBotResponse, LocalTaskState, TaskAttemptState,
-    bots_service::methods as bots_methods, delivery_evidence::Changes,
+    ChecklistCheck, ChecklistFinding, GetBotRequest, GetBotResponse, LocalTaskState,
+    TaskAttemptState, bots_service::methods as bots_methods, delivery_evidence::Changes,
 };
 use sigo_rpc::RpcCallOptions;
 
@@ -92,7 +92,11 @@ fn the_owner_gets_the_result_although_sigo_ended_three_times() {
             };
             let paths: Vec<_> = changes.files.iter().map(|file| &file.path).collect();
             assert_eq!(paths, ["login.txt"]);
-            let findings: Vec<_> = evidence.checks.iter().map(|it| it.finding()).collect();
+            let findings: Vec<_> = evidence
+                .checks
+                .iter()
+                .map(ChecklistCheck::finding)
+                .collect();
             assert_eq!(findings, [ChecklistFinding::NotVerified]);
             assert_eq!(bench.terminals().len(), 1);
 
