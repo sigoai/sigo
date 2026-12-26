@@ -193,7 +193,7 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | "list_routines"
         | "connectors_open_settings_card" => Some(ToolEffect::Read),
         "bot_create_task" | "bot_dispatch_task" | "bot_present_result" | "bot_restart_task"
-        | "bot_stop_task" => Some(ToolEffect::Foreman),
+        | "bot_stop_task" | "bot_answer_request" => Some(ToolEffect::Foreman),
         "bot_update_memory"
         | "save_skill"
         | "propose_routine_create"

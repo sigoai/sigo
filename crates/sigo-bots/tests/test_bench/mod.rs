@@ -427,6 +427,18 @@ impl Reply {
         self
     }
 
+    /// Ends with an error, as a model that is overloaded.
+    pub(crate) fn fail(mut self) -> Self {
+        self.steps.push(json!({ "do": "fail" }));
+        self
+    }
+
+    /// Does nothing until [`Script::wake`], as a model that hangs.
+    pub(crate) fn hang(mut self) -> Self {
+        self.steps.push(json!({ "do": "hang" }));
+        self
+    }
+
     pub(crate) fn say(mut self, text: &str) -> Self {
         self.steps.push(json!({ "do": "say", "text": text }));
         self
@@ -633,7 +645,7 @@ impl Script {
         lines[0].command.token.clone()
     }
 
-    /// Ends [`Step::Quiet`].
+    /// Ends [`Step::Quiet`] and [`Reply::hang`].
     pub(crate) fn wake(&self) {
         fs::write(self.base.with_extension("wake"), "").unwrap();
     }

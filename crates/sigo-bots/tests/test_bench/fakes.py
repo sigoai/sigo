@@ -53,6 +53,12 @@ def claim(folder, fits):
     return None
 
 
+def wait_for(path):
+    while not os.path.exists(path):
+        time.sleep(0.02)
+    os.remove(path)
+
+
 class Log:
     def __init__(self, base):
         self.path = base + ".jsonl"
@@ -213,9 +219,7 @@ class Agent:
 
     def do_quiet(self):
         self.log("quiet")
-        while not os.path.exists(self.wake):
-            time.sleep(0.02)
-        os.remove(self.wake)
+        wait_for(self.wake)
         self.log("woken")
 
     def do_exit(self, code):
@@ -347,6 +351,10 @@ def brain():
         if step["do"] == "call":
             arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
             log("called", tool=step["tool"], arguments=arguments, reply=call_tool(step["tool"], arguments))
+        elif step["do"] == "fail":
+            sys.exit("the model is overloaded")
+        elif step["do"] == "hang":
+            wait_for(base + ".wake")
         else:
             item = {"type": "agent_message", "text": step["text"]}
             print(json.dumps({"type": "item.completed", "item": item}), flush=True)

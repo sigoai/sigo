@@ -5,6 +5,7 @@
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
+mod agent_requests;
 mod approval_text;
 mod attempt_machine;
 mod attempts;
@@ -32,8 +33,9 @@ pub use attempt_machine::{
     AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,
     BotAnswer, BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, EventId, EvidenceId,
     FailureQuestion, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS,
-    OwnerCommand, OwnerDecision, RequestClass, RequestId, ReviewStatus, RevisionNumber,
-    SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
+    OwnerCommand, OwnerDecision, QuestionReply, RequestClass, RequestId, RequestStatus,
+    ReviewStatus, RevisionNumber, SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
+    WorkDirectory, step_attempt,
 };
 pub use attempts::{
     AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome, PendingEffect, TaskPort,

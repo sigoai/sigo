@@ -1,12 +1,12 @@
 use super::{
     Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, ConnectorOutcome, DecisionCardView, FinishedCliSession,
-    InsertQuietTurnInput, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
-    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, QuietTurnOutcome,
-    RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn, StoreError, ToolCallFlow,
-    ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError,
-    TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND, WakeTurn,
-    canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
+    InsertQuietTurnInput, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
+    ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
+    QuietTurnOutcome, RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn, StoreError,
+    ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
+    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND,
+    WakeTurn, canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
     compute_tool_args_hash, estimate_tokens, invoke_brain_provider, io, is_session_resume_failure,
     mpsc, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
@@ -15,8 +15,11 @@ use crate::turn_machine::{
     step as machine_step,
 };
 
+use sigo_types::id::BotId;
+
 /// A turn that no message of the owner starts.
 struct QuietTurn {
+    kind: &'static str,
     operation_id: String,
     prompt: String,
     tainted: bool,
@@ -169,6 +172,16 @@ impl TurnEngine {
         bot.is_ok_and(|bot| bot.is_some_and(|bot| bot.status == "active"))
     }
 
+    /// Whether `bot` can judge what an agent asks: it is not paused and its own model is `Ready`.
+    pub(crate) fn can_judge(&self, bot: &BotId) -> bool {
+        self.is_bot_active(bot.as_str())
+            && self
+                .ports
+                .model_access
+                .as_ref()
+                .is_none_or(|models| models.model_readiness(bot).state == "ready")
+    }
+
     /// Starts a turn that no message of the owner started, once for `operation_id`. `prompt` holds
     /// what agents said, so the turn is tainted. The conversation shows only what the Bot replies.
     pub(crate) async fn start_wake_turn(
@@ -177,7 +190,31 @@ impl TurnEngine {
         operation_id: &str,
         prompt: String,
     ) -> Result<WakeTurn, TurnContextError> {
+        self.start_when_idle(WAKE_TURN_KIND, bot_id, operation_id, prompt)
+            .await
+    }
+
+    /// Like [`Self::start_wake_turn`] for a Request that the Bot judges. No card says that it failed,
+    /// so the caller has to pass the Request on.
+    pub(crate) async fn start_judging_turn(
+        &self,
+        bot_id: &str,
+        operation_id: &str,
+        prompt: String,
+    ) -> Result<WakeTurn, TurnContextError> {
+        self.start_when_idle(JUDGE_TURN_KIND, bot_id, operation_id, prompt)
+            .await
+    }
+
+    async fn start_when_idle(
+        &self,
+        kind: &'static str,
+        bot_id: &str,
+        operation_id: &str,
+        prompt: String,
+    ) -> Result<WakeTurn, TurnContextError> {
         let turn = QuietTurn {
+            kind,
             operation_id: operation_id.to_owned(),
             prompt,
             tainted: true,
@@ -189,7 +226,7 @@ impl TurnEngine {
                 self.spawn_turn(*turn, None).await;
                 WakeTurn::Started
             }
-            QuietTurnOutcome::InsertedBefore => WakeTurn::StartedBefore,
+            QuietTurnOutcome::InsertedBefore { over } => WakeTurn::StartedBefore { over },
             QuietTurnOutcome::Busy => WakeTurn::Busy,
             QuietTurnOutcome::NoBot => WakeTurn::NoBot,
         })
@@ -205,6 +242,7 @@ impl TurnEngine {
             field("taskId").unwrap_or("(none)"),
         );
         let turn = QuietTurn {
+            kind: WAKE_TURN_KIND,
             operation_id: format!("answer:{}", card.id),
             prompt,
             tainted: false,
@@ -239,7 +277,7 @@ impl TurnEngine {
             bot_id: bot_id.to_owned(),
             turn_id: format!("turn_{}", short_hex_12()),
             operation_id: turn.operation_id,
-            kind: WAKE_TURN_KIND.to_owned(),
+            kind: turn.kind.to_owned(),
             prompt_text: turn.prompt,
             tainted: turn.tainted,
             only_when_idle: turn.only_when_idle,

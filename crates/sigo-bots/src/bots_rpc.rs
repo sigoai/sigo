@@ -4,11 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerDecisionCardRequest,
-    AnswerDecisionCardResponse, AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService,
-    CancelLocalTaskRequest, CancelLocalTaskResponse, CompactBotContextRequest,
-    CompactBotContextResponse, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
-    CreateBotRequest, CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse,
+    AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerAgentRequestRequest,
+    AnswerAgentRequestResponse, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
+    AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService, CancelLocalTaskRequest,
+    CancelLocalTaskResponse, CompactBotContextRequest, CompactBotContextResponse,
+    CorrectAgentAnswerRequest, CorrectAgentAnswerResponse, CorrectDelegatedAnswerRequest,
+    CorrectDelegatedAnswerResponse, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
+    CreateBotTaskResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
     DeleteBotRequest, DeleteBotResponse, EditLocalTaskRequest, EditLocalTaskResponse,
     GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest, GetBotInboxResponse,
     GetBotRequest, GetBotResponse, GetProofDiffRequest, GetProofDiffResponse, ListBotTasksRequest,
@@ -460,6 +462,37 @@ where
     ) -> Result<AcceptDeliveryResponse, Trailer> {
         let task = with_local_tasks(&self.state, move |tasks| tasks.accept(request)).await?;
         Ok(AcceptDeliveryResponse { task: Some(task) })
+    }
+
+    async fn answer_agent_request(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: AnswerAgentRequestRequest,
+    ) -> Result<AnswerAgentRequestResponse, Trailer> {
+        let task = with_local_tasks(&self.state, move |tasks| tasks.answer_agent(request)).await?;
+        Ok(AnswerAgentRequestResponse { task: Some(task) })
+    }
+
+    async fn decide_agent_guardrail(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: DecideAgentGuardrailRequest,
+    ) -> Result<DecideAgentGuardrailResponse, Trailer> {
+        let task =
+            with_local_tasks(&self.state, move |tasks| tasks.decide_guardrail(request)).await?;
+        Ok(DecideAgentGuardrailResponse { task: Some(task) })
+    }
+
+    async fn correct_agent_answer(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CorrectAgentAnswerRequest,
+    ) -> Result<CorrectAgentAnswerResponse, Trailer> {
+        let task = with_local_tasks(&self.state, move |tasks| {
+            tasks.correct_agent_answer(request)
+        })
+        .await?;
+        Ok(CorrectAgentAnswerResponse { task: Some(task) })
     }
 
     async fn request_delivery_changes(

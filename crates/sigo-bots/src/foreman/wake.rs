@@ -5,19 +5,24 @@ use std::pin::Pin;
 use rusqlite::Connection;
 use sigo_types::id::TaskId;
 
+use super::requests::{self, Records};
 use super::state::describe_task;
 use crate::attempt_machine::{
-    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, BotWake, OwnerDecision, TaskOutcome,
-    TaskWork,
+    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, BotWake, RequestId, SystemEvent,
+    TaskOutcome, TaskWork,
 };
 use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::{TurnEngine, WakeTurn};
 
+/// How long an agent waits for the Bot before the owner is asked. Until then nothing says `Needs you`,
+/// so a Bot whose model hangs must not hide the Request. Counted from the stored time of the Request.
+const JUDGED_WITHIN_MS: i64 = 180_000;
+
 /// Carries out [`AttemptEffect::WakeBot`] and [`AttemptEffect::AskOwner`].
 ///
-/// It takes only what something can start today. Judging requests and quiet agents, feedback and
-/// replies stay stored for the code that will carry them out.
+/// It takes only what something can start today. Quiet agents and feedback stay stored for the code
+/// that will carry them out.
 pub(crate) struct BotWaker {
     pub(crate) work: LocalTaskWork,
     pub(crate) turns: TurnEngine,
@@ -29,6 +34,9 @@ impl AttemptExecutor for BotWaker {
         effect: &'a PendingEffect,
     ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
         match &effect.effect {
+            AttemptEffect::WakeBot(BotWake::Asked(request)) => {
+                Box::pin(self.have_judged(effect, request))
+            }
             AttemptEffect::WakeBot(why) => Box::pin(self.wake(effect, why)),
             // The decision is part of the stored state that clients read, and the commit that opened
             // it counted it for `Needs you` and announced it. There is nothing left to send.
@@ -42,13 +50,58 @@ impl AttemptExecutor for BotWaker {
             AttemptEffect::WakeBot(
                 BotWake::AttemptEnded(_) | BotWake::OwnerAnsweredFailure { .. },
             ) => self.turns.is_bot_active(effect.bot.as_str()),
-            AttemptEffect::AskOwner(OwnerDecision::Review(_) | OwnerDecision::Failure(_)) => true,
+            // The agent stands still, so a paused Bot passes it on instead of keeping it.
+            AttemptEffect::WakeBot(BotWake::Asked(_)) | AttemptEffect::AskOwner(_) => true,
             _ => false,
         }
     }
 }
 
 impl BotWaker {
+    /// Has the Bot judge `request`, and passes it to the owner when the Bot does not. The effect
+    /// stays until one of them answered, which removes it.
+    async fn have_judged(&self, effect: &PendingEffect, request: &RequestId) -> EffectOutcome {
+        let not_judged = || {
+            EffectOutcome::Saw(SystemEvent::NotJudged {
+                request: request.clone(),
+            })
+        };
+        let (work, task, id) = (self.work.clone(), effect.task.clone(), request.clone());
+        let read = tokio::task::spawn_blocking(move || {
+            work.attempts.snapshot(|conn| {
+                let asked_at = Records { conn, task: &task }
+                    .find(&id)?
+                    .map(|it| it.asked_at);
+                Ok((requests::prompt(&work, conn, &task, &id)?, asked_at))
+            })
+        })
+        .await;
+        let (prompt, asked_at) = match read {
+            Ok(Ok((Some(prompt), Some(asked_at)))) => (prompt, asked_at),
+            Ok(Ok(_)) => return EffectOutcome::Done,
+            Ok(Err(error)) => return not_yet(effect, &error),
+            Err(error) => return not_yet(effect, &error),
+        };
+        if !self.turns.can_judge(&effect.bot)
+            || self.work.attempts.now_ms() - asked_at > JUDGED_WITHIN_MS
+        {
+            return not_judged();
+        }
+        let operation = format!("wake:{}", effect.id);
+        let started = self
+            .turns
+            .start_judging_turn(effect.bot.as_str(), &operation, prompt)
+            .await;
+        match started {
+            // The end of a turn has the effects looked at again.
+            Ok(WakeTurn::Started | WakeTurn::Busy | WakeTurn::StartedBefore { over: false }) => {
+                EffectOutcome::NotYet
+            }
+            Ok(WakeTurn::StartedBefore { over: true } | WakeTurn::NoBot) => not_judged(),
+            Err(error) => not_yet(effect, &error),
+        }
+    }
+
     async fn wake(&self, effect: &PendingEffect, why: &BotWake) -> EffectOutcome {
         let (work, task, reason) = (self.work.clone(), effect.task.clone(), why.clone());
         let prompt = tokio::task::spawn_blocking(move || {
@@ -69,7 +122,7 @@ impl BotWaker {
             .start_wake_turn(effect.bot.as_str(), &operation, prompt)
             .await;
         match started {
-            Ok(WakeTurn::Started | WakeTurn::StartedBefore | WakeTurn::NoBot) => {
+            Ok(WakeTurn::Started | WakeTurn::StartedBefore { .. } | WakeTurn::NoBot) => {
                 EffectOutcome::Done
             }
             // The end of the running turn has the effects looked at again.

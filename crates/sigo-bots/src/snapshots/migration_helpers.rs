@@ -1,7 +1,7 @@
 use super::migration::{
     BotCoreMigrationData, ContextMigrationData, SkillsMigrationBinding, SkillsMigrationBundle,
 };
-use crate::presets::count_memory_notes;
+use crate::presets::{DEFAULT_AUTONOMY_LEVEL, count_memory_notes};
 use crate::store::query_bot_by_id;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
@@ -340,7 +340,7 @@ pub(super) fn import_bot_core_tx(
             json_i64(b, "memoryUpdatedAt", timestamp),
             json_str(b, "memoryUpdatedBy", "user"),
             count_memory_notes(&core.memory),
-            json_str(b, "autonomyLevel", "routine_questions"),
+            json_str(b, "autonomyLevel", DEFAULT_AUTONOMY_LEVEL),
             guardrails_json,
             core.next_task_number.max(1),
         ],

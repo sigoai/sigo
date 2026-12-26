@@ -14,7 +14,7 @@ use sigo_store::{
     Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
 };
 
-use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
+use crate::presets::{AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
 /// Counts what waits for the owner and what is being worked on, inside an existing transaction.
 pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
@@ -360,6 +360,12 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         version: 6,
         name: "create_bot_attempts",
         sql: crate::attempts::CREATE_ATTEMPTS,
+    },
+    // SIGO-1324 adds version 7.
+    Migration {
+        version: 8,
+        name: "record_attempt_requests",
+        sql: crate::attempts::RECORD_REQUESTS,
     },
 ];
 
@@ -1023,7 +1029,9 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         memory_updated_at: row.get(21)?,
         memory_updated_by: row.get(22)?,
         memory_note_count: row.get(23)?,
-        autonomy_level: row.get(24)?,
+        autonomy_level: AutonomyLevel::of_stored(&row.get::<_, String>(24)?)
+            .as_str()
+            .to_owned(),
         guardrails,
     })
 }

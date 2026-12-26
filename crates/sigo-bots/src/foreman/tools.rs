@@ -10,9 +10,11 @@ use sigo_types::id::{BotId, TaskId};
 use thiserror::Error;
 use uuid::Uuid;
 
+use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, TaskWork, WorkDirectory,
+    AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, RequestId, TaskWork,
+    WorkDirectory,
 };
 use crate::attempts::{Attempts, AttemptsError, check_directory};
 use crate::local_tasks::{LocalTaskWork, of_task};
@@ -67,6 +69,17 @@ pub(crate) enum ForemanError {
     Directory(String),
     #[error("{0}")]
     Refused(#[from] AttemptsError),
+    #[error("Give exactly one of option, reply and passToOwner.")]
+    OneAnswer,
+    #[error("No agent waits for an answer to the request {0} on this Task.")]
+    UnknownRequest(String),
+    #[error("The request has no option with this number.")]
+    UnknownOption,
+    #[error(
+        "Write a reply of one sentence. If this request takes no reply in words, take an option or pass \
+         it to the owner."
+    )]
+    NoReply,
     #[error("No such tool.")]
     UnknownTool,
 }
@@ -108,6 +121,17 @@ struct Stop {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Read {
     task_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Answer {
+    task_id: String,
+    request_id: String,
+    option: Option<usize>,
+    reply: Option<String>,
+    #[serde(default)]
+    pass_to_owner: bool,
 }
 
 pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
@@ -183,6 +207,18 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
             json!({ "taskId": text("The Task.") }),
             &["taskId"],
         ),
+        spec(
+            "bot_answer_request",
+            "Answer what an agent asks while it works on a Task: take one of its options, reply in one sentence, or pass it to the owner. Sigo gives the agent the answer for this one time only. The owner sees every answer and can correct it.",
+            json!({
+                "taskId": text("The Task."),
+                "requestId": text("The request, from Sigo's message about it."),
+                "option": { "type": "integer", "minimum": 1, "description": "The number of the option to take." },
+                "reply": text("One sentence for the agent, when no option is right. For a permission it refuses and says why."),
+                "passToOwner": { "type": "boolean", "description": "True when the owner has to decide." },
+            }),
+            &["taskId", "requestId"],
+        ),
     ]
 }
 
@@ -215,6 +251,7 @@ pub(crate) fn run_tool(
         }
         "bot_present_result" => foreman.present(parse(args)?),
         "bot_stop_task" => foreman.stop(&parse(args)?),
+        "bot_answer_request" => foreman.answer(parse(args)?),
         _ => Err(ForemanError::UnknownTool),
     }
 }
@@ -384,6 +421,35 @@ impl Foreman<'_> {
         Ok(ForemanAnswer::plain(
             format!("Stopped the agent on Task {task}. The Task is still open."),
             json!({ "taskId": task.as_str() }),
+        ))
+    }
+
+    fn answer(&self, answer: Answer) -> Result<ForemanAnswer, ForemanError> {
+        let wants = match (answer.option, answer.reply, answer.pass_to_owner) {
+            (Some(number), None, false) => ToBot::Option(number),
+            (None, Some(text), false) => ToBot::Reply(text),
+            (None, None, true) => ToBot::PassToOwner,
+            _ => return Err(ForemanError::OneAnswer),
+        };
+        let task = self.own(&answer.task_id)?;
+        let request = RequestId::new(answer.request_id.as_str());
+        let took = answer_of_bot(&self.work.attempts, &task, self.event(), request, wants)?;
+        let text = match took {
+            Ok(Took::Sending) => "Sigo gives the agent this answer now.",
+            Ok(Took::Passed) => "The owner decides this now.",
+            Ok(Took::Refused) => {
+                "You may not take this: it allows something from now on, or Sigo does not know that it \
+                 allows it only this one time. The owner decides it now, so do nothing more about it."
+            }
+            Err(BadAnswer::UnknownRequest) => {
+                return Err(ForemanError::UnknownRequest(answer.request_id));
+            }
+            Err(BadAnswer::UnknownOption) => return Err(ForemanError::UnknownOption),
+            Err(BadAnswer::Reply) => return Err(ForemanError::NoReply),
+        };
+        Ok(ForemanAnswer::plain(
+            text.to_owned(),
+            json!({ "taskId": task.as_str(), "requestId": answer.request_id }),
         ))
     }
 

@@ -195,12 +195,29 @@ pub enum AnswerStatus {
     Expired,
 }
 
+/// What became of an agent's Request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum RequestStatus {
+    Open,
+    /// It is answered, and the agent does not have the answer yet.
+    Sending,
+    /// The agent has the answer.
+    Answered,
+    /// The Bot answered it, and a person corrected that later.
+    Corrected,
+    /// It left the terminal without an answer from here: a person was first, or the agent gave up.
+    Gone,
+    /// The Attempt ended first.
+    Expired,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentRequest {
     pub id: RequestId,
     pub attempt: AttemptId,
     pub asked_of: AskedOf,
-    pub status: AnswerStatus,
+    pub status: RequestStatus,
 }
 
 /// A `Question` to the owner about an Attempt that failed after the Bot used its restart.
@@ -246,12 +263,25 @@ pub struct TaskWork {
     pub applied: BTreeSet<EventId>,
 }
 
-/// An answer to an agent: one of the options it showed, or typed text.
+/// The answer to one of several questions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionReply {
+    /// Places of options, counted from 0.
+    pub options: Vec<usize>,
+    /// Empty without own words.
+    pub text: String,
+}
+
+/// An answer to an agent: one of the options it showed, counted from 0, or typed text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentReply {
     Option(usize),
     Text(String),
+    /// One for each question. Only a person answers a Request with several questions, or with
+    /// several choices.
+    Each(Vec<QuestionReply>),
 }
 
 /// What the Bot does with a Request it was asked to judge.
@@ -303,11 +333,14 @@ pub enum CannotLend {
     AlreadyLent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum GuardrailDecision {
+    /// Lets the agent do it this one time.
     Approve,
     Decline,
+    /// Answers a question that hit a Guardrail, which has nothing to approve.
+    Reply(AgentReply),
 }
 
 /// What only a person can do.
@@ -330,6 +363,11 @@ pub enum OwnerCommand {
     DecideGuardrail {
         request: RequestId,
         decision: GuardrailDecision,
+    },
+    /// Tells the agent that the Bot's answer to `request` was wrong. Once for each answer.
+    CorrectAnswer {
+        request: RequestId,
+        text: String,
     },
     Accept {
         revision: RevisionNumber,
@@ -363,7 +401,7 @@ pub enum RequestClass {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Judge {
     Bot,
-    /// `Ask me everything`, or the Bot's own model is not `Ready`.
+    /// `Ask me everything`, the Bot's own model is not `Ready`, or an answer would last.
     Owner,
 }
 
@@ -382,6 +420,22 @@ pub enum SystemEvent {
         request: RequestId,
         class: RequestClass,
         judge: Judge,
+    },
+    /// The Bot cannot judge the Request after all: it does not answer, or its model is not `Ready`.
+    NotJudged {
+        request: RequestId,
+    },
+    /// The agent took the answer.
+    ReplySent {
+        request: RequestId,
+    },
+    /// The agent still asks, and Sigo does not press again by itself.
+    ReplyFailed {
+        request: RequestId,
+    },
+    /// The terminal does not ask it any more, and Sigo did not answer it.
+    RequestGone {
+        request: RequestId,
     },
     WentQuiet {
         attempt: AttemptId,
@@ -482,6 +536,12 @@ pub enum AttemptEffect {
         request: RequestId,
         decision: GuardrailDecision,
     },
+    /// Type what the owner says about an answer of the Bot. Nothing is stopped or undone.
+    SendCorrection {
+        attempt: AttemptId,
+        request: RequestId,
+        text: String,
+    },
     StopTerminal(BotTerminal),
     /// End the loan. The terminal and its agent keep running.
     ReturnTerminal(LentTerminal),
@@ -533,4 +593,8 @@ pub enum AttemptRefused {
     NotAskedOfYou,
     #[error("This decision is no longer open.")]
     DecisionClosed,
+    #[error("The Bot did not answer this request, or the answer was corrected already.")]
+    NothingToCorrect,
+    #[error("This request has no answer on its way.")]
+    NothingSent,
 }

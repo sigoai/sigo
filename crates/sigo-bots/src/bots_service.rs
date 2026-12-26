@@ -21,7 +21,7 @@ use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
 use crate::error::BotsOpenError;
-use crate::foreman::BotWaker;
+use crate::foreman::{AnswerSender, BotWaker, RequestWatcher};
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
@@ -82,7 +82,7 @@ impl BotsServiceState {
                 connectors: config.connectors,
                 routines: config.routines.clone(),
                 local_tasks: local_tasks.clone(),
-                attempt_terminals: config.attempt_terminals,
+                attempt_terminals: config.attempt_terminals.clone(),
             },
             supervisor,
             config.active_turns_token.clone(),
@@ -91,10 +91,34 @@ impl BotsServiceState {
         // out again finds its turn ended and does not take the Bot for busy.
         let attempt_executor = match &local_tasks {
             Ok(work) => {
-                let waker = BotWaker {
-                    work: work.clone(),
-                    turns: turns.clone(),
+                let sigo_program = match config.sigo_program {
+                    Some(program) => program,
+                    None => lasting_executable(&std::env::current_exe().map_err(StoreError::from)?),
                 };
+                let answers = AnswerSender {
+                    work: work.clone(),
+                    bots: core.bot_store.clone(),
+                    terminals: config.attempt_terminals.clone(),
+                    next: Arc::new(BotWaker {
+                        work: work.clone(),
+                        turns: turns.clone(),
+                    }),
+                };
+                if let Some(terminals) = config.attempt_terminals {
+                    let watcher = RequestWatcher {
+                        attempts: work.attempts.clone(),
+                        bots: core.bot_store.clone(),
+                        turns: turns.clone(),
+                        terminals,
+                        report: (
+                            sigo_program.to_string_lossy().into_owned(),
+                            config.state_dir.to_string_lossy().into_owned(),
+                        ),
+                    };
+                    config
+                        .tracker
+                        .spawn(watcher.run(config.attempts_token.clone()));
+                }
                 let executor = match config.attempt_executor {
                     Some(executor) => executor,
                     None => Arc::new(AttemptLauncher {
@@ -102,13 +126,8 @@ impl BotsServiceState {
                         bots: core.bot_store.clone(),
                         cores: CoreSessions::new(config.state_dir.clone()),
                         state_dir: config.state_dir.clone(),
-                        sigo_program: match config.sigo_program {
-                            Some(program) => program,
-                            None => lasting_executable(
-                                &std::env::current_exe().map_err(StoreError::from)?,
-                            ),
-                        },
-                        next: Arc::new(waker),
+                        sigo_program,
+                        next: Arc::new(answers),
                     }),
                 };
                 let runner = EffectRunner {

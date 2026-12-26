@@ -9,6 +9,7 @@ mod chat_hook;
 mod launcher;
 mod port;
 mod report;
+mod requests;
 mod requirements;
 mod rows;
 mod runner;
@@ -30,13 +31,15 @@ use tokio::sync::watch;
 
 pub(crate) use self::launcher::AttemptLauncher;
 pub use self::port::TaskPort;
-pub(crate) use self::rows::CREATE_ATTEMPTS;
+pub(crate) use self::report::redact_report_tokens;
+pub(crate) use self::requests::RunningAttempt;
 use self::rows::Rows;
+pub(crate) use self::rows::{CREATE_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
 pub(crate) use self::worktree::check_directory;
 use crate::attempt_machine::{
-    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, EventId, SystemEvent,
-    TaskWork, TerminalHold, WorkDirectory, step_attempt,
+    AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, BotWake, EventId,
+    RequestId, RequestStatus, SystemEvent, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
 use crate::store::sync_bot_task_counts_tx;
 
@@ -214,6 +217,10 @@ impl Attempts {
             changed: watch::Sender::default(),
             stored: watch::Sender::default(),
         }
+    }
+
+    pub(crate) fn now_ms(&self) -> i64 {
+        self.clock.now().0
     }
 
     /// The database that holds the Attempts and the Local Tasks.
@@ -566,7 +573,10 @@ impl Attempts {
 }
 
 /// The effects of `task` still to be carried out, oldest first.
-fn pending_effects(conn: &Connection, task: &TaskId) -> Result<Vec<PendingEffect>, AttemptsError> {
+pub(crate) fn pending_effects(
+    conn: &Connection,
+    task: &TaskId,
+) -> Result<Vec<PendingEffect>, AttemptsError> {
     let rows = Rows { conn, task };
     let effects = rows.effects()?;
     if effects.is_empty() {
@@ -590,21 +600,35 @@ fn parse_tasks(ids: Vec<String>) -> Result<Vec<TaskId>, AttemptsError> {
         .collect()
 }
 
-/// Whether `effect` starts or types something for an Attempt that has ended. Stopping, returning
-/// and telling the Bot or the owner still have to happen.
+/// Whether `effect` starts or types something for an Attempt that has ended, or for a Request that
+/// nobody has to answer any more. Stopping, returning and telling the Bot or the owner of an ending
+/// still have to happen.
 fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
-    let attempt = match effect {
-        AttemptEffect::StartTerminal { terminal, .. } => terminal.label(),
+    let has_status = |id: &RequestId, status: RequestStatus| {
+        work.request(id).is_some_and(|it| it.status == status)
+    };
+    let (attempt, needed) = match effect {
+        AttemptEffect::StartTerminal { terminal, .. } => (terminal.label(), true),
         AttemptEffect::GiveRequirements { attempt }
         | AttemptEffect::SendFeedback { attempt, .. }
         | AttemptEffect::AllowReport { attempt, .. }
-        | AttemptEffect::SendReply { attempt, .. }
-        | AttemptEffect::SendGuardrailDecision { attempt, .. } => attempt,
+        | AttemptEffect::SendCorrection { attempt, .. } => (attempt, true),
+        AttemptEffect::SendReply {
+            attempt, request, ..
+        }
+        | AttemptEffect::SendGuardrailDecision {
+            attempt, request, ..
+        } => (attempt, has_status(request, RequestStatus::Sending)),
+        AttemptEffect::WakeBot(BotWake::Asked(request)) => {
+            return !has_status(request, RequestStatus::Open);
+        }
         AttemptEffect::StopTerminal(_)
         | AttemptEffect::ReturnTerminal(_)
         | AttemptEffect::WakeBot(_)
         | AttemptEffect::AskOwner(_) => return false,
     };
-    work.attempt(attempt)
-        .is_none_or(|attempt| !attempt.is_unfinished())
+    !needed
+        || work
+            .attempt(attempt)
+            .is_none_or(|attempt| !attempt.is_unfinished())
 }

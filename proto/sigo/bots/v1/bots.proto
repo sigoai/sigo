@@ -48,7 +48,10 @@ service BotsService {
   rpc CorrectDelegatedAnswer(CorrectDelegatedAnswerRequest) returns (CorrectDelegatedAnswerResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  rpc UpdateBotPolicy(UpdateBotPolicyRequest) returns (UpdateBotPolicyResponse);
+  // Only a person changes what a Bot decides by itself and which Guardrails are on.
+  rpc UpdateBotPolicy(UpdateBotPolicyRequest) returns (UpdateBotPolicyResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
   rpc GetBotInbox(GetBotInboxRequest) returns (GetBotInboxResponse);
   rpc SubmitDeliveryProof(SubmitDeliveryProofRequest) returns (SubmitDeliveryProofResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -78,6 +81,21 @@ service BotsService {
   }
   // Tells the Bot what to do about an Attempt that failed. It may then start the work once more.
   rpc AnswerTaskFailure(AnswerTaskFailureRequest) returns (AnswerTaskFailureResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Answers a question or a permission request of an agent that waits for the owner.
+  rpc AnswerAgentRequest(AnswerAgentRequestRequest) returns (AnswerAgentRequestResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Lets an agent do what a Guardrail stopped, this one time, or refuses it.
+  rpc DecideAgentGuardrail(DecideAgentGuardrailRequest) returns (DecideAgentGuardrailResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Tells the agent that an answer of the Bot was wrong. Once for each answer.
+  rpc CorrectAgentAnswer(CorrectAgentAnswerRequest) returns (CorrectAgentAnswerResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
   }
@@ -615,6 +633,79 @@ message OpenTaskDecision {
   }
 }
 
+enum AgentRequestKind {
+  AGENT_REQUEST_KIND_UNSPECIFIED = 0;
+  // The agent asks one or more questions in its own words.
+  AGENT_REQUEST_KIND_QUESTION = 1;
+  // It asks whether it may run a command, change files or use a tool.
+  AGENT_REQUEST_KIND_PERMISSION = 2;
+  // A question of the agent program itself, such as whether to trust a folder.
+  AGENT_REQUEST_KIND_LIST = 3;
+  // Sigo cannot read it in full. It can be answered only in the terminal.
+  AGENT_REQUEST_KIND_SCREEN = 4;
+}
+
+enum AgentRequestState {
+  AGENT_REQUEST_STATE_UNSPECIFIED = 0;
+  AGENT_REQUEST_STATE_WITH_BOT = 1;
+  AGENT_REQUEST_STATE_WAITS_FOR_OWNER = 2;
+  // Answered, and the agent does not have the answer yet.
+  AGENT_REQUEST_STATE_SENDING = 3;
+  AGENT_REQUEST_STATE_ANSWERED = 4;
+  // The Bot answered it, and a person corrected that.
+  AGENT_REQUEST_STATE_CORRECTED = 5;
+}
+
+message AgentRequestOption {
+  string label = 1;
+  string description = 2;
+}
+
+message AgentRequestQuestion {
+  string text = 1;
+  // More than one option can be taken.
+  bool several = 2;
+  repeated AgentRequestOption options = 3;
+  // An answer in one's own words is possible. For a permission it declines.
+  bool own_words = 4;
+}
+
+message AgentRequestFile {
+  string path = 1;
+  uint32 added = 2;
+  uint32 removed = 3;
+  // A diff. Only for a request that is not answered.
+  repeated string lines = 4;
+}
+
+// What an agent asked while it worked on a Local Task. Its words are the agent's: show them as plain
+// text.
+message AgentRequest {
+  string id = 1;
+  string attempt_id = 2;
+  AgentRequestKind kind = 3;
+  AgentRequestState state = 4;
+  // What stands above the question.
+  string about = 5;
+  // What runs when the agent gets a yes, word for word.
+  string command = 6;
+  repeated AgentRequestFile files = 7;
+  repeated AgentRequestQuestion questions = 8;
+  // The label of the Guardrail that stopped it. Only the owner decides it.
+  optional string guardrail = 9;
+  // Whether `DecideAgentGuardrail` can approve it. Sigo then knows an option for this one time.
+  bool can_approve = 10;
+  // The Bot gave the answer: a Delegated answer.
+  bool answered_by_bot = 11;
+  string answer = 12;
+  // What a person said about the Bot's answer.
+  string correction = 13;
+  // The agent does not have the correction yet, as while it waits for another answer.
+  bool correction_waiting = 14;
+  int64 asked_at = 15 [jstype = JS_NUMBER];
+  optional int64 answered_at = 16 [jstype = JS_NUMBER];
+}
+
 message LocalTask {
   string id = 1;
   string bot_id = 2;
@@ -632,6 +723,8 @@ message LocalTask {
   // Oldest first.
   repeated TaskDeliveryRevision revisions = 10;
   repeated OpenTaskDecision open_decisions = 11;
+  // What waits for an answer, and every answer of the Bot, oldest first.
+  repeated AgentRequest agent_requests = 12;
 }
 
 message ListLocalTasksRequest {
@@ -697,6 +790,50 @@ message AnswerTaskFailureRequest {
 }
 
 message AnswerTaskFailureResponse {
+  LocalTask task = 1;
+}
+
+// The answer to one question.
+message AgentRequestAnswer {
+  // Places of options, counted from 0.
+  repeated uint32 options = 1;
+  string text = 2;
+}
+
+message AnswerAgentRequestRequest {
+  string task_id = 1;
+  string request_id = 2;
+  // One for each question.
+  repeated AgentRequestAnswer answers = 3;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 4;
+}
+
+message AnswerAgentRequestResponse {
+  LocalTask task = 1;
+}
+
+message DecideAgentGuardrailRequest {
+  string task_id = 1;
+  string request_id = 2;
+  bool approve = 3;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 4;
+}
+
+message DecideAgentGuardrailResponse {
+  LocalTask task = 1;
+}
+
+message CorrectAgentAnswerRequest {
+  string task_id = 1;
+  string request_id = 2;
+  string text = 3;
+  // Made up once per click. A repeated ID changes nothing.
+  string operation_id = 4;
+}
+
+message CorrectAgentAnswerResponse {
   LocalTask task = 1;
 }
 

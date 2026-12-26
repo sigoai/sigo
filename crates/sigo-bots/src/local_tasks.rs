@@ -23,6 +23,7 @@ use sigo_types::report_command::ReportOutcome;
 use sigo_types::time::Clock;
 use uuid::Uuid;
 
+use crate::agent_requests::show_requests;
 use crate::attempt_machine::{
     Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId,
     Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber, TaskDisplay,
@@ -30,8 +31,9 @@ use crate::attempt_machine::{
 };
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::bots_service::invalid_request;
+use crate::foreman::Records;
 
-const MAX_FEEDBACK_CHARS: usize = 20_000;
+pub(crate) const MAX_FEEDBACK_CHARS: usize = 20_000;
 const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
 const MAX_OPERATION_ID_CHARS: usize = 128;
 
@@ -115,7 +117,12 @@ impl LocalTaskWork {
         let command = OwnerCommand::Accept {
             revision: RevisionNumber(request.revision),
         };
-        self.decide(request.task_id, &request.operation_id, command)
+        self.decide(
+            task_id(request.task_id)?,
+            &request.operation_id,
+            command,
+            |_, _| Ok(()),
+        )
     }
 
     pub(crate) fn request_changes(
@@ -133,14 +140,20 @@ impl LocalTaskWork {
             feedback: Feedback::try_from(request.feedback)
                 .map_err(|error| invalid_request(error.to_string()))?,
         };
-        self.decide(request.task_id, &request.operation_id, command)
+        self.decide(
+            task_id(request.task_id)?,
+            &request.operation_id,
+            command,
+            |_, _| Ok(()),
+        )
     }
 
     pub(crate) fn cancel(&self, request: CancelLocalTaskRequest) -> Result<LocalTask, Trailer> {
         self.decide(
-            request.task_id,
+            task_id(request.task_id)?,
             &request.operation_id,
             OwnerCommand::CancelTask,
+            |_, _| Ok(()),
         )
     }
 
@@ -158,7 +171,12 @@ impl LocalTaskWork {
             attempt: AttemptId::new(request.attempt_id),
             text: text.to_owned(),
         };
-        self.decide(request.task_id, &request.operation_id, command)
+        self.decide(
+            task_id(request.task_id)?,
+            &request.operation_id,
+            command,
+            |_, _| Ok(()),
+        )
     }
 
     /// Ends the work on every Task of a Bot. Returns the Tasks, whose terminals still have to be
@@ -218,13 +236,14 @@ impl LocalTaskWork {
             .map_err(trailer)
     }
 
-    fn decide(
+    /// Applies `command` once, and `note` with it.
+    pub(crate) fn decide(
         &self,
-        task: String,
+        task: TaskId,
         operation: &str,
         command: OwnerCommand,
+        note: impl FnOnce(&Records<'_>, i64) -> Result<(), AttemptsError> + Send + 'static,
     ) -> Result<LocalTask, Trailer> {
-        let task = task_id(task)?;
         if operation.trim().is_empty() || operation.chars().count() > MAX_OPERATION_ID_CHARS {
             return Err(invalid_request("The operation ID is missing or too long."));
         }
@@ -233,7 +252,14 @@ impl LocalTaskWork {
         let work = self.clone();
         self.attempts
             .transaction(move |attempts, tx, now_ms| {
-                attempts.apply_in(tx, &task, event, AttemptInput::Owner(command), now_ms)?;
+                if !attempts.read_in(tx, &task)?.0.applied.contains(&event) {
+                    attempts.apply_in(tx, &task, event, AttemptInput::Owner(command), now_ms)?;
+                    let records = Records {
+                        conn: tx,
+                        task: &task,
+                    };
+                    note(&records, now_ms)?;
+                }
                 work.show(tx, &task)
             })
             .map_err(trailer)
@@ -320,6 +346,7 @@ impl LocalTaskWork {
                     }),
                 })
                 .collect(),
+            agent_requests: show_requests(conn, id, &work)?,
         })
     }
 }
@@ -356,7 +383,7 @@ fn show_attempt(attempt: &Attempt, record: &AttemptRecord) -> TaskAttempt {
     }
 }
 
-fn task_id(id: String) -> Result<TaskId, Trailer> {
+pub(crate) fn task_id(id: String) -> Result<TaskId, Trailer> {
     TaskId::try_from(id).map_err(|_| invalid_request("The Task ID is not valid."))
 }
 
@@ -368,6 +395,6 @@ pub(crate) fn of_task(error: LocalTaskError) -> AttemptsError {
     AttemptsError::Task(error.into())
 }
 
-fn trailer(error: AttemptsError) -> Trailer {
+pub(crate) fn trailer(error: AttemptsError) -> Trailer {
     DomainError::from(error).into()
 }

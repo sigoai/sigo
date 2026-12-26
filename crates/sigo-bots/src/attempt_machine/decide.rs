@@ -3,7 +3,8 @@ use super::types::{
     AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BotAnswer,
     BotCommand, BotTerminal, BotWake, CannotLend, DeliveryRevision, FailureQuestion, Feedback,
     Judge, LossReason, MAX_SEND_BACKS, OwnerCommand, OwnerDecision, RequestClass, RequestId,
-    ReviewStatus, RevisionNumber, SystemEvent, TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
+    RequestStatus, ReviewStatus, RevisionNumber, SystemEvent, TaskOutcome, TaskWork, TerminalHold,
+    WorkDirectory,
 };
 
 type Decided = Result<Vec<AttemptEffect>, AttemptRefused>;
@@ -37,13 +38,10 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
             let request = open_request(work, &request, AskedOf::Bot)?;
             Ok(vec![match answer {
                 BotAnswer::Reply(reply) => {
-                    request.status = AnswerStatus::Answered;
+                    request.status = RequestStatus::Sending;
                     send_reply(request, reply)
                 }
-                BotAnswer::PassToOwner => {
-                    request.asked_of = AskedOf::OwnerQuestion;
-                    AttemptEffect::AskOwner(OwnerDecision::Question(request.id.clone()))
-                }
+                BotAnswer::PassToOwner => pass_to_owner(request),
             }])
         }
         BotCommand::SendBack {
@@ -133,16 +131,37 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
         }
         OwnerCommand::AnswerQuestion { request, reply } => {
             let request = open_request(work, &request, AskedOf::OwnerQuestion)?;
-            request.status = AnswerStatus::Answered;
+            request.status = RequestStatus::Sending;
             Ok(vec![send_reply(request, reply)])
         }
         OwnerCommand::DecideGuardrail { request, decision } => {
             let request = open_request(work, &request, AskedOf::OwnerGuardrail)?;
-            request.status = AnswerStatus::Answered;
+            request.status = RequestStatus::Sending;
             Ok(vec![AttemptEffect::SendGuardrailDecision {
                 attempt: request.attempt.clone(),
                 request: request.id.clone(),
                 decision,
+            }])
+        }
+        OwnerCommand::CorrectAnswer { request, text } => {
+            let found = find_request(work, &request)?;
+            if found.asked_of != AskedOf::Bot || found.status != RequestStatus::Answered {
+                return Err(AttemptRefused::NothingToCorrect);
+            }
+            found.status = RequestStatus::Corrected;
+            let asked_in = found.attempt.clone();
+            // The same agent may be at a later Attempt by now.
+            let terminal = find(work, &asked_in)?.terminal.clone();
+            let attempt = work
+                .unfinished_attempt()
+                .filter(|it| it.terminal == terminal && it.status == AttemptStatus::Running)
+                .ok_or(AttemptRefused::AttemptNotRunning { attempt: asked_in })?
+                .id
+                .clone();
+            Ok(vec![AttemptEffect::SendCorrection {
+                attempt,
+                request,
+                text,
             }])
         }
         OwnerCommand::TakeBack { terminal } => {
@@ -246,7 +265,53 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
             running(work, &attempt)?;
             decide_asked(work, attempt, request, class, judge)
         }
+        SystemEvent::NotJudged { request } => {
+            let request = open_request(work, &request, AskedOf::Bot)?;
+            Ok(vec![pass_to_owner(request)])
+        }
+        SystemEvent::ReplySent { request } => {
+            let request = find_request(work, &request)?;
+            // The Attempt can end between the key press and the look that confirms it.
+            if !matches!(
+                request.status,
+                RequestStatus::Sending | RequestStatus::Expired
+            ) {
+                return Err(AttemptRefused::NothingSent);
+            }
+            request.status = RequestStatus::Answered;
+            Ok(Vec::new())
+        }
+        SystemEvent::ReplyFailed { request } => {
+            let request = find_request(work, &request)?;
+            if request.status != RequestStatus::Sending {
+                return Err(AttemptRefused::NothingSent);
+            }
+            request.status = RequestStatus::Open;
+            Ok(vec![match request.asked_of {
+                AskedOf::OwnerGuardrail => {
+                    AttemptEffect::AskOwner(OwnerDecision::Guardrail(request.id.clone()))
+                }
+                AskedOf::Bot | AskedOf::OwnerQuestion => pass_to_owner(request),
+            }])
+        }
+        SystemEvent::RequestGone { request } => {
+            let request = find_request(work, &request)?;
+            if !is_undecided(request.status) {
+                return Err(AttemptRefused::DecisionClosed);
+            }
+            request.status = RequestStatus::Gone;
+            Ok(Vec::new())
+        }
     }
+}
+
+const fn is_undecided(status: RequestStatus) -> bool {
+    matches!(status, RequestStatus::Open | RequestStatus::Sending)
+}
+
+fn pass_to_owner(request: &mut AgentRequest) -> AttemptEffect {
+    request.asked_of = AskedOf::OwnerQuestion;
+    AttemptEffect::AskOwner(OwnerDecision::Question(request.id.clone()))
 }
 
 fn decide_asked(
@@ -286,9 +351,21 @@ fn decide_asked(
         id,
         attempt,
         asked_of,
-        status: AnswerStatus::Open,
+        status: RequestStatus::Open,
     });
     Ok(vec![effect])
+}
+
+fn find_request<'a>(
+    work: &'a mut TaskWork,
+    id: &RequestId,
+) -> Result<&'a mut AgentRequest, AttemptRefused> {
+    work.requests
+        .iter_mut()
+        .find(|request| request.id == *id)
+        .ok_or_else(|| AttemptRefused::NotFound {
+            id: id.as_str().to_owned(),
+        })
 }
 
 fn open_request<'a>(
@@ -296,17 +373,11 @@ fn open_request<'a>(
     id: &RequestId,
     asked_of: AskedOf,
 ) -> Result<&'a mut AgentRequest, AttemptRefused> {
-    let request = work
-        .requests
-        .iter_mut()
-        .find(|request| request.id == *id)
-        .ok_or_else(|| AttemptRefused::NotFound {
-            id: id.as_str().to_owned(),
-        })?;
+    let request = find_request(work, id)?;
     if request.asked_of != asked_of {
         return Err(AttemptRefused::NotAskedOfYou);
     }
-    if request.status != AnswerStatus::Open {
+    if request.status != RequestStatus::Open {
         return Err(AttemptRefused::DecisionClosed);
     }
     Ok(request)
@@ -495,8 +566,8 @@ fn end(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) {
         attempt.status = AttemptStatus::Ended(how);
     }
     for request in &mut work.requests {
-        if request.attempt == *id && request.status == AnswerStatus::Open {
-            request.status = AnswerStatus::Expired;
+        if request.attempt == *id && is_undecided(request.status) {
+            request.status = RequestStatus::Expired;
         }
     }
 }

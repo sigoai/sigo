@@ -5,11 +5,13 @@
 //! Attempt state machine, so a command from a tainted turn needs no approval and can do no more
 //! than one from a clean turn.
 
+mod requests;
 mod state;
 mod terminals;
 mod tools;
 mod wake;
 
+pub(crate) use self::requests::{AnswerSender, Asked, AskedKind, Record, Records, RequestWatcher};
 pub(crate) use self::terminals::describe_agents;
 pub use self::terminals::{AttemptTerminalsPort, TerminalCallError, TerminalCallFuture};
 pub(crate) use self::tools::{PLACE_QUESTION, run_tool, tool_specs};
