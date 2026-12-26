@@ -325,11 +325,11 @@ pub(crate) struct Record {
     pub answer: Option<String>,
     pub answered_at: Option<i64>,
     pub correction: Option<String>,
+    pub corrected_at: Option<i64>,
     pub asked_at: i64,
 }
 
-const COLUMNS: &str =
-    "request_id, chat_id, asked, guardrail, answer, answered_at, correction, asked_at";
+const COLUMNS: &str = "request_id, chat_id, asked, guardrail, answer, answered_at, correction, corrected_at, asked_at";
 
 /// The requests on one Task.
 pub(crate) struct Records<'a> {
@@ -425,7 +425,8 @@ fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
         answer: row.get(4)?,
         answered_at: row.get(5)?,
         correction: row.get(6)?,
-        asked_at: row.get(7)?,
+        corrected_at: row.get(7)?,
+        asked_at: row.get(8)?,
     })
 }
 

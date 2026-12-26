@@ -318,14 +318,36 @@ fn an_attempt_ends_once() {
 }
 
 #[test]
-fn quiet_or_long_attempts_wake_the_bot_and_stay_running() {
+fn a_quiet_agent_is_asked_once_before_the_bot_is_woken() {
     let mut driver = Driver::dispatched();
-    assert_eq!(
-        driver.system(System::WentQuiet {
-            attempt: attempt("a1")
-        }),
-        [Effect::WakeBot(Wake::WentQuiet(attempt("a1")))]
-    );
+    let quiet = |id: &str| System::WentQuiet {
+        attempt: attempt(id),
+    };
+    let nudge = |id: &str| Effect::Nudge {
+        attempt: attempt(id),
+    };
+    assert_eq!(driver.system(quiet("a1")), [nudge("a1")]);
+    for _ in 0..2 {
+        assert_eq!(
+            driver.system(quiet("a1")),
+            [Effect::WakeBot(Wake::WentQuiet(attempt("a1")))]
+        );
+    }
+    assert_eq!(driver.work.open_decisions(), []);
+    assert_eq!(driver.status("a1"), &Status::Running);
+
+    // Work that was sent back has its own report to give.
+    driver.system(System::ReportedDone {
+        attempt: attempt("a1"),
+        evidence: EvidenceId::new("e1"),
+    });
+    driver.bot(send_back("a1", "a2"));
+    assert_eq!(driver.system(quiet("a2")), [nudge("a2")]);
+}
+
+#[test]
+fn a_long_attempt_wakes_the_bot_and_stays_running() {
+    let mut driver = Driver::dispatched();
     assert_eq!(
         driver.system(System::RanLong {
             attempt: attempt("a1")

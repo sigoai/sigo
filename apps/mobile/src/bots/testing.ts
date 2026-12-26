@@ -13,6 +13,10 @@ export function localTasksOf(
     answered,
     failed: false,
     retry: vi.fn(),
+    change: ({ path }) => ({
+      queryKey: ["change", path],
+      queryFn: () => Promise.resolve({ patch: `+changed ${path}` }),
+    }),
     decide: decide as LocalTaskDecisions["decide"],
   };
 }

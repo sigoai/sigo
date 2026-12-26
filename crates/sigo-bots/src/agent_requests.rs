@@ -55,7 +55,7 @@ impl LocalTaskWork {
             task,
             &request.operation_id,
             command,
-            move |records, now_ms| records.answer(&id, &answer, now_ms),
+            move |conn, task, now_ms| Records { conn, task }.answer(&id, &answer, now_ms),
         )
     }
 
@@ -90,7 +90,7 @@ impl LocalTaskWork {
             task,
             &request.operation_id,
             command,
-            move |records, now_ms| records.answer(&id, &answer, now_ms),
+            move |conn, task, now_ms| Records { conn, task }.answer(&id, &answer, now_ms),
         )
     }
 
@@ -114,7 +114,7 @@ impl LocalTaskWork {
             task,
             &request.operation_id,
             command,
-            move |records, now_ms| records.correct(&id, &text, now_ms),
+            move |conn, task, now_ms| Records { conn, task }.correct(&id, &text, now_ms),
         )
     }
 

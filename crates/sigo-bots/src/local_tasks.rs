@@ -4,12 +4,16 @@
 
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, CancelLocalTaskRequest,
-    DeliveryReviewState, EditLocalTaskRequest, LentTerminalRef, ListLocalTasksRequest,
+    AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, BotTerminalRef,
+    CancelLocalTaskRequest, CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand,
+    ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryReviewState, EditLocalTaskRequest,
+    KeptWorktree, LeftOutPath, LeftOutReason, LentTerminalRef, ListLocalTasksRequest,
     ListLocalTasksResponse, LocalTask, LocalTaskState, OpenTaskDecision, ReportAttemptRequest,
-    RequestDeliveryChangesRequest, TaskAttempt, TaskAttemptState, TaskDeliveryRevision,
+    RequestDeliveryChangesRequest, ReviewAnswer, TaskAttempt, TaskAttemptFailure,
+    TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
+    checklist_check::Basis as ShownBasis, delivery_evidence::Changes as ShownChanges,
     open_task_decision::Decision,
 };
 use sigo_rpc::Trailer;
@@ -25,16 +29,18 @@ use uuid::Uuid;
 
 use crate::agent_requests::show_requests;
 use crate::attempt_machine::{
-    Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId,
-    Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber, TaskDisplay,
-    TaskOutcome,
+    Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptOrigin, AttemptStatus, AttemptTerminal,
+    EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber,
+    TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::bots_service::invalid_request;
-use crate::foreman::Records;
+use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
 
 pub(crate) const MAX_FEEDBACK_CHARS: usize = 20_000;
 const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
+/// Enough to see the result of a command on a card.
+const MAX_SHOWN_OUTPUT_CHARS: usize = 2_000;
 const MAX_OPERATION_ID_CHARS: usize = 128;
 
 /// The Local Tasks of this computer with the Attempts on them.
@@ -114,14 +120,13 @@ impl LocalTaskWork {
     }
 
     pub(crate) fn accept(&self, request: AcceptDeliveryRequest) -> Result<LocalTask, Trailer> {
-        let command = OwnerCommand::Accept {
-            revision: RevisionNumber(request.revision),
-        };
+        let revision = RevisionNumber(request.revision);
+        let command = OwnerCommand::Accept { revision };
         self.decide(
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            |_, _| Ok(()),
+            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
         )
     }
 
@@ -134,8 +139,9 @@ impl LocalTaskWork {
                 "Feedback can have up to {MAX_FEEDBACK_CHARS} characters."
             )));
         }
+        let revision = RevisionNumber(request.revision);
         let command = OwnerCommand::RequestChanges {
-            revision: RevisionNumber(request.revision),
+            revision,
             attempt: AttemptId::new(Uuid::new_v4().to_string()),
             feedback: Feedback::try_from(request.feedback)
                 .map_err(|error| invalid_request(error.to_string()))?,
@@ -144,7 +150,7 @@ impl LocalTaskWork {
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            |_, _| Ok(()),
+            move |tx, task, now_ms| Attempts::note_answer(tx, task, revision, now_ms),
         )
     }
 
@@ -153,7 +159,7 @@ impl LocalTaskWork {
             task_id(request.task_id)?,
             &request.operation_id,
             OwnerCommand::CancelTask,
-            |_, _| Ok(()),
+            |_, _, _| Ok(()),
         )
     }
 
@@ -161,22 +167,50 @@ impl LocalTaskWork {
         &self,
         request: AnswerTaskFailureRequest,
     ) -> Result<LocalTask, Trailer> {
+        let failed = AttemptId::new(request.attempt_id);
         let text = request.text.trim();
-        if text.is_empty() || text.chars().count() > MAX_FEEDBACK_CHARS {
+        let command = if request.restart {
+            if !text.is_empty() {
+                return Err(invalid_request(
+                    "Start the work again or write to the Bot, not both.",
+                ));
+            }
+            OwnerCommand::RestartFailed {
+                directory: self.place_of(&request.task_id, &failed)?,
+                failed,
+                attempt: AttemptId::new(Uuid::new_v4().to_string()),
+            }
+        } else if text.is_empty() || text.chars().count() > MAX_FEEDBACK_CHARS {
             return Err(invalid_request(format!(
                 "Write an answer of 1 to {MAX_FEEDBACK_CHARS} characters."
             )));
-        }
-        let command = OwnerCommand::AnswerFailure {
-            attempt: AttemptId::new(request.attempt_id),
-            text: text.to_owned(),
+        } else {
+            OwnerCommand::AnswerFailure {
+                attempt: failed,
+                text: text.to_owned(),
+            }
         };
         self.decide(
             task_id(request.task_id)?,
             &request.operation_id,
             command,
-            |_, _| Ok(()),
+            |_, _, _| Ok(()),
         )
+    }
+
+    /// Where the agent of `attempt` was asked to work.
+    fn place_of(&self, task: &str, attempt: &AttemptId) -> Result<WorkDirectory, Trailer> {
+        let task = task_id(task.to_owned())?;
+        let (_, records) = self.attempts.read(&task).map_err(trailer)?;
+        records
+            .into_iter()
+            .find(|record| record.id == *attempt)
+            .and_then(|record| record.directory)
+            .ok_or_else(|| {
+                invalid_request(
+                    "This agent worked in a terminal you lent. Write to the Bot what it should do.",
+                )
+            })
     }
 
     /// Ends the work on every Task of a Bot. Returns the Tasks, whose terminals still have to be
@@ -216,24 +250,20 @@ impl LocalTaskWork {
             .map_err(trailer)
     }
 
-    /// Ends an Attempt with what its agent says about it.
-    pub(crate) fn report(&self, request: &ReportAttemptRequest) -> Result<(), Trailer> {
-        let outcome = match request.outcome() {
-            AttemptReportOutcome::Done => ReportOutcome::Done,
-            AttemptReportOutcome::GaveUp => ReportOutcome::GaveUp,
-            AttemptReportOutcome::Unspecified => {
-                return Err(invalid_request("Say whether the work is done or given up."));
+    /// The evidence of the result of `attempt`, whose change of one file a person reads.
+    pub(crate) fn changes_of(&self, task: String, attempt: String) -> Result<Changes, Trailer> {
+        let (task, attempt) = (task_id(task)?, AttemptId::new(attempt));
+        let found = self.attempts.snapshot(|conn| {
+            let (work, _) = self.attempts.read_in(conn, &task)?;
+            match work.attempt(&attempt) {
+                Some(_) => Attempts::evidence_in(conn, &attempt),
+                None => Ok(None),
             }
-        };
-        let summary = request.summary.trim();
-        if summary.is_empty() || summary.chars().count() > MAX_REPORT_SUMMARY_CHARS {
-            return Err(invalid_request(format!(
-                "Write a summary of 1 to {MAX_REPORT_SUMMARY_CHARS} characters."
-            )));
-        }
-        self.attempts
-            .report(&request.token, outcome, summary.to_owned())
-            .map_err(trailer)
+        });
+        found
+            .map_err(trailer)?
+            .map(|evidence| evidence.changes)
+            .ok_or_else(|| invalid_request("This Attempt has no result."))
     }
 
     /// Applies `command` once, and `note` with it.
@@ -242,30 +272,22 @@ impl LocalTaskWork {
         task: TaskId,
         operation: &str,
         command: OwnerCommand,
-        note: impl FnOnce(&Records<'_>, i64) -> Result<(), AttemptsError> + Send + 'static,
+        note: impl FnOnce(&Transaction<'_>, &TaskId, i64) -> Result<(), AttemptsError> + Send + 'static,
     ) -> Result<LocalTask, Trailer> {
-        if operation.trim().is_empty() || operation.chars().count() > MAX_OPERATION_ID_CHARS {
-            return Err(invalid_request("The operation ID is missing or too long."));
-        }
-        // The prefix keeps a client's ID apart from the ones Sigo makes up.
-        let event = EventId::new(format!("owner:{operation}"));
+        let event = operation_event(operation)?;
         let work = self.clone();
         self.attempts
             .transaction(move |attempts, tx, now_ms| {
                 if !attempts.read_in(tx, &task)?.0.applied.contains(&event) {
                     attempts.apply_in(tx, &task, event, AttemptInput::Owner(command), now_ms)?;
-                    let records = Records {
-                        conn: tx,
-                        task: &task,
-                    };
-                    note(&records, now_ms)?;
+                    note(tx, &task, now_ms)?;
                 }
                 work.show(tx, &task)
             })
             .map_err(trailer)
     }
 
-    fn show(&self, conn: &Connection, id: &TaskId) -> Result<LocalTask, AttemptsError> {
+    pub(crate) fn show(&self, conn: &Connection, id: &TaskId) -> Result<LocalTask, AttemptsError> {
         let task = self.tasks.read(conn, id).map_err(of_task)?;
         let (work, records) = self.attempts.read_in(conn, id)?;
         let requirements = task.requirements;
@@ -297,22 +319,16 @@ impl LocalTaskWork {
                 .attempts
                 .iter()
                 .zip(&records)
-                .map(|(attempt, record)| show_attempt(attempt, record))
-                .collect(),
+                .map(|(attempt, record)| show_attempt(conn, &work, attempt, record))
+                .collect::<Result<_, _>>()?,
             revisions: work
                 .revisions
                 .iter()
                 .map(|revision| {
-                    let mut attempts = work.attempts.iter();
-                    let summary = match attempts
-                        .find(|attempt| attempt.id == revision.attempt)
-                        .map(|attempt| &attempt.status)
-                    {
-                        Some(AttemptStatus::Ended(AttemptEnd::Delivered(evidence))) => {
-                            Attempts::summary_in(conn, evidence)?
-                        }
-                        _ => String::new(),
-                    };
+                    let summary = Attempts::evidence_in(conn, &revision.attempt)?
+                        .map_or_else(String::new, |evidence| evidence.summary);
+                    let (presented_at, answered_at) =
+                        Attempts::review_times_in(conn, id, revision.number)?;
                     Ok(TaskDeliveryRevision {
                         number: revision.number.0,
                         attempt_id: revision.attempt.as_str().to_owned(),
@@ -325,6 +341,12 @@ impl LocalTaskWork {
                         }
                         .into(),
                         summary,
+                        presented_at,
+                        superseded_by: match revision.review {
+                            ReviewStatus::Superseded { by } => Some(by.0),
+                            _ => None,
+                        },
+                        answer: answered_at.map(|answered_at| ReviewAnswer { answered_at }),
                     })
                 })
                 .collect::<Result<_, AttemptsError>>()?,
@@ -347,25 +369,86 @@ impl LocalTaskWork {
                 })
                 .collect(),
             agent_requests: show_requests(conn, id, &work)?,
+            kept_worktrees: Attempts::kept_worktrees_in(conn, id)?
+                .into_iter()
+                .map(|kept| KeptWorktree {
+                    attempt_id: kept.attempt.as_str().to_owned(),
+                    directory: kept.directory.to_string_lossy().into_owned(),
+                    reason: kept.reason,
+                    changes: match kept.changes {
+                        Changes::Captured(changes) => Some(show_changes(changes)),
+                        Changes::NoRepository | Changes::NotCaptured { .. } => None,
+                    },
+                    discard_token: kept.token,
+                })
+                .collect(),
         })
     }
 }
 
-fn show_attempt(attempt: &Attempt, record: &AttemptRecord) -> TaskAttempt {
-    let (state, ending_note) = match &attempt.status {
-        AttemptStatus::Queued => (TaskAttemptState::Queued, ""),
-        AttemptStatus::Running => (TaskAttemptState::Running, ""),
-        AttemptStatus::Ended(end) => match end {
-            AttemptEnd::Delivered(_) => (TaskAttemptState::Delivered, ""),
-            AttemptEnd::GaveUp { summary } => (TaskAttemptState::GaveUp, summary.as_str()),
-            AttemptEnd::Lost(LossReason::StartFailed(reason)) => {
-                (TaskAttemptState::Lost, reason.as_str())
-            }
-            AttemptEnd::Lost(LossReason::TerminalGone) => (TaskAttemptState::Lost, ""),
-            AttemptEnd::Canceled => (TaskAttemptState::Canceled, ""),
-        },
+/// The outcome and the trimmed summary of a report.
+pub(crate) fn read_report(
+    request: &ReportAttemptRequest,
+) -> Result<(ReportOutcome, String), Trailer> {
+    let outcome = match request.outcome() {
+        AttemptReportOutcome::Done => ReportOutcome::Done,
+        AttemptReportOutcome::GaveUp => ReportOutcome::GaveUp,
+        AttemptReportOutcome::Unspecified => {
+            return Err(invalid_request("Say whether the work is done or given up."));
+        }
     };
-    TaskAttempt {
+    let summary = request.summary.trim();
+    if summary.is_empty() || summary.chars().count() > MAX_REPORT_SUMMARY_CHARS {
+        return Err(invalid_request(format!(
+            "Write a summary of 1 to {MAX_REPORT_SUMMARY_CHARS} characters."
+        )));
+    }
+    Ok((outcome, summary.to_owned()))
+}
+
+fn show_attempt(
+    conn: &Connection,
+    work: &TaskWork,
+    attempt: &Attempt,
+    record: &AttemptRecord,
+) -> Result<TaskAttempt, AttemptsError> {
+    let mut failure = None;
+    let mut ending_note = "";
+    let state = match &attempt.status {
+        AttemptStatus::Queued => TaskAttemptState::Queued,
+        AttemptStatus::Running => TaskAttemptState::Running,
+        AttemptStatus::Ended(AttemptEnd::Delivered(_)) => TaskAttemptState::Delivered,
+        AttemptStatus::Ended(AttemptEnd::Canceled) => TaskAttemptState::Canceled,
+        AttemptStatus::Ended(AttemptEnd::GaveUp { summary }) => {
+            failure = Some(TaskAttemptFailure::GaveUp);
+            ending_note = summary;
+            TaskAttemptState::GaveUp
+        }
+        AttemptStatus::Ended(AttemptEnd::Lost(reason)) => {
+            failure = Some(match reason {
+                LossReason::NoDirectory(why) => {
+                    ending_note = why;
+                    TaskAttemptFailure::NoDirectory
+                }
+                LossReason::StartFailed(why) => {
+                    ending_note = why;
+                    TaskAttemptFailure::NotStarted
+                }
+                LossReason::TerminalGone => TaskAttemptFailure::TerminalGone,
+            });
+            TaskAttemptState::Lost
+        }
+    };
+    let bot_terminal = match &attempt.terminal {
+        AttemptTerminal::Lent(_) => None,
+        AttemptTerminal::Bot(terminal) => Attempts::started_terminal_in(conn, terminal.label())?
+            .map(|(core_id, terminal_id)| BotTerminalRef {
+                core_id,
+                terminal_id,
+                in_use: work.holds(&attempt.terminal),
+            }),
+    };
+    Ok(TaskAttempt {
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),
@@ -380,6 +463,103 @@ fn show_attempt(attempt: &Attempt, record: &AttemptRecord) -> TaskAttempt {
         created_at: record.created_at_ms,
         started_at: record.started_at_ms,
         ended_at: record.ended_at_ms,
+        evidence: Attempts::evidence_in(conn, &attempt.id)?.map(show_evidence),
+        feedback: Attempts::feedback_in(conn, &attempt.id)?.unwrap_or_default(),
+        failure: failure.map(Into::into),
+        origin: match attempt.origin {
+            AttemptOrigin::Dispatched => TaskAttemptOrigin::Dispatched,
+            AttemptOrigin::Lent => TaskAttemptOrigin::Lent,
+            AttemptOrigin::SentBack(_) => TaskAttemptOrigin::SentBack,
+            AttemptOrigin::ChangesRequested(_) => TaskAttemptOrigin::ChangesRequested,
+            AttemptOrigin::Restarted => TaskAttemptOrigin::Restarted,
+        }
+        .into(),
+        bot_terminal,
+    })
+}
+
+fn show_evidence(evidence: Evidence) -> DeliveryEvidence {
+    let checks = evidence
+        .checks
+        .iter()
+        .map(|check| show_check(check, &evidence.commands))
+        .collect();
+    DeliveryEvidence {
+        changes: Some(match evidence.changes {
+            Changes::Captured(changes) => ShownChanges::Captured(show_changes(changes)),
+            Changes::NoRepository => ShownChanges::NoRepository(true),
+            Changes::NotCaptured { why } => ShownChanges::NotCaptured(why),
+        }),
+        checks,
+    }
+}
+
+fn show_changes(changes: evidence::CapturedChanges) -> CapturedChanges {
+    CapturedChanges {
+        total_files: u32::try_from(changes.total_files).unwrap_or(u32::MAX),
+        added_lines: changes.added,
+        removed_lines: changes.removed,
+        left_out: changes
+            .end
+            .left_out
+            .into_iter()
+            .map(|path| LeftOutPath {
+                // Git lists a repository inside as a folder, and everything else as files.
+                reason: if path.ends_with('/') {
+                    LeftOutReason::NestedRepository
+                } else {
+                    LeftOutReason::TooLarge
+                }
+                .into(),
+                path,
+            })
+            .collect(),
+        files: changes.files.into_iter().map(show_file).collect(),
+    }
+}
+
+fn show_file(file: evidence::ChangedFile) -> ChangedFile {
+    let kind = match file.kind {
+        ChangeKind::Added => ChangedFileKind::Added,
+        ChangeKind::Modified => ChangedFileKind::Modified,
+        ChangeKind::Deleted => ChangedFileKind::Deleted,
+        ChangeKind::Renamed => ChangedFileKind::Renamed,
+    };
+    ChangedFile {
+        path: file.path,
+        previous_path: file.previous_path,
+        kind: kind.into(),
+        added_lines: file.lines.map(|(added, _)| added),
+        removed_lines: file.lines.map(|(_, removed)| removed),
+    }
+}
+
+fn show_check(check: &ItemCheck, commands: &Commands) -> ChecklistCheck {
+    let (finding, basis) = match &check.finding {
+        Finding::Met { basis } => (ChecklistFinding::Met, Some(basis)),
+        Finding::NotMet { basis } => (ChecklistFinding::NotMet, basis.as_ref()),
+        Finding::NotVerified => (ChecklistFinding::NotVerified, None),
+    };
+    let basis = basis.and_then(|basis| match basis {
+        Basis::File(path) => Some(ShownBasis::File(path.clone())),
+        Basis::Command(number) => commands.numbered(*number).map(|ran| {
+            let skipped = ran
+                .output
+                .chars()
+                .count()
+                .saturating_sub(MAX_SHOWN_OUTPUT_CHARS);
+            ShownBasis::Command(CheckedCommand {
+                command: ran.command.clone(),
+                ending: ran.ending(),
+                output: ran.output.chars().skip(skipped).collect(),
+            })
+        }),
+    });
+    ChecklistCheck {
+        item: check.item.clone(),
+        finding: finding.into(),
+        note: check.note.clone(),
+        basis,
     }
 }
 
@@ -387,12 +567,21 @@ pub(crate) fn task_id(id: String) -> Result<TaskId, Trailer> {
     TaskId::try_from(id).map_err(|_| invalid_request("The Task ID is not valid."))
 }
 
-fn unusable_text(error: TaskTextError) -> Trailer {
+pub(crate) fn unusable_text(error: TaskTextError) -> Trailer {
     invalid_request(error.to_string())
 }
 
 pub(crate) fn of_task(error: LocalTaskError) -> AttemptsError {
     AttemptsError::Task(error.into())
+}
+
+/// The event of something a person did. The prefix keeps a client's ID apart from the ones Sigo
+/// makes up.
+pub(crate) fn operation_event(operation: &str) -> Result<EventId, Trailer> {
+    if operation.trim().is_empty() || operation.chars().count() > MAX_OPERATION_ID_CHARS {
+        return Err(invalid_request("The operation ID is missing or too long."));
+    }
+    Ok(EventId::new(format!("owner:{operation}")))
 }
 
 pub(crate) fn trailer(error: AttemptsError) -> Trailer {

@@ -13,11 +13,12 @@ use uuid::Uuid;
 use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, RequestId, TaskWork,
-    WorkDirectory,
+    AttemptId, AttemptInput, AttemptTerminal, BotCommand, EventId, Feedback, MAX_SEND_BACKS,
+    RequestId, TaskWork, WorkDirectory,
 };
 use crate::attempts::{Attempts, AttemptsError, check_directory};
-use crate::local_tasks::{LocalTaskWork, of_task};
+use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
+use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 use crate::turns::provider::BrainToolSpec;
 
 /// Names the Decision card that asks the owner where a Task belongs.
@@ -62,6 +63,16 @@ pub(crate) enum ForemanError {
     NoPlace,
     #[error("You have no Task with the ID {0}. Read your Tasks with bot_read_tasks.")]
     UnknownTask(String),
+    #[error("Attempt {0} has no result that you can check.")]
+    NoResult(String),
+    #[error(transparent)]
+    Check(#[from] CheckRefused),
+    #[error(
+        "Item {0} is not met. Send the result back with bot_send_back, so that the agent can finish it."
+    )]
+    NotMetYet(usize),
+    #[error("Say in at most {MAX_FEEDBACK_CHARS} characters what should change.")]
+    Feedback,
     #[error("No agent that you started works on this Task.")]
     NothingToStop,
     /// The text names the next step.
@@ -109,6 +120,19 @@ struct Start {
 struct Present {
     task_id: String,
     attempt_id: String,
+    /// Items without a finding count as not verified.
+    #[serde(default)]
+    checks: Vec<GivenCheck>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SendBack {
+    task_id: String,
+    attempt_id: String,
+    feedback: String,
+    #[serde(default)]
+    checks: Vec<GivenCheck>,
 }
 
 #[derive(Deserialize)]
@@ -184,12 +208,35 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
         ),
         spec(
             "bot_present_result",
-            "Give the owner the latest result of a Task to review. Do this only when the result meets the Task. The owner alone can accept it.",
+            "Give the owner the latest result of a Task to review, with what you found for each checklist item. Read the result with bot_read_result first. While you can still send work back, a result with an item that is not met is refused. The owner alone can accept it.",
             json!({
                 "taskId": text("The Task."),
                 "attemptId": text("The Attempt that delivered the result."),
+                "checks": checks(),
+            }),
+            &["taskId", "attemptId", "checks"],
+        ),
+        spec(
+            "bot_read_result",
+            "Read what Sigo captured of a result: the checklist with its numbers, the changed files, and the commands the agent ran with how they ended. Give file for the change of one file, or command for the longer output of one command.",
+            json!({
+                "taskId": text("The Task."),
+                "attemptId": text("The Attempt that delivered the result."),
+                "file": text("A changed file from the list."),
+                "command": text("A command from the list, such as c3."),
             }),
             &["taskId", "attemptId"],
+        ),
+        spec(
+            "bot_send_back",
+            "Send the latest result back to the same agent, which goes on in its conversation. You can do this twice; then present what there is. Say exactly what is missing or wrong.",
+            json!({
+                "taskId": text("The Task."),
+                "attemptId": text("The Attempt that delivered the result."),
+                "feedback": { "type": "string", "minLength": 1, "maxLength": MAX_FEEDBACK_CHARS, "description": "What the agent must change, and how you noticed." },
+                "checks": checks(),
+            }),
+            &["taskId", "attemptId", "feedback", "checks"],
         ),
         spec(
             "bot_restart_task",
@@ -222,6 +269,27 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
     ]
 }
 
+/// The findings for the checklist of a Task.
+fn checks() -> Value {
+    json!({
+        "type": "array",
+        "maxItems": 200,
+        "description": "One finding for each checklist item. An item without one counts as not verified.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "item": { "type": "integer", "minimum": 1, "description": "The number of the item in bot_read_result." },
+                "finding": { "type": "string", "enum": ["met", "not_met", "not_verified"], "description": "met only when a command or a changed file shows it. The agent's own words show nothing." },
+                "command": { "type": "string", "description": "The command that shows it, such as c3. For met it must have run without an error." },
+                "file": { "type": "string", "description": "Instead of a command, the changed file that shows it." },
+                "note": { "type": "string", "maxLength": 1000, "description": "One sentence for the owner. For not_met, what is missing." },
+            },
+            "required": ["item", "finding"],
+            "additionalProperties": false,
+        },
+    })
+}
+
 /// Runs the tool `name` for `bot`. `call` identifies the tool call, which changes a Task once.
 pub(crate) fn run_tool(
     work: &LocalTaskWork,
@@ -250,13 +318,14 @@ pub(crate) fn run_tool(
             })
         }
         "bot_present_result" => foreman.present(parse(args)?),
+        "bot_send_back" => foreman.send_back(parse(args)?),
         "bot_stop_task" => foreman.stop(&parse(args)?),
         "bot_answer_request" => foreman.answer(parse(args)?),
         _ => Err(ForemanError::UnknownTool),
     }
 }
 
-fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ForemanError> {
+pub(super) fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ForemanError> {
     Ok(T::deserialize(args)?)
 }
 
@@ -279,10 +348,10 @@ fn new_attempt() -> AttemptId {
     AttemptId::new(Uuid::new_v4().to_string())
 }
 
-struct Foreman<'a> {
-    work: &'a LocalTaskWork,
-    bot: &'a BotId,
-    call: &'a str,
+pub(super) struct Foreman<'a> {
+    pub(super) work: &'a LocalTaskWork,
+    pub(super) bot: &'a BotId,
+    pub(super) call: &'a str,
 }
 
 impl Foreman<'_> {
@@ -291,7 +360,7 @@ impl Foreman<'_> {
     }
 
     /// The Task `id`, if this Bot works it.
-    fn own(&self, id: &str) -> Result<TaskId, ForemanError> {
+    pub(super) fn own(&self, id: &str) -> Result<TaskId, ForemanError> {
         let unknown = || ForemanError::UnknownTask(id.to_owned());
         let task = TaskId::try_from(id.to_owned()).map_err(|_| unknown())?;
         let bot = self
@@ -397,10 +466,26 @@ impl Foreman<'_> {
 
     fn present(&self, present: Present) -> Result<ForemanAnswer, ForemanError> {
         let task = self.own(&present.task_id)?;
-        let work = self.apply(
+        let result = AttemptId::new(present.attempt_id);
+        let (work, checks) = self.check(&task, &result, present.checks)?;
+        let not_met = checks
+            .iter()
+            .position(|check| matches!(check.finding, Finding::NotMet { .. }));
+        let can_go_on = work.send_backs() < MAX_SEND_BACKS
+            && work
+                .attempt(&result)
+                .is_some_and(|attempt| work.holds(&attempt.terminal));
+        if let Some(place) = not_met
+            && can_go_on
+        {
+            return Err(ForemanError::NotMetYet(place + 1));
+        }
+        let work = self.decide(
             &task,
+            &result,
+            checks,
             BotCommand::Present {
-                result: AttemptId::new(present.attempt_id),
+                result: result.clone(),
             },
         )?;
         let number = work.revisions.last().map_or(0, |it| it.number.0);
@@ -408,6 +493,79 @@ impl Foreman<'_> {
             format!("The owner now has result r{number} of Task {task} to review."),
             json!({ "taskId": task.as_str(), "revision": number }),
         ))
+    }
+
+    fn send_back(&self, back: SendBack) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&back.task_id)?;
+        if back.feedback.chars().count() > MAX_FEEDBACK_CHARS {
+            return Err(ForemanError::Feedback);
+        }
+        let feedback = Feedback::try_from(back.feedback).map_err(|_| ForemanError::Feedback)?;
+        let result = AttemptId::new(back.attempt_id);
+        let (_, checks) = self.check(&task, &result, back.checks)?;
+        let attempt = new_attempt();
+        self.decide(
+            &task,
+            &result,
+            checks,
+            BotCommand::SendBack {
+                result: result.clone(),
+                attempt: attempt.clone(),
+                feedback,
+            },
+        )?;
+        Ok(ForemanAnswer::plain(
+            format!(
+                "Sent the result of Task {task} back to its agent. Sigo wakes you when the agent is \
+                 finished, so do not wait for it now."
+            ),
+            json!({ "taskId": task.as_str(), "attemptId": attempt.as_str() }),
+        ))
+    }
+
+    /// Holds the findings against what Sigo captured for `result`.
+    fn check(
+        &self,
+        task: &TaskId,
+        result: &AttemptId,
+        given: Vec<GivenCheck>,
+    ) -> Result<(TaskWork, Vec<ItemCheck>), ForemanError> {
+        let attempts = &self.work.attempts;
+        let (work, evidence) = attempts.snapshot(|conn| {
+            let (work, _) = attempts.read_in(conn, task)?;
+            // The ID may name an Attempt on a Task of another Bot.
+            let evidence = match work.attempt(result) {
+                Some(_) => Attempts::evidence_in(conn, result)?,
+                None => None,
+            };
+            Ok((work, evidence))
+        })?;
+        let evidence =
+            evidence.ok_or_else(|| ForemanError::NoResult(result.as_str().to_owned()))?;
+        let asked = attempts.requirements_of(task, result)?;
+        let checks = judge(&asked.description.checklist(), &evidence, given)?;
+        Ok((work, checks))
+    }
+
+    /// Applies `command` and stores what the Bot found, or neither.
+    fn decide(
+        &self,
+        task: &TaskId,
+        result: &AttemptId,
+        checks: Vec<ItemCheck>,
+        command: BotCommand,
+    ) -> Result<TaskWork, ForemanError> {
+        let (task, result, event) = (task.clone(), result.clone(), self.event());
+        let input = AttemptInput::Bot(command);
+        let decided = self
+            .work
+            .attempts
+            .transaction(move |attempts, tx, now_ms| {
+                let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
+                Attempts::set_checks(tx, &result, &checks)?;
+                Ok(work)
+            })?;
+        Ok(decided)
     }
 
     fn stop(&self, stop: &Stop) -> Result<ForemanAnswer, ForemanError> {

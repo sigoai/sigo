@@ -1,31 +1,117 @@
-//! What Sigo tells an agent when it gives it an Attempt.
+//! What Sigo tells an agent: the work, what must change in it, and how to report.
 
 use sigo_tasks::TaskRequirements;
 use sigo_types::report_command::{ReportCommand, ReportOutcome};
 
-/// The whole first message: the Task in the owner's words, then how to report.
-pub(super) fn text(task: &TaskRequirements, report: &ReportCommand) -> String {
+/// Chat types at most 32,000 characters. This leaves room for the report commands.
+const MAX_TYPED_CHARS: usize = 28_000;
+/// Each kind of message starts with its own words, so that Sigo finds it in the conversation.
+pub(crate) const FEEDBACK_OPENING: &str =
+    "Message from Sigo: your work on the task was checked, and it needs changes.";
+pub(crate) const NUDGE_OPENING: &str =
+    "Message from Sigo: you stopped without a report, so Sigo does not know where the task stands.";
+
+const CORRECTION_OPENING: &str = "Message from Sigo: the owner corrected an answer that you got.";
+
+/// The whole first message: the Task in the owner's words, then what an earlier agent on it was
+/// asked to change, then how to report.
+pub(super) fn text(
+    task: &TaskRequirements,
+    earlier_feedback: &[String],
+    report: &ReportCommand,
+) -> String {
     let check = if task.description.checklist().is_empty() {
         "check your work against the task above"
     } else {
         "check your work against every `- [ ]` item above"
     };
-    let done = report.line(
-        ReportOutcome::Done,
-        "<what you changed and how you checked it>",
-    );
-    let gave_up = report.line(ReportOutcome::GaveUp, "<why, and what is missing>");
+    let feedback = if earlier_feedback.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\nAn earlier agent worked on this task and was asked to change this:\n\n{}",
+            earlier_feedback.join("\n\n")
+        )
+    };
     format!(
         "Task: {title}
 
-{description}
+{description}{feedback}
 
 ---
 
 This task comes from Sigo, which waits for your report. To stop without a report leaves the task \
 open.
 
-Before you finish, {check}. Then run this command, on its own:
+{how}",
+        title = task.title.as_str(),
+        description = task.description.as_str(),
+        how = how_to_report(check, report),
+    )
+}
+
+/// Asks for changes in the conversation that has the Task already. `changed` is the Task when its
+/// words are not the ones the agent knows.
+pub(crate) fn feedback_text(
+    feedback: &str,
+    changed: Option<&TaskRequirements>,
+    report: &ReportCommand,
+) -> String {
+    let task = changed.map_or_else(String::new, |task| {
+        format!(
+            "\n\nThe task itself changed too. It now reads:\n\nTask: {}\n\n{}",
+            task.title.as_str(),
+            task.description.as_str()
+        )
+    });
+    let asked = typed(&format!("{feedback}{task}"));
+    format!(
+        "{FEEDBACK_OPENING}
+
+{asked}
+
+---
+
+Go on from where you stopped. Earlier report commands do not work any more.
+
+{how}",
+        how = how_to_report("check your work against the task and these changes", report),
+    )
+}
+
+/// Tells an agent what the owner says instead of an answer that a Bot gave.
+pub(crate) fn correction_text(question: &str, answer: &str, correction: &str) -> String {
+    let said = typed(&format!(
+        "You asked: {question}\nThe answer you got was: {answer}\nThe owner says: {correction}"
+    ));
+    format!(
+        "{CORRECTION_OPENING}
+
+{said}
+
+Go on with that, and change what you already did if it does not fit."
+    )
+}
+
+/// Asks an agent that stopped without a report to go on or to report.
+pub(crate) fn nudge_text(report: &ReportCommand) -> String {
+    format!(
+        "{NUDGE_OPENING} If it is not finished, go on with it now. If you wait for a decision, ask for it now. \
+Earlier report commands do not work any more.
+
+{how}",
+        how = how_to_report("check your work against the task", report),
+    )
+}
+
+fn how_to_report(check: &str, report: &ReportCommand) -> String {
+    let done = report.line(
+        ReportOutcome::Done,
+        "<what you changed and how you checked it>",
+    );
+    let gave_up = report.line(ReportOutcome::GaveUp, "<why, and what is missing>");
+    format!(
+        "Before you finish, {check}. Then run this command, on its own:
 
 {done}
 
@@ -38,8 +124,36 @@ them as '\\''.
 - Run it until it says that Sigo has your report. If it prints an error, do what the error says.
 - If a sandbox blocks it, ask to run the same command outside the sandbox.
 - Do not report before the work is finished. If you need a decision, ask here and do not report.
-",
-        title = task.title.as_str(),
-        description = task.description.as_str(),
+"
     )
+}
+
+/// `text` without what Chat refuses to type, and cut where it would be too long.
+fn typed(text: &str) -> String {
+    let clean = |ch: &char| {
+        matches!(ch, '\n' | '\t')
+            || !(ch.is_control()
+                || matches!(
+                    u32::from(*ch),
+                    0x061c | 0x200e | 0x200f | 0x2028..=0x202e | 0x2066..=0x2069
+                ))
+    };
+    let mut kept: String = text.chars().filter(clean).take(MAX_TYPED_CHARS).collect();
+    if text.chars().filter(clean).count() > MAX_TYPED_CHARS {
+        kept.push_str("\n\n(The rest was too long to send. Ask for it if you need it.)");
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_typed_presses_no_key_and_fits() {
+        assert_eq!(typed("a\tb\nc \u{4fee}"), "a\tb\nc \u{4fee}");
+        assert_eq!(typed("a\u{1b}[A\r\u{202e}b"), "a[Ab");
+        let long = typed(&"x".repeat(40_000));
+        assert!(long.chars().count() < 29_000 && long.contains("too long to send"));
+    }
 }

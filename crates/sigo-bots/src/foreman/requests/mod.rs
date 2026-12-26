@@ -18,10 +18,11 @@ mod tests;
 
 use sigo_protocol::bots::v1::BotGuardrailRule;
 
-pub(crate) use self::intake::RequestWatcher;
+pub(crate) use self::intake::{RequestIntake, Sight};
 pub(super) use self::judge::{BadAnswer, ToBot, Took, answer_of_bot, prompt};
 pub(crate) use self::record::{Asked, AskedKind, Record, Records};
 pub(crate) use self::send::AnswerSender;
+pub(super) use self::send::may_have_arrived;
 use super::state::fits_fence;
 use crate::attempt_machine::RequestClass;
 

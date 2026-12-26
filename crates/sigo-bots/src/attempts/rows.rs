@@ -249,6 +249,9 @@ impl Rows<'_> {
                 started_at_ms: row.started_at,
                 ended_at_ms: row.ended_at,
             });
+            if row.nudged {
+                work.nudged.insert(id.clone());
+            }
             work.attempts.push(Attempt {
                 id,
                 terminal: self.json("terminal", &row.terminal)?,
@@ -264,7 +267,7 @@ impl Rows<'_> {
     fn attempts(&self) -> Result<Vec<AttemptRow>, AttemptsError> {
         self.query(
             "SELECT id, terminal, origin, requirements_version, status, ending,
-                failure_question, created_at, started_at, ended_at, directory
+                failure_question, created_at, started_at, ended_at, directory, nudged
              FROM bot_attempts WHERE task_id = ?1 ORDER BY position",
             |row| {
                 Ok(AttemptRow {
@@ -279,6 +282,7 @@ impl Rows<'_> {
                     started_at: row.get(8)?,
                     ended_at: row.get(9)?,
                     directory: row.get(10)?,
+                    nudged: row.get(11)?,
                 })
             },
         )
@@ -402,6 +406,12 @@ impl Rows<'_> {
                 )
                 .map_err(|error| taken(error, &attempt.id))?;
         }
+        for attempt in after.nudged.difference(&before.nudged) {
+            self.conn.execute(
+                "UPDATE bot_attempts SET nudged = 1 WHERE id = ?1",
+                [attempt.as_str()],
+            )?;
+        }
         for (terminal, hold) in &after.terminals {
             if before.terminals.get(terminal) != Some(hold) {
                 self.conn.execute(
@@ -477,6 +487,13 @@ impl Rows<'_> {
                     params![terminal.label().as_str(), json(directory)?],
                 )?;
             }
+            // The effect goes once the agent has it; the Bot and the owner read it later.
+            if let AttemptEffect::SendFeedback { attempt, feedback } = effect {
+                self.conn.execute(
+                    "INSERT INTO bot_attempt_feedback (attempt_id, feedback) VALUES (?1, ?2)",
+                    params![attempt.as_str(), feedback.as_str()],
+                )?;
+            }
             self.conn.execute(
                 "INSERT INTO bot_attempt_effects (task_id, effect, created_at)
                  VALUES (?1, ?2, ?3)",
@@ -516,6 +533,7 @@ struct AttemptRow {
     created_at: i64,
     started_at: Option<i64>,
     ended_at: Option<i64>,
+    nudged: bool,
 }
 
 fn failure_question(work: &TaskWork, attempt: &AttemptId) -> Result<Option<String>, AttemptsError> {
@@ -553,7 +571,7 @@ fn unwritable(error: impl std::error::Error + Send + Sync + 'static) -> Attempts
     AttemptsError::Store(std::io::Error::other(error).into())
 }
 
-fn json(value: &impl Serialize) -> Result<String, AttemptsError> {
+pub(super) fn json(value: &impl Serialize) -> Result<String, AttemptsError> {
     serde_json::to_string(value).map_err(unwritable)
 }
 

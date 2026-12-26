@@ -29,6 +29,23 @@ export {
   type SubmitDeliveryProofRequest,
 } from "./contract/delivery.ts";
 export {
+  basisText,
+  changesText,
+  changeText,
+  fileText,
+  findingText,
+  missingChanges,
+  type CapturedChanges,
+  type ChangedFile,
+  type ChecklistCheck,
+  type ChecklistFinding,
+  type DeliveryChange,
+  type DeliveryChanges,
+  type DeliveryEvidence,
+  type LeftOutPath,
+  type ReadDeliveryChangeRequest,
+} from "./contract/delivery-evidence.ts";
+export {
   MAX_LOCAL_TASK_DESCRIPTION_CHARS,
   MAX_LOCAL_TASK_TITLE_CHARS,
   type AcceptDeliveryRequest,

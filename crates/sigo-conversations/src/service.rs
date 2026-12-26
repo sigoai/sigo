@@ -1,5 +1,6 @@
 //! `ChatService`, and what is left of `ConversationsService` (ADR-0102).
 
+use crate::record::NoRecord;
 use sigo_protocol::chat::v1::{
     ChatDetail, ChatRefusal, ChatRefusalCode, ChatService, ChatServiceAnswerRequest,
     ChatServiceAnswerResponse, ChatServicePressRequest, ChatServicePressResponse,
@@ -13,6 +14,7 @@ use sigo_protocol::chat::v1::{
 use sigo_protocol::conversations::v1::{
     CallerConversation, ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
 };
+use sigo_protocol::runtime::v1::AttemptRecord;
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{
     ResponseSink, RpcAuthorizer, StatusCode, TerminalOwnerCall, Trailer, WorkbenchCall,
@@ -74,6 +76,17 @@ impl Chats {
                 session.refresh().await;
                 session.snapshot().status
             })
+            .await
+    }
+
+    /// What the agent did since `since`, a Unix time in milliseconds. An error says why it cannot be read.
+    pub async fn record(
+        &self,
+        terminal: &TerminalRef,
+        since: i64,
+    ) -> Result<AttemptRecord, NoRecord> {
+        self.lease(terminal)
+            .with(async |session| session.record(since).await)
             .await
     }
 

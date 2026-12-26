@@ -50,7 +50,7 @@ impl TurnEngine {
                 tainted_output: out.tainted_output,
             };
         }
-        if tool_name == "bot_read_tasks"
+        if matches!(tool_name, "bot_read_tasks" | "bot_read_result")
             || tool_effect_for_name(tool_name) == Some(ToolEffect::Foreman)
         {
             return self
@@ -108,6 +108,12 @@ impl TurnEngine {
             Ok(bot) => bot,
             Err(error) => return failed(error.to_string()),
         };
+        if tool_name == "bot_read_result" {
+            return match foreman::read_result(&work, &bot, args).await {
+                Ok(text) => finished(text, false, None, true),
+                Err(refused) => failed(refused.to_string()),
+            };
+        }
         // Before the read, so that an Attempt that ends meanwhile reads as ended.
         let agents = match &self.ports.attempt_terminals {
             Some(terminals) if tool_name == "bot_read_tasks" => {

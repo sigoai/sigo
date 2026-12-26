@@ -87,7 +87,7 @@ A throwaway prototype ran stock agents interactively in real terminals (Claude C
 ## To be settled by prototype
 
 1. Do requirements typed at the next empty input change what a lent agent does on real work, beyond the small tasks tried so far?
-2. Does the snapshot under a private ref leave a worktree untouched through the hardened Git runner?
+2. Settled in SIGO-1324: a snapshot under a private ref, built in a copy of the index through the hardened Git runner, leaves files, index, `HEAD`, branches and reflogs as they were, in a normal and a linked Worktree. It adds objects and one ref under `refs/sigo/`, which `git log --all` shows.
 3. Can a lent agent that skips permission requests be recognized, so lending can say that guardrails will not see its actions?
 
 ## First version

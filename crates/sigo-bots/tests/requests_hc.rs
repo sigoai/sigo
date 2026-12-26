@@ -24,7 +24,7 @@ use sigo_protocol::chat::v1::{
     ChatAnswered, ChatAsking, ChatOption, ChatPanel, ChatQuestion, ChatQuestionAnswer, ChatRefusal,
     ChatRefusalCode, ChatRequest, ChatRequestKind, ChatStatus, ChatWorking,
 };
-use sigo_protocol::runtime::v1::AttemptTerminal;
+use sigo_protocol::runtime::v1::{AttemptRecord, AttemptTerminal};
 use sigo_rpc::RpcCallOptions;
 use sigo_types::time::FakeClock;
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
@@ -129,6 +129,16 @@ impl AttemptTerminalsPort for Desk {
     fn look(&self, _: AttemptTerminal) -> TerminalCallFuture<'_, ChatStatus> {
         let status = self.status.borrow().clone();
         Box::pin(async { Ok(status) })
+    }
+
+    fn record(&self, _: AttemptTerminal, _: i64) -> TerminalCallFuture<'_, AttemptRecord> {
+        let messages = self.sent.lock().unwrap().clone();
+        Box::pin(async {
+            Ok(AttemptRecord {
+                messages,
+                ..AttemptRecord::default()
+            })
+        })
     }
 
     fn send(&self, _: AttemptTerminal, _: String, text: String) -> TerminalCallFuture<'_, ()> {

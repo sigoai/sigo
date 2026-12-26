@@ -14,11 +14,16 @@ import {
   correctAgentAnswer,
   decideAgentGuardrail,
   listLocalTasks,
+  readDeliveryChange,
+  requestDeliveryChanges,
 } from "../client.ts";
 import type {
   AgentRequest,
   AgentRequestAnswer,
+  DeliveryChange,
+  DeliveryEvidence,
   LocalTask,
+  ReadDeliveryChangeRequest,
   TaskAttempt,
   TaskDeliveryRevision,
 } from "../contract.ts";
@@ -28,7 +33,11 @@ import { botQueryKeys } from "./bot-query-options.ts";
 
 /** What waits for the owner on a Local Task and can be decided in the conversation. */
 export type LocalTaskDecision = { readonly key: string; readonly task: LocalTask } & (
-  | { readonly kind: "review"; readonly revision: TaskDeliveryRevision }
+  | {
+      readonly kind: "review";
+      readonly revision: TaskDeliveryRevision;
+      readonly evidence?: DeliveryEvidence;
+    }
   | { readonly kind: "failure"; readonly attempt: TaskAttempt }
   | { readonly kind: "question"; readonly request: AgentRequest }
   /** A permission that a Guardrail stopped. A question that it stopped is a `question`. */
@@ -69,9 +78,10 @@ export function localTaskDecisions(tasks: readonly LocalTask[]): readonly LocalT
     task.openDecisions.flatMap((open): readonly LocalTaskDecision[] => {
       if (open.kind === "review") {
         const revision = task.revisions.find(({ number }) => number === open.revision);
-        return revision
-          ? [{ kind: "review", key: `${task.id}:r${open.revision}`, task, revision }]
-          : [];
+        if (!revision) return [];
+        const evidence = task.attempts.find(({ id }) => id === revision.attemptId)?.evidence;
+        const key = `${task.id}:r${open.revision}`;
+        return [{ kind: "review", key, task, revision, ...(evidence && { evidence }) }];
       }
       if (open.kind === "failure") {
         const attempt = task.attempts.find(({ id }) => id === open.attemptId);
@@ -106,6 +116,18 @@ export function localTasksQueryOptions(
   };
 }
 
+/** The change of one file never changes: a new result has a new Attempt. */
+export function deliveryChangeQueryOptions(
+  target: BotActionTarget,
+  request: ReadDeliveryChangeRequest,
+): UseQueryOptions<DeliveryChange> {
+  return {
+    queryKey: botQueryKeys.deliveryChange(target.environmentKey, request.attemptId, request.path),
+    queryFn: ({ signal }) => readDeliveryChange(target.rpc, request, signal),
+    staleTime: Infinity,
+  };
+}
+
 type DecisionOf<Kind extends LocalTaskDecision["kind"]> = Extract<
   LocalTaskDecision,
   { kind: Kind }
@@ -114,6 +136,11 @@ type DecisionOf<Kind extends LocalTaskDecision["kind"]> = Extract<
 /** What the owner does. The first `text` is for the Bot, and the one of a correction for the agent. */
 export type DecideLocalTask =
   | { readonly action: "accept"; readonly decision: DecisionOf<"review"> }
+  | {
+      readonly action: "request_changes";
+      readonly decision: DecisionOf<"review">;
+      readonly feedback: string;
+    }
   | { readonly action: "tell_bot"; readonly decision: DecisionOf<"failure">; readonly text: string }
   | {
       readonly action: "answer";
@@ -136,6 +163,12 @@ function send(
   switch (input.action) {
     case "accept":
       return acceptDelivery(rpc, { ...request, revision: input.decision.revision.number }, signal);
+    case "request_changes":
+      return requestDeliveryChanges(
+        rpc,
+        { ...request, revision: input.decision.revision.number, feedback: input.feedback },
+        signal,
+      );
     case "tell_bot":
       return answerTaskFailure(
         rpc,
@@ -174,6 +207,7 @@ export interface LocalTaskDecisions {
   /** The Tasks could not be read, so a decision may be missing here. */
   readonly failed: boolean;
   readonly retry: () => void;
+  readonly change: (request: ReadDeliveryChangeRequest) => UseQueryOptions<DeliveryChange>;
   readonly decide: UseMutationResult<LocalTask, Error, DecideLocalTask>;
 }
 
@@ -211,6 +245,7 @@ export function useLocalTaskDecisions(
     answered: live ? delegatedAnswers(query.data ?? []) : [],
     failed: live && query.isError,
     retry: () => void query.refetch(),
+    change: (request) => deliveryChangeQueryOptions(target, request),
     decide,
   };
 }

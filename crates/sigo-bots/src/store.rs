@@ -361,7 +361,11 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         name: "create_bot_attempts",
         sql: crate::attempts::CREATE_ATTEMPTS,
     },
-    // SIGO-1324 adds version 7.
+    Migration {
+        version: 7,
+        name: "capture_delivery_evidence",
+        sql: crate::attempts::CAPTURE_EVIDENCE,
+    },
     Migration {
         version: 8,
         name: "record_attempt_requests",
@@ -1186,6 +1190,57 @@ mod tests {
         assert_eq!(applied, planned);
         assert_eq!(bot_kept, 1);
         assert_eq!(stale_reason_readable, 0);
+    }
+
+    /// A result from before Sigo captured anything stays, and says that nothing was captured.
+    #[test]
+    fn upgrade_keeps_results_from_before_evidence_was_captured() {
+        const BEFORE_EVIDENCE: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(6).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-bots-evidence-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open(path, Some(&BEFORE_EVIDENCE), StoreConfig::default()).unwrap();
+        old.write(|conn| {
+            conn.execute_batch(
+                r#"INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by)
+                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user');
+                 INSERT INTO bot_task_work VALUES ('t1', 'bot_old', 1, 1);
+                 INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                    requirements_version, status, ending, created_at, started_at, ended_at)
+                 VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'ended',
+                    '{"delivered":"e1"}', 1, 2, 3);
+                 INSERT INTO bot_delivery_evidence VALUES ('e1', 'a1', 'Fixed it', 3);
+                 INSERT INTO bot_delivery_revisions VALUES ('t1', 1, 'a1', '"open"', 4);"#,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        old.close();
+
+        let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
+        let attempt = crate::AttemptId::new("a1");
+        let evidence = upgraded
+            .sqlite()
+            .read(|conn| Ok(crate::attempts::Attempts::evidence_in(conn, &attempt).unwrap()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(evidence.summary, "Fixed it");
+        assert_eq!(
+            evidence.changes,
+            crate::evidence::Changes::NotCaptured {
+                why: "This was reported before Sigo captured changes.".to_owned()
+            }
+        );
+        assert_eq!(evidence.checks, []);
+        upgraded.close();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

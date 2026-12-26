@@ -5,6 +5,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde_json::Value;
@@ -27,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::attempts::AttemptExecutor;
-use crate::foreman::AttemptTerminalsPort;
+use crate::foreman::{AttemptTerminalsPort, QUIET_AFTER};
 use crate::store::BotsStore;
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Bot work.
@@ -148,6 +149,8 @@ pub struct Config {
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
     pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    /// How long an agent can do nothing before Sigo asks where its report is.
+    pub quiet_after: Duration,
     pub active_turns_token: CancellationToken,
     pub attempts_token: CancellationToken,
     pub tracker: TaskTracker,
@@ -183,6 +186,7 @@ impl Config {
             sigo_program: None,
             attempt_executor: None,
             attempt_terminals: None,
+            quiet_after: QUIET_AFTER,
             active_turns_token,
             attempts_token,
             tracker,
@@ -234,6 +238,12 @@ impl Config {
     #[must_use]
     pub fn with_attempt_terminals(mut self, terminals: Arc<dyn AttemptTerminalsPort>) -> Self {
         self.attempt_terminals = Some(terminals);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_quiet_after(mut self, quiet_after: Duration) -> Self {
+        self.quiet_after = quiet_after;
         self
     }
 

@@ -386,6 +386,42 @@ async fn an_effect_that_must_wait_stays_and_holds_up_nothing() {
 }
 
 #[tokio::test]
+async fn a_new_agent_waits_until_the_old_one_has_ended() {
+    let bench = Bench::new();
+    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    bench.apply("t1", "e2", started("a1")).unwrap();
+    bench
+        .attempts
+        .carry_out(&task("t1"), &working_executor())
+        .await
+        .unwrap();
+    let gave_up = System::ReportedGaveUp {
+        attempt: attempt("a1"),
+        summary: "No access".to_owned(),
+    };
+    bench.apply("t1", "e3", Input::System(gave_up)).unwrap();
+    let restart = Bot::Restart {
+        attempt: attempt("a2"),
+        directory: worktree(),
+    };
+    bench.apply("t1", "e4", Input::Bot(restart)).unwrap();
+
+    let runs_on = FakeExecutor::new(|effect: &Effect| match effect {
+        Effect::StopTerminal(_) => EffectOutcome::NotYet,
+        Effect::StartTerminal { .. } => panic!("two agents work one Task"),
+        _ => EffectOutcome::Done,
+    });
+    let task = task("t1");
+    assert_eq!(bench.attempts.carry_out(&task, &runs_on).await.unwrap(), 2);
+    let ended = working_executor();
+    assert_eq!(bench.attempts.carry_out(&task, &ended).await.unwrap(), 0);
+    assert!(matches!(
+        ended.effects()[..],
+        [Effect::StopTerminal(_), Effect::StartTerminal { .. }]
+    ));
+}
+
+#[tokio::test]
 async fn two_callers_never_carry_out_one_effect_twice() {
     let bench = Bench::new();
     bench.apply("t1", "e1", dispatch("a1")).unwrap();

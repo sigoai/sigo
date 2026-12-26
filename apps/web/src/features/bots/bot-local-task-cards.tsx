@@ -3,6 +3,7 @@ import { useState, type SubmitEvent } from "react";
 
 import { Button, Input, toast } from "../../ui/index.ts";
 import { DelegatedAnswers, GuardrailCard, QuestionCard } from "./bot-agent-request-cards.tsx";
+import { BotDeliveryEvidence } from "./bot-delivery-evidence.tsx";
 
 /** Results to accept and failed work to answer, below the conversation. SIGO-1328 brings the real review. */
 export function BotLocalTaskCards({
@@ -12,7 +13,7 @@ export function BotLocalTaskCards({
   readonly botName: string;
   readonly tasks: LocalTaskDecisions;
 }) {
-  const { decisions, failed, retry, decide } = tasks;
+  const { decisions, failed, retry, change, decide } = tasks;
   return (
     <>
       <DelegatedAnswers botName={botName} tasks={tasks} />
@@ -45,28 +46,7 @@ export function BotLocalTaskCards({
             <FailureCard botName={botName} decision={decision} decide={decide} />
           )}
           {decision.kind === "review" && (
-            <>
-              <AgentWords text={decision.revision.summary} />
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  size="small"
-                  variant="primary"
-                  disabled={decide.isPending}
-                  onClick={() =>
-                    decide.mutate(
-                      { action: "accept", decision },
-                      {
-                        onError: () =>
-                          toast.error("Could not accept the result. Check it and try again."),
-                      },
-                    )
-                  }
-                >
-                  Accept r{decision.revision.number}
-                </Button>
-              </div>
-            </>
+            <ReviewCard botName={botName} decision={decision} change={change} decide={decide} />
           )}
         </section>
       ))}
@@ -94,6 +74,77 @@ function AgentWords({ text }: { readonly text: string }) {
       <span className="text-label text-fg-subtle">What the agent said</span>
       <p className="m-0 max-h-60 overflow-auto wrap-anywhere whitespace-pre-wrap">{text}</p>
     </div>
+  );
+}
+
+function ReviewCard({
+  botName,
+  decision,
+  change,
+  decide,
+}: {
+  readonly botName: string;
+  readonly decision: Extract<LocalTaskDecision, { kind: "review" }>;
+  readonly change: LocalTaskDecisions["change"];
+  readonly decide: LocalTaskDecisions["decide"];
+}) {
+  const [text, setText] = useState("");
+  const { evidence, revision, task } = decision;
+  const feedback = text.trim();
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!feedback || decide.isPending) return;
+    decide.mutate(
+      { action: "request_changes", decision, feedback },
+      { onError: () => toast.error("Could not ask for changes. Check the result and try again.") },
+    );
+  }
+
+  return (
+    <>
+      <AgentWords text={revision.summary} />
+      {evidence && (
+        <BotDeliveryEvidence
+          botName={botName}
+          evidence={evidence}
+          change={(path) => change({ taskId: task.id, attemptId: revision.attemptId, path })}
+        />
+      )}
+      <form onSubmit={submit} className="flex items-center gap-2">
+        <Input
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          aria-label="What should change?"
+          placeholder="What should change?"
+          className="min-w-0 flex-1"
+        />
+        <Button
+          type="submit"
+          size="small"
+          variant="secondary"
+          disabled={!feedback || decide.isPending}
+        >
+          Request changes
+        </Button>
+        <Button
+          type="button"
+          size="small"
+          variant="primary"
+          disabled={decide.isPending}
+          onClick={() =>
+            decide.mutate(
+              { action: "accept", decision },
+              {
+                onError: () => toast.error("Could not accept the result. Check it and try again."),
+              },
+            )
+          }
+        >
+          Accept r{revision.number}
+        </Button>
+      </form>
+    </>
   );
 }
 

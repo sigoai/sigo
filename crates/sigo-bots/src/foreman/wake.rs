@@ -8,8 +8,8 @@ use sigo_types::id::TaskId;
 use super::requests::{self, Records};
 use super::state::describe_task;
 use crate::attempt_machine::{
-    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, BotWake, RequestId, SystemEvent,
-    TaskOutcome, TaskWork,
+    Attempt, AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, BotWake, MAX_SEND_BACKS,
+    RequestId, SystemEvent, TaskOutcome, TaskWork,
 };
 use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
 use crate::local_tasks::LocalTaskWork;
@@ -21,8 +21,7 @@ const JUDGED_WITHIN_MS: i64 = 180_000;
 
 /// Carries out [`AttemptEffect::WakeBot`] and [`AttemptEffect::AskOwner`].
 ///
-/// It takes only what something can start today. Quiet agents and feedback stay stored for the code
-/// that will carry them out.
+/// It takes only what something can start today.
 pub(crate) struct BotWaker {
     pub(crate) work: LocalTaskWork,
     pub(crate) turns: TurnEngine,
@@ -48,7 +47,9 @@ impl AttemptExecutor for BotWaker {
     fn takes(&self, effect: &PendingEffect) -> bool {
         match &effect.effect {
             AttemptEffect::WakeBot(
-                BotWake::AttemptEnded(_) | BotWake::OwnerAnsweredFailure { .. },
+                BotWake::AttemptEnded(_)
+                | BotWake::WentQuiet(_)
+                | BotWake::OwnerAnsweredFailure { .. },
             ) => self.turns.is_bot_active(effect.bot.as_str()),
             // The agent stands still, so a paused Bot passes it on instead of keeping it.
             AttemptEffect::WakeBot(BotWake::Asked(_)) | AttemptEffect::AskOwner(_) => true,
@@ -165,7 +166,23 @@ fn prompt(
             ),
             "Do what the owner says. You can start again once more with bot_restart_task.",
         ),
-        BotWake::Asked(_) | BotWake::WentQuiet(_) | BotWake::RanLong(_) => return Ok(None),
+        BotWake::WentQuiet(attempt) => {
+            let runs = state.attempt(attempt).is_some_and(Attempt::is_unfinished);
+            if !runs {
+                return Ok(None);
+            }
+            (
+                format!(
+                    "The agent of Attempt {} on Task {task} stopped again without a report. Sigo has \
+                     asked it for one already.",
+                    attempt.as_str()
+                ),
+                "There is no result, so there is nothing to present. See with bot_read_tasks what the \
+                 agent does now. Tell the owner that the work is not finished and what it seems to \
+                 wait for. If it cannot go on, stop it with bot_stop_task.",
+            )
+        }
+        BotWake::Asked(_) | BotWake::RanLong(_) => return Ok(None),
     };
     let described = describe_task(work, conn, task)?;
     Ok(Some(format!(
@@ -190,9 +207,17 @@ fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
     }
     match work.attempt(attempt).map(|attempt| &attempt.status) {
         Some(AttemptStatus::Ended(AttemptEnd::Delivered(_))) => {
-            "Compare the result with the Task. The summary is only what the agent claims. If it \
-             meets the Task, present it with bot_present_result, so that the owner can review it. If \
-             not, tell the owner what is missing."
+            if work.send_backs() < MAX_SEND_BACKS {
+                "Check the result against the Task. The summary is only what the agent claims, so read \
+                 the changes and the commands with bot_read_result. Give a finding for every checklist \
+                 item: met needs a command or a changed file that shows it, and what you cannot tell is \
+                 not verified. If something is missing or wrong, send it back with bot_send_back. \
+                 Otherwise present it with bot_present_result, so that the owner can review it."
+            } else {
+                "You have sent this work back twice, so it goes to the owner now. Read the changes and \
+                 the commands with bot_read_result, then present the result with bot_present_result. \
+                 Say honestly for every checklist item whether it is met, not met or not verified."
+            }
         }
         Some(AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_)))
             if work.restart_used() =>

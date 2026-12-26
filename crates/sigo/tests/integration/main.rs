@@ -10,6 +10,8 @@ mod connectors_mcp;
 mod daemon_logging;
 mod document_cli;
 #[cfg(unix)]
+mod evidence_daemon;
+#[cfg(unix)]
 mod foreman_daemon;
 mod foreman_requests;
 mod formatting;

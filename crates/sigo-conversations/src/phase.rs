@@ -138,7 +138,8 @@ pub(crate) fn request(
         Phase::Choose(kind, list) => {
             let report = report.filter(|_| *kind == ChatRequestKind::Permission);
             Some(ChatRequest {
-                id: list_id(list, terminal.state_ms),
+                // The report stays the same when core notices that the agent waits.
+                id: list_id(list, report.map_or(terminal.state_ms, |report| report.at)),
                 kind: *kind as i32,
                 about: list.about.clone(),
                 command: report

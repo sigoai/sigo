@@ -1,29 +1,22 @@
 //! Reads what agents ask in the terminals of their Attempts, and hands it to the Attempt state
 //! machine.
 
-use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::Transaction;
 use sigo_protocol::bots::v1::BotGuardrailRule;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{ChatRequestKind, ChatStatus};
-use sigo_protocol::runtime::v1::AttemptTerminal;
 use sigo_types::report_command::{ReportCommand, parse_report_line};
-use tokio::sync::mpsc;
-use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use super::record::{Asked, AskedKind, Record, Records};
 use super::{Sorted, sort};
 use crate::attempt_machine::{
-    AskedOf, AttemptId, AttemptInput, AttemptStatus, EventId, Judge, RequestId, RequestStatus,
-    SystemEvent, TaskOutcome,
+    AskedOf, AttemptInput, AttemptStatus, EventId, Judge, RequestId, RequestStatus, SystemEvent,
+    TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
-use crate::foreman::AttemptTerminalsPort;
 use crate::presets::AutonomyLevel;
 use crate::store::BotStore;
 use crate::turns::TurnEngine;
@@ -33,15 +26,13 @@ use crate::turns::TurnEngine;
 const SETTLED: Duration = Duration::from_millis(500);
 /// The same for what often stands there only until the agent has drawn the rest.
 const SCREEN_SETTLED: Duration = Duration::from_secs(2);
-const FIRST_RETRY: Duration = Duration::from_secs(1);
-const LAST_RETRY: Duration = Duration::from_secs(30);
+const STORE_AGAIN: Duration = Duration::from_secs(30);
 
-/// Watches the terminal of every running Attempt.
-pub(crate) struct RequestWatcher {
+/// Stores the Requests that the terminals of running Attempts show.
+pub(crate) struct RequestIntake {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
     pub(crate) turns: TurnEngine,
-    pub(crate) terminals: Arc<dyn AttemptTerminalsPort>,
     /// The program and the state directory in the report command that Sigo hands out.
     pub(crate) report: (String, String),
 }
@@ -116,94 +107,44 @@ pub(super) fn is_same_request(asked: &Asked, other: &Asked) -> bool {
     asked == other || (asked.kind == AskedKind::Screen && other.kind == AskedKind::Screen)
 }
 
-impl RequestWatcher {
-    /// Runs until `stop`.
-    pub(crate) async fn run(self, stop: CancellationToken) {
-        tokio::select! {
-            biased;
-            () = stop.cancelled() => {}
-            () = Arc::new(self).watch_all() => {}
+/// The last thing that one terminal showed, and when it counts.
+pub(crate) struct Sight {
+    shown: Shown,
+    due: Option<Instant>,
+}
+
+impl Sight {
+    pub(crate) const fn new() -> Self {
+        Self {
+            shown: Shown::Unknown,
+            due: None,
         }
     }
 
-    async fn watch_all(self: Arc<Self>) {
-        // Before the first look, so that no change falls between them.
-        let mut news = self.attempts.watch_stored();
-        let mut watches: JoinSet<()> = JoinSet::new();
-        let mut watched: HashMap<AttemptId, AbortHandle> = HashMap::new();
-        loop {
-            let attempts = self.attempts.clone();
-            let running = tokio::task::spawn_blocking(move || attempts.running_in_bot_terminals());
-            match running.await {
-                Ok(Ok(running)) => {
-                    watched.retain(|attempt, watch| {
-                        let runs = running.iter().any(|it| it.attempt == *attempt);
-                        if !runs {
-                            watch.abort();
-                        }
-                        runs && !watch.is_finished()
-                    });
-                    for attempt in running {
-                        watched
-                            .entry(attempt.attempt.clone())
-                            .or_insert_with(|| watches.spawn(Arc::clone(&self).watch(attempt)));
-                    }
-                }
-                Ok(Err(error)) => tracing::error!(%error, "The running Attempts cannot be read"),
-                Err(error) => tracing::error!(%error, "The running Attempts cannot be read"),
-            }
-            while watches.try_join_next().is_some() {}
-            if news.changed().await.is_err() {
-                return;
-            }
+    pub(crate) fn see(&mut self, status: &ChatStatus) {
+        let now = Shown::of(status);
+        if !now.is_same(&self.shown) {
+            self.due = Some(Instant::now() + now.settles_in());
+            self.shown = now;
         }
     }
 
-    async fn watch(self: Arc<Self>, it: RunningAttempt) {
-        let mut delay = FIRST_RETRY;
-        loop {
-            let terminal = AttemptTerminal {
-                bot_id: it.bot.to_string(),
-                bot_name: String::new(),
-                attempt_id: it.terminal.label().as_str().to_owned(),
-            };
-            if let Ok(statuses) = self.terminals.watch(terminal).await
-                && self.follow(&it, statuses).await
-            {
-                delay = FIRST_RETRY;
-            }
-            tokio::time::sleep(delay).await;
-            delay = (delay * 2).min(LAST_RETRY);
-        }
+    /// When [`RequestIntake::settle`] has something to do.
+    pub(crate) const fn due(&self) -> Option<Instant> {
+        self.due
     }
+}
 
-    /// Takes in what the terminal shows until the stream ends. Says whether it showed anything.
-    async fn follow(&self, it: &RunningAttempt, mut statuses: mpsc::Receiver<ChatStatus>) -> bool {
-        let mut shown = Shown::Unknown;
-        let mut due: Option<Instant> = None;
-        let mut any = false;
-        loop {
-            tokio::select! {
-                status = statuses.recv() => {
-                    let Some(status) = status else { return any };
-                    any = true;
-                    let now = Shown::of(&status);
-                    if !now.is_same(&shown) {
-                        due = Some(Instant::now() + now.settles_in());
-                        shown = now;
-                    }
-                }
-                () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
-                    due = match self.take_in(it, &shown).await {
-                        Ok(()) => None,
-                        Err(error) => {
-                            tracing::warn!(attempt = it.attempt.as_str(), %error, "A Request cannot be stored");
-                            Some(Instant::now() + LAST_RETRY)
-                        }
-                    };
-                }
+impl RequestIntake {
+    /// Takes in what the terminal has shown long enough.
+    pub(crate) async fn settle(&self, it: &RunningAttempt, sight: &mut Sight) {
+        sight.due = match self.take_in(it, &sight.shown).await {
+            Ok(()) => None,
+            Err(error) => {
+                tracing::warn!(attempt = it.attempt.as_str(), %error, "A Request cannot be stored");
+                Some(Instant::now() + STORE_AGAIN)
             }
-        }
+        };
     }
 
     async fn take_in(&self, it: &RunningAttempt, shown: &Shown) -> Result<(), AttemptsError> {
@@ -406,6 +347,7 @@ impl Sorter {
                         answer: None,
                         answered_at: None,
                         correction: None,
+                        corrected_at: None,
                         asked_at: now_ms,
                     },
                 )?;

@@ -7,17 +7,17 @@ use std::sync::Arc;
 use common::{FakeActivity, clock, open_state, start_rpc};
 use sigo_bots::{
     AttemptId, AttemptInput as Input, BotCommand as Bot, BotsServiceState, EventId, EvidenceId,
-    SystemEvent as System, WorkDirectory,
+    LentTerminal, OwnerCommand, SystemEvent as System, WorkDirectory,
 };
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, BotAvatar, BotsServiceClient, CancelLocalTaskRequest, CreateBotRequest,
-    DeleteBotRequest, DeliveryReviewState as Review, EditLocalTaskRequest, ListLocalTasksRequest,
-    LocalTask, LocalTaskState as State, RequestDeliveryChangesRequest, TaskAttemptState,
-    open_task_decision::Decision,
+    DeleteBotRequest, DeliveryReviewState as Review, DiscardKeptWorktreeRequest,
+    EditLocalTaskRequest, ListLocalTasksRequest, LocalTask, LocalTaskState as State,
+    RequestDeliveryChangesRequest, TaskAttemptState, open_task_decision::Decision,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::id::{BotId, TaskId, TerminalRef};
 use uuid::Uuid;
 
 struct Bench {
@@ -97,7 +97,8 @@ impl Bench {
         rusqlite::Connection::open(&self.database)
             .unwrap()
             .execute(
-                "INSERT INTO bot_delivery_evidence VALUES (?1, ?1, 'Fixed it', 0)",
+                "INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at)
+                 VALUES (?1, ?1, 'Fixed it', 0)",
                 [attempt],
             )
             .unwrap();
@@ -169,6 +170,8 @@ async fn a_waiting_result_reads_as_needs_you_with_its_review() {
     assert_eq!(shown.attempts[0].requirements_version, 1);
     assert_eq!(shown.revisions[0].review(), Review::Open);
     assert_eq!(shown.revisions[0].summary, "Fixed it");
+    assert!(shown.revisions[0].presented_at > 0);
+    assert_eq!(shown.revisions[0].answer, None);
     assert_eq!(
         shown.open_decisions[0].decision,
         Some(Decision::ReviewRevision(1))
@@ -182,6 +185,7 @@ async fn a_person_accepts_once_and_the_task_is_done() {
     assert_eq!(done.state(), State::Done);
     assert_eq!(done.accepted_revision, Some(1));
     assert_eq!(done.open_decisions, []);
+    assert!(done.revisions[0].answer.unwrap().answered_at > 0);
     // The answer got lost and the client sent the same click again.
     assert_eq!(bench.accept(1, "click").await.unwrap(), done);
     assert_eq!(
@@ -301,4 +305,55 @@ async fn unusable_requests_are_refused() {
         .await
         .unwrap_err();
     assert_eq!(code(error), "task_not_found");
+}
+
+#[tokio::test]
+async fn only_a_worktree_that_sigo_made_can_be_discarded() {
+    let bench = Bench::new().await;
+    let discard = async |task: &TaskId, attempt: &str| {
+        let request = DiscardKeptWorktreeRequest {
+            task_id: task.to_string(),
+            attempt_id: attempt.to_owned(),
+            discard_token: "any".to_owned(),
+        };
+        bench
+            .client
+            .discard_kept_worktree(&request, RpcCallOptions::default())
+            .await
+            .map(drop)
+            .unwrap_err()
+    };
+    // A directory the owner named.
+    bench.accept(1, "click").await.unwrap();
+    assert_eq!(code(discard(&task(), "a1").await), "invalid_request");
+    assert_eq!(code(discard(&task(), "a9").await), "invalid_request");
+
+    // The Worktree of a Lent terminal, which can even be one that Sigo made.
+    let lent: TaskId = "t2".parse().unwrap();
+    let work = bench.state.local_tasks().unwrap();
+    let new = NewLocalTask {
+        id: lent.clone(),
+        title: TaskTitle::try_from("Go on here").unwrap(),
+        description: TaskDescription::try_from("").unwrap(),
+        created_by: TaskAuthor::Person,
+    };
+    let tasks = work.tasks;
+    work.attempts
+        .take_on(&bench.bot, &lent, move |conn, now| {
+            Ok(tasks.create(conn, &new, now)?)
+        })
+        .unwrap();
+    let terminal = TerminalRef {
+        core_id: "core".parse().unwrap(),
+        terminal_id: "term".parse().unwrap(),
+    };
+    let lend = Input::Owner(OwnerCommand::Lend {
+        attempt: AttemptId::new("b1"),
+        terminal: LentTerminal(terminal),
+        lendable: Ok(()),
+    });
+    work.attempts
+        .apply(&lent, EventId::new("lend"), lend)
+        .unwrap();
+    assert_eq!(code(discard(&lent, "b1").await), "invalid_request");
 }

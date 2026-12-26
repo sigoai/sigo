@@ -1,3 +1,5 @@
+import type { DeliveryEvidence } from "./delivery-evidence.ts";
+
 /** Limits of `sigo-tasks`, which refuses longer text with `invalid_request`. */
 export const MAX_LOCAL_TASK_TITLE_CHARS = 200;
 export const MAX_LOCAL_TASK_DESCRIPTION_CHARS = 20_000;
@@ -22,6 +24,8 @@ export interface TaskAttempt {
   /** Set when the Attempt works in a terminal a person lent to the Bot. */
   readonly lentTerminal?: { readonly coreId: string; readonly terminalId: string };
   readonly requirementsVersion: number;
+  /** Set when the agent delivered a result, also one that the Bot sent back. */
+  readonly evidence?: DeliveryEvidence;
   readonly createdAt: number;
   readonly startedAt?: number;
   readonly endedAt?: number;

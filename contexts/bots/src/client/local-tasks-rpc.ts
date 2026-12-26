@@ -2,12 +2,19 @@ import {
   AgentRequestKind as ProtoRequestKind,
   AgentRequestState as ProtoRequestState,
   BotsService,
+  ChangedFileKind as ProtoChangedFileKind,
+  ChecklistFinding as ProtoChecklistFinding,
   DeliveryReviewState as ProtoReviewState,
+  LeftOutReason as ProtoLeftOutReason,
   LocalTaskState as ProtoTaskState,
+  NoPatchReason as ProtoNoPatchReason,
   TaskAttemptState as ProtoAttemptState,
   type AttemptRequest as ProtoAttemptRequest,
   type DaemonRpcClient,
   type LocalTask as ProtoLocalTask,
+  type CapturedChanges as ProtoCapturedChanges,
+  type ChecklistCheck as ProtoChecklistCheck,
+  type DeliveryEvidence as ProtoDeliveryEvidence,
   type OpenTaskDecision as ProtoOpenTaskDecision,
   type TaskAttempt as ProtoTaskAttempt,
 } from "@sigo/daemon-protocol";
@@ -20,13 +27,22 @@ import type {
   AnswerAgentRequestRequest,
   AnswerTaskFailureRequest,
   CancelLocalTaskRequest,
+  CapturedChanges,
+  ChangedFile,
+  ChecklistCheck,
+  ChecklistFinding,
   CorrectAgentAnswerRequest,
   DecideAgentGuardrailRequest,
+  DeliveryChange,
+  DeliveryChanges,
+  DeliveryEvidence,
   DeliveryReviewState,
   EditLocalTaskRequest,
   LocalTask,
+  LeftOutPath,
   LocalTaskState,
   OpenTaskDecision,
+  ReadDeliveryChangeRequest,
   RequestDeliveryChangesRequest,
   TaskAttempt,
   TaskAttemptState,
@@ -73,10 +89,95 @@ const REQUEST_STATES: ReadonlyMap<ProtoRequestState, AgentRequestState> = new Ma
   [ProtoRequestState.CORRECTED, "corrected"],
 ]);
 
+const FILE_KINDS: ReadonlyMap<ProtoChangedFileKind, ChangedFile["kind"]> = new Map([
+  [ProtoChangedFileKind.ADDED, "added"],
+  [ProtoChangedFileKind.MODIFIED, "modified"],
+  [ProtoChangedFileKind.DELETED, "deleted"],
+  [ProtoChangedFileKind.RENAMED, "renamed"],
+]);
+
+const LEFT_OUT: ReadonlyMap<ProtoLeftOutReason, LeftOutPath["reason"]> = new Map([
+  [ProtoLeftOutReason.TOO_LARGE, "too_large"],
+  [ProtoLeftOutReason.NESTED_REPOSITORY, "nested_repository"],
+]);
+
+const FINDINGS: ReadonlyMap<ProtoChecklistFinding, ChecklistFinding> = new Map([
+  [ProtoChecklistFinding.MET, "met"],
+  [ProtoChecklistFinding.NOT_MET, "not_met"],
+  [ProtoChecklistFinding.NOT_VERIFIED, "not_verified"],
+]);
+
+const NO_PATCH: ReadonlyMap<
+  ProtoNoPatchReason,
+  Extract<DeliveryChange, { noPatch: unknown }>["noPatch"]
+> = new Map([
+  [ProtoNoPatchReason.NOT_TEXT, "not_text"],
+  [ProtoNoPatchReason.TOO_LONG, "too_long"],
+  [ProtoNoPatchReason.GONE, "gone"],
+]);
+
 /** An unknown state fails the read: a guess could hide a decision or offer one that is closed. */
 function known<T>(value: T | undefined): T {
   if (value === undefined) throw new BotConversationError("invalid_response");
   return value;
+}
+
+function decodeCaptured(proto: ProtoCapturedChanges): CapturedChanges {
+  return {
+    files: proto.files.map((file) => ({
+      path: file.path,
+      ...(file.previousPath !== undefined && { previousPath: file.previousPath }),
+      kind: known(FILE_KINDS.get(file.kind)),
+      ...(file.addedLines !== undefined &&
+        file.removedLines !== undefined && {
+          lines: { added: file.addedLines, removed: file.removedLines },
+        }),
+    })),
+    totalFiles: proto.totalFiles,
+    addedLines: proto.addedLines,
+    removedLines: proto.removedLines,
+    leftOut: proto.leftOut.map(({ path, reason }) => ({
+      path,
+      reason: known(LEFT_OUT.get(reason)),
+    })),
+  };
+}
+
+function decodeChanges({ changes }: ProtoDeliveryEvidence): DeliveryChanges {
+  switch (changes.case) {
+    case "captured":
+      return { kind: "captured", ...decodeCaptured(changes.value) };
+    case "noRepository":
+      return { kind: "no_repository" };
+    case "notCaptured":
+      return { kind: "not_captured", why: changes.value };
+    case undefined:
+      throw new BotConversationError("invalid_response");
+  }
+}
+
+function decodeCheck({ item, finding, note, basis }: ProtoChecklistCheck): ChecklistCheck {
+  // A "met" that shows nothing is not one.
+  if (finding === ProtoChecklistFinding.MET && basis.case === undefined)
+    throw new BotConversationError("invalid_response");
+  return {
+    item,
+    finding: known(FINDINGS.get(finding)),
+    ...(note && { note }),
+    ...(basis.case === "file" && { basis: { kind: "file", path: basis.value } }),
+    ...(basis.case === "command" && {
+      basis: {
+        kind: "command",
+        command: basis.value.command,
+        ending: basis.value.ending,
+        output: basis.value.output,
+      },
+    }),
+  };
+}
+
+function decodeEvidence(proto: ProtoDeliveryEvidence): DeliveryEvidence {
+  return { changes: decodeChanges(proto), checks: proto.checks.map(decodeCheck) };
 }
 
 function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
@@ -91,6 +192,7 @@ function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
       },
     }),
     requirementsVersion: proto.requirementsVersion,
+    ...(proto.evidence && { evidence: decodeEvidence(proto.evidence) }),
     createdAt: proto.createdAt,
     ...(proto.startedAt !== undefined && { startedAt: proto.startedAt }),
     ...(proto.endedAt !== undefined && { endedAt: proto.endedAt }),
@@ -273,4 +375,25 @@ export async function correctAgentAnswer(
     signal && { signal },
   );
   return decodeLocalTask(reply.task);
+}
+
+/** The change of one file in the result of an Attempt. */
+export async function readDeliveryChange(
+  rpc: DaemonRpcClient,
+  request: ReadDeliveryChangeRequest,
+  signal?: AbortSignal,
+): Promise<DeliveryChange> {
+  const { result } = await rpc.unary(
+    BotsService.method.readDeliveryChange,
+    { ...request },
+    signal && { signal },
+  );
+  switch (result.case) {
+    case "patch":
+      return { patch: result.value };
+    case "noPatch":
+      return { noPatch: known(NO_PATCH.get(result.value)) };
+    case undefined:
+      throw new BotConversationError("invalid_response");
+  }
 }

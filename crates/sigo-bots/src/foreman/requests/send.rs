@@ -43,8 +43,7 @@ impl AttemptExecutor for AnswerSender {
             (
                 AttemptEffect::AllowReport { .. }
                 | AttemptEffect::SendReply { .. }
-                | AttemptEffect::SendGuardrailDecision { .. }
-                | AttemptEffect::SendCorrection { .. },
+                | AttemptEffect::SendGuardrailDecision { .. },
                 Some(terminals),
             ) => Box::pin(async move {
                 match self.send(effect, &**terminals).await {
@@ -63,8 +62,7 @@ impl AttemptExecutor for AnswerSender {
         match &effect.effect {
             AttemptEffect::AllowReport { .. }
             | AttemptEffect::SendReply { .. }
-            | AttemptEffect::SendGuardrailDecision { .. }
-            | AttemptEffect::SendCorrection { .. } => self.terminals.is_some(),
+            | AttemptEffect::SendGuardrailDecision { .. } => self.terminals.is_some(),
             _ => self.next.takes(effect),
         }
     }
@@ -114,15 +112,6 @@ impl AnswerSender {
                     GuardrailDecision::Reply(reply) => Press::Reply(reply),
                 };
                 (attempt, request, press)
-            }
-            AttemptEffect::SendCorrection {
-                attempt,
-                request,
-                text,
-            } => {
-                return self
-                    .correct(effect, terminals, attempt, request, text)
-                    .await;
             }
             _ => return Ok(EffectOutcome::NotYet),
         };
@@ -192,42 +181,15 @@ impl AnswerSender {
         })
         .await?
     }
-
-    async fn correct(
-        &self,
-        effect: &PendingEffect,
-        terminals: &dyn AttemptTerminalsPort,
-        attempt: &AttemptId,
-        request: &RequestId,
-        text: &str,
-    ) -> Result<EffectOutcome, AttemptsError> {
-        let Some((terminal, Some(record))) = self.find(effect, attempt, request).await? else {
-            return Ok(EffectOutcome::NotYet);
-        };
-        let message = format!(
-            "A correction from the owner. You asked: {}\nThe answer you got was: {}\nThe owner says: \
-             {text}\nGo on with that, and change what you already did if it does not fit.",
-            record.asked.title(),
-            record.answer.as_deref().unwrap_or_default(),
-        );
-        let id = format!("correction:{}", effect.id);
-        Ok(match terminals.send(terminal, id, message).await {
-            Ok(()) => EffectOutcome::Done,
-            Err(why) if may_have_arrived(&why) => {
-                // Sent again it could arrive twice, and the owner sees the terminal.
-                tracing::warn!(task = %effect.task, %why, "A correction was sent and not confirmed");
-                EffectOutcome::Done
-            }
-            Err(_) => EffectOutcome::NotYet,
-        })
-    }
 }
 
-fn may_have_arrived(why: &TerminalCallError) -> bool {
+pub(in crate::foreman) fn may_have_arrived(why: &TerminalCallError) -> bool {
     match why {
         TerminalCallError::Unknown => true,
         TerminalCallError::Refused(refusal) => refusal.code() == ChatRefusalCode::NotConfirmed,
-        TerminalCallError::Gone | TerminalCallError::Unavailable(_) => false,
+        TerminalCallError::Gone
+        | TerminalCallError::Unavailable(_)
+        | TerminalCallError::Unreadable(_) => false,
     }
 }
 
@@ -292,8 +254,11 @@ async fn answer(
         Ok(()) => return Pressed::Sent,
         Err(refused) => refused,
     };
+    tracing::warn!(attempt = terminal.attempt_id, %refused, "An agent did not take an answer");
     match &refused {
-        TerminalCallError::Gone | TerminalCallError::Unavailable(_) => return Pressed::NotYet,
+        TerminalCallError::Gone
+        | TerminalCallError::Unavailable(_)
+        | TerminalCallError::Unreadable(_) => return Pressed::NotYet,
         TerminalCallError::Refused(refusal) => {
             if let Some(pressed) = waits(refusal) {
                 return pressed;

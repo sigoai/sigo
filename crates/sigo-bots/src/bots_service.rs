@@ -21,7 +21,8 @@ use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::core_sessions::CoreSessions;
 use crate::error::BotsOpenError;
-use crate::foreman::{AnswerSender, BotWaker, RequestWatcher};
+use crate::evidence::EvidenceCapture;
+use crate::foreman::{AnswerSender, BotWaker, Messenger, RequestIntake, TerminalWatcher};
 use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
@@ -47,6 +48,8 @@ pub struct BotsServiceState {
     pub proofs: Arc<ProofCoordinator>,
     /// The Local Tasks and the Attempts on them, or the migration drift that keeps them closed.
     local_tasks: Result<LocalTaskWork, DomainError>,
+    /// Closed together with `local_tasks`.
+    evidence: Result<EvidenceCapture, DomainError>,
     /// Set together with `local_tasks`.
     attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Ends the background work on Attempts.
@@ -95,40 +98,38 @@ impl BotsServiceState {
                     Some(program) => program,
                     None => lasting_executable(&std::env::current_exe().map_err(StoreError::from)?),
                 };
-                let answers = AnswerSender {
-                    work: work.clone(),
-                    bots: core.bot_store.clone(),
-                    terminals: config.attempt_terminals.clone(),
-                    next: Arc::new(BotWaker {
-                        work: work.clone(),
-                        turns: turns.clone(),
-                    }),
-                };
-                if let Some(terminals) = config.attempt_terminals {
-                    let watcher = RequestWatcher {
+                let report = (
+                    sigo_program.to_string_lossy().into_owned(),
+                    config.state_dir.to_string_lossy().into_owned(),
+                );
+                let executor = if let Some(executor) = config.attempt_executor {
+                    executor
+                } else {
+                    let messenger = Messenger {
                         attempts: work.attempts.clone(),
                         bots: core.bot_store.clone(),
-                        turns: turns.clone(),
-                        terminals,
-                        report: (
-                            sigo_program.to_string_lossy().into_owned(),
-                            config.state_dir.to_string_lossy().into_owned(),
-                        ),
+                        terminals: config.attempt_terminals.clone(),
+                        state_dir: config.state_dir.clone(),
+                        sigo_program: sigo_program.clone(),
+                        next: Arc::new(BotWaker {
+                            work: work.clone(),
+                            turns: turns.clone(),
+                        }),
                     };
-                    config
-                        .tracker
-                        .spawn(watcher.run(config.attempts_token.clone()));
-                }
-                let executor = match config.attempt_executor {
-                    Some(executor) => executor,
-                    None => Arc::new(AttemptLauncher {
+                    let answers = AnswerSender {
+                        work: work.clone(),
+                        bots: core.bot_store.clone(),
+                        terminals: config.attempt_terminals.clone(),
+                        next: Arc::new(messenger),
+                    };
+                    Arc::new(AttemptLauncher {
                         attempts: work.attempts.clone(),
                         bots: core.bot_store.clone(),
                         cores: CoreSessions::new(config.state_dir.clone()),
                         state_dir: config.state_dir.clone(),
                         sigo_program,
                         next: Arc::new(answers),
-                    }),
+                    })
                 };
                 let runner = EffectRunner {
                     attempts: work.attempts.clone(),
@@ -137,6 +138,20 @@ impl BotsServiceState {
                 };
                 let stop = &config.attempts_token;
                 config.tracker.spawn(runner.run(stop.clone()));
+                if let Some(terminals) = &config.attempt_terminals {
+                    let watcher = TerminalWatcher {
+                        attempts: work.attempts.clone(),
+                        terminals: Arc::clone(terminals),
+                        quiet_after: config.quiet_after,
+                        requests: RequestIntake {
+                            attempts: work.attempts.clone(),
+                            bots: core.bot_store.clone(),
+                            turns: turns.clone(),
+                            report,
+                        },
+                    };
+                    config.tracker.spawn(watcher.run(stop.clone()));
+                }
                 config.tracker.spawn(announce_changes(
                     work.attempts.watch_stored(),
                     Arc::clone(&core),
@@ -145,6 +160,15 @@ impl BotsServiceState {
                 Some(executor)
             }
             Err(_) => None,
+        };
+        let evidence = match &local_tasks {
+            Ok(work) => Ok(EvidenceCapture {
+                attempts: work.attempts.clone(),
+                bots: core.bot_store.clone(),
+                state_dir: config.state_dir,
+                terminals: config.attempt_terminals,
+            }),
+            Err(drift) => Err(drift.clone()),
         };
         Ok(Self {
             environment_id: config.environment_id,
@@ -155,6 +179,7 @@ impl BotsServiceState {
             tasks,
             proofs,
             local_tasks,
+            evidence,
             attempt_executor,
             attempts_token: config.attempts_token,
             skills: config.skills,
@@ -200,6 +225,10 @@ impl BotsServiceState {
     /// The Local Tasks of this computer with the work on them.
     pub fn local_tasks(&self) -> Result<&LocalTaskWork, DomainError> {
         self.local_tasks.as_ref().map_err(Clone::clone)
+    }
+
+    pub(crate) fn evidence_capture(&self) -> Result<&EvidenceCapture, DomainError> {
+        self.evidence.as_ref().map_err(Clone::clone)
     }
 
     /// Decision cards in the four pushable categories for the Runtime state snapshot.

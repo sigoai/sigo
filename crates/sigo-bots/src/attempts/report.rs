@@ -1,14 +1,17 @@
 //! An agent's report on its Attempt, and the token that lets it make one.
 
+use std::path::PathBuf;
+
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_types::id::TaskId;
-use sigo_types::report_command::ReportOutcome;
+use sigo_types::id::{BotId, TaskId};
 use uuid::Uuid;
 
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{
-    AttemptEnd, AttemptId, AttemptInput, AttemptStatus, EventId, EvidenceId, SystemEvent,
+    AttemptEnd, AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, EvidenceId,
+    SystemEvent,
 };
+use crate::evidence::{Baseline, Evidence};
 
 const TOKEN_PREFIX: &str = "sgr_";
 
@@ -25,19 +28,19 @@ pub(crate) fn redact_report_tokens(text: &str) -> String {
 }
 
 /// Lets an agent report on one Attempt, once. The store keeps only its hash.
-pub(super) struct ReportToken(String);
+pub(crate) struct ReportToken(String);
 
 impl ReportToken {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(format!("{TOKEN_PREFIX}{}", Uuid::new_v4().simple()))
     }
 
-    pub(super) fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 
     /// Makes this the token of `attempt`. An earlier one stops working.
-    pub(super) fn give_to(&self, conn: &Connection, attempt: &AttemptId) -> rusqlite::Result<()> {
+    pub(crate) fn give_to(&self, conn: &Connection, attempt: &AttemptId) -> rusqlite::Result<()> {
         conn.execute(
             "INSERT INTO bot_attempt_report_tokens (attempt_id, token_hash) VALUES (?1, ?2)
              ON CONFLICT (attempt_id) DO UPDATE SET token_hash = excluded.token_hash",
@@ -51,93 +54,148 @@ pub(super) fn hash(token: &str) -> String {
     sigo_host_core::sha256_hex(token.as_bytes())
 }
 
+/// An Attempt whose agent reports now, with what its evidence is captured from.
+pub(crate) struct Reporting {
+    pub attempt: AttemptId,
+    pub bot: BotId,
+    pub created_at_ms: i64,
+    /// The Attempt that its Bot terminal was started for. `None` for a Lent terminal.
+    pub label: Option<AttemptId>,
+    pub directory: Option<PathBuf>,
+    pub baseline: Option<Baseline>,
+}
+
 impl Attempts {
-    /// Ends the Attempt that `token` belongs to with what its agent says. The Bot judges it later.
+    /// The Attempt that `token` lets an agent report on. Fails when it has ended.
+    pub(crate) fn reporting(&self, token: &str) -> Result<Reporting, AttemptsError> {
+        self.snapshot(|conn| {
+            let (task, attempt) = attempt_of(conn, token)?;
+            let (work, records) = self.read_in(conn, &task)?;
+            let at = work.attempts.iter().zip(records);
+            let (state, record) = at
+                .into_iter()
+                .find(|(state, _)| state.id == attempt)
+                .ok_or(AttemptsError::ReportTooLate)?;
+            check_unfinished(&state.status)?;
+            let label = match &state.terminal {
+                AttemptTerminal::Bot(terminal) => Some(terminal.label().clone()),
+                AttemptTerminal::Lent(_) => None,
+            };
+            let (directory, baseline) = match &label {
+                Some(label) => (
+                    Self::launch_directory(conn, label)?,
+                    Self::baseline_in(conn, label)?,
+                ),
+                None => (None, None),
+            };
+            Ok(Reporting {
+                attempt,
+                bot: Self::bot_of(conn, &task)?,
+                created_at_ms: record.created_at_ms,
+                label,
+                directory,
+                baseline,
+            })
+        })
+    }
+
+    /// Ends the Attempt that `token` belongs to: delivered with `evidence`, or given up without.
     pub(crate) fn report(
         &self,
         token: &str,
-        outcome: ReportOutcome,
         summary: String,
+        evidence: Option<Evidence>,
     ) -> Result<(), AttemptsError> {
-        let token = hash(token);
+        let token = token.to_owned();
         self.transaction(move |this, tx, now_ms| {
-            let (task, attempt): (String, String) = tx
-                .query_row(
-                    "SELECT attempt.task_id, attempt.id
-                     FROM bot_attempt_report_tokens token
-                     JOIN bot_attempts attempt ON attempt.id = token.attempt_id
-                     WHERE token.token_hash = ?1",
-                    [token],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?
-                .ok_or(AttemptsError::ReportUnknown)?;
-            let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;
-            let attempt = AttemptId::new(attempt);
+            let (task, attempt) = attempt_of(tx, &token)?;
             let (work, _) = this.read_in(tx, &task)?;
             let system = |id: String, event| {
-                this.apply_in(
-                    tx,
-                    &task,
-                    EventId::new(id),
-                    AttemptInput::System(event),
-                    now_ms,
-                )
+                let input = AttemptInput::System(event);
+                this.apply_in(tx, &task, EventId::new(id), input, now_ms)
             };
-            match work.attempt(&attempt).map(|attempt| &attempt.status) {
-                Some(AttemptStatus::Running) => {}
-                // It was faster than Sigo's look at its terminal.
-                Some(AttemptStatus::Queued) => {
-                    system(
-                        format!("report-start:{}", attempt.as_str()),
-                        SystemEvent::Started {
-                            attempt: attempt.clone(),
-                        },
-                    )?;
-                }
-                Some(AttemptStatus::Ended(
-                    AttemptEnd::Delivered(_) | AttemptEnd::GaveUp { .. },
-                )) => return Err(AttemptsError::AlreadyReported),
-                Some(AttemptStatus::Ended(AttemptEnd::Lost(_) | AttemptEnd::Canceled)) | None => {
-                    return Err(AttemptsError::ReportTooLate);
-                }
+            let state = work.attempt(&attempt).ok_or(AttemptsError::ReportTooLate)?;
+            check_unfinished(&state.status)?;
+            // It was faster than Sigo's look at its terminal.
+            if state.status == AttemptStatus::Queued {
+                let id = format!("report-start:{}", attempt.as_str());
+                let attempt = attempt.clone();
+                system(id, SystemEvent::Started { attempt })?;
             }
-            let event = match outcome {
-                ReportOutcome::Done => {
+            let id = format!("report:{}", attempt.as_str());
+            let event = match evidence {
+                Some(captured) => {
                     let evidence = EvidenceId::new(Uuid::new_v4().to_string());
-                    tx.execute(
-                        "INSERT INTO bot_delivery_evidence (id, attempt_id, summary, captured_at)
-                         VALUES (?1, ?2, ?3, ?4)",
-                        params![evidence.as_str(), attempt.as_str(), summary, now_ms],
-                    )?;
-                    SystemEvent::ReportedDone {
-                        attempt: attempt.clone(),
-                        evidence,
-                    }
+                    Self::add_evidence(tx, &evidence, &attempt, &captured, now_ms)?;
+                    SystemEvent::ReportedDone { attempt, evidence }
                 }
-                ReportOutcome::GaveUp => SystemEvent::ReportedGaveUp {
-                    attempt: attempt.clone(),
-                    summary,
-                },
+                None => SystemEvent::ReportedGaveUp { attempt, summary },
             };
-            system(format!("report:{}", attempt.as_str()), event)?;
+            system(id, event)?;
             Ok(())
         })
     }
 
-    /// What the agent said it did in the Attempt that ended with `evidence`. Untrusted text.
-    pub fn delivered_summary(&self, evidence: &EvidenceId) -> Result<String, AttemptsError> {
-        self.snapshot(|conn| Self::summary_in(conn, evidence))
+    /// Whether one of `messages` starts with `opening` and holds the report command that works for
+    /// `attempt` now.
+    pub(crate) fn has_been_told(
+        &self,
+        attempt: &AttemptId,
+        opening: &str,
+        messages: &[String],
+    ) -> Result<bool, AttemptsError> {
+        let stored: Option<String> = self.snapshot(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1",
+                    [attempt.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })?;
+        Ok(messages
+            .iter()
+            .filter(|message| message.trim_start().starts_with(opening))
+            .flat_map(|message| message.split_whitespace())
+            .filter(|word| word.starts_with(TOKEN_PREFIX))
+            .any(|token| stored.as_deref() == Some(hash(token).as_str())))
     }
 
-    pub(crate) fn summary_in(
-        conn: &Connection,
-        evidence: &EvidenceId,
-    ) -> Result<String, AttemptsError> {
-        Ok(conn.query_row(
-            "SELECT summary FROM bot_delivery_evidence WHERE id = ?1",
-            [evidence.as_str()],
-            |row| row.get(0),
-        )?)
+    /// Makes a new token for `attempt`. The one the agent had stops working.
+    pub(crate) fn replace_token(&self, attempt: &AttemptId) -> Result<ReportToken, AttemptsError> {
+        let attempt = attempt.clone();
+        self.store(move |_, tx, _| {
+            let token = ReportToken::new();
+            token.give_to(tx, &attempt)?;
+            Ok(token)
+        })
+    }
+}
+
+fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), AttemptsError> {
+    let (task, attempt): (String, String) = conn
+        .query_row(
+            "SELECT attempt.task_id, attempt.id
+             FROM bot_attempt_report_tokens token
+             JOIN bot_attempts attempt ON attempt.id = token.attempt_id
+             WHERE token.token_hash = ?1",
+            [hash(token)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(AttemptsError::ReportUnknown)?;
+    let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;
+    Ok((task, AttemptId::new(attempt)))
+}
+
+fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {
+    match status {
+        AttemptStatus::Queued | AttemptStatus::Running => Ok(()),
+        AttemptStatus::Ended(AttemptEnd::Delivered(_) | AttemptEnd::GaveUp { .. }) => {
+            Err(AttemptsError::AlreadyReported)
+        }
+        AttemptStatus::Ended(AttemptEnd::Lost(_) | AttemptEnd::Canceled) => {
+            Err(AttemptsError::ReportTooLate)
+        }
     }
 }

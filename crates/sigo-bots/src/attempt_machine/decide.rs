@@ -86,15 +86,7 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
             if work.restart_used() {
                 return Err(AttemptRefused::RestartUsed);
             }
-            // An agent that gave up may still be running, and two must not work one Task.
-            let mut effects: Vec<_> = let_go(work, failed).into_iter().collect();
-            effects.extend(start_terminal(
-                work,
-                attempt,
-                AttemptOrigin::Restarted,
-                directory,
-            )?);
-            Ok(effects)
+            start_over(work, failed, attempt, directory)
         }
         BotCommand::Stop { terminal } => {
             let terminal = AttemptTerminal::Bot(terminal);
@@ -173,20 +165,20 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             Ok(let_go(work, held).into_iter().collect())
         }
         OwnerCommand::AnswerFailure { attempt, text } => {
-            let question = work
-                .failure_questions
-                .iter_mut()
-                .find(|question| question.attempt == attempt)
-                .ok_or_else(|| AttemptRefused::NotFound {
-                    id: attempt.as_str().to_owned(),
-                })?;
-            if question.status != AnswerStatus::Open {
-                return Err(AttemptRefused::DecisionClosed);
-            }
-            question.status = AnswerStatus::Answered;
+            answer_failure(work, &attempt)?;
             Ok(vec![AttemptEffect::WakeBot(
                 BotWake::OwnerAnsweredFailure { attempt, text },
             )])
+        }
+        OwnerCommand::RestartFailed {
+            failed,
+            attempt,
+            directory,
+        } => {
+            no_unfinished(work)?;
+            answer_failure(work, &failed)?;
+            let terminal = find(work, &failed)?.terminal.clone();
+            start_over(work, terminal, attempt, directory)
         }
         OwnerCommand::Accept { revision } => {
             open_review(work, revision)?.review = ReviewStatus::Accepted;
@@ -227,9 +219,21 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
                 AttemptEnd::Lost(LossReason::StartFailed(reason)),
             ))
         }
+        SystemEvent::NoDirectory { attempt, reason } => {
+            queued(work, &attempt)?;
+            Ok(end_and_wake(
+                work,
+                &attempt,
+                AttemptEnd::Lost(LossReason::NoDirectory(reason)),
+            ))
+        }
         SystemEvent::WentQuiet { attempt } => {
             running(work, &attempt)?;
-            Ok(vec![AttemptEffect::WakeBot(BotWake::WentQuiet(attempt))])
+            Ok(vec![if work.nudged.insert(attempt.clone()) {
+                AttemptEffect::Nudge { attempt }
+            } else {
+                AttemptEffect::WakeBot(BotWake::WentQuiet(attempt))
+            }])
         }
         SystemEvent::RanLong { attempt } => {
             running(work, &attempt)?;
@@ -464,6 +468,39 @@ fn open_review(
         return Err(AttemptRefused::DecisionClosed);
     }
     Ok(revision)
+}
+
+fn answer_failure(work: &mut TaskWork, attempt: &AttemptId) -> Result<(), AttemptRefused> {
+    let question = work
+        .failure_questions
+        .iter_mut()
+        .find(|question| question.attempt == *attempt)
+        .ok_or_else(|| AttemptRefused::NotFound {
+            id: attempt.as_str().to_owned(),
+        })?;
+    if question.status != AnswerStatus::Open {
+        return Err(AttemptRefused::DecisionClosed);
+    }
+    question.status = AnswerStatus::Answered;
+    Ok(())
+}
+
+/// Starts a new agent in place of the one in `failed`. That one may still be running after it gave
+/// up, and two must not work one Task.
+fn start_over(
+    work: &mut TaskWork,
+    failed: AttemptTerminal,
+    attempt: AttemptId,
+    directory: WorkDirectory,
+) -> Decided {
+    let mut effects: Vec<_> = let_go(work, failed).into_iter().collect();
+    effects.extend(start_terminal(
+        work,
+        attempt,
+        AttemptOrigin::Restarted,
+        directory,
+    )?);
+    Ok(effects)
 }
 
 fn close_reviews(work: &mut TaskWork, status: ReviewStatus) {

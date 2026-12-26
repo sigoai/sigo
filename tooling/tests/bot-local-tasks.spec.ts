@@ -42,6 +42,7 @@ test("a result is accepted in one browser and closes in the other", async ({ bro
       await page.goto(env.botHref(bot.id), { waitUntil: "domcontentloaded" });
       const card = page.getByRole("region", { name: "Result r1: Fix the login page" });
       await expect(card).toContainText("The button works in **Safari** too.", { timeout: 20_000 });
+      await expect(card).toContainText("No repository: changes not captured");
       cards.push(card);
     }
     const [here, there] = cards;

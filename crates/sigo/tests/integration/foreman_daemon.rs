@@ -28,8 +28,8 @@ use crate::bot_durable_turns_sigkill::use_codex_brain;
 use crate::test_bench::{Reply, Script, Step, TestBench, eventually, isolated, write_program};
 
 pub(crate) const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
-const TASK: &str = r"on Task (\S+) has ended";
-const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
+pub(crate) const TASK: &str = r"on Task (\S+) has ended";
+pub(crate) const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
 
 pub(crate) async fn connect(state_dir: &Path) -> LocalDaemonClient {
     LocalDaemonClient::connect(state_dir, Duration::from_secs(5))

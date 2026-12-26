@@ -5,10 +5,11 @@ import { Text, View } from "react-native";
 
 import { Button, Input } from "../ui/index.ts";
 import { DelegatedAnswerRow, GuardrailCard, QuestionCard } from "./bot-agent-request-cards.tsx";
+import { BotDeliveryEvidence } from "./bot-delivery-evidence.tsx";
 
 export function BotLocalTaskCards({
   botName,
-  tasks: { decisions, answered, failed, retry, decide },
+  tasks: { decisions, answered, failed, retry, change, decide },
   onNotice,
 }: {
   readonly botName: string;
@@ -54,6 +55,15 @@ export function BotLocalTaskCards({
           {decision.kind === "guardrail" && (
             <GuardrailCard decision={decision} decide={decide} onNotice={onNotice} />
           )}
+          {decision.kind === "review" && (
+            <ReviewCard
+              botName={botName}
+              decision={decision}
+              change={change}
+              decide={decide}
+              onNotice={onNotice}
+            />
+          )}
           {decision.kind === "failure" && (
             <FailureCard
               botName={botName}
@@ -61,28 +71,6 @@ export function BotLocalTaskCards({
               decide={decide}
               onNotice={onNotice}
             />
-          )}
-          {decision.kind === "review" && (
-            <>
-              <AgentWords text={decision.revision.summary} />
-              <Button
-                full
-                disabled={decide.isPending}
-                testID={`bot-local-task-${decision.key}-accept`}
-                onPress={() => {
-                  onNotice(null);
-                  decide.mutate(
-                    { action: "accept", decision },
-                    {
-                      onError: () =>
-                        onNotice("Could not accept the result. Check it and try again."),
-                    },
-                  );
-                }}
-              >
-                {`Accept r${decision.revision.number}`}
-              </Button>
-            </>
           )}
         </View>
       ))}
@@ -112,6 +100,74 @@ function AgentWords({ text }: { readonly text: string }) {
         {text}
       </Text>
     </View>
+  );
+}
+
+function ReviewCard({
+  botName,
+  decision,
+  change,
+  decide,
+  onNotice,
+}: {
+  readonly botName: string;
+  readonly decision: Extract<LocalTaskDecision, { kind: "review" }>;
+  readonly change: LocalTaskDecisions["change"];
+  readonly decide: LocalTaskDecisions["decide"];
+  readonly onNotice: (notice: string | null) => void;
+}) {
+  const [text, setText] = useState("");
+  const { evidence, revision, task } = decision;
+  const feedback = text.trim();
+  return (
+    <>
+      <AgentWords text={revision.summary} />
+      {evidence && (
+        <BotDeliveryEvidence
+          botName={botName}
+          evidence={evidence}
+          change={(path) => change({ taskId: task.id, attemptId: revision.attemptId, path })}
+        />
+      )}
+      <Input
+        value={text}
+        onChangeText={setText}
+        accessibilityLabel="What should change?"
+        placeholder="What should change?"
+        testID={`bot-local-task-${decision.key}-feedback`}
+      />
+      <Button
+        full
+        variant="secondary"
+        disabled={!feedback || decide.isPending}
+        testID={`bot-local-task-${decision.key}-request-changes`}
+        onPress={() => {
+          onNotice(null);
+          decide.mutate(
+            { action: "request_changes", decision, feedback },
+            {
+              onError: () => onNotice("Could not ask for changes. Check the result and try again."),
+            },
+          );
+        }}
+      >
+        Request changes
+      </Button>
+      <Button
+        full
+        disabled={decide.isPending}
+        testID={`bot-local-task-${decision.key}-accept`}
+        onPress={() => {
+          onNotice(null);
+          decide.mutate(
+            { action: "accept", decision },
+            { onError: () => onNotice("Could not accept the result. Check it and try again.") },
+          );
+        }}
+      >
+        {`Accept r${revision.number}`}
+      </Button>
+    </>
   );
 }
 

@@ -32,6 +32,7 @@ enum Op {
     Lend,
     AnswerQuestion,
     AnswerFailure,
+    RestartFailed,
     DecideGuardrail,
     CorrectAnswer,
     Accept,
@@ -82,6 +83,7 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         1 => prop::strategy::Union::new_weighted(vec![
             (1, Just(Op::CancelTask)),
             (4, Just(Op::WentQuiet)),
+            (4, Just(Op::RestartFailed)),
         ]),
         6 => Just(Op::Started),
         1 => Just(Op::StartFailed),
@@ -221,6 +223,11 @@ impl Walk {
             Op::AnswerFailure => Input::Owner(Owner::AnswerFailure {
                 attempt: old,
                 text: "Try again.".to_owned(),
+            }),
+            Op::RestartFailed => Input::Owner(Owner::RestartFailed {
+                failed: old.clone(),
+                attempt: new(self),
+                directory: worktree(),
             }),
             Op::DecideGuardrail => Input::Owner(Owner::DecideGuardrail {
                 request: request(),
@@ -380,6 +387,11 @@ impl Ledger {
             }
             Input::Owner(Owner::RequestChanges { .. }) => self.send_backs = 0,
             Input::Owner(Owner::AnswerFailure { .. }) => self.restarts = 0,
+            // The owner spent the restart that the answer gives.
+            Input::Owner(Owner::RestartFailed { .. }) => {
+                assert!(last_failed, "restarted without a failure");
+                self.restarts = 1;
+            }
             Input::Owner(Owner::Lend { terminal, .. }) => {
                 assert!(self.lent.insert(terminal.clone()), "lent twice");
             }
@@ -427,6 +439,7 @@ impl Ledger {
                 }
                 Effect::GiveRequirements { attempt }
                 | Effect::SendFeedback { attempt, .. }
+                | Effect::Nudge { attempt }
                 | Effect::AllowReport { attempt, .. }
                 | Effect::SendReply { attempt, .. }
                 | Effect::SendGuardrailDecision { attempt, .. }
@@ -600,7 +613,7 @@ proptest! {
 fn prop_walks_reach_every_transition_and_refusal() {
     let mut runner = TestRunner::deterministic();
     let mut seen = BTreeSet::new();
-    for _ in 0..200 {
+    for _ in 0..600 {
         let mut walk = Walk::default();
         for step in trace().new_tree(&mut runner).expect("trace").current() {
             walk.run(step);
@@ -617,6 +630,7 @@ fn prop_walks_reach_every_transition_and_refusal() {
         "Lend",
         "AnswerQuestion",
         "AnswerFailure",
+        "RestartFailed",
         "DecideGuardrail",
         "CorrectAnswer",
         "NotJudged",

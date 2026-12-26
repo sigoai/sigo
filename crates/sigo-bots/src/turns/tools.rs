@@ -188,12 +188,13 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
 pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
         "bot_read_materials"
+        | "bot_read_result"
         | "bot_read_tasks"
         | "read_skill"
         | "list_routines"
         | "connectors_open_settings_card" => Some(ToolEffect::Read),
         "bot_create_task" | "bot_dispatch_task" | "bot_present_result" | "bot_restart_task"
-        | "bot_stop_task" | "bot_answer_request" => Some(ToolEffect::Foreman),
+        | "bot_send_back" | "bot_stop_task" | "bot_answer_request" => Some(ToolEffect::Foreman),
         "bot_update_memory"
         | "save_skill"
         | "propose_routine_create"
