@@ -113,7 +113,7 @@ pub struct WebSurfaceSnapshot {
     pub peek_tab_id: String,
     pub peek_route: String,
     pub peek_title: String,
-    /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
+    /// The page in front is a dialog over the whole window (such as New Bot), so the stage keeps showing
     /// what was open before: the page at `behind_route`, or the terminals when that is empty.
     pub dialog: bool,
     pub behind_route: String,
@@ -2204,9 +2204,9 @@ fn settings_section_for_route(route: &str) -> Option<String> {
     let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
     match section.as_ref() {
         // Settings knows which page holds an old section now, so those names pass through.
-        "general" | "appearance" | "keyboard" | "models" | "account" | "plan" | "devices"
-        | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer" | "updates"
-        | "notifications" => Some(section.into_owned()),
+        "general" | "appearance" | "keyboard" | "models" | "connectors" | "account" | "plan"
+        | "devices" | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer"
+        | "updates" | "notifications" => Some(section.into_owned()),
         _ => None,
     }
 }
@@ -2217,9 +2217,10 @@ fn bot_of_route(route: &str) -> Option<String> {
     Some(bot.into_owned())
 }
 
-/// Whether the page draws a dialog over the whole window: New Bot.
+/// Whether the page draws a dialog over the whole window: New Bot, and signing in to a connector
+/// again or reviewing it (`/?connector=<id>&env=<environmentId>`, opened by Settings).
 fn is_dialog_route(route: &str) -> bool {
-    bot_of_route(route).as_deref() == Some("new")
+    bot_of_route(route).as_deref() == Some("new") || route.contains("?connector=")
 }
 
 fn title_for_route(route: &str) -> String {
@@ -2291,6 +2292,7 @@ mod tests {
             "devices",
             "add-phone",
             "models",
+            "connectors",
             "tokens",
             "notifications",
         ] {
@@ -2396,6 +2398,14 @@ mod tests {
         let closed = report("bot:new", "/");
         assert_eq!(closed.presentation, WebSurfacePresentation::Page);
         assert_eq!(closed.active_route, BOT);
+
+        // Signing in to a connector again is a dialog too.
+        const CONNECTOR: &str = "/?connector=conn-1&env=e-1";
+        assert!(
+            web.open_tab(Some("connector".into()), CONNECTOR, None)
+                .dialog
+        );
+        assert_eq!(report("connector", "/").active_route, BOT);
 
         // One that was opened there stays.
         web.open_tab(Some("home".into()), "/", None);

@@ -4,6 +4,7 @@ import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
 import { BotPage } from "../bots/bot-page.tsx";
 import type { BotPanelHost } from "../bots/bot-panel-host.ts";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
+import { ConnectionFixDialog } from "../connectors/settings/connection-fix-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
 
@@ -83,6 +84,34 @@ export function DesktopNewBotSurface({
         computerName="This computer"
         tab={{ active }}
         onCreated={onCreated}
+      />
+    </EnvironmentContext>
+  );
+}
+
+/** Embedded `host: "desktop"` dialog that native Settings opens for a connection. */
+export function DesktopConnectorSurface({
+  service,
+  connectionId,
+  environmentId = "",
+  active,
+  onClose,
+}: {
+  readonly service: URL;
+  readonly connectionId: string;
+  readonly environmentId?: string | undefined;
+  readonly active: boolean;
+  readonly onClose: () => void;
+}) {
+  const session = buildDesktopEnvironmentSession(service, environmentId);
+  return (
+    <EnvironmentContext value={session}>
+      <div data-slot="desktop-connector-surface" className="absolute inset-0 bg-surface-ground" />
+      <ConnectionFixDialog
+        environmentId={environmentId}
+        connectionId={connectionId}
+        active={active}
+        onClose={onClose}
       />
     </EnvironmentContext>
   );

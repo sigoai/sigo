@@ -60,6 +60,14 @@ export function ComputerConnectors({
     },
   });
 
+  /** By name, as the grants come in an order that says nothing. */
+  const usesOf = (connectionId: string) =>
+    data
+      ? listConnectionUses(data, connectionId).toSorted((a, b) =>
+          (bots.get(a.botId)?.name ?? "").localeCompare(bots.get(b.botId)?.name ?? ""),
+        )
+      : [];
+
   function ended(row: ConnectionRow, leftover: Leftover | undefined) {
     setAsking(undefined);
     onSaid(leftover ? "" : `${row.name} is disconnected.`);
@@ -111,7 +119,7 @@ export function ComputerConnectors({
           data &&
           listConnectionRows(data).map((row) => ({
             row,
-            uses: listConnectionUses(data, row.connection.id),
+            uses: usesOf(row.connection.id),
           }))
         }
         bots={bots}
@@ -129,7 +137,7 @@ export function ComputerConnectors({
       {asking && data && (
         <DisconnectDialog
           row={asking}
-          uses={listConnectionUses(data, asking.connection.id)}
+          uses={usesOf(asking.connection.id)}
           computerName={name}
           bots={bots}
           busy={api.disconnect.isPending}

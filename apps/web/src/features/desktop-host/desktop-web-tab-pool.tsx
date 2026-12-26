@@ -7,7 +7,11 @@ import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
-import { DesktopBotSurface, DesktopNewBotSurface } from "./desktop-environment-views.tsx";
+import {
+  DesktopBotSurface,
+  DesktopConnectorSurface,
+  DesktopNewBotSurface,
+} from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
 import {
@@ -87,6 +91,18 @@ function DesktopWebTabContent({
         active={active}
         onClose={() => onReplaceRoute("/")}
         onCreated={(bot) => onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId))}
+      />
+    );
+  }
+
+  if (target.kind === "connector") {
+    return (
+      <DesktopConnectorSurface
+        service={service}
+        connectionId={target.connectionId}
+        environmentId={target.environmentId}
+        active={active}
+        onClose={() => onReplaceRoute("/")}
       />
     );
   }

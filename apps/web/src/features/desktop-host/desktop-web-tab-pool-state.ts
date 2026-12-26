@@ -154,6 +154,12 @@ export type ParsedDesktopWebRoute =
       readonly connectors?: BotConnectorsRequest;
     }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
+  /** Signs in to a connection again or reviews it, for the native Settings window. */
+  | {
+      readonly kind: "connector";
+      readonly connectionId: string;
+      readonly environmentId: string | undefined;
+    }
   | {
       readonly kind: "explainers";
       readonly requested: string;
@@ -198,6 +204,9 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
     const { connectors } = botSearchSchema.parse(Object.fromEntries(params));
     return { kind: "bot", botId, environmentId, ...(connectors && { connectors }) };
   }
+
+  const connectionId = params.get("connector");
+  if (connectionId) return { kind: "connector", connectionId, environmentId };
 
   const explainers = params.get("explainers");
   if (explainers) {

@@ -70,11 +70,11 @@ export function ConnectorsSection({
   const section = useRef<HTMLDivElement>(null);
   const answer = useEffectEvent(() => {
     section.current?.scrollIntoView({ block: "nearest" });
-    if (request === "add" && !offline) dialog.openCatalog();
+    if (request === "add") dialog.openCatalog();
     onRequestDone?.();
   });
-  // The dialog offers what the computer has, so it waits for the list.
-  const ready = request !== undefined && (rows !== undefined || offline);
+  // The dialog offers what the computer has, so it waits for the computer and its list.
+  const ready = request === "add" ? rows !== undefined && !offline : request !== undefined;
   useEffect(() => {
     if (ready) answer();
   }, [ready]);
