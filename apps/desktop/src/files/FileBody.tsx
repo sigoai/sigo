@@ -1,5 +1,5 @@
 import { type Accessor, computed, signal, View } from "nsh";
-import type { FilePeekSliceVm } from "sigo-native";
+import type { FilePeekSliceVm, FileViewMode } from "sigo-native";
 
 import { copyText } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
@@ -12,7 +12,7 @@ import { FileStop } from "./FileStop.tsx";
 
 const LOADING_BARS = [72, 58, 84, 46, 68, 90, 52, 64] as const;
 
-export type FileViewMode = "file" | "diff" | "preview";
+export type { FileViewMode };
 
 export interface FileBodyProps {
   /** Names the test id of one part, such as `code` or `loading`. */
