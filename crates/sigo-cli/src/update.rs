@@ -24,7 +24,7 @@ use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_store::read_instance_holder;
+use sigo_store::read_instance_holder_async;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use url::Url;
 use uuid::Uuid;
@@ -766,7 +766,7 @@ pub async fn maybe_update_older_local_daemon_if_running(
     let Ok(cli_ver) = SemVer::parse(&cfg.version) else {
         return Ok(false);
     };
-    let Some(holder) = read_instance_holder(state_dir, false).ok().flatten() else {
+    let Some(holder) = read_instance_holder_async(state_dir).await.ok().flatten() else {
         return Ok(false);
     };
     if holder.host != "cli" {

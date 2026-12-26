@@ -21,7 +21,7 @@ use sigo_release::{
     ArchiveLimits, ReleaseArtifact, ReleaseError, SemVer, verify_and_extract_archive,
 };
 use sigo_store::{
-    StoreError, is_process_alive, read_instance_holder, snapshot_sqlite_database,
+    StoreError, is_process_alive, read_instance_holder_async, snapshot_sqlite_database,
     verify_existing_wal_database,
 };
 use sigo_types::BoxFuture;
@@ -996,12 +996,8 @@ pub async fn activate_staged_candidate(
     let target_rel = format!("versions/{candidate_version}");
     let candidate_exe = tx.root().join(&target_rel).join("sigo");
 
-    let live_holder = read_instance_holder(state_dir, false)
-        .ok()
-        .flatten()
-        .filter(|h| h.host == "cli");
-
-    let Some(holder) = live_holder else {
+    let live_holder = read_instance_holder_async(state_dir).await.ok().flatten();
+    let Some(holder) = live_holder.filter(|h| h.host == "cli") else {
         tx.swap_current_link(&target_rel)?;
         refresh_service_definition(state_dir);
         return Ok(ActivationOutcome {
