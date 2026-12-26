@@ -2,7 +2,22 @@
 //! matching `contexts/model-access/src/{provider-registry,contract-readiness,contract-helpers}.ts`.
 use sigo_types::id::ModelId;
 
-use sigo_protocol::model_access::v1::DetectedCliAgent;
+use sigo_types::id::CliAgentId;
+
+/// A coding CLI observed on the local computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetectedCliAgent {
+    pub id: CliAgentId,
+    pub binary: String,
+    pub display_name: String,
+    pub detected: bool,
+    pub status: String,
+    pub executable_path: String,
+    pub version: String,
+    pub brain_adapter_kind: String,
+    pub coding_run_command: String,
+    pub updated_at: i64,
+}
 
 pub(crate) const CLI_SUBSCRIPTION_KINDS: &[&str] = &["claude-code", "codex", "antigravity"];
 
@@ -286,14 +301,14 @@ pub(crate) fn pick_recommended_coding_cli(detected: &[DetectedCliAgent]) -> Stri
     detected
         .iter()
         .find(|agent| agent.detected)
-        .map_or_else(|| "claude-code".to_owned(), |agent| agent.id.clone())
+        .map_or_else(|| "claude-code".to_owned(), |agent| agent.id.to_string())
 }
 
 pub(crate) fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
     CODING_PLAN_SETUPS
         .iter()
         .map(|setup| DetectedCliAgent {
-            id: setup.id.to_owned(),
+            id: CliAgentId::from_static(setup.id),
             binary: setup.primary_binary().to_owned(),
             display_name: setup.display_name.to_owned(),
             detected: false,

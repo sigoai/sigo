@@ -41,7 +41,9 @@ pub enum EnvelopeCryptoError {
     #[error("failed to decrypt credential envelope")]
     DecryptFailed,
     #[error("invalid credential envelope JSON: {0}")]
-    InvalidEnvelope(String),
+    InvalidEnvelope(#[source] serde_json::Error),
+    #[error("invalid credential envelope JSON: unsupported envelope version or algorithm")]
+    UnsupportedEnvelope,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,7 +72,7 @@ pub(crate) fn load_or_create_master_key(
     state_dir: &Path,
 ) -> Result<SecretKey32, EnvelopeCryptoError> {
     sigo_store::ensure_private_dir(state_dir)
-        .map_err(|err| EnvelopeCryptoError::Io(std::io::Error::other(err.to_string())))?;
+        .map_err(|err| EnvelopeCryptoError::Io(std::io::Error::other(err)))?;
 
     let key_path = state_dir.join(MASTER_KEY_FILENAME);
     if key_path.exists() {
@@ -167,8 +169,7 @@ pub(crate) fn seal_envelope(
         iv: URL_SAFE_NO_PAD.encode(data_iv),
         tag: URL_SAFE_NO_PAD.encode(data_tag.as_ref()),
     };
-    serde_json::to_string(&envelope)
-        .map_err(|err| EnvelopeCryptoError::InvalidEnvelope(err.to_string()))
+    serde_json::to_string(&envelope).map_err(EnvelopeCryptoError::InvalidEnvelope)
 }
 
 /// Decrypts an envelope-encrypted secret. Fails closed on tampering, wrong key, or wrong AAD.
@@ -177,12 +178,10 @@ pub(crate) fn open_envelope(
     master_key: &SecretKey32,
     aad: &str,
 ) -> Result<SecretString, EnvelopeCryptoError> {
-    let parsed: EnvelopePayload = serde_json::from_str(envelope_json)
-        .map_err(|err| EnvelopeCryptoError::InvalidEnvelope(err.to_string()))?;
+    let parsed: EnvelopePayload =
+        serde_json::from_str(envelope_json).map_err(EnvelopeCryptoError::InvalidEnvelope)?;
     if parsed.v != 1 || parsed.alg != "aes-256-gcm" {
-        return Err(EnvelopeCryptoError::InvalidEnvelope(
-            "unsupported envelope version or algorithm".to_owned(),
-        ));
+        return Err(EnvelopeCryptoError::UnsupportedEnvelope);
     }
 
     let dek_iv_bytes = URL_SAFE_NO_PAD
@@ -297,7 +296,7 @@ mod tests {
 
         // Tampered ciphertext must fail closed.
         let mut tampered: serde_json::Value = serde_json::from_str(&sealed).unwrap();
-        tampered["ciphertext"] = serde_json::Value::String("AAAA".to_owned());
+        *tampered.get_mut("ciphertext").unwrap() = serde_json::Value::String("AAAA".to_owned());
         assert!(open_envelope(&tampered.to_string(), &key1, &aad).is_err());
 
         let _ = fs::remove_dir_all(&dir);

@@ -5,10 +5,38 @@ use sigo_types::id::{BotId, EnvironmentId};
 use std::collections::BTreeSet;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use sigo_protocol::model_access::v1::{CoalescedQuotaEvent, QuotaWindowState};
 use sigo_store::StoreError;
+use sigo_types::id::{RoutineId, TaskId};
 
 use super::{ModelAccessStore, ModelStoreError, UpsertQuotaWindowInput};
+
+pub(crate) struct QuotaWindowState {
+    pub subscription_key: String,
+    pub environment_id: EnvironmentId,
+    pub status: String,
+    pub exhausted_at: Option<i64>,
+    pub resets_at: Option<i64>,
+    pub probe_count: u32,
+    pub reason: Option<String>,
+    pub affected_bot_ids: Vec<BotId>,
+    pub queued_count: u32,
+    pub updated_at: i64,
+}
+
+pub(crate) struct CoalescedQuotaEvent {
+    pub id: String,
+    pub subscription_key: String,
+    pub target_key: String,
+    pub bot_id: BotId,
+    pub task_id: Option<TaskId>,
+    pub routine_id: Option<RoutineId>,
+    pub source: String,
+    pub entity_key: String,
+    pub latest_payload_json: String,
+    pub event_count: u32,
+    pub first_seen_at: i64,
+    pub last_seen_at: i64,
+}
 
 impl ModelAccessStore {
     pub(crate) async fn list_quota_windows(
@@ -250,19 +278,13 @@ fn raw_to_quota_window(raw: RawQuotaWindowRow, conn: &Connection) -> QuotaWindow
         serde_json::from_str::<Vec<BotId>>(&raw.affected_bot_ids_json).unwrap_or_default();
     QuotaWindowState {
         subscription_key: raw.subscription_key,
-        environment_id: raw.environment_id.into_inner(),
+        environment_id: raw.environment_id,
         status: raw.status,
-        has_exhausted_at: raw.exhausted_at.is_some(),
-        exhausted_at: raw.exhausted_at.unwrap_or(0),
-        has_resets_at: raw.resets_at.is_some(),
-        resets_at: raw.resets_at.unwrap_or(0),
+        exhausted_at: raw.exhausted_at,
+        resets_at: raw.resets_at,
         probe_count: raw.probe_count,
-        has_reason: raw.reason.is_some(),
-        reason: raw.reason.unwrap_or_default(),
-        affected_bot_ids: affected_bot_ids
-            .into_iter()
-            .map(BotId::into_inner)
-            .collect(),
+        reason: raw.reason,
+        affected_bot_ids,
         queued_count,
         updated_at: raw.updated_at,
     }
@@ -288,19 +310,15 @@ fn query_quota_window_by_key(
 }
 
 fn map_quota_queue_row(row: &Row<'_>) -> rusqlite::Result<CoalescedQuotaEvent> {
-    let task_id = sigo_store::row_optional_id::<sigo_types::id::TaskId>(row, 4)?;
-    let routine_id = sigo_store::row_optional_id::<sigo_types::id::RoutineId>(row, 5)?;
+    let task_id = sigo_store::row_optional_id::<TaskId>(row, 4)?;
+    let routine_id = sigo_store::row_optional_id::<RoutineId>(row, 5)?;
     Ok(CoalescedQuotaEvent {
         id: row.get(0)?,
         subscription_key: row.get(1)?,
         target_key: row.get(2)?,
-        bot_id: row_id::<BotId>(row, 3)?.into_inner(),
-        task_id: task_id
-            .map(sigo_types::id::TaskId::into_inner)
-            .unwrap_or_default(),
-        routine_id: routine_id
-            .map(sigo_types::id::RoutineId::into_inner)
-            .unwrap_or_default(),
+        bot_id: row_id(row, 3)?,
+        task_id,
+        routine_id,
         source: row.get(6)?,
         entity_key: row.get(7)?,
         latest_payload_json: row.get(8)?,
