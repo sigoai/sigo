@@ -114,7 +114,7 @@ impl LayoutController {
         {
             return Ok(ReachableComputer {
                 env: local,
-                own_computer: true,
+                origin: sigo_environment_client::ComputerOrigin::Local,
                 name: String::new(),
             });
         }
@@ -312,7 +312,7 @@ impl LayoutController {
         env: &EnvironmentClient,
     ) {
         let Some(front) = self.inner.workbench.connected_core().filter(|front| {
-            !front.own_computer
+            !front.origin.is_local()
                 && &front.environment_id == environment_id
                 && !front.env.same_client(env)
         }) else {
@@ -325,7 +325,7 @@ impl LayoutController {
                 .layout_target(
                     ReachableComputer {
                         env: env.clone(),
-                        own_computer: false,
+                        origin: sigo_environment_client::ComputerOrigin::Remote,
                         name: front.computer_name.clone(),
                     },
                     Some(&front.core_id),
@@ -341,7 +341,7 @@ impl LayoutController {
     /// Returns to this Computer when the Computer in front left the account.
     pub(crate) async fn leave_missing_computers(&self, listed: &BTreeSet<EnvironmentId>) {
         let missing = |handle: &ConnectedCoreHandle| {
-            !handle.own_computer && !listed.contains(&handle.environment_id)
+            !handle.origin.is_local() && !listed.contains(&handle.environment_id)
         };
         if !self
             .inner

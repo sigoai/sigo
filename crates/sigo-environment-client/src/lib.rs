@@ -19,6 +19,7 @@ mod model_access;
 mod power;
 mod proto_edge;
 mod reconnect;
+mod target;
 #[cfg(feature = "test-support")]
 mod test_support;
 mod transport;
@@ -88,6 +89,7 @@ pub use sigo_environment_machine::{
 };
 pub use sigo_host_state::SocketEndpoint;
 pub use sigo_types::error::ErrorKind;
+pub use target::{ComputerOrigin, ConnectedCoreHandle, CoreLocation, ReachableComputer};
 #[cfg(feature = "test-support")]
 pub use test_support::{
     ConnectedFakeHost, FakeHost, HandoffReport, handoff_reply, local_environment_reply,

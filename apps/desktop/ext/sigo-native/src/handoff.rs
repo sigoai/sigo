@@ -240,7 +240,7 @@ impl HandoffController {
 
     async fn sync_from_layout_snapshot(&self, snap: &LayoutShellSnapshot) {
         let front = self.inner.workbench.connected_core();
-        if front.as_ref().is_some_and(|front| !front.own_computer) {
+        if front.as_ref().is_some_and(|front| !front.origin.is_local()) {
             // The focus is reported to this Computer, which does not know terminals of another one.
             let _ = self.report_focus_async(None, None).await;
             return;

@@ -2038,7 +2038,11 @@ impl ComputersManager {
             .map_err(|_| ShellError::Notice(computer_offline(&name)))?;
         Ok(ReachableComputer {
             env,
-            own_computer,
+            origin: if own_computer {
+                sigo_environment_client::ComputerOrigin::Local
+            } else {
+                sigo_environment_client::ComputerOrigin::Remote
+            },
             name,
         })
     }

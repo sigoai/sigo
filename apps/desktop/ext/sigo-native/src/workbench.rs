@@ -175,31 +175,8 @@ impl ActiveCatalog {
     }
 }
 
-/// The target in front: one core of this Computer, of a Remote machine, or of another Computer.
-#[derive(Clone)]
-pub struct ConnectedCoreHandle {
-    pub env: EnvironmentClient,
-    pub environment_id: EnvironmentId,
-    /// Whether `env` is this Computer and not another one of the account.
-    pub own_computer: bool,
-    /// Name of the Computer, for messages.
-    pub computer_name: String,
-    pub core_id: CoreId,
-    /// Name of a Remote machine; empty for a core on the Computer itself.
-    pub core_name: String,
-    pub state_dir: PathBuf,
-    pub machine_target: bool,
-    /// Monotonic connection epoch; increments whenever a new TerminalSession is installed.
-    pub epoch: u64,
-}
-
-/// A Computer whose cores can be opened now.
-pub(crate) struct ReachableComputer {
-    pub(crate) env: EnvironmentClient,
-    pub(crate) own_computer: bool,
-    /// Name for messages; empty for this Computer while it has none.
-    pub(crate) name: String,
-}
+use sigo_environment_client::{ComputerOrigin, CoreLocation};
+pub use sigo_environment_client::{ConnectedCoreHandle, ReachableComputer};
 
 type FilePeekListener = Arc<dyn Fn(&crate::terminal_interactions::FilePeekState) + Send + Sync>;
 
@@ -366,12 +343,15 @@ impl WorkbenchManager {
     /// touching the panes.
     fn front_is_elsewhere(&self) -> bool {
         self.connected_core()
-            .is_some_and(|handle| !handle.own_computer)
+            .is_some_and(|handle| !handle.origin.is_local())
     }
 
     /// The Computer whose terminals are in front.
     fn front_environment(&self) -> Result<EnvironmentClient, ShellError> {
-        match self.connected_core().filter(|handle| !handle.own_computer) {
+        match self
+            .connected_core()
+            .filter(|handle| !handle.origin.is_local())
+        {
             Some(handle) => Ok(handle.env),
             None => self.require_env(),
         }
@@ -698,7 +678,7 @@ impl WorkbenchManager {
     #[must_use]
     pub fn is_local_core(&self, core_id: &CoreId) -> bool {
         self.connected_core().is_some_and(|handle| {
-            handle.own_computer && !handle.machine_target && &handle.core_id == core_id
+            handle.origin.is_local() && !handle.location.is_machine() && &handle.core_id == core_id
         })
     }
 
@@ -719,17 +699,18 @@ impl WorkbenchManager {
             .connected_core_tx
             .send_replace(Some(ConnectedCoreHandle {
                 environment_id: env.snapshot().environment_id.unwrap(),
-                own_computer: true,
+                origin: ComputerOrigin::Local,
                 computer_name: String::from("Test computer"),
                 env,
                 core_id: core_id.to_owned(),
-                core_name: if machine_target {
-                    String::from("box")
+                location: if machine_target {
+                    CoreLocation::Machine {
+                        name: String::from("box"),
+                    }
                 } else {
-                    String::new()
+                    CoreLocation::Own
                 },
                 state_dir: self.state_dir(),
-                machine_target,
                 epoch: 1,
             }));
     }
@@ -737,11 +718,7 @@ impl WorkbenchManager {
     /// Finds a core of `env` that a layout can open now: `core_id`, or its own core when `None`.
     pub(crate) async fn layout_target(
         &self,
-        ReachableComputer {
-            env,
-            own_computer,
-            name,
-        }: ReachableComputer,
+        ReachableComputer { env, origin, name }: ReachableComputer,
         core_id: Option<&CoreId>,
     ) -> Result<(ConnectedCoreHandle, ActiveCatalog), ShellError> {
         let catalog = env
@@ -766,12 +743,11 @@ impl WorkbenchManager {
             ConnectedCoreHandle {
                 env,
                 environment_id: catalog.environment_id.clone(),
-                own_computer,
+                origin,
                 computer_name: catalog.name.clone(),
                 core_id: target.id.clone(),
-                core_name: target.name.clone(),
+                location: CoreLocation::from(target),
                 state_dir: self.state_dir(),
-                machine_target: target.is_remote_machine(),
                 epoch,
             },
             ActiveCatalog::from_target(catalog.environment_id.clone(), target),
@@ -1571,11 +1547,11 @@ impl WorkbenchManager {
 
         let selected = self.connected_core();
         let active_target = match selected.as_ref().filter(|handle| {
-            !handle.own_computer
-                || handle.machine_target
+            !handle.origin.is_local()
+                || handle.location.is_machine()
                     && Some(&handle.environment_id) == env_snap.environment_id.as_ref()
         }) {
-            Some(handle) if !handle.own_computer => None,
+            Some(handle) if !handle.origin.is_local() => None,
             Some(handle) => catalog
                 .targets
                 .iter()
@@ -1662,12 +1638,11 @@ impl WorkbenchManager {
                 .send_replace(Some(ConnectedCoreHandle {
                     env: env.clone(),
                     environment_id: catalog.environment_id.clone(),
-                    own_computer: true,
+                    origin: ComputerOrigin::Local,
                     computer_name: catalog.name.clone(),
                     core_id: target.id.clone(),
-                    core_name: target.name.clone(),
+                    location: CoreLocation::from(target),
                     state_dir: state_dir.clone(),
-                    machine_target: target.is_remote_machine(),
                     epoch: self
                         .inner
                         .connection_epoch
@@ -1808,7 +1783,7 @@ impl WorkbenchManager {
 
         let is_remote_machine = self
             .connected_core()
-            .is_some_and(|handle| handle.machine_target && handle.core_id == core_id);
+            .is_some_and(|handle| handle.location.is_machine() && handle.core_id == core_id);
         let persisted = self.inner.interactions.settings();
         let mut config = TerminalPaneConfig::new(
             pane_id.clone(),
@@ -2229,13 +2204,13 @@ mod tests {
         let other = crate::fake_host::FakeHost::connect("env-remote").await;
         let computer = ReachableComputer {
             env: other.client,
-            own_computer: false,
+            origin: ComputerOrigin::Remote,
             name: String::from("vps-tokyo"),
         };
         let workbench = WorkbenchManager::new(ShellStore::new());
         let (core, _) = workbench.layout_target(computer, None).await.unwrap();
         assert_eq!(core.core_id.as_str(), "core-1");
-        assert!(!core.machine_target);
+        assert!(!core.location.is_machine());
     }
 
     #[tokio::test]
