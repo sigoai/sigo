@@ -501,7 +501,6 @@ impl TerminalMachine {
     }
 
     /// Transitions the state machine for `event` and returns protocol actions to emit.
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub fn transition(&mut self, event: TerminalEvent) -> Vec<TerminalAction> {
         let mut actions = Vec::new();
         match event {
@@ -685,59 +684,7 @@ impl TerminalMachine {
                 grid: stated_grid,
                 owner,
             } => {
-                if matches!(self.state, ControlState::Unmounted) {
-                    return actions;
-                }
-                // Mounted is followed by an unsolicited control snapshot. It cannot
-                // reject the Take that Mounted triggered or discard its queued input.
-                if matches!(self.state, ControlState::Taking { .. })
-                    && take_id == 0
-                    && take == TakeOutcome::None
-                    && !matches!(owner, LeaseOwner::SelfOwned)
-                {
-                    return actions;
-                }
-                if take != TakeOutcome::None {
-                    self.last_take_outcome = take;
-                    // The take was answered, so nothing is left to resume.
-                    self.pending_take.resume = None;
-                }
-                match owner {
-                    LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
-                        self.pending_take.attention = false;
-                        self.state = ControlState::Controlled { epoch };
-                        // The PTY follows this pane's viewport while it holds control.
-                        if let (Some(stated), Some(grid)) = (stated_grid, self.grid)
-                            && grid != stated
-                        {
-                            self.send_resize(epoch, grid, &mut actions);
-                        }
-                        if let Some(cell) = self.pending_cell.take() {
-                            actions.push(TerminalAction::SendCell { cell });
-                        }
-                        for input in core::mem::take(&mut self.pending_inputs).chunks {
-                            self.push_input_chunks(epoch, &input, &mut actions);
-                        }
-                    }
-                    LeaseOwner::Other { holder } => {
-                        self.drop_unconfirmed_input();
-                        // Another viewer's size stays, even after it leaves (ADR-0016).
-                        self.pending_take.resume = None;
-                        self.state = ControlState::Observing {
-                            other_holder: holder,
-                        };
-                        self.claim(&mut actions);
-                    }
-                    LeaseOwner::None | LeaseOwner::SelfOwned => {
-                        self.drop_unconfirmed_input();
-                        // Nobody took over: the Host daemon suspended this hidden pane's lease.
-                        if self.is_controlled() {
-                            self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
-                        }
-                        self.state = ControlState::Observing { other_holder: None };
-                        self.claim(&mut actions);
-                    }
-                }
+                self.update_control(epoch, take_id, take, stated_grid, owner, &mut actions);
             }
             TerminalEvent::ViewersUpdated { viewers } => {
                 if matches!(self.state, ControlState::Unmounted) {
@@ -775,6 +722,70 @@ impl TerminalMachine {
     }
 
     /// Mounts with the attention and the input that waited for it.
+    fn update_control(
+        &mut self,
+        epoch: u32,
+        take_id: u32,
+        take: TakeOutcome,
+        stated_grid: Option<GridSize>,
+        owner: LeaseOwner,
+        actions: &mut Vec<TerminalAction>,
+    ) {
+        if matches!(self.state, ControlState::Unmounted) {
+            return;
+        }
+        // Mounted is followed by an unsolicited control snapshot. It cannot
+        // reject the Take that Mounted triggered or discard its queued input.
+        if matches!(self.state, ControlState::Taking { .. })
+            && take_id == 0
+            && take == TakeOutcome::None
+            && !matches!(owner, LeaseOwner::SelfOwned)
+        {
+            return;
+        }
+        if take != TakeOutcome::None {
+            self.last_take_outcome = take;
+            // The take was answered, so nothing is left to resume.
+            self.pending_take.resume = None;
+        }
+        match owner {
+            LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
+                self.pending_take.attention = false;
+                self.state = ControlState::Controlled { epoch };
+                // The PTY follows this pane's viewport while it holds control.
+                if let (Some(stated), Some(grid)) = (stated_grid, self.grid)
+                    && grid != stated
+                {
+                    self.send_resize(epoch, grid, actions);
+                }
+                if let Some(cell) = self.pending_cell.take() {
+                    actions.push(TerminalAction::SendCell { cell });
+                }
+                for input in core::mem::take(&mut self.pending_inputs).chunks {
+                    self.push_input_chunks(epoch, &input, actions);
+                }
+            }
+            LeaseOwner::Other { holder } => {
+                self.drop_unconfirmed_input();
+                // Another viewer's size stays, even after it leaves (ADR-0016).
+                self.pending_take.resume = None;
+                self.state = ControlState::Observing {
+                    other_holder: holder,
+                };
+                self.claim(actions);
+            }
+            LeaseOwner::None | LeaseOwner::SelfOwned => {
+                self.drop_unconfirmed_input();
+                // Nobody took over: the Host daemon suspended this hidden pane's lease.
+                if self.is_controlled() {
+                    self.pending_take.resume = Some(ResumeClaim { cell: self.cell });
+                }
+                self.state = ControlState::Observing { other_holder: None };
+                self.claim(actions);
+            }
+        }
+    }
+
     fn first_mount(&mut self, grid: GridSize, visible: bool, actions: &mut Vec<TerminalAction>) {
         self.visible = visible;
         self.pending_take.resume = None;

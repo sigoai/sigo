@@ -2,6 +2,7 @@
 
 mod forwarder;
 mod handlers;
+mod mount;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -290,7 +291,349 @@ pub(crate) struct ChannelState {
     pub interactive_yield_until_ms: Arc<AtomicU64>,
 }
 
+struct RecordsChannel<'a> {
+    streams: &'a TerminalStreams,
+    stream: &'a MuxStream,
+    controller: ControllerId,
+    holder: ControlHolder,
+    resume_scope: &'a str,
+    allow_control: bool,
+    channel_epoch: Instant,
+    budget_bps: Arc<AtomicU64>,
+    out_tx: ChannelOutboundTx,
+}
+
+impl RecordsChannel<'_> {
+    async fn route(&self, state: &mut ChannelState, ctx: &RpcContext) -> Option<ChannelEndReason> {
+        let out_tx = &self.out_tx;
+        let mut decoder = RecordDecoder::upstream();
+
+        loop {
+            if ctx.is_cancelled() {
+                return self.cancelled(state, ctx);
+            }
+
+            let next_chunk = tokio::select! {
+                biased;
+                () = ctx.cancelled() => return self.cancelled(state, ctx),
+                () = out_tx.overflow.cancelled() => break,
+                item = self.stream.recv() => item,
+            };
+
+            let Ok(Some(chunk)) = next_chunk else {
+                break;
+            };
+
+            let Ok(parsed) = decoder.push(&chunk) else {
+                send_record(
+                    &DownstreamRecord::End {
+                        reason: ChannelEndReason::ProtocolError,
+                    },
+                    &mut state.encode_scratch,
+                    out_tx,
+                );
+                return Some(ChannelEndReason::ProtocolError);
+            };
+
+            for record in parsed {
+                match record {
+                    UpstreamRecord::Budget { bytes_per_second } => {
+                        self.budget_bps
+                            .store(u64::from(bytes_per_second), Ordering::Relaxed);
+                    }
+                    UpstreamRecord::Mount {
+                        mount_id,
+                        client,
+                        visible,
+                        screen_only,
+                        reference,
+                        grid,
+                        mode,
+                    } => {
+                        if !self
+                            .mount(
+                                state,
+                                mount::MountRequest {
+                                    mount_id,
+                                    client,
+                                    visible,
+                                    screen_only,
+                                    reference,
+                                    grid,
+                                    mode,
+                                },
+                            )
+                            .await
+                        {
+                            return Some(ChannelEndReason::ProtocolError);
+                        }
+                    }
+                    UpstreamRecord::Unmount { mount_id } => {
+                        if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id) {
+                            state.focused_mount_id.store(0, Ordering::Relaxed);
+                        }
+                        if let Some(m) = state.mounts.remove(&mount_id) {
+                            m.forwarder.abort();
+                            m.images.lock_unpoisoned().dispose();
+                            self.streams
+                                .detach_viewer(
+                                    &m.stream,
+                                    &m.control,
+                                    m.viewer,
+                                    Departure::Unmounted,
+                                )
+                                .await;
+                        }
+                        send_record(
+                            &DownstreamRecord::Unmounted {
+                                mount_id,
+                                reason: UnmountReason::Unmounted,
+                            },
+                            &mut state.encode_scratch,
+                            out_tx,
+                        );
+                    }
+                    UpstreamRecord::Visibility { mount_id, visible } => {
+                        let Some(m) = state.mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut state.encode_scratch,
+                                out_tx,
+                            );
+                            continue;
+                        };
+                        let prev = m.visible.swap(visible, Ordering::AcqRel);
+                        if prev == visible {
+                            continue;
+                        }
+                        if visible {
+                            m.visibility_notify.notify_one();
+                        } else {
+                            m.images.lock_unpoisoned().cancel_uploads();
+                            if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id)
+                            {
+                                state.focused_mount_id.store(0, Ordering::Relaxed);
+                            }
+                        }
+                        m.control.set_visibility(m.viewer, visible).await;
+                    }
+                    UpstreamRecord::Take {
+                        mount_id,
+                        take_id,
+                        cols,
+                        rows,
+                        resume,
+                    } => {
+                        self.take(
+                            state,
+                            mount_id,
+                            take_id,
+                            TerminalGrid { cols, rows },
+                            resume,
+                        )
+                        .await;
+                    }
+                    UpstreamRecord::Resize {
+                        mount_id,
+                        epoch,
+                        seq,
+                        cols,
+                        rows,
+                    } => {
+                        let Some(m) = state.mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut state.encode_scratch,
+                                out_tx,
+                            );
+                            continue;
+                        };
+                        let accepted = m
+                            .control
+                            .resize(m.viewer, epoch, seq, TerminalGrid { cols, rows })
+                            .await;
+                        if !accepted {
+                            let ctrl = m
+                                .control
+                                .snapshot(m.viewer, mount_id, 0, TakeResult::None)
+                                .await;
+                            send_record(&ctrl, &mut state.encode_scratch, out_tx);
+                        }
+                    }
+                    record => {
+                        state
+                            .handle_data_record(record, self.streams, out_tx, || self.now_ms())
+                            .await;
+                    }
+                }
+            }
+        }
+
+        None
+    }
+
+    fn cancelled(&self, state: &mut ChannelState, ctx: &RpcContext) -> Option<ChannelEndReason> {
+        if !ctx.is_revoked() {
+            return None;
+        }
+        let reason = ChannelEndReason::AccessRevoked;
+        send_record(
+            &DownstreamRecord::End { reason },
+            &mut state.encode_scratch,
+            &self.out_tx,
+        );
+        Some(reason)
+    }
+
+    async fn take(
+        &self,
+        state: &mut ChannelState,
+        mount_id: u32,
+        take_id: u32,
+        grid: TerminalGrid,
+        resume: bool,
+    ) {
+        let out_tx = &self.out_tx;
+        let started_at = if resume {
+            tracing::info!(
+                mount_id,
+                take_id,
+                "Terminal reconnect take queued (mount {mount_id}, take {take_id})."
+            );
+            Some(Instant::now())
+        } else {
+            None
+        };
+        let Some(m) = state.mounts.get(&mount_id) else {
+            send_record(
+                &DownstreamRecord::Unmounted {
+                    mount_id,
+                    reason: UnmountReason::Unmounted,
+                },
+                &mut state.encode_scratch,
+                out_tx,
+            );
+            return;
+        };
+        if m.visible.load(Ordering::Acquire) {
+            let _ = state.focused_mount_id.compare_exchange(
+                0,
+                u64::from(mount_id),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
+        }
+        if !self.allow_control {
+            let reply = m
+                .control
+                .snapshot(m.viewer, mount_id, take_id, TakeResult::Unavailable)
+                .await;
+            let pending = send_record(&reply, &mut state.encode_scratch, out_tx);
+            if let Some(started) = started_at {
+                let elapsed_ms = started.elapsed().as_millis();
+                let take_label = take_result_label(TakeResult::Unavailable);
+                tracing::info!(
+                    mount_id,
+                    take_id,
+                    take = take_label,
+                    processing_ms = elapsed_ms,
+                    pending_bytes = pending,
+                    "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
+                );
+            }
+            return;
+        }
+        let closed = m.stream.state.lock_unpoisoned().closed;
+        let pty = self.streams.current_pty(&m.stream).await;
+        let (take_result, reply) = if closed {
+            let reply = m
+                .control
+                .snapshot(m.viewer, mount_id, take_id, TakeResult::Unavailable)
+                .await;
+            (TakeResult::Unavailable, reply)
+        } else {
+            m.control
+                .take(ControlTake {
+                    viewer: m.viewer,
+                    mount_id,
+                    take_id,
+                    grid,
+                    resume,
+                    pty,
+                    display: m.display.clone(),
+                    attach: Box::new(HerdrAttach {
+                        streams: self.streams.clone(),
+                        stream: Arc::clone(&m.stream),
+                    }),
+                })
+                .await
+        };
+        let pending = send_record(&reply, &mut state.encode_scratch, out_tx);
+        if let Some(started) = started_at {
+            let elapsed_ms = started.elapsed().as_millis();
+            let take_label = take_result_label(take_result);
+            tracing::info!(
+                mount_id,
+                take_id,
+                take = take_label,
+                processing_ms = elapsed_ms,
+                pending_bytes = pending,
+                "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
+            );
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
 impl TerminalStreams {
+    async fn detach_records_channel(
+        &self,
+        mut state: ChannelState,
+        out_tx: &ChannelOutboundTx,
+        resume_scope: &str,
+        close_reason: Option<ChannelEndReason>,
+    ) {
+        let revoked_access = close_reason == Some(ChannelEndReason::AccessRevoked);
+        // Log channel close diagnostics matching TS DataChannel.#finish (d4364cff).
+        if !state.mounts.is_empty() || close_reason.is_some() {
+            let reason_label = channel_end_reason_label(close_reason);
+            let mount_count = state.mounts.len();
+            let peak_pending_bytes = out_tx.peak_pending_bytes();
+            tracing::info!(
+                reason = reason_label,
+                state.mounts = mount_count,
+                peak_pending_bytes,
+                "Terminal channel closed ({reason_label}, state.mounts {mount_count}, peak pending bytes {peak_pending_bytes})."
+            );
+        }
+
+        // Clean up all state.mounts when the client stream closes. Control held by this app
+        // instance waits for it under a Control grace unless its access was revoked.
+        let departure = if revoked_access {
+            Departure::Revoked
+        } else {
+            Departure::ChannelClosed
+        };
+        for (_, m) in state.mounts.drain() {
+            m.forwarder.abort();
+            m.images.lock_unpoisoned().dispose();
+            self.detach_viewer(&m.stream, &m.control, m.viewer, departure)
+                .await;
+        }
+        if revoked_access {
+            self.evict_resume_scope(resume_scope).await;
+        }
+    }
+
     fn record_device_observation(
         &self,
         holder: &ControlHolder,
@@ -308,7 +651,6 @@ impl TerminalStreams {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
     pub async fn handle_records_stream_scoped_with_control(
         &self,
         stream: Arc<MuxStream>,
@@ -330,7 +672,6 @@ impl TerminalStreams {
             channel: channel_session_id,
         });
         let channel_epoch = Instant::now();
-        let now_ms = move || u64::try_from(channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let (out_tx, mut out_rx) = ChannelOutboundTx::new();
         let backlog = Arc::clone(&out_tx.backlog);
@@ -398,476 +739,22 @@ impl TerminalStreams {
             }
         });
 
-        let mut decoder = RecordDecoder::upstream();
-
-        let mut revoked_access = false;
-        let mut close_reason: Option<ChannelEndReason> = None;
-        loop {
-            if ctx.is_cancelled() {
-                if ctx.is_revoked() {
-                    revoked_access = true;
-                    close_reason = Some(ChannelEndReason::AccessRevoked);
-                    send_record(
-                        &DownstreamRecord::End {
-                            reason: ChannelEndReason::AccessRevoked,
-                        },
-                        &mut state.encode_scratch,
-                        &out_tx,
-                    );
-                }
-                break;
-            }
-
-            let next_chunk = tokio::select! {
-                biased;
-                () = ctx.cancelled() => {
-                    if ctx.is_revoked() {
-                        revoked_access = true;
-                        close_reason = Some(ChannelEndReason::AccessRevoked);
-                        send_record(
-                            &DownstreamRecord::End {
-                                reason: ChannelEndReason::AccessRevoked,
-                            },
-                            &mut state.encode_scratch,
-                            &out_tx,
-                        );
-                    }
-                    break;
-                }
-                () = out_tx.overflow.cancelled() => break,
-                item = stream.recv() => item,
-            };
-
-            let Ok(Some(chunk)) = next_chunk else {
-                break;
-            };
-
-            let Ok(parsed) = decoder.push(&chunk) else {
-                close_reason = Some(ChannelEndReason::ProtocolError);
-                send_record(
-                    &DownstreamRecord::End {
-                        reason: ChannelEndReason::ProtocolError,
-                    },
-                    &mut state.encode_scratch,
-                    &out_tx,
-                );
-                break;
-            };
-
-            let mut protocol_error = false;
-            for record in parsed {
-                match record {
-                    UpstreamRecord::Budget { bytes_per_second } => {
-                        budget_bps.store(u64::from(bytes_per_second), Ordering::Relaxed);
-                    }
-                    UpstreamRecord::Mount {
-                        mount_id,
-                        client: instance,
-                        visible,
-                        screen_only,
-                        reference,
-                        grid,
-                        mode,
-                    } => {
-                        if state.mounts.contains_key(&mount_id) {
-                            close_reason = Some(ChannelEndReason::ProtocolError);
-                            send_record(
-                                &DownstreamRecord::End {
-                                    reason: ChannelEndReason::ProtocolError,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                            protocol_error = true;
-                            break;
-                        }
-                        if state.mounts.len() >= MAX_MOUNTS_PER_CHANNEL {
-                            send_record(
-                                &DownstreamRecord::Unmounted {
-                                    mount_id,
-                                    reason: UnmountReason::Limit,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                            continue;
-                        }
-
-                        let (resumable, requested_cursor) = match mode {
-                            MountMode::Standard => (false, None),
-                            MountMode::Resume(cursor) => (true, cursor),
-                        };
-
-                        let open_res = self
-                            .open_or_resume_stream(
-                                &reference,
-                                &resume_scope,
-                                requested_cursor.as_ref(),
-                                screen_only,
-                                grid,
-                            )
-                            .await;
-
-                        let (shared, start_offset, snapshot) = match open_res {
-                            Ok(v) => v,
-                            Err(reason) => {
-                                send_record(
-                                    &DownstreamRecord::Unmounted { mount_id, reason },
-                                    &mut state.encode_scratch,
-                                    &out_tx,
-                                );
-                                continue;
-                            }
-                        };
-
-                        let viewer =
-                            ViewerId(self.inner.next_viewer_id.fetch_add(1, Ordering::Relaxed));
-                        // A stalled viewer must not block other viewers of the same
-                        // terminal. Overflow resets its records channel.
-                        let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
-                        let mount_control = Arc::new(OnceLock::new());
-                        let images = Arc::new(StdMutex::new(MountImages::new(
-                            Arc::new(MountCallbacksImpl {
-                                mount_id,
-                                viewer,
-                                control: Arc::clone(&mount_control),
-                                out_tx: out_tx.clone(),
-                            }),
-                            self.inner.tasks.clone(),
-                        )));
-
-                        shared.cancel_detach_timer();
-                        {
-                            let mut sg = shared.state.lock_unpoisoned();
-                            sg.active_viewers += 1;
-                        }
-                        let (control, ctrl) = self
-                            .inner
-                            .controls
-                            .connect(
-                                &reference,
-                                Viewer {
-                                    id: viewer,
-                                    client: Client {
-                                        caller: controller.clone(),
-                                        instance,
-                                    },
-                                    holder: holder.clone(),
-                                    connection: stream.session_number(),
-                                    visible,
-                                },
-                                ViewerRuntime {
-                                    mount_id,
-                                    control_tx: ctrl_tx,
-                                    overflow: out_tx.overflow.clone(),
-                                    images: Arc::clone(&images),
-                                },
-                            )
-                            .await;
-                        let _ = mount_control.set(Arc::clone(&control));
-                        self.record_device_observation(&holder, &reference);
-
-                        // Send `mounted`, optional `resume_started`, initial `size`, and `control`.
-                        send_record(
-                            &DownstreamRecord::Mounted { mount_id },
-                            &mut state.encode_scratch,
-                            &out_tx,
-                        );
-                        if resumable {
-                            let cursor_id = shared.cursor_id(&self.daemon_id());
-                            send_record(
-                                &DownstreamRecord::ResumeStarted {
-                                    mount_id,
-                                    cursor: TerminalResumeCursor {
-                                        id: cursor_id,
-                                        offset: start_offset,
-                                    },
-                                    snapshot,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                        }
-                        let initial_size = {
-                            let g = shared.state.lock_unpoisoned();
-                            g.ring.grid_at(start_offset).or_else(|| {
-                                (g.cols > 0 && g.rows > 0).then_some(TerminalGrid {
-                                    cols: g.cols,
-                                    rows: g.rows,
-                                })
-                            })
-                        };
-                        if let Some(grid) = initial_size {
-                            send_record(
-                                &DownstreamRecord::Size {
-                                    mount_id,
-                                    cols: grid.cols,
-                                    rows: grid.rows,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                        }
-                        send_record(&ctrl, &mut state.encode_scratch, &out_tx);
-
-                        // Spawn output & control forwarder for this mount (reusing its frame buffer).
-                        let visible_flag = Arc::new(AtomicBool::new(visible));
-                        let visibility_notify = Arc::new(Notify::new());
-                        let initial_settle_until = if visible {
-                            0
-                        } else {
-                            now_ms().saturating_add(HIDDEN_SETTLE_MS)
-                        };
-                        let forwarder = spawn_mount_forwarder(
-                            &self.inner.tasks,
-                            mount_id,
-                            Arc::clone(&shared),
-                            out_tx.clone(),
-                            Arc::clone(&self.inner.tracer),
-                            Arc::clone(&visible_flag),
-                            Arc::clone(&visibility_notify),
-                            Arc::clone(&state.focused_mount_id),
-                            Arc::clone(&state.interactive_yield_until_ms),
-                            Arc::clone(&budget_bps),
-                            ctrl_rx,
-                            start_offset,
-                            snapshot,
-                            initial_size,
-                            initial_settle_until,
-                            channel_epoch,
-                        );
-
-                        state.mounts.insert(
-                            mount_id,
-                            ActiveMount {
-                                viewer,
-                                stream: shared,
-                                control,
-                                forwarder,
-                                visible: visible_flag,
-                                visibility_notify,
-                                display: CoreDisplay::default(),
-                                images,
-                            },
-                        );
-                    }
-                    UpstreamRecord::Unmount { mount_id } => {
-                        if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id) {
-                            state.focused_mount_id.store(0, Ordering::Relaxed);
-                        }
-                        if let Some(m) = state.mounts.remove(&mount_id) {
-                            m.forwarder.abort();
-                            m.images.lock_unpoisoned().dispose();
-                            self.detach_viewer(
-                                &m.stream,
-                                &m.control,
-                                m.viewer,
-                                Departure::Unmounted,
-                            )
-                            .await;
-                        }
-                        send_record(
-                            &DownstreamRecord::Unmounted {
-                                mount_id,
-                                reason: UnmountReason::Unmounted,
-                            },
-                            &mut state.encode_scratch,
-                            &out_tx,
-                        );
-                    }
-                    UpstreamRecord::Visibility { mount_id, visible } => {
-                        let Some(m) = state.mounts.get(&mount_id) else {
-                            send_record(
-                                &DownstreamRecord::Unmounted {
-                                    mount_id,
-                                    reason: UnmountReason::Unmounted,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                            continue;
-                        };
-                        let prev = m.visible.swap(visible, Ordering::AcqRel);
-                        if prev == visible {
-                            continue;
-                        }
-                        if visible {
-                            m.visibility_notify.notify_one();
-                        } else {
-                            m.images.lock_unpoisoned().cancel_uploads();
-                            if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id)
-                            {
-                                state.focused_mount_id.store(0, Ordering::Relaxed);
-                            }
-                        }
-                        m.control.set_visibility(m.viewer, visible).await;
-                    }
-                    UpstreamRecord::Take {
-                        mount_id,
-                        take_id,
-                        cols,
-                        rows,
-                        resume,
-                    } => {
-                        let started_at = if resume {
-                            tracing::info!(
-                                mount_id,
-                                take_id,
-                                "Terminal reconnect take queued (mount {mount_id}, take {take_id})."
-                            );
-                            Some(Instant::now())
-                        } else {
-                            None
-                        };
-                        let Some(m) = state.mounts.get(&mount_id) else {
-                            send_record(
-                                &DownstreamRecord::Unmounted {
-                                    mount_id,
-                                    reason: UnmountReason::Unmounted,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                            continue;
-                        };
-                        if m.visible.load(Ordering::Acquire) {
-                            let _ = state.focused_mount_id.compare_exchange(
-                                0,
-                                u64::from(mount_id),
-                                Ordering::Relaxed,
-                                Ordering::Relaxed,
-                            );
-                        }
-                        if !allow_control {
-                            let reply = m
-                                .control
-                                .snapshot(m.viewer, mount_id, take_id, TakeResult::Unavailable)
-                                .await;
-                            let pending = send_record(&reply, &mut state.encode_scratch, &out_tx);
-                            if let Some(started) = started_at {
-                                let elapsed_ms = started.elapsed().as_millis();
-                                let take_label = take_result_label(TakeResult::Unavailable);
-                                tracing::info!(
-                                    mount_id,
-                                    take_id,
-                                    take = take_label,
-                                    processing_ms = elapsed_ms,
-                                    pending_bytes = pending,
-                                    "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
-                                );
-                            }
-                            continue;
-                        }
-                        let closed = m.stream.state.lock_unpoisoned().closed;
-                        let pty = self.current_pty(&m.stream).await;
-                        let (take_result, reply) = if closed {
-                            let reply = m
-                                .control
-                                .snapshot(m.viewer, mount_id, take_id, TakeResult::Unavailable)
-                                .await;
-                            (TakeResult::Unavailable, reply)
-                        } else {
-                            m.control
-                                .take(ControlTake {
-                                    viewer: m.viewer,
-                                    mount_id,
-                                    take_id,
-                                    grid: TerminalGrid { cols, rows },
-                                    resume,
-                                    pty,
-                                    display: m.display.clone(),
-                                    attach: Box::new(HerdrAttach {
-                                        streams: self.clone(),
-                                        stream: Arc::clone(&m.stream),
-                                    }),
-                                })
-                                .await
-                        };
-                        let pending = send_record(&reply, &mut state.encode_scratch, &out_tx);
-                        if let Some(started) = started_at {
-                            let elapsed_ms = started.elapsed().as_millis();
-                            let take_label = take_result_label(take_result);
-                            tracing::info!(
-                                mount_id,
-                                take_id,
-                                take = take_label,
-                                processing_ms = elapsed_ms,
-                                pending_bytes = pending,
-                                "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
-                            );
-                        }
-                    }
-                    UpstreamRecord::Resize {
-                        mount_id,
-                        epoch,
-                        seq,
-                        cols,
-                        rows,
-                    } => {
-                        let Some(m) = state.mounts.get(&mount_id) else {
-                            send_record(
-                                &DownstreamRecord::Unmounted {
-                                    mount_id,
-                                    reason: UnmountReason::Unmounted,
-                                },
-                                &mut state.encode_scratch,
-                                &out_tx,
-                            );
-                            continue;
-                        };
-                        let accepted = m
-                            .control
-                            .resize(m.viewer, epoch, seq, TerminalGrid { cols, rows })
-                            .await;
-                        if !accepted {
-                            let ctrl = m
-                                .control
-                                .snapshot(m.viewer, mount_id, 0, TakeResult::None)
-                                .await;
-                            send_record(&ctrl, &mut state.encode_scratch, &out_tx);
-                        }
-                    }
-                    record => {
-                        state
-                            .handle_data_record(record, self, &out_tx, now_ms)
-                            .await;
-                    }
-                }
-            }
-            if protocol_error {
-                break;
-            }
-        }
-
-        // Log channel close diagnostics matching TS DataChannel.#finish (d4364cff).
-        if !state.mounts.is_empty() || close_reason.is_some() {
-            let reason_label = channel_end_reason_label(close_reason);
-            let mount_count = state.mounts.len();
-            let peak_pending_bytes = out_tx.peak_pending_bytes();
-            tracing::info!(
-                reason = reason_label,
-                state.mounts = mount_count,
-                peak_pending_bytes,
-                "Terminal channel closed ({reason_label}, state.mounts {mount_count}, peak pending bytes {peak_pending_bytes})."
-            );
-        }
-
-        // Clean up all state.mounts when the client stream closes. Control held by this app
-        // instance waits for it under a Control grace unless its access was revoked.
-        let departure = if revoked_access {
-            Departure::Revoked
-        } else {
-            Departure::ChannelClosed
+        let channel = RecordsChannel {
+            streams: self,
+            stream: &stream,
+            controller,
+            holder,
+            resume_scope: &resume_scope,
+            allow_control,
+            channel_epoch,
+            budget_bps,
+            out_tx,
         };
-        for (_, m) in state.mounts.drain() {
-            m.forwarder.abort();
-            m.images.lock_unpoisoned().dispose();
-            self.detach_viewer(&m.stream, &m.control, m.viewer, departure)
-                .await;
-        }
-        if revoked_access {
-            self.evict_resume_scope(&resume_scope).await;
-        }
+        let close_reason = channel.route(&mut state, &ctx).await;
+        let out_tx = channel.out_tx;
+
+        self.detach_records_channel(state, &out_tx, &resume_scope, close_reason)
+            .await;
         out_tx.finish(&stream, writer_task).await;
     }
 }
