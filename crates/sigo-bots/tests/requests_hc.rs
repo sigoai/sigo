@@ -19,8 +19,9 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptRequest, BotAvatar,
     BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest, DecideAgentGuardrailRequest,
-    GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskState, LocalTaskWait,
-    SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
+    GetBotRequest, ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry, LocalTaskState,
+    LocalTaskWait, SendBotMessageRequest, StreamBotsRequest, TaskAttemptState,
+    UpdateBotPolicyRequest,
 };
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{
@@ -555,7 +556,11 @@ fn the_inbox_says_what_the_agent_asks_the_owner() {
                         let Some(inbox) = frame.inbox.and_then(|inbox| inbox.local_tasks) else {
                             continue;
                         };
-                        let waits: Vec<_> = inbox.entries.iter().map(|it| it.waits_for()).collect();
+                        let waits: Vec<_> = inbox
+                            .entries
+                            .iter()
+                            .map(LocalTaskInboxEntry::waits_for)
+                            .collect();
                         if waits == expected {
                             return inbox.entries;
                         }
