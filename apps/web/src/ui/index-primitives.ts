@@ -33,6 +33,10 @@ export {
 export { Badge, badgeVariants } from "./badge.tsx";
 export { BotAvatar } from "./bot-avatar.tsx";
 export type { BotAvatarProps, BotAvatarSize } from "./bot-avatar.tsx";
+export { LendProposalCard, LendTaskCard } from "./bot-lend-card.tsx";
+export type { LendTaskCardProps } from "./bot-lend-card.tsx";
+export { LendDialog } from "./lend-dialog.tsx";
+export type { LendDialogProps } from "./lend-dialog.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
 export {

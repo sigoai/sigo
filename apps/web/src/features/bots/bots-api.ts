@@ -58,6 +58,9 @@ export function useBotsSidebarHidden() {
   };
 }
 
+/** A stuck link must not leave a click without an answer. */
+const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
+
 function webBotTarget(
   workbench: EnvironmentSession,
   desktopHost: DesktopHost | undefined,
@@ -68,6 +71,7 @@ function webBotTarget(
     environmentId,
     environmentKey: environmentKey(client.target),
     rpc: client.rpc,
+    mutationSignal,
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
       readConversation: (botId) =>
@@ -339,6 +343,7 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
   const live = !avoidWake && subscription.read?.source === "live";
   const localTasks = useLocalTaskDecisions(target, botId, live, newOperationId);
   return {
+    target,
     ...subscription,
     ...mutations,
     localTasks,
