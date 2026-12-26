@@ -1,6 +1,6 @@
 //! Bounded display-only Inbox snapshot projection (`StreamInboxDisplay`).
 
-use crate::proto::display::DisplaySnapshot;
+pub(crate) use crate::proto::display::DisplaySnapshot;
 use sigo_protocol::terminals::v1::{
     InboxDisplayEntry, InboxDisplaySnapshot, InboxMark as ProtoInboxMark,
 };

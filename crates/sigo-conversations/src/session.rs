@@ -2,6 +2,7 @@
 //!
 //! Every action looks again before it presses a key, so an answer to something that is gone fails.
 
+use sigo_types::id::{ChatPanelId, ChatRequestId, ChatSendId};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -793,7 +794,7 @@ impl Session {
 
     pub(crate) async fn send(
         &mut self,
-        send_id: &str,
+        send_id: &ChatSendId,
         text: &str,
         images: &[String],
         replace_draft: bool,
@@ -847,7 +848,7 @@ impl Session {
             self.sends.waiting.pop_front();
         }
         self.sends.waiting.push_back(Sent {
-            id: send_id.to_owned(),
+            id: send_id.to_string(),
             text: text.to_owned(),
             at,
         });
@@ -857,7 +858,7 @@ impl Session {
 
     pub(crate) async fn answer(
         &mut self,
-        request_id: &str,
+        request_id: &ChatRequestId,
         answers: &[ChatQuestionAnswer],
         device: &str,
     ) -> Result<Ended, ChatRefusal> {
@@ -866,7 +867,7 @@ impl Session {
         let request = self
             .request
             .clone()
-            .filter(|request| request.id == request_id && self.panel.is_none())
+            .filter(|request| request.id == request_id.as_str() && self.panel.is_none())
             .ok_or_else(stale)?;
         let replies = phase::replies(&request, answers)
             .filter(|replies| {
@@ -909,12 +910,16 @@ impl Session {
         Ok(ended)
     }
 
-    pub(crate) async fn press(&mut self, panel_id: &str, input: Input) -> Result<(), ChatRefusal> {
+    pub(crate) async fn press(
+        &mut self,
+        panel_id: &ChatPanelId,
+        input: Input,
+    ) -> Result<(), ChatRefusal> {
         self.refresh().await;
         let panel = self
             .panel
             .clone()
-            .filter(|panel| panel.id == panel_id)
+            .filter(|panel| panel.id == panel_id.as_str())
             .ok_or_else(stale)?;
         let host = Arc::clone(&self.host);
         match input {

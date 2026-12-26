@@ -676,7 +676,7 @@ impl View {
         self.lease
             .with(async |session| {
                 session
-                    .answer(&request.id, &answers, "MacBook Pro")
+                    .answer(&request.id.parse().unwrap(), &answers, "MacBook Pro")
                     .await
                     .map(|_| ())
             })
@@ -691,7 +691,7 @@ impl View {
         replace: bool,
     ) -> Result<(), (ChatRefusalCode, String)> {
         self.lease
-            .with(async |session| session.send(id, text, &[], replace).await)
+            .with(async |session| session.send(&id.parse().unwrap(), text, &[], replace).await)
             .await
             .map_err(|refusal| (refusal.code(), refusal.draft))
     }
@@ -794,7 +794,11 @@ async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
         let claude = Claude::new();
         let mut view = open(&claude);
         view.lease
-            .with(async |session| session.send("s1", text, &pictures, false).await)
+            .with(async |session| {
+                session
+                    .send(&"s1".parse().unwrap(), text, &pictures, false)
+                    .await
+            })
             .await
             .unwrap();
         assert_eq!(claude.state().got, [typed]);
@@ -935,7 +939,11 @@ async fn a_panel_takes_keys_until_it_closes() {
     );
     let press = async |id: &str, key: &str| {
         view.lease
-            .with(async |session| session.press(id, Input::Key(key.to_owned())).await)
+            .with(async |session| {
+                session
+                    .press(&id.parse().unwrap(), Input::Key(key.to_owned()))
+                    .await
+            })
             .await
             .map_err(|refusal| refusal.code())
     };

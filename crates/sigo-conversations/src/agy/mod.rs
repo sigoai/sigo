@@ -81,7 +81,10 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToke
     let Ok(Some(id)) = find_agy_lock_for_pid(pid, &paths.agy_home) else {
         return Found::NotStarted;
     };
-    let path = agy_transcript_path(&paths.agy_home, &id);
+    let Ok(conversation_id) = id.parse() else {
+        return Found::NotStarted;
+    };
+    let path = agy_transcript_path(&paths.agy_home, &conversation_id);
     Found::Open(Box::new(Conversation {
         id,
         started_at: 0,

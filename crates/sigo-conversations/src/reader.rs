@@ -1,5 +1,6 @@
 //! What the files of an agent say about the conversation in its terminal (ADR-0102). Everything here blocks.
 
+use sigo_types::id::ProviderToolId;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _};
@@ -43,7 +44,7 @@ struct Open {
     log: Log,
     permission: Option<PermissionReport>,
     list_subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
-    subagents: HashMap<String, Log>,
+    subagents: HashMap<ProviderToolId, Log>,
     seed: Seed,
     watch: Vec<PathBuf>,
 }
@@ -208,7 +209,7 @@ impl Reader {
     pub(crate) fn report(&self, terminal: &TerminalFacts) -> Option<PermissionEntry> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
-        let entry = (report.read)(&report.path, &open.id)?;
+        let entry = (report.read)(&report.path, &open.id.parse().ok()?)?;
         let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
         (terminal.blocked() && (near || entry.question == terminal.blocked_msg)).then_some(entry)
     }
@@ -233,7 +234,7 @@ impl Reader {
 }
 
 impl Open {
-    fn nested(&self) -> HashMap<String, &[Entry]> {
+    fn nested(&self) -> HashMap<ProviderToolId, &[Entry]> {
         self.subagents
             .iter()
             .map(|(id, log)| (id.clone(), log.entries()))
@@ -285,7 +286,7 @@ impl Before {
         let Ok(file) = File::open(&self.path) else {
             return seed;
         };
-        let mut calls: HashMap<String, ToolCallEntry> = HashMap::new();
+        let mut calls: HashMap<ProviderToolId, ToolCallEntry> = HashMap::new();
         for line in BufReader::new(file.take(self.until)).split(b'\n') {
             let Ok(line) = line else { break };
             let Line::Entries { entries, .. } =

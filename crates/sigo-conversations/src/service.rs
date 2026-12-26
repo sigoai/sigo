@@ -51,6 +51,14 @@ fn gone(what: &str) -> Trailer {
     )
 }
 
+fn gone_request() -> ChatRefusal {
+    ChatRefusal {
+        code: ChatRefusalCode::Stale as i32,
+        text: "This action is no longer available. Refresh the conversation.".to_owned(),
+        draft: String::new(),
+    }
+}
+
 fn forbidden() -> ChatRefusal {
     ChatRefusal {
         code: ChatRefusalCode::Forbidden as i32,
@@ -78,11 +86,12 @@ impl Chats {
         request: &ChatServiceSendRequest,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
+        let send_id = request.send_id.parse().map_err(|_| gone_request())?;
         self.lease(terminal)
             .with(async |session| {
                 session
                     .send(
-                        &request.send_id,
+                        &send_id,
                         &request.text,
                         &request.images,
                         request.replace_draft,
@@ -108,7 +117,11 @@ impl Chats {
             .lease(terminal)
             .with(async |session| {
                 session
-                    .answer(&request.request_id, &request.answers, &device)
+                    .answer(
+                        &request.request_id.parse().map_err(|_| gone_request())?,
+                        &request.answers,
+                        &device,
+                    )
                     .await
             })
             .await?;
@@ -377,7 +390,14 @@ where
                 Ok(()) => {
                     chats
                         .lease(&terminal)
-                        .with(async |session| session.press(&request.panel_id, input).await)
+                        .with(async |session| {
+                            session
+                                .press(
+                                    &request.panel_id.parse().map_err(|_| gone_request())?,
+                                    input,
+                                )
+                                .await
+                        })
                         .await
                 }
                 Err(refusal) => Err(refusal),

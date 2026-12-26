@@ -1,5 +1,6 @@
 //! Claude Code: where its conversations, settings and limits are (ADR-0102).
 
+use sigo_types::id::CliSessionId;
 mod commands;
 pub(crate) mod transcript;
 
@@ -79,7 +80,10 @@ fn find(
     {
         return Found::Unreadable(NEWER_THAN_KNOWN);
     }
-    let Some(path) = find_transcript(&paths.claude_home, &session.id) else {
+    let Ok(session_id) = session.id.parse() else {
+        return Found::NotStarted;
+    };
+    let Some(path) = find_transcript(&paths.claude_home, &session_id) else {
         return Found::NotStarted;
     };
     let permission = terminal
@@ -114,7 +118,7 @@ fn find(
 
 /// A subagent's transcript, in the conversation of the call that started it.
 pub(crate) fn subagent_source(file: &SubagentFile) -> Source {
-    let parent = file.tool_use_id.clone();
+    let parent = file.tool_use_id.to_string();
     Source {
         path: file.path.clone(),
         parser: Box::new(move || {
@@ -173,7 +177,7 @@ fn read_session_file(
     }))
 }
 
-fn find_transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
+fn find_transcript(claude_home: &Path, session_id: &CliSessionId) -> Option<PathBuf> {
     fs::read_dir(claude_home.join("projects"))
         .ok()?
         .flatten()
@@ -198,7 +202,8 @@ pub async fn claude_first_prompt(claude_home: &Path, pid: Option<u32>) -> Option
 
 fn first_prompt(claude_home: &Path, pid: u32) -> Option<String> {
     let session = read_session_file(claude_home, Some(pid)).ok()??;
-    let transcript = fs::File::open(find_transcript(claude_home, &session.id)?).ok()?;
+    let transcript =
+        fs::File::open(find_transcript(claude_home, &session.id.parse().ok()?)?).ok()?;
     BufReader::new(transcript.take(FIRST_PROMPT_MAX_BYTES))
         .lines()
         .map_while(Result::ok)
@@ -242,8 +247,11 @@ fn list_subagents(transcript: &Path) -> Vec<SubagentFile> {
                 .get("toolUseId")
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty())?;
-            (depth <= 1).then(|| SubagentFile {
-                tool_use_id: tool_use_id.to_owned(),
+            if depth > 1 {
+                return None;
+            }
+            Some(SubagentFile {
+                tool_use_id: tool_use_id.parse().ok()?,
                 path: dir.join(format!("{agent}.jsonl")),
             })
         })

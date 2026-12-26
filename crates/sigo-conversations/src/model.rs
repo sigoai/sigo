@@ -1,6 +1,7 @@
 //! What an adapter reads out of an agent's transcript, before it becomes a Chat state (ADR-0102).
 //! It never leaves the Host daemon.
 
+use sigo_types::id::ProviderToolId;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Entry {
     Message(MessageEntry),
@@ -103,10 +104,10 @@ pub(crate) struct AskQuestion {
     pub multiple: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ToolCallEntry {
     pub id: String,
-    pub tool_use_id: String,
+    pub tool_use_id: ProviderToolId,
     pub tool: ToolKind,
     pub name: String,
     pub text: String,
@@ -124,6 +125,33 @@ pub(crate) struct ToolCallEntry {
     pub at: Option<String>,
 }
 
+impl ToolCallEntry {
+    pub(crate) fn new(tool_use_id: ProviderToolId) -> Self {
+        Self {
+            tool_use_id,
+            id: Default::default(),
+            tool: Default::default(),
+            name: Default::default(),
+            text: Default::default(),
+            scope: Default::default(),
+            file: Default::default(),
+            input: Default::default(),
+            description: Default::default(),
+            agent_type: Default::default(),
+            ask: Default::default(),
+            parent: Default::default(),
+            at: Default::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Default for ToolCallEntry {
+    fn default() -> Self {
+        Self::new("test-tool".parse().unwrap())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct ToolHunk {
     pub old_start: u32,
@@ -139,10 +167,10 @@ pub(crate) enum ToolResultStatus {
     Interrupted,
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ToolResultEntry {
     pub id: String,
-    pub tool_use_id: String,
+    pub tool_use_id: ProviderToolId,
     pub status: ToolResultStatus,
     pub text: String,
     /// How many lines it had before it was cut.
@@ -160,6 +188,37 @@ pub(crate) struct ToolResultEntry {
     pub duration_ms: Option<u64>,
     pub parent: Option<String>,
     pub at: Option<String>,
+}
+
+impl ToolResultEntry {
+    pub(crate) fn new(tool_use_id: ProviderToolId) -> Self {
+        Self {
+            tool_use_id,
+            id: Default::default(),
+            status: Default::default(),
+            text: Default::default(),
+            line_count: Default::default(),
+            exit_code: Default::default(),
+            first_line: Default::default(),
+            total_lines: Default::default(),
+            hunks: Default::default(),
+            added: Default::default(),
+            removed: Default::default(),
+            background: Default::default(),
+            task_id: Default::default(),
+            tool_count: Default::default(),
+            duration_ms: Default::default(),
+            parent: Default::default(),
+            at: Default::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Default for ToolResultEntry {
+    fn default() -> Self {
+        Self::new("test-tool".parse().unwrap())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -192,7 +251,7 @@ pub(crate) struct NoticeEntry {
     /// It arrived while the agent worked, so it starts no turn.
     pub mid_turn: bool,
     /// The background call that ended with it.
-    pub tool_use_id: Option<String>,
+    pub tool_use_id: Option<ProviderToolId>,
     pub result: Option<String>,
     pub tool_count: Option<u32>,
     pub duration_ms: Option<u64>,

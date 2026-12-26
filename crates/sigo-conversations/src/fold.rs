@@ -26,7 +26,7 @@ pub(crate) struct Seed {
 pub(crate) struct Transcript<'a> {
     pub entries: &'a [Entry],
     /// What subagents did, by the call that started them.
-    pub nested: &'a HashMap<String, &'a [Entry]>,
+    pub nested: &'a HashMap<sigo_types::id::ProviderToolId, &'a [Entry]>,
     pub seed: &'a Seed,
     /// The agent works or waits for an answer, so the last turn goes on.
     pub live: bool,
@@ -99,11 +99,11 @@ impl<'a> Ends<'a> {
         for entry in entries {
             match entry {
                 Entry::ToolResult(result) => {
-                    ends.results.insert(&result.tool_use_id, result);
+                    ends.results.insert(result.tool_use_id.as_str(), result);
                 }
                 Entry::Notice(notice) => {
                     if let Some(id) = &notice.tool_use_id {
-                        ends.notices.insert(id, notice);
+                        ends.notices.insert(id.as_str(), notice);
                     }
                 }
                 // Background work the agent stopped itself ends without a notice.
@@ -903,7 +903,7 @@ mod tests {
     fn call(id: &str, tool: ToolKind, name: &str, text: &str, second: u32) -> ToolCallEntry {
         ToolCallEntry {
             id: id.into(),
-            tool_use_id: format!("use-{id}"),
+            tool_use_id: format!("use-{id}").parse().unwrap(),
             tool,
             name: name.into(),
             text: text.into(),
@@ -915,7 +915,7 @@ mod tests {
     fn result(of: &str, status: ToolResultStatus, second: u32) -> ToolResultEntry {
         ToolResultEntry {
             id: format!("result-{of}"),
-            tool_use_id: format!("use-{of}"),
+            tool_use_id: format!("use-{of}").parse().unwrap(),
             status,
             at: at(second),
             ..Default::default()

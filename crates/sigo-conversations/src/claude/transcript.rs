@@ -1,5 +1,6 @@
 //! Claude Code's transcript lines and permission reports, as entries (ADR-0102).
 
+use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::fs;
 use std::path::Path;
 
@@ -103,7 +104,9 @@ fn parse_task_notice(text: &str) -> Option<NoticeEntry> {
         None
     };
     let tool_use_id = if event.is_none() {
-        tag_text(text, "tool-use-id").filter(|s| !s.is_empty() && s.len() <= 256)
+        tag_text(text, "tool-use-id")
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+            .and_then(|id| id.parse().ok())
     } else {
         None
     };
@@ -519,7 +522,7 @@ fn parse_claude_plan_result(
 
 fn build_tool_call_entry(
     id: String,
-    tool_use_id: String,
+    tool_use_id: ProviderToolId,
     name: &str,
     input: &Map<String, Value>,
     at: Option<String>,
@@ -596,7 +599,7 @@ fn build_tool_call_entry(
 
     Entry::ToolCall(ToolCallEntry {
         id,
-        tool_use_id,
+
         tool,
         name: truncate_chars(name, 256),
         text,
@@ -607,13 +610,13 @@ fn build_tool_call_entry(
         agent_type,
         ask,
         at,
-        ..Default::default()
+        ..ToolCallEntry::new(tool_use_id)
     })
 }
 
 fn build_tool_result_entry(
     id: &str,
-    tool_use_id: &str,
+    tool_use_id: ProviderToolId,
     content: &str,
     is_error: bool,
     tool_use_result: Option<&Value>,
@@ -640,12 +643,12 @@ fn build_tool_result_entry(
 
     let make = |text: String, line_count: u32| ToolResultEntry {
         id: id.to_owned(),
-        tool_use_id: tool_use_id.to_owned(),
+
         status,
         text,
         line_count,
         at: at.map(ToOwned::to_owned),
-        ..Default::default()
+        ..ToolResultEntry::new(tool_use_id)
     };
 
     // 1. Structured file read result.
@@ -1012,7 +1015,8 @@ pub(crate) fn parse_claude_line(line: &str, parent: Option<&str>) -> Line {
                 block
                     .get("id")
                     .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty() && s.len() <= 256),
+                    .filter(|s| !s.is_empty() && s.len() <= 256)
+                    .and_then(|id| id.parse().ok()),
                 block.get("name").and_then(Value::as_str),
             )
         {
@@ -1028,7 +1032,7 @@ pub(crate) fn parse_claude_line(line: &str, parent: Option<&str>) -> Line {
             } else if !CLAUDE_PLAN_TOOLS.contains(&name) {
                 entries.push(build_tool_call_entry(
                     id,
-                    tu_id.to_owned(),
+                    tu_id,
                     name,
                     input_map,
                     at.clone(),
@@ -1041,6 +1045,7 @@ pub(crate) fn parse_claude_line(line: &str, parent: Option<&str>) -> Line {
                 .get("tool_use_id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty() && s.len() <= 256)
+                .and_then(|id| id.parse().ok())
         {
             let content_str = text_of_content(block.get("content"));
             let is_error = block
@@ -1203,7 +1208,7 @@ fn claude_change_file(path: String, before: Option<&str>, after: &str) -> Permis
 /// Converts a Claude Code `PermissionRequest` hook report into a `PermissionEntry` (decision 0141).
 pub(crate) fn claude_permission_entry(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
     at_ms: i64,
 ) -> Option<PermissionEntry> {
     let obj = json.as_object()?;
@@ -1211,7 +1216,7 @@ pub(crate) fn claude_permission_entry(
         return None;
     }
     let rep_session = obj.get("session_id").and_then(Value::as_str)?;
-    if rep_session.is_empty() || rep_session.len() > 256 || rep_session != session_id {
+    if rep_session.is_empty() || rep_session.len() > 256 || rep_session != session_id.as_str() {
         return None;
     }
     let tool = obj.get("tool_name").and_then(Value::as_str)?;
@@ -1412,7 +1417,7 @@ mod tests {
         let refused = |rest: &str| {
             let text =
                 format!("{REFUSED}. The tool use was rejected (eg. if it was a file edit). {rest}");
-            match build_tool_result_entry("r", "t", &text, true, None, None) {
+            match build_tool_result_entry("r", "t".parse().unwrap(), &text, true, None, None) {
                 Entry::ToolResult(result) => (result.status, result.text),
                 other => panic!("not a result: {other:?}"),
             }
@@ -1479,7 +1484,7 @@ mod tests {
                 "tool_name": tool,
                 "tool_input": input,
             });
-            claude_permission_entry(&report, "s1", 1_700_000_000_000)
+            claude_permission_entry(&report, &"s1".parse().unwrap(), 1_700_000_000_000)
         };
 
         let bash = report(

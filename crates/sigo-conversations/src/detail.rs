@@ -1,5 +1,6 @@
 //! What a row or a step opens to (ADR-0102).
 
+use sigo_types::id::ProviderToolId;
 use std::collections::HashMap;
 
 use sigo_protocol::chat::v1::{ChatDetail, ChatLine, ChatLineKind, ChatStep, ChatWorkState};
@@ -11,7 +12,7 @@ use crate::words;
 pub(crate) fn detail(
     id: &str,
     entries: &[Entry],
-    nested: &HashMap<String, &[Entry]>,
+    nested: &HashMap<ProviderToolId, &[Entry]>,
     groups: &HashMap<String, Vec<ChatStep>>,
 ) -> Option<ChatDetail> {
     if let Some(steps) = groups.get(id) {
@@ -78,7 +79,7 @@ fn agent(
     nested: &[Entry],
 ) -> ChatDetail {
     let ended = scope.iter().find_map(|entry| match entry {
-        Entry::Notice(notice) if notice.tool_use_id.as_deref() == Some(&call.tool_use_id) => {
+        Entry::Notice(notice) if notice.tool_use_id.as_ref() == Some(&call.tool_use_id) => {
             Some(notice.result.clone().unwrap_or_default())
         }
         _ => None,
@@ -302,12 +303,12 @@ mod tests {
     fn open(call: ToolCallEntry, result: Option<ToolResultEntry>) -> ChatDetail {
         let mut entries = vec![Entry::ToolCall(ToolCallEntry {
             id: "c".into(),
-            tool_use_id: "u".into(),
+            tool_use_id: "u".parse().unwrap(),
             ..call
         })];
         entries.extend(result.map(|result| {
             Entry::ToolResult(ToolResultEntry {
-                tool_use_id: "u".into(),
+                tool_use_id: "u".parse().unwrap(),
                 ..result
             })
         }));

@@ -252,6 +252,14 @@ define_ids! {
     ReceiptId: 256, is_opaque;
     /// A Workspace replica partition identified by service and account.
     WorkspaceScopeId: 4096, is_opaque;
+    /// A tool invocation in a provider transcript.
+    ProviderToolId: 4096, is_opaque;
+    /// A send attempt in a Chat session.
+    ChatSendId: 1024, is_opaque;
+    /// An answerable request in a Chat session.
+    ChatRequestId: 1024, is_opaque;
+    /// A panel in a Chat session.
+    ChatPanelId: 1024, is_opaque;
     /// A file transfer to a terminal.
     TransferId: 128, is_opaque;
     /// An Explainer published by a Workspace participant.
