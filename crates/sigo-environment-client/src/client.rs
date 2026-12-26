@@ -1732,8 +1732,8 @@ mod tests {
 
         use crate::inbox_handoff::{InboxDisplayStreamEvent, OperationApprovalStateKind};
         use crate::worktree::{
-            AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
-            WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo, WorktreeSourceInfo,
+            AgentPresetAvailabilityInfo, EnterWorktreeChoice, WorktreeBranchPlanInfo,
+            WorktreeBranchPlanKindInfo, WorktreeSourceInfo,
         };
 
         use prost::Message as _;

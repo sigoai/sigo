@@ -53,8 +53,8 @@ impl EnvironmentConnector for LocalUnixConnector {
 
 #[cfg(test)]
 mod tests {
+    use crate::types::TerminalStreamPriority;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::Arc;
     use std::time::Duration;
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};

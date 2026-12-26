@@ -11,14 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::JsObject;
-use prost::Message;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentConnectionSnapshot, HandoffFocusTarget,
-};
-use sigo_protocol::environment::v1::{
-    CoreDiagnostics, CoreHealthState, DaemonDescriptor, DiagnosticsResponse, HelloRequest,
-    HelloResponse, environment_service,
 };
 use sigo_terminal_client::{
     HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEvent, HandoffMachine, HandoffTarget,
@@ -483,6 +478,11 @@ fn current_unix_ms() -> u64 {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use prost::Message;
+    use sigo_protocol::environment::v1::{
+        CoreDiagnostics, CoreHealthState, DaemonDescriptor, DiagnosticsResponse, HelloRequest,
+        HelloResponse, environment_service,
+    };
     use std::time::Duration;
 
     use sigo_environment_client::{

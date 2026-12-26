@@ -191,7 +191,7 @@ impl EnvironmentConnectionPort for FakeHost {
                     let entry = req.entry.unwrap();
                     let state = match entry.state() {
                         sigo_protocol::terminals::v1::AgentState::NeedsYou => "Needs you",
-                        sigo_protocol::terminals::v1::AgentState::Working => "Working",
+                        sigo_protocol::terminals::v1::AgentState::InProgress => "In progress",
                         sigo_protocol::terminals::v1::AgentState::Done => "Done",
                         sigo_protocol::terminals::v1::AgentState::Idle => "Idle",
                         sigo_protocol::terminals::v1::AgentState::Error => "Error",
