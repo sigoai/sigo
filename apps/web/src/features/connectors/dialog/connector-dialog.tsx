@@ -58,7 +58,7 @@ export function ConnectorDialog({
           // The Desktop window puts what is behind it out of focus.
           {...(place.host && { overlayClassName: BLURRED })}
           className={cn(
-            "bg-surface-float max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] gap-0 p-6",
+            "max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] gap-0 bg-surface-popover p-6",
             step.name === "catalog" && "pb-3",
           )}
         >

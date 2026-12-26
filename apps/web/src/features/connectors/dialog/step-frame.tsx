@@ -90,7 +90,7 @@ export function StepFrame({
     <form
       noValidate
       data-slot="connector-step"
-      className="flex min-h-0 flex-col"
+      className="m-0 flex min-h-0 max-w-none flex-col gap-0"
       onKeyDown={onKeyDown}
       onSubmit={(event) => {
         event.preventDefault();

@@ -7,6 +7,8 @@ import { botMaterialsEntries } from "./entries/bot-materials.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { computerServiceEntries } from "./entries/computer-service.tsx";
+import { connectorDialogEntries } from "./entries/connector-dialog.tsx";
+import { connectorEntries } from "./entries/connectors.tsx";
 import { formEntries } from "./entries/forms.tsx";
 import { layoutEntries } from "./entries/layout.tsx";
 import { limitNoticeEntries } from "./entries/limit-notice.tsx";
@@ -30,6 +32,8 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...botModelSettingsEntries,
   ...chatEntries,
   ...computerServiceEntries,
+  ...connectorDialogEntries,
+  ...connectorEntries,
   ...formEntries,
   ...layoutEntries,
   ...limitNoticeEntries,

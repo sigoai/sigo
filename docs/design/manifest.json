@@ -5313,15 +5313,8 @@
           "state": {
             "view": "settings|settingsFix"
           },
-          "what": "Settings also has Thinking, and the remote MCP servers that the owner added",
-          "reason": "Both can be set today, and the board leaves them out"
-        },
-        {
-          "state": {
-            "view": "settings|settingsFix"
-          },
-          "what": "Connected has no Add…",
-          "reason": "Every service that can be connected already has a row"
+          "what": "Settings also has Thinking",
+          "reason": "It can be set today, and the board leaves it out"
         }
       ]
     },
@@ -5331,8 +5324,34 @@
         "view": "connectorsEmpty|connectorsMenu|connectorsOff|connectorsBroken|connectorsOffline|connectorsLoading|connectorsSlow|connectorsTurnedOff|connectorsReplaced|connectorsAdded"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsView"
+      },
+      "status": "partial",
+      "fixture": "gallery:connectors",
+      "exceptions": [
+        {
+          "state": {
+            "view": "connectorsMenu"
+          },
+          "what": "The check of the chosen level is at the end of its line",
+          "reason": "Every menu of the component library has it there"
+        },
+        {
+          "state": {
+            "view": "connectorsAdded"
+          },
+          "what": "The new row stands where the catalog lists its service, not last",
+          "reason": "One fixed order: no row moves when a connection changes"
+        },
+        {
+          "state": {
+            "view": "connectorsOffline"
+          },
+          "what": "Linear stands before Sentry",
+          "reason": "The same fixed order"
+        }
+      ]
     },
     {
       "board": "DeskBotNew",
@@ -10289,8 +10308,11 @@
         "view": "list|empty|menu|off|broken|offline|loading|slow|turnedOff|replaced|added"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsSection"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotConnectors",
@@ -10299,14 +10321,52 @@
         "view": "list|empty|menu|off|broken|offline|loading|slow|turnedOff|replaced|added"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/connectors/connectors-section.tsx#ConnectorsSection"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskAddConnector",
       "state": {
         "platform": "desktop",
-        "step": "catalog|first|kind|search|noMatch|waiting|waitingLong|another|saving|reconnect|cancelled|failed|offline|code|codeOpened|codeExpired|repositories|token|tokenRejected|url|urlToken|urlOpen|urlChecking|urlNotFound|urlNoServer|urlNeedsToken|urlCommand|urlLimit|review|reviewLong|reviewChanged"
+        "step": "catalog|first|kind|search|noMatch"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/catalog-step.tsx#CatalogStep"
+      },
+      "fixture": "gallery:connector-catalog",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "waiting|waitingLong|another|saving|reconnect|cancelled|failed|offline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/browser-step.tsx#BrowserStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "failed"
+          },
+          "what": "What the service said is its error code, without a sentence",
+          "reason": "The callback of the account service hands over the code only"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "code|codeOpened|codeExpired|repositories"
       },
       "platform": "desktop",
       "target": {},
@@ -10315,12 +10375,143 @@
     {
       "board": "DeskAddConnector",
       "state": {
+        "platform": "desktop",
+        "step": "token|tokenRejected"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/token-step.tsx#TokenStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "url|urlToken|urlOpen|urlChecking|urlNotFound|urlNoServer|urlNeedsToken|urlCommand|urlLimit"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/url-step.tsx#UrlStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "desktop",
+        "step": "review|reviewLong|reviewChanged"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/review-step.tsx#ReviewStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "reviewChanged"
+          },
+          "what": "A changed input is shown as what the tool took and what it takes",
+          "reason": "The board shows only the new names, so a name that was added is not told from the others"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
         "platform": "web",
-        "step": "catalog|first|kind|search|noMatch|waiting|waitingLong|another|saving|reconnect|cancelled|failed|offline|code|codeOpened|codeExpired|repositories|token|tokenRejected|url|urlToken|urlOpen|urlChecking|urlNotFound|urlNoServer|urlNeedsToken|urlCommand|urlLimit|review|reviewLong|reviewChanged"
+        "step": "catalog|first|kind|search|noMatch"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/catalog-step.tsx#CatalogStep"
+      },
+      "fixture": "gallery:connector-catalog",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "waiting|waitingLong|another|saving|reconnect|cancelled|failed|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/browser-step.tsx#BrowserStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "failed"
+          },
+          "what": "What the service said is its error code, without a sentence",
+          "reason": "The callback of the account service hands over the code only"
+        }
+      ]
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "code|codeOpened|codeExpired|repositories"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "token|tokenRejected"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/token-step.tsx#TokenStep"
+      },
+      "fixture": "gallery:connector-sign-in",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "url|urlToken|urlOpen|urlChecking|urlNotFound|urlNoServer|urlNeedsToken|urlCommand|urlLimit"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/url-step.tsx#UrlStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial"
+    },
+    {
+      "board": "DeskAddConnector",
+      "state": {
+        "platform": "web",
+        "step": "review|reviewLong|reviewChanged"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/connectors/dialog/review-step.tsx#ReviewStep"
+      },
+      "fixture": "gallery:connector-server",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "step": "reviewChanged"
+          },
+          "what": "A changed input is shown as what the tool took and what it takes",
+          "reason": "The board shows only the new names, so a name that was added is not told from the others"
+        }
+      ]
     },
     {
       "board": "DeskConnectors",
@@ -11701,8 +11892,11 @@
         "quiet": "true|false"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/connector-mark.tsx#ConnectorMark"
+      },
+      "status": "partial",
+      "fixture": "gallery:connector-mark"
     },
     {
       "board": "ConnectorMark",

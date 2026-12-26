@@ -28,8 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | view=rules / memory | web | implemented | 2 |
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
 | view=import / importError | web | implemented | 1 |
-| view=settings / settingsFix | web | implemented | 2 |
-| view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | not-started | 0 |
+| view=settings / settingsFix | web | implemented | 1 |
+| view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
