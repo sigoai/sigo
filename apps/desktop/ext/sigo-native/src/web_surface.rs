@@ -5,6 +5,7 @@
 //! 100% safe Rust and never imports `sigo_protocol` (all protobuf encoding/decoding is delegated
 //! to Layer 3 `sigo-account-client`).
 
+use crate::bindings::account::snapshot::AccountStatus;
 use crate::binding_id::OptionalJsId;
 pub use crate::bindings::web_surface::snapshot::{
     WebRightPanel, WebSurfacePresentation, WebSurfaceSnapshot, WebTabVm,
@@ -523,13 +524,13 @@ impl WebSurfaceController {
                     }
                 }
                 let next = account_rx.borrow_and_update().clone();
-                let became_signed_out = last_phase == "signedIn" && next.phase != "signedIn";
-                let became_signed_in = next.phase == "signedIn"
-                    && (last_phase != "signedIn" || next.account_id != last_account_id);
+                let became_signed_out = last_phase == AccountStatus::SignedIn && next.phase != AccountStatus::SignedIn;
+                let became_signed_in = next.phase == AccountStatus::SignedIn
+                    && (last_phase != AccountStatus::SignedIn || next.account_id != last_account_id);
                 let service_origin_changed =
                     !next.service_origin.is_empty() && next.service_origin != last_service_origin;
                 let prev_account_id = last_account_id.clone();
-                last_phase = next.phase.clone();
+                last_phase = next.phase;
                 last_account_id = next.account_id.clone();
                 last_service_origin = next.service_origin.clone();
 
@@ -1754,7 +1755,7 @@ impl WebSurfaceController {
                 });
                 let sc_b64 = BASE64_STD.encode(sc_bytes);
 
-                let jwt_b64 = if self.account.snapshot().phase == "signedIn" {
+                let jwt_b64 = if self.account.snapshot().phase == AccountStatus::SignedIn {
                     self.account.account_jwt_push_frame_b64(false).await.ok()
                 } else {
                     None

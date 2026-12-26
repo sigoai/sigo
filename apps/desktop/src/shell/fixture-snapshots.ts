@@ -131,7 +131,7 @@ export function makeFixtureLayoutSnapshot(
     tabs: hasSpace
       ? [{ id: "tab-1", name: "claude", paneCount: 1, active: true, available: true }]
       : [],
-    activeTreeJson: "",
+
     stagePanes: hasSpace
       ? [{ paneId: "p1", x: 0, y: 0, width: 960, height: 760, visible: true, zoomed: false }]
       : [],

@@ -1,4 +1,4 @@
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 
 /// Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal.
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct UpdaterSnapshot {
     /// Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart`
     /// | `updateComplete` | `minimumVersionRequired` | `paused` | `error`.
-    pub state: String,
+    pub state: UpdaterStateKind,
     /// Running Desktop semantic version.
     pub current_version: String,
     /// Available or ready candidate version, or empty when none.
@@ -77,4 +77,19 @@ pub struct UpdateHandoffReceipt {
     pub window_bounds: Option<WindowBounds>,
     /// Whether this restart was triggered silently (idle or window-closed).
     pub silent: bool,
+}
+
+/// Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdaterStateKind {
+    UpToDate,
+    Checking,
+    Available,
+    Downloading,
+    ReadyToRestart,
+    UpdateComplete,
+    MinimumVersionRequired,
+    Paused,
+    Error,
 }

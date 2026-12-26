@@ -62,7 +62,7 @@ export interface SerializedMenuProbeItem {
   readonly icon?: string;
   readonly statusDot?: boolean;
   readonly symbol?: string;
-  readonly submenu: readonly SerializedMenuProbeItem[];
+  readonly submenu: SerializedMenuProbeItem[];
 }
 
 export interface PopupMenuSnapshot {
@@ -247,9 +247,7 @@ export async function popupMenu(
   const automation = SigoShell.automationEnabled();
   if (automation) {
     try {
-      SigoMenuProbe.recordPopup(
-        JSON.stringify({ menuId: options?.menuId ?? null, items: serialized }),
-      );
+      SigoMenuProbe.recordPopup({ menuId: options?.menuId ?? null, items: serialized });
     } catch {
       // Automation probe recording is best-effort outside automation runtime.
     }

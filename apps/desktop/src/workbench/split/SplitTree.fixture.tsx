@@ -55,7 +55,7 @@ function makeLayout(
     spaces: [{ id: "sp-1", name: "Main", folder: "/tmp", tabCount: 1, active: true }],
     tabs: [{ id: "tb-1", name: "Tab 1", paneCount: panes.length, available: true, active: true }],
     panes: [...panes],
-    activeTreeJson: "",
+
     stagePanes: [...stagePanes],
     stageDividers: [...stageDividers],
     stageGap: 6,

@@ -10,6 +10,7 @@
 //! - System sleep/wake forwarding (`ReportCorePower`) and degraded modules (`DP-001`, `DP-006`)
 //! - `Turn on`, `Turn off`, `Remove Sigo` and quit (`DP-007..009`, `DP-016..017`, `DP-022`)
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::computer::snapshot::{ComputerSnapshot, DegradedModuleSnapshot};
 use std::path::Path;
 use std::sync::{Arc, RwLock};
@@ -824,7 +825,7 @@ impl ComputerController {
         crate::native_metrics::shared().record_projection_refresh();
         let service = self.service.current();
         let login = self.login_item.snapshot();
-        let signed_in = self.account.snapshot().phase == "signedIn";
+        let signed_in = self.account.snapshot().phase == AccountStatus::SignedIn;
         let (planned_restart, reached_by_account) = {
             let guard = self
                 .inner
@@ -930,7 +931,7 @@ impl ComputerController {
         let shutdown = runtime.shutdown_token();
         let mut rx = self.account.subscribe();
         runtime.spawn_tracked(async move {
-            let mut last_signed_in = rx.borrow().phase == "signedIn";
+            let mut last_signed_in = rx.borrow().phase == AccountStatus::SignedIn;
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
@@ -938,7 +939,7 @@ impl ComputerController {
                         if changed.is_err() {
                             break;
                         }
-                        let now_signed_in = rx.borrow_and_update().phase == "signedIn";
+                        let now_signed_in = rx.borrow_and_update().phase == AccountStatus::SignedIn;
                         if now_signed_in != last_signed_in {
                             last_signed_in = now_signed_in;
                             if let Err(err) = controller.change_login_item(move |login| {

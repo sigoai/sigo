@@ -5,10 +5,12 @@
 //! callback by id (`test.menu.select`). It also lists the native alerts (`test.alert.list`), which
 //! AppKit draws outside the app's own tree.
 
-pub use crate::bindings::menu_probe::snapshot::MenuSelectionRequest;
+pub use crate::bindings::menu_probe::snapshot::{
+    MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::binding_id::JsId;
@@ -56,67 +58,11 @@ pub fn shared() -> &'static MenuProbeController {
     SHARED_MENU_PROBE.get_or_init(MenuProbeController::new)
 }
 
-/// Serialized item from a native `Menu.popup` invocation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "mirrors the TSX popup menu item: each flag is one independent item attribute"
-)]
-pub struct MenuProbeItem {
-    #[serde(default)]
-    pub id: Option<JsId<MenuItemId>>,
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub label: Option<String>,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub shortcut: Option<String>,
-    #[serde(default)]
-    pub disabled: bool,
-    #[serde(default)]
-    pub checked: Option<bool>,
-    #[serde(default)]
-    pub destructive: bool,
-    #[serde(default)]
-    pub has_icon: bool,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub status_dot: bool,
-    #[serde(default)]
-    pub symbol: Option<String>,
-    #[serde(default)]
-    pub submenu: Vec<MenuProbeItem>,
-}
-
-/// Snapshot of the last recorded popup menu model.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MenuProbeSnapshot {
-    pub open: bool,
-    pub revision: u64,
-    pub menu_id: Option<JsId<MenuId>>,
-    pub items: Vec<MenuProbeItem>,
-    pub selected_id: Option<JsId<MenuItemId>>,
-}
-
 /// Text of a native alert that Sigo showed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AlertRecord {
     pub title: String,
     pub description: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RecordPopupPayload {
-    #[serde(default)]
-    menu_id: Option<JsId<MenuId>>,
-    #[serde(default)]
-    items: Vec<MenuProbeItem>,
 }
 
 struct MenuProbeInner {
@@ -166,16 +112,6 @@ impl MenuProbeController {
     /// Subscribes to selection requests from automation.
     pub fn subscribe_selection(&self) -> watch::Receiver<MenuSelectionRequest> {
         self.selection_tx.subscribe()
-    }
-
-    /// Records a popup menu model from a JSON payload sent by TSX.
-    pub fn record_popup_json(&self, payload_json: &str) -> Result<MenuProbeSnapshot, ShellError> {
-        let payload: RecordPopupPayload = serde_json::from_str(payload_json).map_err(|err| {
-            ShellError::InvalidIntent(format!(
-                "Reopen the menu and try again. Invalid menu payload: {err}"
-            ))
-        })?;
-        self.record_popup(payload.menu_id, payload.items)
     }
 
     /// Records a popup menu model and marks it open.
@@ -278,7 +214,7 @@ mod tests {
     fn sample_item(id: &str, label: &str, disabled: bool) -> MenuProbeItem {
         MenuProbeItem {
             id: Some(id.parse().unwrap()),
-            kind: "item".to_owned(),
+            kind: crate::bindings::menu_probe::snapshot::MenuItemKind::Item,
             label: Some(label.to_owned()),
             role: None,
             shortcut: None,
@@ -334,7 +270,12 @@ mod tests {
     #[test]
     fn preserves_popup_keys_and_rejects_a_blank_key_before_replacing_the_menu() {
         let probe = MenuProbeController::new();
-        let snapshot = probe.record_popup_json(r#"{"menuId":"files-row-menu-/tmp/中文","items":[{"id":"Open file","label":"Open file"}]}"#).unwrap();
+        let snapshot = probe
+            .record_popup(
+                Some("files-row-menu-/tmp/中文".parse().unwrap()),
+                vec![sample_item("Open file", "Open file", false)],
+            )
+            .unwrap();
         let request = probe.select(&"Open file".parse().unwrap()).unwrap();
         assert_eq!(
             serde_json::to_value(request).unwrap(),
@@ -342,11 +283,7 @@ mod tests {
                 "revision": 1, "menuId": "files-row-menu-/tmp/中文", "itemId": "Open file"
             })
         );
-        assert!(
-            probe
-                .record_popup_json(r#"{"menuId":"new","items":[{"id":"  "}]}"#)
-                .is_err()
-        );
+        assert!("  ".parse::<JsId<MenuItemId>>().is_err());
         assert_eq!(probe.snapshot().unwrap().menu_id, snapshot.menu_id);
     }
 

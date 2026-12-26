@@ -7,6 +7,7 @@
 //!
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::computers::snapshot::{
     ComputerEntrySnapshot, ComputerInboxEntrySnapshot, ComputerSpaceSnapshot, ComputersSnapshot,
 };
@@ -641,7 +642,8 @@ impl ComputersManager {
         account: AccountController,
         workbench: WorkbenchManager,
     ) -> Self {
-        let initial_signed_in = account.snapshot().phase == "signedIn";
+        let initial_signed_in =
+            account.snapshot().phase == AccountStatus::SignedIn;
         let device_name = resolve_device_label_name();
         let credentials = Arc::new(AccountRelayCredentials::new(account.clone(), device_name));
 
@@ -760,7 +762,9 @@ impl ComputersManager {
         for (environment_id, client) in kept {
             self.spawn_remote_watcher(environment_id, client);
         }
-        if self.inner.account.snapshot().phase == "signedIn" {
+        if self.inner.account.snapshot().phase
+            == AccountStatus::SignedIn
+        {
             let _ = self.refresh_computers().await;
         }
     }
@@ -794,7 +798,7 @@ impl ComputersManager {
             let initial = account_rx.borrow().clone();
             let mut last_phase = initial.phase;
             let mut last_service_origin = initial.service_origin;
-            if last_phase == "signedIn" {
+            if last_phase == AccountStatus::SignedIn {
                 let _ = manager.on_signed_in().await;
             }
             loop {
@@ -808,7 +812,7 @@ impl ComputersManager {
                         // Only a refresh marks the local Host as this computer and names it, also
                         // while signed out. Signed in, it opens Relay channels: not without a window.
                         if connected
-                            && (last_phase != "signedIn"
+                            && (last_phase != AccountStatus::SignedIn
                                 || manager.inner.workbench.window_demand().is_open())
                         {
                             let _ = manager.refresh_computers().await;
@@ -820,7 +824,7 @@ impl ComputersManager {
                             break;
                         }
                         // Reopening the window refreshes too.
-                        if last_phase == "signedIn"
+                        if last_phase == AccountStatus::SignedIn
                             && manager.inner.workbench.window_demand().is_open()
                         {
                             let _ = manager.refresh_computers().await;
@@ -841,8 +845,8 @@ impl ComputersManager {
                 if next.phase == last_phase {
                     continue;
                 }
-                last_phase = next.phase.clone();
-                if next.phase == "signedIn" {
+                last_phase = next.phase;
+                if next.phase == AccountStatus::SignedIn {
                     manager
                         .inner
                         .state
@@ -862,7 +866,8 @@ impl ComputersManager {
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         state.signed_in = true;
                     }
-                } else if next.phase == "signedOut" {
+                } else if next.phase == AccountStatus::SignedOut
+                {
                     manager.on_signed_out().await;
                 }
             }
@@ -1133,7 +1138,8 @@ impl ComputersManager {
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
     pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ShellError> {
-        let signed_in = self.inner.account.snapshot().phase == "signedIn";
+        let signed_in = self.inner.account.snapshot().phase
+            == AccountStatus::SignedIn;
         let local_env = self.inner.workbench.local_environment();
         let local_catalog = if let Some(ref env) = local_env {
             env.get_catalog().await.ok()

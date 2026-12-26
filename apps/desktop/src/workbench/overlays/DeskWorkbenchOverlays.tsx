@@ -75,7 +75,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
       action: {
         label: "Resize again",
         onPress: () =>
-          void SigoLayout.dispatch(JSON.stringify({ type: "beginPaneResize", paneId })).catch(
+          void SigoLayout.dispatch({ type: "beginPaneResize", paneId: paneId ?? null }).catch(
             () => {
               // The pane is gone, or the core is disconnected.
             },

@@ -4,6 +4,7 @@
 //! Adapts `sigo-shell-client`'s `PartialEq` slices into view models published via
 //! equality-checked NSH `signal<T: PartialEq>` (`set`, never `global::<T>()` or `update`).
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::projection::snapshot::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -711,7 +712,7 @@ impl ShellProjectionController {
                 loop {
                     let shell = shell_rx.borrow_and_update().clone();
                     let acct = account_rx.borrow_and_update().clone();
-                    let signed_in = acct.phase == "signedIn";
+                    let signed_in = acct.phase == AccountStatus::SignedIn;
                     projection.set_shell_flags(
                         shell.connection_state,
                         signed_in,

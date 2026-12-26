@@ -252,7 +252,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   focusDirections: [],
   spaces: [{ id: "space-1", name: "sigo", tabCount: 1, active: true, folder: "/Users/dev/sigo" }],
   tabs: [{ id: "tab-1", name: "claude", paneCount: 1, active: true, available: true }],
-  activeTreeJson: "",
+
   stagePanes: [{ paneId: "p1", x: 0, y: 0, width: 960, height: 760, visible: true, zoomed: false }],
   stageDividers: [],
   stageGap: 6,

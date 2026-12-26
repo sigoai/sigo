@@ -5,6 +5,7 @@
 //! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), names the
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
+use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::files::snapshot::*;
 use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -799,13 +800,13 @@ impl FilesController {
 
 /// The account that owns the snapshots, or `None` while a sign-in is not decided.
 fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
-    match account.phase.as_str() {
-        "signedIn" => Some(format!(
+    match account.phase {
+        AccountStatus::SignedIn => Some(format!(
             "account {} {}",
             account.service_origin,
             account.account_id.as_str()
         )),
-        "signedOut" => Some(String::from("signed-out")),
+        AccountStatus::SignedOut => Some(String::from("signed-out")),
         _ => None,
     }
 }

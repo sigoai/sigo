@@ -1764,7 +1764,7 @@ async fn dispatch_method(
             let scratch_snap = scratch.snapshot();
             if is_cmd_enter
                 && scratch_snap.open
-                && scratch_snap.phase == "ready"
+                && scratch_snap.phase == crate::bindings::scratch::snapshot::ScratchPhase::Ready
                 && matches!(
                     scratch_snap.focus_target.as_str(),
                     "scratch-input" | "scratch-header" | "scratch-search"

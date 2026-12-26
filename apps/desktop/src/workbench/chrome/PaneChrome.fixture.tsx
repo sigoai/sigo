@@ -325,8 +325,7 @@ mount(() => (
               size="sm"
               label="Contrast Colors"
               onPress={() =>
-                void SigoShell.dispatch(
-                  JSON.stringify({ type: "setTerminalColorScheme", scheme: "contrast" }),
+                void SigoShell.dispatch({ type: "setTerminalColorScheme", scheme: "contrast" },
                 )
               }
             />
