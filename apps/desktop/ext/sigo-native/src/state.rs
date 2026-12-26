@@ -555,19 +555,19 @@ impl ShellStore {
     }
 
     pub fn subscribe_window(&self) -> watch::Receiver<ShellWindowSnapshot> {
-        self.inner.window.subscribe()
+        self.inner.subscribe_window()
     }
 
     pub fn subscribe_connection(&self) -> watch::Receiver<ShellConnectionSnapshot> {
-        self.inner.connection.subscribe()
+        self.inner.subscribe_connection()
     }
 
     pub fn subscribe_terminal(&self) -> watch::Receiver<TerminalSettingsSnapshot> {
-        self.inner.terminal.subscribe()
+        self.inner.subscribe_terminal()
     }
 
     pub fn subscribe_panes(&self) -> watch::Receiver<Vec<PaneSummarySnapshot>> {
-        self.inner.panes.subscribe()
+        self.inner.subscribe_panes()
     }
 
     /// Subscribes to graceful app quit requests.
@@ -578,13 +578,13 @@ impl ShellStore {
     /// Returns the latest typed tray projection.
     #[must_use]
     pub fn tray_projection(&self) -> TrayProjection {
-        self.inner.tray.borrow().clone()
+        self.inner.tray()
     }
 
     /// Subscribes to typed tray projection changes (notified only when displayed state changes).
     #[must_use]
     pub fn subscribe_tray_projection(&self) -> watch::Receiver<TrayProjection> {
-        self.inner.tray.subscribe()
+        self.inner.subscribe_tray()
     }
 
     /// Requests graceful application exit.
@@ -667,7 +667,7 @@ impl ShellStore {
                     Some(Effect::TrayClick(id)) => {
                         let item = id
                             .parse::<MenuItemId>()
-                            .map_err(|error| ShellError::InvalidIntent(error.to_string()))?;
+                            .map_err(|error| ShellError::InvalidIntent(error.to_owned()))?;
                         state.hooks.tray.clicked_ids.push(item.into());
                     }
                     None => {}

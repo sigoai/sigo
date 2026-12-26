@@ -7,20 +7,22 @@
 use crate::bindings::account::snapshot::AccountStatus;
 use crate::bindings::labels::{DisplayDensity, PreferredScheme, ResolvedScheme};
 pub use crate::bindings::projection::snapshot::*;
-use crate::computers::ComputerStatus;
 use nsh_core::prelude::PropEnum;
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use sigo_environment_client::InboxStreamEvent;
-use sigo_shell_client::{
-    BotTaskTarget, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, FeatureProblem, InboxTarget,
-    PaneRuntimeInput, TerminalTarget, WorkbenchProjection,
+use crate::bindings::account::snapshot::AccountSnapshot;
+use crate::state::{PaneSummarySnapshot, ShellConnectionSnapshot, ShellWindowSnapshot};
+use sigo_shell_client::projection_driver::{
+    PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
 };
-use tokio::sync::Notify;
+use sigo_shell_client::{
+    BotTaskTarget, FeatureProblem, InboxTarget, PaneRuntimeInput, TerminalTarget,
+    WorkbenchProjection,
+};
+use sigo_types::BoxFuture;
+use tokio::sync::watch;
 
 use crate::account::AccountController;
-use crate::computer_watch::{ComputerWatch, connected};
+use crate::computer_watch::ComputerWatch;
 use crate::computers::ComputersManager;
 use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::{LayoutController, PaneSplitVm};
@@ -28,9 +30,6 @@ use crate::runtime::ShellRuntime;
 use crate::sidebar_chrome::SidebarChromeController;
 use crate::state::ShellStore;
 use crate::workbench::WorkbenchManager;
-use sigo_environment_client::WindowWorkGate;
-
-const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 
 impl From<sigo_shell_client::WindowChromeSlice> for WindowChromeSliceVm {
     fn from(s: sigo_shell_client::WindowChromeSlice) -> Self {
@@ -577,25 +576,12 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
     }
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
-/// Ends the pause between two tries of one feature of this Computer.
-#[derive(Debug, Default)]
-struct FeatureRetries {
-    bots: Notify,
-    inbox: Notify,
-}
-
 /// Thin composition-root controller bridging existing `sigo-native` runtime handles into
 /// `sigo_shell_client::WorkbenchProjection` and exposing `PartialEq` slice receivers.
 #[derive(Clone)]
 pub struct ShellProjectionController {
     projection: WorkbenchProjection,
-    retries: Arc<FeatureRetries>,
+    driver: ProjectionDriver,
     store: ShellStore,
     account: AccountController,
     workbench: WorkbenchManager,
@@ -612,9 +598,10 @@ impl ShellProjectionController {
         layout: LayoutController,
         computers: ComputersManager,
     ) -> Self {
+        let projection = WorkbenchProjection::new();
         Self {
-            projection: WorkbenchProjection::new(),
-            retries: Arc::default(),
+            driver: ProjectionDriver::new(projection.clone()),
+            projection,
             store,
             account,
             workbench,
@@ -625,33 +612,36 @@ impl ShellProjectionController {
 
     /// Drops an ended program from the list before its computer reports that it is gone.
     pub(crate) fn remove_inbox_entry(&self, target: &TerminalTarget) {
-        self.projection.apply_inbox_event(
-            &target.environment_id,
-            InboxStreamEvent::Removed {
-                cursor: None,
-                environment_id: target.environment_id.clone(),
-                core_id: target.core_id.clone(),
-                terminal_id: target.terminal_id.clone(),
-            },
-        );
+        self.driver.remove_inbox_entry(target);
     }
 
     /// Reads the Bots of this Computer now instead of after the pause between two tries.
     pub(crate) fn retry_bots(&self) {
-        self.retries.bots.notify_one();
+        self.driver.retry_bots();
     }
 
     /// Follows the agents of this Computer again now instead of after the pause.
     pub(crate) fn retry_inbox(&self) {
-        self.retries.inbox.notify_one();
+        self.driver.retry_inbox();
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
     pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
-        self.spawn_shell_and_account_watcher(runtime);
-        self.spawn_computers_watcher(runtime);
-        self.spawn_layout_scene_watcher(runtime);
-        self.spawn_local_streams_watcher(runtime);
+        let sources = ProjectionSources {
+            shell: Box::new(DesktopShell {
+                account: self.account.clone(),
+                account_rx: self.account.subscribe(),
+                window: self.store.subscribe_window(),
+                connection: self.store.subscribe_connection(),
+                panes: self.store.subscribe_panes(),
+            }),
+            computers: self.computers.client.subscribe(),
+            scene: self.layout.subscribe_scene(),
+            front: self.workbench.subscribe_connected_core(),
+            environment: self.workbench.subscribe_environment(),
+            window: self.workbench.window_demand(),
+        };
+        runtime.spawn_tracked(self.driver.clone().run(sources, runtime.shutdown_token()));
         ComputerWatch {
             projection: self.projection.clone(),
             workbench: self.workbench.clone(),
@@ -660,29 +650,15 @@ impl ShellProjectionController {
             explainers,
         }
         .start(runtime);
-        self.spawn_coalesce_ticker(runtime);
     }
 
     /// Leaves out of the sidebar the Bots that the person hid, now and after each change.
     pub fn follow_sidebar_chrome(&self, runtime: &ShellRuntime, chrome: &SidebarChromeController) {
-        let projection = self.projection.clone();
-        let shutdown = runtime.shutdown_token();
-        let mut changes = chrome.subscribe();
-        projection.set_hidden_bot_ids(changes.borrow_and_update().hidden_bot_ids.clone());
-        runtime.spawn_tracked(async move {
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    changed = changes.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
-                        let hidden = changes.borrow_and_update().hidden_bot_ids.clone();
-                        projection.set_hidden_bot_ids(hidden);
-                    }
-                }
-            }
-        });
+        runtime.spawn_tracked(
+            self.driver
+                .clone()
+                .follow_sidebar(chrome.subscribe(), runtime.shutdown_token()),
+        );
     }
 
     pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
@@ -708,288 +684,74 @@ impl ShellProjectionController {
     pub(crate) const fn workbench(&self) -> &WorkbenchProjection {
         &self.projection
     }
+}
 
-    fn spawn_shell_and_account_watcher(&self, runtime: &ShellRuntime) {
-        let projection = self.projection.clone();
-        let account = self.account.clone();
-        let demand = self.workbench.window_demand();
-        let shutdown = runtime.shutdown_token();
-        let mut window_rx = self.store.subscribe_window();
-        let mut connection_rx = self.store.subscribe_connection();
-        let mut panes_rx = self.store.subscribe_panes();
-        let mut account_rx = self.account.subscribe();
-        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.shell");
+struct DesktopShell {
+    account: AccountController,
+    account_rx: watch::Receiver<AccountSnapshot>,
+    window: watch::Receiver<ShellWindowSnapshot>,
+    connection: watch::Receiver<ShellConnectionSnapshot>,
+    panes: watch::Receiver<Vec<PaneSummarySnapshot>>,
+}
 
-        runtime.spawn_tracked(async move {
-            'outer: loop {
-                if !window_gate.enter().await {
-                    break 'outer;
-                }
-                let mut last_signed_in = false;
-                loop {
-                    let connection = connection_rx.borrow_and_update().clone();
-                    let reduced_motion = window_rx.borrow_and_update().reduced_motion;
-                    let acct = account_rx.borrow_and_update().clone();
-                    let signed_in = acct.phase == AccountStatus::SignedIn;
-                    projection.set_shell_flags(
-                        connection.connection_state.js_name().to_owned(),
-                        signed_in,
-                        reduced_motion,
-                    );
-                    if signed_in && !last_signed_in {
-                        // Fetch Workspaces from `sigo-service-client` on startup/sign-in without
-                        // waiting for `sigo.webview`.
-                        let origin = account.service_origin();
-                        if let Ok(bearer) = account.session_bearer().await
-                            && let Ok(client) = sigo_service_client::ServiceClient::new(origin)
-                            && let Ok(workspaces) =
-                                client.list_workspaces(bearer.expose_secret()).await
-                        {
-                            let mapped = workspaces
-                                .into_iter()
-                                .map(|w| sigo_shell_client::SidebarWorkspaceItemSlice {
-                                    route: format!("/?workspaces={}", w.id),
-                                    workspace_id: w.id,
-                                    name: w.name,
-                                    shared: w.member_count > 1,
-                                })
-                                .collect();
-                            projection.set_workspaces(mapped);
-                        }
-                    } else if !signed_in && last_signed_in {
-                        projection.set_workspaces(Vec::new());
-                        projection.reset_web_bridge_summaries();
-                    }
-                    last_signed_in = signed_in;
-                    let now_ms = now_unix_ms();
-                    for pane in panes_rx.borrow_and_update().clone() {
-                        projection.push_pane_title(pane.pane_id.as_ref(), pane.title, now_ms);
-                        projection.set_pane_runtime(
-                            pane.pane_id.into_inner(),
-                            PaneRuntimeInput {
-                                cols: pane.cols,
-                                rows: pane.rows,
-                                control_state: pane.control_state.js_name().to_owned(),
-                                other_holder: pane.other_holder,
-                                viewers: pane.viewers,
-                                viewer_presence: pane.viewer_presence_label,
-                                fit_locked: false,
-                                is_remote_machine: pane.is_remote_machine,
-                                machine_name: None,
-                                exited: false,
-                                exit_code: None,
-                            },
-                        );
-                    }
-
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                            break;
-                        }
-                        res = window_rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                        res = connection_rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                        res = panes_rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                        res = account_rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                }
-            }
-        });
+impl ShellSource for DesktopShell {
+    fn current(&mut self) -> ShellInput {
+        ShellInput {
+            connection: self
+                .connection
+                .borrow_and_update()
+                .connection_state
+                .js_name()
+                .to_owned(),
+            signed_in: self.account_rx.borrow_and_update().phase == AccountStatus::SignedIn,
+            reduced_motion: self.window.borrow_and_update().reduced_motion,
+            panes: self
+                .panes
+                .borrow_and_update()
+                .clone()
+                .into_iter()
+                .map(|pane| PaneInput {
+                    id: pane.pane_id.into_inner(),
+                    title: pane.title,
+                    runtime: PaneRuntimeInput {
+                        cols: pane.cols,
+                        rows: pane.rows,
+                        control_state: pane.control_state.js_name().to_owned(),
+                        other_holder: pane.other_holder,
+                        viewers: pane.viewers,
+                        viewer_presence: pane.viewer_presence_label,
+                        is_remote_machine: pane.is_remote_machine,
+                        ..PaneRuntimeInput::default()
+                    },
+                })
+                .collect(),
+        }
     }
 
-    fn spawn_computers_watcher(&self, runtime: &ShellRuntime) {
-        let projection = self.projection.clone();
-        let demand = self.workbench.window_demand();
-        let shutdown = runtime.shutdown_token();
-        let mut rx = self.computers.subscribe();
-        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.computers");
-
-        runtime.spawn_tracked(async move {
-            'outer: loop {
-                if !window_gate.enter().await {
-                    break 'outer;
-                }
-                loop {
-                    let snap = rx.borrow_and_update().clone();
-                    let mut footer_attention = false;
-                    for comp in snap.computers {
-                        if matches!(
-                            comp.status,
-                            ComputerStatus::PendingApproval | ComputerStatus::Refused
-                        ) {
-                            footer_attention = true;
-                        }
-                        let online = comp.status == ComputerStatus::Online;
-                        projection.upsert_computer(ComputerMetadataInput {
-                            environment_id: comp.environment_id.into_inner(),
-                            name: comp.name,
-                            is_self: comp.is_self,
-                            status: comp.status.label().to_owned(),
-                            online,
-                            service_online: comp.service_online,
-                            last_seen_at_ms: comp.last_seen_at_ms,
-                            latency_ms: comp.latency_ms,
-                            status_message: comp.status_message,
-                            can_create: comp.actions.can_create,
-                            can_remove: comp.actions.can_remove,
-                        });
-                    }
-                    projection.set_footer_attention_dot(footer_attention);
-
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                            break;
-                        }
-                        res = rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                }
+    fn changed(&mut self) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            tokio::select! {
+                res = self.window.changed() => res.is_ok(),
+                res = self.connection.changed() => res.is_ok(),
+                res = self.panes.changed() => res.is_ok(),
+                res = self.account_rx.changed() => res.is_ok(),
             }
-        });
+        })
     }
 
-    fn spawn_layout_scene_watcher(&self, runtime: &ShellRuntime) {
-        let projection = self.projection.clone();
-        let workbench = self.workbench.clone();
-        let demand = workbench.window_demand();
-        let shutdown = runtime.shutdown_token();
-        let mut rx = self.layout.subscribe_scene();
-        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.layout");
-
-        runtime.spawn_tracked(async move {
-            'outer: loop {
-                if !window_gate.enter().await {
-                    break 'outer;
-                }
-                loop {
-                    let scene = rx.borrow_and_update().clone();
-                    if let Some(scene) = scene
-                        && let Some(front) = workbench
-                            .connected_core()
-                            .filter(|front| front.core_id == scene.core_id)
-                    {
-                        projection.set_active_scene(&front.environment_id, scene);
-                    }
-
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                            break;
-                        }
-                        res = rx.changed() => {
-                            if res.is_err() {
-                                break 'outer;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    /// Inbox and Bots of this Computer, whichever target is in front. Each has a watcher of its
-    /// own, so one that fails does not hold up the other (ADR-0095).
-    fn spawn_local_streams_watcher(&self, runtime: &ShellRuntime) {
-        let projection = self.projection.clone();
-        let retries = Arc::clone(&self.retries);
-        let demand = self.workbench.window_demand();
-        let shutdown = runtime.shutdown_token();
-        let mut local_rx = self.workbench.subscribe_environment();
-        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.core-streams");
-
-        runtime.spawn_tracked(async move {
-            while window_gate.enter().await {
-                let local = local_rx.borrow_and_update().clone();
-                let follow = async {
-                    let Some(env) = local else {
-                        return std::future::pending().await;
-                    };
-                    // Only a connected local client knows its Environment ID, so watchers that
-                    // start again after a loss wait for it.
-                    let inbox = async {
-                        loop {
-                            let id = connected(&env).await;
-                            projection.watch_inbox(&id, &env, &retries.inbox).await;
-                            tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
-                        }
-                    };
-                    let bots = async {
-                        loop {
-                            let id = connected(&env).await;
-                            projection.watch_bots(&id, &env, &retries.bots).await;
-                            tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
-                        }
-                    };
-                    tokio::join!(inbox, bots);
-                };
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    closed = window_gate.closed() => if !closed { break },
-                    changed = local_rx.changed() => if changed.is_err() { break },
-                    () = follow => {}
-                }
-            }
-        });
-    }
-
-    fn spawn_coalesce_ticker(&self, runtime: &ShellRuntime) {
-        let projection = self.projection.clone();
-        let demand = self.workbench.window_demand();
-        let shutdown = runtime.shutdown_token();
-        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "projection.coalesce");
-
-        runtime.spawn_tracked(async move {
-            'outer: loop {
-                if !window_gate.enter().await {
-                    break 'outer;
-                }
-                let mut interval =
-                    tokio::time::interval(Duration::from_millis(FRAME_COALESCE_INTERVAL_MS));
-                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                loop {
-                    tokio::select! {
-                        () = shutdown.cancelled() => break 'outer,
-                        closed = window_gate.closed() => {
-                            if !closed {
-                                break 'outer;
-                            }
-                            break;
-                        }
-                        _ = interval.tick() => {
-                            let _ = projection.flush_coalesced(now_unix_ms());
-                        }
-                    }
-                }
-            }
-        });
+    fn workspace_session(
+        &self,
+    ) -> BoxFuture<
+        '_,
+        Option<(
+            sigo_service_client::ServiceOrigin,
+            sigo_types::secret::SecretString,
+        )>,
+    > {
+        Box::pin(async move {
+            let origin = self.account.service_origin();
+            let bearer = self.account.session_bearer().await.ok()?;
+            Some((origin, bearer))
+        })
     }
 }

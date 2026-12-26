@@ -102,11 +102,11 @@ pub trait ShellView {
 #[derive(Clone)]
 pub struct ShellState<S: ShellView> {
     current: watch::Sender<S>,
-    pub window: watch::Sender<S::Window>,
-    pub connection: watch::Sender<S::Connection>,
-    pub terminal: watch::Sender<S::Terminal>,
-    pub panes: watch::Sender<S::Panes>,
-    pub tray: watch::Sender<S::Tray>,
+    window: watch::Sender<S::Window>,
+    connection: watch::Sender<S::Connection>,
+    terminal: watch::Sender<S::Terminal>,
+    panes: watch::Sender<S::Panes>,
+    tray: watch::Sender<S::Tray>,
 }
 
 fn change<T: Clone + PartialEq>(channel: &watch::Sender<T>, next: &T) {
@@ -129,6 +129,30 @@ impl<S: ShellView> ShellState<S> {
             tray: watch::channel(initial.tray()).0,
             current: watch::channel(initial).0,
         }
+    }
+
+    pub fn subscribe_window(&self) -> watch::Receiver<S::Window> {
+        self.window.subscribe()
+    }
+
+    pub fn subscribe_connection(&self) -> watch::Receiver<S::Connection> {
+        self.connection.subscribe()
+    }
+
+    pub fn subscribe_terminal(&self) -> watch::Receiver<S::Terminal> {
+        self.terminal.subscribe()
+    }
+
+    pub fn subscribe_panes(&self) -> watch::Receiver<S::Panes> {
+        self.panes.subscribe()
+    }
+
+    pub fn subscribe_tray(&self) -> watch::Receiver<S::Tray> {
+        self.tray.subscribe()
+    }
+
+    pub fn tray(&self) -> S::Tray {
+        self.tray.borrow().clone()
     }
 
     pub fn read<R>(&self, project: impl FnOnce(&S) -> R) -> R {

@@ -19,8 +19,10 @@ pub mod operation_approvals;
 mod palette;
 mod ports;
 mod projection;
+pub mod projection_driver;
 mod sidebar_chrome;
 mod slices;
+pub mod state;
 pub mod tray;
 pub mod workbench;
 
