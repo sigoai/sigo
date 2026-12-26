@@ -181,7 +181,6 @@ impl EnvironmentProjectionHub {
                         seq,
                         event_type,
                         terminal,
-                        data,
                     }) => {
                         let prefetched = self
                             .apply_terminal_event(
@@ -190,7 +189,6 @@ impl EnvironmentProjectionHub {
                                 seq,
                                 event_type.clone(),
                                 terminal.clone(),
-                                data.clone(),
                             )
                             .await;
                         self.emit_feed_event(&SharedCoreFeedEvent::Event {
@@ -199,7 +197,6 @@ impl EnvironmentProjectionHub {
                             seq,
                             event_type,
                             terminal,
-                            data,
                             prefetched: prefetched.map(Box::new),
                         });
                     }
@@ -383,7 +380,6 @@ impl EnvironmentProjectionHub {
         seq: u64,
         event_type: CoreEventType,
         terminal: String,
-        data: serde_json::Value,
     ) -> Option<CoreTerminal> {
         if terminal.is_empty() {
             return None;
@@ -392,17 +388,15 @@ impl EnvironmentProjectionHub {
         // reads the terminal on each status anyway and takes the one read here instead.
         let target_is_interesting = match &event_type {
             CoreEventType::Removed
-            | CoreEventType::Created
-            | CoreEventType::Finished
+            | CoreEventType::Created { .. }
+            | CoreEventType::Finished { .. }
             | CoreEventType::Restarted
             | CoreEventType::Keep
             | CoreEventType::Status
-            | CoreEventType::Title
+            | CoreEventType::Title(_)
             | CoreEventType::Labels
             | CoreEventType::Lost => true,
-            CoreEventType::Unknown(kind)
-                if kind == "foreground" || kind == "exited" || kind == "supplement" =>
-            {
+            CoreEventType::Foreground(_) | CoreEventType::Exited | CoreEventType::Supplement => {
                 true
             }
             _ => false,
@@ -475,12 +469,9 @@ impl EnvironmentProjectionHub {
         // The event has no labels, so an unnamed session is read again below for its first prompt.
         // shortcut: one `terminal.get` per spinner frame of such a session, keep the labels beside
         // the projected terminals if that ever shows up in a profile.
-        if matches!(event_type, CoreEventType::Title)
-            && let Some(cleaned) = data
-                .get("title")
-                .and_then(|v| v.as_str())
-                .map(crate::terminal_directory::shown_title)
-                .filter(|title| !herdr_client::tab_label::is_unnamed_session(title))
+        if let CoreEventType::Title(Some(title)) = &event_type
+            && let cleaned = crate::terminal_directory::shown_title(title)
+            && !herdr_client::tab_label::is_unnamed_session(&cleaned)
         {
             let delta = {
                 let mut g = self.inner.state.lock_unpoisoned();
@@ -532,20 +523,18 @@ impl EnvironmentProjectionHub {
         // Prefer event payload for `Created` only when it carries `labels` (zero extra RPCs);
         // otherwise backfill via `terminal.get` so labels such as `sigo.scratch` are preserved
         // (NEVER `terminal.list`, preserving zero steady-state full-catalog reads).
-        let successful_finish_ms = if matches!(event_type, CoreEventType::Finished)
-            && data.get("reason").and_then(serde_json::Value::as_str) == Some("exited")
-            && data.get("exit_code").and_then(serde_json::Value::as_i64) == Some(0)
-            && data.get("signal").is_some_and(serde_json::Value::is_null)
-        {
-            data.get("finished_ms").and_then(serde_json::Value::as_u64)
-        } else {
-            None
+        let successful_finish_ms = match &event_type {
+            CoreEventType::Finished {
+                successful_finish_ms,
+            } => *successful_finish_ms,
+            _ => None,
         };
-        let (fetched, raw_terminal) = if matches!(event_type, CoreEventType::Created)
-            && data.get("labels").is_some()
-            && let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data)
+        let (fetched, raw_terminal) = if let CoreEventType::Created {
+            terminal: Some(mut parsed),
+            has_labels: true,
+        } = event_type
         {
-            let mut raw = parsed.clone();
+            let mut raw = (*parsed).clone();
             raw.address.clone_from(&terminal);
             parsed.address.clone_from(&stripped_addr);
             (Some(project_core_terminal(&parsed)), Some(raw))

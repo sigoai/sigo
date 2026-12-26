@@ -69,7 +69,6 @@ fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
             seq,
             event_type,
             terminal,
-            data,
             prefetched,
         } => CoreFeedEvent::Event {
             core_id,
@@ -77,7 +76,6 @@ fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
             seq,
             event_type,
             terminal,
-            data,
             prefetched,
         },
         E::Removed { core_id } => CoreFeedEvent::Removed { core_id },

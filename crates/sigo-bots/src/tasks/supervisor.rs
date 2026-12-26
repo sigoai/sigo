@@ -652,10 +652,11 @@ async fn run_core_event_loop(
                         let relevant = matches!(
                             event_type,
                             CoreEventType::Status
-                                | CoreEventType::Finished
+                                | CoreEventType::Finished { .. }
                                 | CoreEventType::Lost
                                 | CoreEventType::Removed
-                        ) || event_type.as_str() == "exited";
+                            | CoreEventType::Exited
+                        );
                         if !relevant || terminal.is_empty() {
                             continue;
                         }

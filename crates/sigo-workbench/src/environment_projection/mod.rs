@@ -67,7 +67,6 @@ pub enum SharedCoreFeedEvent {
         seq: u64,
         event_type: CoreEventType,
         terminal: String,
-        data: serde_json::Value,
         /// Full `CoreTerminal` already parsed/fetched by `EnvironmentProjectionHub`, avoiding
         /// a second `terminal.get` RPC on the shared control session.
         prefetched: Option<Box<CoreTerminal>>,

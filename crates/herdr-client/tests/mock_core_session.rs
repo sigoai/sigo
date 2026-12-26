@@ -175,7 +175,7 @@ async fn plain_mode_rpc_and_events_work_end_to_end() {
             ..
         } => {
             assert_eq!(seq, 11);
-            assert_eq!(event_type, CoreEventType::Title);
+            assert_eq!(event_type, CoreEventType::Title(Some("hi".into())));
             assert_eq!(terminal, "t1");
         }
         other => panic!("unexpected notification: {other:?}"),
@@ -268,7 +268,13 @@ async fn framed_events_reassemble_lines_across_frames_and_return_byte_credits() 
             ..
         } => {
             assert_eq!(seq, 2);
-            assert_eq!(event_type, CoreEventType::Unknown("future_event_v2".into()));
+            assert_eq!(
+                event_type,
+                CoreEventType::Unknown {
+                    name: "future_event_v2".into(),
+                    data: json!({"extra":true})
+                }
+            );
             assert_eq!(terminal, "t1");
         }
         other => panic!("unexpected ev1: {other:?}"),
@@ -1151,4 +1157,70 @@ async fn event_stream_heartbeat_suppresses_duplicate_active_probe_until_heartbea
     let _ = server.await;
     session.close("done");
     let _ = std::fs::remove_file(&sock);
+}
+
+#[test]
+fn feed_decodes_foreground_clears_separately_from_backfill() {
+    use herdr_client::events::{ForegroundChange, parse_event_notification};
+
+    for (data, expected) in [
+        (json!(null), ForegroundChange::Clear),
+        (json!({"foreground": null}), ForegroundChange::Clear),
+        (json!({"foreground": "invalid"}), ForegroundChange::Backfill),
+        (json!(false), ForegroundChange::Backfill),
+    ] {
+        let notification = parse_event_notification(
+            "event",
+            json!({
+                "seq": 3, "terminal": "t1", "type": "foreground", "data": data
+            }),
+        )
+        .unwrap();
+        assert!(matches!(notification, CoreEventNotification::Event {
+            event_type: CoreEventType::Foreground(change), ..
+        } if change == expected));
+    }
+}
+
+#[test]
+fn feed_requires_an_explicit_null_signal_for_shell_completion() {
+    use herdr_client::events::parse_event_notification;
+
+    for (data, expected) in [
+        (
+            json!({"reason": "exited", "exit_code": 0, "finished_ms": 7}),
+            None,
+        ),
+        (
+            json!({"reason": "exited", "exit_code": 0, "finished_ms": 7, "signal": null}),
+            Some(7),
+        ),
+        (
+            json!({"reason": "exited", "exit_code": 0, "finished_ms": 7, "signal": 9}),
+            None,
+        ),
+    ] {
+        let notification = parse_event_notification(
+            "event",
+            json!({
+                "seq": 4, "terminal": "t1", "type": "finished", "data": data
+            }),
+        )
+        .unwrap();
+        assert!(matches!(notification, CoreEventNotification::Event {
+            event_type: CoreEventType::Finished { successful_finish_ms }, ..
+        } if successful_finish_ms == expected));
+    }
+}
+
+#[test]
+fn feed_keeps_document_routing_when_optional_fields_are_malformed() {
+    use herdr_client::events::parse_event_notification;
+
+    let notification = parse_event_notification("event", json!({
+        "seq": 7, "type": "doc", "data": {"name": 3, "version": 5, "on": "box", "machine": "other"}
+    })).unwrap();
+    assert!(matches!(notification, CoreEventNotification::Event {
+        event_type: CoreEventType::Doc { name, machine, version: Some(5) }, terminal, ..
+    } if terminal.is_empty() && name == "herdr-app" && machine.as_deref() == Some("box")));
 }
