@@ -320,7 +320,7 @@ async fn monitor_sign_in(
         } else if requests.changed().await.is_err() {
             break;
         }
-        active = requests.borrow_and_update().clone();
+        active.clone_from(&requests.borrow_and_update());
     }
 }
 
