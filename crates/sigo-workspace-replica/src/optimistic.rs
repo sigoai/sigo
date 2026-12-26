@@ -219,31 +219,8 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let parent_task_id = obj
-                    .get("parentTaskId")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse().ok());
-                let before_task_id = obj
-                    .get("beforeTaskId")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse().ok());
-                let sub_task_order_key = match parent_task_id.as_ref() {
-                    None => None,
-                    Some(pid) => {
-                        let empty = HashSet::new();
-                        let sibs = task_siblings(rows.values(), pid, &empty);
-                        order_task_insertion(&sibs, 1, before_task_id.as_ref())
-                            .or_else(|| order_task_insertion(&sibs, 1, None))
-                            .and_then(|mut keys| keys.pop())
-                    }
-                };
-                let project_id = match parent_task_id.as_ref() {
-                    None => obj
-                        .get("projectId")
-                        .and_then(Value::as_str)
-                        .and_then(|id| id.parse().ok()),
-                    Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
-                };
+                let (parent_task_id, sub_task_order_key, project_id) =
+                    new_task_position(obj, &rows);
                 let first = rows
                     .values()
                     .filter(|task| task.deleted_at.is_none())
@@ -293,6 +270,38 @@ pub fn optimistic_task_rows(
     }
 
     rows.into_values().collect()
+}
+
+fn new_task_position(
+    obj: &serde_json::Map<String, Value>,
+    rows: &HashMap<TaskId, TaskRow>,
+) -> (Option<TaskId>, Option<String>, Option<ProjectId>) {
+    let parent_task_id = obj
+        .get("parentTaskId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok());
+    let before_task_id = obj
+        .get("beforeTaskId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok());
+    let sub_task_order_key = match parent_task_id.as_ref() {
+        None => None,
+        Some(pid) => {
+            let empty = HashSet::new();
+            let sibs = task_siblings(rows.values(), pid, &empty);
+            order_task_insertion(&sibs, 1, before_task_id.as_ref())
+                .or_else(|| order_task_insertion(&sibs, 1, None))
+                .and_then(|mut keys| keys.pop())
+        }
+    };
+    let project_id = match parent_task_id.as_ref() {
+        None => obj
+            .get("projectId")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse().ok()),
+        Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
+    };
+    (parent_task_id, sub_task_order_key, project_id)
 }
 
 fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>, queued_at: i64) {

@@ -1212,10 +1212,10 @@ impl RuntimeSupervisorActor {
         })?;
         drop(child_std);
 
-        let environment_id = snapshot
-            .map(|snapshot| snapshot.environment_id)
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| self.config.fallback_environment_id.clone());
+        let environment_id = snapshot.map_or_else(
+            || self.config.fallback_environment_id.clone(),
+            |snapshot| snapshot.environment_id,
+        );
 
         let mut cmd = TokioCommand::new(&exe);
         cmd.arg("--internal-runtime")
@@ -1776,11 +1776,9 @@ impl RuntimeSupervisor {
         proof_id: &ProofId,
         wake: bool,
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        let bot_id = bot_id.clone();
-        let proof_id = proof_id.clone();
         self.send_command(|reply| Command::PrepareLivePreview {
-            bot_id,
-            proof_id,
+            bot_id: bot_id.clone(),
+            proof_id: proof_id.clone(),
             wake,
             reply,
         })
