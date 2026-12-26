@@ -369,6 +369,10 @@ impl LocalTaskWork {
                 })
                 .collect(),
             agent_requests: show_requests(conn, id, &work)?,
+            // The owner may have removed it since.
+            result_directory: Attempts::result_directory_in(conn, id)?
+                .filter(|(_, directory)| directory.is_dir())
+                .map(|(_, directory)| directory.to_string_lossy().into_owned()),
             kept_worktrees: Attempts::kept_worktrees_in(conn, id)?
                 .into_iter()
                 .map(|kept| KeptWorktree {

@@ -1,8 +1,10 @@
 //! What becomes of the Worktrees Sigo made for a Task once its result is accepted (ADR-0103).
 //!
-//! A Worktree goes when it holds exactly the accepted result, or nothing new at all, so that nothing
-//! is lost except ignored files. Otherwise it stays, and the owner is told once: they go on with it
-//! in a new Task or discard it. A directory the owner named and the Worktree of a Lent terminal are
+//! A Worktree goes when it holds nothing new, or exactly the accepted result as a commit on a branch,
+//! so that nothing is lost except ignored files. A copy under `refs/sigo/` does not count: no screen
+//! shows it. A Worktree with exactly the accepted result on no branch stays as the place of that
+//! result. Any other stays too, and the owner is told once: they go on with it in a new Task or
+//! discard it. A directory the owner named and the Worktree of a Lent terminal are
 //! never touched, and neither is anything of a Task that was not accepted.
 
 use std::fmt::Write;
@@ -11,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::Connection;
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use sigo_host_core::git_support::{
+    GitReadScope, GitRunOutcome, run_readonly_git_full, run_scoped_readonly_git, run_worktree_git,
+};
 use sigo_types::id::TaskId;
 use thiserror::Error;
 use tokio::sync::watch;
@@ -25,6 +29,7 @@ use crate::evidence::{Baseline, Changes, Snapshot, snapshot};
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(60);
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_LINE_BYTES: usize = 64 * 1024;
 const MAX_INDEX_BYTES: usize = 256 * 1024 * 1024;
 
 struct Worktree {
@@ -53,12 +58,16 @@ pub(super) async fn clean_up(
             continue;
         }
         let seen = look(state_dir, &worktree.attempt, &worktree.directory).await;
-        let reason = match reason_to_keep(&worktree, &seen) {
-            Some(reason) => reason,
-            None => match delete(&worktree.directory, &seen).await {
+        let reason = match fate(&worktree, &seen).await {
+            Fate::Goes => match delete(&worktree.directory, &seen).await {
                 Ok(()) => continue,
                 Err(why) => why.to_string(),
             },
+            Fate::HoldsResult => {
+                store_result(attempts, worktree).await?;
+                continue;
+            }
+            Fate::Stays(reason) => reason,
         };
         tracing::info!(%task, reason, "A Worktree of an accepted Task stays");
         let kept = kept(worktree, seen, reason).await;
@@ -260,27 +269,88 @@ fn content_token(directory: &Path, now: &Snapshot) -> Option<String> {
     Some(sigo_host_core::sha256_hex(content.as_bytes()))
 }
 
-/// Why the Worktree stays, in one sentence. `None` when it holds nothing that could be lost.
-fn reason_to_keep(worktree: &Worktree, seen: &Seen) -> Option<String> {
+/// What becomes of a Worktree after its Task was accepted.
+#[derive(Debug, PartialEq, Eq)]
+enum Fate {
+    Goes,
+    /// It holds exactly the accepted result, which is on no branch: the owner finds it only here.
+    HoldsResult,
+    /// The owner decides. Says why, in one sentence.
+    Stays(String),
+}
+
+async fn fate(worktree: &Worktree, seen: &Seen) -> Fate {
+    let stays = |reason: &str| Fate::Stays(reason.to_owned());
     let now = match &seen.now {
         Baseline::Taken(now) => now,
-        Baseline::NoRepository => return Some("Its repository is not there any more.".to_owned()),
+        Baseline::NoRepository => return stays("Its repository is not there any more."),
         Baseline::NotTaken { why } => {
-            return Some(format!("Sigo could not check what is in it. {why}"));
+            return Fate::Stays(format!("Sigo could not check what is in it. {why}"));
         }
     };
     if seen.token.is_none() {
-        return Some("It has a repository inside, and Sigo does not look into those.".to_owned());
+        return stays("It has a repository inside, and Sigo does not look into those.");
     }
     if !now.left_out.is_empty() {
-        return Some("It has files that are too large for Sigo to keep.".to_owned());
+        return stays("It has files that are too large for Sigo to keep.");
     }
     let is_same = |saved: &Snapshot| saved.tree == now.tree && saved.head == now.head;
-    let saved = worktree.accepted.iter().chain(&worktree.start);
-    if saved.into_iter().any(is_same) {
-        None
+    if worktree.start.as_ref().is_some_and(is_same) {
+        Fate::Goes
+    } else if !worktree.accepted.as_ref().is_some_and(is_same) {
+        stays("It has changes that are not in the accepted result.")
+    } else if is_on_a_branch(now).await {
+        Fate::Goes
     } else {
-        Some("It has changes that are not in the accepted result.".to_owned())
+        Fate::HoldsResult
+    }
+}
+
+/// Whether a local or a remote-tracking branch has the commit of `now`, and that commit has
+/// everything `now` has. Also `false` when that cannot be told.
+async fn is_on_a_branch(now: &Snapshot) -> bool {
+    let Some(head) = &now.head else {
+        return false;
+    };
+    let tree = format!("{head}^{{tree}}");
+    let committed = read(&now.repository, &["rev-parse", "--verify", &tree]).await;
+    if committed.as_deref() != Some(now.tree.as_str()) {
+        return false;
+    }
+    // Prints the commit unless a branch has it.
+    let args = [
+        "rev-list",
+        "--max-count=1",
+        head,
+        "--not",
+        "--branches",
+        "--remotes",
+    ];
+    let on_none = read(&now.repository, &args).await;
+    on_none.is_some_and(|commit| commit.is_empty())
+}
+
+/// The line that a Git command prints about commits, or an empty one. `None` when it fails.
+async fn read(repository: &Path, args: &[&str]) -> Option<String> {
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let outcome = run_scoped_readonly_git(
+        GitReadScope::CommittedData,
+        args,
+        repository,
+        None,
+        MAX_LINE_BYTES,
+        SNAPSHOT_TIMEOUT,
+        &mut cancel,
+    )
+    .await;
+    match outcome {
+        GitRunOutcome::Success { stdout, .. } => {
+            Some(String::from_utf8(stdout).ok()?.trim().to_owned())
+        }
+        other => {
+            tracing::warn!(outcome = ?other, "Sigo could not tell whether a branch has the result");
+            None
+        }
     }
 }
 
@@ -306,6 +376,16 @@ async fn store_kept(attempts: &Attempts, kept: KeptWorktree) -> Result<(), Attem
     let this = attempts.clone();
     tokio::task::spawn_blocking(move || {
         this.store(move |_, tx, now_ms| Attempts::keep_worktree(tx, &kept, now_ms))
+    })
+    .await?
+}
+
+async fn store_result(attempts: &Attempts, worktree: Worktree) -> Result<(), AttemptsError> {
+    let this = attempts.clone();
+    tokio::task::spawn_blocking(move || {
+        this.store(move |_, tx, now_ms| {
+            Attempts::name_result(tx, &worktree.attempt, &worktree.directory, now_ms)
+        })
     })
     .await?
 }
@@ -370,5 +450,173 @@ async fn has_submodule(directory: &Path) -> bool {
             .split(|byte| *byte == 0)
             .any(|entry| entry.starts_with(b"160000 ")),
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use uuid::Uuid;
+
+    use super::*;
+
+    struct Place {
+        root: PathBuf,
+        state: PathBuf,
+        repo: PathBuf,
+        worktree: PathBuf,
+        start: Snapshot,
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn git(directory: &Path, args: &[&str]) {
+        let done = Command::new("git")
+            .args(["-c", "user.name=a", "-c", "user.email=a@b.c"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(directory)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    }
+
+    impl Place {
+        /// A repository and a Worktree of it at a detached `HEAD`, as Sigo makes one.
+        async fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("sigo-cleanup-{}", Uuid::new_v4()));
+            let (state, repo) = (root.join("state"), root.join("app"));
+            let worktree = root.join("work");
+            fs::create_dir_all(&state).unwrap();
+            fs::create_dir_all(&repo).unwrap();
+            git(&repo, &["init", "-q", "-b", "main"]);
+            fs::write(repo.join("login.txt"), "broken\n").unwrap();
+            git(&repo, &["add", "."]);
+            git(&repo, &["commit", "-qm", "start"]);
+            let path = worktree.to_str().unwrap();
+            git(&repo, &["worktree", "add", "-q", "--detach", path]);
+            let start = take(&state, &worktree).await;
+            Self {
+                root,
+                state,
+                repo,
+                worktree,
+                start,
+            }
+        }
+
+        fn fix(&self) {
+            fs::write(self.worktree.join("login.txt"), "fixed\n").unwrap();
+        }
+
+        fn commit(&self) {
+            git(&self.worktree, &["commit", "-qam", "Fix it"]);
+        }
+
+        /// The owner accepts what is there now, and `after` happens before Sigo cleans up.
+        async fn accepted(&self, after: impl FnOnce(&Self)) -> Fate {
+            let accepted = take(&self.state, &self.worktree).await;
+            after(self);
+            let worktree = Worktree {
+                attempt: AttemptId::new("a1"),
+                directory: self.worktree.clone(),
+                accepted: Some(accepted),
+                start: Some(self.start.clone()),
+            };
+            let seen = look(&self.state, &worktree.attempt, &self.worktree).await;
+            fate(&worktree, &seen).await
+        }
+    }
+
+    async fn take(state: &Path, directory: &Path) -> Snapshot {
+        let name = format!("test/{}", Uuid::new_v4().simple());
+        match snapshot(state, directory, &name, SNAPSHOT_TIMEOUT).await {
+            Baseline::Taken(taken) => taken,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_worktree_with_nothing_new_goes() {
+        let place = Place::new().await;
+        assert_eq!(place.accepted(|_| ()).await, Fate::Goes);
+    }
+
+    #[tokio::test]
+    async fn an_uncommitted_result_stays_where_it_is() {
+        let place = Place::new().await;
+        place.fix();
+        assert_eq!(place.accepted(|_| ()).await, Fate::HoldsResult);
+        // The commit under it is on a branch, and still that is not the result.
+        git(&place.worktree, &["switch", "-qc", "fix"]);
+        assert_eq!(place.accepted(|_| ()).await, Fate::HoldsResult);
+    }
+
+    #[tokio::test]
+    async fn a_result_committed_on_the_detached_head_stays_where_it_is() {
+        let place = Place::new().await;
+        place.fix();
+        place.commit();
+        // A tag is no branch, and neither is another branch without the commit.
+        git(&place.worktree, &["tag", "fixed"]);
+        assert_eq!(place.accepted(|_| ()).await, Fate::HoldsResult);
+    }
+
+    #[tokio::test]
+    async fn a_worktree_goes_when_its_result_is_on_a_branch() {
+        let place = Place::new().await;
+        git(&place.worktree, &["switch", "-qc", "fix"]);
+        place.fix();
+        place.commit();
+        assert_eq!(place.accepted(|_| ()).await, Fate::Goes);
+
+        // Also below the tip of one, and only on one that was pushed.
+        let place = Place::new().await;
+        place.fix();
+        place.commit();
+        git(&place.worktree, &["branch", "later"]);
+        git(&place.repo, &["switch", "-q", "later"]);
+        git(
+            &place.repo,
+            &["commit", "-q", "--allow-empty", "-m", "more"],
+        );
+        assert_eq!(place.accepted(|_| ()).await, Fate::Goes);
+        let push = ["update-ref", "refs/remotes/origin/fix", "later"];
+        git(&place.repo, &push);
+        git(&place.repo, &["switch", "-q", "main"]);
+        git(&place.repo, &["branch", "-qD", "later"]);
+        assert_eq!(place.accepted(|_| ()).await, Fate::Goes);
+    }
+
+    #[tokio::test]
+    async fn work_beyond_a_result_on_a_branch_is_a_leftover() {
+        let place = Place::new().await;
+        git(&place.worktree, &["switch", "-qc", "fix"]);
+        place.fix();
+        place.commit();
+        let fate = place
+            .accepted(|place| fs::write(place.worktree.join("later.txt"), "more\n").unwrap())
+            .await;
+        assert!(matches!(fate, Fate::Stays(_)), "{fate:?}");
+
+        // Accepted with it: only the Worktree has all of the result.
+        assert_eq!(place.accepted(|_| ()).await, Fate::HoldsResult);
+    }
+
+    #[tokio::test]
+    async fn a_result_stays_when_the_branches_cannot_be_read() {
+        let place = Place::new().await;
+        git(&place.worktree, &["switch", "-qc", "fix"]);
+        place.fix();
+        place.commit();
+        let mut now = take(&place.state, &place.worktree).await;
+        assert!(is_on_a_branch(&now).await);
+        now.repository = place.root.join("gone");
+        assert!(!is_on_a_branch(&now).await);
     }
 }

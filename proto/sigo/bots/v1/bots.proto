@@ -943,6 +943,10 @@ message LocalTask {
   repeated KeptWorktree kept_worktrees = 12;
   // What waits for an answer, and every answer of the Bot, oldest first.
   repeated AttemptRequest agent_requests = 13;
+  // Where the accepted result is: a Worktree that Sigo made and kept because it holds exactly that
+  // result, which is on no branch. Nothing is left to decide about it. Unset when the result is on
+  // a branch, and when `kept_worktrees` has the Worktree.
+  optional string result_directory = 14;
 }
 
 message ListLocalTasksRequest {

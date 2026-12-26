@@ -720,10 +720,66 @@ fn a_follow_up_goes_on_in_the_worktree_and_shows_what_was_left() {
             let paths: Vec<_> = changes.files.iter().map(|file| &file.path).collect();
             assert_eq!(paths, ["last.txt", "later.txt"]);
             office.accept(&shown, 1).await;
-            eventually("the Worktree to go", async || {
-                (!Path::new(&kept.directory).exists()).then_some(())
+            // On no branch, so the Worktree is where the owner finds it.
+            let done = eventually("the place of the result", async || {
+                let mut tasks = office.tasks().await;
+                tasks.retain(|task| task.id == opened.id && task.result_directory.is_some());
+                tasks.pop()
             })
             .await;
+            assert_eq!(done.result_directory(), kept.directory);
+            assert_eq!(done.kept_worktrees, []);
+            let discard = DiscardKeptWorktreeRequest {
+                task_id: done.id.clone(),
+                attempt_id: done.attempts[0].id.clone(),
+                discard_token: "any".to_owned(),
+            };
+            let refused = office.client.discard_kept_worktree(&discard, options());
+            assert_eq!(code(refused.await.unwrap_err()), "version_conflict");
+            let follow_up = OpenFollowUpTaskRequest {
+                task_id: done.id.clone(),
+                attempt_id: done.attempts[0].id.clone(),
+                title: "Once more".to_owned(),
+                description: String::new(),
+                operation_id: "more".to_owned(),
+            };
+            let refused = office.client.open_follow_up_task(&follow_up, options());
+            assert_eq!(code(refused.await.unwrap_err()), "version_conflict");
+            assert!(Path::new(&kept.directory).join("later.txt").exists());
+            office.stop();
+        },
+    );
+}
+
+#[test]
+fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
+    isolated(
+        a_worktree_goes_when_the_accepted_result_is_on_a_branch,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([
+                Step::run("git switch -q -c fix-login"),
+                Step::edit("login.txt", "fixed\n"),
+                Step::commit("Fix it"),
+                Step::Stop,
+            ]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&presents());
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            office.report(&agent, DONE, "Fixed it").await;
+            let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+            let cwd = agent.event("started").await["cwd"].clone();
+            let place = Path::new(cwd.as_str().unwrap());
+            assert!(place.exists());
+            office.accept(&task, 1).await;
+            eventually("the Worktree to go", async || {
+                (!place.exists()).then_some(())
+            })
+            .await;
+            let done = office.tasks().await.remove(0);
+            assert_eq!(done.result_directory, None);
+            assert_eq!(done.kept_worktrees, []);
             office.stop();
         },
     );
