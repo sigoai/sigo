@@ -159,7 +159,6 @@ fn publish_readiness_on_change(
 
 /// Runs the Runtime host over an already-connected private `UnixStream` using the supplied
 /// [`RuntimeLifecycle`] cancellation hierarchy and [`TaskTracker`].
-#[expect(clippy::too_many_lines, reason = "split in SIGO-1258")]
 pub async fn serve_runtime_unix_stream_with_lifecycle(
     stream: UnixStream,
     config: RuntimeHostConfig,

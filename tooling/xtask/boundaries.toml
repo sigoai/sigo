@@ -7,11 +7,6 @@ ticket = "SIGO-1246"
 "src/caller.rs" = 10
 "src/ports.rs" = 3
 
-[trailer.sigo-bots]
-ticket = "SIGO-1245"
-"src/tasks/mod.rs" = 12
-"src/turns/mod.rs" = 7
-
 [trailer.sigo-conversations]
 ticket = "SIGO-1246"
 "src/service.rs" = 19
@@ -121,11 +116,6 @@ ticket = "SIGO-1246"
 [unbounded.sigo-workbench]
 ticket = "SIGO-1246"
 "src/environment_projection/hub.rs" = 3
-
-[wire.sigo-bots]
-ticket = "SIGO-1245"
-"src/tasks/mod.rs" = 1
-"src/turns/mod.rs" = 1
 
 [wire.sigo-conversations]
 ticket = "SIGO-1246"
