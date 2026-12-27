@@ -146,6 +146,7 @@ impl TurnEngine {
                 &answer,
                 &answered_by,
                 now_ms,
+                self.ports.local_tasks.as_ref().ok().cloned(),
             )
             .await?;
 
@@ -184,6 +185,7 @@ impl TurnEngine {
                 card,
                 bot,
                 resumed_turn,
+                place_question,
             } => {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -207,6 +209,19 @@ impl TurnEngine {
                     routines.reject_proposal_by_card_id(&card.id).await;
                 }
                 self.emit_bots_updated().await;
+
+                if let Some(opened) = place_question {
+                    self.emit_parked(
+                        &bot_id,
+                        opened.card_item.as_ref(),
+                        &opened.card,
+                        &opened.bot,
+                    )
+                    .await;
+                    if let Ok(work) = &self.ports.local_tasks {
+                        work.attempts.look_again();
+                    }
+                }
 
                 // Resume parked guardrail turn OR retry failed turn!
                 if let Some(resumed) = resumed_turn {
@@ -297,6 +312,10 @@ impl TurnEngine {
             .ok_or(TurnCommandError::DecisionNotFound)?;
 
         let now_ms = self.core.now_ms();
+
+        if card.payload.get("proposal").is_some() {
+            return Err(TurnCommandError::InvalidAnswer);
+        }
 
         // A reply quoted from an open card can settle it (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {

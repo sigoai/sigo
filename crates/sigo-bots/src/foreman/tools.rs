@@ -451,6 +451,90 @@ pub(super) struct Foreman<'a> {
     pub(super) call: &'a str,
 }
 
+/// Outside readers can see the work and its result IDs. The owner's answers, the agent's
+/// Requests, Review notes and the paths chosen by the owner belong to the owner conversation.
+pub(crate) async fn read_outside_tasks(
+    work: &LocalTaskWork,
+    bot: &BotId,
+    args: &Value,
+) -> Result<String, ForemanError> {
+    use std::fmt::Write;
+    let read: Read = parse(args)?;
+    let bot = bot.clone();
+    let work = work.clone();
+    let attempts = work.attempts.clone();
+    Ok(attempts
+        .snapshot(move |attempts, conn| {
+            let mut text = String::new();
+            for id in Attempts::tasks_of(conn, &bot)? {
+                if read.task_id.as_ref().is_some_and(|task| *task != id) {
+                    continue;
+                }
+                let task = work.tasks.read(conn, &id).map_err(of_task)?;
+                let (state, _) = attempts.read_in(conn, &id)?;
+                let _ = writeln!(
+                    text,
+                    "Task: {}\nTask ID: {id}\n{}",
+                    task.requirements.title.as_str(),
+                    task.requirements.description.as_str()
+                );
+                for attempt in &state.attempts {
+                    let status = match &attempt.status {
+                        crate::AttemptStatus::Queued => "queued",
+                        crate::AttemptStatus::Running
+                        | crate::AttemptStatus::WaitingForLimit { .. } => "working",
+                        crate::AttemptStatus::Ended(crate::AttemptEnd::Delivered(_)) => "delivered",
+                        crate::AttemptStatus::Ended(_) => "ended",
+                    };
+                    let _ = writeln!(text, "Attempt {}: {status}", attempt.id.as_str());
+                }
+            }
+            if text.is_empty() {
+                text.push_str("No matching Task.");
+            }
+            Ok(state::fence(&text, "sigo:tasks"))
+        })
+        .await?)
+}
+
+pub(crate) fn new_task(
+    bot: &BotId,
+    title: &str,
+    description: &str,
+    checklist: &[String],
+) -> Result<NewLocalTask, ForemanError> {
+    Ok(NewLocalTask {
+        id: TaskId::try_from(Uuid::new_v4().to_string())
+            .map_err(|error| AttemptsError::Task(error.into()))?,
+        title: TaskTitle::try_from(title)?,
+        description: TaskDescription::with_checklist(description, checklist)?,
+        created_by: TaskAuthor::Bot(bot.clone()),
+    })
+}
+
+pub(crate) fn create_task_in(
+    tx: &rusqlite::Transaction<'_>,
+    tasks: sigo_tasks::LocalTasks,
+    bot: &BotId,
+    new: &NewLocalTask,
+    now: i64,
+) -> Result<(), AttemptsError> {
+    tasks.create(tx, new, now).map_err(of_task)?;
+    Attempts::take_on_in(tx, bot, &new.id, now)
+}
+
+pub(crate) fn place_question(task: &TaskId, title: &str) -> (String, Value) {
+    let payload = json!({
+        "title": "Where should this be done?",
+        "prompt": format!("Give the full path of the repository or directory for \"{title}\"."),
+        "options": [],
+        "allowFreeText": true,
+        "answerableOn": crate::QuestionAccess::TrustedDevice,
+        "taskId": task.as_str(),
+    });
+    (format!("{PLACE_QUESTION}:{task}"), payload)
+}
+
 impl Foreman<'_> {
     fn event(&self) -> EventId {
         EventId::new(format!("bot:{}", self.call))
@@ -499,15 +583,14 @@ impl Foreman<'_> {
         if let Some(place) = &place {
             self.may_work_in(state_dir, place).await?;
         }
-        let title = TaskTitle::try_from(create.title.as_str())?;
-        let task = TaskId::try_from(Uuid::new_v4().to_string())
-            .map_err(|error| AttemptsError::Task(error.into()))?;
-        let new = NewLocalTask {
-            id: task.clone(),
-            title: title.clone(),
-            description: TaskDescription::with_checklist(&create.description, &create.checklist)?,
-            created_by: TaskAuthor::Bot(self.bot.clone()),
-        };
+        let new = new_task(
+            self.bot,
+            &create.title,
+            &create.description,
+            &create.checklist,
+        )?;
+        let task = new.id.clone();
+        let title = new.title.clone();
         let attempt = new_attempt_id();
         let started = place.is_some();
         let (tasks, bot, event) = (self.work.tasks, self.bot.clone(), self.event());
@@ -515,8 +598,7 @@ impl Foreman<'_> {
         self.work
             .attempts
             .transaction(move |attempts, tx, now_ms| {
-                tasks.create(tx, &new, now_ms).map_err(of_task)?;
-                Attempts::take_on_in(tx, &bot, &id, now_ms)?;
+                create_task_in(tx, tasks, &bot, &new, now_ms)?;
                 if let Some(directory) = place {
                     let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
                         attempt: dispatched,

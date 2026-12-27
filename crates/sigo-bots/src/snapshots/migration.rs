@@ -44,7 +44,8 @@ use sigo_routines::{
 /// ADR-0103. Version 4 has no own-write switch in a connector grant and names the kinds of a
 /// connection anew (SIGO-1354). Version 5 records message and answer sources (SIGO-1388).
 /// Version 6 carries each Outside conversation and its checkpoint (ADR-0105).
-const BUNDLE_VERSION: u32 = 6;
+/// Version 7 carries Task proposals, origin and pending lines.
+const BUNDLE_VERSION: u32 = 7;
 const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]
@@ -552,6 +553,39 @@ fn validate_conversations(core: &BotCoreMigrationData, bot: &BotId) -> Result<()
             || conversation.items.iter().any(|item| {
                 !belongs(item, &conversation.id)
                     || !valid_outside_speaker(item, &conversation.source_label)
+            })
+        {
+            return Err(MigrationError::BundleMismatch);
+        }
+    }
+    for card in &core.decision_cards {
+        let is_proposal = card["payload"].get("proposal").is_some();
+        let origin = &card["origin"];
+        if is_proposal
+            && (card["kind"] != "question"
+                || card
+                    .pointer("/payload/answerableOn")
+                    .and_then(Value::as_str)
+                    != Some("trusted_device")
+                || card
+                    .pointer("/payload/allowFreeText")
+                    .and_then(Value::as_bool)
+                    != Some(false)
+                || card["conversationId"] != origin["conversationId"]
+                || card["conversationId"] == owner.as_str())
+        {
+            return Err(MigrationError::BundleMismatch);
+        }
+        if !origin.is_null()
+            && !outside.iter().any(|conversation| {
+                origin["conversationId"] == conversation.id.as_str()
+                    && origin["title"] == conversation.title
+                    && origin["sourceLabel"] == conversation.source_label
+                    && conversation.items.iter().any(|item| {
+                        item["kind"] == "user_message"
+                            && item["speaker"] == origin["speaker"]
+                            && (!is_proposal || item["turnId"] == card["turnId"])
+                    })
             })
         {
             return Err(MigrationError::BundleMismatch);

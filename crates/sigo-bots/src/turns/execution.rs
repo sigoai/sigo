@@ -51,6 +51,9 @@ impl TurnEngine {
         tainted: bool,
         kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
+        if tool_name == super::proposals::PROPOSE_TASK {
+            return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
+        }
         if matches!(tool_name, "read_skill" | "save_skill") {
             let Some(skills) = self.ports.skills.as_ref() else {
                 return tools::ExecutedToolOutcome {
@@ -87,8 +90,7 @@ impl TurnEngine {
             "bot_read_tasks" | "bot_read_result" | "bot_read_terminals"
         ) || tool_effect_for_name(tool_name) == Some(ToolEffect::Foreman)
         {
-            return self
-                .execute_foreman_tool(bot_id, call_id, tool_name, args)
+            return Box::pin(self.execute_foreman_tool(bot_id, call_id, tool_name, args, kind))
                 .await;
         }
         if tool_name == SEARCH_TOOLS {
@@ -121,6 +123,7 @@ impl TurnEngine {
         call_id: &ToolCallId,
         tool_name: &str,
         args: &Value,
+        kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
         let finished =
             |text: String, is_error, details, tainted_output| tools::ExecutedToolOutcome {
@@ -138,6 +141,12 @@ impl TurnEngine {
             Ok(work) => work.clone(),
             Err(drift) => return failed(drift.message.clone()),
         };
+        if tool_name == "bot_read_tasks" && kind != ConversationKind::Owner {
+            return match foreman::read_outside_tasks(&work, bot, args).await {
+                Ok(text) => finished(text, false, None, true),
+                Err(refused) => failed(refused.to_string()),
+            };
+        }
         if tool_name == "bot_read_result" {
             return match foreman::read_result(&work, bot, args).await {
                 Ok(text) => finished(text, false, None, true),
@@ -200,15 +209,7 @@ impl TurnEngine {
             Err(refused) => return failed(refused.to_string()),
         };
         if let Some((task, title)) = answer.place_missing {
-            let payload = serde_json::json!({
-                "title": "Where should this be done?",
-                "prompt": format!("Give the full path of the repository or directory for \"{title}\"."),
-                "options": [],
-                "allowFreeText": true,
-                "answerableOn": crate::QuestionAccess::TrustedDevice,
-                "taskId": task.as_str(),
-            });
-            let intent_key = format!("{}:{task}", foreman::PLACE_QUESTION);
+            let (intent_key, payload) = foreman::place_question(&task, &title);
             let opened = self
                 .open_decision_card(bot, "question", &intent_key, &payload, false)
                 .await;
@@ -418,7 +419,7 @@ impl TurnEngine {
     /// The tools of a turn. Their number does not grow with the services the Bot is connected to.
     pub(super) fn turn_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
         if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
-            return Vec::new();
+            return vec![super::proposals::tool()];
         }
         let mut specs = builtin_tool_specs();
         if self.ports.connectors.is_some() {
@@ -436,6 +437,7 @@ impl TurnEngine {
                         | CALL_TOOL
                 )
             });
+            specs.push(super::proposals::tool());
         }
         specs
     }

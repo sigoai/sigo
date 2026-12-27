@@ -360,7 +360,15 @@ async fn an_expired_card_ends_its_turn_alike_when_answered_and_at_startup() {
     let (dir, bots, answered, card) = parked_until_10_000("expired-answered").await;
     let approve = serde_json::json!({ "decision": "approve" });
     let outcome = answered
-        .answer_decision_card(&"bot_1".parse().unwrap(), &card, 1, &approve, "Mac", 11_000)
+        .answer_decision_card(
+            &"bot_1".parse().unwrap(),
+            &card,
+            1,
+            &approve,
+            "Mac",
+            11_000,
+            None,
+        )
         .await
         .unwrap();
     assert!(matches!(

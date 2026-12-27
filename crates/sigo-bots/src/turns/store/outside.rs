@@ -76,3 +76,149 @@ impl TurnStore {
         }).await
     }
 }
+
+impl TurnStore {
+    pub(crate) async fn open_proposal(
+        &self,
+        bot: &BotId,
+        turn: &TurnId,
+        mut payload: serde_json::Value,
+        now: i64,
+    ) -> Result<super::OpenDecisionCardOutcome, StoreError> {
+        let bot = bot.clone();
+        let turn = turn.clone();
+        self.sqlite.write_async(move |conn| {
+            let tx = conn.transaction()?;
+            let origin = tx.query_row(
+                "SELECT c.id, c.title, c.source_label, json_extract(i.payload_json, '$.speaker')
+                 FROM bot_conversations c
+                 JOIN bot_turns t ON t.conversation_id = c.id AND t.bot_id = c.bot_id
+                 JOIN bot_conversation_items i ON i.conversation_id = c.id AND i.turn_id = t.id
+                 WHERE c.bot_id = ?1 AND c.kind = 'outside' AND c.ended = 0
+                   AND t.id = ?2 AND t.status = 'running' AND i.kind = 'user_message'
+                 ORDER BY i.seq LIMIT 1",
+                params![bot.as_str(), turn.as_str()],
+                |row| Ok(super::DecisionOrigin {
+                    conversation_id: sigo_store::row_id(row, 0)?, title: row.get(1)?,
+                    source_label: row.get(2)?, speaker: row.get(3)?,
+                }),
+            )?;
+            let intent = super::compute_intent_hash(&payload);
+            let fields = payload.as_object_mut().ok_or(rusqlite::Error::InvalidQuery)?;
+            fields.insert("origin".to_owned(), serde_json::json!(origin));
+            fields.insert("turnId".to_owned(), serde_json::json!(turn));
+            let opened = super::open_card_tx(
+                &tx, &bot, &origin.conversation_id, "question", &intent, &payload, None, now,
+            )?;
+            if opened.created {
+                tx.execute("INSERT INTO bot_proposal_lines (card_id,position,kind) VALUES (?1,1,'asked')", [opened.card.id.as_str()])?;
+            }
+            tx.commit()?;
+            Ok(opened)
+        }).await
+    }
+}
+
+/// A successful CAS and the Local Task commit together. The same missing-place Question as a
+/// direct owner request keeps an Outside speaker from choosing a directory.
+pub(super) fn start_proposal(
+    tx: &rusqlite::Transaction<'_>,
+    card: &super::DecisionCardView,
+    work: &crate::local_tasks::LocalTaskWork,
+    now: i64,
+) -> Result<super::OpenDecisionCardOutcome, StoreError> {
+    let fail = |err: &dyn std::fmt::Display| StoreError::Io(std::io::Error::other(err.to_string()));
+    let proposal = card
+        .payload
+        .get("proposal")
+        .ok_or(rusqlite::Error::InvalidQuery)?;
+    let checklist: Vec<String> =
+        serde_json::from_value(proposal["checklist"].clone()).map_err(|err| fail(&err))?;
+    let new = crate::foreman::new_task(
+        &card.bot_id,
+        card.payload
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default(),
+        proposal["description"].as_str().unwrap_or_default(),
+        &checklist,
+    )
+    .map_err(|err| fail(&err))?;
+    crate::foreman::create_task_in(tx, work.tasks, &card.bot_id, &new, now)
+        .map_err(|err| fail(&err))?;
+    tx.execute(
+        "UPDATE bot_task_work SET proposal_id = ?1 WHERE task_id = ?2",
+        [card.id.as_str(), new.id.as_str()],
+    )?;
+    let (intent, mut payload) = crate::foreman::place_question(&new.id, new.title.as_str());
+    payload
+        .as_object_mut()
+        .ok_or(rusqlite::Error::InvalidQuery)?
+        .insert("origin".to_owned(), serde_json::json!(card.origin));
+    super::open_card_tx(
+        tx,
+        &card.bot_id,
+        &ConversationId::owner(&card.bot_id),
+        "question",
+        &intent,
+        &payload,
+        None,
+        now,
+    )
+}
+
+impl TurnStore {
+    pub(crate) async fn proposal_lines(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+    ) -> Result<Vec<crate::ProposalLine>, StoreError> {
+        let bot = bot.clone();
+        let conversation = conversation.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT l.card_id, l.position, l.kind, l.pr_url
+                 FROM bot_proposal_lines l JOIN bot_decision_cards c ON c.id = l.card_id
+                 WHERE c.scope_id = ?1 AND c.conversation_id = ?2 AND l.acknowledged = 0
+                 ORDER BY c.created_at, l.card_id, l.position",
+                )?;
+                let rows = stmt.query_map([bot.as_str(), conversation.as_str()], |row| {
+                    let card: String = row.get(0)?;
+                    let position: u32 = row.get(1)?;
+                    let kind: String = row.get(2)?;
+                    let url: Option<String> = row.get(3)?;
+                    let text = crate::turns::proposals::line_text(&kind, url.as_deref())
+                        .ok_or(rusqlite::Error::InvalidQuery)?;
+                    Ok(crate::ProposalLine {
+                        id: format!("{card}:{position}"),
+                        conversation_id: conversation.clone(),
+                        text,
+                    })
+                })?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .await
+    }
+
+    pub(crate) async fn acknowledge_proposal_line(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &str,
+    ) -> Result<bool, StoreError> {
+        let bot = bot.clone();
+        let conversation = conversation.clone();
+        let id = id.to_owned();
+        self.sqlite.write_async(move |conn| {
+            Ok(conn.execute(
+                "UPDATE bot_proposal_lines SET acknowledged = 1
+                 WHERE card_id || ':' || position = ?1 AND acknowledged = 0
+                   AND card_id IN (SELECT id FROM bot_decision_cards WHERE scope_id = ?2 AND conversation_id = ?3)
+                   AND NOT EXISTS (SELECT 1 FROM bot_proposal_lines earlier
+                     WHERE earlier.card_id = bot_proposal_lines.card_id
+                       AND earlier.position < bot_proposal_lines.position AND earlier.acknowledged = 0)",
+                params![id,bot.as_str(),conversation.as_str()])? == 1)
+        }).await
+    }
+}

@@ -181,6 +181,7 @@ impl TurnStore {
                 let (created_card, card) = create_or_dedupe_card_tx(
                     &tx,
                     &input.bot_id,
+                    &ConversationId::owner(&input.bot_id),
                     "guardrail",
                     &input.intent_hash,
                     &input.card_payload,
@@ -325,44 +326,18 @@ impl TurnStore {
                 if query_bot_by_id(&tx, &bot_id)?.is_none() {
                     return Ok(None);
                 }
-                let (created_card, card) = create_or_dedupe_card_tx(
+                let opened = super::open_card_tx(
                     &tx,
                     &bot_id,
+                    &ConversationId::owner(&bot_id),
                     &kind,
                     &intent_hash,
                     &payload,
                     expires_at,
                     now_ms,
                 )?;
-                let card_item = if created_card {
-                    let item_payload = serde_json::json!({
-                        "kind": "decision_card",
-                        "cardId": card.id,
-                    });
-                    let (item, _) = append_conversation_item_tx(
-                        &tx,
-                        &bot_id,
-                        "decision_card",
-                        None,
-                        &item_payload,
-                        now_ms,
-                        None,
-                        false,
-                    )?;
-                    Some(item)
-                } else {
-                    None
-                };
-                recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
-                let bot = query_bot_by_id(&tx, &bot_id)?
-                    .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
                 tx.commit()?;
-                Ok(Some(OpenDecisionCardOutcome {
-                    created: created_card,
-                    card,
-                    card_item,
-                    bot,
-                }))
+                Ok(Some(opened))
             })
             .await
     }

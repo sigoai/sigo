@@ -189,9 +189,67 @@ pub(crate) fn append_turn_message_tx(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "standalone decisions share the card and conversation transaction"
+)]
+pub(super) fn open_card_tx(
+    conn: &Connection,
+    bot_id: &BotId,
+    conversation: &ConversationId,
+    kind: &str,
+    intent: &str,
+    payload: &Value,
+    expires_at: Option<i64>,
+    now: i64,
+) -> Result<super::OpenDecisionCardOutcome, StoreError> {
+    let (created, card) = create_or_dedupe_card_tx(
+        conn,
+        bot_id,
+        conversation,
+        kind,
+        intent,
+        payload,
+        expires_at,
+        now,
+    )?;
+    let card_item = if created {
+        let item = serde_json::json!({"kind":"decision_card","cardId":card.id});
+        Some(
+            append_conversation_item_tx(
+                conn,
+                bot_id,
+                "decision_card",
+                None,
+                &item,
+                now,
+                None,
+                false,
+            )?
+            .0,
+        )
+    } else {
+        None
+    };
+    recompute_needs_you_count_tx(conn, bot_id, now)?;
+    let bot = query_bot_by_id(conn, bot_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
+    Ok(super::OpenDecisionCardOutcome {
+        created,
+        card,
+        card_item,
+        bot,
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the card's Bot and conversation are separate"
+)]
 pub(crate) fn create_or_dedupe_card_tx(
     conn: &Connection,
     bot_id: &BotId,
+    conversation: &ConversationId,
     kind: &str,
     intent_hash: &str,
     payload: &Value,
@@ -204,7 +262,7 @@ pub(crate) fn create_or_dedupe_card_tx(
                     answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
              FROM bot_decision_cards
              WHERE conversation_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
-            params![ConversationId::owner(bot_id).as_str(), intent_hash],
+            params![conversation.as_str(), intent_hash],
             map_card_row,
         )
         .optional()?;
@@ -236,7 +294,7 @@ pub(crate) fn create_or_dedupe_card_tx(
         "INSERT INTO bot_decision_cards (
             id, scope_id, conversation_id, kind, intent_hash, status, version, payload_json,
             created_at, updated_at, expires_at
-         ) VALUES (?1, ?2, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
+         ) VALUES (?1, ?2, ?8, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
         params![
             id.as_str(),
             bot_id.as_str(),
@@ -244,7 +302,8 @@ pub(crate) fn create_or_dedupe_card_tx(
             intent_hash,
             payload_json,
             now_ms,
-            expires_at
+            expires_at,
+            conversation.as_str()
         ],
     )?;
     let created = query_card_by_id(conn, &id)?
@@ -315,6 +374,20 @@ pub(crate) enum CardAnswerError {
     UnknownKind(String),
 }
 
+/// These limits match reviewFields on the device. Each checklist item is shown separately.
+fn proposal_needs_full_text(payload: &Value) -> bool {
+    let draft = &payload["proposal"];
+    let cut = |value: &Value| {
+        value
+            .as_str()
+            .is_none_or(|text| text.chars().count() > 600 || text.split('\n').count() > 12)
+    };
+    cut(&draft["description"])
+        || draft["checklist"]
+            .as_array()
+            .is_none_or(|items| items.iter().any(cut))
+}
+
 pub(crate) fn validate_card_answer(
     kind: &str,
     payload: &Value,
@@ -339,6 +412,24 @@ pub(crate) fn validate_card_answer(
             Some("retry" | "dismiss") => Ok(()),
             _ => Err(CardAnswerError::Invalid("Invalid error decision answer.")),
         },
+        "question" if payload.get("proposal").is_some() => {
+            if answer.pointer("/source/kind").and_then(Value::as_str) != Some("trusted_device")
+                || obj.get("kind").and_then(Value::as_str) != Some("option")
+            {
+                return Err(CardAnswerError::Invalid(
+                    "Choose Start or Don't start on a trusted device.",
+                ));
+            }
+            match answer["optionKey"].as_str() {
+                Some("start")
+                    if answer["fullTextOpened"] != true && proposal_needs_full_text(payload) =>
+                {
+                    Err(CardAnswerError::Invalid(FULL_TEXT_NOT_OPENED))
+                }
+                Some("start" | "decline") => Ok(()),
+                _ => Err(CardAnswerError::Invalid("Choose Start or Don't start.")),
+            }
+        }
         "question" => match obj.get("kind").and_then(Value::as_str) {
             Some("option") => {
                 let option_key = obj.get("optionKey").and_then(Value::as_str).unwrap_or("");
@@ -492,7 +583,7 @@ pub(crate) fn query_tool_call(
     .map_err(StoreError::from)
 }
 
-/// Only owner cards can be handled through the existing decision RPC.
+/// The decision RPC validates the Bot and the answer against the stored card.
 pub(crate) fn query_card_by_id(
     conn: &Connection,
     card_id: &DecisionCardId,
@@ -500,7 +591,7 @@ pub(crate) fn query_card_by_id(
     conn.query_row(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-         FROM bot_decision_cards WHERE id = ?1 AND conversation_id = scope_id",
+         FROM bot_decision_cards WHERE id = ?1",
         params![card_id.as_str()],
         map_card_row,
     )
@@ -622,7 +713,21 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
         .get("taskNumber")
         .and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok());
+    let origin = payload
+        .as_object_mut()
+        .and_then(|fields| fields.remove("origin"))
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(err))
+        })?;
+    let turn_id = origin
+        .as_ref()
+        .and_then(|_| payload.as_object_mut()?.remove("turnId"))
+        .and_then(|id| id.as_str()?.parse().ok());
     Ok(DecisionCardView {
+        origin,
+        turn_id,
         id: row_id(row, 0)?,
         bot_id: row_id(row, 1)?,
         conversation_id: row_id(row, 13)?,

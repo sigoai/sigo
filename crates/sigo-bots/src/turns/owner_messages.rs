@@ -46,6 +46,14 @@ pub struct FinishedTurn {
     pub reply: String,
 }
 
+/// One pending line for the opener of an Outside conversation. Its ID survives restarts and moves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalLine {
+    pub id: String,
+    pub conversation_id: ConversationId,
+    pub text: String,
+}
+
 impl TurnEngine {
     pub fn owner_messages(&self) -> OwnerMessages {
         OwnerMessages(self.clone())
@@ -56,6 +64,44 @@ impl OwnerMessages {
     /// Subscribe before sending. Only completed replies are delivered, never streaming parts.
     pub fn subscribe(&self) -> broadcast::Receiver<FinishedTurn> {
         self.0.finished.subscribe()
+    }
+
+    /// Subscribe before reading pending lines. A notification means to read again, also after
+    /// coalesced changes. Only the opener of the conversation sends or acknowledges the lines.
+    pub fn subscribe_proposals(&self) -> Result<tokio::sync::watch::Receiver<()>, OutsideError> {
+        let work = self.0.ports.local_tasks.as_ref().map_err(Clone::clone)?;
+        Ok(work.attempts.watch_stored())
+    }
+
+    pub async fn proposal_lines(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+    ) -> Result<Vec<ProposalLine>, OutsideError> {
+        self.0
+            .core
+            .turn_store
+            .proposal_lines(bot, conversation)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+            .map_err(Into::into)
+    }
+
+    pub async fn acknowledge_proposal_line(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        id: &str,
+    ) -> Result<bool, OutsideError> {
+        self.0
+            .core
+            .turn_store
+            .acknowledge_proposal_line(bot, conversation, id)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+            .map_err(Into::into)
     }
 
     pub async fn open_outside(
