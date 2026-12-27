@@ -86,16 +86,20 @@
     },
     {
       "board": "DeskUpdateComplete",
-      "state": {},
+      "state": {
+        "state": "updated|ready|available|required|requiredBusy"
+      },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
+        "component": "apps/desktop/src/updater/UpdateNotices.tsx#UpdateNotices"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
+      "fixture": "desktop-native:apps/desktop/src/updater/Updates.fixture.tsx",
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "state": "updated|ready|available|required|requiredBusy"
+          },
           "what": "Native Desktop font and icon rasterization",
           "reason": "Desktop notifications use the system font and shared Sonner icons. The board renderer uses a deterministic fallback font and its icon strokes render differently. The content, actions, colors, and layout match.",
           "ticket": "SIGO-696"
@@ -765,7 +769,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
+        "component": "apps/desktop/src/updater/UpdateNotices.tsx#UpdateNotices"
       },
       "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
       "status": "partial",
@@ -3121,7 +3125,7 @@
       "board": "LendDialog",
       "state": {
         "platform": "desk",
-        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|refused|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "desktop",
       "target": {
@@ -3144,7 +3148,7 @@
       "board": "LendDialog",
       "state": {
         "platform": "desk",
-        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|refused|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "web",
       "target": {
@@ -3175,7 +3179,7 @@
       "board": "LendDialog",
       "state": {
         "platform": "ios",
-        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|refused|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
       },
       "platform": "ios",
       "target": {
@@ -3219,7 +3223,7 @@
       "board": "BotLendCard",
       "state": {
         "platform": "desk",
-        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|lost|taskOffline|handed|asks|nobody|handedOffline"
       },
       "platform": "desktop",
       "target": {
@@ -3326,6 +3330,14 @@
         },
         {
           "state": {
+            "state": "lost"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
             "state": "taskOffline"
           },
           "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
@@ -3338,7 +3350,7 @@
       "board": "BotLendCard",
       "state": {
         "platform": "desk",
-        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|lost|taskOffline|handed|asks|nobody|handedOffline"
       },
       "platform": "web",
       "target": {
@@ -3445,6 +3457,14 @@
         },
         {
           "state": {
+            "state": "lost"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
             "state": "taskOffline"
           },
           "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
@@ -3457,7 +3477,7 @@
       "board": "BotLendCard",
       "state": {
         "platform": "ios",
-        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|lost|taskOffline|handed|asks|nobody|handedOffline"
       },
       "platform": "ios",
       "target": {
@@ -5355,8 +5375,11 @@
         "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/FailedQuestionCard.tsx#FailedQuestionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:FailedQuestionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5367,8 +5390,11 @@
         "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/FailedQuestionCard.tsx#FailedQuestionCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:FailedQuestionCard"
     },
     {
       "board": "BotDecisionCard",
@@ -5556,7 +5582,7 @@
         "platform": "desk",
         "place": "chat",
         "state": "open",
-        "checks": "met|notMet|many|none"
+        "checks": "met|notMet|many|secondRound|none"
       },
       "platform": "desktop",
       "target": {
@@ -5608,14 +5634,23 @@
         "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
       },
       "fixture": "gallery:review-card",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pictures": "true"
+          },
+          "what": "The pictures show in the Gallery only",
+          "reason": "A computer sends no pictures of a result yet; the card is ready for them and complete without them"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
       "state": {
         "platform": "desk",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|offlineNotSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "desktop",
       "target": {
@@ -5650,7 +5685,16 @@
         "component": "apps/web/src/ui/review-changes.tsx#ReviewChanges"
       },
       "fixture": "gallery:review-changes",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "changesLoading"
+          },
+          "what": "The bones of the whole diff show in the Gallery only",
+          "reason": "The list of files comes with the Task, so the diff opens at once and each file says that it is being read"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5702,7 +5746,7 @@
         "platform": "ios",
         "place": "chat",
         "state": "open",
-        "checks": "met|notMet|many|none"
+        "checks": "met|notMet|many|secondRound|none"
       },
       "platform": "ios",
       "target": {
@@ -5754,14 +5798,23 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
       },
       "fixture": "mobile-gallery:ReviewCard",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pictures": "true"
+          },
+          "what": "The pictures show in the Gallery only",
+          "reason": "A computer sends no pictures of a result yet; the card is ready for them and complete without them"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
       "state": {
         "platform": "ios",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|offlineNotSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "ios",
       "target": {
@@ -5782,7 +5835,16 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewChanges.tsx#ReviewChanges"
       },
       "fixture": "mobile-gallery:ReviewChanges",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "changesLoading"
+          },
+          "what": "The bones of the whole diff show in the Gallery only",
+          "reason": "The list of files comes with the Task, so the diff opens at once and each file says that it is being read"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5833,7 +5895,7 @@
         "platform": "android",
         "place": "chat",
         "state": "open",
-        "checks": "met|notMet|many|none"
+        "checks": "met|notMet|many|secondRound|none"
       },
       "platform": "android",
       "target": {
@@ -5885,14 +5947,23 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
       },
       "fixture": "mobile-gallery:ReviewCard",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pictures": "true"
+          },
+          "what": "The pictures show in the Gallery only",
+          "reason": "A computer sends no pictures of a result yet; the card is ready for them and complete without them"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
       "state": {
         "platform": "android",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|offlineNotSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "android",
       "target": {
@@ -5913,7 +5984,16 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewChanges.tsx#ReviewChanges"
       },
       "fixture": "mobile-gallery:ReviewChanges",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "changesLoading"
+          },
+          "what": "The bones of the whole diff show in the Gallery only",
+          "reason": "The list of files comes with the Task, so the diff opens at once and each file says that it is being read"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -6208,6 +6288,45 @@
         "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
       },
       "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review"
+          },
+          "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
+          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "waits",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "waits",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+      },
+      "fixture": "manual:verify-web",
       "status": "partial"
     },
     {
@@ -6233,7 +6352,16 @@
         "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
       },
       "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered from Needs you and settle in the conversation",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review"
+          },
+          "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
+          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+        }
+      ]
     },
     {
       "board": "DeskBotMaterials",
@@ -6592,7 +6720,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "guardrail|answered|answeredElsewhere|tasks"
+        "state": "guardrail|answered|answeredElsewhere|tasks|taskDetails"
       },
       "platform": "ios",
       "target": {
@@ -6752,6 +6880,32 @@
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "waits"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "waits"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-attempt-waits.tsx#BotAttemptWaits"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
@@ -7385,6 +7539,32 @@
       },
       "platform": "web",
       "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
       "status": "not-started"
     },
     {
@@ -8312,6 +8492,116 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "updates|updates-empty",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "updates|updates-empty",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view|view-changed",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-menu|view-new|view-gone|view-label-gone",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-more",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view|view-changed",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-menu|view-new|view-gone|view-label-gone",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-more",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",
@@ -9535,6 +9825,28 @@
       },
       "platform": "web",
       "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
       "status": "not-started"
     },
     {
@@ -11438,7 +11750,7 @@
             "step": "catalog|first|kind"
           },
           "what": "Cloudflare has the plug instead of its own mark",
-          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0213)",
+          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0218)",
           "ticket": "SIGO-1366"
         }
       ]
@@ -11544,7 +11856,7 @@
             "step": "catalog|first|kind"
           },
           "what": "Cloudflare has the plug instead of its own mark",
-          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0213)",
+          "reason": "Cloudflare asks for written permission to use its logos, and Sigo does not have it yet (decision 0218)",
           "ticket": "SIGO-1366"
         }
       ]
@@ -12314,7 +12626,7 @@
     {
       "board": "DeskSettingsGeneral",
       "state": {
-        "view": "default|updateReady|attention|degraded|removeConfirm"
+        "view": "default|updateReady|updateCurrent|updateChecking|updateDownloading|updateFailed|attention|degraded|removeConfirm"
       },
       "platform": "desktop",
       "target": {
@@ -12970,7 +13282,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "ios",
-        "state": "review|reviewOffline|reviewAnswered|failure",
+        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
         "handoff": "false"
       },
       "platform": "ios",
@@ -12982,10 +13294,17 @@
       "exceptions": [
         {
           "state": {
-            "state": "review|reviewOffline|reviewAnswered|failure"
+            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
           },
           "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
           "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
+        },
+        {
+          "state": {
+            "state": "nothingLeft"
+          },
+          "what": "The same card also says “Could not read this Task.” with Try again",
+          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
         }
       ]
     },
@@ -13014,7 +13333,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "android",
-        "state": "review|reviewOffline|reviewAnswered|failure",
+        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
         "handoff": "false"
       },
       "platform": "android",
@@ -13026,10 +13345,17 @@
       "exceptions": [
         {
           "state": {
-            "state": "review|reviewOffline|reviewAnswered|failure"
+            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
           },
           "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
           "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
+        },
+        {
+          "state": {
+            "state": "nothingLeft"
+          },
+          "what": "The same card also says “Could not read this Task.” with Try again",
+          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
         }
       ]
     },
@@ -13297,6 +13623,26 @@
       "state": {
         "platform": "web",
         "state": "invitation|overQuota|accessRequest|transfer|explainerRequest|update"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "state": "mention",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "state": "mention",
+        "platform": "web"
       },
       "platform": "web",
       "target": {},

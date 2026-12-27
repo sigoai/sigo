@@ -273,7 +273,10 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
               updatingBot={updateBot.isPending}
               updatingPolicy={updatePolicy.isPending}
               deletingBot={deleteBot.isPending}
-              onWrite={() => composerRef.current?.focus()}
+              onWrite={(draft) => {
+                if (draft && composerDraft.trim() === "") setComposerDraft(draft);
+                composerRef.current?.focus();
+              }}
               onShowTask={handleShowTask}
               onSaveDocument={handleSaveDocument}
               onTogglePause={handleTogglePause}

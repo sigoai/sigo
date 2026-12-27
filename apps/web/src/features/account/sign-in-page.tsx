@@ -286,7 +286,7 @@ export function SignInPage({
                 })}
             </div>
           )}
-          <ul className="m-0 flex list-none flex-col gap-2.5 border-t border-line-hair pt-4 pl-0 text-body-sm text-fg-muted">
+          <ul className="m-0 flex list-none flex-col gap-2.5 border-t border-line-hair pt-4 pl-0 text-label leading-4.5 text-fg-muted">
             <li className="flex gap-2.5">
               <LockIcon />
               Terminal content is end-to-end encrypted; the Relay and we cannot see it.

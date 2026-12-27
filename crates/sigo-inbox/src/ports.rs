@@ -62,6 +62,9 @@ pub trait TerminalCorePort: Send + Sync + 'static {
 
     fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>>;
 
+    /// Whether a local core may run, also one that does not answer.
+    fn is_core_running(&self) -> BoxFuture<'_, bool>;
+
     fn find_core_session<'a>(
         &'a self,
         core_id: &'a CoreId,

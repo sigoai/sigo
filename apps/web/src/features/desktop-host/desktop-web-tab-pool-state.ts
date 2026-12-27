@@ -180,6 +180,7 @@ export type ParsedDesktopWebRoute =
       readonly sharedExplainer: string | undefined;
       readonly taskLabel: string | undefined;
       readonly taskStatus: string | undefined;
+      readonly taskView: string | undefined;
     }
   | { readonly kind: "home" };
 
@@ -237,6 +238,7 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
       sharedExplainer: search.sharedExplainer,
       taskLabel: search.taskLabel,
       taskStatus: search.taskStatus,
+      taskView: search.taskView,
     };
   }
 

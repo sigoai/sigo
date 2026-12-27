@@ -91,7 +91,7 @@ function openInMainWindow(tabId: string, route: string, title: string): void {
 
 /**
  * What each computer is signed in to, who uses it, and where a sign-in is ended
- * (`DeskConnectors.dc.html`, Decision 0213). Signing in again and reviewing a server open the dialog
+ * (`DeskConnectors.dc.html`, Decision 0218). Signing in again and reviewing a server open the dialog
  * of Bot settings over the main window.
  */
 export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {

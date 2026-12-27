@@ -1,4 +1,5 @@
 import {
+  cutLinesText,
   DIFF_ABOUT,
   fileCountLabel,
   fileName,
@@ -10,7 +11,7 @@ import {
 import { buildDiffLineRows } from "@sigo/code-view";
 import { useState, type ReactNode } from "react";
 
-import { CodeRows, codeRowsHeight } from "./code/code-line-viewer.tsx";
+import { CodeRows, codeRowsRem } from "./code/code-line-viewer.tsx";
 import { ChangeCounts, useDiffRows } from "./code/file-diff-view.tsx";
 import {
   CardBones,
@@ -20,11 +21,12 @@ import {
   CardSmallButton,
   DecisionCardSurface,
 } from "./decision-card-parts.tsx";
+import { useRem } from "./hooks/use-rem.ts";
 
-// Exact pixels, because the place of the lines under them is computed; a rem of the Web app is not 16px.
-const HEAD = 64;
-const NOTE = 40;
-const CUT = 34;
+// Heights in rem, because the place of the lines under them is computed: 64px, 40px and 34px.
+const HEAD_REM = 4;
+const NOTE_REM = 2.5;
+const CUT_REM = 2.125;
 
 type WaitingFile = Extract<ReviewFileView, { readonly reading: boolean }>;
 
@@ -32,16 +34,16 @@ function canShow(file: ReviewFileView): file is WaitingFile {
   return "reading" in file;
 }
 
-/** Where each file starts in the list; its lines are drawn only near the view, so it must be known before. */
+/** Where each file starts in the list, in rem; its lines are drawn only near the view, so it must be known before. */
 function fileTops(files: readonly ReviewFileView[]) {
   let top = 0;
   return files.map((file) => {
     const start = top;
     top +=
-      HEAD +
+      HEAD_REM +
       (file.kind === "lines"
-        ? codeRowsHeight(buildDiffLineRows({ hunks: file.hunks })) + (file.cutLines > 0 ? CUT : 0)
-        : NOTE);
+        ? codeRowsRem(buildDiffLineRows({ hunks: file.hunks })) + (file.cutLines > 0 ? CUT_REM : 0)
+        : NOTE_REM);
     return { file, top: start };
   });
 }
@@ -51,16 +53,15 @@ export function ReviewChanges({
   revision,
   diff,
   onClose,
-  onRetry,
   onShowFile,
 }: {
   readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onClose: () => void;
-  readonly onRetry: () => void;
-  /** Reads the lines of a file that waits for it. */
+  /** Shows the lines of a file that waits for it, or the rest of them. */
   readonly onShowFile: (path: string) => void;
 }) {
+  const rem = useRem();
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const name = `Changes in r${revision}`;
   return (
@@ -109,8 +110,8 @@ export function ReviewChanges({
       {diff.state === "failed" && (
         <>
           <CardProblem>The changes could not be read. {diff.reason}</CardProblem>
-          <CardSmallButton className="mt-3" onClick={onRetry}>
-            Try again
+          <CardSmallButton className="mt-3" onClick={onClose}>
+            Close
           </CardSmallButton>
         </>
       )}
@@ -127,7 +128,12 @@ export function ReviewChanges({
             <section key={file.path} aria-label={file.path} className="w-max min-w-full">
               <FileHead file={file} />
               {file.kind === "lines" ? (
-                <FileLines file={file} top={top + HEAD} scroller={scroller} />
+                <FileLines
+                  file={file}
+                  top={(top + HEAD_REM) * rem}
+                  scroller={scroller}
+                  onShowRest={() => onShowFile(file.path)}
+                />
               ) : (
                 <FileNote>
                   {noLinesText(file)}
@@ -153,11 +159,12 @@ export function ReviewChanges({
 function FileHead({ file }: { readonly file: ReviewFileView }) {
   const counted = file.kind === "lines" || canShow(file);
   return (
-    <div className="pt-[12px]">
-      <div className="h-[52px] border-t border-line-hair">
+    <div className="pt-3">
+      <div className="h-13 border-t border-line-hair">
         <div className="sticky left-0 flex h-full w-fit items-center gap-2.5 px-5">
           <h4 className="m-0 text-body-lg font-semibold">{fileName(file.path)}</h4>
           {counted && <ChangeCounts added={file.added} removed={file.removed} />}
+          {file.fact && <span className="text-body whitespace-nowrap">{file.fact}</span>}
           <span className="text-label text-fg-subtle">{folderName(file.path)}</span>
         </div>
       </div>
@@ -167,7 +174,7 @@ function FileHead({ file }: { readonly file: ReviewFileView }) {
 
 function FileNote({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="sticky left-0 flex h-[40px] w-fit items-start gap-3 px-5 leading-7 text-fg-muted">
+    <div className="sticky left-0 flex h-10 w-fit items-start gap-3 px-5 leading-7 text-fg-muted">
       {children}
     </div>
   );
@@ -177,10 +184,12 @@ function FileLines({
   file,
   top,
   scroller,
+  onShowRest,
 }: {
   readonly file: Extract<ReviewFileView, { kind: "lines" }>;
   readonly top: number;
   readonly scroller: HTMLElement | null;
+  readonly onShowRest: () => void;
 }) {
   // A revision may hold secrets, so its text is not kept in the cache of the highlighter.
   const rows = useDiffRows(file.path, file.hunks, true);
@@ -188,9 +197,12 @@ function FileLines({
     <>
       <CodeRows rows={rows} scroller={scroller} top={top} />
       {file.cutLines > 0 && (
-        <p className="sticky left-0 m-0 h-[34px] w-fit pl-17.5 text-label leading-[34px] text-fg-subtle">
-          {file.cutLines} more changed {file.cutLines === 1 ? "line" : "lines"}
-        </p>
+        <div className="sticky left-0 flex h-8.5 w-fit items-center gap-3 pl-17.5 text-label text-fg-subtle">
+          {cutLinesText(file.cutLines)}
+          <CardSmallButton className="self-center" onClick={onShowRest}>
+            Show it
+          </CardSmallButton>
+        </div>
       )}
     </>
   );

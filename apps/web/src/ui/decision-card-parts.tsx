@@ -1,6 +1,6 @@
 // What a Review, a failed Question and the changes left after Accept have in common (ReviewCard and BotDecisionCard boards).
 import type { AskingBotView, SettledLine, TaskComputerView } from "@sigo/bots/contract";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, Ellipsis, X } from "lucide-react";
 import { useEffect, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 
 import { BotAvatar } from "./bot-avatar.tsx";
@@ -17,6 +17,8 @@ export interface NeedsYouPlace {
   readonly bot: AskingBotView;
   readonly computer: TaskComputerView;
   readonly onOpenChat: () => void;
+  /** Shows the words of the Task, which can be changed there. */
+  readonly onOpenDetails?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -42,17 +44,14 @@ export function DecisionCardSurface({
   );
 }
 
+const HEAD_BUTTON = cn(
+  "-my-1 -mr-2 grid size-7 flex-none cursor-pointer place-items-center rounded-row border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-regular hover:text-fg",
+  FOCUS,
+);
+
 export function CardClose({ onClose }: { readonly onClose: () => void }) {
   return (
-    <button
-      type="button"
-      aria-label="Close"
-      onClick={onClose}
-      className={cn(
-        "-my-1 -mr-2 grid size-7 flex-none cursor-pointer place-items-center rounded-row border-0 bg-transparent p-0 text-fg-muted hover:bg-fill-regular hover:text-fg",
-        FOCUS,
-      )}
-    >
+    <button type="button" aria-label="Close" onClick={onClose} className={HEAD_BUTTON}>
       <X aria-hidden="true" className="size-3.5" />
     </button>
   );
@@ -88,6 +87,16 @@ export function CardHeader({
       {mark}
       <span className="min-w-0 flex-1 truncate">{what}</span>
       <span className="flex-none text-label tabular-nums">{waiting}</span>
+      {away?.onOpenDetails && (
+        <button
+          type="button"
+          aria-label="Details of this Task"
+          onClick={away.onOpenDetails}
+          className={HEAD_BUTTON}
+        >
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </button>
+      )}
       {away && <CardClose onClose={away.onClose} />}
     </header>
   );

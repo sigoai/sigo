@@ -72,13 +72,28 @@ pub(crate) fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<T
     }]
 }
 
-fn claude_change_file(path: String, before: Option<&str>, after: &str) -> PermissionFile {
-    let lines: Vec<String> = text_change_hunks(before, after)
+const PATH_MAX_CHARS: usize = 4096;
+/// Stands above an edit with `replace_all`, which changes more places than it shows.
+const EVERY_MATCH: &str = "@@ every match in the file @@";
+
+/// Sets `cut` when it leaves something out.
+fn claude_change_file(
+    path: String,
+    before: Option<&str>,
+    after: &str,
+    cut: &mut bool,
+) -> PermissionFile {
+    let mut lines: Vec<String> = text_change_hunks(before, after)
         .into_iter()
         .flat_map(|h| h.lines)
-        .take(TOOL_OUTPUT_MAX_LINES)
-        .map(|line| truncate_chars(&line, TOOL_OUTPUT_MAX_CHARS))
         .collect();
+    *cut |= lines.len() > TOOL_OUTPUT_MAX_LINES;
+    lines.truncate(TOOL_OUTPUT_MAX_LINES);
+    for line in &mut lines {
+        let short = truncate_chars(line, TOOL_OUTPUT_MAX_CHARS);
+        *cut |= short.len() < line.len();
+        *line = short;
+    }
     PermissionFile {
         path,
         change: if before.is_none() {
@@ -128,7 +143,7 @@ pub(crate) fn claude_permission_entry(
         } else {
             path
         };
-        cut_ellipsis(rel, 4096)
+        cut_ellipsis(rel, PATH_MAX_CHARS)
     };
     let id = format!("claude-permission-{at_ms}");
     let file_path = input
@@ -160,44 +175,42 @@ pub(crate) fn claude_permission_entry(
         && let Some(path) = file_path
     {
         let display_path = shown(path);
+        let mut cut = path.chars().count() > PATH_MAX_CHARS;
+        let mut change = |before: Option<&str>, after: &str| {
+            claude_change_file(display_path.clone(), before, after, &mut cut)
+        };
         let files = if tool == "Write" {
-            let content = input.get("content").and_then(Value::as_str).unwrap_or("");
-            vec![claude_change_file(display_path.clone(), None, content)]
+            let content = input.get("content").and_then(Value::as_str);
+            let file = change(None, content.unwrap_or(""));
+            cut |= content.is_none();
+            vec![file]
         } else {
-            let mut edits: Vec<(Option<&str>, &str)> = Vec::new();
-            if tool == "MultiEdit"
-                && let Some(arr) = input.get("edits").and_then(Value::as_array)
-            {
-                for item in arr.iter().take(PERMISSION_MAX_FILES) {
-                    if let Some(edit_obj) = item.as_object() {
-                        let old_s = edit_obj
-                            .get("old_string")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        let new_s = edit_obj
-                            .get("new_string")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        edits.push((Some(old_s), new_s));
-                    }
+            let edits: Vec<&Value> = match input.get("edits").and_then(Value::as_array) {
+                Some(edits) if tool == "MultiEdit" => edits.iter().collect(),
+                _ => obj.get("tool_input").into_iter().collect(),
+            };
+            let mut files = Vec::new();
+            for edit in edits.iter().take(PERMISSION_MAX_FILES) {
+                let text = |key: &str| edit.get(key).and_then(Value::as_str);
+                let file = change(
+                    Some(text("old_string").unwrap_or("")),
+                    text("new_string").unwrap_or(""),
+                );
+                files.push(file);
+            }
+            for (edit, file) in edits.iter().zip(&mut files) {
+                if edit.get("replace_all").and_then(Value::as_bool) == Some(true) {
+                    file.lines.insert(0, EVERY_MATCH.to_owned());
                 }
             }
-            if edits.is_empty() {
-                let old_s = input
-                    .get("old_string")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let new_s = input
-                    .get("new_string")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                edits.push((Some(old_s), new_s));
-            }
-            edits
-                .into_iter()
-                .take(PERMISSION_MAX_FILES)
-                .map(|(before, after)| claude_change_file(display_path.clone(), before, after))
-                .collect()
+            // An edit in a form that Sigo does not know is not shown.
+            cut |= edits.len() > files.len()
+                || edits.iter().any(|edit| {
+                    ["old_string", "new_string"]
+                        .iter()
+                        .any(|key| !edit.get(key).is_some_and(Value::is_string))
+                });
+            files
         };
         let verb = if tool == "Write" {
             "Write to"
@@ -209,6 +222,7 @@ pub(crate) fn claude_permission_entry(
             question: cut_ellipsis(&format!("{verb} {display_path}?"), 1024),
             at: at_ms,
             files,
+            cut,
             ..Default::default()
         });
     }

@@ -13,7 +13,6 @@ const twMerge = extendTailwindMerge({
       text: [
         "caption",
         "label",
-        "body-sm",
         "body",
         "body-lg",
         "body-xl",

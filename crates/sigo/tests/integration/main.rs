@@ -14,6 +14,8 @@ mod document_cli;
 mod evidence_daemon;
 #[cfg(unix)]
 mod foreman_daemon;
+#[cfg(unix)]
+mod foreman_lent;
 mod foreman_requests;
 mod formatting;
 mod isolated_hc;

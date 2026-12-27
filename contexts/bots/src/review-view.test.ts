@@ -78,10 +78,14 @@ describe("the checklist of a review", () => {
   });
 
   test("an item without a check says what the person can do", () => {
-    expect(verdictBasis(open("a"))).toBe(
-      "No check covers this. Try it yourself, or ask for proof.",
+    expect(verdictBasis(open("a"), true)).toBe(
+      "No check covers this. Try it yourself, or request changes.",
     );
-    expect(verdictBasis(met("a"))).toBe("14 passed");
+    expect(verdictBasis(met("a"), true)).toBe("14 passed");
+    const inPreview = { ...open("a"), inPreview: true } as const;
+    expect(verdictBasis(inPreview, true)).toBe("No check covers this. Try it in the preview.");
+    // Over a page there is no way to the preview.
+    expect(verdictBasis(inPreview, false)).not.toContain("preview");
   });
 });
 
@@ -134,6 +138,7 @@ describe("a failure", () => {
       "Cancel Task\u2026",
     ]);
     expect(steps({ kind: "lost", ...task })[0]).toBe("Start again");
+    expect(steps({ kind: "stopped", ...task })[0]).toBe("Start again");
     expect(steps({ kind: "model", model: "DeepSeek", canRetry: true })).toEqual([
       "Retry",
       "Use another model",

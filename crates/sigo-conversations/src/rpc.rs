@@ -23,6 +23,7 @@ use sigo_types::error::codes;
 use crate::chat::ChatQuestionAnswer;
 use crate::chats::Chats;
 use crate::service::caller_context;
+use crate::session::Typist;
 use crate::updates::Follower;
 use crate::words::now_ms;
 
@@ -182,7 +183,9 @@ where
                     request.send_id.parse(),
                     &request.text,
                     &request.images,
-                    request.replace_draft,
+                    Typist::Person {
+                        replace_draft: request.replace_draft,
+                    },
                 )
                 .await;
             Ok(ChatServiceSendResponse {
@@ -237,7 +240,9 @@ where
                     &terminal,
                     request.request_id.parse(),
                     answers,
-                    true,
+                    Typist::Person {
+                        replace_draft: true,
+                    },
                 )
                 .await;
             Ok(ChatServiceAnswerResponse {

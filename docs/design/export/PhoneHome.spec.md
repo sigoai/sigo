@@ -3,7 +3,7 @@
 # Component · PhoneHome phone Home (PhoneHome)
 
 - Source: [PhoneHome.dc.html](../PhoneHome.dc.html)
-- Source hash: `sha256:b785f8cfc5ec214c`
+- Source hash: `sha256:3c9aa11a67ae74c0`
 - Page title: Component · Phone Home
 - Group: Shared components
 - Preview size: 390 × 1000
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
+| `state` | enum | needsYou / longOptions / guardrail / terminalOnly / review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long | "needsYou" |
 | `handoff` | boolean | true / false | false |
 | `lent` | data | — | — |
 
@@ -25,10 +25,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=review / reviewOffline / reviewAnswered / failure, handoff=false | ios | partial | 1 |
+| platform=ios, state=review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure, handoff=false | ios | partial | 2 |
 | platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
 | platform=ios, handoff=true | ios | not-started | 0 |
-| platform=android, state=review / reviewOffline / reviewAnswered / failure, handoff=false | android | partial | 1 |
+| platform=android, state=review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure, handoff=false | android | partial | 2 |
 | platform=android, state=needsYou / longOptions / guardrail / terminalOnly / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/PhoneHome/`, 2×, not committed):
@@ -41,6 +41,10 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=ios, state=reviewOffline, handoff=false | light | `PhoneHome/platform-ios__state-reviewOffline__handoff-false.light.png` |
 | platform=ios, state=reviewAnswered, handoff=false | dark | `PhoneHome/platform-ios__state-reviewAnswered__handoff-false.dark.png` |
 | platform=ios, state=reviewAnswered, handoff=false | light | `PhoneHome/platform-ios__state-reviewAnswered__handoff-false.light.png` |
+| platform=ios, state=reviewNotSent, handoff=false | dark | `PhoneHome/platform-ios__state-reviewNotSent__handoff-false.dark.png` |
+| platform=ios, state=reviewNotSent, handoff=false | light | `PhoneHome/platform-ios__state-reviewNotSent__handoff-false.light.png` |
+| platform=ios, state=nothingLeft, handoff=false | dark | `PhoneHome/platform-ios__state-nothingLeft__handoff-false.dark.png` |
+| platform=ios, state=nothingLeft, handoff=false | light | `PhoneHome/platform-ios__state-nothingLeft__handoff-false.light.png` |
 | platform=ios, state=failure, handoff=false | dark | `PhoneHome/platform-ios__state-failure__handoff-false.dark.png` |
 | platform=ios, state=failure, handoff=false | light | `PhoneHome/platform-ios__state-failure__handoff-false.light.png` |
 | platform=ios, state=needsYou, handoff=false | dark | `PhoneHome/platform-ios__state-needsYou__handoff-false.dark.png` |
@@ -83,6 +87,10 @@ State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/P
 | platform=android, state=reviewOffline, handoff=false | light | `PhoneHome/platform-android__state-reviewOffline__handoff-false.light.png` |
 | platform=android, state=reviewAnswered, handoff=false | dark | `PhoneHome/platform-android__state-reviewAnswered__handoff-false.dark.png` |
 | platform=android, state=reviewAnswered, handoff=false | light | `PhoneHome/platform-android__state-reviewAnswered__handoff-false.light.png` |
+| platform=android, state=reviewNotSent, handoff=false | dark | `PhoneHome/platform-android__state-reviewNotSent__handoff-false.dark.png` |
+| platform=android, state=reviewNotSent, handoff=false | light | `PhoneHome/platform-android__state-reviewNotSent__handoff-false.light.png` |
+| platform=android, state=nothingLeft, handoff=false | dark | `PhoneHome/platform-android__state-nothingLeft__handoff-false.dark.png` |
+| platform=android, state=nothingLeft, handoff=false | light | `PhoneHome/platform-android__state-nothingLeft__handoff-false.light.png` |
 | platform=android, state=failure, handoff=false | dark | `PhoneHome/platform-android__state-failure__handoff-false.dark.png` |
 | platform=android, state=failure, handoff=false | light | `PhoneHome/platform-android__state-failure__handoff-false.light.png` |
 | platform=android, state=needsYou, handoff=false | dark | `PhoneHome/platform-android__state-needsYou__handoff-false.dark.png` |
@@ -175,6 +183,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “{{q}}”
 - if `{{review}}`
   - component **ReviewCard**
+- if `{{note}}`
+  - section aria-label=“{{note.title}}”
+    - h2 “{{note.title}}”
+    - p role=“status” “{{note.text}}”
+    - button type=“button” “{{note.button}}”
 - if `{{settled}}`
   - component **ReviewCard**
 - if `{{failure}}`
@@ -273,6 +286,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Left open on MacBook Pro”
 - “Next”
 - “To look at”
+- “Fix Safari pay click”
+- “Not sent. Nothing is left to decide here.”
+- “Close”
 - “Nothing needs you”
 - “thing needs you”
 - “things need you”

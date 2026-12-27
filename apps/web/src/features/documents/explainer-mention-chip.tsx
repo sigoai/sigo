@@ -86,7 +86,7 @@ function LiveExplainerMentionChip({
             workspaceId={item.entryId ? ctx.workspace.id : undefined}
           />
           <span className="font-semibold">{item.title}</span>
-          <span className="text-caption text-fg-muted">
+          <span className="text-label text-fg-muted">
             {item.authorName}
             {item.formerMember ? ", former member" : ""} / v{item.version}
           </span>

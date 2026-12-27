@@ -13,7 +13,7 @@ export function grantLevelsOf(kind: ConnectionKind): readonly ConnectionGrantLev
   return kind === "owner_added" ? ["off", "write"] : CONNECTION_GRANT_LEVELS;
 }
 
-/** What a Bot may do with a connection, as the owner reads it (decision 0213). */
+/** What a Bot may do with a connection, as the owner reads it (decision 0218). */
 export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
   switch (level) {
     case "off":

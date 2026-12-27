@@ -5,7 +5,7 @@ import type {
 } from "../contract.ts";
 import type { ConnectionRow } from "./connection-list.ts";
 
-// The Connectors page of Settings: who uses a sign-in, and what ending it says (decision 0213).
+// The Connectors page of Settings: who uses a sign-in, and what ending it says (decision 0218).
 
 /** A Bot that uses a connection, and what it may do. */
 export interface ConnectionUse {

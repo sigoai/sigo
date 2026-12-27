@@ -41,7 +41,12 @@ const entry: InboxEntry = {
   request: null,
   mark: { read: true, snoozedUntil: null, remindedAt: null, muted: false },
 };
-const loan = { botId: "iris", botName: "Iris", avatar: { seed: 5, tone: 2 }, answering: false };
+const loan = {
+  botId: "iris",
+  botName: "Iris",
+  avatar: { seed: 5, tone: 2 },
+  answering: false,
+} as const;
 const lendable = {
   agentName: "Claude Code",
   permissionMode: AgentPermissionMode.DOES_NOT_ASK,
@@ -153,6 +158,19 @@ test("a refusal asks the computer again and shows why", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "New Bot…" }));
   expect(onNewBot).toHaveBeenCalledWith("mac");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a refusal without a reason says that nothing was lent", async () => {
+  show((method) => {
+    if (method === "CheckLendable") return lendable;
+    throw new DaemonRpcError(StatusCode.FAILED_PRECONDITION, "cannot_lend", "Changed.");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Lend to a Bot…" }));
+  fireEvent.click(await lendButton());
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "Not lent. Look at the terminal and try again.",
+  );
 });
 
 test("an offline computer is not asked, and the dialog says when it can be", async () => {

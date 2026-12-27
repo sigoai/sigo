@@ -31,7 +31,7 @@ function SharedCard({
           workspaceId={item.workspaceId}
         />
         <span className="block truncate px-0.5 pt-3 text-body-lg font-semibold">{item.title}</span>
-        <span className="mt-0.5 block truncate px-0.5 text-body-sm text-fg-muted">
+        <span className="mt-0.5 block truncate px-0.5 text-label text-fg-muted">
           {item.formerMember
             ? `by ${item.authorName}, former member`
             : `By ${item.authorName} · v${item.version}`}

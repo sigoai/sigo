@@ -53,10 +53,10 @@ export interface AgentRequestCardProps {
 export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequestCardProps) {
   const { ask, state, waiting, taskTitle, about, guardrail } = request;
   const questions = ask.kind === "questions" ? ask.questions : [];
-  const { step, last, chosen, choose, submit, back } = useRequestSteps(questions, (answers) =>
-    onAnswer({ kind: "answer", answers }),
+  const { step, last, chosen, choose, words, write, canSubmit, submit, back } = useRequestSteps(
+    questions,
+    (answers) => onAnswer({ kind: "answer", answers }),
   );
-  const [words, setWords] = useState<string>();
   const [fullText, setFullText] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const section = useRef<HTMLElement>(null);
@@ -83,9 +83,7 @@ export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequest
   const typing = words !== undefined;
 
   function send() {
-    if (!ready || (!words?.trim() && chosen.length === 0)) return;
-    setWords(undefined);
-    submit(words ?? "");
+    if (ready) submit();
   }
 
   function pick(option: number) {
@@ -142,10 +140,7 @@ export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequest
           <button
             type="button"
             aria-label={`Question ${step + 1} of ${questions.length}. Back to question ${step}`}
-            onClick={() => {
-              setWords(undefined);
-              back();
-            }}
+            onClick={back}
             className="mt-2.5 -mb-2 -ml-1.5 flex h-6 cursor-pointer items-center gap-1 self-start rounded-inner border-0 bg-transparent px-1.5 text-label text-fg-muted hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
           >
             <ChevronLeft aria-hidden="true" className="size-3" strokeWidth={2} />
@@ -186,9 +181,9 @@ export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequest
           label={own.label}
           value={words}
           readOnly={!ready}
-          onChange={setWords}
+          onChange={write}
           onSend={send}
-          onCancel={() => setWords(undefined)}
+          onCancel={() => write(undefined)}
         />
       )}
       {delivery?.state === "not_sent" && <CardProblem>Not sent. {delivery.reason}</CardProblem>}
@@ -219,7 +214,7 @@ export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequest
               <CardButton
                 tone="main"
                 shortcut={typing ? "field" : undefined}
-                disabled={!ready || (!words?.trim() && chosen.length === 0)}
+                disabled={!ready || !canSubmit}
                 onClick={send}
               >
                 {delivery?.state === "sending"
@@ -229,11 +224,11 @@ export function AgentRequestCard({ request, place, onAnswer, ref }: AgentRequest
             )}
             {own &&
               (typing ? (
-                <CardButton tone="plain" onClick={() => setWords(undefined)}>
+                <CardButton tone="plain" onClick={() => write(undefined)}>
                   Cancel
                 </CardButton>
               ) : (
-                <CardButton tone="second" disabled={!ready} onClick={() => setWords("")}>
+                <CardButton tone="second" disabled={!ready} onClick={() => write("")}>
                   {own.open}
                 </CardButton>
               ))}

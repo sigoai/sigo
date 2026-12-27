@@ -46,6 +46,10 @@ body{margin:0}
           <dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="resolved" when="20m" hint-size="100%,32px"></dc-import>
         </sc-if>
         <!-- A result: r1 stays as a line when r2 is there; what the Worktree still holds is said once, under the line of Accept -->
+        <sc-if value="{{talk.waits}}" hint-placeholder-val="{{ false }}">
+          <!-- Work that stands still although nobody has to decide anything: what it waits for and what ends the wait. Only the last can be ended here, so only it has a button -->
+          <ul aria-label="Waiting to go on" style="margin: 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; list-style: none; font-size: 13px; line-height: 20px"><sc-for list="{{talk.waits}}" as="w" hint-placeholder-count="4"><li style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="overflow-wrap: anywhere">{{w.title}}</span><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{w.text}}</span></span><sc-if value="{{w.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}}">{{w.button}}</button></sc-if></li></sc-for></ul>
+        </sc-if>
         <sc-for list="{{talk.reviews}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.again}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{talk.again}}</div></sc-if>
         <sc-if value="{{talk.then}}" hint-placeholder-val="{{ true }}"><p style="{{s.p}}">{{talk.then}}</p></sc-if>
@@ -113,11 +117,11 @@ body{margin:0}
   <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","question","failure","reconnect","connect","turnOn","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","waits","question","failure","reconnect","connect","turnOn","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // guardrail, review, question, failure: a card waits. reconnect, connect, turnOn: it waits for a service (decision 0213). reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. working: nothing waits. modelError, interrupted: a turn ended without an answer.
+    // guardrail, review, question, failure: a card waits. reconnect, connect, turnOn: it waits for a service (decision 0218). reviewOffline: its computer cannot be reached. superseded: r2 took the place of r1. leftover: r1 is accepted, and the Worktree holds more. waits: agents that stand still without a decision to make. working: nothing waits. modelError, interrupted: a turn ended without an answer.
     // offline: the Bot's computer cannot be reached. outOfTime: the cloud computer is used up for today. noModel to keyRejected: its model cannot answer now (board ModelNeededCard).
     // loading and loadingLong; notLoaded, updateNeeded and deleted have no conversation to show
     const state = this.props.fresh === 'answering' ? 'working' : this.props.state ?? 'guardrail';
@@ -148,6 +152,12 @@ class Component extends DCLogic {
       reconnect: { ...pay, again: 'What is still open in Linear for Payments v2?', then: 'I am looking it up.', card: card('reconnect', true) },
       connect: { ...pay, again: 'Compare the checkout page with our spec: notion.so/payments/checkout-spec', then: 'I can’t open that page yet.', card: card('connect', true) },
       turnOn: { ...pay, again: 'Compare the checkout page with our spec: notion.so/payments/checkout-spec', then: 'I can’t open that page yet.', card: card('turnOn', true) },
+      waits: { ...pay, waits: [
+        { title: 'Let two coupons work together', text: 'Queued · Starts when another agent is finished' },
+        { title: 'Release notes for 0.2.0', text: 'Waiting for agent limit · Goes on at 14:30' },
+        { title: 'Update Vite to 7.2', text: 'Its terminal cannot be reached · Goes on by itself when it can' },
+        { title: 'Fix Safari pay click', text: 'Your text is in the agent’s message field · Send or clear it, and the agent goes on', button: 'Open terminal' },
+        { title: 'Tidy the settings page', text: 'Sigo cannot read the agent’s message field · Open the terminal to see what it waits for', button: 'Open terminal' }] },
       working: { ...pay, again: 'Now make the checkout page open faster.', then: 'I am measuring what makes it slow first.', now: 'Measuring the checkout page' },
       modelError: { ...pay, again: 'Write the release notes for 0.2.0 from what was merged.', card: card('question', false, 'model') },
       interrupted: { ...pay, card: card('question', false, 'interrupted') },
@@ -206,7 +216,7 @@ class Component extends DCLogic {
         panelButton: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); ' + (open ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);'),
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
-        p: 'margin: 0; text-wrap: pretty;', bar: 'height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);', filled: capsule(true)
+        p: 'margin: 0; text-wrap: pretty;', bar: 'height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);', filled: capsule(true), small: capsule(false).replace('height: 32px', 'height: 28px')
       }
     };
   }

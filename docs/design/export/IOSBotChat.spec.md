@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:63e00498dba87109`
+- Source hash: `sha256:a3e9da244207dbb0`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / note / notSent / question / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / model / modelProblem / answers / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | "guardrail" |
+| `state` | enum | guardrail / note / notSent / question / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / taskDetails / model / modelProblem / answers / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | "guardrail" |
 | `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=guardrail / answered / answeredElsewhere / tasks | ios | partial | 0 |
+| platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 0 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelProblem | ios | partial | 0 |
@@ -35,6 +35,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=reconnect / turnOn / connect | android | not-started | 0 |
 | platform=android, state=guardrail / question | android | not-started | 0 |
 | platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | ios | not-started | 0 |
+| platform=ios, state=waits | ios | partial | 0 |
+| platform=android, state=waits | android | partial | 0 |
 | platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
@@ -49,6 +51,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=answeredElsewhere | light | `IOSBotChat/platform-ios__state-answeredElsewhere.light.png` |
 | platform=ios, state=tasks | dark | `IOSBotChat/platform-ios__state-tasks.dark.png` |
 | platform=ios, state=tasks | light | `IOSBotChat/platform-ios__state-tasks.light.png` |
+| platform=ios, state=taskDetails | dark | `IOSBotChat/platform-ios__state-taskDetails.dark.png` |
+| platform=ios, state=taskDetails | light | `IOSBotChat/platform-ios__state-taskDetails.light.png` |
 | platform=ios, state=loading | dark | `IOSBotChat/platform-ios__state-loading.dark.png` |
 | platform=ios, state=loading | light | `IOSBotChat/platform-ios__state-loading.light.png` |
 | platform=ios, state=loadingSlow | dark | `IOSBotChat/platform-ios__state-loadingSlow.dark.png` |
@@ -149,6 +153,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=failure | light | `IOSBotChat/platform-ios__state-failure.light.png` |
 | platform=ios, state=answers | dark | `IOSBotChat/platform-ios__state-answers.dark.png` |
 | platform=ios, state=answers | light | `IOSBotChat/platform-ios__state-answers.light.png` |
+| platform=ios, state=waits | dark | `IOSBotChat/platform-ios__state-waits.dark.png` |
+| platform=ios, state=waits | light | `IOSBotChat/platform-ios__state-waits.light.png` |
+| platform=android, state=waits | dark | `IOSBotChat/platform-android__state-waits.dark.png` |
+| platform=android, state=waits | light | `IOSBotChat/platform-android__state-waits.light.png` |
 | platform=android, state=review | dark | `IOSBotChat/platform-android__state-review.dark.png` |
 | platform=android, state=review | light | `IOSBotChat/platform-android__state-review.light.png` |
 | platform=android, state=reviewEnd | dark | `IOSBotChat/platform-android__state-reviewEnd.dark.png` |
@@ -171,6 +179,7 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 - **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
 - **ReviewCard** (theme={{theme}}, platform={{platform}}, state={{m.review}}, checks={{m.checks}}, when={{m.when}}, revision={{m.revision}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=24)
+- **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
 
 ## Token
@@ -192,6 +201,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - component **BotDecisionCard**
       - if `{{m.review}}`
         - component **ReviewCard**
+      - if `{{m.waits}}`
+        - ul aria-label=“Waiting to go on”
+          - each `{{m.waits}}` as `w`
+            - li
+              - “{{w.title}}”
+              - “{{w.text}}”
+              - if `{{w.button}}`
+                - button type=“button” “{{w.button}}”
       - if `{{m.working}}`
         - p role=“status” “{{m.working}}”
     - if `{{said}}`
@@ -251,6 +268,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p role=“status” “{{sheet.notice}}”
       - if `{{sheet.main}}`
         - button type=“button” “{{sheet.main}}”
+      - if `{{sheet.details}}`
+        - component **BotLendCard**
       - each `{{sheet.groups}}` as `g`
         - if `{{g.label}}`
           - h3 “{{g.label}}”
@@ -264,6 +283,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.line}}` “{{r.line}}”
             - if `{{r.needs}}`
               - span role=“img” aria-label=“Needs you”
+              - span role=“button” aria-label=“Details of {{r.name}}”
+                - svg
             - if `{{r.runs}}`
               - svg
             - if `{{r.time}}` “{{r.time}}”
@@ -277,6 +298,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Chat with {{who.name}}”
+- “Waiting to go on”
 - “Loading”
 - “Add a picture”
 - “Message {{who.name}}”
@@ -286,6 +308,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “More”
 - “Close”
 - “Needs you”
+- “Details of {{r.name}}”
 
 ### Script (default data and state-switched copy)
 
@@ -308,6 +331,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “I found it. Safari holds the click back until the payment window is ready.”
 - “Show the total on the button too.”
 - “Done. I had it checked again, with VoiceOver this time.”
+- “I asked the agent for your changes.”
+- “Let two coupons work together”
+- “Queued · Starts when another agent is finished”
+- “Release notes for 0.2.0”
+- “Waiting for agent limit · Goes on at 14:30”
+- “Update Vite to 7.2”
+- “Its terminal cannot be reached · Goes on by itself when it can”
+- “Fix Safari pay click”
+- “Your text is in the agent’s message field · Send or clear it, and the agent goes on”
+- “Open terminal”
+- “Tidy the settings page”
+- “Sigo cannot read the agent’s message field · Open the terminal to see what it waits for”
 - “Update Vite to 7.2, please.”
 - “Adding the index”
 - “Reading 14 merged pull requests”
@@ -336,7 +371,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Orders page is slow”
 - “Add an index to the orders table?”
 - “Working”
-- “Release notes for 0.2.0”
 - “Done”
 - “Fix the Safari pay click”
 - “You accepted it”
@@ -397,7 +431,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Answers”
 - “For me”
 - “M4 5h16v11H9l-5 4z”
-- “Open terminal”
 - “m5 7 5 5-5 5M12.500 18H19”
 - “Start fresh…”
 - “M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500”

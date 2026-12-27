@@ -116,3 +116,28 @@ async fn blocked_machines_and_clean_shutdown_keep_state_isolated() {
     streams.close_all().await;
     let _ = std::fs::remove_dir_all(&state);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_core_runs_when_something_listens_on_a_socket_even_without_an_answer() {
+    let state = temp_state_dir("sigo-ts-runs");
+    let (mute, dead) = (state.join("mute.sock"), state.join("dead.sock"));
+    let listener = std::os::unix::net::UnixListener::bind(&mute).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(&dead).unwrap());
+    let runs = async |sockets: Vec<PathBuf>| {
+        let port = FakeCoreHostPort {
+            sockets,
+            ..FakeCoreHostPort::new(false)
+        };
+        TerminalStreams::new(Config::new(state.clone()), Arc::new(port))
+            .is_core_running()
+            .await
+    };
+    assert!(!runs(Vec::new()).await);
+    assert!(!runs(vec![state.join("absent.sock"), dead.clone()]).await);
+    // Longer than a socket address can be.
+    assert!(!runs(vec![state.join("a".repeat(200))]).await);
+    assert!(runs(vec![dead, mute]).await);
+    drop(listener);
+    let _ = std::fs::remove_dir_all(&state);
+}

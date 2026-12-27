@@ -1,4 +1,4 @@
-import { type JSX, signal, Text, type ViewRef } from "nsh";
+import { type JSX, signal, Text, type ViewRef, split } from "nsh";
 import { Button as NshButton } from "nsh/base";
 
 import { AttentionDot } from "./AttentionDot.tsx";
@@ -63,6 +63,14 @@ const ICON_TONE_BY_VARIANT: Readonly<Record<ButtonVariant, IconTone>> = {
  * Semantic desktop button primitive with squircle corners and system arrow cursor.
  */
 export function Button(props: ButtonProps) {
+  const [passed] = split(props, [
+    "disabled",
+    "selected",
+    "accessibilityLabel",
+    "tooltip",
+    "testID",
+    "onPress",
+  ]);
   const variant = () => props.variant ?? "secondary";
   const size = () => props.size ?? "md";
   const classes = () => {
@@ -75,17 +83,7 @@ export function Button(props: ButtonProps) {
   };
 
   return (
-    <NshButton
-      class={classes()}
-      {...(props.disabled !== undefined && { disabled: props.disabled })}
-      {...(props.selected !== undefined && { selected: props.selected })}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.tooltip !== undefined && { tooltip: props.tooltip })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onPress !== undefined && { onPress: props.onPress })}
-    >
+    <NshButton class={classes()} {...passed}>
       {props.icon !== undefined ? (
         <Icon
           name={props.icon}
@@ -152,6 +150,7 @@ export interface CapsuleButtonProps {
 
 /** Round button of a message in a pane and of an empty page (`PaneCard`, `DeskShell`). */
 export function CapsuleButton(props: CapsuleButtonProps) {
+  const [passed] = split(props, ["testID", "ref"]);
   const size = () => CAPSULE_SIZES[props.size ?? "sm"];
   const idleWidth = signal(0);
   return (
@@ -164,8 +163,7 @@ export function CapsuleButton(props: CapsuleButtonProps) {
       onLayout={(event) => {
         if (!props.busy) idleWidth.set(event.bounds.size.width);
       }}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.ref !== undefined && { ref: props.ref })}
+      {...passed}
       onPress={() => {
         if (!props.busy) props.onPress();
       }}
@@ -221,6 +219,19 @@ const ICON_BUTTON_SIZE: Readonly<Record<ButtonSize, string>> = {
  * Square semantic icon-only button with required accessibility label.
  */
 export function IconButton(props: IconButtonProps) {
+  const [passed] = split(props, [
+    "disabled",
+    "selected",
+    "tooltip",
+    "testID",
+    "onFocus",
+    "onPress",
+  ]);
+  const toggle = props.pressed !== undefined && {
+    get accessibilityState() {
+      return { pressed: props.pressed === true };
+    },
+  };
   const variant = () => props.variant ?? "ghost";
   const size = () => props.size ?? "md";
   const classes = () => {
@@ -235,13 +246,8 @@ export function IconButton(props: IconButtonProps) {
     <NshButton
       class={classes()}
       accessibilityLabel={props.accessibilityLabel}
-      {...(props.disabled !== undefined && { disabled: props.disabled })}
-      {...(props.selected !== undefined && { selected: props.selected })}
-      {...(props.pressed !== undefined && { accessibilityState: { pressed: props.pressed } })}
-      {...(props.tooltip !== undefined && { tooltip: props.tooltip })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onFocus !== undefined && { onFocus: props.onFocus })}
-      {...(props.onPress !== undefined && { onPress: props.onPress })}
+      {...passed}
+      {...toggle}
     >
       <Icon
         name={props.icon}
@@ -268,6 +274,7 @@ export interface ExternalLinkProps {
  * the accent has no hue and color alone no longer says "link" (Decision 0176).
  */
 export function ExternalLink(props: ExternalLinkProps) {
+  const [passed] = split(props, ["disabled", "testID", "onPress"]);
   const classes = () => {
     const base =
       "flex-row items-center gap-1 text-accent cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-line-focus";
@@ -279,11 +286,9 @@ export function ExternalLink(props: ExternalLinkProps) {
       role="link"
       class={classes()}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      {...(props.disabled !== undefined && { disabled: props.disabled })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onPress !== undefined && { onPress: props.onPress })}
+      {...passed}
     >
-      <Text class="text-accent text-(--text-body-sm) underline select-none">{props.label}</Text>
+      <Text class="text-accent text-(--text-label) underline select-none">{props.label}</Text>
       {props.trailingIcon !== undefined ? (
         <Icon name={props.trailingIcon} size="xs" tone="accent" />
       ) : null}

@@ -220,7 +220,7 @@ export function DeleteAccountSection({
       <h2 id="delete-account-title" className="m-0 text-body-lg font-semibold text-fg">
         Delete account
       </h2>
-      <p className="m-0 text-body-sm">
+      <p className="m-0 text-label leading-4.5">
         All computers on your account will be unlinked and sign-in records will be deleted. This
         cannot be undone. Trusted devices on your computers are not affected.
       </p>

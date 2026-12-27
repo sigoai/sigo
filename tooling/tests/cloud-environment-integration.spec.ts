@@ -389,7 +389,8 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       expect(readyExport.status).toBe("ready");
       if (readyExport.status !== "ready") throw new Error("Expected ready export");
       expect(readyExport.interruptedTaskIds).toContain(runningTask.id);
-      expect(readyExport.pendingAcceptancePreservedCount).toBe(1);
+      // The result that waits, and the question how to go on with the Task that was stopped.
+      expect(readyExport.pendingAcceptancePreservedCount).toBe(2);
 
       await stageEncryptedMigrationBundle(cloudOptions, readyExport.migrationId, {
         ciphertext: readyExport.ciphertext,
@@ -438,10 +439,10 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
           (item) => item.kind === "activity_summary" && item.label.startsWith("Migrated from "),
         ),
       ).toBe(true);
-      const movedTasks = await listLocalTasks(cloudComp.rpc, localBotId);
+      const { tasks: movedTasks } = await listLocalTasks(cloudComp.rpc, localBotId);
       const states = Object.fromEntries(movedTasks.map(({ id, state }) => [id, state]));
       expect(states).toEqual({
-        [runningTask.id]: "nobody_working",
+        [runningTask.id]: "needs_you",
         [pendingAcceptanceTask.id]: "needs_you",
       });
 

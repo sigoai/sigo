@@ -143,6 +143,7 @@ function DesktopWebTabContent({
             sharedExplainer={target.sharedExplainer}
             taskLabel={target.taskLabel}
             taskStatus={target.taskStatus}
+            taskView={target.taskView}
           />
         </main>
       </DesktopPageCard>

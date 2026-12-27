@@ -58,9 +58,9 @@ export function ExplainerCommentComposer({
         ref={input}
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-body-sm">Comment</span>
+        <span className="text-label">Comment</span>
         <div className="flex items-center gap-2">
-          <span id={audienceId} className="text-body-sm text-fg-muted">
+          <span id={audienceId} className="text-label text-fg-muted">
             {workspaceName} can read this
           </span>
           <Button
@@ -76,7 +76,7 @@ export function ExplainerCommentComposer({
         </div>
       </div>
       {failed && (
-        <p role="alert" className="m-0 text-body-sm">
+        <p role="alert" className="m-0 text-label leading-4.5">
           Could not post the comment.
         </p>
       )}
@@ -142,11 +142,11 @@ export function ExplainerCommentThreads({
   }
   return (
     <>
-      <p className="my-2 text-body-sm text-fg-muted">
+      <p className="my-2 text-label leading-4.5 text-fg-muted">
         Everyone in {workspaceName} can read and reply.
       </p>
       {onAskAgent && selectedThreads.length > 1 && (
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-card bg-fill-selected p-2.5 text-body-sm">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-card bg-fill-selected p-2.5 text-label leading-4.5">
           <span>{selectedThreads.length} comments selected</span>
           <div className="flex items-center gap-1.5">
             <Button
@@ -168,7 +168,7 @@ export function ExplainerCommentThreads({
         </div>
       )}
       {(comments.failed || mutation.isError) && (
-        <p role="status" className="text-body-sm text-fg-muted">
+        <p role="status" className="text-label leading-4.5 text-fg-muted">
           Could not load or update comments.
         </p>
       )}
@@ -179,7 +179,7 @@ export function ExplainerCommentThreads({
       )}
       {unresolved.map(render)}
       {resolved.length > 0 && (
-        <details className="text-body-sm text-fg-muted">
+        <details className="text-label leading-4.5 text-fg-muted">
           <summary className="cursor-pointer py-2">{resolved.length} resolved</summary>
           {resolved.map(render)}
         </details>
@@ -225,7 +225,7 @@ function CommentThread({
       aria-label="Comment thread"
       data-comment-thread-id={item.id}
     >
-      <div className="flex items-start gap-1.5 text-body-sm text-fg-muted">
+      <div className="flex items-start gap-1.5 text-label text-fg-muted">
         {canSelectForMerge && (
           <input
             type="checkbox"
@@ -277,7 +277,7 @@ function CommentThread({
                 </span>
                 <time
                   dateTime={new Date(message.createdAt).toISOString()}
-                  className="text-body-sm text-fg-muted"
+                  className="text-label text-fg-muted"
                 >
                   {new Date(message.createdAt).toLocaleTimeString(undefined, {
                     hour: "numeric",
@@ -293,7 +293,7 @@ function CommentThread({
               <Button type="button" size="small" variant="secondary" onClick={onAskAgent}>
                 Ask agent
               </Button>
-              <span className="text-body-sm text-fg-subtle">You can edit it before sending</span>
+              <span className="text-label text-fg-subtle">You can edit it before sending</span>
             </div>
           )}
           {item.resolvedAt === null && <CommentReply pending={pending} send={send} />}
@@ -327,7 +327,7 @@ function CommentReply({
       <textarea
         aria-label="Reply"
         placeholder="Reply..."
-        className="min-w-0 flex-1 resize-y bg-transparent text-body-sm"
+        className="min-w-0 flex-1 resize-y bg-transparent text-label leading-4.5"
         rows={1}
         maxLength={MAX_EXPLAINER_COMMENT_LENGTH}
         value={reply}

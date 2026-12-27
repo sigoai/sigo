@@ -43,7 +43,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{task}}" hint-placeholder-val="{{ true }}">
-    <header style="{{s.head}}"><span style="flex: 1; min-width: 0">{{task.what}}</span><time style="{{s.small}} flex: none">{{task.time}}</time></header>
+    <header style="{{s.head}}"><span style="flex: 1; min-width: 0">{{task.what}}</span><time style="{{s.small}} flex: none">{{task.time}}</time><sc-if value="{{task.close}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Close" class="blc-quiet" style="{{s.remove}} margin: -4px -8px -4px 0;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if></header>
     <sc-if value="{{task.reading}}" hint-placeholder-val="{{ false }}">
       <p role="status" style="{{s.reading}}"><span style="background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{task.reading}}</span></p>
     </sc-if>
@@ -75,16 +75,17 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["candidates","candidateGone","candidatesNone","candidatesOffline","lent","lentElsewhere","reading","draft","draftWaits","given","edit","editConflict","takenBack","taskOffline"],"default":"candidates"},"$preview":{"width":680,"height":740}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["candidates","candidateGone","candidatesNone","candidatesOffline","lent","lentElsewhere","reading","draft","draftWaits","given","edit","editConflict","takenBack","lost","taskOffline","handed","asks","nobody","handedOffline"],"default":"candidates"},"$preview":{"width":680,"height":740}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk';
     const phone = platform !== 'desk', ios = platform === 'ios', strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     // candidates: what the Bot proposes. candidateGone: one ended before it was chosen. candidatesNone: nothing on this computer can be lent. candidatesOffline and taskOffline: the computer of the Bot is away.
     // lent, lentElsewhere: the proposal is settled and one line stays. reading: the loan has begun and the Bot reads the conversation. draft: the Task, before the agent has it. draftWaits: the owner has text in the field of the terminal, so the Bot does not type.
-    // given: the agent has the requirements. edit, editConflict: the same card with fields. takenBack: the loan ended, the Task is still open, so it says what can be done
+    // given: the agent has the requirements. edit, editConflict: the same card with fields. takenBack, lost: the person took the terminal back, or its agent ended. The Task is still open, so it says what can be done
+    // handed, asks, nobody, handedOffline: a Task that the Bot handed out, opened from Bot home (DeskBotMaterials, IOSBotChat) or from its card over a page (DeskNeedsYou). The same words and fields, with who works on it in the first line. nobody: the Bot has to be told what to do next
     const state = this.props.state ?? 'candidates', is = (...names) => names.includes(state);
-    const settled = is('lent', 'lentElsewhere'), offline = is('candidatesOffline', 'taskOffline');
+    const settled = is('lent', 'lentElsewhere'), offline = is('candidatesOffline', 'taskOffline', 'handedOffline'), handed = is('handed', 'asks', 'nobody', 'handedOffline');
     const quietText = phone ? 'var(--fg-muted)' : 'var(--fg-subtle)';
     const body = phone ? 'font-size: 16px; line-height: 22px;' : 'font-size: 14px; line-height: 21px;', small = phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;', mid = phone ? 'font-size: 15px; line-height: 20px;' : 'font-size: 13px; line-height: 20px;';
     const button = (text, filled, off) => ({ text, off: !!off, style: 'display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; '
@@ -99,21 +100,21 @@ class Component extends DCLogic {
         others: 'Metrics API cannot be lent here. It is on vps-tokyo, and PR acceptance looks after terminals on MacBook Pro only.' };
     const editing = is('edit', 'editConflict');
     const task = pick || settled ? null : {
-      what: 'Task for SIGO-13 wrap-up', time: { reading: 'now', draft: '1m', draftWaits: '4m' }[state] ?? '9m', edit: editing, shown: !editing && !is('reading'), reading: is('reading') ? 'Reading the conversation' : '',
+      what: { handed: 'Working', asks: 'Needs you', nobody: 'Nobody working', handedOffline: 'Working' }[state] ?? 'Task for SIGO-13 wrap-up', time: handed ? '' : { reading: 'now', draft: '1m', draftWaits: '4m' }[state] ?? '9m', close: handed, edit: editing, shown: !editing && !is('reading'), reading: is('reading') ? 'Reading the conversation' : '',
       title: 'Finish the mobile sub-tickets of SIGO-13', about: 'Check the four merged sub-tickets and write down what was not tested.', checks: ['SIGO-19 to SIGO-22 are merged', 'pnpm check passes', 'The Android items are marked as unverified'],
-      says: { reading: 'PR acceptance already answers this agent.', draft: 'The agent gets this when it next waits for a message. Until then it goes on with what it does.', draftWaits: 'Your text is in the message field of the terminal. The agent gets this Task after you send or clear it.', given: 'The agent got this 2 minutes ago.', takenBack: 'You took the terminal back. Its agent goes on, and nobody works on this Task now.' }[state] ?? ''
+      says: { reading: 'PR acceptance already answers this agent.', draft: 'The agent gets this when it next waits for a message. Until then it goes on with what it does.', draftWaits: 'Your text is in the message field of the terminal. The agent gets this Task after you send or clear it.', given: 'The agent got this 2 minutes ago.', takenBack: 'You took the terminal back. Its agent goes on, and nobody works on this Task now.', handed: 'The agent at work does not get what you change here. It counts from the next time that an agent starts on this Task.', nobody: 'Nobody works on this Task now. Tell PR acceptance what to do next, or cancel it.', lost: 'The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.' }[state] ?? ''
     };
     const buttons = pick ? (is('candidatesNone') ? [button('New terminal…')] : []) : settled || is('reading') ? (is('reading') ? [button('Take back')] : [])
       : editing ? [button(is('editConflict') ? 'Save mine' : 'Save', true), is('editConflict') ? button('Show the other') : button('Cancel')]
-        : is('takenBack') ? [button('Lend again…'), button('Cancel Task…')] : [button('Edit', false, offline), button('Take back', false, offline)];
-    const quiet = pick && !is('candidatesNone') ? 'None of these' : editing || is('candidatesNone') || settled ? '' : 'Open terminal';
+        : is('nobody') ? [button('Tell PR acceptance what to do…'), button('Edit'), button('Cancel Task…')] : handed ? [button('Edit', false, offline), button('Cancel Task…', false, offline)] : is('takenBack', 'lost') ? [button('Lend again…'), button('Cancel Task…')] : [button('Edit', false, offline), button('Take back', false, offline)];
+    const quiet = pick && !is('candidatesNone') ? 'None of these' : editing || is('candidatesNone', 'nobody') || settled ? '' : handed ? 'Show in chat' : 'Open terminal';
     const line = ' resize: none; ' + (phone ? 'height: 66px; padding-top: 11px;' : 'height: 36px; padding-top: 7px;');
     const field = 'box-sizing: border-box; min-width: 0; width: 100%; padding: 0 ' + (phone ? 14 : 12) + 'px; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(' + (phone ? '--line' : '--line-well') + '); color: var(--fg); font: inherit; font-weight: 400; ' + body;
     return {
       theme, platform, lines: phone ? 2 : 1, mark: phone ? 24 : 18, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       label: pick ? pick.title : task ? 'Task: ' + task.title : 'Lent SIGO-13 wrap-up', pick, task, buttons, quiet, hasFoot: buttons.length > 0 || !!quiet,
       line: settled ? { result: 'Lent', title: 'SIGO-13 wrap-up', note: is('lent') ? '2m' : 'on iPhone · 2m' } : null,
-      offline: is('candidatesOffline') ? 'You can lend a terminal when MacBook Pro is back.' : is('taskOffline') ? 'You can change this or take the terminal back when MacBook Pro is back.' : '',
+      offline: is('candidatesOffline') ? 'You can lend a terminal when MacBook Pro is back.' : is('handedOffline') ? 'You can change or cancel this when MacBook Pro is back.' : is('taskOffline') ? 'You can change this or take the terminal back when MacBook Pro is back.' : '',
       problem: is('editConflict') ? 'This Task was changed on iPhone meanwhile. Your text is still here.' : '',
       s: {
         root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)') + '; ' + mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '

@@ -47,10 +47,11 @@ function rows(): FilesRailEntrySliceVm[] {
   return ALL.filter((row) => {
     const parts = row.path.split("/");
     return parts.slice(1).every((_, index) => expanded.has(parts.slice(0, index + 1).join("/")));
-  }).map((row) => ({
-    ...row,
-    directory: row.directory ? { ...row.directory, expanded: expanded.has(row.path) } : null,
-  }));
+  }).map((row) =>
+    Object.assign({}, row, {
+      directory: row.directory ? { ...row.directory, expanded: expanded.has(row.path) } : null,
+    }),
+  );
 }
 
 const ready = makeFixtureFilesRailSlice("ready");

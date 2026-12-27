@@ -1,0 +1,280 @@
+import {
+  resolveTaskStatus,
+  type ManualOrderEdge,
+  type SubTaskProgress,
+  type TaskBoardMovePlan,
+  type TaskOrdering,
+  type TaskPriority,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
+import type { WorkspaceProject } from "@sigo/workspaces/contract";
+import { memo } from "react";
+
+import { TaskMoveMenuItems } from "./task-board-card-move-menu.tsx";
+import { ListDragRow, ListGroupDragNote } from "./task-list-drag-feedback.tsx";
+import { TaskListGroupHeader } from "./task-list-group-header.tsx";
+import { taskOccurrence, virtualItemKey, type VirtualListItem } from "./task-list-items.ts";
+import {
+  useIsActiveTaskRow,
+  useTaskRowPicker,
+  type ActiveTaskRow,
+  type TaskListRowState,
+} from "./task-list-row-state.ts";
+import { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
+import type { TaskListMoveConfig, useTaskListMoves } from "./use-task-list-moves.ts";
+import type { useTaskListSelection } from "./use-task-list-selection.ts";
+
+type TaskItem = Extract<VirtualListItem, { kind: "task" }>;
+
+/** What every row of one list render shares. */
+export interface TaskListRowView {
+  readonly rowState: TaskListRowState;
+  readonly display: {
+    readonly tasksById: ReadonlyMap<string, TaskRow>;
+    readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
+    readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+    readonly statusById: ReadonlyMap<string, TaskStatusRow>;
+    readonly isProjectList: boolean;
+    readonly resolveActive: (selected: string | null) => ActiveTaskRow | null;
+  };
+  readonly actions: {
+    readonly toggleClosedGroup: (statusId: string) => void;
+    readonly toggleTask: (id: string) => void;
+    readonly onOpenTask: (task: TaskRow) => void;
+    readonly deleteTask: (task: TaskRow) => void;
+    readonly moveToEdge?:
+      | ((id: string, edge: ManualOrderEdge, occurrence?: string) => void)
+      | undefined;
+    readonly handleChangeStatus: (task: TaskRow, statusId: string) => void;
+    readonly handleChangePriority: (task: TaskRow, priority: TaskPriority) => void;
+    readonly handleChangeOwner: (task: TaskRow, ownerId: string | null) => void;
+    readonly handleChangeDueDate: (task: TaskRow, dueDate: string | null) => void;
+  };
+  readonly selection: ReturnType<typeof useTaskListSelection>;
+  readonly shared: Pick<
+    TaskListRowProps,
+    | "workspaceKey"
+    | "statuses"
+    | "members"
+    | "onOpenProject"
+    | "memberNameById"
+    | "canMutate"
+    | "labels"
+    | "now"
+  >;
+  readonly move: TaskListMoveConfig | undefined;
+  readonly moves: ReturnType<typeof useTaskListMoves>;
+  readonly ordering: TaskOrdering;
+  readonly movingIds: ReadonlySet<string>;
+  readonly movingColumns: ReadonlySet<string>;
+  /** The move that a drop at the current placement would make. */
+  readonly active: TaskBoardMovePlan | undefined;
+}
+
+export function TaskListItemRow({
+  item,
+  view,
+  preview = false,
+}: {
+  readonly item: TaskItem;
+  readonly view: TaskListRowView;
+  readonly preview?: boolean;
+}) {
+  const { rowState, display, actions, selection, shared, move, moves } = view;
+  const { task, depth } = item;
+  const occurrence = taskOccurrence(item);
+  const active = useIsActiveTaskRow(rowState, display.resolveActive, occurrence);
+  const picker = useTaskRowPicker(rowState, occurrence);
+  const source = moves.sources.get(occurrence);
+  const { moveToEdge } = actions;
+  const onMoveToEdge =
+    moveToEdge && depth === 0
+      ? (edge: ManualOrderEdge) => moveToEdge(task.id, edge, occurrence)
+      : undefined;
+
+  return (
+    <TaskListRow
+      task={task}
+      hierarchy={{
+        depth,
+        parent:
+          depth === 0 && task.parentTaskId !== null
+            ? display.tasksById.get(task.parentTaskId)
+            : undefined,
+        expanded: item.expanded,
+        onToggle: () => {
+          rowState.select(occurrence);
+          actions.toggleTask(task.id);
+        },
+        progress: display.progressByParent.get(task.id),
+      }}
+      {...shared}
+      status={resolveTaskStatus(task.statusId, display.statusById)}
+      project={
+        display.isProjectList || task.projectId === null
+          ? undefined
+          : display.projectsById.get(task.projectId)
+      }
+      selected={active}
+      excludedLabelId={item.section?.label?.id}
+      selection={
+        selection.enabled
+          ? {
+              checked: selection.ids.has(task.id),
+              visible: selection.selected.length > 0,
+              toggle: (range) => selection.toggleRow(task.id, range, occurrence),
+            }
+          : undefined
+      }
+      activePicker={picker}
+      onActivePickerChange={(kind) =>
+        kind ? rowState.openPicker(occurrence, kind) : rowState.closePicker()
+      }
+      onSelectRow={() => rowState.select(occurrence)}
+      onOpenTask={() => actions.onOpenTask(task)}
+      onChangeStatus={(statusId) => actions.handleChangeStatus(task, statusId)}
+      onChangePriority={(priority) => actions.handleChangePriority(task, priority)}
+      onChangeOwner={(ownerId) => actions.handleChangeOwner(task, ownerId)}
+      onChangeDueDate={(dueDate) => actions.handleChangeDueDate(task, dueDate)}
+      onDeleteTask={() => actions.deleteTask(task)}
+      onMoveToEdge={onMoveToEdge}
+      moveFocusId={preview ? undefined : occurrence}
+      movePreview={preview}
+      moveGhost={!preview && view.movingIds.has(task.id)}
+      onMoveKeyDown={
+        !preview && source && shared.canMutate && depth === 0
+          ? (event) =>
+              moves.keyboard.onKeyDown(event, {
+                occurrenceId: occurrence,
+                taskId: task.id,
+                cellId: source.column.id,
+                name: task.identifier ?? task.title,
+              })
+          : undefined
+      }
+      onMoveBlur={
+        moves.keyboard.lifted?.occurrenceId === occurrence ? moves.keyboard.cancel : undefined
+      }
+      moveMenu={
+        !preview && source && move && shared.canMutate ? (
+          <TaskMoveMenuItems
+            task={task}
+            column={source.column}
+            columns={moves.columns}
+            statuses={shared.statuses}
+            memberNameById={shared.memberNameById}
+            plan={(target) => moves.plan(occurrence, { columnId: target.id })}
+            onMove={move.onBoardMove}
+            onMoveToEdge={onMoveToEdge && ((_group, _id, edge) => onMoveToEdge(edge))}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
+function TaskListHeaderRow({
+  item,
+  columnId,
+  sortedSource,
+  view,
+}: {
+  readonly item: Exclude<VirtualListItem, TaskItem>;
+  readonly columnId: string | undefined;
+  readonly sortedSource: boolean;
+  readonly view: TaskListRowView;
+}) {
+  const { actions, selection, shared, move, moves, ordering } = view;
+  const target = moves.placement?.columnId === columnId;
+  return (
+    <>
+      <TaskListGroupHeader
+        item={item}
+        statuses={shared.statuses}
+        onToggleClosed={actions.toggleClosedGroup}
+        selection={
+          selection.enabled
+            ? selection.groupToggle(
+                item.kind === "project-header" ||
+                  item.kind === "label-header" ||
+                  item.kind === "property-header"
+                  ? item.taskIds
+                  : item.group.tasks.map(({ id }) => id),
+              )
+            : undefined
+        }
+      />
+      {moves.dragId && (
+        <ListGroupDragNote
+          target={target}
+          result={
+            target ? view.active : columnId ? moves.plan(moves.dragId, { columnId }) : undefined
+          }
+          sortedSource={sortedSource}
+          ordering={ordering}
+          onSwitchToManual={move?.onSwitchToManual}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * One positioned row. `memo` is deliberate: the canvas renders for every row that scrolls past, and React Compiler does not
+ * cache elements made in a loop. Without it, 10,000 Tasks cost 24 ms of script for each row scrolled in a production
+ * build; with it, under 3 ms.
+ */
+export const TaskListCanvasRow = memo(function TaskListCanvasRow({
+  item,
+  index,
+  top,
+  columnId,
+  view,
+}: {
+  readonly item: VirtualListItem;
+  readonly index: number;
+  readonly top: number;
+  readonly columnId: string | undefined;
+  readonly view: TaskListRowView;
+}) {
+  const { move, moves, ordering, rowState, shared } = view;
+  const id = item.kind === "task" ? taskOccurrence(item) : virtualItemKey(item, index);
+  const sortedSource =
+    ordering !== "manual" && columnId !== undefined && view.movingColumns.has(columnId);
+  const refused =
+    moves.dragId !== null &&
+    columnId !== undefined &&
+    !sortedSource &&
+    !moves.plan(moves.dragId, { columnId }).allowed;
+  return (
+    <ListDragRow
+      id={id}
+      index={index}
+      enabled={
+        move !== undefined &&
+        shared.canMutate &&
+        item.kind === "task" &&
+        item.depth === 0 &&
+        moves.sources.has(id)
+      }
+      top={top}
+      dimmed={refused}
+      {...(item.kind === "task" && {
+        onPointerMove: () => rowState.pointerMoved(id),
+        onMouseEnter: () => rowState.pointerEntered(id),
+      })}
+    >
+      {item.kind === "task" ? (
+        <TaskListItemRow item={item} view={view} />
+      ) : (
+        <TaskListHeaderRow
+          item={item}
+          columnId={columnId}
+          sortedSource={sortedSource}
+          view={view}
+        />
+      )}
+    </ListDragRow>
+  );
+});

@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -118,7 +119,7 @@ async function verifyLabelGroups(browser: Browser, platform: ProjectPlatform) {
     await draft.getByRole("button", { name: "Close", exact: true }).click();
     await expect(draft).toBeHidden();
 
-    await page.getByRole("button", { name: "Labels", exact: true }).click();
+    await openTaskFilter(page, "Labels");
     const filter = page.getByRole("dialog", { name: "Filter by label", exact: true });
     await filter.getByRole("option", { name: /^Type,/ }).click();
     await expect(task).toBeVisible();

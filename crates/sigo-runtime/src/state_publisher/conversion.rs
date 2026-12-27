@@ -114,16 +114,32 @@ fn shown_loan(loan: &ShownLoan) -> RuntimeTerminalLoan {
 
 /// `None` for a Task whose IDs cannot be read.
 pub(super) fn shown_task(task: &LocalTask) -> Option<ShownTask> {
-    let decisions = task.open_decisions.iter();
+    let asks: Vec<_> = task
+        .open_decisions
+        .iter()
+        .filter_map(|open| open.decision.as_ref())
+        .filter(|decision| !shown_by_its_terminal(task, decision))
+        .filter_map(|decision| task_ask(task, decision))
+        .collect();
     Some(ShownTask {
         id: task.id.parse().ok()?,
         bot_id: task.bot_id.parse().ok()?,
         title: task.title.clone(),
         working: task.state() == LocalTaskState::Working,
-        needs_you: task.state() == LocalTaskState::NeedsYou,
-        asks: decisions
-            .filter_map(|open| task_ask(task, open.decision.as_ref()?))
-            .collect(),
+        needs_you: task.state() == LocalTaskState::NeedsYou && !asks.is_empty(),
+        asks,
+    })
+}
+
+/// What an agent asks in a Lent terminal is on the row of that terminal in `Agents`, with its push.
+fn shown_by_its_terminal(task: &LocalTask, decision: &Decision) -> bool {
+    let (Decision::QuestionRequestId(id) | Decision::GuardrailRequestId(id)) = decision else {
+        return false;
+    };
+    let request = task.agent_requests.iter().find(|it| it.id == *id);
+    request.is_some_and(|request| {
+        let mut attempts = task.attempts.iter();
+        attempts.any(|it| it.id == request.attempt_id && it.lent_terminal.is_some())
     })
 }
 
@@ -267,7 +283,7 @@ mod tests {
     };
     use sigo_protocol::bots::v1::{
         AgentRequestQuestion, AgentRequestState, AttemptRequest, BotAvatar, CreateBotRequest,
-        OpenTaskDecision,
+        LentTerminalRef, OpenTaskDecision, TaskAttempt,
     };
     use sigo_protocol::runtime_state::read_runtime_state;
     use sigo_rpc::generated::Message;
@@ -275,6 +291,7 @@ mod tests {
     use sigo_types::BoxFuture;
     use sigo_types::id::{BotId, TaskId};
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio_util::sync::CancellationToken;
@@ -350,7 +367,7 @@ mod tests {
     impl SavedCoreSelectionPort for Outside {
         fn saved_core_socket(
             &self,
-        ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<std::path::PathBuf>>> {
+        ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
             Box::pin(std::future::ready(Ok(None)))
         }
     }
@@ -446,15 +463,76 @@ mod tests {
         let bots = HashMap::from([(&bot.id, &bot)]);
         let activity = build_live_activity(&bots, &[shown_task(&task).unwrap()], &[]);
         assert_eq!(activity.front_since, Some(7));
+        assert_eq!(activity.waiting, 1);
+        // A card about that Task is the same Task, and any other card is one more.
+        let card = |task_id: Option<&str>| {
+            let card = serde_json::json!({
+                "id": "c1", "botId": "iris", "taskId": task_id, "kind": "question",
+                "status": "pending", "version": 1, "payload": {}, "createdAt": 9, "updatedAt": 9,
+            });
+            serde_json::from_value::<DecisionCardView>(card).unwrap()
+        };
+        let cards = [card(Some("t1")), card(None)];
+        let waiting = |cards: &[DecisionCardView]| {
+            build_live_activity(&bots, &[shown_task(&task).unwrap()], cards).waiting
+        };
+        assert_eq!(waiting(&cards[..1]), 1);
+        assert_eq!(waiting(&cards), 2);
         task.open_decisions.clear();
         assert_eq!(alerts(&task, &iris(false)), []);
     }
 
-    #[tokio::test]
-    async fn a_dispatched_attempt_is_written_down_as_a_reason_to_start_again() {
-        let state_dir = std::env::temp_dir().join(format!("sigo-demand-{}", uuid::Uuid::new_v4()));
+    #[test]
+    fn a_question_in_a_lent_terminal_is_shown_by_that_terminal_only() {
+        let lent = |id: &str, lent_terminal| TaskAttempt {
+            id: id.to_owned(),
+            lent_terminal,
+            ..TaskAttempt::default()
+        };
+        let request = |id: &str| AttemptRequest {
+            id: id.to_owned(),
+            attempt_id: "a1".to_owned(),
+            ..AttemptRequest::default()
+        };
+        let open = |decision| OpenTaskDecision {
+            decision: Some(decision),
+        };
+        let mut task = LocalTask {
+            id: "t1".to_owned(),
+            bot_id: "iris".to_owned(),
+            state: LocalTaskState::NeedsYou.into(),
+            attempts: vec![lent("a1", Some(LentTerminalRef::default()))],
+            agent_requests: vec![request("q1"), request("p1")],
+            open_decisions: vec![
+                open(Decision::QuestionRequestId("q1".to_owned())),
+                open(Decision::GuardrailRequestId("p1".to_owned())),
+            ],
+            ..LocalTask::default()
+        };
+        let shown = shown_task(&task).unwrap();
+        assert!(shown.asks.is_empty());
+        assert!(!shown.needs_you && !shown.working);
+
+        // A failure has no other row.
+        task.open_decisions
+            .push(open(Decision::FailedAttemptId("a1".to_owned())));
+        let shown = shown_task(&task).unwrap();
+        assert!(shown.needs_you);
+        assert_eq!(shown.asks.len(), 1);
+        task.open_decisions.pop();
+
+        // The Bot started this agent itself, so its terminal is not in `Agents`.
+        task.attempts = vec![lent("a1", None)];
+        assert_eq!(shown_task(&task).unwrap().asks.len(), 2);
+    }
+
+    async fn publishes_a_bot(
+        name: &str,
+        token: &CancellationToken,
+        tracker: &TaskTracker,
+    ) -> (PathBuf, Arc<BotsServiceState>, BotId, RuntimeStatePublisher) {
+        let state_dir = std::env::temp_dir().join(format!("sigo-{name}-{}", uuid::Uuid::new_v4()));
         sigo_store::ensure_private_dir(&state_dir).unwrap();
-        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
         let config = Config::new(
             &state_dir,
             "env-test".parse().unwrap(),
@@ -482,14 +560,10 @@ mod tests {
             Some(Arc::clone(&state)),
             None,
         );
-        let mut published = publisher.subscribe();
-        publisher.spawn_loop(&tracker, token.clone());
-        published.changed().await.unwrap();
-        // The opening message of the Bot can be on its way.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(!demanded(&state_dir));
+        (state_dir, state, bot, publisher)
+    }
 
-        let task: TaskId = "t1".parse().unwrap();
+    async fn dispatch(state: &BotsServiceState, bot: &BotId, task: &TaskId) {
         let new = NewLocalTask {
             id: task.clone(),
             title: TaskTitle::try_from("Fix it").unwrap(),
@@ -499,19 +573,33 @@ mod tests {
         let work = state.local_tasks().unwrap();
         let tasks = work.tasks;
         work.attempts
-            .take_on(&bot, &task, move |conn, now| {
+            .take_on(bot, task, move |conn, now| {
                 Ok(tasks.create(conn, &new, now)?)
             })
             .await
             .unwrap();
         let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
-            attempt: AttemptId::new("a1"),
+            attempt: AttemptId::from_static("a1"),
             directory: WorkDirectory::Named("/repo".into()),
         });
         work.attempts
-            .apply(&task, EventId::new("e1"), dispatch)
+            .apply(task, EventId::new("e1"), dispatch)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_dispatched_attempt_is_written_down_as_a_reason_to_start_again() {
+        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
+        let (state_dir, state, bot, publisher) = publishes_a_bot("demand", &token, &tracker).await;
+        let mut published = publisher.subscribe();
+        publisher.spawn_loop(&tracker, token.clone());
+        published.changed().await.unwrap();
+        // The opening message of the Bot can be on its way.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!demanded(&state_dir));
+
+        dispatch(&state, &bot, &"t1".parse().unwrap()).await;
         let written = tokio::time::timeout(Duration::from_secs(5), async {
             while !demanded(&state_dir) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -520,6 +608,50 @@ mod tests {
         written.await.expect("the demand is written");
         let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
         assert_eq!(snapshot.live_activity.unwrap().running, 1);
+
+        token.cancel();
+        tracker.close();
+        tracker.wait().await;
+        state.close().await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn work_that_cannot_be_read_is_published_as_it_was_last() {
+        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
+        let (state_dir, state, bot, publisher) =
+            publishes_a_bot("unreadable", &token, &tracker).await;
+        dispatch(&state, &bot, &"t1".parse().unwrap()).await;
+        let sqlite = state.local_tasks().unwrap().attempts.sqlite().clone();
+        let sql = |text: &'static str| {
+            sqlite
+                .write(move |conn| Ok(conn.execute_batch(text)?))
+                .unwrap();
+        };
+        sql(
+            "INSERT INTO bot_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
+                drafted, agent)
+             VALUES ('t1', '{\"lent\":{\"coreId\":\"main\",\"terminalId\":\"t9\"}}', 'claude',
+                '/repo', '', 1, 1, 'busy')",
+        );
+        let published = publisher.subscribe();
+        let shown = || {
+            let snapshot = published.borrow().clone().unwrap();
+            (snapshot.live_activity, snapshot.loans.len())
+        };
+        publisher.publish_now().await;
+        let before = shown();
+        assert_eq!(before.1, 1);
+
+        sql("UPDATE bot_terminal_loans SET conversation_id = ''");
+        state.open_local_tasks().await.unwrap_err();
+        state.terminal_loans().await.unwrap_err();
+        publisher.publish_now().await;
+        assert!(shown() == before);
+
+        sql("DELETE FROM bot_terminal_loans");
+        publisher.publish_now().await;
+        assert_eq!(shown().1, 0);
 
         token.cancel();
         tracker.close();

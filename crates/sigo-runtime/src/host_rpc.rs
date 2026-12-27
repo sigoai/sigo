@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use sigo_bots::SavedCoreSelectionPort;
 use sigo_channel::session::MuxSession;
 use sigo_protocol::runtime::v1::{
-    AuthorizeRelayRequestInput, GetLinkedIdentityRequest, GetSavedCoreSocketRequest,
+    AuthorizeRelayRequestRequest, GetLinkedIdentityRequest, GetSavedCoreSocketRequest,
     RuntimeHostServiceClient, RuntimeRelayArchivePage, RuntimeRelayIdentity, RuntimeRelayPresence,
     RuntimeRelayRegisterWebhook, RuntimeRelayWebhookMailbox,
-    authorize_relay_request_input::Operation,
+    authorize_relay_request_request::Operation,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError};
 use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay};
@@ -84,7 +84,7 @@ impl RuntimeRelay for HostClient {
                     Operation::AckDeliveryId(delivery.into_inner())
                 }
             };
-            let request = AuthorizeRelayRequestInput {
+            let request = AuthorizeRelayRequestRequest {
                 identity: Some(RuntimeRelayIdentity {
                     environment_id: identity.environment_id.into_inner(),
                     service_origin: identity.service_origin.as_str().to_owned(),

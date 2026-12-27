@@ -15,7 +15,7 @@ import {
 } from "../fixtures-connectors.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskBotConnectors (decision 0213, SIGO-1362): the section of Bot settings in each of its states, and
+// DeskBotConnectors (decision 0218, SIGO-1362): the section of Bot settings in each of its states, and
 // the marks of the services.
 
 const noop = () => undefined;

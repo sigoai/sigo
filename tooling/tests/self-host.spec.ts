@@ -17,10 +17,10 @@ import { TEST_PROVIDER_BINDINGS } from "../../apps/server/test/service.ts";
 import {
   routeGitHub,
   startAccountSite,
-  startAccountWebHost,
   startLocalService,
   type AccountSite,
 } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { readProbe, startCore } from "./core-fixture.ts";
 import {
   runHostDaemon,

@@ -173,7 +173,7 @@ function OptionText({ name, sub }: { readonly name: string; readonly sub?: React
   return (
     <span className="flex min-w-0 flex-col">
       <span className="font-medium">{name}</span>
-      {sub !== undefined && <span className="text-caption text-fg-muted">{sub}</span>}
+      {sub !== undefined && <span className="text-label text-fg-muted">{sub}</span>}
     </span>
   );
 }

@@ -12,7 +12,15 @@ workspace = true
 [features]
 default = []
 # Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
-automation = ["sigo-account-client/automation", "sigo-desktop-supervisor/automation", "sigo-desktop-updater/automation", "tokio/net", "tokio/io-util", "dep:nsh-platform-apple", "sigo-environment-client/test-support"]
+automation = [
+  "sigo-account-client/automation",
+  "sigo-desktop-supervisor/automation",
+  "sigo-desktop-updater/automation",
+  "tokio/net",
+  "tokio/io-util",
+  "dep:nsh-platform-apple",
+  "sigo-environment-client/test-support",
+]
 # Scenarios that need `appkit` and the main thread, run from `tests/`. On only through the
 # dev-dependency below, so no app build has it.
 test-support = []
@@ -21,6 +29,7 @@ test-support = []
 base64 = { workspace = true }
 log = { workspace = true }
 nsh-core = { workspace = true }
+nsh-updater = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

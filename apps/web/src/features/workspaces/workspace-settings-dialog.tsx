@@ -105,7 +105,7 @@ export function WorkspaceSettingsDialog({
             />
             <span className="flex min-w-0 flex-col">
               <span className="truncate text-body-lg font-semibold text-fg">{workspace.name}</span>
-              <span className="text-caption text-fg-subtle">Workspace settings</span>
+              <span className="text-label text-fg-subtle">Workspace settings</span>
             </span>
           </div>
           <nav

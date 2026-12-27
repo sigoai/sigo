@@ -341,7 +341,7 @@ export function MemberRow({
         <span className="w-23 flex-none pl-2.5 text-label text-fg-muted">{role}</span>
       )}
 
-      <span className="w-49 flex-none truncate text-label text-fg-subtle max-sm:hidden">
+      <span className="w-49 flex-none truncate text-label text-fg-subtle max-lg:hidden">
         {joined}
       </span>
 

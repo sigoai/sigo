@@ -94,12 +94,19 @@ export function sendDecision(
   }
 }
 
+/** What was answered is not asked any more, so the answer never left this device. */
+export class AnswerOutdatedError extends Error {
+  override readonly name = "AnswerOutdatedError";
+}
+
+const CHANGED = "Something changed meanwhile. Look at it again.";
+
 /** Why an answer did not arrive, as one sentence after `Not sent.`. */
 export function answerProblem(error: unknown, computer: TaskComputerView): string {
   if (error instanceof BotReadOnlyError) return `${computerSubject(computer)} is offline.`;
+  if (error instanceof AnswerOutdatedError) return CHANGED;
   if (!isDaemonRpcError(error)) return `${computerSubject(computer)} did not reply.`;
-  if (error.domainCode === DOMAIN_CODES.VERSION_CONFLICT)
-    return "Something changed meanwhile. Look at it again.";
+  if (error.domainCode === DOMAIN_CODES.VERSION_CONFLICT) return CHANGED;
   // The computer refuses in words for the owner, such as where a result is that Discard would delete.
   return error.domainCode === DOMAIN_CODES.INVALID_REQUEST && error.rpcMessage
     ? error.rpcMessage

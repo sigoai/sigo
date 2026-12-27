@@ -22,7 +22,9 @@ import {
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { LIST_ROW_ROOM } from "./task-list-items.ts";
 import { TaskListRowMenu } from "./task-list-row-menu.tsx";
+import type { ActiveRowPickerKind } from "./task-list-row-state.ts";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -30,7 +32,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
-import { TaskProjectLabel } from "./task-project-picker.tsx";
+import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
@@ -38,8 +40,6 @@ import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 // Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
 // due date (only within 7 days or overdue), owner avatar, and updated relative time.
 // For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
-
-export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
 
 export interface TaskListRowProps {
   readonly task: TaskRow;
@@ -146,7 +146,6 @@ export function TaskListRow({
       data-depth={depth}
       data-selected={selected ? "true" : undefined}
       data-bulk-selected={selection?.checked === true ? "true" : undefined}
-      onMouseEnter={onSelectRow}
       onClickCapture={(event) => {
         if (
           !selection ||
@@ -296,6 +295,7 @@ export function TaskListRow({
         progress={hierarchy?.progress}
         statuses={statuses}
         appearance="plain"
+        className={LIST_ROW_ROOM.subTasks}
         readOnly={!canMutate}
       />
 
@@ -319,6 +319,7 @@ export function TaskListRow({
                   onSelectRow();
                 }}
                 className={cn(
+                  LIST_ROW_ROOM.dueDate,
                   "inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1 text-label outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
                   dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
                 )}
@@ -338,6 +339,7 @@ export function TaskListRow({
         <span
           title="Due date"
           className={cn(
+            LIST_ROW_ROOM.dueDate,
             "inline-flex h-5 flex-none items-center gap-1 px-1 text-label",
             dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
           )}
@@ -347,20 +349,13 @@ export function TaskListRow({
         </span>
       ) : null}
 
-      {project &&
-        (onOpenProject ? (
-          <button
-            type="button"
-            onClick={() => onOpenProject(project)}
-            className="inline-flex max-w-36 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-fill-faint px-1.5 text-label text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
-          >
-            <TaskProjectLabel project={project} />
-          </button>
-        ) : (
-          <span className="inline-flex max-w-36 flex-none items-center gap-1 rounded-capsule bg-fill-faint px-1.5 text-label text-fg-muted">
-            <TaskProjectLabel project={project} />
-          </span>
-        ))}
+      {project && (
+        <TaskProjectChip
+          project={project}
+          onOpen={onOpenProject}
+          className={LIST_ROW_ROOM.project}
+        />
+      )}
 
       {labels && (
         <TaskLabelControls

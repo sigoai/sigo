@@ -67,8 +67,26 @@ test("the native drop query returns a typed target only over another pane", () =
     stageWidth: 640,
     stageHeight: 320,
     stagePanes: [
-      { paneId: "p1", x: 0, y: 0, width: 316, height: 320, visible: true, zoomed: false },
-      { paneId: "p2", x: 324, y: 0, width: 316, height: 320, visible: true, zoomed: false },
+      {
+        paneId: "p1",
+        x: 0,
+        y: 0,
+        width: 316,
+        height: 320,
+        visible: true,
+        zoomed: false,
+        alone: false,
+      },
+      {
+        paneId: "p2",
+        x: 324,
+        y: 0,
+        width: 316,
+        height: 320,
+        visible: true,
+        zoomed: false,
+        alone: false,
+      },
     ],
     sourcePaneId: "p1",
     rootChildCount: 2,
@@ -76,6 +94,10 @@ test("the native drop query returns a typed target only over another pane", () =
     y: 160,
     previous: null,
   };
-  expect(resolveStageDropZone(query)?.target).toEqual({ kind: "pane", paneId: "p2", zone: "center" });
+  expect(resolveStageDropZone(query)?.target).toEqual({
+    kind: "pane",
+    paneId: "p2",
+    zone: "center",
+  });
   expect(resolveStageDropZone({ ...query, x: 150 })).toBe(null);
 });

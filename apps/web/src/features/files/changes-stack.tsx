@@ -2,8 +2,9 @@ import type { FilesChangeEntry } from "@sigo/files/contract";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import { CodeRows, codeRowsHeight } from "../../ui/code/code-line-viewer.tsx";
+import { CODE_LINE_REM, CodeRows, codeRowsRem } from "../../ui/code/code-line-viewer.tsx";
 import { ChangeCounts, diffNote, useDiffRows } from "../../ui/code/file-diff-view.tsx";
+import { useRem } from "../../ui/hooks/use-rem.ts";
 import { Button } from "../../ui/index.ts";
 import { folderLabel } from "./change-entry.tsx";
 import type { EnvironmentFiles } from "./environment-files.ts";
@@ -13,9 +14,9 @@ import { fileDiffQuery } from "./file-queries.ts";
 // Every changed file, one under the other, in one scroll container (decision 0187). A file is read
 // when it comes near the view; before that its place has a height guessed from its counts.
 
-const HEAD = 64;
-const NOTE = 40;
-const LINE = 22;
+/** Heights in rem: 64px and 40px. */
+const HEAD_REM = 4;
+const NOTE_REM = 2.5;
 /** More changed lines than this wait behind `Show it`. */
 const LARGE = 2_000;
 /** Files this far outside the view are read ahead. */
@@ -25,8 +26,10 @@ const NO_HUNKS: Parameters<typeof useDiffRows>[1] = [];
 
 const changedLines = ({ added, removed }: FilesChangeEntry) => (added ?? 0) + (removed ?? 0);
 
-const guessedHeight = (entry: FilesChangeEntry) =>
-  entry.binary || changedLines(entry) > LARGE ? NOTE : (changedLines(entry) + 6) * LINE;
+const guessedRem = (entry: FilesChangeEntry) =>
+  entry.binary || changedLines(entry) > LARGE
+    ? NOTE_REM
+    : (changedLines(entry) + 6) * CODE_LINE_REM;
 
 export interface ChangeSection {
   readonly entry: FilesChangeEntry;
@@ -35,15 +38,19 @@ export interface ChangeSection {
   readonly height: number;
 }
 
-/** Where each file starts, one under the other. The first one has no head: the sheet's header names it. */
+/**
+ * Where each file starts in pixels, one under the other. The first one has no head: the sheet's header names it.
+ * `heights` are the known heights in rem.
+ */
 export function stackSections(
   entries: readonly FilesChangeEntry[],
   heights: Readonly<Record<string, number>>,
+  rem: number,
 ): readonly ChangeSection[] {
   let top = 0;
   return entries.map((entry, index) => {
-    const head = index === 0 ? 0 : HEAD;
-    const height = head + (heights[entry.path] ?? guessedHeight(entry));
+    const head = index === 0 ? 0 : HEAD_REM * rem;
+    const height = head + (heights[entry.path] ?? guessedRem(entry)) * rem;
     const section = { entry, top, head, height };
     top += height;
     return section;
@@ -79,7 +86,7 @@ function SectionBody({
   const note = entry.binary
     ? "This file has no preview. It is not text or an image."
     : diff.data && diffNote(diff.data);
-  const height = note || (diff.error && !diff.data) ? NOTE : codeRowsHeight(rows);
+  const height = note || (diff.error && !diff.data) ? NOTE_REM : codeRowsRem(rows);
   const known = Boolean(note ?? diff.data ?? diff.error);
   useLayoutEffect(() => {
     if (known) onHeight(path, height);
@@ -127,12 +134,13 @@ export function ChangesStack({
   /** The view reached another file by scrolling. */
   readonly onCurrent: (path: string) => void;
 }) {
+  const rem = useRem();
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<Anchor>({ ...goTo, offset: 0 });
-  const sections = stackSections(entries, heights);
+  const sections = stackSections(entries, heights, rem);
   const last = sections.at(-1);
 
   useEffect(() => {
@@ -154,7 +162,9 @@ export function ChangesStack({
   useLayoutEffect(() => {
     if (!scroller) return;
     anchor.current = { path: goTo.path, offset: 0 };
-    const section = stackSections(entries, heights).find(({ entry }) => entry.path === goTo.path);
+    const section = stackSections(entries, heights, rem).find(
+      ({ entry }) => entry.path === goTo.path,
+    );
     if (section) scroller.scrollTo({ top: reachable(scroller, section.top) });
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react-hooks-js/exhaustive-deps -- Only a new choice goes there; the effect above follows the heights.
   }, [scroller, goTo]);

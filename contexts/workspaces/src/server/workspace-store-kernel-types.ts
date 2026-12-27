@@ -1,5 +1,5 @@
 import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
-import type { SyncStore } from "@sigo/sync-store";
+import type { SyncStore, SyncStoredChange } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type { WorkspaceSyncContractPart } from "../contract/sync-contract-part.ts";
@@ -30,6 +30,8 @@ export interface WorkspaceChangeInput {
   readonly op: WorkspaceChangeOp;
   readonly entityId: string;
   readonly payload: unknown;
+  /** The one member who may read this change; absent for every member (ADR-0113). */
+  readonly audienceAccountId?: string | undefined;
 }
 
 export interface WorkspaceEntityLifecycleEvent {
@@ -255,7 +257,11 @@ export interface WorkspaceContentModule {
   readonly migrations?: NamespaceMigrationSet | undefined;
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
   readonly readSnapshot?:
-    | ((tx: SqliteExecutor, workspaceKey: string) => readonly WorkspaceSnapshotCollection[])
+    | ((
+        tx: SqliteExecutor,
+        workspaceKey: string,
+        accountId: string,
+      ) => readonly WorkspaceSnapshotCollection[])
     | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
@@ -288,8 +294,9 @@ export interface WorkspaceStoreKernelOptions {
     | ((accountId: string, reason: string) => void | Promise<void>)
     | undefined;
   readonly onCloseAllSockets?: ((reason: string) => void | Promise<void>) | undefined;
+  /** Receives stored changes: pass each through `syncChangeFor` for the account of every socket. */
   readonly onBroadcastChanges?:
-    | ((changes: readonly WorkspaceChangeRecord[], excludeSocketId?: string) => void)
+    | ((changes: readonly SyncStoredChange[], excludeSocketId?: string) => void)
     | undefined;
   readonly onBroadcastRosterUpdated?:
     | ((

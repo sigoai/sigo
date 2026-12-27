@@ -1,18 +1,13 @@
 import {
   acceptEffect,
   changedFileNames,
-  checklistView,
   computerLabel,
+  COPY_RESULT_PLACE,
   fileCountLabel,
-  NO_CHECKLIST,
   noDiffText,
   offlineNotice,
-  resultFolderText,
   reviewLine,
-  unprovenMark,
-  VERDICT_LABEL,
-  verdictBasis,
-  type ChecklistItemView,
+  type ResultPlace,
   type ReviewAnswer,
   type ReviewPictureView,
   type ReviewView,
@@ -30,7 +25,6 @@ import {
   CardButton,
   CardEffect,
   CardHeader,
-  CardLabel,
   CardMissing,
   CardNote,
   CardProblem,
@@ -41,9 +35,9 @@ import {
   CardWaysOut,
   LineCounts,
   SettledLineButton,
-  VerdictMark,
   type DecisionCardPlace,
 } from "./cardParts.tsx";
+import { ReviewChecklist } from "./ReviewChecklist.tsx";
 
 export interface ReviewCardProps {
   readonly review: ReviewView;
@@ -110,7 +104,7 @@ export function ReviewCard({
         </CardBlock>
       )}
       {offline && <CardBlock {...offlineNotice(state, "accept it")} />}
-      {!superseded && <Checklist items={checklist} onOpenPreview={onOpenPreview} />}
+      {!superseded && <ReviewChecklist items={checklist} onOpenPreview={onOpenPreview} />}
       {!superseded && review.pictures.length > 0 && (
         <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
       )}
@@ -174,21 +168,27 @@ export function ReviewCard({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
       />
-      {review.resultFolder !== undefined && <ResultFolder folder={review.resultFolder} />}
+      {review.resultPlace && <ResultLine place={review.resultPlace} />}
       {expanded && card}
     </View>
   );
 }
 
-/** Where an accepted result is that is on no branch. The folder is on the computer, not on the phone. */
-function ResultFolder({ folder }: { readonly folder: string }) {
+/** Where an accepted result is. Its folder and its branch are on the computer, not on the phone. */
+function ResultLine({ place: { text, copy: target } }: { readonly place: ResultPlace }) {
   const { copy, isCopied, error } = useCopy();
   return (
     <View>
-      <Text className="text-body text-fg-muted">{resultFolderText(folder)}</Text>
-      <CardSmallButton onPress={() => copy(folder)}>
-        {isCopied(folder) ? "Copied" : error === folder ? "Could not copy" : "Copy path"}
-      </CardSmallButton>
+      <Text className="text-body text-fg-muted">{text}</Text>
+      {target && (
+        <CardSmallButton onPress={() => copy(target.value)}>
+          {isCopied(target.value)
+            ? "Copied"
+            : error === target.value
+              ? "Could not copy"
+              : COPY_RESULT_PLACE[target.what]}
+        </CardSmallButton>
+      )}
     </View>
   );
 }
@@ -207,75 +207,6 @@ export function ReviewCardLoading() {
         <Skeleton className="h-4 w-2/3" />
       </View>
     </CardSurface>
-  );
-}
-
-function Checklist({
-  items,
-  onOpenPreview,
-}: {
-  readonly items: readonly ChecklistItemView[];
-  readonly onOpenPreview: (() => void) | undefined;
-}) {
-  const colors = useThemeColors();
-  const [unfolded, setUnfolded] = useState(false);
-  if (items.length === 0)
-    return <Text className="mt-4 text-callout text-fg-muted">{NO_CHECKLIST}</Text>;
-  const { shown, folded, notMet } = checklistView(items);
-  const mark = unprovenMark(items);
-  return (
-    <>
-      {mark && (
-        <View className="mt-3.5 flex-row items-center gap-2 self-start rounded-full bg-fill-strong py-1.5 pl-2 pr-3">
-          <VerdictMark verdict={notMet > 0 ? "not_met" : "not_verified"} size={16} />
-          <Text className="text-body font-semibold text-fg">{mark}</Text>
-        </View>
-      )}
-      <CardLabel>What you asked for</CardLabel>
-      {[...shown, ...(unfolded ? folded : [])].map((item) => (
-        <ChecklistRow key={item.id} item={item} onOpenPreview={onOpenPreview} />
-      ))}
-      {folded.length > 0 && !unfolded && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: false }}
-          onPress={() => setUnfolded(true)}
-          className="ml-[28px] min-h-[44px] flex-row items-center gap-1.5 self-start"
-        >
-          <Text className="text-callout text-fg-muted">
-            {`${folded.length} more ${folded.length === 1 ? "is" : "are"} met`}
-          </Text>
-          <Icon accessible={false} name="chevron-forward" size={12} color={colors.fgSubtle} />
-        </Pressable>
-      )}
-    </>
-  );
-}
-
-function ChecklistRow({
-  item,
-  onOpenPreview,
-}: {
-  readonly item: ChecklistItemView;
-  readonly onOpenPreview: (() => void) | undefined;
-}) {
-  const met = item.verdict === "met";
-  return (
-    <View className="flex-row items-start gap-2.5 py-2">
-      <View className="mt-0.5">
-        <VerdictMark verdict={item.verdict} size={18} />
-      </View>
-      <View className="min-w-0 flex-1">
-        <Text className={`text-callout text-fg ${met ? "" : "font-semibold"}`}>{item.text}</Text>
-        <Text className="text-body text-fg-muted">{verdictBasis(item)}</Text>
-        {item.verdict === "not_verified" && item.inPreview && onOpenPreview && (
-          <CardSmallButton onPress={onOpenPreview}>Open preview</CardSmallButton>
-        )}
-      </View>
-      <Text className={`mt-0.5 text-label ${met ? "text-fg-muted" : "font-semibold text-fg"}`}>
-        {VERDICT_LABEL[item.verdict]}
-      </Text>
-    </View>
   );
 }
 

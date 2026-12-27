@@ -121,6 +121,8 @@ struct World {
     /// Effects in the order in which they were taken up, with what Sigo saw once they were over.
     log: Vec<Logged>,
     crash: Option<Boundary>,
+    /// The Bot does nothing in its turn, and a crash hits not its wake-up but what comes after it.
+    bot_is_idle: bool,
     /// An effect hangs at its boundary, as in a process that is about to die.
     hangs: bool,
     /// Boundaries at which a crash hit, by the kind of effect.
@@ -149,6 +151,10 @@ impl World {
                 let request = request.clone();
                 return EffectOutcome::Saw(System::ReplySent { request });
             }
+            Effect::AfterBotTurn { attempt } if self.bot_is_idle => {
+                let attempt = attempt.clone();
+                return EffectOutcome::Saw(System::BotTurnOver { attempt });
+            }
             _ => {
                 self.traces.insert(pending.id);
             }
@@ -157,7 +163,8 @@ impl World {
     }
 
     fn hang(&mut self, at: Boundary, effect: &Effect) -> bool {
-        if self.crash != Some(at) {
+        let is_passed_over = self.bot_is_idle && matches!(effect, Effect::WakeBot(_));
+        if self.crash != Some(at) || is_passed_over {
             return false;
         }
         self.crash = None;
@@ -253,6 +260,10 @@ impl Model {
             | Effect::WakeBot(sigo_bots::BotWake::Lent(attempt)) => ended(attempt),
             Effect::SendReply { request, .. } | Effect::SendGuardrailDecision { request, .. } => {
                 status(request).unwrap().status != RequestStatus::Sending
+            }
+            Effect::AfterBotTurn { attempt } => {
+                self.work.outcome != TaskOutcome::Open
+                    || self.work.attempts.last().unwrap().id != *attempt
             }
             Effect::WakeBot(sigo_bots::BotWake::Asked(request)) => {
                 status(request).unwrap().status != RequestStatus::Open
@@ -355,10 +366,10 @@ impl Sim {
     fn input(&mut self, op: Op, detail: u8) -> Input {
         let work = &self.model.work;
         let last = work.attempts.last();
-        let last = last.map_or(AttemptId::new("none"), |attempt| attempt.id.clone());
+        let last = last.map_or(AttemptId::from_static("none"), |attempt| attempt.id.clone());
         let find = |status: RequestStatus| {
             let found = work.requests.iter().rev().find(|it| it.status == status);
-            found.map_or(RequestId::new("none"), |it| it.id.clone())
+            found.map_or(RequestId::try_from("none").unwrap(), |it| it.id.clone())
         };
         let (open, answered) = (find(RequestStatus::Open), find(RequestStatus::Answered));
         let guarded = work.open_decisions().into_iter().any(|decision| {
@@ -375,7 +386,7 @@ impl Sim {
             })
         };
         let reply = AgentReply::Option(usize::from(detail % 3));
-        let mut new = || AttemptId::new(self.fresh("a"));
+        let mut new = || AttemptId::try_from(self.fresh("a")).unwrap();
         match op {
             Op::Dispatch => Input::Bot(Bot::Dispatch {
                 attempt: new(),
@@ -389,7 +400,7 @@ impl Sim {
             }),
             Op::Asked => Input::System(System::Asked {
                 attempt: last,
-                request: RequestId::new(self.fresh("q")),
+                request: RequestId::try_from(self.fresh("q")).unwrap(),
                 class: match detail % 6 {
                     0 => RequestClass::ReportCommand,
                     1 => RequestClass::Guardrail,
@@ -547,7 +558,11 @@ impl Sim {
     async fn play(&mut self, trace: Vec<Step>) {
         let mut trace = trace.into_iter().peekable();
         while let Some(step) = trace.next() {
-            self.world.lock_unpoisoned().crash = step.crash;
+            {
+                let mut world = self.world.lock_unpoisoned();
+                world.crash = step.crash;
+                world.bot_is_idle = step.detail % 2 == 1;
+            }
             self.apply(step.op, step.detail).await;
             while self.settle().await {
                 let next = trace.next_if(|next| next.during_crash);
@@ -623,6 +638,52 @@ proptest! {
     }
 }
 
+/// The guard of the terminals on a core is stopped as soon as no Attempt needs it, which the loss that
+/// it stores brings about itself. The wake-up of the Bot must not depend on who waits for the commit.
+#[tokio::test]
+async fn effects_follow_a_commit_that_nobody_waits_for_any_more() {
+    let mut sim = Sim::new().await;
+    sim.apply(Op::Dispatch, 0).await;
+    assert!(!sim.settle().await);
+
+    let lost = sim.input(Op::Lost, 0);
+    let (id, task) = (EventId::new("lost"), sim.task());
+    let work = sim.state.local_tasks().unwrap();
+    let sqlite = work.attempts.sqlite();
+    // Keeps the writer busy until nobody waits for the loss.
+    let (go_on, busy) = std::sync::mpsc::channel::<()>();
+    let mut first = Box::pin(sqlite.write_async(move |_| {
+        busy.recv().unwrap();
+        Ok(())
+    }));
+    let mut storing = Box::pin(work.attempts.apply(&task, id.clone(), lost.clone()));
+    std::future::poll_fn(|context| {
+        assert!(first.as_mut().poll(context).is_pending());
+        assert!(storing.as_mut().poll(context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(storing);
+    go_on.send(()).unwrap();
+    first.await.unwrap();
+    while work
+        .attempts
+        .read(&task)
+        .await
+        .unwrap()
+        .0
+        .unfinished_attempt()
+        .is_some()
+    {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    assert!(sim.model.take(id, lost));
+    assert!(!sim.settle().await);
+    let owed = &sim.model.owed;
+    assert!(owed.is_empty(), "never carried out: {owed:?}");
+}
+
 /// One way through the work that reaches every effect, with the crash at each boundary in turn,
 /// also when the next step arrives before Sigo is back.
 #[test]
@@ -683,7 +744,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
     // The terminal is being started when nobody wants it any more.
     let canceled = [(Dispatch, 0), (Cancel, 0)];
     // The first terminal is still to be stopped then.
-    let restarted = [(Dispatch, 0), (GaveUp, 0), (Restart, 0), (Cancel, 0)];
+    let restarted = [(Dispatch, 0), (GaveUp, 1), (Restart, 0), (Cancel, 0)];
     let mut hit = BTreeSet::new();
     for steps in [&whole[..], &lent, &canceled, &restarted] {
         for at in 0..steps.len() {
@@ -710,9 +771,11 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         "SendReply",
         "SendGuardrailDecision",
         "SendCorrection",
+        "KeepResult",
         "StopTerminal",
         "ReturnTerminal",
         "WakeBot",
+        "AfterBotTurn",
         "HaveDrafted",
         "AskOwner",
     ];

@@ -68,48 +68,44 @@ export function TaskListFirstLoad({
 }
 
 /** Empty state for filtered/project task lists. */
+const EMPTY_LIST = {
+  filters: { title: "No Tasks match these filters", action: "clear" },
+  "deleted-label": { title: "This View looks for a deleted label", action: "clear" },
+  mine: { title: "No Tasks assigned to you yet", action: "all" },
+  project: { title: "No Tasks in this Project yet", action: undefined },
+  view: { title: "No Tasks here right now", action: "all" },
+} as const;
+
 export function TaskListEmptyState({
-  isProjectList,
-  hasFilters,
-  scope,
+  reason,
   onClearFilters,
   onShowAll,
 }: {
-  readonly isProjectList: boolean;
-  readonly hasFilters: boolean;
-  readonly scope: string;
+  readonly reason: keyof typeof EMPTY_LIST;
   readonly onClearFilters: () => void;
   readonly onShowAll: () => void;
 }) {
+  const { title, action } = EMPTY_LIST[reason];
   return (
     <section
       aria-label="No matching Tasks"
       className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-10 pb-16 text-center"
     >
-      <p className="m-0 text-body font-medium text-fg">
-        {isProjectList && !hasFilters
-          ? "No Tasks in this Project yet"
-          : scope === "mine" && !hasFilters
-            ? "No Tasks assigned to you yet"
-            : "No Tasks match these filters"}
-      </p>
-      {hasFilters ? (
+      <div>
+        <p className="m-0 text-body font-medium text-fg">{title}</p>
+        {reason === "deleted-label" && (
+          <p className="m-0 text-body text-fg-muted">Pick another label, or clear the filter.</p>
+        )}
+      </div>
+      {action && (
         <button
           type="button"
-          onClick={onClearFilters}
+          onClick={action === "clear" ? onClearFilters : onShowAll}
           className="h-7.5 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3.5 text-label font-medium text-fg hover:bg-fill-strong"
         >
-          Clear filters
+          {action === "clear" ? "Clear filters" : "Show all tasks"}
         </button>
-      ) : scope === "mine" ? (
-        <button
-          type="button"
-          onClick={onShowAll}
-          className="h-7.5 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3.5 text-label font-medium text-fg hover:bg-fill-strong"
-        >
-          Show all tasks
-        </button>
-      ) : null}
+      )}
     </section>
   );
 }

@@ -6,13 +6,13 @@ use super::*;
 use crate::git_support::run_scoped_readonly_git;
 
 /// A repository on a branch, with a staged, an unstaged, a deleted, an untracked and an ignored file.
-struct Repo {
-    base: PathBuf,
-    root: PathBuf,
+pub(in crate::git_support) struct Repo {
+    pub(in crate::git_support) base: PathBuf,
+    pub(in crate::git_support) root: PathBuf,
 }
 
 impl Repo {
-    fn empty() -> Self {
+    pub(in crate::git_support) fn empty() -> Self {
         let base = std::env::temp_dir().join(format!("sigo-snapshot-{}", uuid::Uuid::new_v4()));
         let repo = Self {
             root: base.join("repo"),
@@ -24,7 +24,7 @@ impl Repo {
         repo
     }
 
-    fn busy() -> Self {
+    pub(in crate::git_support) fn busy() -> Self {
         let repo = Self::empty();
         for name in ["same", "staged", "unstaged", "deleted", "both"] {
             repo.write(name, "one\n");
@@ -45,13 +45,13 @@ impl Repo {
         repo
     }
 
-    fn write(&self, name: &str, text: &str) {
+    pub(in crate::git_support) fn write(&self, name: &str, text: &str) {
         let path = self.root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub(in crate::git_support) fn git(&self, args: &[&str]) -> String {
         let out = Command::new("git")
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(args)
@@ -68,11 +68,11 @@ impl Repo {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    fn commit(&self, message: &str) {
+    pub(in crate::git_support) fn commit(&self, message: &str) {
         self.git(&["commit", "-q", "-m", message]);
     }
 
-    async fn snapshot(&self, name: &str) -> WorktreeSnapshot {
+    pub(in crate::git_support) async fn snapshot(&self, name: &str) -> WorktreeSnapshot {
         self.snapshot_with(name, SnapshotLimits::default())
             .await
             .unwrap()
@@ -91,7 +91,7 @@ impl Repo {
     }
 
     /// Everything a person or an agent could notice. Objects and Sigo's own refs are not in it.
-    fn observed(&self) -> Observed {
+    pub(in crate::git_support) fn observed(&self) -> Observed {
         let git_dir = self.root.join(self.git(&["rev-parse", "--git-dir"]).trim());
         let mut files = BTreeMap::new();
         collect(&self.root, &mut files);
@@ -138,14 +138,14 @@ impl Drop for Repo {
     }
 }
 
-type Files = BTreeMap<PathBuf, (SystemTime, Vec<u8>)>;
+pub(in crate::git_support) type Files = BTreeMap<PathBuf, (SystemTime, Vec<u8>)>;
 
 #[derive(Debug, PartialEq)]
-struct Observed {
-    files: Files,
+pub(in crate::git_support) struct Observed {
+    pub(in crate::git_support) files: Files,
     kept: Files,
-    status: String,
-    staged: String,
+    pub(in crate::git_support) status: String,
+    pub(in crate::git_support) staged: String,
     refs: Vec<String>,
     reflog: String,
 }
@@ -230,7 +230,7 @@ async fn a_linked_worktree_is_recorded_without_a_trace_in_it_or_in_its_repositor
     main.git(&["gc", "-q", "--prune=now"]);
     let (_keep_open, mut cancel) = watch::channel(false);
     let outcome = run_scoped_readonly_git(
-        GitReadScope::CommittedData,
+        GitReadScope::RepositoryFolder,
         &["diff", "--name-only", "HEAD", &taken.commit],
         &taken.repository,
         None,
@@ -243,6 +243,49 @@ async fn a_linked_worktree_is_recorded_without_a_trace_in_it_or_in_its_repositor
         panic!("{outcome:?}");
     };
     assert_eq!(String::from_utf8(stdout).unwrap(), "same\nuntracked\n");
+}
+
+/// Git before 2.44 treats every `.git` folder like the bare repository here.
+#[tokio::test]
+async fn a_bare_repository_is_read_only_when_it_is_named() {
+    let main = Repo::busy();
+    let bare = main.base.join("bare.git");
+    let linked = main.base.join("linked");
+    let folder = |path: &Path| path.to_str().unwrap().to_owned();
+    main.git(&["clone", "-q", "--bare", ".", &folder(&bare)]);
+    let git_dir = format!("--git-dir={}", folder(&bare));
+    main.git(&[&git_dir, "worktree", "add", "-q", &folder(&linked), "work"]);
+    fs::write(linked.join("new"), "new\n").unwrap();
+    let limits = SnapshotLimits::default();
+    let scratch = main.base.join("scratch");
+    let taken = snapshot_worktree(&linked, "a", &scratch, limits, Duration::from_secs(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::canonicalize(&taken.repository).unwrap(),
+        fs::canonicalize(&bare).unwrap()
+    );
+
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let mut read = async |scope| {
+        run_scoped_readonly_git(
+            scope,
+            &["diff", "--name-only", "work", &taken.commit],
+            &taken.repository,
+            None,
+            64 * 1024,
+            Duration::from_secs(20),
+            &mut cancel,
+        )
+        .await
+    };
+    let found = read(GitReadScope::CommittedData).await;
+    assert!(matches!(found, GitRunOutcome::Failed { .. }), "{found:?}");
+    let named = read(GitReadScope::RepositoryFolder).await;
+    let GitRunOutcome::Success { stdout, .. } = named else {
+        panic!("{named:?}");
+    };
+    assert_eq!(String::from_utf8(stdout).unwrap(), "new\n");
 }
 
 #[tokio::test]
@@ -425,4 +468,34 @@ async fn only_a_plain_name_below_the_private_refs_is_taken() {
         assert!(refused.is_err(), "{name:?}");
     }
     assert_eq!(repo.observed(), before);
+}
+
+#[tokio::test]
+async fn a_snapshot_can_be_made_a_worktree_again() {
+    let repo = Repo::busy();
+    let taken = repo.snapshot("a").await;
+    let before = repo.observed();
+    let path = repo.base.join("again");
+    let head = taken.head.as_deref().unwrap();
+    let made = crate::git_support::restore_worktree(
+        &repo.root,
+        path.to_str().unwrap(),
+        &taken.commit,
+        head,
+        Duration::from_secs(30),
+    );
+    assert!(matches!(made.await, GitRunOutcome::Success { .. }));
+
+    let scratch = repo.base.join("scratch");
+    let limits = SnapshotLimits::default();
+    let again = snapshot_worktree(&path, "b", &scratch, limits, Duration::from_secs(30));
+    let again = again.await.unwrap();
+    assert_eq!((again.tree, again.head), (taken.tree, taken.head));
+    assert!(path.join("new folder/untracked \u{4fee}").exists());
+    // Nothing of the owner's own checkout moved.
+    let after = repo.observed();
+    assert_eq!(
+        (after.files, after.status, after.staged),
+        (before.files, before.status, before.staged)
+    );
 }

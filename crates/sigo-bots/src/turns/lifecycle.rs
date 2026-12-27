@@ -509,8 +509,9 @@ impl TurnEngine {
                 cli_session_id,
                 compaction_epoch,
             }) = cli_session
+                && let Some(last) = items.last()
                 && let Ok((post_system_prompt, post_history, post_epoch)) =
-                    self.build_completed_history_prompt(bot_id).await
+                    self.build_completed_history_prompt(bot_id, last.seq).await
                 && post_epoch == compaction_epoch
                 && !post_history.is_empty()
             {

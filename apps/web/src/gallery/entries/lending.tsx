@@ -1,4 +1,4 @@
-import type { LendingBot, LendTaskView, ProposalView } from "@sigo/bots/contract";
+import type { LendingBot, LendTaskView, ProposalView, TaskDetailsView } from "@sigo/bots/contract";
 import {
   lendDialogView,
   type CannotLendReason,
@@ -7,7 +7,13 @@ import {
 } from "@sigo/commands/lending";
 import { useState } from "react";
 
-import { Button, LendDialog, LendProposalCard, LendTaskCard } from "../../ui/index.ts";
+import {
+  Button,
+  LendDialog,
+  LendProposalCard,
+  LendTaskCard,
+  TaskDetailsCard,
+} from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
@@ -53,6 +59,7 @@ const DIALOGS = {
   botNotReady: { ...input, lendable: { ...lendable, bots: [{ ...PR, modelReady: false }] } },
   lending: { ...input, lendable, progress: "lending" },
   notConfirmed: { ...input, lendable, progress: "unconfirmed" },
+  refused: { ...input, lendable, progress: "refused" },
   offline: { ...input, lendable, offline: true },
   noConversation: cannot("noConversation"),
   conversationUnknown: cannot("conversationUnknown", { agentName: "Codex" }),
@@ -156,6 +163,18 @@ const waits: LendTaskView = {
   says: "The agent gets this when it next waits for a message. Until then it goes on with what it does.",
 };
 
+const handed: TaskDetailsView = {
+  what: "Working",
+  version: 1,
+  title: draft.title,
+  about: draft.about,
+  checks: draft.checks,
+  says: "The agent at work does not get what you change here. It counts from the next time that an agent starts on this Task.",
+  canEdit: true,
+  canTell: false,
+};
+const { says: _says, ...quiet } = handed;
+
 function BotLendCardGallery() {
   const proposal = { onLend: noop, onDismiss: noop, onNewTerminal: noop };
   const task = {
@@ -164,6 +183,13 @@ function BotLendCardGallery() {
     onOpenTerminal: noop,
     onLendAgain: noop,
     onCancelTask: noop,
+  };
+  const details = {
+    botName: "PR acceptance",
+    onSave: task.onSave,
+    onTell: noop,
+    onCancelTask: noop,
+    onClose: noop,
   };
   return (
     <div className="flex w-170 max-w-full flex-col gap-5">
@@ -241,9 +267,20 @@ function BotLendCardGallery() {
           {...task}
           view={{
             ...draft,
-            phase: "taken_back",
+            phase: "ended",
             time: "9m",
             says: "You took the terminal back. Its agent goes on, and nobody works on this Task now.",
+          }}
+        />
+      </GalleryState>
+      <GalleryState title="The agent ended" code="state=lost">
+        <LendTaskCard
+          {...task}
+          view={{
+            ...draft,
+            phase: "ended",
+            time: "9m",
+            says: "The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.",
           }}
         />
       </GalleryState>
@@ -257,11 +294,41 @@ function BotLendCardGallery() {
           }}
         />
       </GalleryState>
+      <GalleryState title="A Task that an agent works on" code="state=handed">
+        <TaskDetailsCard {...details} view={handed} onShowInChat={noop} />
+      </GalleryState>
+      <GalleryState title="A Task that needs you" code="state=asks">
+        <TaskDetailsCard {...details} view={{ ...quiet, what: "Needs you" }} onShowInChat={noop} />
+      </GalleryState>
+      <GalleryState title="Nobody works on it" code="state=nobody">
+        <TaskDetailsCard
+          {...details}
+          view={{
+            ...quiet,
+            what: "Nobody working",
+            says: "Nobody works on this Task now. Tell PR acceptance what to do next, or cancel it.",
+            canTell: true,
+          }}
+        />
+      </GalleryState>
+      <GalleryState title="Its computer is offline" code="state=handedOffline">
+        <TaskDetailsCard
+          {...details}
+          view={{
+            ...quiet,
+            offline: "You can change or cancel this when MacBook Pro is back.",
+          }}
+          onShowInChat={noop}
+        />
+      </GalleryState>
     </div>
   );
 }
 
 export const lendingEntries = {
-  "bot-lend-card": { covers: [LendProposalCard, LendTaskCard], render: BotLendCardGallery },
+  "bot-lend-card": {
+    covers: [LendProposalCard, LendTaskCard, TaskDetailsCard],
+    render: BotLendCardGallery,
+  },
   "lend-dialog": { covers: [LendDialog], render: LendDialogGallery },
 } satisfies GalleryGroup;

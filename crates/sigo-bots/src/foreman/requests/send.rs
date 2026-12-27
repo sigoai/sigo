@@ -8,13 +8,15 @@ use std::sync::Arc;
 use sigo_types::BoxFuture;
 use sigo_types::id::ChatRequestId;
 
-use super::intake::is_same_request;
-use super::record::{Asked, Record, Records};
+use super::intake::{SETTLED, is_same_request};
+use super::record::{Asked, AskedKind, Record, Records};
 use crate::attempt_machine::{
     AgentReply, AttemptEffect, AttemptId, GuardrailDecision, Judge, RequestClass, RequestId,
     SystemEvent,
 };
-use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
+use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
+use crate::foreman::lender::send;
+use crate::foreman::messenger::NotSent;
 use crate::foreman::{
     AgentPhase, AgentRefusal, AgentStatus, AttemptTerminalsPort, BotsTerminal, RefusalCode,
     RequestAnswer, ShownRequest, TerminalCallError,
@@ -117,7 +119,13 @@ impl AnswerSender {
         let Some((terminal, Some(record))) = self.find(effect, attempt, request).await? else {
             return Ok(EffectOutcome::NotYet);
         };
-        let pressed = match answer(terminals, terminal, &record, &press).await {
+        let pressed = if record.asked.kind == AskedKind::Stopped {
+            self.write(effect, terminals, terminal, &record, &press)
+                .await?
+        } else {
+            answer(terminals, terminal, &record, &press).await
+        };
+        let pressed = match pressed {
             Pressed::NotYet => {
                 let since = record.answered_at.unwrap_or(record.asked_at);
                 if self.work.attempts.now_ms() - since > SENT_WITHIN_MS {
@@ -148,6 +156,61 @@ impl AnswerSender {
         Ok(EffectOutcome::Saw(event))
     }
 
+    /// Answers an agent that stopped: no dialog waits, so the answer is its next message.
+    async fn write(
+        &self,
+        effect: &PendingEffect,
+        terminals: &dyn AttemptTerminalsPort,
+        terminal: BotsTerminal,
+        record: &Record,
+        press: &Press<'_>,
+    ) -> Result<Pressed, AttemptsError> {
+        let Press::Reply(AgentReply::Text(text)) = press else {
+            return Ok(Pressed::Failed);
+        };
+        // Nobody could decide it earlier, so an earlier message is not this one.
+        let since_ms = record.answered_at.unwrap_or(record.asked_at);
+        let Ok(said) = terminals.record(terminal.clone(), since_ms).await else {
+            return Ok(Pressed::NotYet);
+        };
+        if said
+            .messages
+            .iter()
+            .any(|it| it.split_whitespace().eq(text.split_whitespace()))
+        {
+            return Ok(Pressed::Sent);
+        }
+        match terminals.look(terminal.clone()).await.map(|it| it.phase) {
+            // It went on by itself, or a person told it something.
+            Ok(AgentPhase::Working { .. } | AgentPhase::Asking(_) | AgentPhase::Panel(_)) => {
+                return Ok(Pressed::Gone);
+            }
+            Ok(AgentPhase::Idle { .. } | AgentPhase::NotStarted) => {}
+            Ok(AgentPhase::Unavailable { .. } | AgentPhase::Unknown) | Err(_) => {
+                return Ok(Pressed::NotYet);
+            }
+        }
+        let attempts = &self.work.attempts;
+        match send(attempts, terminals, &effect.task, terminal, text.clone()).await {
+            Ok(()) => Ok(Pressed::Sent),
+            Err(NotSent::Terminal(why)) => {
+                tracing::warn!(task = %effect.task, %why, "An agent did not take an answer");
+                Ok(match &why {
+                    // If it is not there after all, the agent still rests, and that is noticed.
+                    why if may_have_arrived(why) => Pressed::Sent,
+                    TerminalCallError::Refused(refusal)
+                        if refusal.code == RefusalCode::Forbidden =>
+                    {
+                        Pressed::Failed
+                    }
+                    _ => Pressed::NotYet,
+                })
+            }
+            Err(NotSent::Store(error)) => Err(error),
+            Err(NotSent::NotUtf8(_) | NotSent::TakenBack) => Ok(Pressed::NotYet),
+        }
+    }
+
     /// The terminal of `attempt` and what is stored about `request`.
     async fn find(
         &self,
@@ -173,7 +236,12 @@ impl AnswerSender {
                 else {
                     return Ok(None);
                 };
-                let terminal = BotsTerminal::new(&bot, &bot_name, &attempt.terminal);
+                let terminal = BotsTerminal::new(
+                    &bot,
+                    &bot_name,
+                    &attempt.terminal,
+                    Attempts::lent_conversation(conn, &task, &attempt.terminal)?,
+                );
                 let record = Records { conn, task: &task }.find(&request)?;
                 Ok(Some((terminal, record)))
             })
@@ -215,6 +283,21 @@ fn look<'a>(status: &'a AgentStatus, chat_id: &ChatRequestId) -> Look<'a> {
     }
 }
 
+/// Looks at the terminal. That it asks nothing counts only when it stays so: an agent that draws its
+/// screen again has no dialog for a moment.
+async fn look_well(
+    terminals: &dyn AttemptTerminalsPort,
+    terminal: &BotsTerminal,
+    chat_id: &ChatRequestId,
+) -> Result<AgentStatus, TerminalCallError> {
+    let status = terminals.look(terminal.clone()).await?;
+    if !matches!(look(&status, chat_id), Look::AsksNothingOfThis) {
+        return Ok(status);
+    }
+    tokio::time::sleep(SETTLED).await;
+    terminals.look(terminal.clone()).await
+}
+
 async fn answer(
     terminals: &dyn AttemptTerminalsPort,
     terminal: BotsTerminal,
@@ -228,10 +311,13 @@ async fn answer(
             Pressed::Gone
         }
     };
-    let Ok(status) = terminals.look(terminal.clone()).await else {
+    let Some(chat_id) = &record.chat_id else {
+        return Pressed::Gone;
+    };
+    let Ok(status) = look_well(terminals, &terminal, chat_id).await else {
         return Pressed::NotYet;
     };
-    let request = match look(&status, &record.chat_id) {
+    let request = match look(&status, chat_id) {
         Look::Asks(request) => request,
         // A crash came between the key press and the note of it.
         Look::Answered(device) => return by_bot(device),
@@ -246,7 +332,7 @@ async fn answer(
         return Pressed::Failed;
     };
     let refused = match terminals
-        .answer(terminal.clone(), record.chat_id.clone(), answers)
+        .answer(terminal.clone(), chat_id.clone(), answers)
         .await
     {
         Ok(()) => return Pressed::Sent,
@@ -264,11 +350,14 @@ async fn answer(
         }
         TerminalCallError::Unknown => {}
     }
-    let Ok(status) = terminals.look(terminal.clone()).await else {
+    let status = match look_well(terminals, &terminal, chat_id).await {
+        Ok(status) => status,
+        // An answer such as `No, exit` ends the agent and its terminal.
+        Err(TerminalCallError::Gone) if may_have_arrived(&refused) => return Pressed::Sent,
         // Another look tells later whether it arrived.
-        return Pressed::NotYet;
+        Err(_) => return Pressed::NotYet,
     };
-    match look(&status, &record.chat_id) {
+    match look(&status, chat_id) {
         Look::Asks(_) => Pressed::Failed,
         Look::Answered(device) => by_bot(device),
         Look::Unknown => Pressed::NotYet,
@@ -281,11 +370,16 @@ async fn answer(
 /// A refusal before any key was pressed.
 const fn waits(refusal: &AgentRefusal) -> Option<Pressed> {
     match refusal.code {
-        RefusalCode::Stale => Some(Pressed::Gone),
         // A person is typing, or something else types for one.
-        RefusalCode::Draft | RefusalCode::Busy => Some(Pressed::NotYet),
+        RefusalCode::Draft | RefusalCode::Busy | RefusalCode::FieldNotReadable => {
+            Some(Pressed::NotYet)
+        }
         RefusalCode::Forbidden => Some(Pressed::Failed),
-        RefusalCode::NotSent | RefusalCode::NotConfirmed | RefusalCode::Unspecified => None,
+        // Another look tells whether the dialog is really gone.
+        RefusalCode::Stale
+        | RefusalCode::NotSent
+        | RefusalCode::NotConfirmed
+        | RefusalCode::Unspecified => None,
     }
 }
 
@@ -294,7 +388,7 @@ fn answers(asked: &Asked, press: &Press<'_>) -> Option<Vec<RequestAnswer>> {
     let one = |options: &[usize], text: &str, at: usize| {
         let question = asked.questions.get(at)?;
         Some(RequestAnswer {
-            question: question.id.clone(),
+            question: question.id.clone()?,
             options: options.to_vec(),
             text: text.to_owned(),
         })

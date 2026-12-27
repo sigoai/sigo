@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:42085536bda694a2`
+- Source hash: `sha256:fe79a403ea57c179`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -174,6 +174,9 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
+          - if `{{r.needs}}`
+            - button aria-label=“Details of {{r.name}}” type=“button”
+              - svg
           - if `{{r.runs}}`
             - component **StateMark**
           - if `{{r.button}}`
@@ -242,6 +245,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+{{r.diff.add}}”
 - “−{{r.diff.del}}”
 - “Needs you”
+- “Details of {{r.name}}”
 - “No tasks yet”
 - “Tell Iris what to do. Each thing it takes on shows up here.”
 - “Write to Iris”
@@ -306,7 +310,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Make the checkout page open faster”
 - “working · 12m”
 - “Let two coupons work together”
-- “waits for this computer”
 - “Nobody working”
 - “Remove the old payment code”
 - “Done”

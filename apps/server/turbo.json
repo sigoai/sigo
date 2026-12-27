@@ -2,8 +2,14 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
+    "build": { "outputs": ["$TURBO_EXTENDS$", ".turbo/build-hash"] },
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "build", "@sigo/relay-worker#build"]
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "build",
+        "@sigo/relay-worker#build",
+        "@sigo/explainer-public#build"
+      ]
     }
   }
 }

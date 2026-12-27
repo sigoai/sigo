@@ -2,13 +2,14 @@ import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { CloudAlert, CloudOff, CloudUpload, Plus } from "lucide-react";
+import { CloudAlert, CloudOff, CloudUpload } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
+import { WorkspaceBarNewButton } from "../workspaces/workspace-bar-new-button.tsx";
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
@@ -16,6 +17,7 @@ import { TaskKeyHeader } from "./task-key-header.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskListView } from "./task-list-view.tsx";
 import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
+import { useTaskView } from "./use-task-view.ts";
 import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
@@ -72,10 +74,10 @@ export function WorkspaceNewTaskButton() {
 }
 
 function WorkspaceNewTaskButtonLoaded() {
-  const { canMutate, openNewTask, session, isFirstLoad, taskProjectFilterId } =
-    useWorkspaceTasksSession();
+  const { canMutate, openNewTask, session, isFirstLoad } = useWorkspaceTasksSession();
+  const [projectFilterId] = useTaskView().definition.filters.projectIds ?? [];
   const { items: projects } = useWorkspaceProjects(session);
-  const project = projects.find(({ id }) => id === taskProjectFilterId);
+  const project = projects.find(({ id }) => id === projectFilterId);
   const defaultProjectId = project && isActiveProject(project) ? project.id : undefined;
   const tasks = useWorkspaceTasks(session);
   const hasTasks = tasks.items.some((task) => task.deletedAt === null);
@@ -84,15 +86,11 @@ function WorkspaceNewTaskButtonLoaded() {
   if (!canMutate || (!hasTasks && !isFirstLoad)) return null;
 
   return (
-    <button
-      type="button"
+    <WorkspaceBarNewButton
+      noun="Task"
       aria-keyshortcuts="C"
       onClick={() => openNewTask(undefined, defaultProjectId)}
-      className="inline-flex h-7.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-primary pr-3.5 pl-3 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
-    >
-      <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
-      <span>New Task</span>
-    </button>
+    />
   );
 }
 
@@ -121,10 +119,6 @@ function matchLocalTask(
 
 export interface WorkspaceTasksCardContentProps {
   readonly selectedTaskKey?: string | undefined;
-  readonly linkedLabelId?: string | undefined;
-  readonly linkedStatusId?: string | undefined;
-  readonly onClearLinkedLabel?: (() => void) | undefined;
-  readonly onClearLinkedStatus?: (() => void) | undefined;
   readonly onOpenTask: (taskKey: string) => void;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
@@ -139,10 +133,6 @@ export function WorkspaceTasksCardContent(props: WorkspaceTasksCardContentProps)
 
 function WorkspaceTasksCardLoaded({
   selectedTaskKey,
-  linkedLabelId,
-  linkedStatusId,
-  onClearLinkedLabel,
-  onClearLinkedStatus,
   onOpenTask,
   onCloseTask,
   onOpenProject,
@@ -355,11 +345,6 @@ function WorkspaceTasksCardLoaded({
         )
       ) : (
         <TaskListView
-          initialScope={linkedLabelId || linkedStatusId ? "all" : undefined}
-          linkedLabelId={linkedLabelId}
-          linkedStatusId={linkedStatusId}
-          onClearLinkedLabel={onClearLinkedLabel}
-          onClearLinkedStatus={onClearLinkedStatus}
           onOpenTask={(task) => onOpenTask(task.identifier ?? task.id)}
           onOpenProject={onOpenProject}
         />

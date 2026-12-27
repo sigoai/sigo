@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use sigo_protocol::bots::v1::{LocalTaskInbox, LocalTaskInboxEntry, LocalTaskWait};
 use sigo_types::id::TaskId;
 
-use crate::attempt_machine::{OwnerDecision, RequestId, TaskOutcome, TaskWork};
+use crate::attempt_machine::{AttemptTerminal, OwnerDecision, RequestId, TaskOutcome, TaskWork};
 use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
 use crate::foreman::Records;
 use crate::local_tasks::{LocalTaskWork, of_task};
@@ -14,7 +14,7 @@ impl LocalTaskWork {
         let tasks = self.tasks;
         let read = self.attempts.snapshot(move |attempts, conn| {
             let mut entries = Vec::new();
-            for id in Attempts::open_tasks(conn)? {
+            for id in Attempts::all_tasks(conn)? {
                 let (work, records) = attempts.read_in(conn, &id)?;
                 let Some((waits_for, since)) = waits_for(conn, &id, &work, &records)? else {
                     continue;
@@ -42,7 +42,11 @@ fn waits_for(
     work: &TaskWork,
     records: &[AttemptRecord],
 ) -> Result<Option<(LocalTaskWait, i64)>, AttemptsError> {
-    if let Some(decision) = work.open_decisions().into_iter().next() {
+    let decision = work
+        .open_decisions()
+        .into_iter()
+        .find(|decision| !shown_by_its_terminal(work, decision));
+    if let Some(decision) = decision {
         match decision {
             OwnerDecision::Review(revision) => {
                 let (presented_at, _) = Attempts::review_times_in(conn, id, revision)?;
@@ -77,6 +81,19 @@ fn waits_for(
         LocalTaskWait::KeptWorktree,
         answered_at.or(ended_at).unwrap_or_default(),
     )))
+}
+
+/// What an agent asks in a Lent terminal is on the row of that terminal in `Agents`, once.
+fn shown_by_its_terminal(work: &TaskWork, decision: &OwnerDecision) -> bool {
+    let (OwnerDecision::Question(id) | OwnerDecision::Guardrail(id)) = decision else {
+        return false;
+    };
+    let request = work.requests.iter().find(|request| request.id == *id);
+    let attempt = request.and_then(|request| {
+        let mut attempts = work.attempts.iter();
+        attempts.find(|attempt| attempt.id == request.attempt)
+    });
+    attempt.is_some_and(|attempt| matches!(attempt.terminal, AttemptTerminal::Lent(_)))
 }
 
 fn asked_at(conn: &Connection, task: &TaskId, request: &RequestId) -> Result<i64, AttemptsError> {

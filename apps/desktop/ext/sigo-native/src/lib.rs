@@ -153,8 +153,8 @@ pub use crate::state::{
     ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
 };
 pub use crate::updater::{
-    UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
-    UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
+    UpdateHandoffReceipt, UpdatePreferences, UpdateState, UpdateStep, UpdaterConfig, UpdaterError,
+    UpdaterSnapshot, UpdaterStore, WindowBounds,
 };
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};

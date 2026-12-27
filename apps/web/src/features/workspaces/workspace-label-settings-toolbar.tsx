@@ -27,7 +27,7 @@ export function WorkspaceLabelSettingsToolbar({
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {tabs}
-      <div className="relative max-w-44 min-w-0 flex-1">
+      <div className="relative max-w-44 min-w-32 flex-1">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-fg-subtle"

@@ -19,6 +19,11 @@ const MAX_FILES: usize = 40;
 const MAX_DIFF_LINES: usize = 400;
 const MAX_TEXT_CHARS: usize = 8_000;
 const MAX_SCREEN_LINES: usize = 40;
+/// The words of Claude Code when nobody is signed in to it.
+const NOT_SIGNED_IN: [&str; 2] = ["Not logged in", "Invalid API key"];
+const SIGN_IN: &str = "run /login";
+/// So many lines with words can stand under them, such as the hints below the message field.
+const LINES_UNDER_IT: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +35,9 @@ pub(crate) enum AskedKind {
     List,
     /// Only the agent's screen shows it.
     Screen,
+    /// It ended its turn without a report. The question is what it said last, and the answer is the
+    /// next message to it.
+    Stopped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,8 +48,9 @@ pub(crate) struct AskedOption {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AskedQuestion {
-    /// The ID the answer must name.
-    pub id: ChatQuestionId,
+    /// The ID the answer must name. `None` for an answer from before Local Tasks, which is over.
+    #[serde(with = "no_id_is_empty")]
+    pub id: Option<ChatQuestionId>,
     pub text: String,
     pub several: bool,
     pub options: Vec<AskedOption>,
@@ -100,7 +109,7 @@ impl Asked {
             .questions
             .iter()
             .map(|question| AskedQuestion {
-                id: question.question.clone(),
+                id: Some(question.question.clone()),
                 text: shorten(&question.text, &mut cut),
                 several: question.several,
                 options: question
@@ -149,6 +158,50 @@ impl Asked {
         }
     }
 
+    /// Whether the screen ends with the agent saying that nobody is signed in to it.
+    pub(crate) fn is_not_signed_in(&self) -> bool {
+        let words = |line: &'_ str| {
+            let from = line.find(char::is_alphanumeric)?;
+            line.get(from..).map(str::to_owned)
+        };
+        self.kind == AskedKind::Screen
+            && self
+                .about
+                .lines()
+                .rev()
+                .filter_map(words)
+                .take(LINES_UNDER_IT + 1)
+                .any(|line| {
+                    line.contains(SIGN_IN) && NOT_SIGNED_IN.iter().any(|it| line.starts_with(it))
+                })
+    }
+
+    /// An agent that ended its turn without a report and `said` this last, if that could be read.
+    pub(super) fn of_stop(said: Option<&str>) -> Self {
+        let said = match said.map(str::trim) {
+            None => "Sigo cannot read what it said last.",
+            Some("") => "It said nothing.",
+            Some(said) => said,
+        };
+        // A question stands at the end.
+        let skipped = said.chars().count().saturating_sub(MAX_TEXT_CHARS);
+        let text: String = said.chars().skip(skipped).collect();
+        Self {
+            kind: AskedKind::Stopped,
+            about: "The agent stopped without a report.".to_owned(),
+            command: String::new(),
+            files: Vec::new(),
+            questions: vec![AskedQuestion {
+                id: None,
+                text: redact_report_tokens(&text),
+                several: false,
+                options: Vec::new(),
+                own_words: true,
+            }],
+            cut: skipped > 0,
+        }
+    }
+
     pub(super) fn text_for_rules(&self) -> RequestText {
         let mut prose = vec![self.about.clone()];
         for question in &self.questions {
@@ -163,6 +216,7 @@ impl Asked {
             command: self.command.clone(),
             files: self.files.iter().map(|file| file.path.clone()).collect(),
             prose,
+            for_tool: self.kind == AskedKind::Permission,
         }
     }
 
@@ -187,7 +241,9 @@ impl Asked {
             AskedKind::Question => {
                 options::of_question(asks(question), &option.label, &option.description)
             }
-            AskedKind::List | AskedKind::Screen => Err(NotForBot::Unrecognized),
+            AskedKind::List | AskedKind::Screen | AskedKind::Stopped => {
+                Err(NotForBot::Unrecognized)
+            }
         }
     }
 
@@ -197,8 +253,10 @@ impl Asked {
         match self.kind {
             // Words decline in a permission dialog.
             AskedKind::Permission => Ok(()),
-            AskedKind::Question if options::is_lasting(text) => Err(NotForBot::Lasting),
-            AskedKind::Question if asks(question) == Asks::Work => Ok(()),
+            AskedKind::Question | AskedKind::Stopped if options::is_lasting(text) => {
+                Err(NotForBot::Lasting)
+            }
+            AskedKind::Question | AskedKind::Stopped if asks(question) == Asks::Work => Ok(()),
             _ => Err(NotForBot::Unrecognized),
         }
     }
@@ -285,6 +343,9 @@ impl Asked {
             &file.path
         } else if question.is_empty() {
             &self.about
+        } else if self.kind == AskedKind::Stopped {
+            // What it asks stands at the end of what it says.
+            question.trim_end().lines().last().unwrap_or(question)
         } else {
             question
         }
@@ -304,7 +365,8 @@ fn asks(question: &AskedQuestion) -> Asks {
 pub(crate) struct Record {
     pub request: RequestId,
     /// The ID the Host daemon knows it by. It can come up again for another Request.
-    pub chat_id: ChatRequestId,
+    /// `None` for an answer from before Local Tasks: no terminal shows that Request any more.
+    pub chat_id: Option<ChatRequestId>,
     pub asked: Asked,
     /// The label of the Guardrail it hit.
     pub guardrail: Option<String>,
@@ -333,20 +395,11 @@ impl Records<'_> {
                 self.task.as_str(),
                 record.request.as_str(),
                 attempt.as_str(),
-                record.chat_id.as_str(),
+                record.chat_id.as_ref().map_or(NO_ID, ChatRequestId::as_str),
                 json(&record.asked)?,
                 record.guardrail,
                 record.asked_at
             ],
-        )?;
-        Ok(())
-    }
-
-    /// The same Request says more or something else now.
-    pub(super) fn change(&self, request: &RequestId, asked: &Asked) -> Result<(), AttemptsError> {
-        self.conn.execute(
-            "UPDATE bot_attempt_asked SET asked = ?3 WHERE task_id = ?1 AND request_id = ?2",
-            params![self.task.as_str(), request.as_str(), json(asked)?],
         )?;
         Ok(())
     }
@@ -399,11 +452,49 @@ impl Records<'_> {
     }
 }
 
+/// How a Request without a chat ID is stored. Migration 11 wrote it, and the column is `NOT NULL`.
+const NO_ID: &str = "";
+
+fn chat_id(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<ChatRequestId>> {
+    if row.get_ref(index)?.as_str()? == NO_ID {
+        return Ok(None);
+    }
+    row_id(row, index).map(Some)
+}
+
+/// The same for the ID of a question in the stored JSON.
+mod no_id_is_empty {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use sigo_types::id::ChatQuestionId;
+
+    use super::NO_ID;
+
+    #[expect(clippy::ref_option, reason = "serde passes the field by reference")]
+    pub(super) fn serialize<S: Serializer>(
+        id: &Option<ChatQuestionId>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(id.as_ref().map_or(NO_ID, ChatQuestionId::as_str))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ChatQuestionId>, D::Error> {
+        let stored = String::deserialize(deserializer)?;
+        if stored == NO_ID {
+            return Ok(None);
+        }
+        ChatQuestionId::try_from(stored)
+            .map(Some)
+            .map_err(D::Error::custom)
+    }
+}
+
 fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
     let asked: String = row.get(2)?;
     Ok(Record {
-        request: RequestId::new(row.get::<_, String>(0)?),
-        chat_id: row_id(row, 1)?,
+        request: row_id(row, 0)?,
+        chat_id: chat_id(row, 1)?,
         asked: serde_json::from_str(&asked).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(error))
         })?,

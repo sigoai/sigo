@@ -64,7 +64,7 @@ export function ExplainerReviewFindings({
 
   if (!findings.length) {
     return (
-      <div className="flex gap-2 border-t border-line py-3 text-body-sm">
+      <div className="flex gap-2 border-t border-line py-3 text-label">
         <Check className="mt-0.5 size-4 shrink-0 text-status-done" aria-hidden="true" />
         <div>
           <div>No secrets found by automatic check</div>
@@ -91,12 +91,12 @@ export function ExplainerReviewFindings({
             </span>
             <div className="grid min-w-0 gap-1">
               <div className="font-medium">{labels[finding.kind]}</div>
-              <p className="m-0 text-body-sm text-fg-muted">
+              <p className="m-0 text-label leading-4.5 text-fg-muted">
                 {locations[finding.location]}.{" "}
                 {finding.blocking ? "Remove it to continue." : "Keep it if readers may know it."}
               </p>
               {(finding.blocking || finding.display) && (
-                <code className="w-fit max-w-full rounded-inner bg-fill-faint px-1 text-body-sm wrap-anywhere">
+                <code className="w-fit max-w-full rounded-inner bg-fill-faint px-1 text-label leading-4.5 wrap-anywhere">
                   {finding.display ?? "[redacted]"}
                 </code>
               )}
@@ -132,7 +132,7 @@ export function ExplainerReviewFindings({
           </label>
           <textarea
             id="explainer-removal-prompt"
-            className="min-h-24 w-full resize-y rounded-inner border border-line bg-surface-card p-2 text-body-sm"
+            className="min-h-24 w-full resize-y rounded-inner border border-line bg-surface-card p-2 text-label leading-4.5"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />

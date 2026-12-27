@@ -2,6 +2,7 @@ import { expect, test, type Browser } from "@playwright/test";
 
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -84,10 +85,7 @@ async function verifyLabelSettings(browser: Browser, platform: ProjectPlatform) 
     await row("Payments").getByRole("link", { name: "3 Tasks with Payments" }).click();
     await expect(settings).toBeHidden();
     await expect(task).toBeVisible();
-    await expect(member.getByRole("radio", { name: "All tasks" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await expect(taskViewTab(member, "All tasks")).toHaveAttribute("aria-current", "page");
     await expect(member.getByRole("button", { name: "Labels any of Payments" })).toBeVisible();
     await member.getByRole("button", { name: /Accepted\s*1/ }).click();
     await expect(member.getByRole("link", { name: /Accepted checkout/ })).toBeVisible();

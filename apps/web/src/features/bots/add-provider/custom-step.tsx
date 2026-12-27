@@ -19,7 +19,7 @@ const FOOTER_CAPSULE =
   "inline-flex h-8 flex-none items-center gap-1.5 rounded-capsule border-0 px-4 text-body transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 
 const PLAIN_FIELD =
-  "flex h-9.5 items-center gap-2 rounded-inner bg-fill-regular pr-1.5 pl-3 text-body transition-shadow ring-1 ring-line-control ring-inset focus-within:ring-[0.09375rem] focus-within:ring-accent";
+  "flex h-9.5 items-center gap-2 rounded-inner bg-fill-regular pr-1.5 pl-3 text-body transition-shadow ring-1 ring-line-control ring-inset focus-within:ring-1.5 focus-within:ring-accent";
 
 function endpointHostOf(baseUrl: string): string {
   try {
@@ -101,7 +101,7 @@ export function AddProviderCustomStep({
         <span
           className={cn(
             PLAIN_FIELD,
-            errorPresentation?.outlineBaseUrl && "ring-[0.09375rem] ring-danger ring-inset",
+            errorPresentation?.outlineBaseUrl && "ring-1.5 ring-danger ring-inset",
             isVerifying && "opacity-60",
           )}
         >
@@ -168,7 +168,7 @@ export function AddProviderCustomStep({
         <span
           className={cn(
             PLAIN_FIELD,
-            errorPresentation?.outlineApiKey && "ring-[0.09375rem] ring-danger ring-inset",
+            errorPresentation?.outlineApiKey && "ring-1.5 ring-danger ring-inset",
             isVerifying && "opacity-60",
           )}
         >

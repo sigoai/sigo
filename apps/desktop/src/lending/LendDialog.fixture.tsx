@@ -40,6 +40,7 @@ mount(() => (
             label="No answer"
             onPress={() => result.set("unconfirmed")}
           />
+          <Button testID="refused" label="No" onPress={() => result.set("refused")} />
           <Button testID="confirmed" label="Answer" onPress={() => result.set("lent")} />
           <Button
             testID="no-conversation"

@@ -29,8 +29,7 @@ export interface HandoffActions {
 }
 
 const nativeActions: HandoffActions = {
-  selectTab: (tabId) =>
-    SigoLayout.dispatch({ type: "selectTab", tabId, restored: true }),
+  selectTab: (tabId) => SigoLayout.dispatch({ type: "selectTab", tabId, restored: true }),
   openPage: (route) => SigoWebSurface.openTab("", route, ""),
 };
 
@@ -150,7 +149,7 @@ export function UpdateHandoff(props: UpdateHandoffProps) {
       const route = handoffRoute(untracked(props.webSurface));
       // Without a core there is no active Tab. The last one is still where the user was.
       lastTab = untracked(props.layout).activeTabId || lastTab;
-      SigoUpdater.recordWindowContext(route, lastTab, placedBounds(state));
+      void SigoUpdater.recordWindowContext(route, lastTab, placedBounds(state));
     }, REPORT_DELAY_MS);
     return () => clearTimeout(timer);
   });

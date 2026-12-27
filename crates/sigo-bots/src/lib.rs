@@ -75,9 +75,7 @@ pub use snapshots::publisher::{
     split_conversation_archive_pages,
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
-pub use store::{
-    BotStore, BotsStore, InsertBotRecord, repair_bots_for_rehearsal, verify_bots_ledger,
-};
+pub use store::{BotStore, BotsStore, InsertBotRecord, rehearse_bots, verify_bots_ledger};
 pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,

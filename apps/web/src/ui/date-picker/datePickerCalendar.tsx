@@ -62,12 +62,7 @@ interface MonthGridProps {
 export function MonthGrid({ year, currentMonth, onSelect, isMobile, labels }: MonthGridProps) {
   const resolvedLabels = labels ?? buildMonthLabels();
   return (
-    <div
-      className={cn(
-        "flex w-[280px] flex-col",
-        isMobile ? "min-h-[306px] gap-2" : "min-h-[285px] gap-1",
-      )}
-    >
+    <div className={cn("flex w-70 flex-col", isMobile ? "min-h-76.5 gap-2" : "min-h-71.25 gap-1")}>
       {[0, 1, 2, 3].map((row) => (
         <div key={row} className="flex">
           {[0, 1, 2].map((col) => {
@@ -107,12 +102,7 @@ interface YearGridProps {
 
 export function YearGrid({ startYear, currentYear, onSelect, isMobile }: YearGridProps) {
   return (
-    <div
-      className={cn(
-        "flex w-[280px] flex-col",
-        isMobile ? "min-h-[306px] gap-2" : "min-h-[285px] gap-1",
-      )}
-    >
+    <div className={cn("flex w-70 flex-col", isMobile ? "min-h-76.5 gap-2" : "min-h-71.25 gap-1")}>
       {[0, 1, 2, 3, 4, 5].map((row) => (
         <div key={row} className="flex">
           {[0, 1, 2].map((col) => {
@@ -168,7 +158,7 @@ export function DatePickerCalendarHeader({
   const formatOptions = locale ? { locale } : {};
 
   return (
-    <div className="flex h-[34px] w-[280px] items-center justify-between">
+    <div className="flex h-8.5 w-70 items-center justify-between">
       <Button
         type="button"
         variant="ghost"
@@ -176,7 +166,7 @@ export function DatePickerCalendarHeader({
         iconOnly
         aria-label="Previous month"
         onClick={onPrev}
-        className="size-[34px] rounded-capsule"
+        className="size-8.5 rounded-capsule"
       >
         <ChevronLeftIcon className="size-5" />
       </Button>
@@ -227,7 +217,7 @@ export function DatePickerCalendarHeader({
         iconOnly
         aria-label="Next month"
         onClick={onNext}
-        className="size-[34px] rounded-capsule"
+        className="size-8.5 rounded-capsule"
       >
         <ChevronRightIcon className="size-5" />
       </Button>

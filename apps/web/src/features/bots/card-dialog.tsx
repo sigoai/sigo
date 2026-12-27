@@ -10,6 +10,7 @@ export function CardDialog({
   closeOnRouteChange = true,
   firstFocus,
   onClose,
+  focusAfter,
   children,
 }: {
   readonly open: boolean;
@@ -20,6 +21,8 @@ export function CardDialog({
   /** What has the focus when it opens; without it the first control. */
   readonly firstFocus?: () => HTMLElement | null;
   readonly onClose: () => void;
+  /** Takes the focus when it is gone; without it the control that opened it gets it back. */
+  readonly focusAfter?: (() => void) | undefined;
   readonly children: ReactNode;
 }) {
   return (
@@ -38,6 +41,11 @@ export function CardDialog({
           if (!element) return;
           event.preventDefault();
           element.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!focusAfter) return;
+          event.preventDefault();
+          focusAfter();
         }}
         className={cn(
           "flex max-h-[calc(100dvh-2rem)] flex-col overflow-auto rounded-panel bg-transparent p-0 shadow-none sm:max-w-155",

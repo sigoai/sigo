@@ -136,7 +136,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     const platform = this.props.platform ?? 'ios';
     const ios = platform === 'ios';
-    // Words and services are those of the web and desktop boards (decision 0213). list: what the Bot uses, then what its computer is signed in to and this Bot does not use, with Turn on in the row.
+    // Words and services are those of the web and desktop boards (decision 0218). list: what the Bot uses, then what its computer is signed in to and this Bot does not use, with Turn on in the row.
     // offline: the computer of the Bot does not answer; noConnection: this phone has none. turnedOn moves a row up, turnedOff moves it down, switched: a Bot uses one account of a service, so the other one goes down
     // signIn, waiting and reconnected are one Reconnect from the tap to its end; cancelled and signInFailed are how else it ends. code: GitHub. token: a connection that was made with a pasted token
     const state = this.props.state ?? 'list';

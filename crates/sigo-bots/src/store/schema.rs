@@ -364,6 +364,31 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "move_bot_tasks_to_local_tasks",
         sql: crate::earlier_tasks::MOVE_TO_LOCAL_TASKS,
     },
+    Migration {
+        version: 12,
+        name: "keep_accepted_results",
+        sql: crate::attempts::KEEP_RESULTS,
+    },
+    Migration {
+        version: 13,
+        name: "note_earlier_work",
+        sql: crate::attempts::NOTE_EARLIER_WORK,
+    },
+    Migration {
+        version: 14,
+        name: "note_message_waits",
+        sql: crate::attempts::NOTE_MESSAGE_WAITS,
+    },
+    Migration {
+        version: 15,
+        name: "offer_report_tokens",
+        sql: crate::attempts::OFFER_REPORT_TOKENS,
+    },
+    Migration {
+        version: 16,
+        name: "stopped_agents_are_requests",
+        sql: crate::attempts::DROP_QUIET_WAKES,
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

@@ -8,7 +8,7 @@ import type {
   ListConnectorsResponse,
 } from "../contract.ts";
 
-// The connections of a computer as Bot settings, the catalog and Settings show them (decision 0213).
+// The connections of a computer as Bot settings, the catalog and Settings show them (decision 0218).
 
 /** What a row says about a connection. `offline`: its computer cannot be reached, which wins. */
 export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed" | "offline";

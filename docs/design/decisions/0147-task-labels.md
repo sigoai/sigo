@@ -7,6 +7,8 @@ date: 2026-12-16
 
 # 0147 Task labels: add them without leaving the keyboard, keep the list tidy, and see when an agent did it
 
+> **Revised 2026-12-27 by [0216](./0216-task-views.md)**: a filter keeps a deleted label and shows no Tasks.
+
 > 2026-12-16, decided by the agent on delegation from the owner; revised the same day while drawing the boards (SIGO-925 and SIGO-928, see "Revised while drawing"). Builds on [ADR-0076](../../adr/0076-task-labels.md) and [ADR-0077](../../adr/0077-task-writes-record-the-acting-agent.md). Revises [0072](./0072-task-properties-relations-subtasks.md), [0073](./0073-task-list-and-board-views.md), and [0074](./0074-workspace-settings-dialog.md).
 
 ## Background

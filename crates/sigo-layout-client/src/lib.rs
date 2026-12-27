@@ -8,6 +8,7 @@
 mod client;
 mod file_actions;
 mod files_root;
+mod kept_tabs;
 mod naming;
 mod pane_resize;
 mod port;
@@ -26,6 +27,7 @@ pub use files_root::{
     FilesRootTarget, FilesRootTargetKind, TerminalCwdIndex, canonical_local_root_hint,
     fallback_retained, resolve_target_from_scene, target_root_hint, workspace_space_target,
 };
+pub use kept_tabs::{KeptPane, KeptTabs};
 pub use naming::{
     GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelPane, TabLabelTerminalInfo,
     TabTerminalProgramInfo, group_spaces_by_worktree, is_default_branch, space_display_name,

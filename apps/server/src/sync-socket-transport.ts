@@ -39,12 +39,16 @@ export class SyncSocketTransport<Attachment extends SyncSocketAttachment> {
     for (const event of initial) socket.send(encodeHibernationRPCEvent(streamId, event));
   }
 
-  broadcast(events: readonly unknown[], excludeSocketId?: string): void {
+  /** Sends each open stream the events `eventsFor` returns for that socket's own account. */
+  broadcast(
+    eventsFor: (attachment: Attachment) => readonly unknown[],
+    excludeSocketId?: string,
+  ): void {
     for (const socket of this.state.getWebSockets()) {
       const attachment = this.readAttachment(socket);
       if (!attachment?.syncStreamId || attachment.socketId === excludeSocketId) continue;
       try {
-        for (const event of events) {
+        for (const event of eventsFor(attachment)) {
           socket.send(encodeHibernationRPCEvent(attachment.syncStreamId, event));
         }
       } catch {

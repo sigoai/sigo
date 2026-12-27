@@ -170,7 +170,7 @@ export function DeviceCodeStep({
           </CodeWell>
           <p className={cn(STEP_HELP, "mt-2")}>
             Enter it at{" "}
-            <span className="font-mono text-body-sm text-fg">{address(code.verificationUrl)}</span>,
+            <span className="font-mono text-label text-fg">{address(code.verificationUrl)}</span>,
             on any device.
           </p>
         </StepFrame>

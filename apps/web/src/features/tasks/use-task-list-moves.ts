@@ -7,6 +7,7 @@ import {
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { useState, type RefObject } from "react";
 
+import { useRem } from "../../ui/hooks/use-rem.ts";
 import type { TaskBoardColumn } from "./task-board-projection.ts";
 import {
   planBoardOccurrenceMove,
@@ -55,7 +56,8 @@ export function useTaskListMoves({
 }) {
   const columns = config?.columns ?? EMPTY_COLUMNS;
   const ordering = config?.ordering ?? "priority";
-  const { sources, rows, eligible } = projectListMoveRows(flatItems, columns);
+  const rem = useRem();
+  const { sources, rows, eligible } = projectListMoveRows(flatItems, columns, rem);
   const [dragged, setDragged] = useState<readonly BoardTaskOccurrence[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [placement, setPlacement] = useState<BoardPlacement | null>(null);
@@ -169,6 +171,7 @@ export function useTaskListMoves({
 function projectListMoveRows(
   flatItems: readonly VirtualListItem[],
   columns: readonly TaskBoardColumn[],
+  rem: number,
 ) {
   const sources = new Map<string, { task: TaskRow; column: TaskBoardColumn }>();
   const eligible: BoardTaskOccurrence[] = [];
@@ -212,7 +215,7 @@ function projectListMoveRows(
         return candidate.group.dimension === "status" && candidate.id === item.group.statusId;
       });
     }
-    const size = itemRowHeight(item);
+    const size = itemRowHeight(item, rem);
     rows.push({
       index,
       columnId: column?.id,

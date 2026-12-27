@@ -1,6 +1,6 @@
 import type { ConnectionVm, ConnectorsVm } from "sigo-native";
 
-// What native Settings says about Connectors (Decision 0213). Rust lists the rows
+// What native Settings says about Connectors (Decision 0218). Rust lists the rows
 // (`crates/sigo-environment-client/src/connectors.rs`); the words and the dates are here.
 
 type ConnectionLevel = ConnectionVm["uses"][number]["level"];

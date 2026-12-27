@@ -59,6 +59,15 @@ while (sysread(STDIN, my $key, 1)) {
 }
 "#;
 
+/// The same agent, with so much in color above its question that the core sends the screen in several pieces. The
+/// characters have three bytes, so that some of them lie across a cut.
+fn agent_with_a_full_screen() -> String {
+    let above = r#"\e[2J\e[H", (map { my $row = $_; (map { "\e[38;2;$row;$_;9m\xe4\xbf\xae\xe2\x94\x82" } 1 .. 60), "\e[0m\r\n" } 1 .. 100), "\r\nRequesting"#;
+    let agent = AGENT.replace(r"\e[2J\e[HRequesting", above);
+    assert_ne!(agent, AGENT);
+    agent
+}
+
 struct Fixture {
     hc: String,
     root: PathBuf,
@@ -73,6 +82,10 @@ struct Fixture {
 
 impl Fixture {
     async fn start() -> Option<Self> {
+        Self::start_with(AGENT).await
+    }
+
+    async fn start_with(script: &str) -> Option<Self> {
         let Some(hc) = resolve_hc() else {
             eprintln!("skipping real-hc question test: hc not found");
             return None;
@@ -84,7 +97,7 @@ impl Fixture {
         let hc_socket = root.join("hc.sock");
         run_hc(&hc, &root, &hc_socket, &["server", "start"]);
         let agent = root.join("agy");
-        fs::write(&agent, AGENT).unwrap();
+        fs::write(&agent, script).unwrap();
         fs::set_permissions(&agent, fs::Permissions::from_mode(0o755)).unwrap();
         let started: serde_json::Value = serde_json::from_str(&run_hc(
             &hc,
@@ -366,6 +379,22 @@ async fn pass(computer: UnixStream, core: UnixStream, lose_next_receipt: Arc<Ato
         }
     }
     back.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_below_a_full_screen_is_read_whole_and_answered() {
+    let Some(fixture) = Fixture::start_with(&agent_with_a_full_screen()).await else {
+        return;
+    };
+    let terminal = fixture.terminal().await;
+    let mut chat = fixture.chat(&terminal).await;
+    for number in 1..=3 {
+        let request = asks(&mut chat, number).await;
+        assert_eq!(request.questions[0].options.len(), 2, "{request:?}");
+        assert_eq!(fixture.say_yes(&terminal, &request).await, None);
+    }
+    fixture.shows(4).await;
+    fixture.stop().await;
 }
 
 #[tokio::test]

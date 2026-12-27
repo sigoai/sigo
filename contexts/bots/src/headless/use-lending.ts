@@ -1,16 +1,9 @@
+import type { LendProgress } from "@sigo/commands/lending";
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
-import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import {
-  cancelLocalTask,
-  checkLendable,
-  dismissLendProposal,
-  editLocalTask,
-  lendTerminal,
-  listLendProposals,
-  takeBackTerminal,
-} from "../client.ts";
+import { checkLendable, dismissLendProposal, lendTerminal, takeBackTerminal } from "../client.ts";
 import {
   lendTaskView,
   lentTerminalKey,
@@ -29,7 +22,9 @@ import {
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
+import { useClickId } from "./use-click-id.ts";
 import { localTasksQueryOptions } from "./use-local-task-cards.ts";
+import { useTaskActions, type TaskActions } from "./use-task-actions.ts";
 
 /** The computer that a terminal is on. */
 export type LendingTarget = Pick<BotActionTarget, "environmentKey" | "rpc" | "mutationSignal">;
@@ -42,23 +37,9 @@ const isRefusal = (error: unknown) =>
   error.domainCode !== undefined &&
   error.domainCode !== DOMAIN_CODES.CORE_UNAVAILABLE;
 
-/** The same click keeps its ID until it is known what became of it, so it counts once. */
-function useClickId(newOperationId: () => string) {
-  const open = useRef<{ readonly key: string; readonly id: string }>(undefined);
-  return {
-    of(key: string) {
-      if (open.current?.key !== key) open.current = { key, id: newOperationId() };
-      return open.current.id;
-    },
-    settle() {
-      open.current = undefined;
-    },
-  };
-}
-
 export interface LendDialogState {
   readonly lendable: TerminalLendable | undefined;
-  readonly progress: "checking" | "ready" | "lending" | "unconfirmed";
+  readonly progress: LendProgress;
   /** Calls `onLent` only when the computer confirmed it. */
   readonly lend: (botId: string, onLent: (task: LocalTask) => void) => void;
   /** Asks the computer about the terminal again. */
@@ -123,12 +104,17 @@ export function useLendDialog(
         ? "unconfirmed"
         : check.data === undefined || check.isFetching
           ? "checking"
-          : "ready",
+          : lend.isError
+            ? "refused"
+            : "ready",
     lend(botId, onLent) {
       if (check.data === undefined) void check.refetch();
       else lend.mutate(botId, { onSuccess: onLent });
     },
-    recheck: () => void check.refetch(),
+    recheck() {
+      lend.reset();
+      void check.refetch();
+    },
   };
 }
 
@@ -164,32 +150,12 @@ export type LendCard = { readonly key: string } & (
   | { readonly kind: "task"; readonly task: LocalTask; readonly view: LendTaskView }
 );
 
-/** What became of `Save` in a card. */
-export type SaveTaskResult = "saved" | "conflict" | "failed";
-
-export interface LendCards {
+export interface LendCards extends Pick<TaskActions, "save" | "cancel"> {
   /** The oldest first, as the conversation reads. */
   readonly cards: readonly LendCard[];
   readonly lend: (proposal: LendProposal, terminal: LentTerminal) => void;
-  readonly dismiss: (proposal: LendProposal) => void;
+  readonly dismiss: (proposal: LendProposal, onError: () => void) => void;
   readonly takeBack: (task: LocalTask, onError: () => void) => void;
-  readonly save: (
-    task: LocalTask,
-    /** `conflict` when the Task was changed after this version. */
-    version: number,
-    words: { readonly title: string; readonly description: string },
-  ) => Promise<SaveTaskResult>;
-  readonly cancel: (task: LocalTask, onError: () => void) => void;
-}
-
-export function lendProposalsQueryOptions(
-  target: BotActionTarget,
-  botId: string,
-): UseQueryOptions<readonly LendProposal[]> {
-  return {
-    queryKey: botQueryKeys.lendProposals(target.environmentKey, botId),
-    queryFn: ({ signal }) => listLendProposals(target.rpc, botId, signal),
-  };
 }
 
 /** The proposals of a Bot and the Tasks of the terminals it looks after. */
@@ -204,10 +170,8 @@ export function useLendCards(
   const { live, offline } = context;
   const { environmentKey, rpc } = target;
   const tasksKey = botQueryKeys.localTasks(environmentKey, botId);
-  const proposalsKey = botQueryKeys.lendProposals(environmentKey, botId);
   const current = botMutationScope(client, environmentKey);
-  const tasks = useQuery({ ...localTasksQueryOptions(target, botId), enabled: live });
-  const proposals = useQuery({ ...lendProposalsQueryOptions(target, botId), enabled: live });
+  const listed = useQuery({ ...localTasksQueryOptions(target, botId), enabled: live });
   const click = useClickId(newOperationId);
   const [problems, setProblems] = useState<ReadonlyMap<string, LendProblem>>(new Map());
 
@@ -215,16 +179,8 @@ export function useLendCards(
   const refresh = () => {
     if (!current()) return;
     void client.invalidateQueries({ queryKey: tasksKey, exact: true });
-    void client.invalidateQueries({ queryKey: proposalsKey, exact: true });
   };
-  const show = (task: LocalTask) => {
-    if (!current()) return;
-    client.setQueryData<readonly LocalTask[]>(tasksKey, (shown = []) =>
-      shown.some(({ id }) => id === task.id)
-        ? shown.map((other) => (other.id === task.id ? task : other))
-        : [task, ...shown],
-    );
-  };
+  const { cancel, save, show } = useTaskActions(target, botId, newOperationId);
 
   const lend = useMutation({
     ...botMutationPolicy,
@@ -266,24 +222,10 @@ export function useLendCards(
     onSettled: refresh,
   });
   const takeBack = useTakeBack(newOperationId);
-  const cancel = useMutation({
-    ...botMutationPolicy,
-    mutationFn: (task: LocalTask) =>
-      cancelLocalTask(
-        rpc,
-        { taskId: task.id, operationId: click.of(`cancel:${task.id}`) },
-        signal(),
-      ),
-    onSuccess(task) {
-      click.settle();
-      show(task);
-    },
-    onSettled: refresh,
-  });
 
-  const taskList = tasks.data ?? [];
+  const taskList = listed.data?.tasks ?? [];
   const cards: (LendCard & { readonly at: number })[] = [];
-  for (const proposal of proposals.data ?? []) {
+  for (const proposal of listed.data?.proposals ?? []) {
     const task = taskList.find(({ id }) => id === proposal.taskId);
     const view = proposalView(proposal, context, {
       task,
@@ -308,23 +250,12 @@ export function useLendCards(
   return {
     cards: cards.toSorted((a, b) => a.at - b.at),
     lend: (proposal, terminal) => lend.mutate({ proposal, terminal }),
-    dismiss: (proposal) => dismiss.mutate(proposal),
+    dismiss: (proposal, onError) => dismiss.mutate(proposal, { onError }),
     takeBack: (task, onError) => {
       if (task.lent) takeBack(target, task.lent.terminal, { onError });
     },
-    async save(task, requirementsVersion, words) {
-      try {
-        const request = { taskId: task.id, requirementsVersion, ...words };
-        show(await editLocalTask(rpc, request, signal()));
-        return "saved";
-      } catch (error) {
-        refresh();
-        return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.VERSION_CONFLICT
-          ? "conflict"
-          : "failed";
-      }
-    },
-    cancel: (task, onError) => cancel.mutate(task, { onError }),
+    save,
+    cancel,
   };
 }
 

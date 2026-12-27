@@ -28,8 +28,8 @@ tokio = { workspace = true, features = ["fs", "io-util", "rt-multi-thread", "syn
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
-uuid = { workspace = true, features = ["v4"] }
 webpki-roots = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "test-util"] }
+uuid = { workspace = true, features = ["v4"] }

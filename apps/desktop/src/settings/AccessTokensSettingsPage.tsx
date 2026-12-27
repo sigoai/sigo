@@ -101,11 +101,12 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
     try {
       const list = props.onListTokens
         ? await props.onListTokens()
-        : (await SigoAccount.listPersonalAccessTokens()).map((token) => ({
-            ...token,
-            expiresAt: token.expiresAt ?? null,
-            lastUsedAt: token.lastUsedAt ?? null,
-          }));
+        : (await SigoAccount.listPersonalAccessTokens()).map((token) =>
+            Object.assign({}, token, {
+              expiresAt: token.expiresAt ?? null,
+              lastUsedAt: token.lastUsedAt ?? null,
+            }),
+          );
       if (disposed || !loadCounter.isCurrent(gen)) return;
       referenceNowMs.set(currentEpochMs());
       tokens.set(list);

@@ -73,7 +73,12 @@ impl EvidenceCapture {
         let Some(terminals) = &self.terminals else {
             return not_read("Sigo cannot read this agent's conversation.".to_owned());
         };
-        let terminal = BotsTerminal::new(&reporting.bot, &bot_name, &reporting.terminal);
+        let terminal = BotsTerminal::new(
+            &reporting.bot,
+            &bot_name,
+            &reporting.terminal,
+            reporting.conversation.clone(),
+        );
         let read = terminals.record(terminal, reporting.created_at_ms);
         match tokio::time::timeout(CAPTURE_TIMEOUT, read).await {
             Ok(Ok(record)) => Commands::from_record(record),

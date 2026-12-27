@@ -7,12 +7,12 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 use sigo_bots::{
-    AgentReply, AnswerStatus, AskedOf, AttemptEffect as Effect, AttemptEnd as End, AttemptId,
-    AttemptInput as Input, AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal,
-    BotAnswer, BotCommand as Bot, CannotLend, DeliveryRevision, EventId, EvidenceId, Feedback,
-    GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner, OwnerDecision, RequestClass,
-    RequestId, RequestStatus, ReviewStatus, RevisionNumber, SystemEvent as System, TaskDisplay,
-    TaskOutcome, TaskWork, WorkDirectory, step_attempt,
+    AgentReply, AnswerStatus, AskedOf, Attempt, AttemptEffect as Effect, AttemptEnd as End,
+    AttemptId, AttemptInput as Input, AttemptRefused as Refused, AttemptStatus as Status,
+    AttemptTerminal, BotAnswer, BotCommand as Bot, CannotLend, DeliveryRevision, EventId,
+    EvidenceId, Feedback, GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner,
+    OwnerDecision, RequestClass, RequestId, RequestStatus, ReviewStatus, RevisionNumber,
+    SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory, step_attempt,
 };
 use sigo_types::id::TerminalRef;
 use sigo_types::test_support::PropTier;
@@ -47,6 +47,7 @@ enum Op {
     ReplyFailed,
     RequestGone,
     WentQuiet,
+    BotTurnOver,
     RanLong,
     StoodStill,
     LimitReached,
@@ -87,6 +88,7 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
         1 => prop::strategy::Union::new_weighted(vec![
             (1, Just(Op::CancelTask)),
             (4, Just(Op::WentQuiet)),
+            (4, Just(Op::BotTurnOver)),
             (4, Just(Op::RestartFailed)),
         ]),
         6 => Just(Op::Started),
@@ -163,10 +165,14 @@ impl Walk {
     }
 
     fn input(&mut self, (op, target, detail): Step) -> Option<Input> {
-        let attempt =
-            || pick(&self.work.attempts, target).map_or(AttemptId::new("none"), |a| a.id.clone());
-        let request =
-            || pick(&self.work.requests, target).map_or(RequestId::new("none"), |r| r.id.clone());
+        let attempt = || {
+            pick(&self.work.attempts, target)
+                .map_or(AttemptId::from_static("none"), |a| a.id.clone())
+        };
+        let request = || {
+            pick(&self.work.requests, target)
+                .map_or(RequestId::try_from("none").unwrap(), |r| r.id.clone())
+        };
         let revision =
             || pick(&self.work.revisions, target).map_or(RevisionNumber(0), |r| r.number);
         let old = attempt();
@@ -175,7 +181,7 @@ impl Walk {
             if detail.is_multiple_of(16) {
                 old.clone()
             } else {
-                AttemptId::new(walk.fresh("a"))
+                AttemptId::try_from(walk.fresh("a")).unwrap()
             }
         };
         let reply = AgentReply::Option(usize::from(detail % 3));
@@ -191,10 +197,10 @@ impl Walk {
             }),
             Op::Answer => Input::Bot(Bot::Answer {
                 request: request(),
-                answer: if detail.is_multiple_of(2) {
-                    BotAnswer::Reply(reply)
-                } else {
-                    BotAnswer::PassToOwner
+                answer: match detail % 5 {
+                    0 | 1 => BotAnswer::PassToOwner,
+                    2 => BotAnswer::Wait,
+                    _ => BotAnswer::Reply(reply),
                 },
             }),
             Op::SendBack => Input::Bot(Bot::SendBack {
@@ -284,7 +290,7 @@ impl Walk {
                 request: if detail.is_multiple_of(16) {
                     request()
                 } else {
-                    RequestId::new(self.fresh("q"))
+                    RequestId::try_from(self.fresh("q")).unwrap()
                 },
                 class: match detail % 7 {
                     0 => RequestClass::ReportCommand,
@@ -296,6 +302,7 @@ impl Walk {
                 judge,
             }),
             Op::WentQuiet => Input::System(System::WentQuiet { attempt: old }),
+            Op::BotTurnOver => Input::System(System::BotTurnOver { attempt: old }),
             Op::RanLong => Input::System(System::RanLong { attempt: old }),
             Op::StoodStill => Input::System(System::StoodStill { attempt: old }),
             Op::LimitReached => Input::System(System::LimitReached {
@@ -385,7 +392,15 @@ impl Ledger {
             .attempts
             .last()
             .and_then(|attempt| self.ends.get(&attempt.id));
-        let last_failed = matches!(last_end, Some(End::GaveUp { .. } | End::Lost(_)));
+        let last_failed = match last_end {
+            Some(End::GaveUp { .. } | End::Lost(_)) => true,
+            // The Bot stopped it itself. A loan ends as the owner wants.
+            Some(End::Canceled) => before
+                .attempts
+                .last()
+                .is_some_and(|attempt| matches!(attempt.terminal, AttemptTerminal::Bot(_))),
+            Some(End::Delivered(_)) | None => false,
+        };
         match input {
             Input::Bot(Bot::Dispatch { .. }) => {
                 assert!(!last_failed, "a dispatch went around the restart limit");
@@ -477,8 +492,36 @@ impl Ledger {
                         );
                     }
                 }
+                Effect::KeepResult { attempt } => {
+                    let attempt = after.attempt(attempt).expect("kept an unknown result");
+                    assert!(
+                        matches!(attempt.terminal, AttemptTerminal::Bot(_)),
+                        "touched the owner's own directory"
+                    );
+                }
+                Effect::AfterBotTurn { attempt } => {
+                    let attempt = after.attempt(attempt).expect("an unknown Attempt ended");
+                    assert!(!attempt.is_unfinished(), "it is still worked on");
+                }
                 Effect::StartTerminal { .. } | Effect::WakeBot(_) | Effect::AskOwner(_) => {}
             }
+        }
+        // No end of an Attempt is left to nobody.
+        if after.outcome == TaskOutcome::Open
+            && let Some(last) = after.attempts.last()
+            && matches!(
+                last.status,
+                Status::Ended(End::GaveUp { .. } | End::Lost(_))
+            )
+            && before.attempt(&last.id).is_some_and(Attempt::is_unfinished)
+        {
+            let after_turn = Effect::AfterBotTurn {
+                attempt: last.id.clone(),
+            };
+            assert!(
+                effects.contains(&after_turn) || !after.open_decisions().is_empty(),
+                "nobody looks after {last:?}"
+            );
         }
         // Everything newly put to the owner is announced once, and nothing else is.
         let known = before.open_decisions();
@@ -569,7 +612,14 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
                 request.asked_of == AskedOf::Bot
                     && matches!(input, Input::Owner(Owner::CorrectAnswer { .. }))
             }
-            RequestStatus::Gone => matches!(input, Input::System(System::RequestGone { .. })),
+            RequestStatus::Gone => matches!(
+                input,
+                Input::System(System::RequestGone { .. })
+                    | Input::Bot(Bot::Answer {
+                        answer: BotAnswer::Wait,
+                        ..
+                    })
+            ),
             RequestStatus::Expired => unfinished.iter().all(|a| a.id != request.attempt),
         };
         assert!(allowed, "{input:?} led to {request:?}");
@@ -669,6 +719,7 @@ fn prop_walks_reach_every_transition_and_refusal() {
         "StartFailed",
         "Asked",
         "WentQuiet",
+        "BotTurnOver",
         "RanLong",
         "StoodStill",
         "LimitReached",

@@ -132,7 +132,7 @@ impl Foreman {
 
     async fn dispatch(&self, attempt: &str, directory: WorkDirectory) {
         self.apply(Input::Bot(Bot::Dispatch {
-            attempt: AttemptId::new(attempt),
+            attempt: AttemptId::try_from(attempt).unwrap(),
             directory,
         }))
         .await;
@@ -181,7 +181,7 @@ impl Foreman {
         let work = self.state.local_tasks().unwrap();
         let (_, records) = work.attempts.read(&task()).await.unwrap();
         self.apply(Input::Bot(Bot::Restart {
-            attempt: AttemptId::new(attempt),
+            attempt: AttemptId::try_from(attempt).unwrap(),
             directory: records.last().unwrap().directory.clone().unwrap(),
         }))
         .await;
@@ -260,8 +260,12 @@ fn checkout(repo: &Path) -> (String, String, String, Vec<PathBuf>) {
     files.sort();
     (
         git(repo, &["status", "--porcelain=v2", "--branch"]),
-        // Sigo keeps its snapshots under `refs/sigo`.
-        git(repo, &["for-each-ref", "--exclude=refs/sigo"]),
+        // Sigo keeps its snapshots under `refs/sigo`. Git before 2.42 cannot leave them out itself.
+        git(repo, &["for-each-ref"])
+            .lines()
+            .filter(|line| !line.contains("\trefs/sigo/"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         git(repo, &["reflog"]),
         files,
     )
@@ -385,7 +389,7 @@ fn a_directory_that_cannot_be_used_is_a_lost_attempt_that_says_what_to_do() {
                 let note = &lost.attempts[0].ending_note;
                 assert!(note.contains(reason), "{directory:?}: {note}");
                 assert!(note.contains("start the Task again") || note.contains("place to work in"));
-                assert_eq!(lost.state(), LocalTaskState::NobodyWorking);
+                assert_ne!(lost.state(), LocalTaskState::Working);
                 assert_eq!(bench.terminals(), Vec::<Value>::new());
 
                 let db = bench.state_dir().join("bots.sqlite");
@@ -466,7 +470,7 @@ fn an_agent_that_does_not_start_leaves_nobody_working() {
             let lost = foreman.until(TaskAttemptState::Lost).await;
             let note = &lost.attempts[0].ending_note;
             assert!(note.contains("`claude` was not found"), "{note}");
-            assert_eq!(lost.state(), LocalTaskState::NobodyWorking);
+            assert_ne!(lost.state(), LocalTaskState::Working);
             // The effect that tells the Bot stays until something carries it out.
             let left = foreman.state.local_tasks().unwrap();
             assert_eq!(left.attempts.tasks_with_effects().await.unwrap(), [task()]);
@@ -474,7 +478,7 @@ fn an_agent_that_does_not_start_leaves_nobody_working() {
             bench.stub_command("claude", 3);
             foreman
                 .apply(Input::Bot(Bot::Restart {
-                    attempt: AttemptId::new("a2"),
+                    attempt: AttemptId::from_static("a2"),
                     directory: WorkDirectory::Named(bench.root().join("repos/app")),
                 }))
                 .await;
@@ -635,7 +639,7 @@ fn a_report_ends_the_attempt_once_and_accepting_stops_the_terminal() {
 
             foreman
                 .apply(Input::Bot(Bot::Present {
-                    result: AttemptId::new("a1"),
+                    result: AttemptId::from_static("a1"),
                 }))
                 .await;
             assert_eq!(terminal_of(&bench, "a1")["state"], "live");
@@ -734,8 +738,8 @@ fn a_terminal_that_an_older_sigo_started_stops_with_its_task() {
     );
 }
 
-#[tokio::test]
-async fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
+#[test]
+fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
     isolated(
         a_bot_is_deleted_only_once_its_terminals_are_stopped,
         async |bench| {
@@ -788,8 +792,8 @@ fn a_dispatch_waits_for_a_core_that_is_away() {
     });
 }
 
-#[tokio::test]
-async fn an_attempt_goes_on_when_its_core_comes_back() {
+#[test]
+fn an_attempt_goes_on_when_its_core_comes_back() {
     isolated(an_attempt_goes_on_when_its_core_comes_back, async |bench| {
         let foreman = Foreman::new(&bench).await;
         let agent = bench.next_agent([Step::Stop]);

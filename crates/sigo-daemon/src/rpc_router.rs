@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use sigo_access::{DeviceAccess, OwnerAccess, SessionCaller};
 use sigo_channel::session::MuxStream;
-use sigo_conversations::Chats;
+use sigo_conversations::{AttemptTerminals, Chats};
 use sigo_explainers::{ExplainerHost, Explainers};
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::LivePreviewServiceServer;
@@ -36,8 +36,7 @@ use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
-use crate::attempt_terminals_rpc::AttemptTerminals;
-use crate::conversations_port::ConversationsPort;
+use crate::conversations_port::{AttemptWiring, ConversationsPort};
 use crate::drain::AdmissionGate;
 use sigo_environment::CoreManagement;
 use sigo_environment::CoreManagementDeps;
@@ -316,11 +315,12 @@ impl DaemonRouter {
             return Ok(());
         }
         match self.operation_approvals.classify(peer.clone()).await {
-            AgentContext::Ordinary => Ok(()),
+            // The owner talks to a Bot also while no core runs.
+            AgentContext::Ordinary | AgentContext::NoCore => Ok(()),
             AgentContext::Agent(_) | AgentContext::Bot => Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 sigo_types::error::codes::PERMISSION_DENIED,
-                "Only a person can do this. Open the Task in Sigo and decide there.",
+                "Only a person can do this. Open Sigo and do it there.",
             )),
             AgentContext::Unknown => {
                 Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer())
@@ -503,8 +503,10 @@ fn register_conversations(
     let services = services
         .with_service(AttemptTerminalServiceServer::new(AttemptTerminals::new(
             chats.clone(),
-            conversations,
-            host.runtime.clone(),
+            Arc::new(AttemptWiring {
+                terminals: conversations,
+                runtime: host.runtime.clone(),
+            }),
         )))
         .with_service(ChatServiceServer::new(chats.clone()))
         .with_service(ConversationsServiceServer::new(chats));

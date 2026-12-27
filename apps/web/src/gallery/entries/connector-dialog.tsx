@@ -31,7 +31,7 @@ import {
 } from "../fixtures-connectors.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskAddConnector (decision 0213, SIGO-1362): every step of the dialog, drawn without its veil.
+// DeskAddConnector (decision 0218, SIGO-1362): every step of the dialog, drawn without its veil.
 
 const noop = () => undefined;
 

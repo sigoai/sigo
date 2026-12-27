@@ -63,7 +63,7 @@ export function DocumentMoveDialog({
           >
             <FolderRoot aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
             <span className="min-w-0 flex-1 truncate">Top level</span>
-            {isAlreadyRoot && <span className="text-caption text-fg-subtle">Current</span>}
+            {isAlreadyRoot && <span className="text-label text-fg-subtle">Current</span>}
           </button>
 
           {allNodes.map((node) => {
@@ -104,11 +104,11 @@ export function DocumentMoveDialog({
                   strokeWidth={1.5}
                 />
                 <span className="min-w-0 flex-1 truncate">{title}</span>
-                {isSelf && <span className="text-caption text-fg-subtle">Current</span>}
+                {isSelf && <span className="text-label text-fg-subtle">Current</span>}
                 {!isSelf && isInvalid && (
-                  <span className="text-caption text-fg-subtle">Nested inside</span>
+                  <span className="text-label text-fg-subtle">Nested inside</span>
                 )}
-                {isCurrentParent && <span className="text-caption text-fg-subtle">Parent</span>}
+                {isCurrentParent && <span className="text-label text-fg-subtle">Parent</span>}
               </button>
             );
           })}

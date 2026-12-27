@@ -9,7 +9,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::Trailer;
 use sigo_types::id::TaskId;
 
-use super::local_tasks::task_id;
+use super::local_tasks::{request_id, task_id};
 use super::{invalid_request, trailer};
 use crate::attempt_machine::{
     AgentReply, AskedOf, AttemptEffect, AttemptRefused, GuardrailDecision, OwnerCommand,
@@ -25,7 +25,7 @@ impl LocalTaskWork {
         request: AnswerAgentRequestRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let id = RequestId::new(request.request_id);
+        let id = request_id(&request.request_id)?;
         let (asked_of, asked) = self.asked(&task, &id).await?;
         let answers = request
             .answers
@@ -41,7 +41,9 @@ impl LocalTaskWork {
         let request_id = id.clone();
         // A question that hit a Guardrail has nothing to approve. For any other request that did,
         // the machine refuses a plain answer.
-        let command = if asked_of == AskedOf::OwnerGuardrail && asked.kind == AskedKind::Question {
+        let command = if asked_of == AskedOf::OwnerGuardrail
+            && matches!(asked.kind, AskedKind::Question | AskedKind::Stopped)
+        {
             OwnerCommand::DecideGuardrail {
                 request: request_id,
                 decision: GuardrailDecision::Reply(reply),
@@ -66,7 +68,7 @@ impl LocalTaskWork {
         request: DecideAgentGuardrailRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let id = RequestId::new(request.request_id);
+        let id = request_id(&request.request_id)?;
         let (_, asked) = self.asked(&task, &id).await?;
         let place = if request.approve {
             approvable(&asked)
@@ -108,7 +110,7 @@ impl LocalTaskWork {
                 "Write a correction of 1 to {MAX_FEEDBACK_CHARS} characters."
             )));
         }
-        let id = RequestId::new(request.request_id);
+        let id = request_id(&request.request_id)?;
         let command = OwnerCommand::CorrectAnswer {
             request: id.clone(),
             text: text.clone(),
@@ -187,10 +189,24 @@ pub(crate) fn show_requests(
                     RequestStatus::Answered | RequestStatus::Corrected
                 ),
             correction_waiting: corrects(&request.id),
-            ..show_record(record, state)
+            ..show_record(for_reader(record, by_bot), state)
         });
     }
     Ok(shown)
+}
+
+/// What an agent said when it stopped can be long, so on the card of the owner it stands below a
+/// short question. Beside an answer of the Bot it is the question.
+fn for_reader(mut record: Record, by_bot: bool) -> Record {
+    let asked = &mut record.asked;
+    if asked.kind == AskedKind::Stopped
+        && !by_bot
+        && let Some(question) = asked.questions.first_mut()
+    {
+        let title = format!("{} How should it go on?", asked.about);
+        asked.about = std::mem::replace(&mut question.text, title);
+    }
+    record
 }
 
 /// The option that allows it this one time. Nobody approves what Sigo could not show whole.
@@ -207,7 +223,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
     AttemptRequest {
         id: record.request.as_str().to_owned(),
         kind: match asked.kind {
-            AskedKind::Question => AgentRequestKind::Question,
+            AskedKind::Question | AskedKind::Stopped => AgentRequestKind::Question,
             AskedKind::Permission => AgentRequestKind::Permission,
             AskedKind::List => AgentRequestKind::List,
             AskedKind::Screen => AgentRequestKind::Screen,
@@ -216,6 +232,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
         state: state.into(),
         can_approve: approvable(&asked).is_some(),
         cut: asked.cut,
+        agent_not_signed_in: asked.is_not_signed_in(),
         about: asked.about,
         command: asked.command,
         files: asked

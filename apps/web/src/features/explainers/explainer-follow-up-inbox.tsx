@@ -47,11 +47,11 @@ export function InboxExplainerFollowUpNeedsYouRows({
           <UnreadTitle unread className="min-w-0 flex-1 truncate">
             {item.explainerTitle}
           </UnreadTitle>
-          <span className="flex-none text-caption text-fg-subtle">
+          <span className="flex-none text-label text-fg-subtle">
             {elapsed(item.updatedAt, now)}
           </span>
         </span>
-        <span className="line-clamp-2 text-body-sm text-fg-muted">{item.preview}</span>
+        <span className="line-clamp-2 text-label leading-4.5 text-fg-muted">{item.preview}</span>
       </span>
     </Link>
   ));
@@ -86,11 +86,11 @@ export function InboxExplainerFollowUpDoneRows({
             <UnreadTitle unread={unread} className="min-w-0 flex-1 truncate">
               {item.explainerTitle}
             </UnreadTitle>
-            <span className="flex-none text-caption text-fg-subtle">
+            <span className="flex-none text-label text-fg-subtle">
               {elapsed(item.updatedAt, now)}
             </span>
           </span>
-          <span className="truncate text-body-sm text-fg-muted">
+          <span className="truncate text-label text-fg-muted">
             {`${agentLabel(item.agent)} answered your follow-up`}
           </span>
         </span>

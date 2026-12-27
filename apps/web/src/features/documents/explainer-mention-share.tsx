@@ -43,7 +43,7 @@ export function ExplainerMentionShare({
       <h2 id={titleId} className="m-0 text-body font-semibold">
         Share it with {name}?
       </h2>
-      <p className="mt-1 mb-3 text-body-sm text-fg-muted">
+      <p className="mt-1 mb-3 text-label leading-4.5 text-fg-muted">
         Only you can open this page. Others here see "Private Explainer".
       </p>
       <div className="flex gap-2">
@@ -65,7 +65,7 @@ export function ExplainerMentionShare({
         </Button>
       </div>
       {update.isError && (
-        <p role="alert" className="mt-2 text-body-sm">
+        <p role="alert" className="mt-2 text-label leading-4.5">
           Could not share this Explainer.
         </p>
       )}

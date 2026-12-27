@@ -31,10 +31,12 @@ export function TaskLabelChip({
   open,
   onClick,
   showTooltip = true,
+  className: placeClass,
 }: {
   readonly label: TaskLabelRow;
   readonly narrow?: boolean;
   readonly showTooltip?: boolean;
+  readonly className?: string | undefined;
   readonly open?: boolean;
   readonly onClick?: (button: HTMLButtonElement) => void;
 }) {
@@ -43,6 +45,7 @@ export function TaskLabelChip({
     TASK_LABEL_CHIP_CLASS,
     narrow ? "h-6.5" : "h-5",
     archived && "text-fg-subtle",
+    placeClass,
   );
   const content = (
     <>

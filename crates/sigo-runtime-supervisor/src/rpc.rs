@@ -24,10 +24,10 @@ use std::sync::Arc;
 use sigo_channel::session::MuxSession;
 use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::runtime::v1::{
-    AuthorizeRelayRequestInput, AuthorizeRelayRequestOutput, GetLinkedIdentityRequest,
+    AuthorizeRelayRequestRequest, AuthorizeRelayRequestResponse, GetLinkedIdentityRequest,
     GetLinkedIdentityResponse, GetSavedCoreSocketRequest, GetSavedCoreSocketResponse,
     RuntimeHostService, RuntimeHostServiceServer, RuntimeRelayIdentity,
-    authorize_relay_request_input::Operation,
+    authorize_relay_request_request::Operation,
 };
 use sigo_rpc::{RpcRouter, StatusCode, Trailer};
 use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay};
@@ -103,8 +103,8 @@ impl RuntimeHostService<RuntimePeer> for Host {
     async fn authorize_relay_request(
         &self,
         _: RuntimePeer,
-        request: AuthorizeRelayRequestInput,
-    ) -> Result<AuthorizeRelayRequestOutput, Trailer> {
+        request: AuthorizeRelayRequestRequest,
+    ) -> Result<AuthorizeRelayRequestResponse, Trailer> {
         let identity = request.identity.ok_or_else(invalid_request)?;
         let identity = RelayIdentity {
             environment_id: identity
@@ -136,7 +136,7 @@ impl RuntimeHostService<RuntimePeer> for Host {
                     invalid_request()
                 }
             })?;
-        Ok(AuthorizeRelayRequestOutput {
+        Ok(AuthorizeRelayRequestResponse {
             authorization: authorization.expose_secret().to_owned(),
         })
     }

@@ -32,7 +32,6 @@ mod appearance;
 mod bridge;
 #[cfg(target_os = "macos")]
 mod platform;
-use crate::bindings::web_surface::snapshot::WebHostPhase;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 #[cfg(test)]
 use crate::shortcuts::ShortcutsController;
@@ -40,7 +39,7 @@ use crate::state::{ShellError, ShellIntent, ShellStore};
 use sigo_command_client::Controller as Commands;
 use sigo_environment_client::WindowWorkGate;
 use sigo_shell_client::WorkbenchProjection;
-use sigo_web_surface_client::{SLOW_AFTER, WebHostEffect, WebHostEvent, WebHostFailure};
+use sigo_web_surface_client::{SLOW_AFTER, WebHostEffect, WebHostEvent};
 
 pub use sigo_web_surface_client::MAX_WEB_TABS;
 
@@ -342,14 +341,6 @@ impl WebSurfaceController {
         self.surface.subscribe()
     }
 
-    /// Tracks whether a `WKWebView` exists for the automation endpoint.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn set_native_mounted(&self, mounted: bool) {
-        let _ = self.store.with_hooks_mut(|hooks| {
-            hooks.web_surface_mounted = mounted;
-        });
-    }
-
     /// Loads the Web surface host again at the user's request.
     pub fn retry_load(&self) {
         self.apply_host_event(None, WebHostEvent::RetryRequested);
@@ -358,28 +349,6 @@ impl WebSurfaceController {
     /// Reports that a Web surface or palette search needs the Web surface host.
     pub(crate) fn demand_host(&self) {
         self.apply_host_event(None, WebHostEvent::Demanded);
-    }
-
-    /// Reports that the window's Web surface host view is gone.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn on_host_unmounted(&self) {
-        self.set_native_mounted(false);
-        self.apply_host_event(None, WebHostEvent::Unmounted);
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn on_load_failed(&self, generation: u64, reason: WebHostFailure) {
-        self.apply_host_event(Some(generation), WebHostEvent::LoadFailed(reason));
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn on_content_process_terminated(&self, generation: u64) {
-        let at = std::time::Instant::now();
-        self.apply_host_event(Some(generation), WebHostEvent::ProcessCrashed { at });
-    }
-
-    pub(crate) fn is_current_host(&self, generation: u64) -> bool {
-        self.surface.snapshot().host_generation == generation
     }
 
     /// Applies `event`, publishes the phase and performs the effect. `generation` is the view that
@@ -602,7 +571,7 @@ impl WebSurfaceController {
                     return false;
                 };
                 #[cfg(target_os = "macos")]
-                if snap.host == WebHostPhase::Ready {
+                if snap.host == crate::bindings::web_surface::snapshot::WebHostPhase::Ready {
                     let controller = self.clone();
                     if !crate::appkit::webview::can_close_active_webview(tab.clone(), move || {
                         controller.is_current_navigation(epoch)

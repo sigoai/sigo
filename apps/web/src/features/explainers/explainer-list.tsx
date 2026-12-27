@@ -38,7 +38,7 @@ const EXAMPLE_PROMPT = "Explain how sign-in works in this repo";
 function UpdatedDate({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp);
   return (
-    <time dateTime={date.toISOString()} className="text-body-sm text-fg-muted">
+    <time dateTime={date.toISOString()} className="text-label text-fg-muted">
       {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
     </time>
   );
@@ -79,7 +79,7 @@ function ExplainerCards({
               <span className="flex items-center gap-2">
                 <UpdatedDate timestamp={item.updatedAt} />
                 {needsYouIds.has(item.id) && (
-                  <span className="inline-flex items-center gap-1 text-body-sm font-medium text-status-attention">
+                  <span className="inline-flex items-center gap-1 text-label font-medium text-status-attention">
                     <span
                       aria-hidden="true"
                       className="size-1.5 rounded-capsule bg-status-attention"
@@ -89,7 +89,7 @@ function ExplainerCards({
                 )}
               </span>
               {audiences && (
-                <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+                <span className="flex items-center gap-1.5 text-label text-fg-muted">
                   {audiences.has(item.id) ? (
                     <Building2 className="size-3.5" aria-hidden="true" />
                   ) : (
@@ -266,7 +266,7 @@ export function ExplainerList({
         </div>
         <div className="flex-1" />
         {offline && (
-          <span role="status" className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+          <span role="status" className="flex items-center gap-1.5 text-label text-fg-muted">
             <CloudOff className="size-3.5" aria-hidden="true" />
             Offline
           </span>
@@ -315,7 +315,7 @@ export function ExplainerList({
                     aria-hidden="true"
                   />
                   Older
-                  <span className="text-body-sm font-normal">{older.length}</span>
+                  <span className="text-label font-normal">{older.length}</span>
                 </button>
                 {olderOpen && (
                   <ExplainerRows items={older} access={access} onDelete={deleteAction} />

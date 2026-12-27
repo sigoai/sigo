@@ -1,4 +1,4 @@
-import type { LayoutShellSnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, SidebarSpacesSliceVm } from "sigo-native";
 
 /** A Space and the core that has it. Two cores can use the same Space id. */
 export interface SpaceRef {
@@ -9,6 +9,13 @@ export interface SpaceRef {
 
 export function spaceRefKey({ environmentId, coreId, spaceId }: SpaceRef): string {
   return `${environmentId}:${coreId}:${spaceId}`;
+}
+
+/** The key of the Space in front, or null while the Spaces are not known. */
+export function spaceKeyInFront(spaces: SidebarSpacesSliceVm | undefined): string | null {
+  if (!spaces) return null;
+  const { activeEnvironmentId: environmentId, activeCoreId: coreId } = spaces;
+  return spaceRefKey({ environmentId, coreId, spaceId: spaces.activeSpaceId });
 }
 
 /** `target` and `spaceId` of a layout intent. */

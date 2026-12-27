@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:c9744e854960ddb1`
+- Source hash: `sha256:3aad7d49d51d1395`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -54,8 +54,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, kind=reconnect, state=signingIn / notSignedIn | android | not-started | 0 |
 | platform=desk, kind=question, cause=worktree / gaveUp / lost, state=open | desktop | partial | 0 |
 | platform=desk, kind=question, cause=worktree / gaveUp / lost, state=note / confirm / offline / notSent / resolved / resolvedElsewhere | desktop | partial | 0 |
-| platform=ios, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | ios | not-started | 0 |
-| platform=android, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | android | not-started | 0 |
+| platform=ios, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | ios | partial | 0 |
+| platform=android, kind=question, cause=worktree / gaveUp / lost, state=open / note / confirm / offline / notSent / resolved / resolvedElsewhere | android | partial | 0 |
 | platform=desk, kind=agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal, state=open, cause=none | desktop | partial | 0 |
 | platform=desk, kind=agentQuestion / agentPermission / agentGuardrail, state=notSent / offline / resolved / resolvedElsewhere / stale, cause=none | desktop | partial | 0 |
 | platform=desk, kind=agentQuestion / agentPermission, state=note, cause=none | desktop | partial | 0 |
@@ -494,6 +494,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{card.what}}”
       - “{{card.time}}”
       - if `{{closes}}`
+        - button aria-label=“Details of this Task” type=“button”
+          - svg
         - button aria-label=“Close” type=“button”
           - svg
     - if `{{card.step}}`
@@ -570,6 +572,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris”
 - “Guardrail”
 - “Failed”
+- “Details of this Task”
 - “Close”
 - “{{card.step}}. Back to question 1”
 - “Show full text”
@@ -603,7 +606,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leave the plugin out for now and note it in the README.”
 - “Remove the old payment code”
 - “The agent’s terminal closed before it was done. Start again?”
-- “It happened twice. What it changed is still in the Worktree.”
+- “It happened twice. Anything it changed is still in the Worktree.”
 - “Start again”
 - “Start with the tests this time.”
 - “DeepSeek did not answer”

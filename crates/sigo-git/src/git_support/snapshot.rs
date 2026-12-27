@@ -20,10 +20,10 @@ use super::{
 
 const REF_PREFIX: &str = "refs/sigo/";
 /// A repository with a million paths needs less than this for its list.
-const MAX_LIST_BYTES: usize = 256 * 1024 * 1024;
+pub(super) const MAX_LIST_BYTES: usize = 256 * 1024 * 1024;
 const MAX_WORDS_CHARS: usize = 300;
-const AUTHOR: &str = "Sigo";
-const AUTHOR_EMAIL: &str = "sigo@localhost";
+pub(super) const AUTHOR: &str = "Sigo";
+pub(super) const AUTHOR_EMAIL: &str = "sigo@localhost";
 
 /// How much changed content a snapshot copies into the repository. What is beyond stays out of the
 /// snapshot and is named in [`WorktreeSnapshot::left_out`].
@@ -145,7 +145,7 @@ pub async fn snapshot_worktree(
     let new = git
         .run(&["ls-files", "-z", "--others", "--exclude-standard"], None)
         .await?;
-    let (taken, left_out) = choose(&root, &tracked, &new, limits);
+    let (taken, left_out) = choose(&root, &tracked, &new, limits).await;
     git.run(
         &[
             "update-index",
@@ -233,7 +233,7 @@ impl SnapshotGit<'_> {
 }
 
 /// Splits the changed paths into the ones to store, each with a NUL behind it, and the others.
-fn choose(
+async fn choose(
     root: &Path,
     tracked: &[u8],
     new: &[u8],
@@ -245,18 +245,20 @@ fn choose(
         .split(|&byte| byte == 0)
         .chain(new.split(|&byte| byte == 0));
     for path in paths.filter(|path| !path.is_empty()) {
-        // One that is gone needs no room: the snapshot shows it as deleted.
-        let size = fs::symlink_metadata(root.join(os_path(path)))
-            .map_or(0, |meta| if meta.is_file() { meta.len() } else { 0 });
-        // Git ends the name of a repository inside this one with a slash.
-        let fits = !path.ends_with(b"/")
-            && size <= limits.file_bytes
-            && bytes + size <= limits.total_bytes
-            && files < limits.files;
-        if !fits {
+        // Git ends the name of a repository inside this one with a slash. A flood of files is not
+        // looked at beyond the limit.
+        let size = if files >= limits.files || path.ends_with(b"/") {
+            None
+        } else {
+            // One that is gone needs no room: the snapshot shows it as deleted.
+            let found = tokio::fs::symlink_metadata(root.join(os_path(path))).await;
+            let size = found.map_or(0, |meta| if meta.is_file() { meta.len() } else { 0 });
+            (size <= limits.file_bytes && bytes + size <= limits.total_bytes).then_some(size)
+        };
+        let Some(size) = size else {
             left_out.push(String::from_utf8_lossy(path).into_owned());
             continue;
-        }
+        };
         files += 1;
         bytes += size;
         taken.extend_from_slice(path);
@@ -355,7 +357,7 @@ async fn rev_parse(cwd: &Path, what: &[&str], deadline: Instant) -> Result<Strin
     }
 }
 
-fn left(deadline: Instant) -> Duration {
+pub(super) fn left(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now())
 }
 
@@ -370,4 +372,4 @@ fn words(stderr: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

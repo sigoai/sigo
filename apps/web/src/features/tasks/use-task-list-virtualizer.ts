@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useRef } from "react";
+import { useCallback, type RefObject } from "react";
 
+import { useRem, useRemeasureOnRem } from "../../ui/hooks/use-rem.ts";
 import {
   buildFallbackVirtualRows,
   itemRowHeight,
@@ -12,8 +13,9 @@ import {
 export function useTaskListVirtualizer(
   flatItems: readonly VirtualListItem[],
   groupedByLabel: boolean,
+  scrollRef: RefObject<HTMLElement | null>,
 ) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const rem = useRem();
   // TanStack Virtual caches measurements using the identity of these callbacks.
   const getItemKey = useCallback(
     (index: number) => {
@@ -22,7 +24,10 @@ export function useTaskListVirtualizer(
     },
     [flatItems],
   );
-  const estimateSize = useCallback((index: number) => itemRowHeight(flatItems[index]), [flatItems]);
+  const estimateSize = useCallback(
+    (index: number) => itemRowHeight(flatItems[index], rem),
+    [flatItems, rem],
+  );
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
   const virtualizer = useVirtualizer({
     count: flatItems.length,
@@ -32,6 +37,7 @@ export function useTaskListVirtualizer(
     overscan: groupedByLabel ? 3 : 12,
     initialRect: { width: 960, height: 640 },
   });
+  useRemeasureOnRem(virtualizer, rem);
 
   function scrollToTask(taskId: string) {
     const flatIndex = flatItems.findIndex(
@@ -45,10 +51,10 @@ export function useTaskListVirtualizer(
   const measuredRows = virtualizer.getVirtualItems();
   const fallback =
     measuredRows.length === 0 && flatItems.length > 0
-      ? buildFallbackVirtualRows(flatItems, 40)
+      ? buildFallbackVirtualRows(flatItems, 40, rem)
       : null;
   const virtualRows = fallback ? fallback.rows : measuredRows;
-  const totalCanvasHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
+  const totalHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
 
-  return { canvas: { scrollRef, totalCanvasHeight, virtualRows, flatItems }, scrollToTask };
+  return { virtualRows, totalHeight, scrollToTask };
 }

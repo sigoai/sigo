@@ -58,7 +58,7 @@ const HOME: LocalTaskHome = {
   needsYou: [{ id: "t12", title: "Add an index to the orders table", note: "asks first · 9m" }],
   working: [
     { id: "t13", title: "Make the checkout page open faster", note: "working · 9m" },
-    { id: "t11", title: "Let two coupons work together", note: "waits for this computer" },
+    { id: "t11", title: "Let two coupons work together", note: "queued" },
   ],
   nobodyWorking: [{ id: "t14", title: "Remove the old payment code" }],
   done: [
@@ -265,7 +265,13 @@ function BotMaterialsGallery() {
       <GalleryState title="Tasks, and a Bot without any" code="view=tasks|tasksEmpty">
         <RailCard>
           <BotHomeCardBody>
-            <BotHomeTasksTab botName="Iris" home={HOME} openTask={() => noop} onWrite={noop} />
+            <BotHomeTasksTab
+              botName="Iris"
+              home={HOME}
+              openTask={() => noop}
+              openDetails={noop}
+              onWrite={noop}
+            />
           </BotHomeCardBody>
         </RailCard>
         <RailCard>
@@ -274,6 +280,7 @@ function BotMaterialsGallery() {
               botName="Iris"
               home={EMPTY_HOME}
               openTask={() => noop}
+              openDetails={noop}
               onWrite={noop}
             />
           </BotHomeCardBody>

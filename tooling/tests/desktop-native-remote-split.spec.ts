@@ -92,15 +92,6 @@ test("native Remote machine splits keep input ownership across confirmation and 
     await expect
       .poll(async () => (await client.paneMetrics("source")).controlState)
       .toBe("Controlled");
-    const secureInput = z
-      .object({ osReportedEnabled: z.boolean() })
-      .parse(await client.call("pane.secureInput"));
-    if (secureInput.osReportedEnabled) {
-      testInfo.annotations.push({
-        type: "secure input",
-        description: "macOS Secure Input is active. Verify blocked text delivery.",
-      });
-    }
     const sourceProbe = await machine.probeExtra?.(0);
     const frontProbe = await front.probe();
 
@@ -200,12 +191,10 @@ test("native Remote machine splits keep input ownership across confirmation and 
           };
         })
         .toMatchObject({
-          inputBytes: secureInput.osReportedEnabled ? 0 : 1,
+          inputBytes: 1,
           state: "Controlled",
           screen: {
-            text: secureInput.osReportedEnabled
-              ? expect.not.stringMatching(new RegExp(`${key}\\s*$`))
-              : expect.stringMatching(new RegExp(`${key}\\s*$`)),
+            text: expect.stringMatching(new RegExp(`${key}\\s*$`)),
           },
         });
     }

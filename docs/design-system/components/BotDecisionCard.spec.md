@@ -22,7 +22,7 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 
 `platform` changes type sizes, corner radius, target height and the direction of the buttons.
 
-- `reconnect`, `connect`, `turnOn` (decision 0213, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
+- `reconnect`, `connect`, `turnOn` (decision 0218, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
 
 ## States
 

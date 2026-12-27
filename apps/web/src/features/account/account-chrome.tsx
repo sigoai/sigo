@@ -73,7 +73,7 @@ export function AccountHeader({
       <header>
         <Brand />
         <span className="flex-1" />
-        <span className="flex items-center gap-2 text-body-sm font-normal text-fg-muted">
+        <span className="flex items-center gap-2 text-label font-normal text-fg-muted">
           <AccountAvatar name={name} image={image} size="sm" />
           {name}
         </span>

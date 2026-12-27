@@ -3,6 +3,7 @@
 import type {
   FailedQuestionView,
   FailureCauseView,
+  ResultPlace,
   ReviewDiffView,
   ReviewStateView,
   ReviewView,
@@ -35,6 +36,15 @@ const OFFLINE = {
   readAgo: "4 minutes",
 } as const;
 
+const RESULT_ON_BRANCH: ResultPlace = {
+  text: "The result is on branch sigo/fix-safari-pay-click",
+  copy: { what: "branch", value: "sigo/fix-safari-pay-click" },
+};
+const RESULT_IN_FOLDER: ResultPlace = {
+  text: "The result is in /Users/ada/.sigo-host/worktrees/shop-pay-click. Sigo could not put the result on a branch. Git took too long.",
+  copy: { what: "path", value: "/Users/ada/.sigo-host/worktrees/shop-pay-click" },
+};
+
 const MET: ReviewView["checklist"] = [
   {
     id: "safari",
@@ -61,6 +71,30 @@ const NOT_MET: ReviewView["checklist"] = [
     basis: "pnpm test pay-label: 1 of 6 failed",
   },
   ...UNVERIFIED,
+];
+
+const SECOND_ROUND: ReviewView["checklist"] = [
+  {
+    id: "voiceover",
+    text: "VoiceOver reads the button label and the price",
+    verdict: "not_verified",
+    reason: "Verified in r1, not repeated",
+  },
+  {
+    id: "safari",
+    text: "The pay window opens within 300 ms in Safari 17",
+    verdict: "met",
+    basis: "cat > pay-safari.spec.ts <<'E'\u2026: 14 passed",
+    wholeCommand:
+      "cat > pay-safari.spec.ts <<'E'\ntest('opens within 300 ms', payWindowOpens);\nE\npnpm test pay-safari",
+  },
+  {
+    id: "others",
+    text: "Chrome and Firefox behave as before",
+    verdict: "met",
+    basis:
+      "The same command as for \u201cThe pay window opens within 300 ms in Safari 17\u201d: 14 passed",
+  },
 ];
 
 const CHANGES = {
@@ -109,6 +143,7 @@ const ANSWERS: readonly (readonly [string, ReviewStateView])[] = [
   ["sending", { state: "open", delivery: { state: "sending", answer: "accept" } }],
   ["notSent", { state: "open", delivery: { state: "not_sent", reason: NO_REPLY } }],
   ["offline", OFFLINE],
+  ["offlineNotSent", { ...OFFLINE, notSent: true }],
   ["superseded", { state: "superseded", by: 2, onScreen: true, when: "now" }],
   ["resolved", { state: "accepted", when: "2m" }],
   ["changesRequested", { state: "changes_requested", when: "2m" }],
@@ -160,7 +195,17 @@ const DIFF: ReviewDiffView = {
       ],
     },
     { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
-    { path: "apps/checkout/src/pay-icon.png", kind: "picture" },
+    {
+      path: "apps/checkout/tests/run-safari.sh",
+      fact: "Can be run as a program now",
+      kind: "unread",
+      reason: "No lines were changed.",
+    },
+    {
+      path: "apps/checkout/src/pay-icon.png",
+      fact: "Renamed from apps/checkout/src/icon.png",
+      kind: "picture",
+    },
   ],
 };
 
@@ -219,6 +264,9 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       review("platform=ios, place=home, state=open", {}, HOME),
       review("platform=ios, place=chat, state=open, checks=met", { checklist: MET }),
       review("platform=ios, place=chat, state=open, checks=notMet", { checklist: NOT_MET }),
+      review("platform=ios, place=chat, state=open, checks=secondRound", {
+        checklist: SECOND_ROUND,
+      }),
       review("platform=ios, place=chat, state=open, checks=many", {
         checklist: [
           ...NOT_MET,
@@ -250,9 +298,13 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       ...ANSWERS.map(([state, view]) =>
         review(`platform=ios, place=chat, state=${state}`, { review: view }),
       ),
+      review("platform=ios, place=chat, state=resolvedOnBranch", {
+        review: { state: "accepted", when: "2m" },
+        resultPlace: RESULT_ON_BRANCH,
+      }),
       review("platform=ios, place=chat, state=resolvedInFolder", {
         review: { state: "accepted", when: "2m" },
-        resultFolder: "/Users/ada/.sigo-host/worktrees/shop-pay-click",
+        resultPlace: RESULT_IN_FOLDER,
       }),
       review("platform=ios, place=home, state=offline", { review: OFFLINE }, HOME),
     ],
@@ -274,7 +326,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       render: () => (
         // The list needs a height of its own in the scrolling Gallery.
         <View className={state === "changes" ? "h-[560px]" : ""}>
-          <ReviewChanges revision={1} diff={diff} onRetry={noop} onShowFile={noop} />
+          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
         </View>
       ),
     })),

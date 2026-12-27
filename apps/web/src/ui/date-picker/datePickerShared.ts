@@ -11,7 +11,7 @@ export interface ShortcutItem {
 export const YEAR_PAGE_SIZE = 18;
 
 export const POPOVER_CONTENT_CLASS =
-  "bg-surface-popover text-fg-on-popover border-line-overlay shadow-overlay z-(--z-overlay) border outline-hidden rounded-card max-w-[768px] origin-(--radix-popover-content-transform-origin) overflow-clip";
+  "bg-surface-popover text-fg-on-popover border-line-overlay shadow-overlay z-(--z-overlay) border outline-hidden rounded-card max-w-192 origin-(--radix-popover-content-transform-origin) overflow-clip";
 
 const FALLBACK_MONTH_LABELS = [
   "Jan",

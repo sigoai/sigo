@@ -67,7 +67,7 @@ function RenameField(props: {
         autoFocus
         selectTextOnFocus
         submitBehavior="submit"
-        class="h-[22px] min-w-0 flex-1 px-[3px] text-(--text-body-sm) font-medium text-fg bg-surface-ground rounded-(--radius-inner) corner-squircle border border-line-well-focus"
+        class="h-[22px] min-w-0 flex-1 px-[3px] text-(--text-label) font-medium text-fg bg-surface-ground rounded-(--radius-inner) corner-squircle border border-line-well-focus"
         onChange={({ value }: { value: string }) => draft.set(value)}
         onSubmit={() => props.onSave(draft())}
         onBlur={() => props.onSave(draft())}
@@ -143,38 +143,45 @@ export function StripTab(props: StripTabProps) {
       }}
       onContextMenu={(event) => props.onMenu(event.pagePosition)}
     >
-      <NshTab
-        testID={`tab-${props.tab().id}`}
-        selected={front()}
-        accessibilityLabel={label()}
-        class={`w-full h-[26px] pl-2.5 flex-row items-center gap-[7px] rounded-(--radius-row) corner-squircle border-[0.5px] cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${shownMark() && !front() ? "pr-[9px]" : "pr-[28px]"} ${front() ? "bg-surface-pane border-line" : "border-transparent hover:bg-fill-hover"}`}
-        onPress={() => {
-          const again = nowMs() - pressedAt() < DOUBLE_CLICK_MS;
-          pressedAt.set(again ? 0 : nowMs());
-          if (again) props.onStartRename();
-          else if (!front()) props.onSelect();
+      {/* A tab comes to the front as the button goes down: nobody waits for their own finger. */}
+      <View
+        onTouchStart={() => {
+          if (!front() && !props.renaming()) props.onSelect();
         }}
       >
-        <AgentMark
-          agent={props.tab().program.programKey ?? null}
-          fallback={props.tab().program.isAgent ? "agent" : "shell"}
-          size="sm"
-        />
-        <CutText
-          text={props.tab().title}
-          class={`min-w-0 flex-1 truncate text-(--text-body-sm) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
-          hovered={hovered()}
-          onCut={(cut) => nameCut.set(cut)}
-        />
-        {() => {
-          const state = shownMark();
-          return state ? (
-            <View class={front() ? "" : "ml-1"}>
-              <StateMark testID={`tab-mark-${props.tab().id}`} state={state} labelled />
-            </View>
-          ) : null;
-        }}
-      </NshTab>
+        <NshTab
+          testID={`tab-${props.tab().id}`}
+          selected={front()}
+          accessibilityLabel={label()}
+          class={`w-full h-[26px] pl-2.5 flex-row items-center gap-[7px] rounded-(--radius-row) corner-squircle border-[0.5px] cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${shownMark() && !front() ? "pr-[9px]" : "pr-[28px]"} ${front() ? "bg-surface-pane border-line" : "border-transparent hover:bg-fill-hover"}`}
+          onPress={() => {
+            const again = nowMs() - pressedAt() < DOUBLE_CLICK_MS;
+            pressedAt.set(again ? 0 : nowMs());
+            if (again) props.onStartRename();
+            else if (!front()) props.onSelect();
+          }}
+        >
+          <AgentMark
+            agent={props.tab().program.programKey ?? null}
+            fallback={props.tab().program.isAgent ? "agent" : "shell"}
+            size="sm"
+          />
+          <CutText
+            text={props.tab().title}
+            class={`min-w-0 flex-1 truncate text-(--text-label) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
+            hovered={hovered()}
+            onCut={(cut) => nameCut.set(cut)}
+          />
+          {() => {
+            const state = shownMark();
+            return state ? (
+              <View class={front() ? "" : "ml-1"}>
+                <StateMark testID={`tab-mark-${props.tab().id}`} state={state} labelled />
+              </View>
+            ) : null;
+          }}
+        </NshTab>
+      </View>
       {() =>
         closable() ? (
           <NshButton

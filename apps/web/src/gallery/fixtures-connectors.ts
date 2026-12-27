@@ -52,7 +52,7 @@ const CATALOG = [
     "Cloudflare",
     "Look after Workers, domains and storage",
     "infrastructure",
-    // Its own mark needs written permission (decision 0213).
+    // Its own mark needs written permission (decision 0218).
     "plug",
   ),
 ] as const;

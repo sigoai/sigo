@@ -56,9 +56,7 @@ export function ChatIntro({
       className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 pb-10 text-center"
     >
       <AgentMark agent={agent} fallback="agent" aria-hidden className="size-8" />
-      <h2 className="m-0 mt-4 mb-1 text-[1.25rem] leading-7 font-semibold">
-        What should we work on?
-      </h2>
+      <h2 className="m-0 mt-4 mb-1 text-title-lg font-semibold">What should we work on?</h2>
       <p className="m-0 text-body-lg leading-5.25 text-fg-muted">
         {name ? `${agentName} is ready in ${name}.` : `${agentName} is ready.`}
       </p>

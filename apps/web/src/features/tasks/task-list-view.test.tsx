@@ -13,6 +13,16 @@ import {
   renderList,
 } from "./task-list-test-fixture.tsx";
 
+async function pickFilter(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole("button", { name: "Filter" }));
+  await user.click(await screen.findByRole("menuitem", { name }));
+}
+
+/** jsdom has no layout, so a pointer moving into the submenu looks like one leaving it. */
+function chooseInSubmenu(name: string) {
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
 describe("TaskListView", () => {
   const sessions: WorkspaceSyncSession[] = [];
 
@@ -128,9 +138,9 @@ describe("TaskListView", () => {
     expect(screen.queryByRole("toolbar", { name: "Selected Tasks" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Select PAY-2" }));
     expect(screen.getByRole("toolbar", { name: "Selected Tasks" })).toHaveTextContent("1 selected");
-    await userEvent.click(screen.getByRole("radio", { name: "My tasks" }));
+    await userEvent.click(screen.getByRole("button", { name: "My tasks" }));
     expect(screen.queryByRole("toolbar", { name: "Selected Tasks" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("radio", { name: "All tasks" }));
+    await userEvent.click(screen.getByRole("button", { name: "All tasks" }));
     expect(screen.getByRole("checkbox", { name: "Select PAY-2" })).not.toBeChecked();
   });
 
@@ -361,8 +371,8 @@ describe("TaskListView", () => {
     const user = userEvent.setup();
     renderList({ session });
 
-    await user.click(screen.getByRole("button", { name: "Priority" }));
-    await user.click(screen.getByRole("menuitem", { name: "High" }));
+    await pickFilter(user, "Priority");
+    chooseInSubmenu("High");
     await user.keyboard("{Escape}");
 
     expect(
@@ -405,17 +415,17 @@ describe("TaskListView", () => {
     renderList({ session });
 
     // Switch to My tasks.
-    await user.click(screen.getByRole("radio", { name: "My tasks" }));
+    await user.click(screen.getByRole("button", { name: "My tasks" }));
     expect(screen.getByText("My urgent task")).toBeVisible();
     expect(screen.queryByText("Mei planned task")).toBeNull();
 
     // Switch back to All tasks and filter by Priority -> Low.
-    await user.click(screen.getByRole("radio", { name: "All tasks" }));
+    await user.click(screen.getByRole("button", { name: "All tasks" }));
     expect(screen.getByText("Mei planned task")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Priority" }));
-    await user.click(screen.getByRole("menuitem", { name: "Low" }));
-    await user.keyboard("{Escape}");
+    await pickFilter(user, "Priority");
+    chooseInSubmenu("Low");
+    await user.keyboard("{Escape}{Escape}");
     expect(screen.queryByText("My urgent task")).toBeNull();
     expect(screen.getByText("Mei planned task")).toBeVisible();
 
@@ -426,8 +436,8 @@ describe("TaskListView", () => {
       }),
     ).toHaveAttribute("aria-haspopup", "menu");
     await user.click(screen.getByRole("button", { name: "Clear the Priority filter" }));
-    await user.click(screen.getByRole("button", { name: "Due date" }));
-    await user.click(screen.getByRole("menuitem", { name: "Overdue" }));
+    await pickFilter(user, "Due date");
+    chooseInSubmenu("Overdue");
     expect(screen.getByText("My urgent task")).toBeVisible();
     expect(screen.queryByText("Mei planned task")).toBeNull();
   });
@@ -453,7 +463,7 @@ describe("TaskListView", () => {
     renderList({ session });
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: "Status" }));
+    await pickFilter(user, "Status");
     let dialog = within(await screen.findByRole("dialog", { name: "Filter by status" }));
     expect(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" })).toBeVisible();
     await user.click(dialog.getByRole("option", { name: "In progress, 1 Tasks" }));

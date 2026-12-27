@@ -17,6 +17,7 @@ import {
   type ProjectAcceptance,
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const projectName = "Acceptance payments";
@@ -144,8 +145,8 @@ async function verifyProjectPerformance(
     const taskCountVisible = (count: string) => page.getByText(new RegExp(`^${count} open$`));
     await expect(taskCountVisible("7,?000")).toBeVisible();
 
-    const filters = page.getByRole("toolbar", { name: "Filters" });
-    await filters.getByRole("button", { name: "Project", exact: true }).click();
+    const filters = page.locator('[data-slot="task-list-toolbar"]');
+    await openTaskFilter(page, "Project");
     const projectFilter = page.getByRole("menuitemradio", {
       name: new RegExp(`^${projectName}(?:\\s|$)`),
     });

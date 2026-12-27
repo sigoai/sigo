@@ -607,46 +607,32 @@ export class NativeDesktopClient {
   }
 
   async updaterCheck(manual = true): Promise<UpdaterSnapshot> {
-    const res = z
-      .object({ ok: z.literal(true), snapshot: updaterSnapshotSchema })
-      .parse(await this.call("updater.check", { manual }));
-    return res.snapshot;
+    return updaterSnapshotSchema.parse(await this.call("updater.check", { manual }));
   }
 
-  async updaterDownload(): Promise<UpdaterSnapshot> {
-    const res = z
-      .object({ ok: z.literal(true), snapshot: updaterSnapshotSchema })
-      .parse(await this.call("updater.download"));
-    return res.snapshot;
+  /** Downloads the newest version, or opens its page when it has no archive. */
+  async updaterUpdate(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.update"));
   }
 
   async updaterInstall(silent = false): Promise<UpdaterSnapshot> {
-    const res = z
-      .object({ ok: z.literal(true), snapshot: updaterSnapshotSchema })
-      .parse(await this.call("updater.install", { silent }));
-    return res.snapshot;
+    return updaterSnapshotSchema.parse(await this.call("updater.install", { silent }));
   }
 
-  async updaterDismiss(version?: string): Promise<UpdaterSnapshot> {
-    return updaterSnapshotSchema.parse(
-      await this.call("updater.dismiss", ...(version !== undefined ? [{ version }] : [{}])),
-    );
+  async updaterMarkAnnounced(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.markAnnounced"));
   }
 
   async updaterSetAutoCheck(enabled: boolean): Promise<UpdaterSnapshot> {
     return updaterSnapshotSchema.parse(await this.call("updater.setAutoCheck", { enabled }));
   }
 
-  async updaterClearComplete(): Promise<UpdaterSnapshot> {
-    return updaterSnapshotSchema.parse(await this.call("updater.clearComplete"));
-  }
-
   async updaterOpenReleaseNotes(): Promise<UpdaterSnapshot> {
     return updaterSnapshotSchema.parse(await this.call("updater.openReleaseNotes"));
   }
 
-  async updaterOpenDownloadUrl(): Promise<UpdaterSnapshot> {
-    return updaterSnapshotSchema.parse(await this.call("updater.openDownloadUrl"));
+  async updaterOpenDownloadPage(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.openDownloadPage"));
   }
 
   async updaterRecordWindowContext(context: {
@@ -666,13 +652,6 @@ export class NativeDesktopClient {
 
   async updaterSetInstallBehavior(mode: "succeedAndQuit" | "fail"): Promise<void> {
     await this.call("updater.setInstallBehavior", { mode });
-  }
-
-  async updaterInstallAttempts(): Promise<number> {
-    const res = z
-      .object({ attempts: z.number() })
-      .parse(await this.call("updater.installAttempts"));
-    return res.attempts;
   }
 
   /** Process id of this app's own WebKit content process; null while there is none. */

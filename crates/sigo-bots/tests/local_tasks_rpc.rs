@@ -10,11 +10,12 @@ use sigo_bots::{
     LentTerminal, OwnerCommand, SystemEvent as System, WorkDirectory,
 };
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, BotAvatar, BotsServiceClient, CancelLocalTaskRequest, CreateBotRequest,
-    DeleteBotRequest, DeliveryReviewState as Review, DiscardKeptWorktreeRequest,
-    EditLocalTaskRequest, ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry,
-    LocalTaskState as State, LocalTaskWait, RequestDeliveryChangesRequest, StreamBotsRequest,
-    TaskAttemptState, open_task_decision::Decision,
+    AcceptDeliveryRequest, AnswerTaskFailureRequest, BotAvatar, BotsServiceClient,
+    CancelLocalTaskRequest, CorrectAgentAnswerRequest, CreateBotRequest, DeleteBotRequest,
+    DeliveryReviewState as Review, DiscardKeptWorktreeRequest, EditLocalTaskRequest,
+    ListLocalTasksRequest, LocalTask, LocalTaskInboxEntry, LocalTaskState as State, LocalTaskWait,
+    RequestDeliveryChangesRequest, StreamBotsRequest, TaskAttemptState,
+    open_task_decision::Decision,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
@@ -87,13 +88,13 @@ impl Bench {
         };
         bench
             .apply(Input::Bot(Bot::Dispatch {
-                attempt: AttemptId::new("a1"),
+                attempt: AttemptId::from_static("a1"),
                 directory: WorkDirectory::Named("/repo".into()),
             }))
             .await;
         bench
             .apply(Input::System(System::Started {
-                attempt: AttemptId::new("a1"),
+                attempt: AttemptId::from_static("a1"),
             }))
             .await;
         bench.deliver("a1").await;
@@ -117,12 +118,12 @@ impl Bench {
             )
             .unwrap();
         self.apply(Input::System(System::ReportedDone {
-            attempt: AttemptId::new(attempt),
+            attempt: AttemptId::try_from(attempt).unwrap(),
             evidence: EvidenceId::new(attempt),
         }))
         .await;
         self.apply(Input::Bot(Bot::Present {
-            result: AttemptId::new(attempt),
+            result: AttemptId::try_from(attempt).unwrap(),
         }))
         .await;
     }
@@ -287,6 +288,17 @@ async fn deleting_a_bot_deletes_its_local_tasks() {
 }
 
 #[tokio::test]
+async fn a_damaged_task_that_is_closed_hides_no_open_one() {
+    let bench = Bench::new().await;
+    bench.accept(1, "click").await.unwrap();
+    rusqlite::Connection::open(&bench.database)
+        .unwrap()
+        .execute("UPDATE bot_attempts SET origin = '\"unknown\"'", [])
+        .unwrap();
+    assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
+}
+
+#[tokio::test]
 async fn an_edit_names_the_version_it_was_made_on() {
     let bench = Bench::new().await;
     let edit = async |version, title: &str| {
@@ -332,6 +344,30 @@ async fn unusable_requests_are_refused() {
         .await
         .unwrap_err();
     assert_eq!(code(error), "task_not_found");
+    let nameless = AnswerTaskFailureRequest {
+        task_id: task().into_inner(),
+        operation_id: "click".to_owned(),
+        restart: true,
+        ..AnswerTaskFailureRequest::default()
+    };
+    let error = bench
+        .client
+        .answer_task_failure(&nameless, RpcCallOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(code(error), "invalid_request");
+    let nameless = CorrectAgentAnswerRequest {
+        task_id: task().into_inner(),
+        request_id: "q\n1".to_owned(),
+        text: "Use main.".to_owned(),
+        operation_id: "click".to_owned(),
+    };
+    let error = bench
+        .client
+        .correct_agent_answer(&nameless, RpcCallOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(code(error), "invalid_request");
 }
 
 #[tokio::test]
@@ -376,7 +412,7 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
         terminal_id: "term".parse().unwrap(),
     };
     let lend = Input::Owner(OwnerCommand::Lend {
-        attempt: AttemptId::new("b1"),
+        attempt: AttemptId::from_static("b1"),
         terminal: LentTerminal(terminal),
         lendable: Ok(()),
         needs_draft: false,

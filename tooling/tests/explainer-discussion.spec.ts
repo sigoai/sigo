@@ -16,7 +16,8 @@ import {
   normalizeFollowUpSignature,
   type FollowUpIntent,
 } from "../../contexts/explainers/src/contract.ts";
-import { signInAs, startAccountSite, startAccountWebHost } from "./account-fixture.ts";
+import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { withComputers } from "./remote-computer-fixture.ts";

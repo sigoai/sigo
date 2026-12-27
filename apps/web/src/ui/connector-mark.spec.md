@@ -5,7 +5,7 @@ component: apps/web/src/ui/connector-mark.tsx#ConnectorMark
 
 # ConnectorMark
 
-The mark of a service in Connectors: rows of Bot settings, the catalog and the head of a sign-in. Board [ConnectorMark](../../../../docs/design/ConnectorMark.dc.html), design decision [0213](../../../../docs/design/decisions/0213-connectors.md).
+The mark of a service in Connectors: rows of Bot settings, the catalog and the head of a sign-in. Board [ConnectorMark](../../../../docs/design/ConnectorMark.dc.html), design decision [0218](../../../../docs/design/decisions/0218-connectors.md).
 
 ## Structure
 
@@ -49,4 +49,4 @@ Decorative (`aria-hidden="true"`): the name of the service always stands beside 
 
 ## Deviations
 
-- The catalog gives Cloudflare the plug, because its logo needs written permission ([0213](../../../../docs/design/decisions/0213-connectors.md)). The component still has the mark of the board.
+- The catalog gives Cloudflare the plug, because its logo needs written permission ([0218](../../../../docs/design/decisions/0218-connectors.md)). The component still has the mark of the board.

@@ -135,7 +135,7 @@ export function DeskSettingsNav({
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-semibold">{accountCard.name}</span>{" "}
-            <span className="text-caption text-fg-subtle">Account</span>
+            <span className="text-label text-fg-subtle">Account</span>
             {noticeCount > 0 && (
               <span className="sr-only">, {formatPendingDeviceNotices(noticeCount)}</span>
             )}
@@ -322,7 +322,7 @@ function OpenSettingsDialog({
             data-slot="settings-header"
             className="flex flex-none items-center gap-3 pt-5 pr-3.5 pb-1 pl-8 max-sm:pl-4"
           >
-            <h2 className="m-0 flex-1 text-xl leading-6.5 font-semibold tracking-[-0.01em]">
+            <h2 className="m-0 flex-1 text-title-lg leading-6.5 font-semibold tracking-[-0.01em]">
               {SETTINGS_SECTION_LABELS[section]}
             </h2>
             <DialogClose asChild>

@@ -12,11 +12,13 @@ use sigo_types::id::{BotId, CliSessionId, ConnectionId, ModelId, ToolCallId, Tur
 
 pub(crate) mod adapters;
 pub(crate) mod compaction;
+mod connector_calls;
 mod decisions;
 mod execution;
 mod lifecycle;
 mod messaging;
 pub(crate) mod provider;
+mod quiet_turns;
 mod rpc;
 mod state_machine;
 pub(crate) mod store;

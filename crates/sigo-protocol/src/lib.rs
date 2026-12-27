@@ -127,9 +127,9 @@ pub mod runtime {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.runtime.v1.rs"));
 
-        impl std::fmt::Debug for AuthorizeRelayRequestOutput {
+        impl std::fmt::Debug for AuthorizeRelayRequestResponse {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("AuthorizeRelayRequestOutput([REDACTED])")
+                f.write_str("AuthorizeRelayRequestResponse([REDACTED])")
             }
         }
     }
@@ -218,7 +218,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 1: terminal records up to revision 8.
 /// - 2: terminal records revision 9, which older peers cannot decode (ADR-0095).
 /// - 3: terminal records revision 10, where every mount states its client's grid.
-/// - 4: `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0110).
+/// - 4: Bots work on Local Tasks (ADR-0104). The calls and fields for their earlier Tasks are gone.
+///   `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0110).
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[4];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
@@ -367,7 +368,7 @@ mod tests {
     #[test]
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
-        // (terminal records 9), 0.1.31 speaks 3 (`sigo.connectors.v1`).
+        // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
         for older in [1, 2, 3] {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),

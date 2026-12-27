@@ -9,6 +9,7 @@ import {
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -135,8 +136,8 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await expect(taskLink("Retry ledger posts")).toBeVisible();
 
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
-    const filters = page.getByRole("toolbar", { name: "Filters" });
-    await filters.getByRole("button", { name: "Project", exact: true }).click();
+    const filters = page.locator('[data-slot="task-list-toolbar"]');
+    await openTaskFilter(page, "Project");
     await page.getByRole("menuitemradio", { name: "Payments v2" }).click();
     await expect(rootLink).toBeVisible();
     await expect(taskLink("Update pricing copy")).toHaveCount(0);

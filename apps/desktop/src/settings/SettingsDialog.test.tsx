@@ -71,7 +71,6 @@ test("NativeTrayBridge maps tray projection items to a native menu", async () =>
     onOpenWindow: () => events.push("open-window"),
     onNewAgent: () => events.push("new-agent"),
     onSignIn: () => events.push("sign-in"),
-    onOpenUpdates: () => events.push("open-updates"),
     onClickItem: (id) => events.push(`click:${id}`),
     onUpdateAction: (action) => events.push(`update:${action}`),
     onQuit: () => events.push("quit"),
@@ -85,12 +84,7 @@ test("NativeTrayBridge maps tray projection items to a native menu", async () =>
   if (openItem && "onSelect" in openItem && openItem.onSelect) openItem.onSelect();
   const updateItem = menu[2];
   if (updateItem && "onSelect" in updateItem && updateItem.onSelect) updateItem.onSelect();
-  expect(events).toEqual([
-    "open-window",
-    "click:open-sigo",
-    "open-updates",
-    "update:update-download",
-  ]);
+  expect(events).toEqual(["open-window", "click:open-sigo", "update:update-download"]);
 
   // Equal-state menu projections keep an identical commit signature; real changes differ.
   const baselineSignature = buildTrayCommitSignature("Sigo - Online", menu);
@@ -101,7 +95,6 @@ test("NativeTrayBridge maps tray projection items to a native menu", async () =>
         onOpenWindow: () => {},
         onNewAgent: () => {},
         onSignIn: () => {},
-        onOpenUpdates: () => {},
         onClickItem: () => {},
         onUpdateAction: () => {},
         onQuit: () => {},

@@ -169,8 +169,6 @@ declare module "nsh" {
     "text-body--line-height": number;
     "text-body-lg": number;
     "text-body-lg--line-height": number;
-    "text-body-sm": number;
-    "text-body-sm--line-height": number;
     "text-body-xl": number;
     "text-body-xl--line-height": number;
     "text-caption": number;

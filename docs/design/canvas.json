@@ -1173,6 +1173,13 @@
       "h": 1120,
       "title": "Desktop · Connectors settings",
       "expand": "fill"
+    },
+    "TaskActivity.dc.html": {
+      "x": 20160,
+      "y": -3600,
+      "w": 728,
+      "h": 720,
+      "title": "Component · TaskActivity comments of a Task"
     }
   },
   "createdOnFiles": {
@@ -1397,7 +1404,8 @@
     "ConnectorMark.dc.html",
     "DeskBotConnectors.dc.html",
     "DeskAddConnector.dc.html",
-    "DeskConnectors.dc.html"
+    "DeskConnectors.dc.html",
+    "TaskActivity.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

@@ -1,9 +1,10 @@
 //! Reads what agents ask in the terminals of their Attempts, and hands it to the Attempt state
 //! machine.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
-use rusqlite::Transaction;
+use rusqlite::{Connection, Transaction};
 use sigo_types::id::ChatRequestId;
 use sigo_types::report_command::{ReportCommand, parse_report_line};
 use tokio::time::Instant;
@@ -11,7 +12,7 @@ use tokio::time::Instant;
 use super::record::{Asked, AskedKind, Record, Records};
 use super::{Sorted, sort};
 use crate::attempt_machine::{
-    AskedOf, Attempt, AttemptInput, EventId, Judge, RequestId, RequestStatus, SystemEvent,
+    Attempt, AttemptInput, AttemptTerminal, EventId, Judge, RequestId, RequestStatus, SystemEvent,
     TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
@@ -23,9 +24,12 @@ use crate::turns::TurnEngine;
 
 /// How long a terminal must show the same before Sigo acts on it. A screen is drawn in steps, and a
 /// question is found in the transcript a moment after it shows.
-const SETTLED: Duration = Duration::from_millis(500);
+pub(super) const SETTLED: Duration = Duration::from_millis(500);
 /// The same for what often stands there only until the agent has drawn the rest.
 const SCREEN_SETTLED: Duration = Duration::from_secs(2);
+/// How long after a change of the Task a dialog that still stands there is compared with what is stored.
+/// The terminal may show an answered one for a moment longer.
+const COMPARED_AFTER: Duration = Duration::from_secs(3);
 const STORE_AGAIN: Duration = Duration::from_secs(30);
 
 /// Stores the Requests that the terminals of running Attempts show.
@@ -40,8 +44,10 @@ pub(crate) struct RequestIntake {
 /// What a terminal shows now.
 #[derive(Debug, Clone)]
 enum Shown {
-    /// The agent works or rests.
+    /// The agent works.
     Nothing,
+    /// It has nothing to do, as after it stopped. What it asked in plain text still stands.
+    Rests,
     /// It cannot be read now, which says nothing about its Requests.
     Unknown,
     Request {
@@ -55,9 +61,8 @@ enum Shown {
 impl Shown {
     fn of(status: &AgentStatus) -> Self {
         match &status.phase {
-            AgentPhase::NotStarted | AgentPhase::Idle { .. } | AgentPhase::Working { .. } => {
-                Self::Nothing
-            }
+            AgentPhase::NotStarted | AgentPhase::Idle { .. } => Self::Rests,
+            AgentPhase::Working { .. } => Self::Nothing,
             AgentPhase::Asking(request) => Self::Request {
                 chat_id: request.request.clone(),
                 asked: Asked::of_request(request),
@@ -77,7 +82,9 @@ impl Shown {
     /// Whether this is what `other` shows. The text on a screen of the agent's own may move on.
     fn is_same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Nothing, Self::Nothing) | (Self::Unknown, Self::Unknown) => true,
+            (Self::Nothing, Self::Nothing)
+            | (Self::Rests, Self::Rests)
+            | (Self::Unknown, Self::Unknown) => true,
             (
                 Self::Request { chat_id, asked, .. },
                 Self::Request {
@@ -110,6 +117,8 @@ pub(super) fn is_same_request(asked: &Asked, other: &Asked) -> bool {
 pub(crate) struct Sight {
     shown: Shown,
     due: Option<Instant>,
+    /// It was taken in before, and `due` is for another comparison.
+    is_known: bool,
 }
 
 impl Sight {
@@ -117,6 +126,7 @@ impl Sight {
         Self {
             shown: Shown::Unknown,
             due: None,
+            is_known: false,
         }
     }
 
@@ -125,6 +135,15 @@ impl Sight {
         if !now.is_same(&self.shown) {
             self.due = Some(Instant::now() + now.settles_in());
             self.shown = now;
+            self.is_known = false;
+        }
+    }
+
+    /// Something was stored about the Task. A Request can have ended while its dialog stays, and then
+    /// nobody would be asked.
+    pub(crate) fn compare_again(&mut self) {
+        if self.is_known && matches!(self.shown, Shown::Request { .. }) {
+            self.due = Some(Instant::now() + COMPARED_AFTER);
         }
     }
 
@@ -138,7 +157,10 @@ impl RequestIntake {
     /// Takes in what the terminal has shown long enough.
     pub(crate) async fn settle(&self, it: &RunningAttempt, sight: &mut Sight) {
         sight.due = match self.take_in(it, &sight.shown).await {
-            Ok(()) => None,
+            Ok(()) => {
+                sight.is_known = true;
+                None
+            }
             Err(error) => {
                 tracing::warn!(attempt = it.attempt.as_str(), %error, "A Request cannot be stored");
                 Some(Instant::now() + STORE_AGAIN)
@@ -150,31 +172,33 @@ impl RequestIntake {
         if matches!(shown, Shown::Unknown) {
             return Ok(());
         }
-        let known = {
+        let directory = {
             let (it, shown) = (it.clone(), shown.clone());
-            let read = move |attempts: &Attempts, conn: &rusqlite::Connection| {
-                Ok(Step::next(attempts, conn, &it, &shown)?.is_none())
+            let read = move |attempts: &Attempts, conn: &Connection| {
+                if Step::next(attempts, conn, &it, &shown)?.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(directory_of(conn, &it)?))
             };
             self.attempts.snapshot(read).await?
         };
-        if known {
+        let Some(directory) = directory else {
             return Ok(());
-        }
-        let bot = self.bots.get_bot(&it.bot).await?;
-        let (level, rules) = bot.map_or_else(Default::default, |bot| {
-            (
-                AutonomyLevel::of_stored(&bot.autonomy_level),
-                bot.guardrails,
-            )
-        });
-        let judge = if level == AutonomyLevel::AskEverything || !self.turns.can_judge(&it.bot).await
-        {
-            Judge::Owner
-        } else {
-            Judge::Bot
+        };
+        let (judge, rules) = self.judge_of(it).await?;
+        let sorted = match shown {
+            Shown::Request { asked, .. } => {
+                let asked = asked.clone();
+                // It looks into the repository of the agent, so it runs where files may be read.
+                let sort = move |_: &Attempts, _: &Connection| {
+                    Ok(sort(&asked, &rules, directory.as_deref()))
+                };
+                Some(self.attempts.snapshot(sort).await?)
+            }
+            Shown::Nothing | Shown::Rests | Shown::Unknown => None,
         };
         let sorter = Sorter {
-            rules,
+            sorted,
             judge,
             report: self.report.clone(),
         };
@@ -188,19 +212,52 @@ impl RequestIntake {
             })
             .await
     }
+
+    /// Who answers what code leaves open, and the Guardrails of the Bot.
+    pub(super) async fn judge_of(
+        &self,
+        it: &RunningAttempt,
+    ) -> Result<(Judge, Vec<BotGuardrailRule>), AttemptsError> {
+        let bot = self.bots.get_bot(&it.bot).await?;
+        let (level, rules) = bot.map_or_else(Default::default, |bot| {
+            (
+                AutonomyLevel::of_stored(&bot.autonomy_level),
+                bot.guardrails,
+            )
+        });
+        let judge = if level == AutonomyLevel::AskEverything || !self.turns.can_judge(&it.bot).await
+        {
+            Judge::Owner
+        } else {
+            Judge::Bot
+        };
+        Ok((judge, rules))
+    }
+}
+
+/// Where the agent works.
+pub(super) fn directory_of(
+    conn: &Connection,
+    it: &RunningAttempt,
+) -> Result<Option<PathBuf>, AttemptsError> {
+    match it.terminal {
+        AttemptTerminal::Bot(_) => Attempts::launch_directory(conn, &it.attempt),
+        AttemptTerminal::Lent(_) => {
+            Ok(Attempts::loan_for(conn, &it.task)?.map(|loan| loan.directory))
+        }
+    }
 }
 
 /// One thing that is stored differently from what the terminal shows.
 enum Step {
-    /// The terminal no longer asks this.
+    /// The terminal no longer asks this, or not in these words. An answer names a Request, so other
+    /// words are another one: nobody answers what they did not read, and the Guardrails see it anew.
     Gone(RequestId),
-    /// It says something else than before.
-    Changed(RequestId, Asked),
     New {
         chat_id: ChatRequestId,
         asked: Asked,
         report: Option<ReportCommand>,
-        /// It was answered already, and still or again stands there.
+        /// It was answered already, and still or again stands there, or it said something else before.
         again: bool,
     },
 }
@@ -208,7 +265,7 @@ enum Step {
 impl Step {
     fn next(
         attempts: &Attempts,
-        conn: &rusqlite::Connection,
+        conn: &Connection,
         it: &RunningAttempt,
         shown: &Shown,
     ) -> Result<Option<Self>, AttemptsError> {
@@ -223,13 +280,14 @@ impl Step {
             task: &it.task,
         }
         .all()?;
+        let rests = matches!(shown, Shown::Rests);
         let shown = match shown {
             Shown::Request {
                 chat_id,
                 asked,
                 report,
             } => Some((chat_id, asked, report)),
-            Shown::Nothing | Shown::Unknown => None,
+            Shown::Nothing | Shown::Rests | Shown::Unknown => None,
         };
         // What is being sent now may leave the screen before the sender knows that it arrived.
         let left = work.requests.iter().find(|request| {
@@ -237,7 +295,14 @@ impl Step {
                 && request.status == RequestStatus::Open
                 && !records.iter().any(|record| {
                     record.request == request.id
-                        && shown.is_some_and(|(chat_id, ..)| *chat_id == record.chat_id)
+                        && if record.asked.kind == AskedKind::Stopped {
+                            rests
+                        } else {
+                            shown.is_some_and(|(chat_id, asked, _)| {
+                                record.chat_id.as_ref() == Some(chat_id)
+                                    && is_same_request(&record.asked, asked)
+                            })
+                        }
                 })
         });
         if let Some(left) = left {
@@ -246,7 +311,10 @@ impl Step {
         let Some((chat_id, asked, report)) = shown else {
             return Ok(None);
         };
-        let known = records.iter().rev().find(|it| it.chat_id == *chat_id);
+        let known = records
+            .iter()
+            .rev()
+            .find(|it| it.chat_id.as_ref() == Some(chat_id));
         let Some(known) = known else {
             return Ok(Some(Self::New {
                 chat_id: chat_id.clone(),
@@ -256,30 +324,25 @@ impl Step {
             }));
         };
         let waits = match work.request(&known.request) {
-            // Who sends the answer compares it with what is shown.
+            // Who sends the answer compares it with what is shown, as for the report command.
             Some(request) if request.status == RequestStatus::Sending => return Ok(None),
             Some(request) => request.status == RequestStatus::Open,
             // The report command, which is no Request of the machine.
             None => Attempts::lets_report_through(conn, &it.task, &known.request)?,
         };
-        Ok(if !waits {
-            Some(Self::New {
-                chat_id: chat_id.clone(),
-                asked: asked.clone(),
-                report: None,
-                again: true,
-            })
-        } else if is_same_request(&known.asked, asked) {
-            None
-        } else {
-            Some(Self::Changed(known.request.clone(), asked.clone()))
-        })
+        Ok((!waits).then(|| Self::New {
+            chat_id: chat_id.clone(),
+            asked: asked.clone(),
+            report: None,
+            again: true,
+        }))
     }
 }
 
 /// Decides in a fixed order who answers a Request.
 struct Sorter {
-    rules: Vec<BotGuardrailRule>,
+    /// What code alone says about the Request that is shown.
+    sorted: Option<Sorted>,
     judge: Judge,
     report: (String, String),
 }
@@ -306,18 +369,6 @@ impl Sorter {
                 let event = format!("gone:{}", request.as_str());
                 system(event, SystemEvent::RequestGone { request })?;
             }
-            Step::Changed(request, asked) => {
-                records.change(&request, &asked)?;
-                let (work, _) = attempts.read_in(tx, &it.task)?;
-                // The Bot is judging what it said before.
-                if work
-                    .request(&request)
-                    .is_some_and(|it| it.asked_of == AskedOf::Bot)
-                {
-                    let event = format!("changed:{}", request.as_str());
-                    system(event, SystemEvent::NotJudged { request })?;
-                }
-            }
             Step::New {
                 chat_id,
                 asked,
@@ -325,14 +376,14 @@ impl Sorter {
                 again,
             } => {
                 let request = if again || asked.kind == AskedKind::Screen {
-                    RequestId::new(format!("{chat_id}@{now_ms}"))
+                    RequestId::again(&chat_id, now_ms)
                 } else {
-                    RequestId::new(chat_id.as_str())
+                    RequestId::first(&chat_id)
                 };
                 let sorted = if Attempts::is_report_of(tx, it, report.as_ref(), &self.report)? {
                     Sorted::report()
                 } else {
-                    sort(&asked, &self.rules)
+                    self.sorted.clone().unwrap_or(Sorted::UNREADABLE)
                 };
                 // What was answered before and is still there is beyond the Bot.
                 let judge = if again || !sorted.for_bot {
@@ -344,7 +395,7 @@ impl Sorter {
                     &it.attempt,
                     &Record {
                         request: request.clone(),
-                        chat_id,
+                        chat_id: Some(chat_id),
                         asked,
                         guardrail: sorted.guardrail,
                         answer: None,

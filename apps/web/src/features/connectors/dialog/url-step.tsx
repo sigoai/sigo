@@ -93,7 +93,7 @@ export function UrlStep({
               aria-describedby={describedBy}
               data-slot="connector-address-input"
               onChange={(event) => onChange({ ...draft, address: event.target.value })}
-              className={cn(STEP_INPUT, "font-mono text-body-sm")}
+              className={cn(STEP_INPUT, "font-mono text-label")}
             />
           </div>
         )}
@@ -132,7 +132,7 @@ export function UrlStep({
                 aria-describedby={describedBy}
                 data-slot="connector-server-token-input"
                 onChange={(event) => onChange({ ...draft, token: event.target.value })}
-                className={cn(STEP_INPUT, "font-mono text-body-sm")}
+                className={cn(STEP_INPUT, "font-mono text-label")}
               />
             </div>
           )}

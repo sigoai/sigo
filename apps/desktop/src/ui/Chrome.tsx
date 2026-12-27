@@ -1,3 +1,4 @@
+import { split } from "nsh";
 import type { JSX } from "nsh";
 import { Tab as NshTab, Tabs as NshTabs, TitleBar as NshTitleBar, type Axis } from "nsh/base";
 
@@ -25,6 +26,7 @@ const TITLE_BAR_VARIANTS: Readonly<Record<TitleBarVariant, string>> = {
  * Automatically reserves traffic-light space and keeps navigation text non-selectable.
  */
 export function TitleBar(props: TitleBarProps) {
+  const [passed] = split(props, ["accessibilityLabel", "testID"]);
   const classes = () => {
     const variant = TITLE_BAR_VARIANTS[props.variant ?? "ground"];
     const base = `h-[44px] flex-row items-center select-none ${variant}`;
@@ -32,13 +34,7 @@ export function TitleBar(props: TitleBarProps) {
   };
 
   return (
-    <NshTitleBar
-      class={classes()}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <NshTitleBar class={classes()} {...passed}>
       {props.children}
     </NshTitleBar>
   );
@@ -75,6 +71,7 @@ const TABS_INDICATOR_CLASSES: Readonly<Record<TabsVariant, string>> = {
  * Semantic tab list wrapping `nsh/base` `Tabs` with native spring indicator motion.
  */
 export function Tabs(props: TabsProps) {
+  const [passed] = split(props, ["accessibilityLabel", "testID"]);
   const variant = () => props.variant ?? "pill";
   const classes = () => {
     const base = TABS_CONTAINER_CLASSES[variant()];
@@ -86,10 +83,7 @@ export function Tabs(props: TabsProps) {
       orientation={props.orientation ?? "horizontal"}
       class={classes()}
       indicatorClass={TABS_INDICATOR_CLASSES[variant()]}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
     >
       {props.children}
     </NshTabs>
@@ -112,8 +106,8 @@ export interface TabProps {
 }
 
 const TAB_SIZE_CLASSES: Readonly<Record<TabSize, string>> = {
-  sm: "h-[26px] px-2 text-(--text-body-sm) rounded-(--radius-inner)",
-  md: "h-[32px] px-2.5 text-(--text-body-sm) rounded-(--radius-row)",
+  sm: "h-[26px] px-2 text-(--text-label) rounded-(--radius-inner)",
+  md: "h-[32px] px-2.5 text-(--text-label) rounded-(--radius-row)",
 };
 
 /**
@@ -121,6 +115,15 @@ const TAB_SIZE_CLASSES: Readonly<Record<TabSize, string>> = {
  * Uses system arrow cursor, squircle corners, and non-selectable navigation text.
  */
 export function Tab(props: TabProps) {
+  const [passed] = split(props, [
+    "selected",
+    "disabled",
+    "accessibilityLabel",
+    "accessibilityDescription",
+    "testID",
+    "onPress",
+    "onContextMenu",
+  ]);
   const classes = () => {
     const size = TAB_SIZE_CLASSES[props.size ?? "md"];
     const base =
@@ -129,20 +132,7 @@ export function Tab(props: TabProps) {
   };
 
   return (
-    <NshTab
-      class={classes()}
-      {...(props.selected !== undefined && { selected: props.selected })}
-      {...(props.disabled !== undefined && { disabled: props.disabled })}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.accessibilityDescription !== undefined && {
-        accessibilityDescription: props.accessibilityDescription,
-      })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onPress !== undefined && { onPress: props.onPress })}
-      {...(props.onContextMenu !== undefined && { onContextMenu: props.onContextMenu })}
-    >
+    <NshTab class={classes()} {...passed}>
       {props.children}
     </NshTab>
   );

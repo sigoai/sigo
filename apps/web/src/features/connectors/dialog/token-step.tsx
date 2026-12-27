@@ -86,7 +86,7 @@ export function TokenStep({
                 setToken(event.target.value);
                 onEdit();
               }}
-              className={cn(STEP_INPUT, "font-mono text-body-sm")}
+              className={cn(STEP_INPUT, "font-mono text-label")}
             />
             {page !== undefined && (
               <a

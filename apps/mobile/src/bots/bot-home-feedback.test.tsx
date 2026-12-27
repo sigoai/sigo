@@ -136,7 +136,7 @@ describe("Bot home says when a change did not land", () => {
     act(() => root.unmount());
   });
 
-  it("makes a Task row pressable only when there is something to see of it", () => {
+  it("opens the cards of a Task that needs you, and the words of one at work", () => {
     const home: LocalTaskHome = {
       needsYou: [{ id: "with-card", title: "Fix login", note: "to review" }],
       working: [{ id: "no-card", title: "Bump Rust" }],
@@ -145,12 +145,14 @@ describe("Bot home says when a change did not land", () => {
       results: [],
     };
     const onOpen = vi.fn();
+    const onDetails = vi.fn();
     const root = newRoot();
     act(() =>
       root.render(
         <BotHomeTasksTab
           home={home}
           openTask={(id) => (id === "with-card" ? onOpen : undefined)}
+          openDetails={onDetails}
         />,
       ),
     );
@@ -160,8 +162,10 @@ describe("Bot home says when a change did not land", () => {
     });
     act(() => byTestId(root, "bot-home-task-with-card").props.onPress());
     expect(onOpen).toHaveBeenCalledOnce();
-    expect(byTestId(root, "bot-home-task-no-card").props.disabled).toBe(true);
-    expect(byTestId(root, "bot-home-task-no-card").props.accessibilityRole).toBeUndefined();
+    expect(onDetails).not.toHaveBeenCalled();
+    act(() => byTestId(root, "bot-home-details-with-card").props.onPress());
+    act(() => byTestId(root, "bot-home-task-no-card").props.onPress());
+    expect(onDetails.mock.calls).toEqual([["with-card"], ["no-card"]]);
     act(() => root.unmount());
   });
 
@@ -174,6 +178,7 @@ describe("Bot home says when a change did not land", () => {
           home={{ needsYou: [], working: [], nobodyWorking: [], done: [], results: [] }}
           unread={{ text: "Could not read the Tasks.", onRetry }}
           openTask={() => undefined}
+          openDetails={() => undefined}
         />,
       ),
     );

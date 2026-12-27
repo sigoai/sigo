@@ -10,13 +10,14 @@ use sigo_types::BoxFuture;
 use sigo_types::report_command::ReportCommand;
 use thiserror::Error;
 
-use super::lender::{look, send};
+use super::lender::{look, outcome, send, send_with_token};
 use super::requests::{Records, may_have_arrived};
 use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome, FEEDBACK_OPENING,
-    NUDGE_OPENING, PendingEffect, continue_text, correction_text, feedback_text, nudge_text,
+    NUDGE_OPENING, PendingEffect, ReportToken, continue_text, correction_text, feedback_text,
+    nudge_text,
 };
 use crate::store::BotStore;
 
@@ -86,14 +87,8 @@ impl AttemptExecutor for Messenger {
             return self.next.carry_out(effect);
         };
         Box::pin(async move {
-            match self.tell(effect, attempt, &**terminals).await {
-                Ok(true) => EffectOutcome::Done,
-                Ok(false) => EffectOutcome::NotYet,
-                Err(why) => {
-                    tracing::info!(task = %effect.task, effect = effect.id, %why, "An agent has to be told later");
-                    EffectOutcome::NotYet
-                }
-            }
+            let told = self.tell(effect, attempt, &**terminals).await;
+            outcome(&self.attempts, effect, told).await
         })
     }
 
@@ -167,21 +162,24 @@ impl Messenger {
         if told.await? {
             return Ok(true);
         }
-        let token = self.attempts.replace_token(attempt).await?;
-        let report = ReportCommand {
+        let mut report = ReportCommand {
             program: utf8(&self.sigo_program)?,
             state_dir: utf8(&self.state_dir)?,
-            token: token.as_str().to_owned(),
+            token: String::new(),
         };
-        let text = letter.words.with(&report);
-        send(
+        let write = |token: &ReportToken| {
+            token.as_str().clone_into(&mut report.token);
+            letter.words.with(&report)
+        };
+        send_with_token(
             &self.attempts,
             terminals,
-            &effect.task,
+            (&effect.task, attempt),
             letter.terminal,
-            text,
+            write,
         )
-        .await
+        .await?;
+        Ok(true)
     }
 
     /// Sends a correction once. The agent works meanwhile, so its conversation may show the message
@@ -213,7 +211,7 @@ impl Messenger {
                 tracing::warn!(%why, "A correction was sent and not confirmed");
                 Ok(true)
             }
-            sent => sent,
+            sent => sent.map(|()| true),
         }
     }
 
@@ -286,7 +284,12 @@ fn letter(
         _ => Words::Nudge,
     };
     Ok(Letter {
-        terminal: BotsTerminal::new(&pending.bot, bot_name, &state.terminal),
+        terminal: BotsTerminal::new(
+            &pending.bot,
+            bot_name,
+            &state.terminal,
+            Attempts::lent_conversation(conn, task, &state.terminal)?,
+        ),
         since_ms,
         words,
     })

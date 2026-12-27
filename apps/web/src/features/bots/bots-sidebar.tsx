@@ -106,9 +106,7 @@ function BotRow({
           {bot.needsYouCount}
         </span>
       ) : (
-        <span
-          className={cn("flex-none text-caption", selected ? "text-fg-muted" : "text-fg-subtle")}
-        >
+        <span className={cn("flex-none text-label", selected ? "text-fg-muted" : "text-fg-subtle")}>
           {timeLabel}
         </span>
       )}
@@ -217,10 +215,7 @@ export function BotsSidebarContent({
     return (
       <>
         {notices}
-        <div
-          role="status"
-          className="flex items-center gap-2 px-2 py-1 text-caption text-fg-subtle"
-        >
+        <div role="status" className="flex items-center gap-2 px-2 py-1 text-label text-fg-subtle">
           <span className="min-w-0 flex-1">Could not load your Bots</span>
           <Button type="button" variant="secondary" size="small" onClick={onRetry}>
             Try again
@@ -233,13 +228,13 @@ export function BotsSidebarContent({
     return (
       <>
         {notices}
-        <p className="m-0 px-2 py-1 text-caption text-fg-subtle">Open a computer to see its Bots</p>
+        <p className="m-0 px-2 py-1 text-label text-fg-subtle">Open a computer to see its Bots</p>
       </>
     );
 
   if (bots.length === 0) {
     if (notices.length > 0) return notices;
-    if (!onNewBot) return <p className="m-0 px-2 py-1 text-caption text-fg-subtle">No Bots yet</p>;
+    if (!onNewBot) return <p className="m-0 px-2 py-1 text-label text-fg-subtle">No Bots yet</p>;
     return (
       <button
         type="button"
@@ -274,7 +269,7 @@ export function BotsSidebarContent({
             data-slot="bots-paused-toggle"
             aria-expanded={pausedExpanded}
             onClick={() => setPausedExpanded((open) => !open)}
-            className="flex h-6.5 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-caption text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="flex h-6.5 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-label text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <span className="grid w-4.5 flex-none place-items-center">
               <Pause aria-hidden="true" className="size-3 fill-current" />

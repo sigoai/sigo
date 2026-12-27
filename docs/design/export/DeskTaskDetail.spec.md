@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:ccf92672b9da3d81`
+- Source hash: `sha256:3b511e764bcee54c`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / planned / hand-off / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / history / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict | "reviewer" |
+| `state` | enum | reviewer / planned / hand-off / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / history / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -59,6 +59,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=convert, platform=web, width=wide | web | not-started | 0 |
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
 | state=planned / reviewer, platform=web, width=small | web | not-started | 0 |
+| state=comments / comment-writing / comments-unread / comment-arrived / deleted-comment, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=comments / comment-writing / comments-unread / comment-arrived / deleted-comment, platform=web, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -282,6 +284,26 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=planned, width=small | light | `DeskTaskDetail/platform-web__state-planned__width-small.light.png` |
 | platform=web, state=reviewer, width=small | dark | `DeskTaskDetail/platform-web__state-reviewer__width-small.dark.png` |
 | platform=web, state=reviewer, width=small | light | `DeskTaskDetail/platform-web__state-reviewer__width-small.light.png` |
+| platform=desktop, state=comments, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comments__width-wide.dark.png` |
+| platform=desktop, state=comments, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments__width-wide.light.png` |
+| platform=desktop, state=comment-writing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-writing__width-wide.dark.png` |
+| platform=desktop, state=comment-writing, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-writing__width-wide.light.png` |
+| platform=desktop, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.dark.png` |
+| platform=desktop, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.light.png` |
+| platform=desktop, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.dark.png` |
+| platform=desktop, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.light.png` |
+| platform=desktop, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.dark.png` |
+| platform=desktop, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.light.png` |
+| platform=web, state=comments, width=wide | dark | `DeskTaskDetail/platform-web__state-comments__width-wide.dark.png` |
+| platform=web, state=comments, width=wide | light | `DeskTaskDetail/platform-web__state-comments__width-wide.light.png` |
+| platform=web, state=comment-writing, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-writing__width-wide.dark.png` |
+| platform=web, state=comment-writing, width=wide | light | `DeskTaskDetail/platform-web__state-comment-writing__width-wide.light.png` |
+| platform=web, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.dark.png` |
+| platform=web, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.light.png` |
+| platform=web, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.dark.png` |
+| platform=web, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.light.png` |
+| platform=web, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.dark.png` |
+| platform=web, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.light.png` |
 
 ## Shared components
 
@@ -290,7 +312,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
 - **StateMark** (theme={{theme}}, state=working)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{a.who.who}}, letter={{a.who.letter}}, size=18)
+- **TaskActivity** (theme={{theme}}, state={{talk.state}}, before={{talk.before}}, between={{talk.between}}, after={{talk.after}}, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.mark.who}}, letter={{m.mark.letter}}, size=16)
@@ -300,7 +322,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
@@ -437,22 +459,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “6 files”
           - “+142”
           - “−38”
-    - section aria-label=“Activity”
-      - h2
-        - “Activity”
-        - button aria-pressed=“true” type=“button” title=“You hear about this Task. Press to stop” “Following”
-      - each `{{activity}}` as `a`
-        - if `{{a.who}}`
-          - component **MarkIcon**
-        - “{{a.name}}”
-        - “{{a.did}}”
-        - if `{{a.text}}` “{{a.text}}”
-        - if `{{a.tools}}`
-          - button type=“button” “Reply”
-          - button aria-label=“React” type=“button” title=“React”
-            - svg
-        - “{{a.time}}”
-      - “Add a comment”
+    - component **TaskActivity**
+    - if `{{arrived}}`
+      - button type=“button”
+        - svg
+        - “{{arrived}}”
     - if `{{next}}`
       - section aria-label=“Next step”
         - if `{{next.who}}`
@@ -530,6 +541,10 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“{{blank.title}}”
       - h1 “{{blank.title}}”
       - p “{{blank.text}}”
+      - if `{{blank.kept}}`
+        - “Your comment was not posted”
+        - button type=“button” “Copy text”
+        - p “{{blank.kept}}”
       - button type=“button” “{{blank.button}}”
   - if `{{toast}}`
     - div role=“status”
@@ -576,12 +591,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “6 files”
 - “+142”
 - “−38”
-- “Activity”
-- “You hear about this Task. Press to stop”
-- “Following”
-- “Reply”
-- “React”
-- “Add a comment”
 - “Next step”
 - “Hand it to {{next.target.name}}”
 - “Hand it to”
@@ -590,6 +599,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Earlier versions”
 - “Close”
 - “Loading the Task”
+- “Your comment was not posted”
+- “Copy text”
 - “Undo”
 - “⌘Z”
 
@@ -754,14 +765,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “created the Task”
 - “Dec 20”
 - “marked it as waiting for PAY-39”
-- “created the Task from Issue #88”
-- “Only Safari 17 is affected. Keep Chrome and Firefox unchanged.”
-- “Confirmed on 17.2 as well. 17.1 is fine.”
 - “handed it to Iris”
 - “answered Iris: Only Safari”
 - “asked for changes”
 - “accepted the result”
 - “merged #10812”
+- “created the Task from Issue #88”
 - “Hand off…”
 - “H”
 - “Move to”
@@ -781,6 +790,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei deleted Fix Safari pay click on Dec 22. It can be restored until Jan 21.”
 - “Restore”
 - “Mei deleted Fix Safari pay click on Dec 22. Mei or Leen can restore it until Jan 21.”
+- “Mei deleted Fix Safari pay click just now. Mei or Leen can restore it until Jan 22.”
+- “I will test it on an iPad this afternoon.”
 - “Add an index to the orders table”
 - “Chrome”
 - “Recording, 42 seconds”

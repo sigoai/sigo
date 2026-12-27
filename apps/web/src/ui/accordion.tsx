@@ -60,7 +60,7 @@ function AccordionContent({
       className="overflow-hidden text-body data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
       {...props}
     >
-      <div className={cn("max-w-[800px] pt-3 text-fg-muted", className)}>{children}</div>
+      <div className={cn("max-w-200 pt-3 text-fg-muted", className)}>{children}</div>
     </AccordionPrimitive.Content>
   );
 }

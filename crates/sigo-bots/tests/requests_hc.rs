@@ -23,7 +23,7 @@ use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptReportOutcome,
     AttemptRequest, BotAvatar, BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest,
     DecideAgentGuardrailRequest, GetBotRequest, ListLocalTasksRequest, LocalTask,
-    LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, ReportAttemptRequest,
+    LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, MessageWaitReason, ReportAttemptRequest,
     SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
 };
 use sigo_rpc::RpcCallOptions;
@@ -40,8 +40,20 @@ struct Desk {
     sent: Mutex<Vec<String>>,
     /// What the next calls that type end with, instead of success.
     refusals: Mutex<VecDeque<TerminalCallError>>,
+    /// What the next looks see instead of the status, while the agent draws itself again.
+    glimpses: Mutex<VecDeque<AgentPhase>>,
+    /// Why no message can be typed, as long as it is so.
+    field: Mutex<Option<RefusalCode>>,
+    /// Whether the next message arrives without Sigo hearing so.
+    arrives_unseen: Mutex<bool>,
     /// Where Sigo dies in the next call that types.
     dies: Mutex<Option<Dies>>,
+    /// The answer ends the agent and its terminal.
+    exits_on_answer: Mutex<bool>,
+    /// The agent works again as soon as it gets a message.
+    takes_up: Mutex<bool>,
+    /// What the agent says when it stops.
+    last_words: Mutex<String>,
     /// While this is so, reading the conversation takes for ever.
     reads_slowly: watch::Sender<bool>,
 }
@@ -60,7 +72,13 @@ impl Desk {
             answers: Mutex::default(),
             sent: Mutex::default(),
             refusals: Mutex::default(),
+            glimpses: Mutex::default(),
+            field: Mutex::default(),
+            arrives_unseen: Mutex::default(),
             dies: Mutex::default(),
+            exits_on_answer: Mutex::default(),
+            takes_up: Mutex::default(),
+            last_words: Mutex::default(),
             reads_slowly: watch::Sender::default(),
         })
     }
@@ -159,8 +177,12 @@ impl AttemptTerminalsPort for Desk {
     }
 
     fn look(&self, _: BotsTerminal) -> BoxFuture<'_, Result<AgentStatus, TerminalCallError>> {
-        let status = self.status.borrow().clone();
-        Box::pin(async { Ok(status) })
+        if *self.exits_on_answer.lock().unwrap() && !self.answers.lock().unwrap().is_empty() {
+            return Box::pin(async { Err(TerminalCallError::Gone) });
+        }
+        let glimpse = self.glimpses.lock().unwrap().pop_front();
+        let seen = glimpse.map_or_else(|| self.status.borrow().clone(), status);
+        Box::pin(async { Ok(seen) })
     }
 
     fn record(
@@ -169,11 +191,13 @@ impl AttemptTerminalsPort for Desk {
         _: i64,
     ) -> BoxFuture<'_, Result<AgentRecord, TerminalCallError>> {
         let messages = self.sent.lock().unwrap().clone();
+        let last_words = self.last_words.lock().unwrap().clone();
         let mut slow = self.reads_slowly.subscribe();
         Box::pin(async move {
             slow.wait_for(|slow| !slow).await.unwrap();
             Ok(AgentRecord {
                 messages,
+                last_words,
                 ..AgentRecord::default()
             })
         })
@@ -189,8 +213,18 @@ impl AttemptTerminalsPort for Desk {
             if let Some(error) = self.refusals.lock().unwrap().pop_front() {
                 return Err(error);
             }
+            if let Some(code) = *self.field.lock().unwrap() {
+                let text = String::new();
+                return Err(TerminalCallError::Refused(AgentRefusal { code, text }));
+            }
             self.may_die(Dies::BeforeTyping).await;
             self.sent.lock().unwrap().push(text);
+            if *self.takes_up.lock().unwrap() {
+                self.phase(working());
+            }
+            if std::mem::take(&mut *self.arrives_unseen.lock().unwrap()) {
+                return Err(TerminalCallError::Unknown);
+            }
             self.may_die(Dies::AfterTyping).await;
             Ok(())
         })
@@ -517,6 +551,51 @@ fn the_bot_answers_and_the_owner_corrects_it() {
     });
 }
 
+/// The owner sees why the agent does not hear from Sigo, and where. A Bot terminal says it as well.
+#[test]
+fn a_message_that_waits_for_the_owner_says_why() {
+    isolated(a_message_that_waits_for_the_owner_says_why, async |bench| {
+        let (office, _agent) = Office::at_work(&bench).await;
+        bench.brain_replies(&judges("Where should", json!({ "option": 2 })));
+        let asks = question("q1", "Where should the page live?", &["/old", "/login"]);
+        office.desk.shows(asks);
+        let answered = office.request(AgentRequestState::Answered).await;
+        let waits = async |reason: Option<MessageWaitReason>| {
+            eventually(&format!("the message to wait for {reason:?}"), async || {
+                let attempt = office.task().await.attempts.pop().unwrap();
+                (attempt.message_waits == reason.map(Into::into)).then_some(attempt)
+            })
+            .await
+        };
+
+        *office.desk.field.lock().unwrap() = Some(RefusalCode::Draft);
+        let correct = CorrectAgentAnswerRequest {
+            task_id: office.task().await.id,
+            request_id: answered.id,
+            text: "Use /sign-in.".to_owned(),
+            operation_id: "correct".to_owned(),
+        };
+        let corrected = office.client.correct_agent_answer(&correct, options());
+        corrected.await.unwrap();
+        let shown = waits(Some(MessageWaitReason::UnsentText)).await;
+        assert!(shown.bot_terminal.is_some(), "{shown:?}");
+
+        // A field that cannot be read for a moment is nothing for the owner.
+        *office.desk.field.lock().unwrap() = Some(RefusalCode::FieldNotReadable);
+        waits(None).await;
+        settle().await;
+        waits(None).await;
+        office.clock.advance(Duration::from_mins(2));
+        waits(Some(MessageWaitReason::FieldNotReadable)).await;
+        assert_eq!(*office.desk.sent.lock().unwrap(), [""; 0]);
+
+        *office.desk.field.lock().unwrap() = None;
+        waits(None).await;
+        assert_eq!(office.desk.sent.lock().unwrap().len(), 1);
+        office.stop().await;
+    });
+}
+
 #[test]
 fn a_guardrail_never_reaches_the_bot() {
     isolated(a_guardrail_never_reaches_the_bot, async |bench| {
@@ -599,6 +678,30 @@ fn a_guardrail_never_reaches_the_bot() {
         assert_eq!(office.desk.typed()[1].1, option(3));
         office.stop().await;
     });
+}
+
+/// The same merge is work in the Worktree of the Task and a Guardrail in the checkout of the owner.
+#[test]
+fn the_branch_where_the_agent_works_decides_about_a_merge() {
+    isolated(
+        the_branch_where_the_agent_works_decides_about_a_merge,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("git merge main", json!({ "option": 1 })));
+            office.desk.shows(permission("p1", "git merge main"));
+            let answered = office.request(AgentRequestState::Answered).await;
+            assert!(answered.answered_by_bot, "{answered:?}");
+            assert_eq!(office.typed(), 1);
+
+            let checkout = bench.repo("other");
+            let command = format!("cd {} && git merge feature", checkout.display());
+            office.desk.shows(permission("p2", &command));
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert!(shown.guardrail.is_some(), "{shown:?}");
+            assert_eq!(office.typed(), 1);
+            office.stop().await;
+        },
+    );
 }
 
 #[test]
@@ -716,6 +819,55 @@ fn what_the_bot_cannot_judge_never_reaches_it() {
     });
 }
 
+/// The dialog keeps its ID, as when only the explanation of an option was drawn later.
+#[test]
+fn an_answer_counts_only_for_the_words_that_the_owner_read() {
+    isolated(
+        an_answer_counts_only_for_the_words_that_the_owner_read,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            office.sets_autonomy("ask_everything").await;
+            office.desk.shows(permission("p1", "git status"));
+            let read = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(read.guardrail, None);
+            office.desk.shows(permission("p1", "git push origin main"));
+            let now = eventually("the new words", async || {
+                let mut requests = office.task().await.agent_requests;
+                requests.pop().filter(|it| it.command.contains("push"))
+            })
+            .await;
+
+            let old = AnswerAgentRequestRequest {
+                task_id: office.task().await.id,
+                request_id: read.id.clone(),
+                answers: vec![AgentRequestAnswer {
+                    options: vec![0],
+                    text: String::new(),
+                }],
+                operation_id: "yes".to_owned(),
+            };
+            let refused = office.client.answer_agent_request(&old, options()).await;
+            settle().await;
+            assert_eq!(office.desk.typed(), []);
+            refused.unwrap_err();
+            assert_ne!(now.id, read.id);
+            assert!(now.guardrail.is_some(), "{now:?}");
+
+            // The answer to what it says now arrives.
+            let approve = DecideAgentGuardrailRequest {
+                task_id: old.task_id,
+                request_id: now.id,
+                approve: true,
+                operation_id: "approve".to_owned(),
+            };
+            let decided = office.client.decide_agent_guardrail(&approve, options());
+            decided.await.unwrap();
+            assert_eq!(office.desk.typed_once().await.1, option(1));
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
     isolated(
@@ -738,6 +890,145 @@ fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
             office.answer(&shown, &[1]).await;
             eventually("the answer", async || (office.typed() == 3).then_some(())).await;
             assert_eq!(office.desk.typed()[2].1, option(2));
+            eventually("the agent at work", async || {
+                (office.task().await.state() == LocalTaskState::Working).then_some(())
+            })
+            .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// `No, exit` ends the agent, so nothing is left that could confirm the answer.
+#[test]
+fn an_answer_that_ends_the_agent_is_an_answer() {
+    isolated(an_answer_that_ends_the_agent_is_an_answer, async |bench| {
+        let (office, _agent) = Office::at_work(&bench).await;
+        let mut trust = question("l1", "Trust this folder?", &["No, exit", "Yes"]);
+        trust.kind = ShownRequestKind::List;
+        office.desk.shows(trust);
+        let shown = office.request(AgentRequestState::WaitsForOwner).await;
+        *office.desk.exits_on_answer.lock().unwrap() = true;
+        office.desk.refuses(RefusalCode::NotConfirmed);
+        office.answer(&shown, &[0]).await;
+        eventually("the answer to count", async || {
+            let requests = office.task().await.agent_requests;
+            let sending = |it: &AttemptRequest| it.state() == AgentRequestState::Sending;
+            (office.typed() == 1 && !requests.iter().any(sending)).then_some(())
+        })
+        .await;
+        assert_eq!(office.typed(), 1);
+        office.stop().await;
+    });
+}
+
+/// Whoever reads the card learns why the agent does nothing, and not only what its screen shows.
+#[test]
+fn a_screen_of_an_agent_that_is_not_signed_in_says_so() {
+    isolated(
+        a_screen_of_an_agent_that_is_not_signed_in_says_so,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            let rule = "\u{2500}".repeat(40);
+            let shows = |id: &str, lines: &[&str]| {
+                office.desk.phase(AgentPhase::Panel(AgentPanel {
+                    panel: id.parse().unwrap(),
+                    lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+                }));
+            };
+            let request = async |id: &str| {
+                eventually("the panel", async || {
+                    let request = office.task().await.agent_requests.pop()?;
+                    request.id.starts_with(id).then_some(request)
+                })
+                .await
+            };
+            let said = "  \u{23bf}  Not logged in \u{b7} Please run /login";
+            shows("panel-1", &["Fix the tests", said, "", &rule, &rule]);
+            assert!(request("panel-1").await.agent_not_signed_in);
+
+            // The words in the work of the agent say nothing about the agent.
+            let work = "+ throw new Error('Not logged in');";
+            shows(
+                "panel-2",
+                &["Edit login.ts", work, said, "One", "Two", "Three", &rule],
+            );
+            assert!(!request("panel-2").await.agent_not_signed_in);
+            office.stop().await;
+        },
+    );
+}
+
+/// A screen that is drawn again shows no dialog for a moment. That is no answer.
+#[test]
+fn an_answer_goes_to_a_dialog_that_is_only_drawn_again() {
+    isolated(
+        an_answer_goes_to_a_dialog_that_is_only_drawn_again,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
+            office.desk.glimpses.lock().unwrap().push_back(idle(false));
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            office.request(AgentRequestState::Answered).await;
+            assert_eq!(office.desk.typed_once().await.1, option(1));
+            office.stop().await;
+        },
+    );
+}
+
+/// The Bot decided, but the dialog is still open: somebody has to answer it.
+#[test]
+fn an_answer_that_did_not_arrive_leaves_the_request_open() {
+    isolated(
+        an_answer_that_did_not_arrive_leaves_the_request_open,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
+            office.desk.refuses(RefusalCode::Stale);
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(office.task().await.state(), LocalTaskState::NeedsYou);
+            office.answer(&shown, &[1]).await;
+            eventually("the agent at work", async || {
+                (office.task().await.state() == LocalTaskState::Working).then_some(())
+            })
+            .await;
+            // The Task goes on once the owner has answered, and the answer is pressed just after.
+            eventually("the answer of the owner", async || {
+                (office.typed() == 2).then_some(())
+            })
+            .await;
+            // Nobody is asked again for a dialog that is gone.
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            assert_eq!(office.task().await.state(), LocalTaskState::Working);
+            assert_eq!(office.typed(), 2);
+            office.stop().await;
+        },
+    );
+}
+
+/// Whatever Sigo noted about it, a dialog that stands there is a Request.
+#[test]
+fn a_dialog_that_stays_open_after_its_request_ended_is_asked_again() {
+    isolated(
+        a_dialog_that_stays_open_after_its_request_ended_is_asked_again,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
+            // Long enough for Sigo to believe that nothing is asked any more.
+            let glimpses = [idle(false), idle(false), idle(false)];
+            office.desk.glimpses.lock().unwrap().extend(glimpses);
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(shown.about, "");
+            assert_eq!(office.typed(), 0);
+            office.answer(&shown, &[1]).await;
             eventually("the agent at work", async || {
                 (office.task().await.state() == LocalTaskState::Working).then_some(())
             })
@@ -956,6 +1247,16 @@ impl Office {
         .await
     }
 
+    async fn report(&self, token: &str) -> Result<(), String> {
+        let request = ReportAttemptRequest {
+            token: token.to_owned(),
+            outcome: AttemptReportOutcome::Done.into(),
+            summary: "Fixed it".to_owned(),
+        };
+        let reported = self.client.report_attempt(&request, options()).await;
+        reported.map(|_| ()).map_err(|error| format!("{error:?}"))
+    }
+
     fn sent(&self) -> Vec<String> {
         self.desk.sent.lock().unwrap().clone()
     }
@@ -1033,32 +1334,201 @@ fn an_agent_that_a_person_had_go_on_gets_no_message_at_the_reset() {
     );
 }
 
+/// What the Bot does about an agent that stopped again.
+fn looks_after(answer: Value) -> Reply {
+    let mut arguments = json!({
+        "taskId": { "copy": r"on Task (\S+) stopped again" },
+        "requestId": { "copy": r"for the request ID (\S+)\." },
+    });
+    let Value::Object(answer) = answer else {
+        panic!("an answer is an object");
+    };
+    arguments.as_object_mut().unwrap().extend(answer);
+    Reply::when("stopped again without a report")
+        .call("bot_answer_request", arguments)
+        .say("Decided.")
+}
+
+impl Office {
+    /// The agent was asked for its report, worked a little and rests again after `words`.
+    async fn stops_again(&self, words: &str) {
+        self.desk.phase(idle(false));
+        eventually("the agent to be asked for its report", async || {
+            self.sent().pop()
+        })
+        .await;
+        self.desk.phase(working());
+        settle().await;
+        self.stops_with(words);
+    }
+
+    fn stops_with(&self, words: &str) {
+        words.clone_into(&mut self.desk.last_words.lock().unwrap());
+        self.desk.phase(idle(false));
+    }
+}
+
 #[test]
 fn a_limit_that_may_be_of_another_agent_counts_as_quiet() {
     isolated(
         a_limit_that_may_be_of_another_agent_counts_as_quiet,
         async |bench| {
             let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
-            let woken = bench.brain_replies(
-                &Reply::when("stopped again without a report").say("It waits for its limit."),
-            );
+            let woken = bench.brain_replies(&looks_after(json!({ "wait": true })));
             let resets_at = office.clock.now().0 + HOUR_MS;
             office.desk.status.send_replace(idle_with(AgentLimits {
                 own: false,
                 ..used_up(resets_at)
             }));
             let prompt = woken.event("prompted").await["prompt"].to_string();
-            assert!(
-                prompt.contains(
-                    "An agent at its usage limit can go on after the reset, so leave it."
-                ),
-                "{prompt}"
-            );
+            assert!(prompt.contains("can go on after the reset"), "{prompt}");
             assert_eq!(office.sent().len(), 1, "it was asked for its report once");
             assert_eq!(
                 office.task().await.attempts[0].state(),
                 TaskAttemptState::Running
             );
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn the_bot_answers_what_an_agent_asks_in_plain_text() {
+    isolated(
+        the_bot_answers_what_an_agent_asks_in_plain_text,
+        async |bench| {
+            let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+            let judge = bench.brain_replies(&looks_after(json!({ "reply": "Keep /old too." })));
+            office
+                .stops_again("The page is moved.\n\nShould the old links still work?")
+                .await;
+            let prompt = judge.event("prompted").await["prompt"].to_string();
+            for part in ["Should the old links still work?", "Keep the old links."] {
+                assert!(prompt.contains(part), "{prompt}");
+            }
+            let answered = office.request(AgentRequestState::Answered).await;
+            assert!(answered.answered_by_bot, "{answered:?}");
+            assert_eq!(office.sent()[1..], ["Keep /old too."]);
+            office.desk.phase(working());
+            settle().await;
+            assert_eq!(office.sent().len(), 2);
+            assert_eq!(office.task().await.state(), LocalTaskState::Working);
+            office.has_no_card().await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_plain_question_that_the_bot_does_not_settle_reaches_the_owner() {
+    isolated(
+        a_plain_question_that_the_bot_does_not_settle_reaches_the_owner,
+        async |bench| {
+            let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+            // It says something and decides nothing.
+            bench.brain_replies(&Reply::when("stopped again without a report").say("Hm."));
+            let asks = "The page is done.\n\nWhich plan should it advertise?";
+            office.stops_again(asks).await;
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            // The question is the title of the card, and what the agent said can be long.
+            assert_eq!(
+                shown.questions[0].text,
+                "The agent stopped without a report. How should it go on?"
+            );
+            assert_eq!(shown.about, asks);
+            assert_eq!(office.task().await.state(), LocalTaskState::NeedsYou);
+            assert_eq!(office.sent().len(), 1);
+            // Nobody is asked again while it waits for the owner.
+            office.clock.advance(HOUR);
+            settle().await;
+            assert_eq!(office.task().await.agent_requests.len(), 1);
+
+            *office.desk.takes_up.lock().unwrap() = true;
+            let answer = AnswerAgentRequestRequest {
+                task_id: office.task().await.id,
+                request_id: shown.id,
+                answers: vec![AgentRequestAnswer {
+                    options: Vec::new(),
+                    text: "The free one.".to_owned(),
+                }],
+                operation_id: "answer".to_owned(),
+            };
+            let answered = office.client.answer_agent_request(&answer, options());
+            answered.await.unwrap();
+            eventually("the owner to be done", async || {
+                (office.task().await.state() == LocalTaskState::Working && office.sent().len() > 1)
+                    .then_some(())
+            })
+            .await;
+            assert_eq!(office.sent()[1..], ["The free one."]);
+            settle().await;
+            assert_eq!(office.sent().len(), 2);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_permission_asked_in_plain_text_is_the_owners() {
+    isolated(
+        a_permission_asked_in_plain_text_is_the_owners,
+        async |bench| {
+            // A Bot turn would find no script here and fail the test.
+            let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+            office
+                .stops_again("The page is fixed.\n\nMay I run git push origin main?")
+                .await;
+            office.request(AgentRequestState::WaitsForOwner).await;
+            settle().await;
+            assert_eq!(office.sent().len(), 1);
+            office.has_no_card().await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn an_agent_that_goes_on_by_itself_needs_no_answer() {
+    isolated(
+        an_agent_that_goes_on_by_itself_needs_no_answer,
+        async |bench| {
+            let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+            office.sets_autonomy("ask_everything").await;
+            office
+                .stops_again("The build runs in the background.")
+                .await;
+            office.request(AgentRequestState::WaitsForOwner).await;
+            office.desk.phase(working());
+            eventually("nobody to be asked", async || {
+                (office.task().await.state() == LocalTaskState::Working).then_some(())
+            })
+            .await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn the_pauses_grow_when_an_agent_stops_again_and_again() {
+    isolated(
+        the_pauses_grow_when_an_agent_stops_again_and_again,
+        async |bench| {
+            let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+            let mut woken = bench.brain_replies(&looks_after(json!({ "wait": true })));
+            office.stops_again("The build still runs.").await;
+            // The last one stays.
+            for minutes in [10, 30, 120, 120] {
+                woken.event("called").await;
+                settle().await;
+                woken = bench.brain_replies(&looks_after(json!({ "wait": true })));
+                office.clock.advance(Duration::from_mins(minutes - 1));
+                settle().await;
+                assert_eq!(woken.events(), Vec::<Value>::new(), "before {minutes}");
+                office.clock.advance(Duration::from_mins(1));
+            }
+            woken.event("called").await;
+            assert_eq!(office.sent().len(), 1, "a wait types nothing");
+            office.has_no_card().await;
             office.stop().await;
         },
     );
@@ -1186,6 +1656,63 @@ fn an_agent_is_told_once_although_sigo_dies_while_it_types() {
             office.stop().await;
         },
     );
+}
+
+#[test]
+fn the_report_command_of_an_agent_works_until_it_has_a_new_one() {
+    isolated(
+        the_report_command_of_an_agent_works_until_it_has_a_new_one,
+        async |bench| {
+            let (office, agent) = Office::at_work_with(&bench, hasty()).await;
+            let first = agent.report_token().await;
+            *office.desk.field.lock().unwrap() = Some(RefusalCode::Draft);
+            office.desk.phase(idle(true));
+            eventually("the message to wait", async || {
+                office.task().await.attempts[0].message_waits
+            })
+            .await;
+            bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+            office.report(&first).await.unwrap();
+            office.until_attempt(TaskAttemptState::Delivered).await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_new_report_command_replaces_the_one_before_it() {
+    isolated(
+        a_new_report_command_replaces_the_one_before_it,
+        async |bench| {
+            let (office, agent) = Office::at_work_with(&bench, hasty()).await;
+            let first = agent.report_token().await;
+            office.desk.phase(idle(false));
+            let sent = eventually("the message", async || office.sent().pop()).await;
+            office.desk.phase(working());
+            settle().await;
+            let refused = office.report(&first).await.unwrap_err();
+            assert!(refused.contains("attempt_report_unknown"), "{refused}");
+            bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+            office.report(&test_bench::token_in(&sent)).await.unwrap();
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_report_command_that_arrived_unseen_works() {
+    isolated(a_report_command_that_arrived_unseen_works, async |bench| {
+        let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+        *office.desk.arrives_unseen.lock().unwrap() = true;
+        office.desk.phase(idle(false));
+        let sent = eventually("the message", async || office.sent().pop()).await;
+        office.desk.phase(working());
+        settle().await;
+        bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+        office.report(&test_bench::token_in(&sent)).await.unwrap();
+        assert_eq!(office.sent().len(), 1, "it was told twice");
+        office.stop().await;
+    });
 }
 
 #[test]

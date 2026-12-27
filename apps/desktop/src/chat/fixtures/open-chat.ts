@@ -16,6 +16,11 @@ export const IDLE = view(status(PHASE.idle()));
 type Says = ChatPaneFixture["says"][number];
 type Reply = (...args: unknown[]) => unknown;
 
+/** The name that the wire code of a command has. */
+function label(values: Record<string, number>, code: number): string {
+  return Object.keys(values).find((name) => values[name] === code) ?? "unspecified";
+}
+
 /** Opens a Chat pane over a computer that the test plays: what it says, and what it answers. */
 export async function openChat(
   says: readonly Partial<Says>[],
@@ -50,15 +55,14 @@ export async function openChat(
           const list = (await answers("readCommands", { commands: [], problem: null })(
             viewId,
           )) as ChatCommands;
-          const label = (values: Record<string, number>, code: number) =>
-            Object.keys(values).find((name) => values[name] === code) ?? "unspecified";
           return {
             ...list,
-            commands: list.commands.map((command) => ({
-              ...command,
-              kind: label(AGENT_COMMAND_KIND, command.kind),
-              source: label(AGENT_COMMAND_SOURCE, command.source),
-            })),
+            commands: list.commands.map((command) =>
+              Object.assign({}, command, {
+                kind: label(AGENT_COMMAND_KIND, command.kind),
+                source: label(AGENT_COMMAND_SOURCE, command.source),
+              }),
+            ),
           };
         },
         "SigoChat.readChoices": answers("readChoices"),

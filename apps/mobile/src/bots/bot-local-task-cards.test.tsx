@@ -168,7 +168,7 @@ function showCards(tasks: readonly LocalTask[], { live = false, offline = false 
     }),
   };
   const queries = createTestQueryClient();
-  queries.setQueryData(botQueryKeys.localTasks("env", "iris"), tasks);
+  queries.setQueryData(botQueryKeys.localTasks("env", "iris"), { tasks, proposals: [] });
   function Cards() {
     const local = useLocalTaskCards(
       target,
@@ -327,6 +327,25 @@ it("says when the agent of a Task waits for a place", () => {
     { live: true },
   );
   expect(card.text()).toContain("Queued \u00b7 Starts when another agent is finished");
+});
+
+it("leads to the terminal where the owner's text holds the agent up", async () => {
+  const terminal = { coreId: "core", terminalId: "term" };
+  const held = {
+    ...attempt,
+    state: "running",
+    messageWaits: "unsent_text",
+    botTerminal: terminal,
+  } as const;
+  const cards = (attempts: LocalTask["attempts"]) =>
+    showCards([{ ...review, attempts, revisions: [], openDecisions: [] }], { live: true });
+  const card = cards([held]);
+  expect(card.text()).toContain("Send or clear it, and the agent goes on");
+  await card.press("Open terminal");
+  expect(card.opened).toEqual([terminal]);
+  // A terminal that is gone cannot be opened.
+  const gone = cards([{ ...held, botTerminal: { ...terminal, terminalId: "gone" } }]);
+  expect(gone.text()).not.toContain("Open terminal");
 });
 
 /** A new card takes no tap at first, so a tap meant for what was there before is lost. */

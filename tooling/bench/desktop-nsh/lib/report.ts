@@ -86,6 +86,9 @@ function gateSummaryLine(gate: AnyGateResult): string {
         parts.push(`Electron ${gate.electronSteady.appCpuTimeDeltaSec.toFixed(2)}s CPU`);
       }
       if (gate.shellStall) parts.push(`stalls=${gate.shellStall.stallsOverOneFrame}`);
+      for (const { name, p95Ms } of gate.switchCheck?.switches ?? []) {
+        parts.push(`${name} click p95 ${p95Ms.toFixed(1)} ms`);
+      }
       return parts.join("; ") || "No checks";
     }
     case "gate10-idle-recovery": {
@@ -231,7 +234,20 @@ function renderGate9(gate: Gate9Result): string[] {
   if (gate.shellStall) {
     const st = gate.shellStall;
     lines.push(
-      `- Shell stall check: divider gap p95=${st.dividerDragFrameGapP95Ms.toFixed(2)} ms (max ${st.dividerDragFrameGapMaxMs.toFixed(2)} ms), tab switch p50=${st.tabSwitchLatencyP50Ms.toFixed(2)} ms / p95=${st.tabSwitchLatencyP95Ms.toFixed(2)} ms (max ${st.tabSwitchLatencyMaxMs.toFixed(2)} ms), stalls > 1 frame: **${st.stallsOverOneFrame}** (${formatQuietCell(st.quiet)})`,
+      `- Shell stall check: divider gap p95=${st.dividerDragFrameGapP95Ms.toFixed(2)} ms (max ${st.dividerDragFrameGapMaxMs.toFixed(2)} ms), stalls > 1 frame: **${st.stallsOverOneFrame}** (${formatQuietCell(st.quiet)})`,
+      "",
+    );
+  }
+  if (gate.switchCheck) {
+    lines.push(
+      `Mouse button down to content on screen (${formatQuietCell(gate.switchCheck.quiet)}):`,
+      "",
+      "| Click on | Clicks / Missed | p50 (ms) | p95 (ms) | Max (ms) | First visits (ms) |",
+      "|---|---:|---:|---:|---:|---|",
+      ...gate.switchCheck.switches.map(
+        (s) =>
+          `| ${s.name} | ${s.clicks} / ${s.missed} | ${s.p50Ms.toFixed(1)} | **${s.p95Ms.toFixed(1)}** | ${s.maxMs.toFixed(1)} | ${s.firstMs.map((ms) => ms.toFixed(1)).join(", ")} |`,
+      ),
       "",
     );
   }

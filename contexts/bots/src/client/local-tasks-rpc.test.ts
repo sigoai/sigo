@@ -7,6 +7,7 @@ import {
   LocalTaskState,
   NoPatchReason,
   TaskAttemptFailure,
+  MessageWaitReason,
   TaskAttemptOrigin,
   TaskAttemptState,
 } from "@sigo/daemon-protocol";
@@ -69,7 +70,7 @@ describe("Local Tasks client", () => {
         return { tasks: [waiting] };
       });
     });
-    expect(await listLocalTasks(rpc, "bot_a")).toEqual([
+    expect((await listLocalTasks(rpc, "bot_a")).tasks).toEqual([
       {
         id: "t1",
         botId: "bot_a",
@@ -228,7 +229,7 @@ describe("Local Tasks client", () => {
         tasks: [{ ...waiting, attempts: [{ ...attempt, evidence: shown }] }],
       }));
     });
-    const read = async () => (await listLocalTasks(rpc, "bot_a"))[0]?.attempts[0]?.evidence;
+    const read = async () => (await listLocalTasks(rpc, "bot_a")).tasks[0]?.attempts[0]?.evidence;
     expect(await read()).toEqual({
       changes: {
         kind: "captured",
@@ -279,6 +280,7 @@ describe("Local Tasks client", () => {
           failure: TaskAttemptFailure.TERMINAL_GONE,
           lentTerminal: undefined,
           botTerminal: { coreId: "core", terminalId: "bot-term", inUse: false },
+          messageWaits: MessageWaitReason.UNSENT_TEXT,
         },
       ],
       revisions: [
@@ -308,16 +310,23 @@ describe("Local Tasks client", () => {
         { attemptId: "a2", directory: "/tmp/v", reason: "Sigo cannot see all of it." },
       ],
     };
-    let shown: object = { ...task, resultDirectory: "/tmp/result" };
+    let shown: object = {
+      ...task,
+      resultDirectory: "/tmp/result",
+      branch: { case: "resultBranch", value: "sigo/login" },
+    };
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(BotsService.method.listLocalTasks, async () => ({ tasks: [shown] }));
     });
-    const [read] = await listLocalTasks(rpc, "bot_a");
-    expect(read?.resultDirectory).toBe("/tmp/result");
+    const { tasks } = await listLocalTasks(rpc, "bot_a");
+    const [read] = tasks;
+    expect(read).toMatchObject({ resultDirectory: "/tmp/result", resultBranch: "sigo/login" });
+    expect(read).not.toHaveProperty("resultBranchProblem");
     expect(read?.attempts[1]).toMatchObject({
       origin: "restarted",
       failure: "terminal_gone",
       botTerminal: { coreId: "core", terminalId: "bot-term" },
+      messageWaits: "unsent_text",
     });
     expect(read?.revisions).toMatchObject([
       { review: "superseded", supersededBy: 2 },
@@ -339,6 +348,11 @@ describe("Local Tasks client", () => {
       },
       { attemptId: "a2", directory: "/tmp/v", reason: "Sigo cannot see all of it." },
     ]);
+
+    shown = { ...task, branch: { case: "resultBranchProblem", value: "Locked." } };
+    const [unkept] = (await listLocalTasks(rpc, "bot_a")).tasks;
+    expect(unkept).toMatchObject({ resultBranchProblem: "Locked." });
+    expect(unkept).not.toHaveProperty("resultBranch");
 
     shown = { ...task, revisions: [{ ...revision, review: DeliveryReviewState.SUPERSEDED }] };
     await expect(listLocalTasks(rpc, "bot_a")).rejects.toMatchObject({ kind: "invalid_response" });

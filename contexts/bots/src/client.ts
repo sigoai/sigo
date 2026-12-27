@@ -18,7 +18,6 @@ export {
   checkLendable,
   dismissLendProposal,
   lendTerminal,
-  listLendProposals,
   takeBackTerminal,
 } from "./client/lending-rpc.ts";
 export { openLivePreview, wakeLivePreview } from "./client/live-preview-rpc.ts";

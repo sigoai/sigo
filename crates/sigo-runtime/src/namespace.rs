@@ -114,8 +114,15 @@ impl BotsDatabase {
 /// The zero-Tokio updater migrates its isolated copy using the same plans and
 /// drift policy as Runtime startup, with a single local writer connection.
 pub fn rehearse_bots_store(path: &Path) -> Result<Vec<MigrationDrift>, StoreError> {
-    sigo_bots::repair_bots_for_rehearsal(path)?;
-    sigo_store::migrations::rehearse_namespaces(path, crate::schema_plans())
+    let bots = sigo_bots::rehearse_bots(path)?;
+    let others = sigo_store::migrations::rehearse_namespaces(path, capability_plans())?;
+    // Drift of `tasks` that also stops `bots` is still one drift.
+    let bots = bots.filter(|drift| {
+        others
+            .iter()
+            .all(|other| other.namespace != drift.namespace)
+    });
+    Ok(bots.into_iter().chain(others).collect())
 }
 
 /// Checks the ledger of every namespace in `bots.sqlite` without writing, for the Host daemon,

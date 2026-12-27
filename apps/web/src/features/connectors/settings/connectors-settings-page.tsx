@@ -35,7 +35,7 @@ interface ListedComputer {
 }
 
 /**
- * `Connectors` in Settings (DeskConnectors board, decision 0213): what each computer of the account
+ * `Connectors` in Settings (DeskConnectors board, decision 0218): what each computer of the account
  * is signed in to, who uses it, and where a sign-in is ended.
  */
 export function ConnectorsSettingsPage({ service }: { readonly service: URL }) {
@@ -43,7 +43,7 @@ export function ConnectorsSettingsPage({ service }: { readonly service: URL }) {
   const accountId = useBrowserAccountSession(service).data?.user.id ?? "";
   const inFront = useOptionalEnvironmentContext();
   const trusted = useTrustedComputers(service, accountId, inFront?.environmentId);
-  // Connections of a Cloud computer are not part of decision 0213.
+  // Connections of a Cloud computer are not part of decision 0218.
   const computers = shownComputers(list.data?.environments ?? [])
     .filter(({ origin }) => origin?.kind !== "cloud")
     .toSorted((a, b) => a.name.localeCompare(b.name))

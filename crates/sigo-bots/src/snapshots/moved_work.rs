@@ -10,7 +10,9 @@ use sigo_store::StoreError;
 use sigo_types::error::IntoDomainError;
 use sigo_types::id::{BotId, TaskId};
 
-use crate::attempt_machine::{AttemptInput, AttemptTerminal, BotCommand, EventId, OwnerCommand};
+use crate::attempt_machine::{
+    AttemptInput, AttemptTerminal, BotCommand, EventId, OwnerCommand, SystemEvent,
+};
 use crate::attempts::{Attempts, AttemptsError};
 use crate::local_tasks::LocalTaskWork;
 
@@ -43,7 +45,8 @@ const MOVES: [(&str, &str); 13] = [
 ];
 
 /// The agent of an unfinished Attempt is not on this computer, so only the owner can say how the
-/// Task goes on. A terminal that was lent stays with its computer.
+/// Task goes on. The machine lets a Bot restart what is lost first, so this is not its `TerminalLost`.
+/// A terminal that was lent stays with its computer.
 const LEAVE_AGENTS_BEHIND: &str = r#"
 UPDATE bot_attempts SET status = 'ended', ending = '{"lost":"terminal_gone"}', ended_at = ?2,
     failure_question = 'open', placed = 1, limit_resets_at = NULL, limit_since = NULL
@@ -183,6 +186,12 @@ impl LocalTaskWork {
                     }
                 };
                 attempts.apply_in(tx, &task, event, stop, now_ms)?;
+                // The Bot has no turn of its own before it is copied, so the owner is asked now.
+                let left = AttemptInput::System(SystemEvent::BotTurnOver {
+                    attempt: attempt.id.clone(),
+                });
+                let event = EventId::new(format!("bot-moves:{}:left", attempt.id.as_str()));
+                attempts.apply_in(tx, &task, event, left, now_ms)?;
                 stopped.push(task);
             }
             Ok(stopped)

@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use crate::ChatTerminal;
 use crate::chat::{
-    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus, Input,
-    Kind, StatusPhase as Phase,
+    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus,
+    ChatUnavailableReason, Input, Kind, StatusPhase as Phase,
 };
 use herdr_client::types::{AgentStatusState, BlockedKind};
 use sigo_types::BoxFuture;
@@ -26,9 +26,11 @@ use crate::log::tests::TestDir;
 use crate::ports::{
     AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, TerminalPort,
 };
+use crate::session::{SETTLES_WITHIN, Typist};
 use crate::updates::Snapshot;
 
 const SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000a";
+const OTHER_SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000c";
 const CHAT_TOKEN: &str = "f0fe98ac-0000-4000-8000-00000000000b";
 
 #[derive(Clone)]
@@ -64,6 +66,10 @@ enum Open {
 
 const PERMISSION: &[&str] = &["Yes", "Yes, and switch to auto mode", "No"];
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one thing that a test switches"
+)]
 struct State {
     open: Open,
     draft: String,
@@ -85,6 +91,12 @@ struct State {
     unnamed: bool,
     /// It exits after so many more looks at the screen, and its shell stays.
     exits_after: Option<u32>,
+    /// The core gives no whole screen.
+    unpainted: bool,
+    /// `Enter` is lost, and the dialog is drawn again.
+    loses_enter: bool,
+    /// What the next looks show instead, while the agent draws itself again.
+    redraws: Vec<String>,
 }
 
 struct Claude {
@@ -119,6 +131,9 @@ impl Claude {
                 codex: false,
                 unnamed: false,
                 exits_after: None,
+                unpainted: false,
+                loses_enter: false,
+                redraws: Vec::new(),
             }),
             told: Mutex::default(),
         })
@@ -340,6 +355,10 @@ impl State {
         if self.frozen.is_some() {
             return;
         }
+        if self.loses_enter && key == "enter" {
+            self.redraws = vec![String::new(); 3];
+            return;
+        }
         let step = |at: usize, count: usize| match key {
             "down" => (at + 1).min(count - 1),
             "up" => at.saturating_sub(1),
@@ -508,6 +527,13 @@ impl TerminalPort for Claude {
 
     fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
         let mut state = self.state();
+        if state.unpainted {
+            return Box::pin(std::future::ready(None));
+        }
+        if !state.redraws.is_empty() {
+            let shown = state.redraws.remove(0).replace('\n', "\r\n");
+            return Box::pin(std::future::ready(Some(shown)));
+        }
         let screen = match &mut state.exits_after {
             Some(0) => "$ ".to_owned(),
             left => {
@@ -676,6 +702,10 @@ impl View {
         }
     }
 
+    fn now(&self) -> Snapshot {
+        self.lease.shown.borrow().as_deref().unwrap().clone()
+    }
+
     async fn request(&mut self) -> ChatRequest {
         self.until(|now| asked(&now.status)).await
     }
@@ -691,6 +721,16 @@ impl View {
         answers: &[(&[&str], &str)],
     ) -> Result<(), ChatRefusalCode> {
         self.answer_as("MacBook Pro", request, answers, true).await
+    }
+
+    /// Sends a message of a Bot for the conversation `only`.
+    async fn send_only_to(&self, only: &str, text: &str) -> Result<(), ChatRefusalCode> {
+        let (id, only) = ("s1".parse().unwrap(), only.parse().unwrap());
+        let by = Typist::Bot { only: Some(&only) };
+        self.lease
+            .with(async |session| session.send(&id, text, &[], by).await)
+            .await
+            .map_err(|refusal| refusal.code)
     }
 
     async fn answer_as(
@@ -712,10 +752,9 @@ impl View {
             .collect();
         self.lease
             .with(async |session| {
-                session
-                    .answer(&request.id, Ok(&answers), device, replace_draft)
-                    .await
-                    .map(|_| ())
+                let by = Typist::Person { replace_draft };
+                let answered = session.answer(&request.id, Ok(&answers), device, by).await;
+                answered.map(|_| ())
             })
             .await
             .map_err(|refusal| refusal.code)
@@ -727,8 +766,11 @@ impl View {
         text: &str,
         replace: bool,
     ) -> Result<(), (ChatRefusalCode, String)> {
+        let by = Typist::Person {
+            replace_draft: replace,
+        };
         self.lease
-            .with(async |session| session.send(&id.parse().unwrap(), text, &[], replace).await)
+            .with(async |session| session.send(&id.parse().unwrap(), text, &[], by).await)
             .await
             .map_err(|refusal| (refusal.code, refusal.draft))
     }
@@ -832,8 +874,11 @@ async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
         let mut view = open(&claude);
         view.lease
             .with(async |session| {
+                let by = Typist::Person {
+                    replace_draft: false,
+                };
                 session
-                    .send(&"s1".parse().unwrap(), text, &pictures, false)
+                    .send(&"s1".parse().unwrap(), text, &pictures, by)
                     .await
             })
             .await
@@ -932,6 +977,154 @@ async fn nothing_is_typed_into_the_shell_that_an_agent_leaves_behind() {
     assert_eq!(state.pressed, [""; 0]);
 }
 
+/// The agent was lent, not the terminal (ADR-0104).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_types_only_in_the_conversation_that_was_lent() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    let mut view = open(&claude);
+    view.until(|now| now.conversation.clone()).await;
+    let sent = view.send_only_to(OTHER_SESSION, "Go on").await;
+    assert_eq!(sent, Err(ChatRefusalCode::Stale));
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+
+    claude.asks(&[SIZE]);
+    let request = view.request().await;
+    let other = OTHER_SESSION.parse().unwrap();
+    let by = Typist::Bot { only: Some(&other) };
+    let answer = [ChatQuestionAnswer {
+        question_id: request.questions[0].id.clone(),
+        option_ids: vec!["1".parse().unwrap()],
+        text: String::new(),
+    }];
+    let answered = view
+        .lease
+        .with(async |session| {
+            let answered = session.answer(&request.id, Ok(&answer), "Iris", by).await;
+            answered.map(|_| ()).map_err(|refusal| refusal.code)
+        })
+        .await;
+    assert_eq!(answered, Err(ChatRefusalCode::Stale));
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_conversation_in_a_lent_terminal_is_no_agent_for_its_bot() {
+    let claude = Claude::new();
+    let mut view = open(&claude);
+    let lent = SESSION.parse().unwrap();
+    let away = |now: &Snapshot| match now.status_in(Some(&lent)).phase {
+        Phase::Unavailable(why) => why.reason == ChatUnavailableReason::NoAgent,
+        _ => false,
+    };
+    // An agent that has said nothing yet is another one too.
+    view.until(|now| matches!(now.status.phase, Phase::NotStarted(_)).then_some(()))
+        .await;
+    assert!(away(&view.now()));
+
+    claude.writes("u1", "user", r#""Go""#);
+    claude.reports(AgentStatusState::Idle);
+    let known = view
+        .until(|now| now.conversation.is_some().then(|| now.clone()))
+        .await;
+    assert!(!away(&known));
+    let other = OTHER_SESSION.parse().unwrap();
+    assert!(matches!(
+        known.status_in(Some(&other)).phase,
+        Phase::Unavailable(_)
+    ));
+    assert_eq!(known.status_in(None), known.status);
+    view.send_only_to(SESSION, "Go on").await.unwrap();
+    assert_eq!(claude.state().got, ["Go on"]);
+}
+
+async fn open_at_rest(claude: &Arc<Claude>) -> View {
+    claude.writes("u1", "user", r#""Go""#);
+    claude.reports(AgentStatusState::Idle);
+    let mut view = open(claude);
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
+        .await;
+    view
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_types_nothing_while_the_message_field_cannot_be_read() {
+    let claude = Claude::new();
+    let view = open_at_rest(&claude).await;
+    claude.state().draft = "half a sentence".to_owned();
+    // The upper part of a large screen, where the field is not.
+    claude.state().frozen = Some("\u{23fa} Done.\n\n  All tests pass.".to_owned());
+    let refused = view.send_only_to(SESSION, "Go on").await;
+    assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    claude.state().frozen = None;
+    let refused = view.send_only_to(SESSION, "Go on").await;
+    assert_eq!(refused, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+    assert_eq!(claude.state().draft, "half a sentence");
+
+    claude.state().draft.clear();
+    view.send_only_to(SESSION, "Go on").await.unwrap();
+    assert_eq!(claude.state().got, ["Go on"]);
+}
+
+/// Chat keeps the last whole screen through one miss. A Bot must not type because of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_type_because_of_a_look_from_before() {
+    let claude = Claude::new();
+    let view = open_at_rest(&claude).await;
+    // The field was empty in the last whole look.
+    claude.state().draft = "half a sentence".to_owned();
+    claude.state().unpainted = true;
+    for _ in 0..2 {
+        let refused = view.send_only_to(SESSION, "Go on").await;
+        assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    }
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+}
+
+/// Another size has the agent draw everything again, and its field can come before the text in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_type_into_a_field_that_only_looks_empty() {
+    let claude = Claude::new();
+    let view = open_at_rest(&claude).await;
+    claude.state().draft = "half a sentence".to_owned();
+    claude.state().redraws = vec![field(""), String::new(), field(""), field("")];
+    let refused = view.send_only_to(SESSION, "Go on").await;
+    assert_eq!(refused, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().got, [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_answers_no_question_that_it_cannot_see() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.asks(&[SIZE]);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    let answer = async |view: &View| {
+        let answers: &[(&[&str], &str)] = &[(&["2"], "")];
+        view.answer_as("Iris", &request, answers, false).await
+    };
+    // The agent's record has the question also while the screen shows none of it.
+    claude.state().frozen = Some("\u{23fa} One moment.".to_owned());
+    let refused = answer(&view).await;
+    assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    // The row where somebody can have typed is not on the screen.
+    claude.state().frozen = None;
+    claude.state().fits = 2;
+    let refused = answer(&view).await;
+    assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    assert_eq!(claude.state().pressed, [""; 0]);
+
+    claude.state().fits = 9;
+    assert_eq!(answer(&view).await, Ok(()));
+    assert_eq!(claude.state().got, ["Medium"]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_does_not_replace_the_answer_that_somebody_types() {
     let claude = Claude::new();
@@ -973,6 +1166,21 @@ async fn a_permission_is_allowed_or_refused_with_a_reason() {
     }
 }
 
+/// The dialog has taken an answer when something else is there, and not when nothing is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dialog_that_is_only_drawn_again_was_not_answered() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    claude.state().loses_enter = true;
+    let answered = view.answer(&request, &[(&["1"], "")]).await;
+    assert_eq!(answered, Err(ChatRefusalCode::NotConfirmed));
+    assert_eq!(claude.state().got, [""; 0]);
+}
+
 /// The dialog is on the screen before core knows that the agent waits.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_permission_is_one_request_from_the_moment_it_shows() {
@@ -988,6 +1196,50 @@ async fn a_permission_is_one_request_from_the_moment_it_shows() {
     claude.reports(AgentStatusState::Blocked);
     view.answer(&request, &[(&["1"], "")]).await.unwrap();
     assert_eq!(claude.state().got, ["Yes"]);
+}
+
+/// An old screen could show a request that is over beside what core says now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_screen_that_cannot_be_read_whole_shows_no_request() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    let request = view.request().await;
+
+    claude.state().unpainted = true;
+    let why = view
+        .until(|now| match &now.status.phase {
+            Phase::Unavailable(why) => Some(why.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(why.reason, ChatUnavailableReason::NotReadable);
+    assert!(view.answer(&request, &[(&["1"], "")]).await.is_err());
+    assert_eq!(claude.state().got, [""; 0]);
+
+    claude.state().unpainted = false;
+    assert_eq!(view.request().await.id, request.id);
+}
+
+/// Nothing else would look again at an agent that rests.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_got_no_screen_is_soon_made_again() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.reports(AgentStatusState::Idle);
+    let mut view = open(&claude);
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
+        .await;
+    tokio::time::sleep(SETTLES_WITHIN).await;
+
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.state().unpainted = true;
+    claude.reports(AgentStatusState::Idle);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    claude.state().unpainted = false;
+    assert_eq!(view.request().await.command, "touch probe");
 }
 
 /// Core names the process of an agent a moment after it knows which agent it is.

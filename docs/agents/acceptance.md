@@ -141,7 +141,7 @@ Use a fresh checkout and a fresh `XDG_CACHE_HOME` to verify a release pin. Run t
 
 Per the root `package.json`:
 
-- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, canvas sync pending files and base version, design render browser and bundled fonts, Rust toolchain) and prints remedy commands for unavailable items (`--json` outputs structured results).
+- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, whether the Web build, the Worker bundles and `sigo` match the checkout, canvas sync pending files and base version, design render browser and bundled fonts, Rust toolchain) and prints remedy commands for unavailable items (`--json` outputs structured results).
 - `pnpm check:affected` runs fast iterative checks on packages affected by current changes. It also prints non-blocking `design/board-lead` hints when a file listed as a `docs/design/manifest.json` implementation target changes without its `docs/design/<Board>.dc.html`; update the board first or register an explicit exception on that record (records with an exception stay silent; exit code is unaffected). When the change affects a design board or a manifest implementation target of a board with a fixture, it also runs `design:conformance --json` on those boards after the gating steps and prints one `design/conformance` line per state (outcome, difference ratio, side-by-side image) plus the report path; this is report-only and never changes the exit code. A board whose conformance passes in that run also silences its `design/board-lead` hints. Without a browser or a Gallery build, conformance is reported as `skipped` with the reason.
   Rust changes run `pnpm rust:check` last, with `-p` for each affected crate and its dependents. A global Rust input, such as `Cargo.lock` or `clippy.toml`, runs the whole Rust gate. `tooling/check/rust-affected.mjs` defines the Rust inputs; when a crate starts reading a file outside its own directory, add that file there.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
@@ -158,6 +158,8 @@ Per the root `package.json`:
   ```
 
   Omit `SIGO_TEST_HC` for fixture-only runs.
+
+- Before its first test, a local Playwright run compares the build output that the selected specs use with the checkout (`tooling/tests/global-setup.ts`): `apps/web/dist`, the Worker bundles, and `target/release/sigo`. When one was built from other sources, the run stops and prints the command that rebuilds it. The check compares content that each build records: Web and Worker builds keep their Turbo hash in `.turbo/build-hash`, and `pnpm build:cli` writes `target/release/sigo.sources.json`. Build through those commands: a plain `cargo build` writes no record, and a `vite build` or `wrangler` run by hand leaves the old one in place. To use a `sigo` from another worktree, copy both files (`cp <worktree>/target/release/sigo{,.sources.json} target/release/`). The check is off in CI, where each job prepares its own artifacts, and `SIGO_TEST_CLI` turns it off for `sigo`.
 
 - CI tiers and trunk release ([ADR-0041](../adr/0041-ci-tiers-and-trunk-promotion.md)):
   - `tooling/check/ci-scope.mjs` plans the jobs. The required tier runs `static`, `types`, `rust-lint`, `rust-test`, `test`, `test-discovery`, `test-web`, `test-integration`, `sigo-bin`, `cli-binary`, and `mobile-bundle` on PRs and pushes to `main`; a docs-only diff runs only `static`. `sigo-bin` builds on `ubuntu-24.04`; the full tier's `e2e-real-core` and `desktop` jobs add the Apple Silicon `macos-15` binary.
@@ -281,6 +283,15 @@ Run the perf lane before landing changes to rendering, scene switching, presenta
 SIGO_TEST_PERF=1 SIGO_TEST_HC="$(command -v hc)" pnpm exec playwright test \
   --config tooling/tests/playwright.config.ts --project=web --grep @perf
 ```
+
+Run the budget for scrolling 10,000 Tasks (script time for each row) after changing the Task List. It needs no `SIGO_TEST_HC`:
+
+```sh
+SIGO_TEST_PERF=1 pnpm test:e2e --project=web --workers=1 \
+  tooling/tests/workspace-task-scroll.spec.ts --grep @perf
+```
+
+CI guards the same cost by counting renders, not time: `apps/web/test/task-list-renders.browser.test.tsx` runs in `test-browser` (full tier).
 
 Record the result as evidence; a perf-lane run that was skipped is unverified, not passed.
 

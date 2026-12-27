@@ -74,7 +74,7 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
     // A full update includes explicit false flags and empty lists, even on a fresh Computer.
     assert_eq!(
         initial.encode_to_vec(),
-        b"\x08\x01\x10\x00\x18\x00\x22\x00\x2a\x00\x32\x00\x3a\x00\x42\x00\x4a\x00\x50\x00"
+        b"\x08\x01\x10\x00\x18\x00\x22\x00\x2a\x00\x32\x00\x3a\x00\x42\x00\x4a\x00\x50\x00\x5a\x00"
     );
     assert!(!runtime_state_path(&state_dir).exists());
 

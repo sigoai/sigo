@@ -9,7 +9,7 @@ use super::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{BotId, ConversationItemId, ModelId, OperationId, TurnId};
+use sigo_types::id::{BotId, ConversationItemId, ModelId, OperationId, TaskId, TurnId};
 
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
 pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
@@ -244,6 +244,28 @@ impl TurnStore {
                     bot: updated_bot,
                     steered,
                 }))
+            })
+            .await
+    }
+
+    /// Whether no turn of `bot` runs or waits for a decision, and no card of it about `task` is open.
+    pub(crate) async fn is_through_with(
+        &self,
+        bot: &BotId,
+        task: &TaskId,
+    ) -> Result<bool, StoreError> {
+        let (bot, task) = (bot.clone(), task.clone());
+        self.sqlite
+            .read_async(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
+                         WHERE bot_id = ?1 AND status IN ('running', 'compacting', 'parked_decision'))
+                     AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
+                         WHERE scope_id = ?1 AND status = 'pending'
+                           AND json_extract(payload_json, '$.taskId') = ?2)",
+                    [bot.as_str(), task.as_str()],
+                    |row| row.get(0),
+                )?)
             })
             .await
     }

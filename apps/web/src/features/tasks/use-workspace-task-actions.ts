@@ -199,10 +199,11 @@ export function useWorkspaceTaskActions({
     });
   }
 
-  function showInfoToast(message: string): void {
+  function showInfoToast(message: string, detail?: string): void {
     showToast({
       kind: "info",
       message,
+      detail,
       undoable: false,
     });
   }

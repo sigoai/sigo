@@ -25,7 +25,7 @@ export const fieldShellVariants = cva(
       density: {
         default: "gap-2 px-3",
         compact: "gap-1 px-2",
-        unit: "gap-[5px] py-0 pr-1.5 pl-3",
+        unit: "gap-1.25 py-0 pr-1.5 pl-3",
       },
     },
     defaultVariants: {
@@ -50,7 +50,7 @@ export const FLOATING_FIELD_LABEL_CLASS =
   "text-fg-muted absolute top-1/2 left-0 origin-left -translate-y-1/2 scale-100 text-label leading-4.5 font-medium whitespace-nowrap transition-transform duration-180 ease-[cubic-bezier(0.22,0.7,0.24,1)]";
 export const FLOATING_FIELD_LABEL_UP_CLASS = "translate-y-[calc(-50%-10.5px)] scale-[0.9167]";
 export const FLOATING_FIELD_INPUT_CLASS =
-  "absolute inset-x-0 bottom-[9px] h-4 w-full min-w-0 border-none bg-transparent font-mono text-body-lg leading-4 font-semibold outline-none";
+  "absolute inset-x-0 bottom-2.25 h-4 w-full min-w-0 border-none bg-transparent font-mono text-body-lg leading-4 font-semibold outline-none";
 
 /** Shared typography for in-well suffix triggers (unit dropdowns). */
 export const FIELD_SUFFIX_TRIGGER_CLASS =

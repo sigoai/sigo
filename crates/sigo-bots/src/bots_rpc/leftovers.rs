@@ -11,11 +11,12 @@ use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::TaskId;
 use uuid::Uuid;
 
-use super::local_tasks::{operation_event, task_id, unusable_text};
+use super::local_tasks::{attempt_id, operation_event, task_id, unusable_text};
 use super::{invalid_request, trailer};
 use crate::attempt_machine::{AttemptId, AttemptInput, BotCommand, WorkDirectory};
 use crate::attempts::{
-    Attempts, AttemptsError, Discarded, KeptWorktree, discard, others_work_in, was_made_by_sigo,
+    Attempts, AttemptsError, Discarded, KeptWorktree, discard, new_attempt_id, others_work_in,
+    was_made_by_sigo,
 };
 use crate::local_tasks::{LocalTaskWork, of_task};
 
@@ -47,7 +48,7 @@ impl LocalTaskWork {
         request: OpenFollowUpTaskRequest,
     ) -> Result<LocalTask, Trailer> {
         let done = task_id(request.task_id)?;
-        let left = AttemptId::new(request.attempt_id);
+        let left = attempt_id(&request.attempt_id)?;
         let new = NewLocalTask {
             id: TaskId::try_from(Uuid::new_v4().to_string())
                 .map_err(|error| trailer(AttemptsError::Task(error.into())))?,
@@ -72,7 +73,7 @@ impl LocalTaskWork {
                 let bot = Attempts::bot_of(tx, &done)?;
                 work.tasks.create(tx, &new, now_ms).map_err(of_task)?;
                 Attempts::take_on_in(tx, &bot, &new.id, now_ms)?;
-                let attempt = AttemptId::new(Uuid::new_v4().to_string());
+                let attempt = new_attempt_id();
                 let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
                     attempt: attempt.clone(),
                     directory: WorkDirectory::Named(kept.directory),
@@ -95,7 +96,7 @@ impl LocalTaskWork {
         request: DiscardKeptWorktreeRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let attempt = AttemptId::new(request.attempt_id);
+        let attempt = attempt_id(&request.attempt_id)?;
         let (work, id) = (self.clone(), task.clone());
         let state = state_dir.to_owned();
         let kept = self
@@ -126,7 +127,13 @@ impl LocalTaskWork {
             .await
             .map_err(trailer)?;
         if let Some(kept) = kept {
-            let discarded = discard(&self.attempts, state_dir, kept, &request.discard_token);
+            let discarded = discard(
+                &self.attempts,
+                state_dir,
+                &task,
+                kept,
+                &request.discard_token,
+            );
             match discarded.await.map_err(trailer)? {
                 Discarded::Yes => {}
                 Discarded::Changed => {

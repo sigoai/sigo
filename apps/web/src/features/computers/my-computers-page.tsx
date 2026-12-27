@@ -112,7 +112,7 @@ function EnvironmentList({ service }: { service: URL }) {
   const removal = useAccountComputerRemoval(service);
   return (
     <>
-      <p className={cn("m-0 text-body-sm text-fg-muted", desktopHost && "-mt-3")}>
+      <p className={cn("m-0 text-label leading-4.5 text-fg-muted", desktopHost && "-mt-3")}>
         {list.length} / {quota} computers · phones and browsers don't use up a slot
       </p>
       {list.length >= quota && (
@@ -177,7 +177,7 @@ export function MyComputersPage({ service, name }: { service: URL; name: string 
         </div>
         {!desktopHost && <HomeInbox />}
         <EnvironmentList service={service} />
-        <p className="m-0 text-body-sm text-fg-subtle">
+        <p className="m-0 text-label leading-4.5 text-fg-subtle">
           Install Sigo on a computer and sign in as {name}; it will appear here automatically. On
           servers without a GUI, run{" "}
           <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.

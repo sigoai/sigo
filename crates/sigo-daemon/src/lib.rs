@@ -1,7 +1,6 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
 mod access_ports;
-mod attempt_terminals_rpc;
 #[cfg(test)]
 mod cloud_host;
 mod conversations_port;
@@ -80,7 +79,7 @@ pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 #[cfg(test)]
 mod tests {
     /// Older peers stop at the Environment hello, with their update action, instead of misreading
-    /// terminal records (ADR-0095). A new revision raises both numbers.
+    /// terminal records (ADR-0095). A new revision of the records raises both numbers.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
         assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [4]);

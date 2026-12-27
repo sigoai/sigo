@@ -12,11 +12,12 @@ use uuid::Uuid;
 
 use super::agent_status::{AgentPhase, AgentStatus, RefusalCode};
 use super::messenger::{NotSent, utf8};
+use super::requests::may_have_arrived;
 use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
-    AgentIs, AttemptExecutor, Attempts, AttemptsError, EffectOutcome, Giving, PendingEffect,
-    lent_opening, lent_text,
+    AgentIs, AttemptExecutor, Attempts, AttemptsError, EffectOutcome, Giving, MessageWait,
+    PendingEffect, ReportToken, lent_opening, lent_text,
 };
 use crate::store::BotStore;
 
@@ -37,6 +38,7 @@ struct Terms {
     terminal: BotsTerminal,
     since_ms: i64,
     task: TaskRequirements,
+    earlier_feedback: Vec<String>,
     giving: Giving,
 }
 
@@ -49,14 +51,8 @@ impl AttemptExecutor for Lender {
             }
             (AttemptEffect::GiveRequirements { attempt }, Some(terminals)) => {
                 Box::pin(async move {
-                    match self.give(effect, attempt, &**terminals).await {
-                        Ok(true) => EffectOutcome::Done,
-                        Ok(false) => EffectOutcome::NotYet,
-                        Err(why) => {
-                            tracing::info!(task = %effect.task, effect = effect.id, %why, "A lent agent gets its Task later");
-                            EffectOutcome::NotYet
-                        }
-                    }
+                    let given = self.give(effect, attempt, &**terminals).await;
+                    outcome(&self.attempts, effect, given).await
                 })
             }
             _ => self.next.carry_out(effect),
@@ -110,9 +106,15 @@ async fn terms(
         let task = attempts.requirements_in(conn, &task_id)?;
         Ok((
             Terms {
-                terminal: BotsTerminal::new(&bot, &bot_name, &state.terminal),
+                terminal: BotsTerminal::new(
+                    &bot,
+                    &bot_name,
+                    &state.terminal,
+                    loan.conversation.clone(),
+                ),
                 since_ms: record.created_at_ms,
                 giving: loan.giving(task.version),
+                earlier_feedback: Attempts::feedback_before_loan(conn, &work, &attempt)?,
                 task,
             },
             loan.agent,
@@ -148,24 +150,23 @@ impl Lender {
             .attempts
             .has_been_told(attempt, &opening, &record.messages);
         if !told.await? {
-            let token = self.attempts.replace_token(attempt).await?;
-            let report = ReportCommand {
+            let mut report = ReportCommand {
                 program: utf8(&self.sigo_program)?,
                 state_dir: utf8(&self.state_dir)?,
-                token: token.as_str().to_owned(),
+                token: String::new(),
             };
-            let text = lent_text(&terms.task, &report);
-            if !send(
+            let write = |token: &ReportToken| {
+                token.as_str().clone_into(&mut report.token);
+                lent_text(&terms.task, &terms.earlier_feedback, &report)
+            };
+            send_with_token(
                 &self.attempts,
                 terminals,
-                &effect.task,
+                (&effect.task, attempt),
                 terms.terminal,
-                text,
+                write,
             )
-            .await?
-            {
-                return Ok(false);
-            }
+            .await?;
         }
         // The Task may have changed meanwhile. Then the agent gets it again.
         let given = self.attempts.note_given(&effect.task, attempt, version);
@@ -185,24 +186,81 @@ pub(super) async fn look(
     Ok(agent)
 }
 
-/// Types `text` in the terminal of an Attempt. Says whether the agent got it: the owner may have
-/// begun to write in a Lent terminal, and those words stay.
+/// What came of a message. When only a person can make room for it, the owner is told.
+pub(super) async fn outcome(
+    attempts: &Attempts,
+    effect: &PendingEffect,
+    told: Result<bool, NotSent>,
+) -> EffectOutcome {
+    let wait = match told {
+        Ok(true) => return EffectOutcome::Done,
+        Ok(false) => None,
+        Err(why) => {
+            tracing::info!(task = %effect.task, effect = effect.id, %why, "An agent has to be told later");
+            match why {
+                NotSent::Terminal(TerminalCallError::Refused(refusal)) => match refusal.code {
+                    RefusalCode::Draft => Some(MessageWait::UnsentText),
+                    RefusalCode::FieldNotReadable => Some(MessageWait::FieldNotReadable),
+                    _ => None,
+                },
+                // Its field cannot be read either.
+                NotSent::Terminal(TerminalCallError::Unreadable(_)) => {
+                    Some(MessageWait::FieldNotReadable)
+                }
+                // Nothing was seen of the terminal, so what was known stays.
+                _ => return EffectOutcome::NotYet,
+            }
+        }
+    };
+    if let Err(error) = attempts.note_message_wait(effect, wait).await {
+        tracing::error!(%error, "Why a message waits could not be noted");
+    }
+    EffectOutcome::NotYet
+}
+
+/// Types `text` in the terminal of an Attempt. The owner may have begun to write there, and those
+/// words stay.
 pub(super) async fn send(
     attempts: &Attempts,
     terminals: &dyn AttemptTerminalsPort,
     task: &TaskId,
     terminal: BotsTerminal,
     text: String,
-) -> Result<bool, NotSent> {
+) -> Result<(), NotSent> {
     let lent = terminal.is_lent();
     let send_id = ChatSendId::try_from(Uuid::new_v4().to_string())
         .map_err(|error| AttemptsError::Task(error.into()))?;
-    match terminals.send(terminal, send_id, text).await {
-        Err(TerminalCallError::Refused(refusal)) if lent && refusal.code == RefusalCode::Draft => {
-            attempts.note_agent(task, AgentIs::HasUnsentText).await?;
-            Ok(false)
+    let sent = terminals.send(terminal, send_id, text).await;
+    if lent
+        && matches!(&sent, Err(TerminalCallError::Refused(refusal)) if refusal.code == RefusalCode::Draft)
+    {
+        attempts.note_agent(task, AgentIs::HasUnsentText).await?;
+    }
+    Ok(sent?)
+}
+
+/// Types a message that gives the agent of `attempt` a new report command. The command it has works
+/// until the new one is there, also when that is never.
+pub(super) async fn send_with_token(
+    attempts: &Attempts,
+    terminals: &dyn AttemptTerminalsPort,
+    (task, attempt): (&TaskId, &AttemptId),
+    terminal: BotsTerminal,
+    write: impl FnOnce(&ReportToken) -> String,
+) -> Result<(), NotSent> {
+    let token = attempts.offer_token(attempt).await?;
+    match send(attempts, terminals, task, terminal, write(&token)).await {
+        Ok(()) => {
+            let hash = token.hash();
+            attempts.token_arrived(attempt.clone(), hash).await?;
+            Ok(())
         }
-        sent => Ok(sent.map(|()| true)?),
+        // The next look at the conversation tells.
+        Err(NotSent::Terminal(why)) if may_have_arrived(&why) => Err(why.into()),
+        Err(why) => {
+            attempts.withdraw_token(&token).await?;
+            Err(why)
+        }
     }
 }
 
@@ -210,7 +268,13 @@ pub(super) async fn send(
 pub(super) const fn agent_is(status: &AgentStatus) -> AgentIs {
     match &status.phase {
         AgentPhase::Idle { unsent_text: true } => AgentIs::HasUnsentText,
-        AgentPhase::Idle { .. } | AgentPhase::NotStarted => AgentIs::Waits,
+        // Nobody can see whether an unreadable agent works. Trying to type tells the owner why nothing
+        // is typed.
+        AgentPhase::Idle { .. }
+        | AgentPhase::NotStarted
+        | AgentPhase::Unavailable {
+            no_agent: false, ..
+        } => AgentIs::Waits,
         _ => AgentIs::Busy,
     }
 }
@@ -229,6 +293,10 @@ mod tests {
         let working = AgentPhase::Working {
             line: String::new(),
         };
+        let unavailable = |no_agent| AgentPhase::Unavailable {
+            no_agent,
+            text: String::new(),
+        };
         for (phase, agent) in [
             (AgentPhase::Idle { unsent_text: false }, AgentIs::Waits),
             (
@@ -238,6 +306,8 @@ mod tests {
             (working, AgentIs::Busy),
             (panel, AgentIs::Busy),
             (AgentPhase::Unknown, AgentIs::Busy),
+            (unavailable(true), AgentIs::Busy),
+            (unavailable(false), AgentIs::Waits),
         ] {
             let status = AgentStatus {
                 phase,

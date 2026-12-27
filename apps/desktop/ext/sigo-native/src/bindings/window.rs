@@ -7,7 +7,7 @@ use nsh_core::prelude::{ModuleCx, Signal, module};
 
 /// Native desktop workbench window lifecycle bridge exposed to TSX via `SigoWindow`.
 ///
-/// `open()` publishes the single window-demand bit owned by [`WindowDemand`]; closing the last
+/// `open()` publishes the single window-demand bit owned by `WindowDemand`; closing the last
 /// window releases window-only work while the app root/tray stay alive (`ADR-0093`, `SIGO-1146`).
 #[module]
 pub struct SigoWindow;

@@ -2,7 +2,6 @@
 //! parse is an error: acting on a guessed state could stop a terminal or accept a result.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
 
 use rusqlite::{Connection, ErrorCode, OptionalExtension, ffi, params};
 use serde::Serialize;
@@ -178,21 +177,29 @@ pub(super) struct Rows<'a> {
 }
 
 impl Rows<'_> {
-    fn unreadable(&self, detail: &dyn Display) -> AttemptsError {
-        AttemptsError::Unreadable {
-            task: self.task.clone(),
-            detail: detail.to_string(),
-        }
+    fn unreadable(
+        &self,
+        what: &'static str,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> AttemptsError {
+        AttemptsError::unreadable(self.task, what, source)
     }
 
-    fn json<T: DeserializeOwned>(&self, column: &str, text: &str) -> Result<T, AttemptsError> {
-        serde_json::from_str(text).map_err(|error| self.unreadable(&format!("{column}: {error}")))
+    fn json<T: DeserializeOwned>(
+        &self,
+        column: &'static str,
+        text: &str,
+    ) -> Result<T, AttemptsError> {
+        serde_json::from_str(text).map_err(|error| self.unreadable(column, error))
     }
 
     /// Parses an enum without payload, stored as its bare name.
-    fn word<T: DeserializeOwned>(&self, column: &str, text: String) -> Result<T, AttemptsError> {
-        serde_json::from_value(text.into())
-            .map_err(|error| self.unreadable(&format!("{column}: {error}")))
+    pub(super) fn word<T: DeserializeOwned>(
+        &self,
+        column: &'static str,
+        text: String,
+    ) -> Result<T, AttemptsError> {
+        serde_json::from_value(text.into()).map_err(|error| self.unreadable(column, error))
     }
 
     /// Reads all rows of a query whose only parameter is the Task.
@@ -216,7 +223,7 @@ impl Rows<'_> {
             )
             .optional()?
             .ok_or(AttemptsError::NotFound)?;
-        BotId::try_from(bot).map_err(|error| self.unreadable(&error))
+        BotId::try_from(bot).map_err(|error| self.unreadable("bot_id", error))
     }
 
     /// Reads the work on a Task whose decision is `outcome`, with what only the store knows of
@@ -233,7 +240,8 @@ impl Rows<'_> {
         };
         let mut records = Vec::new();
         for row in self.attempts()? {
-            let id = AttemptId::new(row.id);
+            let id =
+                AttemptId::try_from(row.id).map_err(|error| self.unreadable("attempt", error))?;
             let ending = row
                 .ending
                 .map(|ending| self.json::<AttemptEnd>("ending", &ending))
@@ -246,7 +254,7 @@ impl Rows<'_> {
                 }
                 ("ended", Some(ending), None) => AttemptStatus::Ended(ending),
                 (status, ending, _) => {
-                    return Err(self.unreadable(&format!("status {status:?} with {ending:?}")));
+                    return Err(self.unreadable("status", format!("{status:?} with {ending:?}")));
                 }
             };
             if let Some(status) = row.failure_question {
@@ -335,8 +343,9 @@ impl Rows<'_> {
         .into_iter()
         .map(|(id, attempt, asked_of, status)| {
             Ok(AgentRequest {
-                id: RequestId::new(id),
-                attempt: AttemptId::new(attempt),
+                id: RequestId::try_from(id).map_err(|error| self.unreadable("request", error))?,
+                attempt: AttemptId::try_from(attempt)
+                    .map_err(|error| self.unreadable("attempt", error))?,
                 asked_of: self.word("asked_of", asked_of)?,
                 status: self.word("status", status)?,
             })
@@ -360,7 +369,8 @@ impl Rows<'_> {
         .map(|(number, attempt, review)| {
             Ok(DeliveryRevision {
                 number: RevisionNumber(number),
-                attempt: AttemptId::new(attempt),
+                attempt: AttemptId::try_from(attempt)
+                    .map_err(|error| self.unreadable("attempt", error))?,
                 review: self.json("review", &review)?,
             })
         })
@@ -564,6 +574,11 @@ impl Rows<'_> {
         Ok(())
     }
 }
+
+/// An agent that stops for the second time is a Request now, which the watcher makes when it looks.
+pub(crate) const DROP_QUIET_WAKES: &str = r#"
+DELETE FROM bot_attempt_effects WHERE effect LIKE '{"wake_bot":{"went_quiet":%';
+"#;
 
 struct AttemptRow {
     id: String,

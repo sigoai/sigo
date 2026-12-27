@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, split } from "nsh";
 
 import { Button, Tooltip } from "../ui/index.ts";
 
@@ -11,11 +11,12 @@ export function ChangeCounts(props: {
   readonly tooltip?: string;
   readonly testID?: string;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <View
       accessibilityLabel={`${says(props.added)} lines added, ${says(props.removed)} removed`}
       class="shrink-0 flex-row items-center gap-1.5"
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       {...(props.tooltip !== undefined && { tooltip: <Tooltip>{props.tooltip}</Tooltip> })}
     >
       {props.added > 0 ? (
@@ -39,7 +40,7 @@ export function ChangeNote(props: {
 }) {
   return (
     <View class="min-h-[40px] px-5 pb-3 flex-row items-center gap-3">
-      <Text class="text-(--text-body-sm) text-fg-muted select-none">{props.text}</Text>
+      <Text class="text-(--text-label) text-fg-muted select-none">{props.text}</Text>
       {props.action ? (
         <Button
           testID={props.action.testID}
@@ -65,7 +66,7 @@ export function ChangesClean(props: { readonly folder: string }) {
       <Text class="text-(--text-body) font-semibold text-fg select-none">
         Everything is committed
       </Text>
-      <Text class="mt-1 text-(--text-body-sm) text-fg-muted select-none">
+      <Text class="mt-1 text-(--text-label) text-fg-muted select-none">
         {`What you or an agent changes in ${props.folder || "this folder"} next is shown here.`}
       </Text>
     </View>

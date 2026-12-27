@@ -211,7 +211,7 @@ export function WaitingForApproval({
         </p>
       </div>
       <div className="flex flex-col items-center gap-2 rounded-card border border-line px-4 py-5">
-        <span id="verification-code-label" className="text-body-sm text-fg-muted">
+        <span id="verification-code-label" className="text-label text-fg-muted">
           Verification code
         </span>
         <output
@@ -220,7 +220,7 @@ export function WaitingForApproval({
         >
           {waiting.code}
         </output>
-        <span className="text-body-sm text-fg-muted">
+        <span className="text-label text-fg-muted">
           Expires in {minutesLeft(waiting.expiresAt, now)} min; a new one is issued when it expires
         </span>
       </div>
@@ -234,7 +234,7 @@ export function WaitingForApproval({
           <span>If the codes match, click "Approve". This screen opens automatically.</span>
         </li>
       </ol>
-      <p className="m-0 text-body-sm text-fg-muted">
+      <p className="m-0 text-label leading-4.5 text-fg-muted">
         You can also use a terminal on {environmentName}: find the request with{" "}
         <Command>sigo device list</Command>, then run{" "}
         <Command>{"sigo device approve <device>"}</Command>.

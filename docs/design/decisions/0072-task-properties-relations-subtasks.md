@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0072 Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments
 
+> "Activity and comments" is completed and partly revised by [0215](./0215-task-comments.md) (2026-12-27): threads can be resolved, the Owner may delete any comment, and a mention shows on the Workspaces icon.
+
 > **Revised 2026-12-16 by [0147](./0147-task-labels.md)**: labels can be grouped, and Members as well as the Owner manage them.
 
 > **Revised 2026-12-15 by [0145](./0145-sub-tasks.md)**: how sub-tasks are written, ordered, shown in lists, closed, and deleted; Bots' sub-tasks no longer copy labels; rows carry the parent's title, not its number.

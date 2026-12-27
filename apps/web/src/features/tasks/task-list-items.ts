@@ -146,27 +146,56 @@ export function flattenProjects(
   return items;
 }
 
-export function itemRowHeight(item: VirtualListItem | undefined): number {
-  if (!item) return 36;
+/**
+ * What a row gives up as the list gets narrower, so that its title stays readable (DeskTaskList, `width`): first its
+ * second label, then its labels, its count of sub-tasks and its Project, and last its due date. In rem, so larger
+ * text does it sooner.
+ */
+export const LIST_ROW_ROOM = {
+  secondLabel: "@max-[60rem]/task-list:hidden",
+  oneLabelOnly: "@min-[60rem]/task-list:hidden @max-[48rem]/task-list:hidden",
+  labels: "@max-[48rem]/task-list:hidden",
+  subTasks: "@max-[44rem]/task-list:hidden",
+  project: "@max-[42rem]/task-list:hidden",
+  // Not `hidden`: the picker that `Shift D` opens stands at this place.
+  dueDate:
+    "@max-[30rem]/task-list:invisible @max-[30rem]/task-list:w-0 @max-[30rem]/task-list:overflow-hidden @max-[30rem]/task-list:px-0",
+} as const;
+
+/** Row heights in rem: 36px, and 42px and 38px for the headers. */
+const TASK_ROW_REM = 2.25;
+const HEADER_REM = 2.625;
+const CLOSED_HEADER_REM = 2.375;
+
+export function taskRowHeight(rem: number): number {
+  return TASK_ROW_REM * rem;
+}
+
+export function itemRowHeight(item: VirtualListItem | undefined, rem: number): number {
+  if (!item) return taskRowHeight(rem);
   if (
     item.kind === "open-header" ||
     item.kind === "project-header" ||
     item.kind === "label-header" ||
     item.kind === "property-header"
   )
-    return 42;
-  if (item.kind === "closed-header") return 38;
-  return 36;
+    return HEADER_REM * rem;
+  if (item.kind === "closed-header") return CLOSED_HEADER_REM * rem;
+  return taskRowHeight(rem);
 }
 
-export function buildFallbackVirtualRows(items: readonly VirtualListItem[], limit: number) {
+export function buildFallbackVirtualRows(
+  items: readonly VirtualListItem[],
+  limit: number,
+  rem: number,
+) {
   const rows: { readonly key: string; readonly index: number; readonly start: number }[] = [];
   let offset = 0;
   const count = Math.min(items.length, limit);
   for (let index = 0; index < count; index += 1) {
     const item = items[index];
     if (item) rows.push({ key: virtualItemKey(item, index), index, start: offset });
-    offset += itemRowHeight(items[index]);
+    offset += itemRowHeight(items[index], rem);
   }
   return { rows, totalHeight: offset };
 }

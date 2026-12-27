@@ -18,6 +18,7 @@ import {
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 // E2E verification for SIGO-791 (ADR-0069): real Chromium browser offline edits replayed safely
 // after real >250 KB CollabRoom compaction (gen-1 -> gen-2) and concurrent peer gen-2 edits.
@@ -201,8 +202,8 @@ test.describe("CollabRoom generation compaction & offline browser replay (SIGO-7
 
       // Leave the Task detail cleanly so Leen's gen-1 socket closes on the server before going offline.
       await page.getByRole("button", { name: "Compaction", exact: true }).click();
-      await expect(page.getByRole("radio", { name: "All tasks" })).toBeVisible({ timeout: 15_000 });
-      await page.getByRole("radio", { name: "All tasks" }).click();
+      await expect(taskViewTab(page, "All tasks")).toBeVisible({ timeout: 15_000 });
+      await taskViewTab(page, "All tasks").click();
       await expect(page.getByText("Verify offline compaction replay")).toBeVisible({
         timeout: 15_000,
       });

@@ -99,7 +99,7 @@ export function TaskBulkBar({
         {count}
       </span>
       {overLimit && (
-        <span id={reasonId} className="truncate px-2 text-caption text-fg-muted">
+        <span id={reasonId} className="truncate px-2 text-label text-fg-muted">
           You can change or delete up to {String(TASK_UPDATE_MANY_LIMIT)} Tasks at once.
         </span>
       )}

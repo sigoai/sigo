@@ -21,7 +21,7 @@ Mobile-enlarged Decision card for Bot conversations. What a Local Task asks has 
 - `guardrail`: rule explanation, one labelled monospace block for each value that the approval uses (`"Pending action"` from an older Host daemon). A value over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `"Show full text"` was pressed. Blocks use `surface-terminal`, with `Approve` and `Decline with note…` buttons.
 - `error` of a turn: what happened, the last output of the model or the interrupted message, and `Retry` / `Open model settings` / `Dismiss` (decision 0122).
 - `setting`: configuration prompt and primary/secondary confirmation buttons.
-- `reconnect`, `connect`, `turnOn` (decision 0213, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service. A phone has no `Connect`: the card says where to add a new service.
+- `reconnect`, `connect`, `turnOn` (decision 0218, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service. A phone has no `Connect`: the card says where to add a new service.
 
 ## States
 

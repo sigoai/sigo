@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:0bd9fe36c4b37d0f`
+- Source hash: `sha256:00b26eaecf79bb2c`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / question / failure / reconnect / connect / turnOn / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
+| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / waits / question / failure / reconnect / connect / turnOn / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
 | `panel` | enum | closed / tasks / materials / settings | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
@@ -45,6 +45,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=reconnect / connect / turnOn | desktop | not-started | 0 |
 | platform=web, panel=closed, state=reconnect / connect / turnOn | web | not-started | 0 |
 | platform=desktop, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=waits, width=wide | desktop | partial | 0 |
+| platform=web, panel=closed, state=waits, width=wide | web | partial | 0 |
 | platform=web, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
@@ -165,6 +167,10 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=leftover, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-leftover__panel-closed__width-wide.light.png` |
 | platform=desktop, state=failure, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-failure__panel-closed__width-wide.dark.png` |
 | platform=desktop, state=failure, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-failure__panel-closed__width-wide.light.png` |
+| platform=desktop, state=waits, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-waits__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=waits, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-waits__panel-closed__width-wide.light.png` |
+| platform=web, state=waits, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-waits__panel-closed__width-wide.dark.png` |
+| platform=web, state=waits, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-waits__panel-closed__width-wide.light.png` |
 | platform=web, state=review, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-review__panel-closed__width-wide.dark.png` |
 | platform=web, state=review, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-review__panel-closed__width-wide.light.png` |
 | platform=web, state=reviewOffline, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-reviewOffline__panel-closed__width-wide.dark.png` |
@@ -212,6 +218,14 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **ChatToolRow**
     - if `{{talk.settled}}`
       - component **ReviewCard**
+    - if `{{talk.waits}}`
+      - ul aria-label=“Waiting to go on”
+        - each `{{talk.waits}}` as `w`
+          - li
+            - “{{w.title}}”
+            - “{{w.text}}”
+            - if `{{w.button}}`
+              - button type=“button” “{{w.button}}”
     - each `{{talk.reviews}}` as `v`
       - component **ReviewCard**
     - if `{{talk.again}}` “{{talk.again}}”
@@ -261,6 +275,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “{{panelLabel}} ⌥⌘B”
+- “Waiting to go on”
 - “2m”
 - “Loading the conversation”
 - “Cancel”
@@ -286,6 +301,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “I am looking it up.”
 - “Compare the checkout page with our spec: notion.so/payments/checkout-spec”
 - “I can’t open that page yet.”
+- “Let two coupons work together”
+- “Queued · Starts when another agent is finished”
+- “Release notes for 0.2.0”
+- “Waiting for agent limit · Goes on at 14:30”
+- “Update Vite to 7.2”
+- “Its terminal cannot be reached · Goes on by itself when it can”
+- “Fix Safari pay click”
+- “Your text is in the agent’s message field · Send or clear it, and the agent goes on”
+- “Open terminal”
+- “Tidy the settings page”
+- “Sigo cannot read the agent’s message field · Open the terminal to see what it waits for”
 - “Now make the checkout page open faster.”
 - “I am measuring what makes it slow first.”
 - “Measuring the checkout page”
@@ -320,7 +346,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The computer that runs Iris did not confirm it. Check the connection and try again.”
 - “Mac mini”
 - “Add an index to the orders table”
-- “Fix Safari pay click”
 - “Upgrade Vite to 7.2”
 - “Look at the coupon tests too”
 - “Add the index in the evening, not now”

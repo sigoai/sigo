@@ -46,7 +46,7 @@ export function BrowserStep({
       {said !== undefined && (
         <div className="mt-4">
           <span className="text-label font-medium text-fg-muted">What {entry.name} said</span>
-          <pre className="m-0 mt-1.5 rounded-row bg-surface-terminal px-3 py-2.25 font-mono text-body-sm wrap-anywhere whitespace-pre-wrap text-fg-terminal ring-1 ring-line-hair">
+          <pre className="m-0 mt-1.5 rounded-row bg-surface-terminal px-3 py-2.25 font-mono text-label leading-4.5 wrap-anywhere whitespace-pre-wrap text-fg-terminal ring-1 ring-line-hair">
             {said}
           </pre>
         </div>

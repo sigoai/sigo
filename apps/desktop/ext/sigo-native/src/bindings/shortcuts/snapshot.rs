@@ -76,7 +76,6 @@ pub struct NativeMenuItemVm {
     /// Hidden Scratch has an active foreground process (Create/View menu status).
     pub status_dot: bool,
     pub generation: u64,
-    pub target_space_id: OptionalJsId<SpaceId>,
 }
 
 /// One live NSH `keymap.bind(...)` registration synchronized from `@sigo/commands` + `@sigo/keymap`.
@@ -159,8 +158,6 @@ pub struct ShortcutsSnapshot {
     pub diagnostic_last_owner: String,
     pub diagnostic_last_action: String,
     pub menu_generation: u64,
-    pub menu_target_space_id: OptionalJsId<SpaceId>,
-    pub menu_target_pane_id: OptionalJsId<PaneId>,
     pub menu_items: Vec<NativeMenuItemVm>,
     pub keymap_revision: u64,
     pub registered_bindings: Vec<RegisteredKeyBindingVm>,
@@ -179,12 +176,6 @@ pub struct RuntimeSyncPayload {
     #[serde(default)]
     #[prop(default)]
     pub terminal_pass_chords: Vec<String>,
-    #[serde(default)]
-    #[prop(default)]
-    pub target_space_id: OptionalJsId<SpaceId>,
-    #[serde(default)]
-    #[prop(default)]
-    pub target_pane_id: OptionalJsId<PaneId>,
 }
 
 /// Payload sent from TSX palette UI to mirror palette state into `ShortcutsSnapshot`.
@@ -356,7 +347,6 @@ impl From<NativeMenuItemVm> for client::NativeMenuItem {
             enabled: value.enabled,
             status_dot: value.status_dot,
             generation: value.generation,
-            target_space_id: value.target_space_id.into_inner(),
         }
     }
 }
@@ -373,7 +363,6 @@ impl From<client::NativeMenuItem> for NativeMenuItemVm {
             enabled: value.enabled,
             status_dot: value.status_dot,
             generation: value.generation,
-            target_space_id: value.target_space_id.into(),
         }
     }
 }
@@ -473,8 +462,6 @@ impl From<client::ShortcutsSnapshot> for ShortcutsSnapshot {
             diagnostic_last_owner: value.diagnostic_last_owner,
             diagnostic_last_action: value.diagnostic_last_action,
             menu_generation: value.menu_generation,
-            menu_target_space_id: value.menu_target_space_id.into(),
-            menu_target_pane_id: value.menu_target_pane_id.into(),
             menu_items: value.menu_items.into_iter().map(Into::into).collect(),
             keymap_revision: value.keymap_revision,
             registered_bindings: value
@@ -503,8 +490,6 @@ impl From<RuntimeSyncPayload> for client::RuntimeSyncPayload {
                 .map(Into::into)
                 .collect(),
             terminal_pass_chords: value.terminal_pass_chords,
-            target_space_id: value.target_space_id.into_inner(),
-            target_pane_id: value.target_pane_id.into_inner(),
         }
     }
 }

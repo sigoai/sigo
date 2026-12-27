@@ -411,6 +411,18 @@ _Avoid_: Bot task, private Task, draft Task, offline Task
 A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task an optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list.
 _Avoid_: Shared Task, cloud Task, team Task
 
+**Task comment**:
+What one Workspace member or Guest wrote on a Workspace Task, always inside one **Comment thread**. Only its author edits it; its author or the Workspace's Owner deletes it. One written by a coding agent for a person is that person's comment and names the agent (`Leen via Codex`).
+_Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (for one a person's coding agent wrote)
+
+**Comment thread**:
+A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
+_Avoid_: Conversation (which is a coding agent's), discussion, nested reply
+
+**Task update**:
+Something new on a Task a person is subscribed to, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
+_Avoid_: Notification (as the name of the unread item), Inbox item
+
 **Task status**:
 Where a Task stands, named by its Workspace, for example `Planned` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
 _Avoid_: State, stage, column, workflow state
@@ -438,6 +450,10 @@ _Avoid_: Rank, position, sort order, custom order
 **Sub-task order**:
 The place of a Sub-task among the other sub-tasks of the same parent, shared by everyone and shown wherever a parent lists its sub-tasks.
 _Avoid_: Sibling order, sort key
+
+**Task view**:
+A named way to look at the Tasks of a Workspace: which ones show, and how they are laid out, grouped, and sorted. Every Workspace has the built-in `All tasks`, `My tasks`, `Active`, and `Backlog`; people add their own. A Task view is private to its creator or shared with the Workspace, and it never changes a Task. What someone changes on one without saving is theirs alone, on that device ([Design Decision 0216](./docs/design/decisions/0216-task-views.md)). UI copy says `View`.
+_Avoid_: Saved filter, board, perspective, smart list
 
 **Kanban column**:
 One value of the Kanban grouping property, such as one status, priority, owner, label, or Project, plus a `No <property>` column where the property can be empty. Moving a Task to another column sets that property; the label column swaps one label for another.
@@ -652,7 +668,7 @@ A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, s
 _Avoid_: Run terminal, worker terminal, hidden terminal
 
 **Lent terminal**:
-A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it.
+A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it. What is lent is the one conversation in it, so another agent that starts there is not lent.
 _Avoid_: Adopted terminal, borrowed terminal, shared terminal
 
 **Take back**:
@@ -707,7 +723,7 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0213](./docs/design/decisions/0213-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:

@@ -291,21 +291,21 @@ export function TaskDueDatePicker({
             <button
               type="button"
               onClick={() => selectDate(todayIso)}
-              className="h-6 cursor-pointer rounded-capsule border-0 bg-fill-regular px-2 text-caption font-medium text-fg hover:bg-fill-strong"
+              className="h-6 cursor-pointer rounded-capsule border-0 bg-fill-regular px-2 text-label font-medium text-fg hover:bg-fill-strong"
             >
               Today
             </button>
             <button
               type="button"
               onClick={() => selectDate(tomorrowIso)}
-              className="h-6 cursor-pointer rounded-capsule border-0 bg-fill-regular px-2 text-caption font-medium text-fg hover:bg-fill-strong"
+              className="h-6 cursor-pointer rounded-capsule border-0 bg-fill-regular px-2 text-label font-medium text-fg hover:bg-fill-strong"
             >
               Tomorrow
             </button>
             <button
               type="button"
               onClick={() => selectDate(nextWeekIso)}
-              className="h-6 cursor-pointer rounded-capsule border-0 bg-fill-regular px-2 text-caption font-medium text-fg hover:bg-fill-strong"
+              className="h-6 cursor-pointer rounded-capsule border-0 bg-fill-regular px-2 text-label font-medium text-fg hover:bg-fill-strong"
             >
               In 7 days
             </button>
@@ -313,7 +313,7 @@ export function TaskDueDatePicker({
               <button
                 type="button"
                 onClick={() => selectDate(null)}
-                className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-caption text-fg-muted hover:bg-fill-regular hover:text-fg"
+                className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-label text-fg-muted hover:bg-fill-regular hover:text-fg"
               >
                 <X aria-hidden="true" className="size-3" />
                 Clear

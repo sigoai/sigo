@@ -6,7 +6,7 @@ ticket: SIGO-1364
 
 # ConnectorsSettingsPage (Native Desktop)
 
-What each computer is signed in to, who uses it, and where a sign-in is ended (`DeskConnectors.dc.html`, Decision 0213).
+What each computer is signed in to, who uses it, and where a sign-in is ended (`DeskConnectors.dc.html`, Decision 0218).
 
 ## Structure
 
