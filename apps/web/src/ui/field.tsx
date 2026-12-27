@@ -135,7 +135,7 @@ function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
         "group-has-[[data-orientation=horizontal]]/field:text-balance",
         "last:mt-0 nth-last-2:-mt-1 [[data-variant=legend]+&]:-mt-1.5",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-fill-primary",
-        "text-label leading-[18px] text-fg-muted",
+        "text-label leading-4.5 text-fg-muted",
         className,
       )}
       {...props}
@@ -211,7 +211,7 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
-      className={cn("text-label leading-[18px] text-danger", className)}
+      className={cn("text-label leading-4.5 text-danger", className)}
       {...props}
     >
       {content}

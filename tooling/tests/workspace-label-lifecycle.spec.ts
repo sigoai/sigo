@@ -3,6 +3,7 @@ import { expect, test, type Browser } from "@playwright/test";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -85,7 +86,7 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
       page.getByRole("button", { name: "Refunds (archived)", exact: true }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Labels", exact: true }).click();
+    await openTaskFilter(page, "Labels");
     const filter = page.getByRole("dialog", { name: "Filter by label" });
     await expect(filter.getByText("Archived", { exact: true })).toBeVisible();
     await filter.getByRole("option", { name: /^Refunds, .*archived$/ }).click();

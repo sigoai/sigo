@@ -5,7 +5,16 @@ export {
   taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
+  taskViewsCollectionDescriptor,
 } from "./client/task-collections.ts";
+export {
+  createTaskViewOptimistically,
+  deleteTaskViewOptimistically,
+  restoreTaskViewOptimistically,
+  taskViewNeighborSortKey,
+  updateTaskViewOptimistically,
+  type TaskViewMutation,
+} from "./client/task-view-mutations.ts";
 export {
   createTaskOptimistically,
   deleteTaskOptimistically,

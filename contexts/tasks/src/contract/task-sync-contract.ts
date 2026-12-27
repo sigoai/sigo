@@ -85,6 +85,17 @@ import {
   updateTaskStatusResultSchema,
 } from "./task-status-settings.ts";
 import {
+  CREATE_TASK_VIEW_MUTATION,
+  DELETE_TASK_VIEW_MUTATION,
+  RESTORE_TASK_VIEW_MUTATION,
+  TASK_VIEWS_COLLECTION,
+  UPDATE_TASK_VIEW_MUTATION,
+  createTaskViewInputSchema,
+  taskViewIdInputSchema,
+  taskViewRowSchema,
+  updateTaskViewInputSchema,
+} from "./task-views.ts";
+import {
   COMMENT_TASK_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_MUTATION,
@@ -128,6 +139,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_COMMENTS_COLLECTION]: taskCommentSchema,
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
+    [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
   },
   mutations: {
     [CREATE_TASK_MUTATION]: {
@@ -281,5 +293,17 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       attribution,
       result: undoTaskStatusDeleteResultSchema,
     },
+    [CREATE_TASK_VIEW_MUTATION]: {
+      input: createTaskViewInputSchema,
+      attribution,
+      result: z.null(),
+    },
+    [UPDATE_TASK_VIEW_MUTATION]: {
+      input: updateTaskViewInputSchema,
+      attribution,
+      result: z.null(),
+    },
+    [DELETE_TASK_VIEW_MUTATION]: { input: taskViewIdInputSchema, attribution, result: z.null() },
+    [RESTORE_TASK_VIEW_MUTATION]: { input: taskViewIdInputSchema, attribution, result: z.null() },
   },
 };

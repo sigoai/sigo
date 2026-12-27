@@ -2,34 +2,23 @@ import {
   buildTaskLabelIndex,
   EMPTY_TASK_LABEL_FILTER,
   normalizeTaskLabelFilter,
+  requiresMissingTaskLabel,
   type TaskLabelFilter,
   type TaskLabelGroupRow,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { useSavedTaskLabelFilter } from "./task-display-preferences.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 
-export function useTaskListLabelFilter({
-  accountId,
-  workspaceId,
-  projectId,
-  linkedLabelId,
-  labels,
-}: {
-  readonly accountId: string | null | undefined;
-  readonly workspaceId: string;
-  readonly projectId: string | undefined;
-  readonly linkedLabelId: string | undefined;
-  readonly labels: WorkspaceTaskLabels;
-}) {
+/** The label filter of a View as the toolbar shows it, and the index that Tasks are matched with. */
+export function useTaskListLabelFilter(
+  stored: TaskLabelFilter | undefined,
+  labels: WorkspaceTaskLabels,
+) {
+  const value = stored ?? EMPTY_TASK_LABEL_FILTER;
   const [open, setOpen] = useState(false);
-  const { value, setValue } = useSavedTaskLabelFilter(accountId, workspaceId, projectId);
-  const needsIndex =
-    open ||
-    linkedLabelId !== undefined ||
-    value.any.length + value.all.length + value.none.length > 0;
+  const needsIndex = open || value.any.length + value.all.length + value.none.length > 0;
   // useFilteredWorkspaceTasks keys its collection selector on this canonical index.
   const index = useMemo(
     () =>
@@ -38,25 +27,11 @@ export function useTaskListLabelFilter({
         : undefined,
     [needsIndex, labels.isReady, labels.vocabulary, labels.groups],
   );
-  // Retain the stored selection projection as the toolbar and virtual rows update.
-  const normalized = useMemo(() => index && normalizeTaskLabelFilter(value, index), [index, value]);
-  useEffect(() => {
-    if (
-      linkedLabelId === undefined &&
-      normalized &&
-      JSON.stringify(normalized) !== JSON.stringify(value)
-    ) {
-      setValue(normalized);
-    }
-  }, [linkedLabelId, normalized, setValue, value]);
-  const linked =
-    index && linkedLabelId !== undefined
-      ? normalizeTaskLabelFilter({ ...EMPTY_TASK_LABEL_FILTER, any: [linkedLabelId] }, index)
-      : undefined;
   return {
-    filter: linked ?? normalized ?? EMPTY_TASK_LABEL_FILTER,
+    /** Merged labels show as the one they became; a deleted one stays, since the View asks for it. */
+    filter: index ? normalizeTaskLabelFilter(value, index, true) : value,
+    missing: index !== undefined && requiresMissingTaskLabel(value, index),
     index,
-    save: setValue,
     open,
     setOpen,
   };

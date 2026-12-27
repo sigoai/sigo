@@ -89,8 +89,7 @@ function ActiveWorkspaceTasksSyncProvider({
   onAccessRevoked,
   onRoleChanged,
   onManageLabels,
-  linkedLabelId,
-  linkedStatusId,
+  viewLink,
   sessionOverride,
   resolveTaskIdentifierOverride,
   taskCreationEnabled = true,
@@ -115,26 +114,6 @@ function ActiveWorkspaceTasksSyncProvider({
   const [newTaskInitialProjectId, setNewTaskInitialProjectId] = useState<string | undefined>(
     undefined,
   );
-  const [projectFilter, setProjectFilter] = useState<{ workspaceId: string; id: string } | null>(
-    null,
-  );
-  const linkedWorkspaceId =
-    linkedLabelId === undefined && linkedStatusId === undefined ? undefined : workspace?.id;
-  const [previousLabelLink, setPreviousLabelLink] = useState({
-    linkedLabelId,
-    linkedStatusId,
-    linkedWorkspaceId,
-  });
-  if (
-    previousLabelLink.linkedLabelId !== linkedLabelId ||
-    previousLabelLink.linkedStatusId !== linkedStatusId ||
-    previousLabelLink.linkedWorkspaceId !== linkedWorkspaceId
-  ) {
-    setPreviousLabelLink({ linkedLabelId, linkedStatusId, linkedWorkspaceId });
-    if (linkedWorkspaceId && projectFilter?.workspaceId === linkedWorkspaceId) {
-      setProjectFilter(null);
-    }
-  }
   const [collabPendingState, setCollabPendingState] = useState<CollabPendingCountsState>({
     workspaceId: null,
     counts: {},
@@ -380,12 +359,7 @@ function ActiveWorkspaceTasksSyncProvider({
           newTaskOpen,
           newTaskInitialTitle,
           newTaskInitialProjectId,
-          taskProjectFilterId:
-            projectFilter && projectFilter.workspaceId === workspace.id
-              ? projectFilter.id
-              : undefined,
-          setTaskProjectFilterId: (id) =>
-            setProjectFilter(id ? { workspaceId: workspace.id, id } : null),
+          viewLink,
           setNewTaskOpen,
           openNewTask: (initialTitle, initialProjectId) => {
             if (!canMutate) return;

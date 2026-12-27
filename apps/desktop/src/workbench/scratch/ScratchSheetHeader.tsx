@@ -52,7 +52,7 @@ export function ScratchSheetHeader(props: ScratchSheetHeaderProps) {
         onFocus={() => props.onSetFocus("scratch-header")}
         onPress={props.onOpenAsPane}
       >
-        <Text class="text-(--text-body-sm) font-medium text-fg select-none">Open as pane</Text>
+        <Text class="text-(--text-label) font-medium text-fg select-none">Open as pane</Text>
         <Text class="text-(--text-caption) font-sans font-normal text-fg-subtle select-none">
           ⌘↵
         </Text>

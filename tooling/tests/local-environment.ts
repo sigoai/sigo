@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { startAccountWebHost } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { runHostDaemon, trustNewDevices } from "./host-daemon-fixture.ts";
 import {

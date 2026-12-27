@@ -3,7 +3,7 @@ import {
   type TaskBoardMovePlan,
   type TaskOrdering,
 } from "@sigo/tasks/contract";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useDragItem, useDropTarget } from "../../ui/drag-and-drop.tsx";
 import { cn } from "../../ui/index.ts";
@@ -43,7 +43,8 @@ export function ListDragRow({
   top,
   children,
   dimmed,
-}: {
+  ...pointerHandlers
+}: Pick<ComponentProps<"div">, "onPointerMove" | "onMouseEnter"> & {
   id: string;
   enabled: boolean;
   index: number;
@@ -55,6 +56,7 @@ export function ListDragRow({
   return (
     <div
       ref={ref}
+      {...pointerHandlers}
       data-index={index}
       data-list-drag-row={id}
       className={cn(
@@ -72,7 +74,12 @@ export function ListDragRow({
 export function ListDropCanvas({ height, children }: { height: number; children: ReactNode }) {
   const { ref } = useDropTarget("task-list");
   return (
-    <div ref={ref} data-task-list-canvas className="relative w-full" style={{ height }}>
+    <div
+      ref={ref}
+      data-task-list-canvas
+      className="@container/task-list relative w-full"
+      style={{ height }}
+    >
       {children}
     </div>
   );

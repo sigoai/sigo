@@ -270,6 +270,7 @@ export {
   MOBILE_TYPE_RAMP,
   WEB_FONT_WEIGHT,
   WEB_STROKE,
+  WEB_PROSE_RAMP,
   WEB_TYPE_RAMP,
   webRem,
   type TypeStep,

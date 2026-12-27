@@ -51,6 +51,8 @@ export function buildTaskLabelIndex<T extends TaskLabelReference>(
 export function normalizeTaskLabelFilter(
   filter: TaskLabelFilter,
   labels: TaskLabelIndex,
+  /** Keeps labels that are gone, to show that the filter still asks for them. */
+  keepMissing = false,
 ): TaskLabelFilter {
   const normalized: Record<TaskLabelMatchMode, TaskLabelFilterOption[]> = {
     any: [],
@@ -61,18 +63,30 @@ export function normalizeTaskLabelFilter(
   // A merge can make distinct selections collide. The most restrictive mode takes precedence.
   for (const mode of ["none", "all", "any"] as const) {
     for (const option of filter[mode]) {
-      const id =
+      const known =
         option === null
           ? null
           : typeof option === "string"
             ? labels.get(option)?.id
             : labels.groupOptions?.get(option.groupId);
+      const id = known === undefined && keepMissing ? option : known;
       if (id === undefined || seen.has(id)) continue;
       seen.add(id);
       normalized[mode].push(id);
     }
   }
   return normalized;
+}
+
+/**
+ * True when no Task can match because a label or label group the filter needs is gone. Dropping the
+ * condition instead would silently show every Task.
+ */
+export function requiresMissingTaskLabel(filter: TaskLabelFilter, labels: TaskLabelIndex): boolean {
+  const missing = (option: TaskLabelFilterOption) =>
+    option !== null &&
+    (typeof option === "string" ? !labels.has(option) : !labels.groupOptions?.has(option.groupId));
+  return filter.all.some(missing) || (filter.any.length > 0 && filter.any.every(missing));
 }
 
 const unlabeled: ReadonlySet<TaskLabelFilterOption> = new Set([null]);

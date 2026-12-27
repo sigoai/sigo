@@ -111,7 +111,7 @@ function InputGroupInput({ className, ...props }: React.ComponentProps<"input">)
     <input
       data-slot="input-group-control"
       className={cn(
-        "min-w-0 flex-1 bg-transparent px-3 text-body leading-[22px] text-fg outline-none placeholder:text-fg-muted disabled:opacity-50",
+        "min-w-0 flex-1 bg-transparent px-3 text-body leading-5.5 text-fg outline-none placeholder:text-fg-muted disabled:opacity-50",
         className,
       )}
       {...props}

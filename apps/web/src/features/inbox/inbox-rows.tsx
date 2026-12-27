@@ -28,7 +28,7 @@ import { entryFolder, type AccountInboxView, type InboxListGroup } from "./inbox
 // their state, 30px rows, 26px rows for helpers. A row only opens its terminal; answers are given on
 // the first page.
 
-const META = "text-caption text-fg-subtle";
+const META = "text-label text-fg-subtle";
 const HIDDEN_BY_MENU =
   "transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[data-state=open]]:opacity-0";
 
@@ -252,7 +252,7 @@ export function AwayComputerRows({ away }: { away: AccountInboxView["away"][numb
         <span className="min-w-0 truncate">{away.name}</span>
         <span className="flex-none font-normal text-fg-subtle">{away.note}</span>
       </h3>
-      <p className="m-0 px-2.25 pb-1 text-caption text-fg-subtle">{away.reason}</p>
+      <p className="m-0 px-2.25 pb-1 text-label text-fg-subtle">{away.reason}</p>
       {away.rows.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-px p-0">
           {away.rows
@@ -266,7 +266,7 @@ export function AwayComputerRows({ away }: { away: AccountInboxView["away"][numb
               >
                 <AgentMark agent={entry.agent} fallback="agent" />
                 <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                <span className="flex-none text-caption">{statusLabel(entry.group)}</span>
+                <span className="flex-none text-label">{statusLabel(entry.group)}</span>
               </li>
             ))}
         </ul>

@@ -271,23 +271,21 @@ function CommandRow(props: {
     >
       <View class="min-w-[196px] max-w-[60%] shrink-0 flex-row gap-1.5 overflow-hidden">
         {/* A long hint is cut before the name is. */}
-        <Text class="max-w-full shrink-0 truncate font-mono text-(--text-body-sm) text-fg-on-popover select-none">
+        <Text class="max-w-full shrink-0 truncate font-mono text-(--text-label) text-fg-on-popover select-none">
           {props.command.name}
         </Text>
         <If when={props.command.hint !== ""}>
           <Text
-            class={`min-w-0 shrink truncate font-mono text-(--text-body-sm) select-none ${quiet()}`}
+            class={`min-w-0 shrink truncate font-mono text-(--text-label) select-none ${quiet()}`}
           >
             {props.command.hint}
           </Text>
         </If>
       </View>
-      <Text class={`w-[56px] shrink-0 text-(--text-body-sm) select-none ${quiet()}`}>
-        {source()}
-      </Text>
+      <Text class={`w-[56px] shrink-0 text-(--text-label) select-none ${quiet()}`}>{source()}</Text>
       <CutText
         text={props.command.description}
-        class={`min-w-0 flex-1 truncate text-(--text-body-sm) select-none ${quiet()}`}
+        class={`min-w-0 flex-1 truncate text-(--text-label) select-none ${quiet()}`}
         hovered={props.hovered}
         onCut={props.onCut}
       />

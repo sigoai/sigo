@@ -1,4 +1,4 @@
-import type { TaskListScope, TaskRow } from "@sigo/tasks/contract";
+import type { TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import { TaskListFirstLoad } from "./task-list-first-load.tsx";
@@ -7,7 +7,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Virtualized Workspace Task list matching DeskTaskList (Decisions 0071, 0072, 0073, 0124; SIGO-653).
 // Renders category groups (Started -> Unstarted -> Backlog) and folded Completed / Canceled rows,
-// My tasks / All tasks switch, 4 filters, keyboard navigation + S/P/A/Shift+D/C/Cmd+Z shortcuts,
+// View tabs (Decision 0216), filters, keyboard navigation + S/P/A/Shift+D/C/Cmd+Z shortcuts,
 // first-load progress bar (zero spinners), empty state, and floating Undo / rejection toast.
 
 export interface TaskListViewProps {
@@ -16,11 +16,6 @@ export interface TaskListViewProps {
   readonly fixedProjectId?: string | undefined;
   /** Optional deterministic clock override for tests and Gallery fixtures. */
   readonly now?: number | undefined;
-  readonly initialScope?: TaskListScope | undefined;
-  readonly linkedLabelId?: string | undefined;
-  readonly linkedStatusId?: string | undefined;
-  readonly onClearLinkedLabel?: (() => void) | undefined;
-  readonly onClearLinkedStatus?: (() => void) | undefined;
 }
 
 export function TaskListView(props: TaskListViewProps) {

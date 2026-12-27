@@ -200,7 +200,7 @@ export function ExplainerReader({
         <ReaderTitle title={title} inset={Boolean(inset)} />
         {displayed &&
           (offline ? (
-            <span className="ms-1 shrink-0 px-2.5 text-body-sm text-fg-muted">
+            <span className="ms-1 shrink-0 px-2.5 text-label text-fg-muted">
               v{displayed.version}
             </span>
           ) : (
@@ -326,7 +326,7 @@ export function ExplainerReader({
             {earlierVersion !== undefined && !chosen && !comparing && (
               <div
                 role="status"
-                className="absolute end-3 top-3 rounded-capsule bg-surface-popover px-3 py-1.5 text-body-sm text-fg-on-popover shadow-overlay"
+                className="absolute end-3 top-3 rounded-capsule bg-surface-popover px-3 py-1.5 text-label text-fg-on-popover shadow-overlay"
               >
                 {earlier.isFetching || !earlier.data
                   ? `Opening v${earlierVersion}`

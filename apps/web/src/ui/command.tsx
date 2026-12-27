@@ -73,7 +73,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "flex h-full min-w-0 flex-1 bg-transparent text-xl leading-6.5 text-fg outline-hidden placeholder:text-fg-subtle disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-full min-w-0 flex-1 bg-transparent text-title-lg leading-6.5 text-fg outline-hidden placeholder:text-fg-subtle disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...props}

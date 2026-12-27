@@ -61,6 +61,7 @@ function SignedInHome({ service }: { service: URL }) {
         sharedExplainer={search.sharedExplainer}
         taskLabel={search.taskLabel}
         taskStatus={search.taskStatus}
+        taskView={search.taskView}
       />
     );
   }

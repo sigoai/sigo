@@ -15,6 +15,7 @@ import {
   WorkspaceStoreKernel,
   workspaceSyncRouter,
   type WorkspaceContentModule,
+  syncChangeFor,
 } from "../../server.ts";
 import { workspaceSyncRpcBasePath } from "../../sync-contract.ts";
 import {
@@ -263,7 +264,8 @@ export function createTestHarness(options?: {
     onBroadcastChanges: (changes, excludeSocketId) => {
       for (const [socketId, entry] of serverSockets) {
         if (socketId === excludeSocketId || !entry.syncStreamId) continue;
-        for (const change of changes) {
+        for (const stored of changes) {
+          const change = syncChangeFor(stored, entry.accountId);
           entry.ws.send(encodeHibernationRPCEvent(entry.syncStreamId, { type: "delta", change }));
         }
       }

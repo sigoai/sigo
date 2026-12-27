@@ -146,7 +146,7 @@ function PanelKeys(props: Pick<ChatPanelProps, "panel" | "onPress">) {
   );
 }
 
-const MONO = "shrink-0 whitespace-nowrap font-mono text-(--text-body-sm)";
+const MONO = "shrink-0 whitespace-nowrap font-mono text-(--text-label)";
 
 function ScreenLine(props: {
   readonly spans: Accessor<readonly ChatSpan[]>;

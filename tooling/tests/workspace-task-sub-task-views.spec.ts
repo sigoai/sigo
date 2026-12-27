@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { CREATE_TASK_MUTATION, createTaskResultSchema } from "../../contexts/tasks/src/contract.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const widths = ["wide", "narrow"] as const;
@@ -144,13 +145,13 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
       .getByRole("button", { name: "Expand Replace the passive event listener" })
       .press("Enter");
 
-    await page.getByRole("radio", { name: "My tasks" }).click();
+    await taskViewTab(page, "My tasks").click();
     await expect(root).toHaveCount(0);
     await expect(review).toHaveCount(1);
     await expect(review).toHaveAttribute("data-depth", "0");
     await expect(parentTitle(review)).toHaveText("Safari checkout fixes");
     await shot("parent-filtered");
-    await page.getByRole("radio", { name: "All tasks" }).click();
+    await taskViewTab(page, "All tasks").click();
 
     await page.getByRole("button", { name: "Display", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Sub-tasks/ }).press("ArrowRight");

@@ -49,6 +49,8 @@ export interface ViteDevOptions {
   port: number;
   /** This instance's Host daemon environment; omitted when no Host daemon runs. */
   environmentId?: string;
+  /** Service that pages use when their address has no `?service=`; omitted to keep the one from the shell. */
+  officialService?: string;
   /** Dependency cache; set it so that two dev servers of one worktree do not rewrite each other's cache. */
   cacheDir?: string;
   /** Instance name: shown in page title and status bar. */
@@ -79,6 +81,7 @@ export async function startViteDev(options: ViteDevOptions): Promise<RunningVite
   process.env["VITE_SIGO_DEV_BRANCH"] = options.branch;
   if (options.environmentId) process.env["VITE_SIGO_DEV_LOCAL_ENVIRONMENT"] = options.environmentId;
   else delete process.env["VITE_SIGO_DEV_LOCAL_ENVIRONMENT"];
+  if (options.officialService) process.env["VITE_SIGO_OFFICIAL_SERVICE"] = options.officialService;
   const web = join(repositoryRoot, "apps/web");
   for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
     const port = options.port + attempt;

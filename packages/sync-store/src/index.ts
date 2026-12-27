@@ -26,17 +26,21 @@ import {
   type SyncMutationResult,
   type SyncPullResult,
   type SyncSnapshotCollection,
+  type SyncStoredChange,
+  syncChangeFor,
 } from "./changes.ts";
 import { syncStoreMigrations, syncStoreTables, type SyncStoreTables } from "./schema.ts";
 
 export { syncStoreSchemaSql } from "./schema.ts";
 export type { SyncAlarm, SyncAlarmScheduler } from "./alarms.ts";
+export { syncChangeFor } from "./changes.ts";
 export type {
   SyncChangeInput,
   SyncChangeRecord,
   SyncMutationResult,
   SyncPullResult,
   SyncSnapshotCollection,
+  SyncStoredChange,
 } from "./changes.ts";
 
 export interface SyncOutgoingRow {
@@ -58,8 +62,9 @@ export interface SyncStoreOptions {
    * again, and when a snapshot is read. Throwing inside a write rolls it back.
    */
   readonly checkOutgoing?: ((row: SyncOutgoingRow) => void) | undefined;
+  /** Receives stored changes: pass each through `syncChangeFor` for the account of every socket. */
   readonly onBroadcastChanges?:
-    | ((changes: readonly SyncChangeRecord[], excludeSocketId?: string) => void)
+    | ((changes: readonly SyncStoredChange[], excludeSocketId?: string) => void)
     | undefined;
 }
 
@@ -90,6 +95,8 @@ export interface SyncMutateInput<Access> {
 
 export interface SyncPullInput<Access extends object> {
   readonly sinceSeq: number;
+  /** Account the changes are read for. Without one, changes with an audience are withheld. */
+  readonly accountId?: string | undefined;
   /** Runs inside the transaction before reading any changes or snapshot data. */
   authorize(tx: SqliteExecutor): Access;
   readSnapshot(tx: SqliteExecutor, access: Access): readonly SyncSnapshotCollection[];
@@ -144,7 +151,12 @@ export class SyncStore {
       const changes = replayChanges(tx, this.tables.changes, input.sinceSeq, seq, cutoff);
       if (changes !== null) {
         this.checkChanges(changes);
-        return { ...access, mode: "delta", seq, changes };
+        return {
+          ...access,
+          mode: "delta",
+          seq,
+          changes: changes.map((change) => syncChangeFor(change, input.accountId)),
+        };
       }
       const collections = sortSnapshotCollections(input.readSnapshot(tx, access));
       const { checkOutgoing } = this.options;
@@ -196,7 +208,10 @@ export class SyncStore {
       await input.afterCommit?.(now);
       this.broadcast(output.changes, input.excludeSocketId);
     }
-    return output;
+    return {
+      ...output,
+      changes: output.changes.map((change) => syncChangeFor(change, input.actorAccountId)),
+    };
   }
 
   /** Runs a trusted system write and publishes changes after commit. */
@@ -222,10 +237,10 @@ export class SyncStore {
     actorAccountId: string | null,
   ): {
     readonly context: SyncWriteContext;
-    readonly changes: SyncChangeRecord[];
+    readonly changes: SyncStoredChange[];
     alarmTouched(): boolean;
   } {
-    const changes: SyncChangeRecord[] = [];
+    const changes: SyncStoredChange[] = [];
     let alarmTouched = false;
     return {
       changes,
@@ -269,7 +284,7 @@ export class SyncStore {
       if (op === "upsert") checkOutgoing({ collection, payload });
   }
 
-  private broadcast(changes: readonly SyncChangeRecord[], excludeSocketId?: string): void {
+  private broadcast(changes: readonly SyncStoredChange[], excludeSocketId?: string): void {
     if (changes.length > 0) this.options.onBroadcastChanges?.(changes, excludeSocketId);
   }
 

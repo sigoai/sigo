@@ -36,7 +36,7 @@ const ITEM: Record<SegmentSize, string> = {
     "data-[state=on]:font-medium",
   ),
   sm: cn(
-    "h-6.5 rounded-capsule px-3.5 py-0 text-body-sm font-normal text-fg-muted",
+    "h-6.5 rounded-capsule px-3.5 py-0 text-label font-normal text-fg-muted",
     THUMB_TEXT,
     "data-[state=on]:font-semibold",
   ),

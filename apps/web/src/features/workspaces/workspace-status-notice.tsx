@@ -32,7 +32,7 @@ export function WorkspaceStatusNoticeToast({
         >
           {notice.title}
         </div>
-        {notice.detail && <div className="text-caption text-fg-muted">{notice.detail}</div>}
+        {notice.detail && <div className="text-label text-fg-muted">{notice.detail}</div>}
       </div>
       {undoable && (
         <button

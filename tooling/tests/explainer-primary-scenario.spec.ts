@@ -16,7 +16,8 @@ import {
   DecidePublicationConsentRequest_Choice,
   ExplainerPublicationService,
 } from "../../packages/daemon-protocol/src/index.ts";
-import { signInAs, startAccountWebHost, startLocalService } from "./account-fixture.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import {
   compiledSigo,

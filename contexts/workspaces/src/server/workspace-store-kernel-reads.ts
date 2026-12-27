@@ -43,12 +43,15 @@ export function pullWorkspaceChanges(
 ): Promise<WorkspacePullOutput> {
   return runtime.sync.pull({
     sinceSeq: input.sinceSeq,
+    accountId: input.accountId,
     authorize: (tx) => {
       const { role, workspaceKey } = readWorkspaceAccess(tx, input.accountId);
       return { role, workspaceKey };
     },
     readSnapshot: (tx, access) =>
-      runtime.modules.flatMap((mod) => mod.readSnapshot?.(tx, access.workspaceKey) ?? []),
+      runtime.modules.flatMap(
+        (mod) => mod.readSnapshot?.(tx, access.workspaceKey, input.accountId) ?? [],
+      ),
   });
 }
 

@@ -3,7 +3,7 @@
 # Desktop · Someone waits in Workspaces (DeskWorkspaceWaiting)
 
 - Source: [DeskWorkspaceWaiting.dc.html](../DeskWorkspaceWaiting.dc.html)
-- Source hash: `sha256:2b9c35aa00674271`
+- Source hash: `sha256:08e216b94443cf1d`
 - Page title: Desktop · Someone waits in Workspaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | invitation / overQuota / accessRequest / transfer / explainerRequest / update | "invitation" |
+| `state` | enum | invitation / overQuota / accessRequest / transfer / explainerRequest / update / mention | "invitation" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -25,6 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | desktop | not-started | 0 |
 | platform=web, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | web | not-started | 0 |
+| state=mention, platform=desktop | desktop | not-started | 0 |
+| state=mention, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/design/export/DeskWorkspaceWaiting/`, 2×, not committed):
 
@@ -54,6 +56,10 @@ State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/desi
 | platform=web, state=explainerRequest | light | `DeskWorkspaceWaiting/platform-web__state-explainerRequest.light.png` |
 | platform=web, state=update | dark | `DeskWorkspaceWaiting/platform-web__state-update.dark.png` |
 | platform=web, state=update | light | `DeskWorkspaceWaiting/platform-web__state-update.light.png` |
+| platform=desktop, state=mention | dark | `DeskWorkspaceWaiting/platform-desktop__state-mention.dark.png` |
+| platform=desktop, state=mention | light | `DeskWorkspaceWaiting/platform-desktop__state-mention.light.png` |
+| platform=web, state=mention | dark | `DeskWorkspaceWaiting/platform-web__state-mention.dark.png` |
+| platform=web, state=mention | light | `DeskWorkspaceWaiting/platform-web__state-mention.light.png` |
 
 ## Shared components
 
@@ -126,3 +132,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leen is now the Owner of Side project”
 - “It runs on Leen’s plan. You stay a Member and keep your access.”
 - “Got it”
+- “mentioned you in PAY-41”
+- “Fix Safari pay click”
+- ““@zio-314 does that settle it for you?””
+- “Open”

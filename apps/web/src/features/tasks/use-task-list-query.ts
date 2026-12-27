@@ -1,9 +1,10 @@
 import {
   selectSubTaskProgress,
   type TaskListFilters,
-  type TaskListScope,
   type TaskOrdering,
   type TaskRow,
+  type TaskViewDefinition,
+  type TaskViewLayout,
 } from "@sigo/tasks/contract";
 import { useFilteredWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
@@ -14,37 +15,32 @@ import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
-import type { useTaskDisplayPreferences } from "./task-display-preferences.ts";
-import type { TaskLayout } from "./task-list-toolbar.tsx";
 import type { useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 
 export function useTaskListQuery(
   session: WorkspaceSyncSession,
   {
-    scope,
     ordering,
     groupByLabel,
     layout,
-    display,
+    subTasks,
+    collapsedTaskIds,
     currentAccountId,
     labelState,
     filters,
-    projectId,
     now,
   }: {
-    readonly scope: TaskListScope;
     readonly ordering: TaskOrdering;
     readonly groupByLabel: boolean;
-    readonly layout: TaskLayout;
-    readonly display: ReturnType<typeof useTaskDisplayPreferences>;
+    readonly layout: TaskViewLayout;
+    readonly subTasks: TaskViewDefinition["subTasks"];
+    readonly collapsedTaskIds: ReadonlySet<string>;
     readonly currentAccountId: string | null;
     readonly labelState: ReturnType<typeof useTaskListLabelFilter>;
     readonly filters: TaskListFilters;
-    readonly projectId: string | undefined;
     readonly now: number;
   },
 ) {
-  const { subTasks, collapsedTaskIds } = display;
   // useFilteredWorkspaceTasks keys the collection selector on the list and filter inputs.
   const list = useMemo(
     () =>
@@ -56,18 +52,13 @@ export function useTaskListQuery(
           },
     [groupByLabel, layout, subTasks, collapsedTaskIds],
   );
-  const queryFilters = useMemo(
-    () => ({ ...filters, projectIds: projectId ? [projectId] : undefined }),
-    [filters, projectId],
-  );
   const filtered = useFilteredWorkspaceTasks(session, {
-    scope,
     ordering,
     list,
     currentAccountId,
     labelIndex: labelState.index,
     countLabelOptions: labelState.open,
-    filters: queryFilters,
+    filters,
     now,
   });
   const { tasks, statuses } = filtered;
@@ -82,7 +73,7 @@ export function useTaskListQuery(
   return { ...filtered, tasksById, progressByParent, statusById };
 }
 
-export function useTaskListProjects(session: WorkspaceSyncSession, filter: string | undefined) {
+export function useTaskListProjects(session: WorkspaceSyncSession) {
   const { items } = useWorkspaceProjects(session);
   // The projects index is an identity dependency of the flattened virtual Task rows.
   const projects = useMemo(() => sortWorkspaceProjects(items.filter(isActiveProject)), [items]);
@@ -90,6 +81,5 @@ export function useTaskListProjects(session: WorkspaceSyncSession, filter: strin
     () => new Map(projects.map((project) => [project.id, project])),
     [projects],
   );
-  const filterId = filter && projectsById.has(filter) ? filter : undefined;
-  return { projects, projectsById, filterId };
+  return { projects, projectsById };
 }

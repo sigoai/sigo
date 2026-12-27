@@ -16,11 +16,16 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, X } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useRem, useRemeasureOnRem } from "../../ui/hooks/use-rem.ts";
 import { cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import { FilterOptionRow, type LabelOption } from "./task-label-filter-option.tsx";
 import { FILTER_CHIP_CLASS } from "./task-list-filters.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
+
+/** One option in rem, and the first archived one, which has a heading above it; until they are measured. */
+const OPTION_REM = 1.875;
+const HEADED_OPTION_REM = 3.125;
 
 const matches: Record<TaskLabelMatchMode, string> = {
   any: "any of",
@@ -50,18 +55,19 @@ export function TaskLabelFilterButton({
   const { value, labels, groups, onClear, open, onOpenChange } = options;
   const labelsById = new Map(labels.map((label) => [label.id, label]));
   const summary: ReactNode[] = [];
+  type SummaryLabel = LabelOption | { readonly name: string; readonly id: string };
   const modeTitles: string[] = [];
   const activeModes = TASK_LABEL_MATCH_MODES.filter((mode) => value[mode].length > 0);
   for (const mode of activeModes) {
     const selected = value[mode].flatMap((id) => {
       const group = id !== null && typeof id !== "string" ? groups.get(id.groupId) : undefined;
-      const label: LabelOption | undefined =
+      const label: SummaryLabel =
         id === null
           ? noLabels
           : typeof id === "string"
-            ? labelsById.get(id)
-            : group && { name: group.name, id };
-      return label ? [label] : [];
+            ? (labelsById.get(id) ?? { name: "Deleted label", id })
+            : { name: group?.name ?? "Deleted label group", id };
+      return [label];
     });
     if (selected.length === 0) continue;
     modeTitles.push(matches[mode] + " " + selected.map(({ name }) => name).join(" "));
@@ -84,17 +90,14 @@ export function TaskLabelFilterButton({
     );
   }
   const active = modeTitles.length > 0;
+  if (!active && !open) return null;
   const title = active ? "Labels " + modeTitles.join(", ") : "Labels";
 
   return (
     <div
       className={cn(
         "min-w-0 items-center",
-        active
-          ? "flex rounded-capsule bg-fill-selected"
-          : open
-            ? "flex flex-none"
-            : "hidden flex-none @min-[56rem]:flex",
+        active ? "flex rounded-capsule bg-fill-selected" : "flex flex-none",
       )}
     >
       <Popover open={open} onOpenChange={onOpenChange}>
@@ -154,6 +157,7 @@ function TaskLabelFilterPicker({
   counts,
   onChange,
 }: TaskLabelFilterOptions) {
+  const rem = useRem();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -202,7 +206,8 @@ function TaskLabelFilterPicker({
     count: visible.length,
     getScrollElement: () => list.current,
     getItemKey: (index) => taskLabelFilterOptionKey(visible[index]?.id ?? null),
-    estimateSize: (index) => (visible[index]?.id === firstArchivedId ? 50 : 30),
+    estimateSize: (index) =>
+      (visible[index]?.id === firstArchivedId ? HEADED_OPTION_REM : OPTION_REM) * rem,
     initialRect: { width: 300, height: 315 },
     overscan: 5,
     rangeExtractor: (range) => {
@@ -214,6 +219,7 @@ function TaskLabelFilterPicker({
       return indexes;
     },
   });
+  useRemeasureOnRem(virtualizer, rem);
 
   const renderOption = (index: number) => {
     const label = visible[index];

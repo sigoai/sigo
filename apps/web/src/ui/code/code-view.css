@@ -15,25 +15,26 @@
 .file-peek-code-canvas {
   position: relative;
   /* The number and sign columns, the longest line, and the space after it. */
-  width: max(100%, calc(86px + var(--code-columns, 0) * 1ch));
+  width: max(100%, calc(5.375rem + var(--code-columns, 0) * 1ch));
   tab-size: 4;
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 22px;
+  font-size: var(--text-label);
+  /* `CODE_LINE_REM` in code-line-viewer.tsx, which places the rows. */
+  line-height: 1.375rem;
 }
 
 .file-peek-code-line {
   position: absolute;
   left: 0;
   min-width: 100%;
-  height: 22px;
+  height: 1.375rem;
   display: flex;
 }
 
 .file-peek-line-num {
   flex: none;
-  width: 52px;
-  padding-right: 10px;
+  width: 3.25rem;
+  padding-right: 0.625rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--fg-subtle);
@@ -42,7 +43,7 @@
 
 .file-peek-line-sign {
   flex: none;
-  width: 18px;
+  width: 1.125rem;
   user-select: none;
 }
 
@@ -50,7 +51,7 @@
   flex: 1;
   min-width: 0;
   white-space: pre;
-  padding-right: 16px;
+  padding-right: 1rem;
   color: var(--fg);
 }
 
@@ -87,8 +88,8 @@
 
 /* The unchanged lines between two changes. */
 .file-peek-code-line[data-kind="hunk"] {
-  height: 34px;
-  line-height: 34px;
+  height: 2.125rem;
+  line-height: 2.125rem;
 }
 
 .file-peek-code-line[data-kind="hunk"] .file-peek-line-text {
@@ -152,15 +153,14 @@
   background: var(--fill-faint);
   box-shadow: inset 0 0 0 1px var(--line-hair);
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: var(--text-prose-code);
+  line-height: var(--text-prose-code--line-height);
 }
 
 /* In a reply the block sits on its ground alone: no hairline, and the column sets the gaps (ChatBlocks board). */
 [data-slot="reply-code-block"] > .file-peek-md-pre {
   margin: 0;
   box-shadow: none;
-  font-size: 13px;
 }
 
 .file-peek-md-code-block {

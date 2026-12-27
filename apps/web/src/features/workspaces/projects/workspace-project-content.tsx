@@ -11,11 +11,12 @@ import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
 } from "../../tasks/workspace-tasks-sync-context.tsx";
+import { WorkspaceBarNewButton } from "../workspace-bar-new-button.tsx";
 import { projectLink } from "../workspaces-links.ts";
 import { WorkspacesLoading } from "../workspaces-status.tsx";
 import { NewProjectDialog } from "./new-project-dialog.tsx";
 import { ProjectDetail } from "./project-detail.tsx";
-import { NewProjectButton, ProjectList } from "./project-list.tsx";
+import { ProjectList } from "./project-list.tsx";
 import {
   emptyProjectMetrics,
   isActiveProject,
@@ -33,7 +34,7 @@ function NewProjectBarAction({ onClick }: { onClick: () => void }) {
   const { session, isHydrating } = useWorkspaceTasksSession();
   const { items } = useWorkspaceProjects(session);
   return !isHydrating && items.some(isActiveProject) ? (
-    <NewProjectButton onClick={onClick} />
+    <WorkspaceBarNewButton noun="Project" onClick={onClick} />
   ) : null;
 }
 

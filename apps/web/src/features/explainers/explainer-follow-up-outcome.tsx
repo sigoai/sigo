@@ -29,7 +29,7 @@ export function AgentTurnMessage({
 }) {
   return (
     <div className="grid gap-1 text-body">
-      <div className="flex items-center gap-1.5 text-body-sm">
+      <div className="flex items-center gap-1.5 text-label">
         <AgentMark agent={agent ?? null} fallback="shell" aria-hidden="true" />
         <span className="font-semibold text-fg">{agentName}</span>
         <span data-slot="follow-up-responder" className="text-fg-muted">
@@ -126,7 +126,7 @@ export function FollowUpOutcome({
           responder={item.responder}
           text={item.answer ?? ""}
         />
-        <div className="flex items-center gap-1.5 text-body-sm font-medium text-status-attention">
+        <div className="flex items-center gap-1.5 text-label font-medium text-status-attention">
           <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-attention" />
           Needs you
         </div>
@@ -154,7 +154,7 @@ export function FollowUpOutcome({
   }
   if (item.status === "active") {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-body-sm text-fg-muted">
+      <div className="flex flex-wrap items-center gap-2 text-label text-fg-muted">
         <span>In progress</span>
         <span data-slot="follow-up-responder">{responderLabel(item.responder)}</span>
         {item.terminal && (
@@ -173,7 +173,7 @@ export function FollowUpOutcome({
   }
   if (item.status === "failed") {
     return (
-      <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-fg-muted">
+      <div className="flex flex-wrap items-center gap-1.5 text-label text-fg-muted">
         {item.failure === "repository-unavailable"
           ? "The repository is unavailable on this computer."
           : item.failure === "agent-exited"
@@ -183,5 +183,5 @@ export function FollowUpOutcome({
       </div>
     );
   }
-  return <span className="text-body-sm text-fg-muted">Withdrawn</span>;
+  return <span className="text-label text-fg-muted">Withdrawn</span>;
 }

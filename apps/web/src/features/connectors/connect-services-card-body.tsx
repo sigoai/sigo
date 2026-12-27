@@ -41,7 +41,7 @@ export function ConnectServicesCardBody({
     return (
       <div
         data-slot="connect-services-list"
-        className="rounded-inner bg-surface-card-dim px-3 py-2 text-body-sm text-fg-subtle ring-1 ring-line-hair"
+        className="rounded-inner bg-surface-card-dim px-3 py-2 text-label leading-4.5 text-fg-subtle ring-1 ring-line-hair"
       >
         Loading services…
       </div>
@@ -201,7 +201,7 @@ export function ConnectServicesCardBody({
                     <ExternalLink aria-hidden="true" className="size-3.5" />
                     <span>Authorize with {row.manifest.name} OAuth</span>
                   </Button>
-                  <span className="text-caption text-fg-subtle">
+                  <span className="text-label text-fg-subtle">
                     or paste an API token stored encrypted on this computer
                   </span>
                 </div>
@@ -213,7 +213,7 @@ export function ConnectServicesCardBody({
                     aria-label={`${row.manifest.name} API token`}
                     placeholder={`Paste ${row.manifest.name} token…`}
                     data-slot="connect-token-input"
-                    className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-3 text-body-sm text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+                    className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-3 text-label text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
                   />
                   <Button
                     type="button"
@@ -234,7 +234,7 @@ export function ConnectServicesCardBody({
                   aria-label={`${row.manifest.name} API base URL (optional)`}
                   placeholder={`Optional self-hosted API URL (default: ${row.manifest.defaultApiBaseUrl})`}
                   data-slot="connect-api-url-input"
-                  className="h-7 rounded-capsule border-0 bg-surface-popover px-3 font-mono text-caption text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+                  className="h-7 rounded-capsule border-0 bg-surface-popover px-3 font-mono text-label text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
                 />
               </div>
             )}

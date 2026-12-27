@@ -41,6 +41,16 @@ Always ask when editing core contexts (`terminals`, `access`, `layout`, `environ
 
 When changing terminal attach, takeover, grid handoff, or pane layout, run `desktop-native-local-terminal.spec.ts`, `desktop-native-terminal-interactions.spec.ts`, and `desktop-native-workbench-layout.spec.ts` with an isolated core first.
 
+## Scrolling, Dragging & Layout Animation
+
+Specs run with reduced motion, which skips the animations that such a change can break. A change to scrolling, dragging, or layout animation needs a spec with motion on:
+
+- **Scrolling**: `expectStillWhileScrolling(scroller, itemSelector)` in `tooling/tests/scroll-stillness.ts` turns motion on, scrolls with the mouse wheel, and fails when an item is drawn away from its place. `workspace-task-scroll.spec.ts` uses it for the Task List, the Kanban columns, and the Documents tree; add a new scrolling view there.
+- **Dragging and layout animation**: call `page.emulateMedia({ reducedMotion: "no-preference" })` after the page opens, and assert both that a move animates and that nothing else does (see the Kanban test in the same spec).
+- **Render cost**: count renders with `watchRenders` in `apps/web/test/component-renders.ts`; keep time budgets in the [perf lane](../../../docs/agents/acceptance.md#perf-lane).
+
+To look at such a problem by hand, use the `run-workspaces` skill.
+
 ## Assertion Targets
 
 Guard one regression per test at the strongest public boundary—never assert internal state.
@@ -130,7 +140,7 @@ Useful Playwright flags: `--headed`, `--ui`, `--debug`, `--workers=1`, `--trace=
 4. **Canvas is not PTY**: always verify exact bytes and dimensions via `probe.sock`.
 5. **Fixture tautology**: fixture mode echoes its own state; real core is required to prove `hc` compatibility.
 6. **Hex casing mismatch**: compare `keys` as lowercase hex.
-7. **Stale builds**: run `pnpm build:test` (sets `VITE_SIGO_TEST_HOOKS=1`) before invoking `playwright test` directly.
+7. **Stale builds**: a local run stops when the build output differs from the checkout, and prints the rebuild command. `CI=1` and `SIGO_TEST_CLI` skip that check ([details](../../../docs/agents/acceptance.md#quality-gates)).
 8. **Shared state dirs or ports**: always isolate `SIGO_STATE_DIR` and use `SIGO_PORT=0`.
 9. **Non-concurrent takeover tests**: hold both takeovers on the same generation before releasing.
 10. **UI-only assertions**: back UI status text with API or probe assertions.

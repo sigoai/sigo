@@ -44,15 +44,15 @@ export function SlashSkillMenu({
               <span className="font-mono text-label font-semibold text-fg">/{skill.slug}</span>
               <span className="truncate text-label text-fg-muted">{skill.name}</span>
               {skill.tainted && (
-                <span className="ml-auto flex-none text-caption font-medium text-status-attention">
+                <span className="ml-auto flex-none text-label font-medium text-status-attention">
                   Untrusted
                 </span>
               )}
               {skill.sourceKind === "official" && (
-                <span className="ml-auto flex-none text-caption text-fg-subtle">Official</span>
+                <span className="ml-auto flex-none text-label text-fg-subtle">Official</span>
               )}
             </span>
-            <span className="truncate text-caption text-fg-subtle">{skill.description}</span>
+            <span className="truncate text-label text-fg-subtle">{skill.description}</span>
           </span>
         </button>
       ))}
