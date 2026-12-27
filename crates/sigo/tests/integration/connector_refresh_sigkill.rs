@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use serde_json::json;
-use sigo_connectors::test_support::{FakeOutage, FakeService, FakeSignIn, FakeTool};
 use sigo_cli::daemon_rpc::CliDaemonClient;
+use sigo_connectors::test_support::{FakeOutage, FakeService, FakeSignIn, FakeTool};
 use sigo_protocol::connectors::v2::{
     CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ExecuteConnectorToolRequest,
     ExecuteConnectorToolResponse, ListConnectorsRequest, ListConnectorsResponse,
