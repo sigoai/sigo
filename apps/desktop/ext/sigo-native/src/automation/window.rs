@@ -3,6 +3,13 @@
 use super::{AutomationDeps, RpcResponse};
 use serde_json::{Value, json};
 
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        clippy::unused_async,
+        reason = "awaits AppKit windows on macOS; other platforms answer at once"
+    )
+)]
 pub(super) async fn dispatch(
     id: Value,
     method: &str,

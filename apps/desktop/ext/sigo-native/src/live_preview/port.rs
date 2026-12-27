@@ -1,7 +1,6 @@
 //! Connects Live Preview windows to the computers, the native views and the browser.
 
 use sigo_types::id::{EnvironmentId, PreviewSessionId, PreviewWindowId};
-use std::sync::Arc;
 
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, ErrorKind, LivePreviewOffer, LivePreviewRenewal,
@@ -119,7 +118,11 @@ impl PreviewPort for DesktopPreviewPort {
 
     fn view(&self, id: &PreviewWindowId, command: ViewCommand, events: &ViewEvents) {
         #[cfg(target_os = "macos")]
-        crate::appkit::live_preview_host::run(id.to_owned(), command, Arc::clone(events));
+        crate::appkit::live_preview_host::run(
+            id.to_owned(),
+            command,
+            std::sync::Arc::clone(events),
+        );
         #[cfg(not(target_os = "macos"))]
         let _ = (id, command, events);
     }
