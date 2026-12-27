@@ -611,7 +611,7 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     assert.deepEqual(waivedVersions, Array(3).fill(WAIVED_DESKTOP_IDLE_RELEASE_VERSION));
     assert.match(
       publishJob,
-      /\(needs\.idle-recovery-gate\.result == 'success' \|\|\s+\(needs\.release-tag\.outputs\.version == '0\.1\.32' &&\s+needs\.idle-recovery-gate\.result == 'skipped'\)\)/,
+      /\(needs\.idle-recovery-gate\.result == 'success' \|\|\s+\(needs\.release-tag\.outputs\.version == '0\.1\.33' &&\s+needs\.idle-recovery-gate\.result == 'skipped'\)\)/,
     );
     const publishWithoutEvidence = (version) =>
       enforceDesktopIdleReleaseEvidence({
@@ -621,8 +621,8 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
         version,
         packageDigestSha256: "b".repeat(64),
       });
-    assert.doesNotThrow(() => publishWithoutEvidence("0.1.32"));
-    assert.throws(() => publishWithoutEvidence("0.1.33"), /missing-evidence/);
+    assert.doesNotThrow(() => publishWithoutEvidence("0.1.33"));
+    assert.throws(() => publishWithoutEvidence("0.1.34"), /missing-evidence/);
     assert.match(
       publishJob,
       /needs: \[release-tag, package-macos-arm64, idle-recovery-gate, upgrade-gate\]/,
