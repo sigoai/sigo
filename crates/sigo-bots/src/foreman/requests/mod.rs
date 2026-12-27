@@ -5,16 +5,21 @@
 //! several questions. Only what is left reaches the Bot, which can pick one option for this one
 //! time, reply in words, or pass it on.
 
+mod git;
 mod guardrails;
+mod hosts;
 mod intake;
 mod judge;
 mod options;
 mod record;
 mod send;
 mod shell;
+mod wrappers;
 
 #[cfg(test)]
 mod tests;
+
+use std::path::Path;
 
 pub(crate) use self::intake::{RequestIntake, Sight};
 pub(super) use self::judge::{BadAnswer, ToBot, Took, answer_of_bot, prompt};
@@ -36,6 +41,13 @@ struct Sorted {
 }
 
 impl Sorted {
+    /// The owner looks at it, because Sigo cannot.
+    const UNREADABLE: Self = Self {
+        class: RequestClass::Unreadable,
+        guardrail: None,
+        for_bot: false,
+    };
+
     const fn report() -> Self {
         Self {
             class: RequestClass::ReportCommand,
@@ -46,8 +58,8 @@ impl Sorted {
 }
 
 /// Sorts everything but the report command. The order is fixed: a Guardrail first, then what Sigo
-/// cannot read or what has more than one answer.
-fn sort(asked: &Asked, rules: &[BotGuardrailRule]) -> Sorted {
+/// cannot read or what has more than one answer. `directory` is where the agent works.
+fn sort(asked: &Asked, rules: &[BotGuardrailRule], directory: Option<&Path>) -> Sorted {
     let to_owner = |class| Sorted {
         class,
         guardrail: None,
@@ -56,7 +68,7 @@ fn sort(asked: &Asked, rules: &[BotGuardrailRule]) -> Sorted {
     if asked.kind == AskedKind::Screen {
         return to_owner(RequestClass::Unreadable);
     }
-    if let Some(rule) = guardrails::hit(rules, &asked.text_for_rules()) {
+    if let Some(rule) = guardrails::hit(rules, &asked.text_for_rules(), directory) {
         return Sorted {
             guardrail: Some(rule.label.clone()),
             ..to_owner(RequestClass::Guardrail)

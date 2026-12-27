@@ -11,13 +11,12 @@ use tokio::time::Instant;
 use super::record::{Asked, AskedKind, Record, Records};
 use super::{Sorted, sort};
 use crate::attempt_machine::{
-    AskedOf, Attempt, AttemptInput, EventId, Judge, RequestId, RequestStatus, SystemEvent,
-    TaskOutcome,
+    AskedOf, Attempt, AttemptInput, AttemptTerminal, EventId, Judge, RequestId, RequestStatus,
+    SystemEvent, TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
 use crate::foreman::{AgentPhase, AgentStatus, ShownRequestKind};
 use crate::presets::AutonomyLevel;
-use crate::records::BotGuardrailRule;
 use crate::store::BotStore;
 use crate::turns::TurnEngine;
 
@@ -168,16 +167,24 @@ impl RequestIntake {
         if matches!(shown, Shown::Unknown) {
             return Ok(());
         }
-        let known = {
+        let directory = {
             let (it, shown) = (it.clone(), shown.clone());
             let read = move |attempts: &Attempts, conn: &rusqlite::Connection| {
-                Ok(Step::next(attempts, conn, &it, &shown)?.is_none())
+                if Step::next(attempts, conn, &it, &shown)?.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(match it.terminal {
+                    AttemptTerminal::Bot(_) => Attempts::launch_directory(conn, &it.attempt)?,
+                    AttemptTerminal::Lent(_) => {
+                        Attempts::loan_for(conn, &it.task)?.map(|loan| loan.directory)
+                    }
+                }))
             };
             self.attempts.snapshot(read).await?
         };
-        if known {
+        let Some(directory) = directory else {
             return Ok(());
-        }
+        };
         let bot = self.bots.get_bot(&it.bot).await?;
         let (level, rules) = bot.map_or_else(Default::default, |bot| {
             (
@@ -191,8 +198,19 @@ impl RequestIntake {
         } else {
             Judge::Bot
         };
+        let sorted = match shown {
+            Shown::Request { asked, .. } => {
+                let asked = asked.clone();
+                // It looks into the repository of the agent, so it runs where files may be read.
+                let sort = move |_: &Attempts, _: &rusqlite::Connection| {
+                    Ok(sort(&asked, &rules, directory.as_deref()))
+                };
+                Some(self.attempts.snapshot(sort).await?)
+            }
+            Shown::Nothing | Shown::Unknown => None,
+        };
         let sorter = Sorter {
-            rules,
+            sorted,
             judge,
             report: self.report.clone(),
         };
@@ -301,7 +319,8 @@ impl Step {
 
 /// Decides in a fixed order who answers a Request.
 struct Sorter {
-    rules: Vec<BotGuardrailRule>,
+    /// What code alone says about the Request that is shown.
+    sorted: Option<Sorted>,
     judge: Judge,
     report: (String, String),
 }
@@ -354,7 +373,7 @@ impl Sorter {
                 let sorted = if Attempts::is_report_of(tx, it, report.as_ref(), &self.report)? {
                     Sorted::report()
                 } else {
-                    sort(&asked, &self.rules)
+                    self.sorted.clone().unwrap_or(Sorted::UNREADABLE)
                 };
                 // What was answered before and is still there is beyond the Bot.
                 let judge = if again || !sorted.for_bot {

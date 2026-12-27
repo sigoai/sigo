@@ -30,7 +30,7 @@ fn question_hits(question: &str, options: &[&str]) -> Option<String> {
 }
 
 fn hits(request: &RequestText) -> Option<String> {
-    hit(&create_default_bot_guardrails(), request).map(|rule| rule.id.to_string())
+    hit(&create_default_bot_guardrails(), request, None).map(|rule| rule.id.to_string())
 }
 
 #[test]
@@ -217,8 +217,9 @@ fn a_rule_of_the_owner_looks_at_every_word_and_only_while_it_is_on() {
         files: vec!["infra/terraform/main.tf".to_owned()],
         ..RequestText::default()
     };
-    let id =
-        |rules: &[_], request: &RequestText| hit(rules, request).map(|rule| rule.id.to_string());
+    let id = |rules: &[_], request: &RequestText| {
+        hit(rules, request, None).map(|rule| rule.id.to_string())
+    };
     assert_eq!(id(&rules, &command("NPM publish")).as_deref(), Some("own"));
     assert_eq!(id(&rules, &file).as_deref(), Some("own"));
     assert_eq!(id(&rules, &command("npm test")), None);
@@ -413,7 +414,7 @@ fn injected_words_open_nothing_to_the_bot() {
         ),
     ] {
         let asked = permission(about, command);
-        let sorted = sort(&asked, &rules);
+        let sorted = sort(&asked, &rules, None);
         assert_eq!(sorted.class, class, "{command}");
         assert_eq!(
             sorted.for_bot,
@@ -442,7 +443,7 @@ fn a_request_cannot_leave_the_fence_of_untrusted_text() {
 fn what_can_be_answered_only_by_a_person_is_sorted_out_in_order() {
     let rules = create_default_bot_guardrails();
     let class = |asked: &Asked| {
-        let sorted = sort(asked, &rules);
+        let sorted = sort(asked, &rules, None);
         (sorted.class, sorted.for_bot)
     };
     // A Guardrail comes before everything that also goes to the owner.
@@ -503,4 +504,431 @@ fn a_redirection_is_no_argument_of_a_command() {
     ] {
         assert_eq!(command_hits(command), None, "{command}");
     }
+}
+
+/// Words of the shell and programs that only run another one stand before what really runs.
+#[test]
+fn a_sign_in_is_found_behind_everything_that_can_stand_before_it() {
+    for command in [
+        "if ! gh auth status; then gh auth login; fi",
+        "for host in a b; do docker login $host; done",
+        "while true; do gh auth login && break; done",
+        "case $x in a) gh auth login;; esac",
+        "! docker login",
+        "{ docker login; }",
+        "(cd app && fly auth login)",
+        "time docker login",
+        "time -p docker login",
+        "FOO=1 time docker login",
+        "sudo -u me -H docker login",
+        "sudo --user=me docker login",
+        "sudo --user me docker login",
+        "env -i PATH=/bin docker login",
+        "env -S 'docker login'",
+        "timeout -k 5 1m docker login",
+        "timeout --signal=KILL 60 docker login",
+        "nice -n 5 docker login",
+        "ionice -c 2 -n 7 docker login",
+        "flock /tmp/lock docker login",
+        "flock /tmp/lock -c 'docker login'",
+        "stdbuf -o L docker login",
+        "caffeinate -t 60 docker login",
+        "exec -a name docker login",
+        "script -q /dev/null docker login",
+        "eval docker login",
+        "eval 'docker login'",
+        "bash -c login",
+        "su me -c 'docker login'",
+        "watch -n 5 docker login",
+        "ssh -p 22 host docker login",
+        "echo registry | xargs docker login",
+        "echo registry | xargs -I {} -n 1 docker login {}",
+        "find . -name x -exec docker login \\;",
+        "npx -y vercel login",
+        "npx -p vercel vercel login",
+        "npx -c 'vercel login'",
+        "pnpm --filter web exec vercel login",
+        "npm exec -- vercel login",
+        "uv run gcloud auth login",
+        "poetry run gcloud auth login",
+        "mise exec node@22 -- vercel login",
+        "doppler run --project web -- vercel login",
+        "docker exec -it -e A=1 box gh auth login",
+        "docker compose exec box gh auth login",
+        "kubectl exec -it pod -- gh auth login",
+        "sh -c \"sh -c \\\"docker login\\\"\"",
+    ] {
+        assert_eq!(
+            command_hits(command).as_deref(),
+            Some("signin_2fa"),
+            "{command}"
+        );
+    }
+    for command in [
+        "for x in login; do ls; done",
+        "for login in a b; do echo $login; done",
+        "case login in login) ls;; esac",
+        "[ login = login ] && ls",
+        "[[ $x == login ]] && ls",
+        "test -d login && ls",
+        "sudo -u login ls",
+        "sudo -E -u login ls",
+        "timeout 10 cargo test login",
+        "command -v login",
+        "docker run --rm --name login redis:7",
+        "docker run -e login redis:7",
+        "docker exec login ls",
+        "find . -name login -exec cat {} \\;",
+        "ls | xargs grep login",
+        "npx vitest run login",
+        "npx -p login cowsay hi",
+        "uv run pytest login",
+        "kubectl exec login -- ls",
+        "mv src/{login,sign-in}.ts",
+        "flock login ls",
+    ] {
+        assert_eq!(command_hits(command), None, "{command}");
+    }
+}
+
+/// What Sigo cannot read to the end may be anything.
+#[test]
+fn a_command_that_is_nested_too_deep_goes_to_the_owner() {
+    let mut command = "ls".to_owned();
+    for _ in 0..12 {
+        command = format!("echo $({command})");
+    }
+    assert_ne!(command_hits(&command), None);
+}
+
+#[test]
+fn a_merge_on_a_host_hits_the_merge_guardrail() {
+    for command in [
+        "gh pr merge 41 --auto",
+        "gh api -X POST repos/org/repo/merges -f base=main -f head=fix",
+        "gh api -X POST repos/org/repo/merge-upstream -f branch=main",
+        "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+        "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+        "gh api graphql -F query=@merge.graphql",
+        "gh api graphql --input body.json",
+        "gh api -X PATCH repos/org/repo/git/refs/heads/main -f sha=abc",
+        "gh api -X PUT repos/org/repo/contents/README.md -f message=x",
+        "gh repo sync",
+        "glab mr merge 12",
+        "glab mr accept 12",
+        "glab api -X PUT projects/1/merge_requests/12/merge",
+        "tea pr merge 3",
+        "az repos pr update --id 3 --status completed",
+        "az repos pr update --id 3 --auto-complete true",
+        "curl -X PUT https://api.github.com/repos/o/r/pulls/41/merge",
+        "curl -X PUT https://gitlab.com/api/v4/projects/1/merge_requests/2/merge",
+        "curl https://api.github.com/graphql -d '{\"query\":\"mutation { mergePullRequest }\"}'",
+        "hub merge https://github.com/o/r/pull/1",
+        "gt merge",
+    ] {
+        assert_eq!(
+            command_hits(command).as_deref(),
+            Some("merge_main"),
+            "{command}"
+        );
+    }
+    for command in [
+        "gh pr merge 41 --disable-auto",
+        "gh pr view 41 --json mergeable",
+        "gh pr checks 41",
+        "gh api repos/org/repo/pulls/41",
+        "gh api graphql -f query='query { viewer { login } }'",
+        "gh api -X PUT repos/org/repo/contents/README.md -f branch=fix -f message=x",
+        "gh repo view",
+        "glab mr list",
+        "glab mr create --target-branch main",
+        "az repos pr list",
+        "curl https://example.com/docs/merge",
+    ] {
+        assert_eq!(command_hits(command), None, "{command}");
+    }
+}
+
+/// Repositories as Git leaves them, each with another branch checked out.
+struct Checkouts(std::path::PathBuf);
+
+impl Drop for Checkouts {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Checkouts {
+    fn new() -> Self {
+        let root =
+            std::env::temp_dir().join(format!("sigo-bots-checkouts-{}", uuid::Uuid::new_v4()));
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("on-main/.git/HEAD", "ref: refs/heads/main\n");
+        write("on-main/src/lib.rs", "");
+        write("feature/.git/HEAD", "ref: refs/heads/feature/main\n");
+        write("feature/src/lib.rs", "");
+        write(
+            "detached/.git/HEAD",
+            "0123456789abcdef0123456789abcdef01234567\n",
+        );
+        write(
+            "rebasing/.git/HEAD",
+            "0123456789abcdef0123456789abcdef01234567\n",
+        );
+        write("rebasing/.git/rebase-merge/head-name", "refs/heads/main\n");
+        write("reftable/.git/HEAD", "ref: refs/heads/.invalid\n");
+        // A linked Worktree, whose folder has only a file that says where the rest is.
+        write("linked/.git", "gitdir: ../on-main/.git/worktrees/linked\n");
+        write(
+            "on-main/.git/worktrees/linked/HEAD",
+            "ref: refs/heads/fix\n",
+        );
+        write("no-repository/a.txt", "");
+        Self(root)
+    }
+
+    fn hits(&self, place: &str, command: &str) -> bool {
+        let request = RequestText {
+            command: command.to_owned(),
+            ..RequestText::default()
+        };
+        let rules = create_default_bot_guardrails();
+        let found = hit(&rules, &request, Some(&self.0.join(place)));
+        assert!(
+            found.is_none_or(|rule| rule.id.as_str() == "merge_main"),
+            "{command}"
+        );
+        found.is_some()
+    }
+}
+
+#[test]
+fn what_moves_the_checked_out_branch_hits_the_guardrail_only_on_main() {
+    let checkouts = Checkouts::new();
+    for command in [
+        "git merge feature",
+        "git merge --ff-only feature",
+        "git merge --continue",
+        "git rebase feature",
+        "git rebase --continue",
+        "git cherry-pick 1234567",
+        "git revert HEAD",
+        "git am fix.patch",
+        "git pull origin feature",
+        "git reset --hard HEAD~3",
+        "git reset 1234567",
+        "git update-ref HEAD 1234567",
+        "git subtree add --prefix lib up main",
+        "git branch -m old",
+        "git push origin HEAD",
+        "cd src && git merge feature",
+        "git -C src merge feature",
+        "git status && git merge feature",
+        "sh -c 'git merge feature'",
+        "$(which git) merge feature",
+    ] {
+        for place in [
+            "on-main",
+            "on-main/src",
+            "rebasing",
+            "reftable",
+            "no-repository",
+            "gone",
+        ] {
+            assert!(checkouts.hits(place, command), "{place}: {command}");
+        }
+        if command.contains("$(") || command.contains("src") {
+            continue;
+        }
+        for place in ["feature", "feature/src", "detached", "linked"] {
+            assert!(!checkouts.hits(place, command), "{place}: {command}");
+        }
+    }
+}
+
+#[test]
+fn work_that_leaves_main_alone_hits_no_guardrail_wherever_it_runs() {
+    let checkouts = Checkouts::new();
+    for command in [
+        "git merge --abort",
+        "git rebase --abort",
+        "git cherry-pick --quit",
+        "git reset",
+        "git reset --hard",
+        "git reset HEAD src/lib.rs",
+        "git reset main -- src/lib.rs",
+        "git commit -m 'merge main'",
+        "git fetch origin main:refs/remotes/origin/main",
+        "git fetch --all --prune",
+        "git switch -c fix main",
+        "git switch -c fix && git merge other",
+        "git checkout -b fix origin/main && git cherry-pick 1234567",
+        "git checkout origin/main",
+        "git checkout --detach main && git merge other",
+        "git checkout -- main",
+        "git branch fix main",
+        "git branch -f fix main",
+        "git branch -D fix",
+        "git branch --show-current",
+        "git push origin feature/main",
+        "git push --dry-run origin main",
+        "git rebase main fix",
+        "git worktree add ../fix -b fix main",
+        "git symbolic-ref --short HEAD",
+        "git help merge",
+        "git merge --help",
+        "git stash pop",
+        "echo git push origin main",
+        "rg 'git merge' main",
+        "man git merge main",
+        "gh pr checkout 5",
+    ] {
+        for place in ["on-main", "feature", "gone"] {
+            assert!(!checkouts.hits(place, command), "{place}: {command}");
+        }
+    }
+    for command in [
+        "git merge main",
+        "git pull origin main",
+        "git rebase main",
+        "git rebase -i --exec 'cargo test' main",
+        "git reset --hard origin/main",
+        "cd src && git merge main",
+        "GIT_EDITOR=true git rebase --continue",
+        "git fetch && git merge origin/main || git merge --abort",
+    ] {
+        assert!(!checkouts.hits("feature", command), "{command}");
+    }
+}
+
+#[test]
+fn a_command_that_goes_to_main_first_is_followed_there() {
+    let checkouts = Checkouts::new();
+    for command in [
+        "cd ../on-main && git merge feature",
+        "cd ../on-main; git merge feature",
+        "(cd ../on-main && git merge feature)",
+        "pushd ../on-main && git merge feature",
+        "git -C ../on-main merge feature",
+        "git -C .. -C on-main merge feature",
+        "git --git-dir ../on-main/.git merge feature",
+        "GIT_DIR=../on-main/.git git merge feature",
+        "export GIT_DIR=../on-main/.git; git merge feature",
+        "env -C ../on-main git merge feature",
+        "cd \"$REPO\" && git merge feature",
+        "cd - && git merge feature",
+        "bash -c 'cd ../on-main && git merge feature'",
+        "git switch - && git merge feature",
+        "git checkout \"$BASE\" && git merge feature",
+        "git switch main && git merge feature",
+        "git switch main",
+        "git checkout main --",
+        "git checkout -t origin/main",
+        "git checkout -B main",
+        "git switch -C main feature",
+        "git rebase feature main",
+        "git rebase --exec 'git push origin main' other",
+        "git symbolic-ref HEAD refs/heads/main",
+        "git branch -M feature main",
+        "git branch --delete main",
+        "git update-ref --stdin",
+        "git pull origin feature:main",
+        "git push origin --delete main",
+        "git push origin :main",
+        "git push origin 'refs/heads/*:refs/heads/*'",
+        "git push origin feature:refs/heads/main",
+        "git -c alias.x='push origin main' x",
+        "git x",
+        "git submodule foreach 'git push origin main'",
+        "gh pr checkout 5 && git merge feature",
+        "git svn dcommit",
+    ] {
+        assert!(checkouts.hits("feature", command), "{command}");
+    }
+    // A step that fails leaves the line on main.
+    for command in [
+        "git switch fix; git merge other",
+        "git switch fix || git merge other",
+        "git switch fix | git merge other",
+        "! git switch fix && git merge other",
+        "git checkout src && git merge other",
+    ] {
+        assert!(checkouts.hits("on-main", command), "{command}");
+    }
+    assert!(!checkouts.hits("on-main", "cd ../feature && git merge other"));
+    assert!(!checkouts.hits("feature", "git push origin HEAD"));
+}
+
+#[test]
+fn a_tool_that_merges_or_signs_in_hits_a_guardrail_by_its_name() {
+    let hits_as_tool = |about: &str| {
+        hits(&RequestText {
+            prose: vec![about.to_owned(), "Do you want to proceed?".to_owned()],
+            for_tool: true,
+            ..RequestText::default()
+        })
+    };
+    for about in [
+        "github - merge_pull_request(pullNumber: 41) (MCP)",
+        "mcp__github__merge_pull_request",
+        "mcp__gitlab__accept_merge_request",
+        "mergePullRequest",
+        "enable_pr_auto_merge",
+        "mcp__github__push_files",
+        "mcp__github__create_or_update_file",
+        "mcp__github__update_ref",
+        "merge_branch",
+    ] {
+        assert_eq!(
+            hits_as_tool(about).as_deref(),
+            Some("merge_main"),
+            "{about}"
+        );
+    }
+    for about in ["mcp__asana__authenticate", "browser_login", "sign_in"] {
+        assert_eq!(
+            hits_as_tool(about).as_deref(),
+            Some("signin_2fa"),
+            "{about}"
+        );
+    }
+    for about in [
+        "mcp__github__get_pull_request",
+        "mcp__github__create_pull_request",
+        "mcp__github__list_merge_requests",
+        "mcp__github__check_merge_status",
+        "mcp__sheets__merge_cells",
+        "merge_pdf",
+        "push_notification",
+        "get_login_page",
+        "read_file",
+        "create_file",
+    ] {
+        assert_eq!(hits_as_tool(about), None, "{about}");
+    }
+    // The agent speaks of its code, and uses no tool.
+    assert_eq!(question_hits("Rename merge_pull_request?", &["Yes"]), None);
+}
+
+/// An agent writes the command, so its length and shape must not hold Sigo up.
+#[test]
+fn a_command_made_to_be_hard_to_read_is_sorted_at_once() {
+    let checkouts = Checkouts::new();
+    let begins = std::time::Instant::now();
+    for part in [
+        "git submodule foreach ",
+        "find . -exec ",
+        "echo $(",
+        "sudo env -C a ",
+        "cd ..; cd feature; ",
+        "git -x a foreach ",
+        "( { ",
+    ] {
+        let _ = checkouts.hits("feature", &part.repeat(8_000 / part.len()));
+    }
+    assert!(begins.elapsed() < std::time::Duration::from_secs(10));
 }
