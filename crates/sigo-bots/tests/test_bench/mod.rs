@@ -492,6 +492,11 @@ impl TestBench {
         self.root.join("bin/codex")
     }
 
+    /// The same for Claude Code.
+    pub(crate) fn claude_brain_program(&self) -> PathBuf {
+        self.root.join("bin/claude")
+    }
+
     /// Scripts the next `claude` that starts and has no script yet. Several take their scripts in this order.
     pub(crate) fn next_agent(&self, steps: impl IntoIterator<Item = Step>) -> Script {
         let steps: Vec<Value> = steps.into_iter().map(|step| step.to_json()).collect();

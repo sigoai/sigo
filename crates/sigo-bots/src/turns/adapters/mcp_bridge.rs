@@ -31,6 +31,11 @@ use zeroize::Zeroizing;
 
 use crate::turns::provider::BrainToolSpec;
 
+/// The bridge as the command line programs know it.
+pub(crate) const MCP_SERVER_NAME: &str = "sigo";
+/// The environment variable with [`CliMcpBridge::token`].
+pub(crate) const MCP_TOKEN_ENV: &str = "SIGO_MCP_TOKEN";
+
 const MAX_MCP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_MCP_BODY_BYTES: usize = 1024 * 1024;
 
@@ -115,7 +120,7 @@ impl CliMcpBridge {
             std::env::temp_dir().join(format!("sigo-mcp-{}.json", Uuid::new_v4().simple()));
         let config_body = serde_json::json!({
             "mcpServers": {
-                "sigo": {
+                MCP_SERVER_NAME: {
                     "type": "http",
                     "url": url,
                     "headers": {
