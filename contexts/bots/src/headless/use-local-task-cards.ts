@@ -236,7 +236,7 @@ export function deliveryChangeQueryOptions(
 
 export interface ReviewDiff {
   readonly diff: ReviewDiffView;
-  /** Reads the lines of a file that waits for it, also after a read that failed. */
+  /** Shows the lines of a file that waits for it, also after a read that failed, or the rest of them. */
   readonly showFile: (path: string) => void;
 }
 
@@ -246,6 +246,7 @@ export function useReviewDiff(
   { taskId, attemptId, captured }: ReviewChangesRef,
 ): ReviewDiff {
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
   const paths = [...new Set([...eagerDiffPaths(captured), ...asked])];
   const reads = useQueries({
     queries: paths.map((path) => ({
@@ -262,10 +263,11 @@ export function useReviewDiff(
     ]),
   );
   return {
-    diff: reviewDiffView(captured, patches),
+    diff: reviewDiffView(captured, patches, whole),
     showFile(path) {
       const index = paths.indexOf(path);
-      if (index >= 0) void reads[index]?.refetch();
+      if (patches.get(path)?.state === "read") setWhole(new Set([...whole, path]));
+      else if (index >= 0) void reads[index]?.refetch();
       else setAsked(new Set([...asked, path]));
     },
   };

@@ -171,7 +171,17 @@ const DIFF: ReviewDiffView = {
       ],
     },
     { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
-    { path: "apps/checkout/src/pay-icon.png", kind: "picture" },
+    {
+      path: "apps/checkout/tests/run-safari.sh",
+      fact: "Can be run as a program now",
+      kind: "unread",
+      reason: "No lines were changed.",
+    },
+    {
+      path: "apps/checkout/src/pay-icon.png",
+      fact: "Renamed from apps/checkout/src/icon.png",
+      kind: "picture",
+    },
   ],
 };
 

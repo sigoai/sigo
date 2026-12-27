@@ -148,12 +148,12 @@ function showCards(first: Answer) {
         return { tasks: [answer(listed)] };
       }
       if (method === "ReadDeliveryChange") {
-        return {
-          result: {
-            case: "patch",
-            value: `@@ -0,0 +1 @@\n+fixed **${(input as { path: string }).path}**\n`,
-          },
-        };
+        const { path } = input as { path: string };
+        const value =
+          path === "long.ts"
+            ? `@@ -1,4099 +1,4100 @@\n${" same\n".repeat(4099)}+last\n`
+            : `@@ -0,0 +1 @@\n+fixed **${path}**\n`;
+        return { result: { case: "patch", value } };
       }
       if (ANSWERS.has(method)) {
         sent.push({ method, ...input });
@@ -342,6 +342,20 @@ test("a result shows its changes, what the Bot found, and takes a request for ch
       operationId: "click1",
     },
   ]);
+});
+
+test("a long diff says how many lines are missing and shows them on a press", async () => {
+  const long = { path: "long.ts", previousPath: "old.ts", kind: ChangedFileKind.RENAMED };
+  const files = [{ ...long, addedLines: 1, removedLines: 0 }];
+  const evidence = { changes: { ...captured, value: { ...captured.value, files } }, checks: [] };
+  showCards({ ...task, attempts: [{ ...attempt, evidence }] });
+  await review();
+  press(/^View all changes/u);
+  const file = await screen.findByRole("region", { name: "long.ts" });
+  await waitFor(() => expect(file).toHaveTextContent("100 more lines"));
+  expect(file).toHaveTextContent("Renamed from old.ts");
+  press("Show it");
+  expect(file).not.toHaveTextContent("more lines");
 });
 
 test("a newer result turns an open one gray, and leads to itself", async () => {

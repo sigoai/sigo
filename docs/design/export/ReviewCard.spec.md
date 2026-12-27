@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:4125cb2feaca898e`
+- Source hash: `sha256:54017e8a0128b679`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -407,6 +407,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{f.add}}`
             - “+{{f.add}}”
             - “−{{f.del}}”
+          - if `{{f.fact}}`
+            - p “{{f.fact}}”
           - if `{{f.lines}}`
             - div role=“table” aria-label=“Changed lines”
               - each `{{f.lines}}` as `l`
@@ -496,10 +498,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open chat”
 - “Open terminal”
 - “export function PayButton({ total }) {”
+- “New file”
 - “export function usePayClick(pay) {”
+- “Show it”
 - “test('opens within 300 ms', async ({ page }) => {”
 - “This file is long.”
-- “Show it”
+- “Can be run as a program now”
+- “No lines were changed.”
+- “Renamed from apps/checkout/src/icon.png”
 - “A picture. Its lines cannot be shown.”
 - “Tap to show it.”
 - “The result is on branch sigo/fix-safari-pay-click”

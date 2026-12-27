@@ -312,13 +312,17 @@ export interface ReviewDiffHunk {
 }
 
 /** One file of the revision. What cannot be shown says so in its place. */
-export type ReviewFileView = { readonly path: string } & (
+export type ReviewFileView = {
+  readonly path: string;
+  /** What happened to it besides its lines, such as `Renamed from old.ts`. */
+  readonly fact?: string;
+} & (
   | {
       readonly kind: "lines";
       readonly added: number;
       readonly removed: number;
       readonly hunks: readonly ReviewDiffHunk[];
-      /** Changed lines left out at the end; 0 when all are here. */
+      /** Lines left out at the end until the person asks for them; 0 when all are here. */
       readonly cutLines: number;
     }
   /**
@@ -349,6 +353,10 @@ const NO_LINES: Readonly<Record<Exclude<ReviewFileView["kind"], "lines" | "unrea
 export function noLinesText(file: Exclude<ReviewFileView, { kind: "lines" }>): string {
   return file.kind === "unread" ? file.reason : NO_LINES[file.kind];
 }
+
+/** What stands after the lines of a file that is not shown to its end. */
+export const cutLinesText = (count: number): string =>
+  `${count} more ${count === 1 ? "line" : "lines"}`;
 
 export type ReviewDiffView =
   | { readonly state: "loading" }
