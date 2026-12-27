@@ -145,6 +145,12 @@ export function useBotConversationSubscription(
           syncBotSnapshotKey(client);
         }
         if (event.kind === "snapshot" || event.kind === "bots_updated") {
+          const outside = {
+            queryKey: [...botQueryKeys.detail(client.environmentKey, botId), "outside"],
+          };
+          void queryClient
+            .cancelQueries(outside)
+            .then(() => queryClient.invalidateQueries(outside));
           setBotCatalog(queryClient, client.environmentKey, {
             environmentId: client.environmentId,
             revision: event.revision,

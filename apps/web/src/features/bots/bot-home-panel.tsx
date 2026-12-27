@@ -5,8 +5,15 @@ import {
   type BotDocument,
   type BotModelReadiness,
   type BotSummary,
+  type OutsideConversation,
 } from "@sigo/bots/contract";
-import { resultChanges, unreadTasks, type ReviewChangesRef } from "@sigo/bots/headless";
+import {
+  useOutsideList,
+  type OutsideWindow,
+  resultChanges,
+  unreadTasks,
+  type ReviewChangesRef,
+} from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import {
   use,
@@ -40,6 +47,7 @@ import { BotHomeMaterialsTab } from "./bot-home-materials.tsx";
 import { BotHomeTasksTab } from "./bot-home-tasks.tsx";
 import type { BotHomeTab, BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
+import { OutsideList, OutsidePage } from "./bot-outside-conversation.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 import { BotActionsMenu, BotSettingsView } from "./bot-settings-view.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
@@ -145,6 +153,8 @@ export function BotHomePanel({
   tasks,
   livePreview,
   documents,
+  outsideConversations = [],
+  savedOutside,
   savingDocument,
   updatingBot,
   updatingPolicy,
@@ -171,6 +181,8 @@ export function BotHomePanel({
   tasks: BotHomeLocalTasks;
   livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   documents: readonly BotDocument[];
+  outsideConversations?: readonly OutsideConversation[] | undefined;
+  savedOutside?: readonly OutsideWindow[] | undefined;
   savingDocument: boolean;
   updatingBot: boolean;
   updatingPolicy: boolean;
@@ -206,6 +218,29 @@ export function BotHomePanel({
   const page = view.tab === "materials" ? view.page : undefined;
   const openedDocument =
     page?.kind === "document" ? documents.find((doc) => doc.kind === page.doc) : undefined;
+  const conversations = useOutsideList(
+    tasks.target,
+    bot.id,
+    outsideConversations,
+    !tasks.place.live,
+  );
+  const outside = page?.kind === "outside" && conversations.find(({ id }) => id === page.id);
+  const openList = () => onViewChange({ tab: "materials", page: { kind: "outsideList" } });
+  const list = (
+    <OutsideList
+      botName={bot.name}
+      conversations={conversations}
+      offline={!tasks.place.live}
+      all={page?.kind === "outsideList"}
+      onShowAll={openList}
+      onOpen={(id) =>
+        onViewChange({
+          tab: "materials",
+          page: { kind: "outside", id, fromList: page?.kind === "outsideList" },
+        })
+      }
+    />
+  );
   const backToMaterials = () => onViewChange({ tab: "materials" });
   const openSkill = (slug: string) =>
     onViewChange({ tab: "materials", page: { kind: "skill", slug } });
@@ -229,7 +264,28 @@ export function BotHomePanel({
   }
 
   let content: ReactNode;
-  if (openedDocument) {
+  if (page?.kind === "outsideList") {
+    content = (
+      <>
+        <BotHomeCardBar onBack={backToMaterials}>
+          <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Outside conversations</h2>
+        </BotHomeCardBar>
+        <BotHomeCardBody>{list}</BotHomeCardBody>
+      </>
+    );
+  } else if (outside && page?.kind === "outside") {
+    content = (
+      <OutsidePage
+        key={outside.id}
+        bot={bot}
+        target={tasks.target}
+        outside={outside}
+        offline={!tasks.place.live}
+        saved={savedOutside?.find(({ id }) => id === outside.id)}
+        onBack={page.fromList ? openList : backToMaterials}
+      />
+    );
+  } else if (openedDocument) {
     content = (
       <BotDocumentView
         key={openedDocument.kind}
@@ -322,6 +378,7 @@ export function BotHomePanel({
                 busyPreviewAttemptId={livePreview.busyAttemptId}
                 documents={documents}
                 savingDocument={savingDocument}
+                outsideSection={list}
                 skillsSection={
                   <BotSkillsSection
                     environmentId={bot.environmentId}

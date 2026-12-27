@@ -6,6 +6,7 @@ import { BotDocumentView } from "../../features/bots/bot-document-view.tsx";
 import { BotHomeCardBody } from "../../features/bots/bot-home-card.tsx";
 import { BotHomeMaterialsTab } from "../../features/bots/bot-home-materials.tsx";
 import { BotHomeTasksTab } from "../../features/bots/bot-home-tasks.tsx";
+import { OutsideList } from "../../features/bots/bot-outside-conversation.tsx";
 import { SkillList } from "../../features/skills/bot-skill-rows.tsx";
 import { SkillDetailSurface } from "../../features/skills/skill-detail-surface.tsx";
 import { skillDetail, skillSummary, skillVersion } from "../../features/skills/skill-fixtures.ts";
@@ -22,6 +23,38 @@ const NOW = GALLERY_NOW.getTime();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
+const conversations = [
+  {
+    title: "The payout export times out",
+    sourceLabel: "#eng (Telegram)",
+    lastActivityAt: NOW - 13 * MIN,
+  },
+  {
+    title: "Which test covers the Safari button?",
+    sourceLabel: "Payments (Telegram)",
+    lastActivityAt: NOW - 26 * MIN,
+  },
+  {
+    title: "Who looks at the checkout changes this week?",
+    sourceLabel: "#eng (Telegram)",
+    lastActivityAt: NOW - 2 * HOUR,
+  },
+  {
+    title: "Why did some receipts arrive twice after the change?",
+    sourceLabel: "Payments (Telegram)",
+    lastActivityAt: NOW - DAY,
+  },
+  {
+    title: "Release notes for 0.2.0",
+    sourceLabel: "#eng (Telegram)",
+    lastActivityAt: NOW - 7 * DAY,
+  },
+  {
+    title: "Can we still support Safari 15?",
+    sourceLabel: "Checkout beta (Telegram)",
+    lastActivityAt: NOW - 16 * DAY,
+  },
+].map((item, i) => ({ ...item, id: String(i), working: i === 0, ended: i === 5 }));
 
 const IRIS: BotSummary = {
   id: "bot_iris",
@@ -299,6 +332,16 @@ function BotMaterialsGallery() {
               onOpenPreview={noop}
               documents={DOCUMENTS}
               savingDocument={false}
+              outsideSection={
+                <OutsideList
+                  botName="Iris"
+                  conversations={conversations}
+                  offline={false}
+                  all={false}
+                  onShowAll={noop}
+                  onOpen={noop}
+                />
+              }
               skillsSection={
                 <SkillList
                   skills={SKILLS}
@@ -321,6 +364,16 @@ function BotMaterialsGallery() {
               bot={{ ...IRIS, memoryNoteCount: 0 }}
               results={[]}
               onOpenChanges={noop}
+              outsideSection={
+                <OutsideList
+                  botName="Iris"
+                  conversations={[]}
+                  offline={false}
+                  all={false}
+                  onShowAll={noop}
+                  onOpen={noop}
+                />
+              }
               documents={NEW_DOCUMENTS}
               savingDocument={false}
               skillsSection={
@@ -338,6 +391,23 @@ function BotMaterialsGallery() {
             />
           </BotHomeCardBody>
         </RailCard>
+      </GalleryState>
+
+      <GalleryState title="Outside conversations" code="view=outside|outsideOffline">
+        {[false, true].map((offline) => (
+          <RailCard key={String(offline)}>
+            <BotHomeCardBody>
+              <OutsideList
+                botName="Iris"
+                conversations={conversations}
+                offline={offline}
+                all
+                onShowAll={noop}
+                onOpen={noop}
+              />
+            </BotHomeCardBody>
+          </RailCard>
+        ))}
       </GalleryState>
 
       <GalleryState title="Rules and Memory" code="view=rules|memory">

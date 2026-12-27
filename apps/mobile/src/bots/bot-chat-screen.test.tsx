@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
-import { headerSubviews, stackItemHeader } from "../page-header/testing.ts";
+import { barItem, headerSubviews, pressMenuRow, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
@@ -414,6 +414,10 @@ describe("BotChatScreen (IOSBotChat)", () => {
       );
 
     render();
+
+    const more = barItem(stackItemHeader(root.container, "bot-iris"), "More");
+    act(() => pressMenuRow(more, "Outside conversations"));
+    expect(byTestId(root, "bot-outside-list")).toBeDefined();
 
     const history = byTestId(root, "bot-msg-assistant-2");
     expect(

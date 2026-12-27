@@ -22,6 +22,7 @@ import {
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
+import { useSheet } from "../ui/index.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
@@ -31,6 +32,7 @@ import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-c
 import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
+import { BotOutsideSheet, BotOutsidePage } from "./bot-outside-conversation.tsx";
 import { ConnectorsRow } from "./connectors/connectors-sheet.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
@@ -93,6 +95,13 @@ export function BotChatScreen({
     botId,
   });
   const homeSheet = useBotHomeSheet(tablet, setDraft);
+  const outsideSheet = useSheet<string>();
+  const [outsideId, setOutsideId] = useState<string>();
+  function openOutsideList() {
+    void outsideSheet.present().then((outcome) => {
+      if (outcome.status === "confirmed") setOutsideId(outcome.value);
+    });
+  }
   const [notice, setNotice] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [changes, setChanges] = useState<ReviewChangesRef>();
@@ -221,6 +230,22 @@ export function BotChatScreen({
   const { barInset } = usePageHeader({
     ...(name !== undefined && { title: name }),
     ...(nameCapsule && { titleView: nameCapsule }),
+    ...(bot && {
+      right: [
+        {
+          kind: "menu",
+          icon: "ellipsis-horizontal",
+          accessibilityLabel: "More",
+          actions: [
+            {
+              title: "Outside conversations",
+              icon: "chatbubbles-outline",
+              onPress: openOutsideList,
+            },
+          ],
+        },
+      ],
+    }),
     scrolled,
   });
 
@@ -419,6 +444,28 @@ export function BotChatScreen({
           onClose: livePreview.close,
         }}
       />
+      {bot && (
+        <BotOutsideSheet
+          controller={outsideSheet}
+          botName={bot.name}
+          conversations={state.outsideConversations}
+          offline={readOnly}
+          now={now}
+        />
+      )}
+      {bot && outsideId && conv.outsideTarget && (
+        <BotOutsidePage
+          key={outsideId}
+          bot={bot}
+          target={conv.outsideTarget}
+          conversations={state.outsideConversations}
+          saved={conv.savedOutside}
+          id={outsideId}
+          offline={readOnly}
+          now={now}
+          onBack={() => setOutsideId(undefined)}
+        />
+      )}
       {connectorCards.sheet}
       {changes && (
         <LocalTaskChangesPage

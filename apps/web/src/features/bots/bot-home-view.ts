@@ -4,7 +4,9 @@ import type { BotDocumentKind } from "@sigo/bots/contract";
 export type BotMaterialsPage =
   | { readonly kind: "document"; readonly doc: BotDocumentKind }
   | { readonly kind: "skill"; readonly slug: string }
-  | { readonly kind: "importSkill" };
+  | { readonly kind: "importSkill" }
+  | { readonly kind: "outsideList" }
+  | { readonly kind: "outside"; readonly id: string; readonly fromList: boolean };
 
 /** What a link asks of the Connectors of a Bot: to show them, or to add one. */
 export const BOT_CONNECTORS_REQUESTS = ["show", "add"] as const;

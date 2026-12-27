@@ -264,6 +264,12 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
               tasks={localTasks}
               livePreview={livePreview}
               documents={documents}
+              outsideConversations={view.outsideConversations}
+              savedOutside={
+                controller.read?.source === "snapshot"
+                  ? controller.read.snapshot.outsideConversations
+                  : undefined
+              }
               modelReadiness={view.modelReadiness}
               cloudUsage={cloudUsage.data}
               canReadLive={canReadLive}

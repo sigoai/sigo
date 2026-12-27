@@ -61,7 +61,7 @@ export type BotConversationItem =
       readonly botId: string;
       readonly conversationId: string;
       readonly seq: number;
-      readonly code: "created" | "paused" | "resumed" | "migrated" | "stopped";
+      readonly code: "created" | "paused" | "resumed" | "migrated" | "stopped" | "context_reset";
       readonly text: string;
       readonly createdAt: number;
     }
@@ -123,7 +123,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       botId: botIdSchema,
       conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
-      code: z.enum(["created", "paused", "resumed", "migrated", "stopped"]),
+      code: z.enum(["created", "paused", "resumed", "migrated", "stopped", "context_reset"]),
       text: z.string().min(1).max(400),
       createdAt: z.number().int(),
     }),

@@ -1,5 +1,10 @@
-import type { BotDocument, BotModelReadiness, BotSummary } from "@sigo/bots/contract";
-import { freshStartCopy, type FreshStart } from "@sigo/bots/headless";
+import type {
+  BotDocument,
+  BotModelReadiness,
+  BotSummary,
+  OutsideConversation,
+} from "@sigo/bots/contract";
+import { freshStartCopy, type FreshStart, type OutsideWindow } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useState } from "react";
@@ -25,6 +30,8 @@ interface BotChatHomeProps {
   readonly tasks: BotHomeLocalTasks;
   readonly livePreview: ReturnType<typeof useLivePreview>;
   readonly documents: readonly BotDocument[];
+  readonly outsideConversations: readonly OutsideConversation[];
+  readonly savedOutside: readonly OutsideWindow[] | undefined;
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly cloudUsage: CloudUsageSummary | undefined;
   readonly canReadLive: boolean;
@@ -53,6 +60,8 @@ export function BotChatHome({
   tasks,
   livePreview,
   documents,
+  outsideConversations,
+  savedOutside,
   modelReadiness,
   cloudUsage,
   canReadLive,
@@ -81,6 +90,8 @@ export function BotChatHome({
         tasks={tasks}
         livePreview={livePreview}
         documents={documents}
+        outsideConversations={outsideConversations}
+        savedOutside={savedOutside}
         savingDocument={savingDocument}
         updatingBot={updatingBot}
         updatingPolicy={updatingPolicy}
