@@ -17,6 +17,7 @@
         "$TURBO_ROOT$/crates/sigo-terminal-input/**",
         "$TURBO_ROOT$/crates/sigo-terminal-machine/**",
         "$TURBO_ROOT$/crates/sigo-terminal-renderer/**",
+        "$TURBO_ROOT$/crates/sigo-types/**",
         "$TURBO_ROOT$/tooling/ghostty/**"
       ],
       "outputs": ["wasm/**"],

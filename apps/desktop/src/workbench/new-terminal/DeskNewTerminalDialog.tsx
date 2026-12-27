@@ -1,5 +1,5 @@
-import type { LayoutCommand } from "sigo-native";
 import { type Accessor, computed, effect, signal, View } from "nsh";
+import type { LayoutCommand } from "sigo-native";
 import { type AgentAvailabilityVm, type SidebarSpacesSliceVm, SigoLayout } from "sigo-native";
 
 import { spaceRefKey } from "../../shell/space-ref.ts";

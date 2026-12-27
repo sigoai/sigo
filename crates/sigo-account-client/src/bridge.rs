@@ -959,18 +959,20 @@ mod tests {
 
     #[test]
     fn open_terminal_accepts_an_implicit_local_target_but_requires_a_terminal() {
-        let frame = |terminal_id: &str, environment_id: &str, core_id: &str| WebToNative {
-            request_id: String::new(),
-            payload: Some(web_to_native::Payload::OpenTerminalPane(
-                sigo_protocol::desktop_bridge::v1::OpenTerminalPaneIntent {
-                    terminal_id: terminal_id.into(),
-                    environment_id: environment_id.into(),
-                    core_id: core_id.into(),
-                    peek: false,
-                },
-            )),
-        }
-        .encode_to_vec();
+        let frame = |terminal_id: &str, environment_id: &str, core_id: &str| {
+            WebToNative {
+                request_id: String::new(),
+                payload: Some(web_to_native::Payload::OpenTerminalPane(
+                    sigo_protocol::desktop_bridge::v1::OpenTerminalPaneIntent {
+                        terminal_id: terminal_id.into(),
+                        environment_id: environment_id.into(),
+                        core_id: core_id.into(),
+                        peek: false,
+                    },
+                )),
+            }
+            .encode_to_vec()
+        };
         assert_eq!(
             decode_bridge_incoming(&frame("t7", "", "")).unwrap(),
             BridgeIncoming::OpenTerminalPane {

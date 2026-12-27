@@ -156,11 +156,7 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
         timeout: 10_000,
       })
       .toEqual(
-        expect.arrayContaining([
-          "workbench.terminal-streams",
-          "layout.subscription",
-          "projection",
-        ]),
+        expect.arrayContaining(["workbench.terminal-streams", "layout.subscription", "projection"]),
       );
     await expect
       .poll(async () => (await session!.client.paneMetrics("pane-0")).renderThreadAlive, {

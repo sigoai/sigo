@@ -49,7 +49,9 @@ mount(() => (
         <Button
           testID="open-palette"
           label="Palette"
-          onPress={() => shortcuts.set({ ...shortcuts(), palette: { open: true, actionsOpen: false } })}
+          onPress={() =>
+            shortcuts.set({ ...shortcuts(), palette: { open: true, actionsOpen: false } })
+          }
         />
       </View>
     )}

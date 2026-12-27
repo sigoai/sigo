@@ -47,11 +47,10 @@ export function executePaletteRowActivation(params: {
   if (row.itemKind === "space") {
     const { environmentId, coreId, targetId } = row;
     void SigoLayout.dispatch({
-        type: "selectSpace",
-        spaceId: targetId,
-        ...(coreId !== null && { target: { environmentId, coreId } }),
-      },
-    ).catch((error: unknown) => {
+      type: "selectSpace",
+      spaceId: targetId,
+      ...(coreId !== null && { target: { environmentId, coreId } }),
+    }).catch((error: unknown) => {
       toast({
         title: `Could not open ${row.fullTitle}`,
         description: error instanceof Error ? error.message : "Check its Computer and try again.",
@@ -79,8 +78,11 @@ export function executePaletteRowActivation(params: {
   }
   if (row.itemKind === "terminal" || row.itemKind === "inbox") {
     if (alternate) {
-      void SigoLayout.dispatch({ type: "splitPane", direction: "right", terminal: row.targetId },
-      ).catch(() => {
+      void SigoLayout.dispatch({
+        type: "splitPane",
+        direction: "right",
+        terminal: row.targetId,
+      }).catch(() => {
         toast({
           title: "Could not open the terminal beside this pane. Open it on its own instead.",
           tone: "danger",

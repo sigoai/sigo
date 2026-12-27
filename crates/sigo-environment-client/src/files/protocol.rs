@@ -21,7 +21,18 @@ use sigo_protocol::files::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::id::{FilesSessionId, OperationId, SpaceId};
 
-use super::{FilesWatchStreamPort, FilesWatchEvent, FilesWatchChangesStreamPort, FilesSearchStreamPort, FilesWatchChangesEvent, FilesSearchBatchInfo, FilesTarget, FilesTerminalSource, FilesTerminalTarget, FilesTerminalResolveModeInfo, FilesTerminalTargetKind, FilesReadPurpose, FilesHelloInfo, FilesRootInfo, OpenRootForFileInfo, ResolveTerminalPathInfo, ListDirInfo, FilesReadFileResult, FilesReadFileMetaInfo, FilesReadDiffResult, FilesDiffMetaInfo, FilesRootKindInfo, FilesEntryKindInfo, FilesDirEntryInfo, FilesFileKindInfo, FilesWatchFileChangeInfo, FilesWatchEventKindInfo, FilesAgentWriteInfo, FilesChangesSnapshotInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesDiffStatusInfo, FilesDiffBodyInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo, FilesSearchEntryInfo, FilesSearchMatchSpanInfo};
+use super::{
+    FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
+    FilesDiffBodyInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo,
+    FilesDiffMetaInfo, FilesDiffStatusInfo, FilesDirEntryInfo, FilesEntryKindInfo,
+    FilesFileKindInfo, FilesHelloInfo, FilesReadDiffResult, FilesReadFileMetaInfo,
+    FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchBatchInfo,
+    FilesSearchEntryInfo, FilesSearchMatchSpanInfo, FilesSearchStreamPort, FilesTarget,
+    FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
+    FilesTerminalTargetKind, FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent,
+    FilesWatchEventKindInfo, FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo,
+    OpenRootForFileInfo, ResolveTerminalPathInfo,
+};
 
 pub(crate) struct RpcFilesWatchStream {
     inner: Box<dyn RpcResponseStreamPort>,

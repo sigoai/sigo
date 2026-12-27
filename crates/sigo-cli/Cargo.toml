@@ -27,7 +27,15 @@ sigo-channel.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-git.workspace = true
 sigo-inbox.workspace = true
-sigo-platform = { workspace = true, features = ["private-file", "worker", "digest", "host", "keychain", "process", "tty"] }
+sigo-platform = { workspace = true, features = [
+  "private-file",
+  "worker",
+  "digest",
+  "host",
+  "keychain",
+  "process",
+  "tty",
+] }
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-release.workspace = true

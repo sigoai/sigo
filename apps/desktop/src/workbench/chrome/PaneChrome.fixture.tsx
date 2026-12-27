@@ -2,7 +2,6 @@ import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
-  type PaneChromeSliceVm,
   type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoShell,
@@ -22,15 +21,14 @@ import {
   ToastViewport,
 } from "../../ui/index.ts";
 import {
+  makeFixtureFirstSlice,
   makeFixtureLivePane,
-  makeFixturePaneSlice,
-  mapBootToFixtureSlice,
+  makeFixtureSecondSlice,
+  makeFixtureSurroundings,
   readPaneFixtureBoot,
 } from "./pane-chrome-fixture-data.ts";
 import { type PaneTransferNotice } from "./pane-chrome-model.ts";
-import { NO_PANE_SPACE } from "./pane-space.ts";
 import { PaneChrome } from "./PaneChrome.tsx";
-import type { PaneSurroundings } from "./PaneTitleRow.tsx";
 
 /**
  * Screenshot & interactive test fixture for `PaneCard` (`docs/design/PaneCard.dc.html`, SIGO-1118).
@@ -63,52 +61,10 @@ export const FIXTURE_STATES = [
 ] as const;
 
 const boot = await readPaneFixtureBoot();
-const around: PaneSurroundings = {
-  space: () => ({
-    ...NO_PANE_SPACE,
-    name: "sigo",
-    branch: "main",
-    worktrees: [{ spaceId: "space-1", label: "main", current: true }],
-  }),
-  split: () => boot.interactive,
-  tucked: () => [],
-  files: {
-    showChanges: () => undefined,
-    changes: () => ({ added: 12, removed: 3 }),
-  },
-};
+const around = makeFixtureSurroundings(boot);
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
-const sliceP1 = signal<PaneChromeSliceVm>(
-  boot.interactive
-    ? makeFixturePaneSlice({
-        paneId: "p1",
-        title: "Claude refactor",
-        program: {
-          programKey: "claude",
-          programName: "Claude Code",
-          isAgent: true,
-          agentState: "Idle",
-          chatAvailable: true,
-        },
-      })
-    : mapBootToFixtureSlice(boot),
-);
-const sliceP2 = signal<PaneChromeSliceVm>(
-  makeFixturePaneSlice({
-    paneId: "p2",
-    terminalId: "t3",
-    title: "Database migration",
-    program: {
-      programKey: null,
-      programName: "zsh",
-      isAgent: false,
-      agentState: "Needs you",
-      chatAvailable: false,
-    },
-    focused: false,
-    location: { isRemoteMachine: true, machineName: "vps-tokyo" },
-  }),
-);
+const sliceP1 = signal(makeFixtureFirstSlice(boot));
+const sliceP2 = signal(makeFixtureSecondSlice());
 const livePanes = signal<PaneSummarySnapshot[]>([
   makeFixtureLivePane({ paneId: "p1", terminalId: "t1" }),
   makeFixtureLivePane({ paneId: "p2", terminalId: "t3", focused: false, isRemoteMachine: true }),

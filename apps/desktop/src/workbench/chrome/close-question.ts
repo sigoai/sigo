@@ -16,7 +16,8 @@ let asked = 0;
  */
 export function askBeforeClosing(
   layout: Accessor<LayoutShellSnapshot>,
-  dispatch: (intent: Parameters<typeof SigoLayout.dispatch>[0]) => Promise<unknown> = (intent) => SigoLayout.dispatch(intent),
+  dispatch: (intent: Parameters<typeof SigoLayout.dispatch>[0]) => Promise<unknown> = (intent) =>
+    SigoLayout.dispatch(intent),
 ): void {
   effect(() => {
     const question = layout().closeQuestion;

@@ -1,6 +1,9 @@
 import { Storage } from "nsh";
 import type { PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
 
+import { NO_PANE_SPACE } from "./pane-space.ts";
+import type { PaneSurroundings } from "./PaneTitleRow.tsx";
+
 export interface PaneFixtureBoot {
   readonly interactive: boolean;
   readonly theme: "dark" | "light";
@@ -151,4 +154,54 @@ export async function readPaneFixtureBoot(): Promise<PaneFixtureBoot> {
   } catch {
     return DEFAULT_PANE_FIXTURE_BOOT;
   }
+}
+
+export function makeFixtureSurroundings(boot: PaneFixtureBoot): PaneSurroundings {
+  return {
+    space: () => ({
+      ...NO_PANE_SPACE,
+      name: "sigo",
+      branch: "main",
+      worktrees: [{ spaceId: "space-1", label: "main", current: true }],
+    }),
+    split: () => boot.interactive,
+    tucked: () => [],
+    files: {
+      showChanges: () => undefined,
+      changes: () => ({ added: 12, removed: 3 }),
+    },
+  };
+}
+
+export function makeFixtureFirstSlice(boot: PaneFixtureBoot): PaneChromeSliceVm {
+  return boot.interactive
+    ? makeFixturePaneSlice({
+        paneId: "p1",
+        title: "Claude refactor",
+        program: {
+          programKey: "claude",
+          programName: "Claude Code",
+          isAgent: true,
+          agentState: "Idle",
+          chatAvailable: true,
+        },
+      })
+    : mapBootToFixtureSlice(boot);
+}
+
+export function makeFixtureSecondSlice(): PaneChromeSliceVm {
+  return makeFixturePaneSlice({
+    paneId: "p2",
+    terminalId: "t3",
+    title: "Database migration",
+    program: {
+      programKey: null,
+      programName: "zsh",
+      isAgent: false,
+      agentState: "Needs you",
+      chatAvailable: false,
+    },
+    focused: false,
+    location: { isRemoteMachine: true, machineName: "vps-tokyo" },
+  });
 }

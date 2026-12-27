@@ -1061,7 +1061,7 @@ impl RuntimeSupervisor {
         .unwrap_or_else(|| Err(Self::stopped_error().into()))
     }
 
-    /// Variant of [`Self::forward_rpc_stream`] bound to a per-call [`CancellationToken`].
+    /// Forwards a streaming RPC, bound to a per-call [`CancellationToken`].
     pub async fn forward_rpc_stream_with_token(
         &self,
         incoming: MuxStream,

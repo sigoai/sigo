@@ -64,7 +64,7 @@ ROOT=$(bash tooling/accept/isolated-core.sh up) && . "$ROOT/env.sh"
 hc run --bg --no-parent --no-notify --name other-terminal /bin/sleep 120
 ```
 
-Local core resolution order (`crates/sigo-daemon/src/core_manage.rs`):
+Local core resolution order (`crates/sigo-environment/src/core_manage.rs`):
 
 1. Explicit `HC_SOCKET` (must be an absolute path).
 2. Persisted user selection in `$SIGO_STATE_DIR/environment.sqlite` (stays pinned even if offline so the user can choose another socket).

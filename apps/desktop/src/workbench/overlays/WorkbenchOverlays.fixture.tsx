@@ -90,7 +90,9 @@ function setPaneSearchOpen(searchOpen: boolean) {
   const current = shellSnap();
   shellSnap.set({
     ...current,
-    panes: current.panes.map((pane) => ({ ...pane, search: { ...pane.search, open: searchOpen } })),
+    panes: current.panes.map((pane) =>
+      Object.assign({}, pane, { search: { ...pane.search, open: searchOpen } }),
+    ),
   });
 }
 

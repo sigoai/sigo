@@ -61,9 +61,10 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     ).toEqual(["no-loopback-cookie-origin"]);
 
     expect(
-      scanFileContent("crates/sigo-environment-store/src/store.rs", 'let p = "local-credential.json";').map(
-        (v) => v.ruleId,
-      ),
+      scanFileContent(
+        "crates/sigo-environment-store/src/store.rs",
+        'let p = "local-credential.json";',
+      ).map((v) => v.ruleId),
     ).toEqual(["no-loopback-cookie-files"]);
 
     expect(

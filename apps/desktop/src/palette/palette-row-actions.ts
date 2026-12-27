@@ -195,8 +195,9 @@ function closeTerminalPane(params: PaletteItemActionParams): void {
   if (paneId === layout?.focusedPaneId) closePalette(params);
   else onDismiss();
   if (!paneId) return;
-  void SigoLayout.dispatch({ type: "closePane", paneId, disposition: "keep" },
-  ).catch(toastFailure("Could not close the pane. Try again."));
+  void SigoLayout.dispatch({ type: "closePane", paneId, disposition: "keep" }).catch(
+    toastFailure("Could not close the pane. Try again."),
+  );
 }
 
 /** Runs `act` on the Space of the row, once the palette is closed. */
