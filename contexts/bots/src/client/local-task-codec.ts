@@ -292,6 +292,7 @@ function decodeRequest(proto: ProtoAttemptRequest): AgentRequest {
     askedAt: proto.askedAt,
     ...(proto.answeredAt !== undefined && { answeredAt: proto.answeredAt }),
     cut: proto.cut,
+    ...(proto.agentNotSignedIn && { agentNotSignedIn: true }),
   };
 }
 

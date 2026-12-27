@@ -216,6 +216,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
         state: state.into(),
         can_approve: approvable(&asked).is_some(),
         cut: asked.cut,
+        agent_not_signed_in: asked.is_not_signed_in(),
         about: asked.about,
         command: asked.command,
         files: asked

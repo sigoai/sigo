@@ -655,6 +655,17 @@ test.each([
   expect(computer.opened).toMatchObject([{ coreId: "core", terminalId: "term" }]);
 });
 
+test("the card of an agent that is not signed in says so instead of showing its screen", async () => {
+  const shown = { kind: AgentRequestKind.SCREEN, questions: [], about: "Not logged in" };
+  showCards({
+    ...asking,
+    agentRequests: [{ ...question, ...shown, agentNotSignedIn: true }],
+  });
+  const card = await asked("The agent is not signed in");
+  expect(card).toHaveTextContent("Open its terminal and sign in there. Then tell it to go on.");
+  expect(card).not.toHaveTextContent("Not logged in");
+});
+
 test("a request to a computer that is offline waits", async () => {
   const computer = showCards(asking);
   await asked("Which color?");

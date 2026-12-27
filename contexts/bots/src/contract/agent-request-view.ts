@@ -28,7 +28,11 @@ export type AgentRequestAsk =
   /** A Guardrail stopped it. The owner approves or declines, and picks no option. */
   | { readonly kind: "approval"; readonly question: string }
   /** Sigo cannot show or press all of it, so it is answered in the terminal. */
-  | { readonly kind: "terminal" };
+  | {
+      readonly kind: "terminal";
+      /** It asks nothing: nobody is signed in to the agent. */
+      readonly notSignedIn?: boolean;
+    };
 
 export type AgentRequestStateView =
   | { readonly state: "open"; readonly delivery: AnswerDelivery<AgentRequestReply["kind"]> }
@@ -64,7 +68,7 @@ export function requestTitle({ ask }: AgentRequestView, step = 0): string {
     case "approval":
       return ask.question || "Allow this?";
     case "terminal":
-      return "Answer the agent in its terminal";
+      return ask.notSignedIn ? "The agent is not signed in" : "Answer the agent in its terminal";
   }
 }
 
@@ -72,6 +76,7 @@ export function requestTitle({ ask }: AgentRequestView, step = 0): string {
 export function requestExplanation({ ask, guardrail }: AgentRequestView): string | undefined {
   const rule = guardrail && `${guardrail}: always asks you first.`;
   if (ask.kind !== "terminal") return rule;
+  if (ask.notSignedIn) return "Open its terminal and sign in there. Then tell it to go on.";
   const why = "Sigo cannot show all of this request, so it cannot be answered here.";
   return rule ? `${rule} ${why}` : why;
 }

@@ -915,6 +915,8 @@ message AttemptRequest {
   // Something is too long and left out here. Only the terminal shows all of it, so it is answered
   // there.
   bool cut = 17;
+  // A screen that says only that the agent is not signed in. A person signs in there; nothing is asked.
+  bool agent_not_signed_in = 18;
 }
 
 message LocalTask {
