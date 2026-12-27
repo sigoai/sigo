@@ -110,6 +110,17 @@ export interface WorkspaceMutationContext {
 
 export type WorkspaceMutationHandler = (ctx: WorkspaceMutationContext, payload: unknown) => unknown;
 
+/**
+ * The lowest role that may send a mutation (ADR-0112). `owner` is not one: what only an Owner may do
+ * depends on the row, so the handler decides it from `actorRole`.
+ */
+export type WorkspaceMutationMinimumRole = Exclude<WorkspaceRole, "owner">;
+
+export interface WorkspaceMutationDeclaration {
+  readonly minimumRole: WorkspaceMutationMinimumRole;
+  readonly handler: WorkspaceMutationHandler;
+}
+
 export interface WorkspaceQueryContext {
   readonly workspaceId: string;
   readonly workspaceKey: string;
@@ -255,7 +266,10 @@ export interface WorkspaceContentModule {
   /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
   readonly syncContract?: WorkspaceSyncContractPart | undefined;
   readonly migrations?: NamespaceMigrationSet | undefined;
-  readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
+  /** A bare handler needs at least a Member; declare `minimumRole` to open a mutation to Guests. */
+  readonly mutations?:
+    | Readonly<Record<string, WorkspaceMutationHandler | WorkspaceMutationDeclaration>>
+    | undefined;
   readonly readSnapshot?:
     | ((
         tx: SqliteExecutor,
@@ -314,7 +328,7 @@ export interface WorkspaceStoreKernelOptions {
 export interface WorkspaceStoreKernelRuntime {
   readonly store: SqliteStore;
   readonly modules: readonly WorkspaceContentModule[];
-  readonly mutationHandlers: ReadonlyMap<string, WorkspaceMutationHandler>;
+  readonly mutations: ReadonlyMap<string, WorkspaceMutationDeclaration>;
   readonly queryHandlers: ReadonlyMap<string, WorkspaceQueryHandler>;
   readonly now: () => number;
   readonly sync: SyncStore;

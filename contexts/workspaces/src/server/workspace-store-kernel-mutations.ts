@@ -24,6 +24,7 @@ export function executeWorkspaceMutation(
   },
 ): Promise<WorkspaceMutateOutput> {
   const lifecycleEvents: WorkspaceEntityLifecycleEvent[] = [];
+  const mutation = runtime.mutations.get(input.type);
   return runtime.sync.mutate({
     actorAccountId: input.accountId,
     mutationId: input.mutationId,
@@ -31,7 +32,7 @@ export function executeWorkspaceMutation(
     excludeSocketId: input.excludeSocketId,
     authorize: (tx) => {
       const access = readWorkspaceAccess(tx, input.accountId);
-      if (access.role === "guest") {
+      if (access.role === "guest" && mutation?.minimumRole !== "guest") {
         throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
       }
       if (!input.internal && input.mutationId.startsWith("room:")) {
@@ -44,11 +45,10 @@ export function executeWorkspaceMutation(
     },
     apply: (context, access) => {
       const { tx, now } = context;
-      const handler = runtime.mutationHandlers.get(input.type);
-      if (!handler) {
+      if (!mutation) {
         throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown mutation type: ${input.type}`);
       }
-      return handler(
+      return mutation.handler(
         {
           ...context,
           workspaceId: access.workspaceId,
