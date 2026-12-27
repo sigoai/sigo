@@ -40,7 +40,12 @@ test("Appearance changes both windows and remembers preferences when Settings re
 });
 
 test("the main window is out of focus only while Settings is in front of it", async () => {
-  const app = await open("../../App.tsx", { platform: "macos" });
+  // The test files run at once and share what is stored, so the press below must not hide the
+  // sidebar of the others.
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    modules: { "sigo-native": { "SigoSidebarChrome.toggleSidebar": () => {} } },
+  });
   await app.waitFor("id:desktop-shell-root");
   expect(app.shows("id:desk-out-of-focus")).toBe(false);
   await app.press("id:sidebar-settings");
@@ -55,7 +60,4 @@ test("the main window is out of focus only while Settings is in front of it", as
   await app.waitFor("id:desk-out-of-focus");
   await app.window("settings").pressClose();
   expect(app.shows("id:desk-out-of-focus")).toBe(false);
-  // The native side would keep the sidebar hidden for the next test.
-  await app.press("id:workbench-sidebar-toggle");
-  await app.waitFor("id:workbench-sidebar");
 });
