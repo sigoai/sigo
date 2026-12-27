@@ -878,7 +878,7 @@ async fn an_unreadable_row_is_an_error_and_never_a_default() {
         );
         let cause = std::error::Error::source(&error);
         assert!(
-            cause.is_some_and(|it| it.is::<serde_json::Error>()),
+            cause.is_some_and(<dyn std::error::Error>::is::<serde_json::Error>),
             "{damage}: {cause:?}"
         );
         bench.apply("t1", "ok", accept(1)).await.unwrap_err();
