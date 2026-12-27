@@ -265,7 +265,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
         ),
         spec(
             "bot_restart_task",
-            "Start a new agent after the last Attempt failed: it gave up, did not start, or its terminal is gone. You can do this once; after another failure the owner decides. It goes on with the work that is there, in the same place as before unless you give another. bot_read_tasks says whether that work was still there.",
+            "Start a new agent after the last Attempt failed: it gave up, did not start, its terminal is gone, or you stopped it. You can do this once; after another failure the owner decides. It goes on with the work that is there, in the same place as before unless you give another. bot_read_tasks says whether that work was still there.",
             json!({
                 "taskId": text("The Task."),
                 "repository": text(REPOSITORY),
@@ -275,7 +275,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
         ),
         spec(
             "bot_stop_task",
-            "Stop the agent you started on a Task and its terminal, as when the work is not needed any more or goes the wrong way. The Task stays open.",
+            "Stop the agent you started on a Task and its terminal, as when the work is not needed any more or goes the wrong way. The Task stays open, and starting again uses your one restart.",
             json!({ "taskId": text("The Task.") }),
             &["taskId"],
         ),
