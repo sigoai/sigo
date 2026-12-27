@@ -78,7 +78,7 @@ function StatusDot({
         data-slot="status-dot"
         data-tone={status}
         aria-hidden="true"
-        className={cn("size-[6px] flex-none rounded-capsule bg-current", TONE[status], className)}
+        className={cn("size-1.5 flex-none rounded-capsule bg-current", TONE[status], className)}
         {...props}
       />
     );
@@ -96,7 +96,7 @@ function StatusDot({
       ) : status === "active" ? (
         <ActiveGlyph key={pingKey} pingKey={pingKey} />
       ) : (
-        <span data-chrome-paint="" className="size-[6px] rounded-capsule bg-current" />
+        <span data-chrome-paint="" className="size-1.5 rounded-capsule bg-current" />
       )}
     </span>
   );
@@ -110,14 +110,14 @@ function ActiveGlyph({ pingKey }: { pingKey: string | undefined }) {
   // Decided once per mount, before the dot reports In progress as seen.
   const [ping] = useState(() => pingKey === undefined || statusPings.shouldPing(pingKey));
   return (
-    <span className="relative grid size-[6px] place-items-center">
+    <span className="relative grid size-1.5 place-items-center">
       {ping && (
         <span
           data-slot="status-ping"
           className="animate-status-ping absolute inset-0 rounded-capsule bg-current motion-reduce:hidden"
         />
       )}
-      <span data-chrome-paint="" className="relative size-[6px] rounded-capsule bg-current" />
+      <span data-chrome-paint="" className="relative size-1.5 rounded-capsule bg-current" />
     </span>
   );
 }
@@ -144,7 +144,7 @@ function subscribeSpinner(element: HTMLSpanElement | null) {
  */
 function SpinnerGlyph() {
   return (
-    <span className="grid size-[8px] place-items-center">
+    <span className="grid size-2 place-items-center">
       <span data-slot="status-spinner" ref={subscribeSpinner} className="motion-reduce:hidden">
         <svg viewBox="0 0 5 8" width="5" height="8" className="block fill-current">
           {BRAILLE_DOTS.map(({ dot, cx, cy }) => (
@@ -152,7 +152,7 @@ function SpinnerGlyph() {
           ))}
         </svg>
       </span>
-      <span className="hidden size-[6px] rounded-capsule bg-current motion-reduce:block" />
+      <span className="hidden size-1.5 rounded-capsule bg-current motion-reduce:block" />
     </span>
   );
 }

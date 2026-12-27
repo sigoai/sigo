@@ -54,7 +54,7 @@ function PopoverContent({
         className={cn(
           overlayContentVariants({ variant }),
           OVERLAY_ANIMATION_CLASS,
-          "max-w-[768px] origin-(--radix-popover-content-transform-origin) overflow-clip",
+          "max-w-192 origin-(--radix-popover-content-transform-origin) overflow-clip",
           className,
         )}
         {...props}
@@ -75,7 +75,7 @@ function PopoverTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
     <div
       data-slot="popover-title"
-      className={cn("text-body leading-[22px] font-medium text-fg-on-popover", className)}
+      className={cn("text-body leading-5.5 font-medium text-fg-on-popover", className)}
       {...props}
     />
   );
@@ -85,7 +85,7 @@ function PopoverDescription({ className, ...props }: React.ComponentProps<"p">) 
   return (
     <p
       data-slot="popover-description"
-      className={cn("text-body leading-[22px] text-fg-muted", className)}
+      className={cn("text-body leading-5.5 text-fg-muted", className)}
       {...props}
     />
   );

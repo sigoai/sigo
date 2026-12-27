@@ -12,6 +12,7 @@ import {
   elevationTokenName,
   WEB_DENSITY,
   WEB_LAYOUT,
+  WEB_PROSE_RAMP,
   WEB_TYPE_RAMP,
   Z_INDEX,
   webRadiusDeclarations,
@@ -78,13 +79,13 @@ export const FONT_SANS =
 
 /**
  * Non-inline `@theme`: utilities reference `var(--...)` so scoped overrides take effect.
- * Layout spacing lives here so `[data-density]` can override actual values such as `min-h-row`.
+ * Layout spacing is in rem, so a row grows with the text in it (decision 0215). It lives here so `[data-density]` can override actual values such as `min-h-row`.
  */
 function themeVariables(): string[] {
   const spacing = Object.entries(WEB_LAYOUT).map(
-    ([name, value]) => `  --spacing-${name}: ${value}px;`,
+    ([name, value]) => `  --spacing-${name}: ${webRem(value)};`,
   );
-  const type = Object.entries(WEB_TYPE_RAMP).flatMap(([name, step]) => [
+  const type = Object.entries({ ...WEB_TYPE_RAMP, ...WEB_PROSE_RAMP }).flatMap(([name, step]) => [
     `  --text-${name}: ${webRem(step.size)};`,
     `  --text-${name}--line-height: ${webRem(step.lineHeight)};`,
   ]);
@@ -96,7 +97,7 @@ function densityScopes(): string[] {
   for (const [density, overrides] of Object.entries(WEB_DENSITY)) {
     lines.push(`[data-density="${density}"] {`);
     for (const [name, value] of Object.entries(overrides)) {
-      lines.push(`  --spacing-${name}: ${value}px;`);
+      lines.push(`  --spacing-${name}: ${webRem(value)};`);
     }
     lines.push("}", "");
   }

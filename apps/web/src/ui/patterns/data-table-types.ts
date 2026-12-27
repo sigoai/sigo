@@ -44,8 +44,6 @@ export interface DataTableCardCollapse {
 }
 
 export interface DataTableVirtualize {
-  /** Estimated row height (px); automatically corrected after rows are measured */
-  estimateRowHeight?: number;
   overscan?: number;
   /** Scrolls back to top when changed (panel / tab reopened) */
   resetKey?: unknown;

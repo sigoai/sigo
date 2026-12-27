@@ -257,7 +257,7 @@ export function SidebarMenuLines({
       {...props}
     >
       <span className="flex items-baseline gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-body leading-[18px] font-semibold text-fg">
+        <span className="min-w-0 flex-1 truncate text-body leading-4.5 font-semibold text-fg">
           {title}
         </span>
         {meta && (
@@ -269,7 +269,7 @@ export function SidebarMenuLines({
       </span>
       {(description || badge) && (
         <span className="flex items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate text-label leading-[18px] text-fg-muted">
+          <span className="min-w-0 flex-1 truncate text-label leading-4.5 text-fg-muted">
             {description}
           </span>
           {badge && <span className="flex flex-none">{badge}</span>}

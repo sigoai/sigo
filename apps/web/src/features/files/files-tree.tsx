@@ -5,11 +5,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight, File, Folder } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { useRem, useRemeasureOnRem } from "../../ui/hooks/use-rem.ts";
 import { cn } from "../../ui/index.ts";
 import { FileRowMenu } from "./file-row-menu.tsx";
 import type { FileActions } from "./use-file-actions.ts";
 
-const ROW = 28;
+/** One row, `h-7`, in rem. */
+const ROW_REM = 1.75;
 /** Letters typed within this time belong to one name. */
 const TYPING_MS = 700;
 
@@ -132,6 +134,7 @@ export function FilesTree({
       scrollRestoreVersion: state.scrollRestoreVersion,
     })),
   );
+  const rem = useRem();
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const id = useId();
   const typed = useRef({ text: "", at: 0 });
@@ -139,10 +142,11 @@ export function FilesTree({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller,
-    estimateSize: () => ROW,
+    estimateSize: () => ROW_REM * rem,
     getItemKey: (index) => rows[index]?.key ?? index,
     overscan: 12,
   });
+  useRemeasureOnRem(virtualizer, rem);
   const focusedIndex = rows.findIndex(
     (row) => row.kind === "entry" && row.entry.path === focusedPath,
   );

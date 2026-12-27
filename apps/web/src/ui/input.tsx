@@ -18,9 +18,9 @@ const inputVariants = cva(
         bare: "rounded-none border border-transparent",
       },
       size: {
-        xs: "h-4 px-0 py-0 text-label leading-[18px]",
-        sm: "h-[26px] px-2.5 py-1 text-label leading-[18px]",
-        md: "h-10 px-4 text-body leading-[22px]",
+        xs: "h-4 px-0 py-0 text-label leading-4.5",
+        sm: "h-6.5 px-2.5 py-1 text-label leading-4.5",
+        md: "h-10 px-4 text-body leading-5.5",
         lg: "h-11 px-5 text-title leading-6",
       },
       align: {
@@ -134,7 +134,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
             htmlFor={inputId}
             className={cn(
               "text-fg-muted",
-              size === "lg" ? "text-body leading-[22px]" : "text-label leading-[18px]",
+              size === "lg" ? "text-body leading-5.5" : "text-label leading-4.5",
             )}
           >
             {label}
@@ -145,7 +145,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           <p
             id={messageId}
             role={error ? "alert" : undefined}
-            className={cn("text-label leading-[18px]", error ? "text-danger" : "text-fg-muted")}
+            className={cn("text-label leading-4.5", error ? "text-danger" : "text-fg-muted")}
           >
             {message}
           </p>

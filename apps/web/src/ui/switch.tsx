@@ -5,7 +5,7 @@ import { cn } from "./lib/utils.ts";
 
 const sizeMap = {
   sm: {
-    track: "h-[18px] w-8",
+    track: "h-4.5 w-8",
     thumb: "size-3.5 data-[state=checked]:translate-x-3.5",
   },
   md: {
@@ -61,13 +61,13 @@ const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitive.Root>, S
           {...switchProps}
         >
           <span
-            className="flex h-4 w-[18px] items-center justify-center rounded-capsule text-label transition-colors duration-200 group-data-[state=checked]:text-fg group-data-[state=unchecked]:bg-fill-primary group-data-[state=unchecked]:text-fg-on-primary"
+            className="flex h-4 w-4.5 items-center justify-center rounded-capsule text-label transition-colors duration-200 group-data-[state=checked]:text-fg group-data-[state=unchecked]:bg-fill-primary group-data-[state=unchecked]:text-fg-on-primary"
             aria-hidden
           >
             {options[0]}
           </span>
           <span
-            className="flex h-4 w-[18px] items-center justify-center rounded-capsule text-caption transition-colors duration-200 group-data-[state=checked]:bg-fill-primary group-data-[state=checked]:text-fg-on-primary group-data-[state=unchecked]:text-fg"
+            className="flex h-4 w-4.5 items-center justify-center rounded-capsule text-caption transition-colors duration-200 group-data-[state=checked]:bg-fill-primary group-data-[state=checked]:text-fg-on-primary group-data-[state=unchecked]:text-fg"
             aria-hidden
           >
             {options[1]}
@@ -122,7 +122,7 @@ const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitive.Root>, S
             htmlFor={switchId}
             className={cn(
               "cursor-pointer font-medium text-fg",
-              size === "sm" ? "text-label leading-[18px]" : "text-body leading-[22px]",
+              size === "sm" ? "text-label leading-4.5" : "text-body leading-5.5",
             )}
           >
             {label}
@@ -131,7 +131,7 @@ const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitive.Root>, S
             <span
               className={cn(
                 "text-fg-muted",
-                size === "sm" ? "text-label leading-[18px]" : "text-body leading-[22px]",
+                size === "sm" ? "text-label leading-4.5" : "text-body leading-5.5",
               )}
             >
               {description}

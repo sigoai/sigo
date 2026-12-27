@@ -146,29 +146,40 @@ export function flattenProjects(
   return items;
 }
 
-export const TASK_ROW_HEIGHT = 36;
+/** Row heights in rem: 36px, and 42px and 38px for the headers. */
+const TASK_ROW_REM = 2.25;
+const HEADER_REM = 2.625;
+const CLOSED_HEADER_REM = 2.375;
 
-export function itemRowHeight(item: VirtualListItem | undefined): number {
-  if (!item) return TASK_ROW_HEIGHT;
+export function taskRowHeight(rem: number): number {
+  return TASK_ROW_REM * rem;
+}
+
+export function itemRowHeight(item: VirtualListItem | undefined, rem: number): number {
+  if (!item) return taskRowHeight(rem);
   if (
     item.kind === "open-header" ||
     item.kind === "project-header" ||
     item.kind === "label-header" ||
     item.kind === "property-header"
   )
-    return 42;
-  if (item.kind === "closed-header") return 38;
-  return TASK_ROW_HEIGHT;
+    return HEADER_REM * rem;
+  if (item.kind === "closed-header") return CLOSED_HEADER_REM * rem;
+  return taskRowHeight(rem);
 }
 
-export function buildFallbackVirtualRows(items: readonly VirtualListItem[], limit: number) {
+export function buildFallbackVirtualRows(
+  items: readonly VirtualListItem[],
+  limit: number,
+  rem: number,
+) {
   const rows: { readonly key: string; readonly index: number; readonly start: number }[] = [];
   let offset = 0;
   const count = Math.min(items.length, limit);
   for (let index = 0; index < count; index += 1) {
     const item = items[index];
     if (item) rows.push({ key: virtualItemKey(item, index), index, start: offset });
-    offset += itemRowHeight(items[index]);
+    offset += itemRowHeight(items[index], rem);
   }
   return { rows, totalHeight: offset };
 }

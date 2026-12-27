@@ -441,11 +441,11 @@ test("theme.css 生成关键 bridge、等宽字体与密度作用域", () => {
     "--radius-*: initial;",
     "--radius-card: 12px;",
     "--radius-capsule: 9999px;",
-    "--spacing-row: 36px;",
+    "--spacing-row: 2.25rem;",
     "--text-body: 0.8125rem;",
     "--text-body-sm: 0.75rem;",
     '--font-mono: "JetBrains Mono"',
-    '[data-density="compact"] {\n  --spacing-row: 32px;',
+    '[data-density="compact"] {\n  --spacing-row: 2rem;',
     "--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);",
   ]) {
     assert.ok(css.includes(needle), needle);

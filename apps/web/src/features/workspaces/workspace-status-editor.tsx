@@ -47,7 +47,7 @@ export function StatusColorPalette({
           value={token}
           aria-label={labelColorName(token)}
           title={labelColorName(token)}
-          className="data-[state=checked]:ring-1.5 grid size-7 cursor-pointer place-items-center rounded-capsule ring-0 hover:bg-fill-hover data-[state=checked]:ring-fill-primary"
+          className="grid size-7 cursor-pointer place-items-center rounded-capsule ring-0 hover:bg-fill-hover data-[state=checked]:ring-1.5 data-[state=checked]:ring-fill-primary"
         >
           <TaskStatusGlyph category={category} color={token} />
         </RadioGroupItem>

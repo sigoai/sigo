@@ -3,10 +3,14 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import * as React from "react";
 
 import { useIsMobile } from "../hooks/use-mobile.ts";
+import { useRem, useRemeasureOnRem } from "../hooks/use-rem.ts";
 import { cn } from "../lib/utils.ts";
 import { DataTableCards } from "./data-table-cards.tsx";
 import { resolveRowClassName } from "./data-table-shared.ts";
 import type { DataTableProps, DataTableSortButtonProps } from "./data-table-types.ts";
+
+/** `row` and `row-dense` in rem, until a row is measured. */
+const ROW_REM = { default: 2.25, dense: 1.75 } as const;
 
 const INSET = {
   panel: "[&_tr>*:first-child]:pl-panel-p [&_tr>*:last-child]:pr-panel-p",
@@ -166,6 +170,7 @@ function DataTableGrid<T>({
   ...props
 }: GridProps<T>) {
   const dense = density === "dense";
+  const rem = useRem();
   const hasSticky = columns.some((col) => col.sticky);
   const parentRef = React.useRef<HTMLDivElement | null>(null);
   function setContainerRef(node: HTMLDivElement | null) {
@@ -180,9 +185,10 @@ function DataTableGrid<T>({
   const virtualizer = useVirtualizer({
     count: virtualized ? data.length : 0,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => virtualOptions.estimateRowHeight ?? (dense ? 28 : 36),
+    estimateSize: () => (dense ? ROW_REM.dense : ROW_REM.default) * rem,
     overscan: virtualOptions.overscan ?? 5,
   });
+  useRemeasureOnRem(virtualizer, rem);
   const resetKey = virtualOptions.resetKey;
   React.useEffect(() => {
     if (!virtualized) return;

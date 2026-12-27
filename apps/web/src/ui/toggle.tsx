@@ -29,10 +29,10 @@ const toggleVariants = cva(
         ],
       },
       size: {
-        sm: "h-[26px] gap-1 rounded-capsule px-1.5 py-1 text-label leading-[18px] [&_svg:not([class*='size-'])]:size-4",
+        sm: "h-6.5 gap-1 rounded-capsule px-1.5 py-1 text-label leading-4.5 [&_svg:not([class*='size-'])]:size-4",
         default:
-          "h-[34px] gap-1.5 rounded-capsule px-2 py-1.5 text-body leading-[22px] [&_svg:not([class*='size-'])]:size-5",
-        lg: "h-10 gap-2 rounded-capsule px-3 py-[9px] text-body leading-[22px] [&_svg:not([class*='size-'])]:size-5",
+          "h-8.5 gap-1.5 rounded-capsule px-2 py-1.5 text-body leading-5.5 [&_svg:not([class*='size-'])]:size-5",
+        lg: "h-10 gap-2 rounded-capsule px-3 py-2.25 text-body leading-5.5 [&_svg:not([class*='size-'])]:size-5",
       },
     },
     defaultVariants: {

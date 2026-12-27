@@ -14,17 +14,19 @@
    when unlayered, rules like `p { color }` override component color utilities (SIGO-145). */
 @layer base {
   :root {
-    font:
-      15px/1.5 system-ui,
-      sans-serif;
+    /* The browser's own font size, which every rem follows (design decision 0215). Text sizes come from tokens. */
+    font-size: 100%;
     /* UI font stack comes from design-tokens --font-sans: system font (SF Pro / PingFang), falling back to Inter (decision 0055). */
     font-family: var(--font-sans);
     background: var(--surface-canvas);
     color: var(--fg);
   }
 
+  /* Text that names no size is default UI text. */
   body {
     margin: 0;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
 
   /* Page top bar; component-library headers with data-slot (such as pane title bars) do not receive these styles. */
@@ -60,13 +62,13 @@
     border-bottom: 0;
   }
   h1 {
-    font-size: 1.5rem;
-    line-height: 1.2;
+    font-size: var(--text-headline);
+    line-height: var(--text-headline--line-height);
     margin: 0 0 16px;
   }
   h2 {
-    font-size: 1.125rem;
-    line-height: 1.3;
+    font-size: var(--text-title-lg);
+    line-height: var(--text-title-lg--line-height);
     margin: 0 0 12px;
   }
   p {
@@ -118,7 +120,8 @@
   thead th {
     background: var(--fill-regular);
     color: var(--fg-muted);
-    font-size: 0.85rem;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
   }
   thead th:first-child {
     width: 50%;
@@ -541,8 +544,8 @@
 @layer base {
   [data-layout="settings"] h2 {
     margin: 0;
-    font-size: 13px;
-    line-height: 18px;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
   [data-layout="settings"] p {
     margin: 0;
@@ -694,16 +697,17 @@
   flex-direction: column;
   background: var(--surface-ground);
   color: var(--fg);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 .workbench-sidebar[hidden] {
   display: none;
 }
-/* One line with the 44px title rows of the pages; the end is kept free for the sidebar button. */
+/* One line with the 44px title rows of the pages, which are `h-11` and grow with the text; the end is kept free for the
+   sidebar button. */
 .workbench-sidebar-head {
   flex: none;
-  height: 44px;
+  height: 2.75rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -732,22 +736,22 @@
 .workbench-sidebar-toggle {
   position: absolute;
   z-index: 7;
-  top: 8px;
+  top: 1.375rem;
   left: 226px;
+  translate: 0 -50%;
 }
 .workbench-shell[data-sidebar="over"] .workbench-sidebar-toggle {
-  top: 16px;
+  top: calc(8px + 1.375rem);
   left: 232px;
 }
 .workbench-shell[data-sidebar="folded"] .workbench-sidebar-toggle {
-  top: 8px;
   left: 8px;
 }
 /* Row above the page while the sidebar is not beside it. */
 .workbench-strip {
   grid-area: strip;
   display: flex;
-  height: 44px;
+  height: 2.75rem;
   align-items: center;
   padding-inline-start: 38px;
 }
@@ -825,7 +829,7 @@
   padding: 6px
     calc(6px + (1 - var(--shell-right-layout-progress)) * (38px + var(--window-controls-width))) 0
     calc(6px + (1 - var(--shell-left-progress)) * 78px);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .workbench-shell:not([data-right-rail]) .workbench-tabs {
   padding-right: calc(6px + var(--window-controls-width));
@@ -1083,7 +1087,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
    from the edges. `useBotPanelMotion` writes what moves: the right edge of the conversation, and the place of Bot home. */
 .bot-page {
   /* The boards set 13px text on 20px lines. */
-  --text-body--line-height: 20px;
+  --text-body--line-height: 1.25rem;
   position: relative;
   flex: 1;
   min-width: 0;
@@ -1092,8 +1096,8 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
   isolation: isolate;
   background: var(--surface-ground);
   color: var(--fg);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 .bot-page[data-dragging] {
   cursor: col-resize;

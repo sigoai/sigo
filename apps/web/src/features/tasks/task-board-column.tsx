@@ -21,9 +21,8 @@ import { TaskProjectLabel } from "./task-project-picker.tsx";
 
 /**
  * Every open column has one width, whatever it groups by (design decision 0213).
- * 21.333333rem at the 15px app root equals the designed 320px without a raw px literal.
  */
-export const BOARD_COLUMN_WIDTH_CLASS = "w-[21.333333rem] flex-none";
+export const BOARD_COLUMN_WIDTH_CLASS = "w-80 flex-none";
 
 export function isClosed(column: TaskBoardColumn) {
   return column.status && isStatusCategoryClosed(column.status.category);
@@ -249,7 +248,7 @@ export function BoardClosedColumns({
     >
       {expanded.map((column) => renderColumn(column, true))}
       {collapsed.length > 0 && (
-        <div className="flex w-[2.4rem] flex-none flex-col gap-2 overflow-y-auto">
+        <div className="flex w-9 flex-none flex-col gap-2 overflow-y-auto">
           {collapsed.map((column) => {
             const status = column.status!;
             const count = column.tasks.length;
@@ -262,7 +261,7 @@ export function BoardClosedColumns({
                 result={preview(column)}
                 aria-expanded="false"
                 onClick={() => onExpand(status.id)}
-                className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
+                className="flex w-9 shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
               >
                 <TaskStatusGlyph status={status} statuses={statuses} />
                 <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>

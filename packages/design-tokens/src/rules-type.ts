@@ -73,6 +73,43 @@ export const WEB_TYPE_RAMP = {
 } as const;
 
 /**
+ * Web type ramp of long text that people write and read: Documents, and code blocks in any prose. It is apart from
+ * `WEB_TYPE_RAMP`, which sizes the interface. Emitted as `--text-<name>`, and not to Desktop.
+ */
+export const WEB_PROSE_RAMP = {
+  "prose-code": {
+    size: 13,
+    lineHeight: 20,
+    usage: "Code blocks in Documents, Markdown files and replies.",
+  },
+  prose: {
+    size: 15,
+    lineHeight: 26,
+    usage: "Document body text.",
+  },
+  "prose-h3": {
+    size: 16,
+    lineHeight: 24,
+    usage: "Document heading 3.",
+  },
+  "prose-h2": {
+    size: 20,
+    lineHeight: 28,
+    usage: "Document heading 2.",
+  },
+  "prose-h1": {
+    size: 24,
+    lineHeight: 32,
+    usage: "Document heading 1.",
+  },
+  "prose-title": {
+    size: 32,
+    lineHeight: 40,
+    usage: "Document title.",
+  },
+} as const satisfies Readonly<Record<string, TypeStep>>;
+
+/**
  * Web font weights: values of the Tailwind `font-normal` / `font-semibold` utilities, for text drawn outside CSS
  * (natively drawn pane title bars, SIGO-529).
  */
@@ -87,7 +124,7 @@ export const WEB_STROKE = { hairline: 1, accent: 2 } as const;
 /** Opacity of the `surface-ground` wash over a dragged pane (decision 0082). */
 export const DRAG_SOURCE_WASH_OPACITY = 0.55;
 
-/** Convert px to rem for web output (16px root). */
+/** Convert px to rem for web output. The root keeps the browser's font size, 16px by default (decision 0215). */
 export function webRem(px: number): string {
   return `${px / 16}rem`;
 }
