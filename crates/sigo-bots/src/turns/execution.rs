@@ -393,9 +393,12 @@ impl TurnEngine {
         }
     }
 
+    /// The conversation up to the item `through_seq`, as the next turn will read it. What comes after
+    /// it, such as a message that the owner sent meanwhile, no model has seen yet.
     pub(super) async fn build_completed_history_prompt(
         &self,
         bot_id: &BotId,
+        through_seq: u32,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let soul = self
             .core
@@ -438,7 +441,7 @@ impl TurnEngine {
         let mut messages = Vec::new();
         let items = self.core.bot_store.list_items(bot_id).await?;
         for item in items {
-            if item.seq <= after_seq {
+            if item.seq <= after_seq || item.seq > through_seq {
                 continue;
             }
             match item.kind.as_str() {

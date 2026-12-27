@@ -623,6 +623,52 @@ proptest! {
     }
 }
 
+/// The guard of the terminals on a core is stopped as soon as no Attempt needs it, which the loss that
+/// it stores brings about itself. The wake-up of the Bot must not depend on who waits for the commit.
+#[tokio::test]
+async fn effects_follow_a_commit_that_nobody_waits_for_any_more() {
+    let mut sim = Sim::new().await;
+    sim.apply(Op::Dispatch, 0).await;
+    assert!(!sim.settle().await);
+
+    let lost = sim.input(Op::Lost, 0);
+    let (id, task) = (EventId::new("lost"), sim.task());
+    let work = sim.state.local_tasks().unwrap();
+    let sqlite = work.attempts.sqlite();
+    // Keeps the writer busy until nobody waits for the loss.
+    let (go_on, busy) = std::sync::mpsc::channel::<()>();
+    let mut first = Box::pin(sqlite.write_async(move |_| {
+        busy.recv().unwrap();
+        Ok(())
+    }));
+    let mut storing = Box::pin(work.attempts.apply(&task, id.clone(), lost.clone()));
+    std::future::poll_fn(|context| {
+        assert!(first.as_mut().poll(context).is_pending());
+        assert!(storing.as_mut().poll(context).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(storing);
+    go_on.send(()).unwrap();
+    first.await.unwrap();
+    while work
+        .attempts
+        .read(&task)
+        .await
+        .unwrap()
+        .0
+        .unfinished_attempt()
+        .is_some()
+    {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    assert!(sim.model.take(id, lost));
+    assert!(!sim.settle().await);
+    let owed = &sim.model.owed;
+    assert!(owed.is_empty(), "never carried out: {owed:?}");
+}
+
 /// One way through the work that reaches every effect, with the crash at each boundary in turn,
 /// also when the next step arrives before Sigo is back.
 #[test]

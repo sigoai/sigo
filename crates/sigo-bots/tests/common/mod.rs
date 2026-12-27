@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use sigo_bots::{
     ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, AttemptTerminalsPort, BotsRpc,
     BotsServiceState, BotsStore, Config, EffectOutcome, ModelAccessPort, Patience, PendingEffect,
+    SkillsPort,
 };
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
@@ -127,6 +128,28 @@ pub(crate) async fn open_state_with_brain(
     .with_sigo_program(executable.with_file_name("sigo"))
     .with_model_access(Arc::new(CliModelAccess { executable }));
     config.attempt_executor = None;
+    Arc::new(BotsServiceState::open(config).await.unwrap())
+}
+
+/// Like [`open_state_with_brain`] with Skills of the test's own.
+pub(crate) async fn open_state_with_skills(
+    state_dir: &Path,
+    activity: &FakeActivity,
+    executable: PathBuf,
+    skills: Arc<dyn SkillsPort>,
+) -> Arc<BotsServiceState> {
+    let config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        activity,
+        None,
+        SavedSocket(None),
+    )
+    .await
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    .with_skills(skills);
     Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
