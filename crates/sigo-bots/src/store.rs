@@ -1090,9 +1090,12 @@ mod tests {
                     updated_at, last_activity_at, last_message_preview, soul_updated_at,
                     soul_updated_by, memory_updated_at, memory_updated_by)
                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user'),
+                       ('bot_imported', 'env', 'Imported', 'custom', 1, 1, '', 'local', 'pi', 'active',
                     1, 1, 1, '', 1, 'user', 1, 'user');
+                -- A v4 import kept the raw timeline and turn IDs but left the prompts behind.
                 INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-                VALUES ('bot_old', 2, 'a', 'user_message', 't1', '{"kind":"user_message","text":"hello"}', 10),
+                VALUES ('bot_imported', 2, 'a', 'user_message', 't1', '{"kind":"user_message","text":"use /repo","turnId":"t1"}', 10),
                        ('bot_old', 4, 'b', 'user_message', 't2', '{"kind":"user_message","text":"from outside"}', 11),
                        ('bot_old', 6, 'd', 'user_message', 't2', '{"kind":"user_message","text":"my own words"}', 12),
                        ('bot_old', 7, 'c', 'assistant_message', 't2', '{"kind":"assistant_message","text":"noted"}', 12);
@@ -1109,6 +1112,15 @@ mod tests {
         old.close_async().await;
 
         let store = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let imported = store
+            .list_items(&"bot_imported".parse().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].text, "use /repo");
+        let raw: serde_json::Value = serde_json::from_str(&imported[0].payload_json).unwrap();
+        assert_eq!(raw["source"]["kind"], "untrusted");
+
         let bot = "bot_old".parse().unwrap();
         let items = store.list_items(&bot).await.unwrap();
         let mut words = items.iter().map(|item| {
@@ -1122,7 +1134,6 @@ mod tests {
         assert_eq!(
             words.by_ref().collect::<Vec<_>>(),
             [
-                (2, "a", "hello", 10),
                 (4, "b", "from outside", 11),
                 (6, "d", "my own words", 12),
                 (7, "c", "noted", 12)
@@ -1130,11 +1141,10 @@ mod tests {
         );
         let payload =
             |n: usize| serde_json::from_str::<serde_json::Value>(&items[n].payload_json).unwrap();
-        assert_eq!(payload(0)["source"]["kind"], "trusted_device");
-        assert_eq!(payload(1)["source"]["kind"], "untrusted");
-        assert_eq!(payload(2)["source"]["kind"], "trusted_device");
+        assert_eq!(payload(0)["source"]["kind"], "untrusted");
+        assert_eq!(payload(1)["source"]["kind"], "trusted_device");
         assert_eq!(
-            payload(3),
+            payload(2),
             serde_json::json!({"kind":"assistant_message","text":"noted"})
         );
         let card = crate::TurnStore::new(store.sqlite().clone())
