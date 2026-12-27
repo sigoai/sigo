@@ -384,6 +384,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "offer_report_tokens",
         sql: crate::attempts::OFFER_REPORT_TOKENS,
     },
+    Migration {
+        version: 16,
+        name: "stopped_agents_are_requests",
+        sql: crate::attempts::DROP_QUIET_WAKES,
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

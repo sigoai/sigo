@@ -933,11 +933,61 @@ fn a_bot_is_woken_when_its_agent_does_not_start() {
             let prompt = prompt.as_str().unwrap();
             assert!(prompt.contains("`claude` was not found"), "{prompt}");
             let task = office
-                .task("the failed start", |task| {
-                    task.attempts[0].state() == TaskAttemptState::Lost
+                .task("the question for the owner", |task| {
+                    task.state() == LocalTaskState::NeedsYou
                 })
                 .await;
-            assert_eq!(task.state(), LocalTaskState::NobodyWorking);
+            assert_eq!(task.attempts[0].state(), TaskAttemptState::Lost);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_failure_that_the_bot_only_talks_about_reaches_the_owner() {
+    isolated(
+        a_failure_that_the_bot_only_talks_about_reaches_the_owner,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let gave_up = "its agent gave up";
+            bench.brain_replies(&Reply::when(gave_up).say("It has no access."));
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            office
+                .report(&agent, AttemptReportOutcome::GaveUp, "No access.")
+                .await;
+            let task = office
+                .task("the question for the owner", |task| {
+                    task.state() == LocalTaskState::NeedsYou
+                })
+                .await;
+            assert_eq!(task.open_decisions.len(), 1, "{task:?}");
+            office.until_said("It has no access.").await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_result_that_the_bot_only_talks_about_reaches_the_owner_unchecked() {
+    isolated(
+        a_result_that_the_bot_only_talks_about_reaches_the_owner_unchecked,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&Reply::when("its agent reported it done").say("It is done."));
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            office.report(&agent, DONE, "Fixed it").await;
+            let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+            assert_eq!(task.state(), LocalTaskState::NeedsYou);
+            // A client shows an item without a check as not verified.
+            let evidence = task.attempts[0].evidence.as_ref().unwrap();
+            assert_eq!(evidence.checks, []);
+            assert_eq!(office.accept(&task, 1).await.state(), LocalTaskState::Done);
             office.stop().await;
         },
     );
@@ -999,9 +1049,13 @@ fn a_bot_reads_and_stops_only_its_own_work() {
         assert!(call_error(&brain, 2).await.contains("no Task with the ID"));
         // Reading the Tasks tainted the turn, and the command still ran without an approval.
         office.until_said("Stopped.").await;
-        let task = office.task("the stop", |_| true).await;
+        // Nobody goes on by itself then, so the owner is asked how.
+        let task = office
+            .task("the question for the owner", |task| {
+                task.state() == LocalTaskState::NeedsYou
+            })
+            .await;
         assert_eq!(task.attempts[0].state(), TaskAttemptState::Canceled);
-        assert_eq!(task.state(), LocalTaskState::NobodyWorking);
         office.stop().await;
     });
 }

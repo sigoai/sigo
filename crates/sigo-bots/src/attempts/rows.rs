@@ -575,6 +575,11 @@ impl Rows<'_> {
     }
 }
 
+/// An agent that stops for the second time is a Request now, which the watcher makes when it looks.
+pub(crate) const DROP_QUIET_WAKES: &str = r#"
+DELETE FROM bot_attempt_effects WHERE effect LIKE '{"wake_bot":{"went_quiet":%';
+"#;
+
 struct AttemptRow {
     id: String,
     terminal: String,
