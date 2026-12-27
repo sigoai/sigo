@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desk, of=github / linear / sentry / notion / vercel / cloudflare / url, quiet=true / false | desktop | partial | 0 |
-| platform=ios, of=github / linear / sentry / notion / vercel / cloudflare / url, quiet=true / false | ios | not-started | 0 |
-| platform=android, of=github / linear / sentry / notion / vercel / cloudflare / url, quiet=true / false | android | not-started | 0 |
+| platform=ios, of=github / linear / sentry / notion / vercel / cloudflare / url, quiet=true / false | ios | partial | 0 |
+| platform=android, of=github / linear / sentry / notion / vercel / cloudflare / url, quiet=true / false | android | partial | 0 |
 
 State screenshots (run `pnpm design:render ConnectorMark` into `docs/design/export/ConnectorMark/`, 2×, not committed):
 

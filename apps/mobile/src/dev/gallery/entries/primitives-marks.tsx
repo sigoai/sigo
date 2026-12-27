@@ -1,10 +1,21 @@
 // Gallery: who does the work and what they are doing (boards MarkIcon and StateMark).
 import { View } from "react-native";
 
-import { AgentMark, StateMark } from "../../../ui/index.ts";
+import { AgentMark, ConnectorMark, StateMark } from "../../../ui/index.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
 const AGENTS = ["claude", "codex", "agy", "kiro", "cursor", "gemini", "opencode", null] as const;
+
+/** The states of the board, and the `mark` of the catalog. A server that was added by URL has none. */
+const SERVICES = [
+  ["github", "github"],
+  ["linear", "linear"],
+  ["sentry", "sentry"],
+  ["notion", "notion"],
+  ["vercel", "vercel"],
+  ["cloudflare", "cloudflare"],
+  ["url", undefined],
+] as const;
 
 export const primitiveMarkEntries: readonly GalleryEntry[] = [
   {
@@ -30,6 +41,13 @@ export const primitiveMarkEntries: readonly GalleryEntry[] = [
         ),
       },
     ],
+  },
+  {
+    component: "ConnectorMark",
+    states: SERVICES.flatMap(([of, mark]) => [
+      { label: `of=${of}`, render: () => <ConnectorMark mark={mark} /> },
+      { label: `of=${of} quiet=true`, render: () => <ConnectorMark mark={mark} quiet /> },
+    ]),
   },
   {
     component: "StateMark",

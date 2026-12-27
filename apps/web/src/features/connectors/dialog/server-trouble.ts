@@ -1,7 +1,6 @@
-import { addServerErrorText } from "@sigo/connectors/headless";
+import { addServerErrorText, atStart } from "@sigo/connectors/headless";
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 
-import { atStart } from "./sign-in-target.ts";
 import type { ServerDraft, ServerTrouble } from "./url-step.tsx";
 
 /** What a server that was not added needs next: the draft to go on with, and why. */

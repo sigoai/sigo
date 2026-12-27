@@ -4,7 +4,7 @@ status: accepted
 
 # Connectors: Shared Sign-ins, a Catalog of Remote MCP Servers, and Tools Found on Demand
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that no Routine meets a broken connection yet (see `Open`), and the phone has only the list with its levels (SIGO-1365). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that no Routine meets a broken connection yet (see `Open`). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
 
 A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in `sigo-connectors`, and remote MCP servers the owner adds by address. Read on 2026-12-26, the code has three faults:
 

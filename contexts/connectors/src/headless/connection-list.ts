@@ -100,6 +100,20 @@ export function listBotConnections(
   );
 }
 
+/** The other account of the same connector that a Bot uses. A Bot has one at a time. */
+export function otherInUse(
+  rows: readonly BotConnectionRow[],
+  connection: ConnectionView,
+): BotConnectionRow | undefined {
+  const key = connectorKeyOf(connection);
+  return rows.find(
+    (row) =>
+      row.level !== "off" &&
+      row.connection.id !== connection.id &&
+      connectorKeyOf(row.connection) === key,
+  );
+}
+
 function accountOf(connection: ConnectionView, all: readonly ConnectionView[]): string {
   if (connection.kind === "owner_added") return hostOf(connection.serverUrl ?? "");
   const label = connection.externalAccountLabel;

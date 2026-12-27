@@ -1,5 +1,6 @@
 import type { ConnectionGrantLevel } from "@sigo/connectors/contract";
 import {
+  atStart,
   CONNECTION_STATE_COPY,
   connectionStateOf,
   listBotConnections,
@@ -23,7 +24,6 @@ import { settingsLink } from "../settings/settings-links.ts";
 import { ConnectorLevelMenu, ConnectorRow, ConnectorRowButton } from "./connector-row.tsx";
 import { useBotConnectors } from "./connectors-api.ts";
 import { ConnectorDialog } from "./dialog/connector-dialog.tsx";
-import { atStart } from "./dialog/sign-in-target.ts";
 import { useConnectorDialog } from "./dialog/use-connector-dialog.ts";
 import { useComputerFacts } from "./use-computer-facts.ts";
 import { useConnectorChanges, type ConnectorChange } from "./use-connector-changes.ts";

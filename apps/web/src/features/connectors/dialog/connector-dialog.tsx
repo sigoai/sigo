@@ -1,12 +1,16 @@
 import { revealHiddenCharacters } from "@sigo/connectors/contract";
-import { type BotConnectionRow, type CatalogList } from "@sigo/connectors/headless";
+import {
+  reviewAll,
+  reviewChange,
+  type BotConnectionRow,
+  type CatalogList,
+} from "@sigo/connectors/headless";
 
 import { cn, Dialog, DialogContent } from "../../../ui/index.ts";
 import { BrowserStep } from "./browser-step.tsx";
 import { CatalogStep } from "./catalog-step.tsx";
 import { CodeStep } from "./code-step.tsx";
 import { ReviewChangeStep, ReviewStep } from "./review-step.tsx";
-import { reviewAll, reviewChange } from "./server-tools.ts";
 import { TokenStep } from "./token-step.tsx";
 import { UrlLimitStep, UrlStep } from "./url-step.tsx";
 import type { ConnectorDialogFlow, ConnectorStep } from "./use-connector-dialog.ts";
