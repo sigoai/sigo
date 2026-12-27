@@ -692,6 +692,13 @@ async fn nothing_moves_while_the_tables_of_the_tasks_have_drifted() {
         Some(StoreError::MigrationDrift(_))
     ));
     assert_eq!(folder.dump(), before);
+
+    // The updater tries the same on a copy: it must see the drift, and neither fail nor move them.
+    let drift = crate::store::rehearse_bots(&folder.database())
+        .unwrap()
+        .unwrap();
+    assert_eq!(drift.namespace, "tasks");
+    assert_eq!(folder.dump(), before);
 }
 
 #[tokio::test]

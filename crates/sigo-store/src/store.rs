@@ -324,7 +324,9 @@ pub struct SqliteStore {
     inner: Arc<StoreInner>,
 }
 
-pub(crate) fn open_writer(path: &Path, config: &StoreConfig) -> Result<Connection, StoreError> {
+/// The one writer of a database, on the thread of the caller. Only an updater, which has no
+/// runtime, needs it; everybody else opens a [`SqliteStore`].
+pub fn open_writer(path: &Path, config: &StoreConfig) -> Result<Connection, StoreError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {

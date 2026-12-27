@@ -22,7 +22,7 @@ pub use permissions::{enforce_private_file_mode, ensure_private_dir, verify_priv
 pub use registration::acquire_registration_lock;
 pub use row_id::{row_id, row_optional_id};
 pub use store::{
-    SqliteStore, StoreConfig, open_query_only_existing, run_sqlite_async,
+    SqliteStore, StoreConfig, open_query_only_existing, open_writer, run_sqlite_async,
     verify_existing_wal_database,
 };
 
