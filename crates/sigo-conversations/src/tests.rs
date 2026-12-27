@@ -26,7 +26,7 @@ use crate::log::tests::TestDir;
 use crate::ports::{
     AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, TerminalPort,
 };
-use crate::session::Typist;
+use crate::session::{SETTLES_WITHIN, Typist};
 use crate::updates::Snapshot;
 
 const SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000a";
@@ -66,6 +66,10 @@ enum Open {
 
 const PERMISSION: &[&str] = &["Yes", "Yes, and switch to auto mode", "No"];
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one thing that a test switches"
+)]
 struct State {
     open: Open,
     draft: String,
@@ -87,6 +91,8 @@ struct State {
     unnamed: bool,
     /// It exits after so many more looks at the screen, and its shell stays.
     exits_after: Option<u32>,
+    /// The core gives no whole screen.
+    unpainted: bool,
 }
 
 struct Claude {
@@ -121,6 +127,7 @@ impl Claude {
                 codex: false,
                 unnamed: false,
                 exits_after: None,
+                unpainted: false,
             }),
             told: Mutex::default(),
         })
@@ -510,6 +517,9 @@ impl TerminalPort for Claude {
 
     fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
         let mut state = self.state();
+        if state.unpainted {
+            return Box::pin(std::future::ready(None));
+        }
         let screen = match &mut state.exits_after {
             Some(0) => "$ ".to_owned(),
             left => {
@@ -1072,6 +1082,50 @@ async fn a_permission_is_one_request_from_the_moment_it_shows() {
     claude.reports(AgentStatusState::Blocked);
     view.answer(&request, &[(&["1"], "")]).await.unwrap();
     assert_eq!(claude.state().got, ["Yes"]);
+}
+
+/// An old screen could show a request that is over beside what core says now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_screen_that_cannot_be_read_whole_shows_no_request() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    let request = view.request().await;
+
+    claude.state().unpainted = true;
+    let why = view
+        .until(|now| match &now.status.phase {
+            Phase::Unavailable(why) => Some(why.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(why.reason, ChatUnavailableReason::NotReadable);
+    assert!(view.answer(&request, &[(&["1"], "")]).await.is_err());
+    assert_eq!(claude.state().got, [""; 0]);
+
+    claude.state().unpainted = false;
+    assert_eq!(view.request().await.id, request.id);
+}
+
+/// Nothing else would look again at an agent that rests.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_that_got_no_screen_is_soon_made_again() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.reports(AgentStatusState::Idle);
+    let mut view = open(&claude);
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
+        .await;
+    tokio::time::sleep(SETTLES_WITHIN).await;
+
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.state().unpainted = true;
+    claude.reports(AgentStatusState::Idle);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    claude.state().unpainted = false;
+    assert_eq!(view.request().await.command, "touch probe");
 }
 
 /// Core names the process of an agent a moment after it knows which agent it is.

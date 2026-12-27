@@ -33,7 +33,7 @@ use crate::words::now_ms;
 /// How often a screen is looked at that can change without a report.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// Some agents open a dialog just after a turn without saying that they wait.
-const SETTLES_WITHIN: Duration = Duration::from_secs(5);
+pub(crate) const SETTLES_WITHIN: Duration = Duration::from_secs(5);
 /// How long a drawing agent may show nothing Sigo knows before an action gives up on it.
 const DRAWN_WITHIN: Duration = Duration::from_millis(600);
 const STOPS_WITHIN: Duration = Duration::from_secs(3);
@@ -97,6 +97,8 @@ pub(crate) struct Session {
     adapter: Option<&'static Adapter>,
     files: Option<Files>,
     screen: Arc<Screen>,
+    /// The last look got no whole screen.
+    missed: bool,
     seen: Option<Seen>,
     nothing: Option<Nothing>,
     request: Option<ChatRequest>,
@@ -189,6 +191,7 @@ impl Session {
             adapter: None,
             files: None,
             screen: Arc::default(),
+            missed: false,
             seen: None,
             nothing: None,
             request: None,
@@ -233,10 +236,14 @@ impl Session {
         {
             facts.state = Some(AgentStatusState::Working);
         }
-        self.facts = facts;
-        if let Some(paint) = host.port.paint(&self.terminal).await {
-            self.screen = Arc::new(Screen::parse(&paint));
+        let paint = host.port.paint(&self.terminal).await;
+        // One miss changes nothing yet: what was seen last belongs together, and `look_again` brings the next look.
+        let missed = std::mem::replace(&mut self.missed, paint.is_none());
+        if paint.is_none() && !missed && self.seen.is_some() {
+            return;
         }
+        self.facts = facts;
+        self.screen = Arc::new(Screen::parse(paint.as_deref().unwrap_or_default()));
         if self.facts.remote_machine {
             return self.show_nothing(
                 ChatUnavailableReason::NotReadable,
@@ -255,6 +262,12 @@ impl Session {
                 "Chat is not available for this agent yet",
             );
         };
+        if self.missed {
+            return self.show_nothing(
+                ChatUnavailableReason::NotReadable,
+                "Sigo cannot read this terminal's whole screen. Open the terminal instead.",
+            );
+        }
         self.adapter = Some(adapter);
         let files = self.files.take();
         let (facts, screen) = (self.facts.clone(), Arc::clone(&self.screen));
@@ -466,6 +479,9 @@ impl Session {
 
     /// When to look again although nothing is reported; none lets the reader sleep.
     pub(crate) fn look_again(&self) -> Option<Duration> {
+        if self.missed {
+            return Some(LOOK_AGAIN);
+        }
         if self.nothing.is_some() {
             return self.panel.as_ref().map(|_| LOOK_AGAIN);
         }
