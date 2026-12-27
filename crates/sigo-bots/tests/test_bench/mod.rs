@@ -111,11 +111,49 @@ pub(crate) fn isolated<T: Fn()>(_test: T, body: impl AsyncFnOnce(TestBench)) {
         std::thread::sleep(Duration::from_millis(10));
     };
     let ran = house.root.join("ran").exists();
+    if !status.is_some_and(|status| status.success()) {
+        eprintln!("What the bench held at the end:\n{}", held(&house.root));
+    }
     drop(house);
     assert!(ran, "{name} did not run on the bench: {status:?}");
     match status {
         Some(status) => assert!(status.success(), "{name} failed on the bench, see above"),
         None => panic!("{name} took longer than {BODY_LIMIT:?}"),
+    }
+}
+
+/// What tells why a test failed: refusals of the fakes, the stored work, and the logs. It goes with the bench, and
+/// a failure that comes only on another computer cannot be looked at again.
+fn held(root: &Path) -> String {
+    const READ: &str = r#"
+import glob, os, sqlite3, sys
+root = sys.argv[1]
+for path in [root + "/refused", *sorted(glob.glob(root + "/state/logs/*.log"))]:
+    if os.path.exists(path):
+        print("==", path, *open(path, errors="replace").readlines()[-60:], sep="\n")
+store = root + "/state/bots.sqlite"
+if os.path.exists(store):
+    rows = sqlite3.connect(store)
+    for table in ["bot_attempts", "bot_attempt_effects", "bot_attempt_launches", "bot_turns"]:
+        print("==", table)
+        try:
+            for row in rows.execute(f"SELECT * FROM {table}"):
+                print(str(row)[:600])
+        except sqlite3.Error as error:
+            print(error)
+"#;
+    let read = Command::new("python3")
+        .args(["-c", READ])
+        .arg(root)
+        .stdin(Stdio::null())
+        .output();
+    match read {
+        Ok(read) => format!(
+            "{}{}",
+            String::from_utf8_lossy(&read.stdout),
+            String::from_utf8_lossy(&read.stderr)
+        ),
+        Err(error) => error.to_string(),
     }
 }
 

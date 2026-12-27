@@ -43,6 +43,15 @@ impl Attempts {
         }
     }
 
+    /// Whether other agents keep the Attempt from starting. A queued one that is not kept back is
+    /// being started, and its agent may be there already.
+    pub(crate) fn waits_for_place(
+        conn: &Connection,
+        attempt: &AttemptId,
+    ) -> Result<bool, AttemptsError> {
+        Ok(place_of(conn, attempt)? == Place::Full)
+    }
+
     fn take_place(
         &self,
         tx: &Transaction<'_>,
