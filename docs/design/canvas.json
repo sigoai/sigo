@@ -1180,6 +1180,20 @@
       "w": 728,
       "h": 720,
       "title": "Component · TaskActivity comments of a Task"
+    },
+    "OutsideConversation.dc.html": {
+      "x": 17900,
+      "y": -3600,
+      "w": 332,
+      "h": 640,
+      "title": "Component · OutsideConversation what people said with a Bot"
+    },
+    "IOSOutsideConversation.dc.html": {
+      "x": 7990,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Outside conversation"
     }
   },
   "createdOnFiles": {
@@ -1405,7 +1419,9 @@
     "DeskBotConnectors.dc.html",
     "DeskAddConnector.dc.html",
     "DeskConnectors.dc.html",
-    "TaskActivity.dc.html"
+    "TaskActivity.dc.html",
+    "OutsideConversation.dc.html",
+    "IOSOutsideConversation.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

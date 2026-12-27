@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:a0172fbb6524ba40`
+- Source hash: `sha256:d5ae34449e2cccee`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -23,6 +23,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `repository` | boolean | true / false | true |
 | `lent` | boolean | true / false | false |
 | `pictures` | boolean | true / false | false |
+| `asked` | boolean | true / false | false |
 | `focused` | boolean | true / false | false |
 | `when` | data | — | — |
 | `revision` | data | — | — |
@@ -60,6 +61,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 1 |
 | platform=android, place=chat, state=leftover / discard | android | partial | 0 |
 | platform=android, place=chat, state=loading | android | partial | 0 |
+| platform=desk, place=chat / needsYou, state=open, asked=true / false | desktop | not-started | 0 |
+| platform=ios, place=chat / home, state=open, asked=true / false | ios | not-started | 0 |
+| platform=android, place=chat / home, state=open, asked=true / false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/ReviewCard/`, 2×, not committed):
 
@@ -271,6 +275,30 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=android, place=chat, state=discard | light | `ReviewCard/platform-android__place-chat__state-discard.light.png` |
 | platform=android, place=chat, state=loading | dark | `ReviewCard/platform-android__place-chat__state-loading.dark.png` |
 | platform=android, place=chat, state=loading | light | `ReviewCard/platform-android__place-chat__state-loading.light.png` |
+| platform=desk, place=chat, state=open, asked=true | dark | `ReviewCard/platform-desk__place-chat__state-open__asked-true.dark.png` |
+| platform=desk, place=chat, state=open, asked=true | light | `ReviewCard/platform-desk__place-chat__state-open__asked-true.light.png` |
+| platform=desk, place=chat, state=open, asked=false | dark | `ReviewCard/platform-desk__place-chat__state-open__asked-false.dark.png` |
+| platform=desk, place=chat, state=open, asked=false | light | `ReviewCard/platform-desk__place-chat__state-open__asked-false.light.png` |
+| platform=desk, place=needsYou, state=open, asked=true | dark | `ReviewCard/platform-desk__place-needsYou__state-open__asked-true.dark.png` |
+| platform=desk, place=needsYou, state=open, asked=true | light | `ReviewCard/platform-desk__place-needsYou__state-open__asked-true.light.png` |
+| platform=desk, place=needsYou, state=open, asked=false | dark | `ReviewCard/platform-desk__place-needsYou__state-open__asked-false.dark.png` |
+| platform=desk, place=needsYou, state=open, asked=false | light | `ReviewCard/platform-desk__place-needsYou__state-open__asked-false.light.png` |
+| platform=ios, place=chat, state=open, asked=true | dark | `ReviewCard/platform-ios__place-chat__state-open__asked-true.dark.png` |
+| platform=ios, place=chat, state=open, asked=true | light | `ReviewCard/platform-ios__place-chat__state-open__asked-true.light.png` |
+| platform=ios, place=chat, state=open, asked=false | dark | `ReviewCard/platform-ios__place-chat__state-open__asked-false.dark.png` |
+| platform=ios, place=chat, state=open, asked=false | light | `ReviewCard/platform-ios__place-chat__state-open__asked-false.light.png` |
+| platform=ios, place=home, state=open, asked=true | dark | `ReviewCard/platform-ios__place-home__state-open__asked-true.dark.png` |
+| platform=ios, place=home, state=open, asked=true | light | `ReviewCard/platform-ios__place-home__state-open__asked-true.light.png` |
+| platform=ios, place=home, state=open, asked=false | dark | `ReviewCard/platform-ios__place-home__state-open__asked-false.dark.png` |
+| platform=ios, place=home, state=open, asked=false | light | `ReviewCard/platform-ios__place-home__state-open__asked-false.light.png` |
+| platform=android, place=chat, state=open, asked=true | dark | `ReviewCard/platform-android__place-chat__state-open__asked-true.dark.png` |
+| platform=android, place=chat, state=open, asked=true | light | `ReviewCard/platform-android__place-chat__state-open__asked-true.light.png` |
+| platform=android, place=chat, state=open, asked=false | dark | `ReviewCard/platform-android__place-chat__state-open__asked-false.dark.png` |
+| platform=android, place=chat, state=open, asked=false | light | `ReviewCard/platform-android__place-chat__state-open__asked-false.light.png` |
+| platform=android, place=home, state=open, asked=true | dark | `ReviewCard/platform-android__place-home__state-open__asked-true.dark.png` |
+| platform=android, place=home, state=open, asked=true | light | `ReviewCard/platform-android__place-home__state-open__asked-true.light.png` |
+| platform=android, place=home, state=open, asked=false | dark | `ReviewCard/platform-android__place-home__state-open__asked-false.dark.png` |
+| platform=android, place=home, state=open, asked=false | light | `ReviewCard/platform-android__place-home__state-open__asked-false.light.png` |
 
 ## Shared components
 
@@ -310,6 +338,13 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button aria-label=“Close” type=“button”
           - svg
     - h3 “{{card.title}}”
+    - if `{{asked}}`
+      - button type=“button”
+        - “Asked by”
+        - “Mei”
+        - “in”
+        - “#eng (Telegram)”
+        - svg
     - h4 “What the agent says”
     - p “{{card.about}}”
     - if `{{notice}}`
@@ -450,6 +485,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “18m”
 - “Details of this Task”
 - “Close”
+- “Asked by”
+- “Mei”
+- “in”
+- “#eng (Telegram)”
 - “What the agent says”
 - “What you asked for”
 - “Pictures”

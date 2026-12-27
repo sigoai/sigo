@@ -25,7 +25,7 @@ body{margin:0}
     </sc-if>
     <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
       <button type="button" class="bh-row" aria-label="{{page.back}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
-      <h2 style="margin: 0; padding-left: 2px; font-size: 13px; line-height: 20px; font-weight: 600">{{page.title}}</h2>
+      <h2 style="min-width: 0; margin: 0; padding-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 20px; font-weight: 600">{{page.title}}</h2>
     </sc-if>
     <span style="flex: 1"></span>
     <sc-if value="{{more}}" hint-placeholder-val="{{ true }}"><button type="button" class="bh-row" aria-label="{{more}}" aria-haspopup="menu" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button></sc-if>
@@ -36,7 +36,7 @@ body{margin:0}
   <div style="{{s.body}} gap: 22px; padding: 6px 8px 16px">
     <sc-for list="{{sections}}" as="g" hint-placeholder-count="3">
       <section aria-label="{{g.name}}">
-        <div style="min-height: 28px; display: flex; align-items: center; padding: 0 8px"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div>
+        <div style="{{g.head}}"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div>
         <sc-if value="{{g.about}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 8px 4px; color: var(--fg-muted); text-wrap: pretty">{{g.about}}</p></sc-if>
         <!-- Connectors (decision 0218): one row for each connection. What it is allowed to do is always at the right of the name; the state is under the name, and the button that fixes it is on the same line -->
         <sc-if value="{{g.note}}" hint-placeholder-val="{{ false }}"><div role="status" style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 8px"><span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 600">{{g.note.title}}</span><span style="display: block; color: var(--fg-muted); text-wrap: pretty">{{g.note.body}}</span></span><button type="button" style="{{s.button}}">Try again</button></div></sc-if>
@@ -90,6 +90,9 @@ body{margin:0}
     </sc-for>
   </div>
   </sc-if>
+
+  <!-- One Outside conversation, to read (decision 0219). It opens over Materials and never in the place of the Bot conversation, so nobody types into the wrong one -->
+  <sc-if value="{{talk}}" hint-placeholder-val="{{ false }}"><div style="flex: 1; min-height: 0"><dc-import name="OutsideConversation" theme="{{theme}}" platform="desk" state="{{talk}}" hint-size="332px,840px"></dc-import></div></sc-if>
 
   <sc-if value="{{empty}}" hint-placeholder-val="{{ false }}">
     <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 32px 44px; text-align: center">
@@ -145,7 +148,7 @@ body{margin:0}
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","settingsLevel","settingsLimits","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","settingsLevel","settingsLimits","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError","outside","outsideOffline","oneOutside","oneOutsideWorking","oneOutsideEnded","oneOutsideOffline"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -154,14 +157,15 @@ class Component extends DCLogic {
     // rules, memory, skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Materials
     // A press on a Task that needs you shows its card in the conversation, and Details its words with Edit and Cancel Task…; any other open Task opens its words at once (BotLendCard state=handed|asks|nobody)
     const view = this.props.view ?? 'tasks';
+    // outside: every Outside conversation, from Show all in Materials, the last active first. oneOutside*: one of them. outsideOffline and oneOutsideOffline: the Bot's computer cannot be reached, and this device shows what it has
     const bare = !!this.props.bare;
     const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') && view !== 'settingsLimits' || view.startsWith('connectors') ? 'Settings' : '';
     const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const track = (on) => ({ on: String(on), track: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-' + (on ? 'on' : 'off') + ');', thumb: 'position: absolute; top: 2px; left: ' + (on ? 18 : 2) + 'px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);' });
-    const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, runs: !!o.runs, button: o.button ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
+    const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, runs: !!o.runs, quiet: !!o.quiet, button: o.button ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
       style: 'min-height: ' + (o.sub ? 48 : 38) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--radius-row);',
-      nameStyle: one + (o.needs ? ' font-weight: 500;' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
-    const section = (name, rows, o = {}) => ({ name, rows, action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '', links: o.links ?? [], note: o.note ?? null, bars: o.bars ?? null });
+      nameStyle: one + (o.needs ? ' font-weight: 500;' : o.quiet ? ' color: var(--fg-subtle);' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
+    const section = (name, rows, o = {}) => ({ name, rows, head: name ? 'min-height: 28px; display: flex; align-items: center; padding: 0 8px;' : 'display: none;', action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '', links: o.links ?? [], note: o.note ?? null, bars: o.bars ?? null });
 
     // One connection of the Bot's computer. state: '' is Connected. off: this Bot does not use it. Broken ones say so in words and have the one button that fixes them
     const connector = view.startsWith('connectors') ? view.slice(10) : '';
@@ -198,7 +202,12 @@ class Component extends DCLogic {
       bars: wait ? ['38%', '30%', '44%'].map((w) => 'width: ' + w + '; height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);') : null });
 
     const fix = view === 'settingsFix', isNew = view === 'listNew';
+    // Name, then where it is; at the right what it does now or when it was last active. Never bold and never red: it does not ask for the owner. The same rows as on the phone (IOSBotChat)
+    const unreached = view === 'outsideOffline';
+    const talks = [['The payout export times out', '#eng (Telegram)', '13m', true], ['Which test covers the Safari button?', 'Payments (Telegram)', '26m'], ['Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'], ['Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'], ['Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'], ['Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9']]
+      .map(([name, sub, value, runs]) => row(name, { sub, value: runs && !unreached ? '' : value, runs: runs && !unreached, quiet: unreached }));
     const pages = {
+      outside: [section('', talks, { about: unreached ? 'Computer offline. These are the conversations this device has.' : '' })],
       tasks: [
         section('Needs you', [row('Add an index to the orders table', { sub: 'to review · 9m', needs: true })]),
         section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'queued', runs: true })]),
@@ -207,6 +216,7 @@ class Component extends DCLogic {
       ],
       materials: [
         section('Results', isNew ? [] : [row('Fix Safari pay click', { sub: 'r2 · 20m', diff: { add: 142, del: 38 } }), row('Show the end date of coupons', { sub: 'r1 · 1d', diff: { add: 64, del: 9 } }), row('Show all 12', { opens: true })], { empty: isNew ? 'What Iris finishes shows up here.' : '' }),
+        section('Outside conversations', isNew ? [] : [...talks.slice(0, 2), row('Show all 6', { opens: true })], { empty: isNew ? 'What people ask Iris in a chat app shows up here.' : '' }),
         section('What Iris knows', [row('Rules', { sub: isNew ? 'Nothing yet. Write what it must and must not do.' : 'What it must and must not do', opens: true }), row('Memory', { sub: isNew ? 'Iris writes down here what it learns' : '14 things it has learned', opens: true })]),
         section('Skills', [...(isNew ? [] : [row('Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' })]), row('Issue to pull request', { sub: 'Turn a Linear issue into a pull request', toggle: true }), row('Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true }), row('Pull request check', { sub: 'Compare a pull request with its issue', toggle: false }), ...(isNew ? [] : [row('Release notes', { sub: 'Draft them from what was merged', toggle: true })])], { action: 'Add…' })
       ],
@@ -244,12 +254,15 @@ connectors,
       import: { fields: [field('Skill file', file(true), { note: 'Paste it, or drop the file here.' }), field('Name', 'team-lint', { focus: true, note: 'Type /team-lint in the conversation to use it.' })], lists: [], buttons: [button('Cancel'), button('Add', true)] },
       importError: { fields: [field('Skill file', file(false), { note: 'Paste it, or drop the file here.' }), field('Name', 'For example team-lint', { hint: true, error: 'The file has no name. Write one here.' })], lists: [], buttons: [button('Cancel'), button('Add', true, true)] }
     };
-    const titles = { settingsLimits: 'What Sigo guarantees', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill' };
+    const titles = { settingsLimits: 'What Sigo guarantees', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill', outside: 'Outside conversations', outsideOffline: 'Outside conversations' };
+    const talk = { oneOutside: 'idle', oneOutsideWorking: 'working', oneOutsideEnded: 'ended', oneOutsideOffline: 'offline' }[view] ?? '';
+    const outside = view.startsWith('outside');
+    if (talk) titles[view] = view === 'oneOutsideEnded' ? 'Can we still support Safari 15?' : 'The payout export times out';
     return {
       who, theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: who + ': ' + (tab || titles[view]),
       tabs: tab ? ['Tasks', 'Materials', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
-      page: tab ? null : { title: titles[view], back: view === 'settingsLimits' ? 'Back to Settings' : 'Back to Materials' }, more: tab ? 'More for ' + who : view.startsWith('import') || view === 'settingsLimits' ? '' : 'More for ' + titles[view],
-      empty: view === 'tasksEmpty', sections: tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,
+      page: tab ? null : { title: titles[view], back: view === 'settingsLimits' ? 'Back to Settings' : talk ? 'Back' : 'Back to Materials' }, more: tab ? 'More for ' + who : view.startsWith('import') || view === 'settingsLimits' || talk || outside ? '' : 'More for ' + titles[view],
+      empty: view === 'tasksEmpty', talk, sections: outside ? pages.outside : tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,
       doc: docs[view] ?? null, skill: skills[view] ? { warning: false, buttons: null, ...skills[view] } : null,
       levels: view === 'settingsLevel' ? [['Answer for me', 'Iris answers what it can judge and brings you the rest.', true], ['Ask me everything', 'Every question of an agent comes to you.', false]].map(([name, about, on]) => ({ name, about, on: String(on), tick: 'flex: none; margin-top: 3px;' + (on ? '' : ' visibility: hidden;') })) : null,
       limits: view === 'settingsLimits' ? [

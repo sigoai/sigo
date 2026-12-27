@@ -52,6 +52,8 @@ body{margin:0}
         </sc-if>
         <sc-for list="{{talk.reviews}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.again}}" hint-placeholder-val="{{ true }}"><div style="{{s.mine}}">{{talk.again}}</div></sc-if>
+        <!-- The owner wrote this in a chat app. It is always said, so that a message somebody else sent from that account is noticed (decision 0219) -->
+        <sc-if value="{{talk.via}}" hint-placeholder-val="{{ false }}"><p style="{{s.via}}">{{talk.via}}</p></sc-if>
         <sc-if value="{{talk.then}}" hint-placeholder-val="{{ true }}"><p style="{{s.p}}">{{talk.then}}</p></sc-if>
         <sc-for list="{{talk.after}}" as="v" hint-placeholder-count="1"><dc-import name="ReviewCard" theme="{{theme}}" platform="desk" state="{{v.state}}" checks="{{v.checks}}" focused="{{v.focused}}" when="{{v.when}}" revision="{{v.revision}}" hint-size="100%,420px"></dc-import></sc-for>
         <sc-if value="{{talk.card}}" hint-placeholder-val="{{ true }}">
@@ -117,7 +119,7 @@ body{margin:0}
   <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><div role="status" style="{{s.said}}">{{said}}</div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","waits","question","failure","reconnect","connect","turnOn","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["guardrail","review","reviewOffline","superseded","leftover","waits","question","failure","reconnect","connect","turnOn","working","modelError","interrupted","offline","outOfTime","noModel","notInstalled","signIn","limitReached","keyRejected","loading","loadingLong","notLoaded","updateNeeded","deleted","viaTelegram","proposal"],"default":"guardrail"},"panel":{"editor":"enum","options":["closed","tasks","materials","settings","materialsEmpty","outside","oneOutside","oneOutsideWorking","oneOutsideEnded"],"default":"closed"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"home":{"editor":null},"fresh":{"editor":"enum","options":["none","confirm","starting","answering","deciding","offline","outdated","unconfirmed","done"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -130,10 +132,13 @@ class Component extends DCLogic {
     // narrow: a 720px window (rule M15). The sidebar is folded, its button and the window controls stand in the title row, and nothing stands beside the page;
     // Bot home lies over it, below the title row, so its button still closes it. A card behind it keeps its buttons but not the keys (rule A7)
     const width = this.props.width ?? 'wide', narrow = width === 'narrow', behind = narrow && open;
+    // viaTelegram: the last message was written in the direct chat of Telegram, the first one in Sigo. proposal: someone asked for work in an Outside conversation.
+    // outside, oneOutside*: Bot home shows the Outside conversations or one of them; the conversation beside it goes on by itself. materialsEmpty: nobody has written in a chat app yet
+    const outside = panel === 'outside' || panel.startsWith('oneOutside');
     const offline = state === 'offline', spent = state === 'outOfTime';
     // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
     const local = panel === 'settings' || ['reconnect', 'connect', 'turnOn', 'signIn'].includes(state);
-    const bot = offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: local ? 'MacBook Pro' : 'Cloud computer', quiet: String(spent) };
+    const bot = offline && outside ? { name: 'Iris', who: 'iris', place: 'Cloud computer · offline', quiet: 'true' } : offline ? { name: 'Sentry on-call', who: 'sentry', place: 'Mac mini · offline', quiet: 'true' } : { name: 'Iris', who: 'iris', place: local ? 'MacBook Pro' : 'Cloud computer', quiet: String(spent) };
 
     const pay = { when: 'Today, 8:58', ask: 'People can’t pay in Safari. Can you look?', first: 'I found it. Safari holds the click back until the payment window is ready.', work: 'Read 12 files, edited 6 files, ran 9 commands', settled: true, then: '', again: '', card: null, now: '', reviews: [], after: [] };
     const card = (kind, focused, cause) => ({ kind, focused: String(!!focused && !behind), cause: cause ?? 'none', state: 'open' });
@@ -159,6 +164,8 @@ class Component extends DCLogic {
         { title: 'Fix Safari pay click', text: 'Your text is in the agent’s message field · Send or clear it, and the agent goes on', button: 'Open terminal' },
         { title: 'Tidy the settings page', text: 'Sigo cannot read the agent’s message field · Open the terminal to see what it waits for', button: 'Open terminal' }] },
       working: { ...pay, again: 'Now make the checkout page open faster.', then: 'I am measuring what makes it slow first.', now: 'Measuring the checkout page' },
+      viaTelegram: { ...pay, again: 'Now make the checkout page open faster.', via: 'via Telegram', then: 'I started an agent on it in its own Worktree. I will write to you there and here when it is done.' },
+      proposal: { ...pay, card: card('proposal', true) },
       modelError: { ...pay, again: 'Write the release notes for 0.2.0 from what was merged.', card: card('question', false, 'model') },
       interrupted: { ...pay, card: card('question', false, 'interrupted') },
       offline: { when: 'Today, 8:31', ask: 'Watch checkout errors and fix what you can.', first: 'I look every hour. Error 8F21 is new since this morning, and I am tracing it.', work: 'Read 18 files, ran 6 commands', settled: false, then: 'It happens when a coupon is removed twice. I am writing a test for that first.', again: '', card: null, now: '', reviews: [], after: [] }
@@ -169,6 +176,8 @@ class Component extends DCLogic {
       outOfTime: ['Today’s Cloud computer time is used up', 'Iris goes on tomorrow at 8:00, or right now on this Mac.', 'Move to this Mac', 'See plans'],
       loadingLong: ['Still waiting for the Cloud computer', 'It was asleep and is starting. This takes up to a minute.', 'Try again']
     }[state];
+    if (offline && outside) blocks.splice(0, 3, 'Cloud computer is offline', 'Iris goes on when it is back. You can write now and send it then.', 'Try again');
+    if (offline && outside) talks.offline = { ...pay, ...orders };
     const page = {
       notLoaded: ['This conversation did not load', 'The Cloud computer did not reply. Iris may still be working.', 'Try again'],
       updateNeeded: ['Update Sigo to talk to Iris', 'The Cloud computer already has a newer version. Nothing is lost.', 'Update Sigo'],
@@ -190,18 +199,18 @@ class Component extends DCLogic {
     const stuck = offline || spent || !!model;
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline ? 'Mac mini' : undefined,
+      shellBots: spent ? 'quotaExhausted' : 'populated', offlineMachine: offline && !outside ? 'Mac mini' : undefined,
       // Iris waits for an answer in most states; while it works, its red dot is gone
-      inbox: state === 'working' || state === 'leftover' ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewOffline', 'superseded'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'failure' ? { asks: ['Upgrade Vite to 7.2', '6m'] } : null,
-      bot, talk: loading || page ? null : talks[state === 'guardrail' && (fresh === 'done' || asks && fresh !== 'deciding') ? '' : state] ?? { ...pay, ...orders }, loading, dock: !page,
+      inbox: ['working', 'leftover', 'viaTelegram'].includes(state) || offline && outside ? { answered: ['Add an index to the orders table'] } : ['review', 'reviewOffline', 'superseded'].includes(state) ? { asks: ['Fix Safari pay click', '18m'] } : state === 'proposal' ? { asks: ['Make the payout export faster', '2m'] } : state === 'failure' ? { asks: ['Upgrade Vite to 7.2', '6m'] } : null,
+      bot, talk: loading || page ? null : talks[state === 'guardrail' && !outside && (fresh === 'done' || asks && fresh !== 'deciding') ? '' : state] ?? { ...pay, ...orders }, loading, dock: !page,
       page: page ? { title: page[0], body: page[1], button: page[2] } : null,
       model, block: blocks ? { title: blocks[0], body: blocks[1], buttons: blocks.slice(2).map((text, i) => ({ text, style: capsule(!i) })) } : null,
       // What was written stays in the field while sending would fail
-      field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck) },
+      field: { state: stuck ? 'typing' : state === 'working' ? 'working' : 'idle', text: stuck ? (offline && !outside ? 'Look at the coupon tests too' : 'Add the index in the evening, not now') : '', off: String(stuck) },
       // home: a board around this one names the exact page of Bot home
-      home: !open || page ? '' : this.props.home ? this.props.home : panel === 'materials' ? 'list' : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
+      home: !open || page ? '' : this.props.home ? this.props.home : panel === 'materials' ? 'list' : panel === 'materialsEmpty' ? 'listNew' : offline && outside ? (panel === 'outside' ? 'outsideOffline' : 'oneOutsideOffline') : panel === 'settings' && state === 'keyRejected' ? 'settingsFix' : panel,
       panelLabel: open ? 'Hide Bot home' : 'Show Bot home', panelOpen: String(open),
-      ask: asks ? { title: 'Start fresh with Iris?', body: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', notice, noticeStyle: 'margin: 14px 0 0; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + '; text-wrap: pretty;', action: fresh === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits || fresh === 'starting', button: capsule(!waits) + (waits ? ' color: var(--fg-disabled);' : '') } : null,
+      ask: asks ? { title: outside ? 'Start fresh in this conversation?' : 'Start fresh with Iris?', body: outside ? 'Iris forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.' : 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', notice, noticeStyle: 'margin: 14px 0 0; color: ' + (wrong ? 'var(--danger)' : 'var(--fg)') + '; text-wrap: pretty;', action: fresh === 'starting' ? 'Starting…' : wrong ? 'Try again' : 'Start fresh', off: waits || fresh === 'starting', button: capsule(!waits) + (waits ? ' color: var(--fg-disabled);' : '') } : null,
       said: fresh === 'done' ? 'Iris starts fresh with your next message.' : '',
       width, veil: behind,
       s: {
@@ -216,6 +225,7 @@ class Component extends DCLogic {
         panelButton: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); ' + (open ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);'),
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
+        via: 'align-self: flex-end; margin: -10px 16px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
         p: 'margin: 0; text-wrap: pretty;', bar: 'height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);', filled: capsule(true), small: capsule(false).replace('height: 32px', 'height: 28px')
       }
     };

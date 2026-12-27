@@ -27,10 +27,13 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
-- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / stale
+- `kind`: question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers / proposal
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / declined / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
+- `asked`: true / false
 - `focused`: true / false
+
+A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1340, SIGO-1341).
 
 `cause` belongs to a question and makes it a failure: `worktree`, `gaveUp` and `lost` are about a Task, `model` and `interrupted` about an answer of the Bot. `confirm` and `offline` belong to the first three. `longOptions` belongs to a question without a cause, `longText` to a guardrail.
 
@@ -44,6 +47,7 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 | `kind`     | `card.kind`                                             | A failure is a `question` with a cause. The code still has `error` and `delivery` until SIGO-1328                                                                                                                                                             |
 | `state`    | `card.status`                                           | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note`, `confirm`, `notSent` and `offline` have no code yet |
 | `cause`    | `payload.cause` or `OpenTaskDecision.failed_attempt_id` | `model` and `interrupted` are cards of the conversation (decision 0122); the others are Local Task decisions. Nothing is sent again by itself. `FailedQuestionCard` (Web and Mobile) shows every cause, not wired yet                                         |
+| `asked`    | Pending                                                 | Who asked and where; other people's text, shown as it is                                                                                                                                                                                                      |
 | `focused`  | -                                                       | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                                         |
 | `place`    | -                                                       | `chat`, `needsYou` or `home`: where it is shown. Only the header and the plain text buttons differ                                                                                                                                                            |
 | `item`     | `card`                                                  | `setting` cards: `repo` or `connect`                                                                                                                                                                                                                          |

@@ -9,6 +9,8 @@ date: 2026-12-03
 
 > **Amended 2026-12-26 by [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md).** `Run` is replaced by **Attempt**, Terminal, Conversation and Worktree. The Bot checks a result and sends it back at most twice before a person sees it. Autonomy has two levels.
 
+> **Partly superseded 2026-12-27 by [0219](./0219-outside-conversations-are-read-in-bot-home.md)**: a Bot still has one conversation with its owner; what other people say to it in a chat app is in Outside conversations.
+
 ## Background
 
 The PRD in SIGO-309 proposes Sigo Bots: a resident agent that receives external events, dispatches agents to do work, and hands back verifiable results. There are two kinds of reference products:

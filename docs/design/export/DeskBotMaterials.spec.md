@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:fe79a403ea57c179`
+- Source hash: `sha256:5b69eaa1ed46558e`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / settingsLevel / settingsLimits / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError | "tasks" |
+| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / settingsLevel / settingsLimits / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -32,6 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | partial | 3 |
 | view=settingsLevel | web | partial | 0 |
 | view=settingsLimits | web | partial | 0 |
+| view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -87,11 +88,24 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=settingsLevel | light | `DeskBotMaterials/view-settingsLevel.light.png` |
 | view=settingsLimits | dark | `DeskBotMaterials/view-settingsLimits.dark.png` |
 | view=settingsLimits | light | `DeskBotMaterials/view-settingsLimits.light.png` |
+| view=outside | dark | `DeskBotMaterials/view-outside.dark.png` |
+| view=outside | light | `DeskBotMaterials/view-outside.light.png` |
+| view=outsideOffline | dark | `DeskBotMaterials/view-outsideOffline.dark.png` |
+| view=outsideOffline | light | `DeskBotMaterials/view-outsideOffline.light.png` |
+| view=oneOutside | dark | `DeskBotMaterials/view-oneOutside.dark.png` |
+| view=oneOutside | light | `DeskBotMaterials/view-oneOutside.light.png` |
+| view=oneOutsideWorking | dark | `DeskBotMaterials/view-oneOutsideWorking.dark.png` |
+| view=oneOutsideWorking | light | `DeskBotMaterials/view-oneOutsideWorking.light.png` |
+| view=oneOutsideEnded | dark | `DeskBotMaterials/view-oneOutsideEnded.dark.png` |
+| view=oneOutsideEnded | light | `DeskBotMaterials/view-oneOutsideEnded.light.png` |
+| view=oneOutsideOffline | dark | `DeskBotMaterials/view-oneOutsideOffline.dark.png` |
+| view=oneOutsideOffline | light | `DeskBotMaterials/view-oneOutsideOffline.light.png` |
 
 ## Shared components
 
 - **ConnectorMark** (theme={{theme}}, of={{c.of}}, quiet={{c.quiet}}, size=16)
 - **StateMark** (theme={{theme}}, state=working)
+- **OutsideConversation** (theme={{theme}}, platform=desk, state={{talk}})
 
 ## Token
 
@@ -185,6 +199,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - button role=“switch” aria-label=“{{r.name}}” aria-checked=“{{r.toggle.on}}” type=“button”
         - if `{{g.empty}}`
           - p “{{g.empty}}”
+  - if `{{talk}}`
+    - component **OutsideConversation**
   - if `{{empty}}`
     - p “No tasks yet”
     - p “Tell Iris what to do. Each thing it takes on shows up here.”
@@ -303,6 +319,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Wake it or turn it on. Then its connectors can be changed.”
 - “Still waiting for MacBook Pro”
 - “The sign-ins are kept there, so Sigo has to ask it.”
+- “The payout export times out”
+- “#eng (Telegram)”
+- “Which test covers the Safari button?”
+- “Payments (Telegram)”
+- “Who looks at the checkout changes this week?”
+- “Why did some receipts arrive twice after the webhook retry on Friday?”
+- “Release notes for 0.2.0”
+- “Dec 18”
+- “Can we still support Safari 15?”
+- “Ended · Checkout beta (Telegram)”
+- “Dec 9”
+- “Computer offline. These are the conversations this device has.”
 - “Needs you”
 - “Add an index to the orders table”
 - “to review · 9m”
@@ -321,6 +349,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Show the end date of coupons”
 - “r1 · 1d”
 - “What Iris finishes shows up here.”
+- “Outside conversations”
+- “Show all 6”
+- “What people ask Iris in a chat app shows up here.”
 - “What Iris knows”
 - “Rules”
 - “Nothing yet. Write what it must and must not do.”
@@ -391,7 +422,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Versions”
 - “Version 3”
 - “Version 2”
-- “Dec 9”
 - “Restore”
 - “Version 1”
 - “Dec 2”
@@ -411,6 +441,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The file has no name. Write one here.”
 - “Add a skill”
 - “Back to Settings”
+- “Back”
 - “Back to Materials”
 - “More for”
 - “Iris answers what it can judge and brings you the rest.”

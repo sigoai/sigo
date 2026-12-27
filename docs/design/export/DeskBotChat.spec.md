@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:00b26eaecf79bb2c`
+- Source hash: `sha256:d4e7741156ec15ca`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,8 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / waits / question / failure / reconnect / connect / turnOn / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
-| `panel` | enum | closed / tasks / materials / settings | "closed" |
+| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / waits / question / failure / reconnect / connect / turnOn / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal | "guardrail" |
+| `panel` | enum | closed / tasks / materials / settings / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
@@ -48,6 +48,16 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=waits, width=wide | desktop | partial | 0 |
 | platform=web, panel=closed, state=waits, width=wide | web | partial | 0 |
 | platform=web, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | web | not-started | 0 |
+| platform=desktop, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=outside / oneOutside, state=offline, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=oneOutside, state=guardrail, width=narrow, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=viaTelegram / proposal, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=web, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=outside / oneOutside, state=offline, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=oneOutside, state=guardrail, width=narrow, fresh=none | web | not-started | 0 |
+| platform=web, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | web | not-started | 0 |
+| platform=web, panel=closed, state=viaTelegram / proposal, width=wide, fresh=none | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -181,6 +191,58 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=leftover, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-leftover__panel-closed__width-wide.light.png` |
 | platform=web, state=failure, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-failure__panel-closed__width-wide.dark.png` |
 | platform=web, state=failure, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-failure__panel-closed__width-wide.light.png` |
+| platform=desktop, state=guardrail, panel=materials, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=materials, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materials__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=outside, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-outside__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=outside, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-outside__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=oneOutsideWorking, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutsideWorking__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=oneOutsideWorking, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutsideWorking__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=oneOutsideEnded, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutsideEnded__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=oneOutsideEnded, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutsideEnded__width-wide__fresh-none.light.png` |
+| platform=desktop, state=offline, panel=outside, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-offline__panel-outside__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=offline, panel=outside, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-offline__panel-outside__width-wide__fresh-none.light.png` |
+| platform=desktop, state=offline, panel=oneOutside, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-offline__panel-oneOutside__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=offline, panel=oneOutside, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-offline__panel-oneOutside__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=narrow, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-narrow__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=narrow, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-narrow__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=confirm | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-confirm.dark.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=confirm | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-confirm.light.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.dark.png` |
+| platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.light.png` |
+| platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=proposal, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-proposal__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=proposal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-proposal__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=materials, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=materials, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=outside, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-outside__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=outside, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-outside__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=oneOutsideWorking, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutsideWorking__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=oneOutsideWorking, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutsideWorking__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=oneOutsideEnded, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutsideEnded__width-wide__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=oneOutsideEnded, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutsideEnded__width-wide__fresh-none.light.png` |
+| platform=web, state=offline, panel=outside, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-offline__panel-outside__width-wide__fresh-none.dark.png` |
+| platform=web, state=offline, panel=outside, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-offline__panel-outside__width-wide__fresh-none.light.png` |
+| platform=web, state=offline, panel=oneOutside, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-offline__panel-oneOutside__width-wide__fresh-none.dark.png` |
+| platform=web, state=offline, panel=oneOutside, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-offline__panel-oneOutside__width-wide__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=narrow, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-narrow__fresh-none.dark.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=narrow, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-narrow__fresh-none.light.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=confirm | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-confirm.dark.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=confirm | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-confirm.light.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.dark.png` |
+| platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.light.png` |
+| platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=proposal, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-proposal__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=proposal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-proposal__panel-closed__width-wide__fresh-none.light.png` |
 
 ## Shared components
 
@@ -229,6 +291,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{talk.reviews}}` as `v`
       - component **ReviewCard**
     - if `{{talk.again}}` “{{talk.again}}”
+    - if `{{talk.via}}`
+      - p “{{talk.via}}”
     - if `{{talk.then}}`
       - p “{{talk.then}}”
     - each `{{talk.after}}` as `v`
@@ -282,9 +346,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Iris”
+- “Cloud computer · offline”
 - “Sentry on-call”
 - “Mac mini · offline”
-- “Iris”
 - “MacBook Pro”
 - “Cloud computer”
 - “Today, 8:58”
@@ -315,6 +380,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Now make the checkout page open faster.”
 - “I am measuring what makes it slow first.”
 - “Measuring the checkout page”
+- “via Telegram”
+- “I started an agent on it in its own Worktree. I will write to you there and here when it is done.”
 - “Write the release notes for 0.2.0 from what was merged.”
 - “Today, 8:31”
 - “Watch checkout errors and fix what you can.”
@@ -331,6 +398,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Still waiting for the Cloud computer”
 - “It was asleep and is starting. This takes up to a minute.”
 - “Try again”
+- “Cloud computer is offline”
+- “Iris goes on when it is back. You can write now and send it then.”
 - “This conversation did not load”
 - “The Cloud computer did not reply. Iris may still be working.”
 - “Update Sigo to talk to Iris”
@@ -346,12 +415,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The computer that runs Iris did not confirm it. Check the connection and try again.”
 - “Mac mini”
 - “Add an index to the orders table”
+- “Make the payout export faster”
 - “Upgrade Vite to 7.2”
 - “Look at the coupon tests too”
 - “Add the index in the evening, not now”
 - “Hide Bot home”
 - “Show Bot home”
+- “Start fresh in this conversation?”
 - “Start fresh with Iris?”
+- “Iris forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.”
 - “Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.”
 - “Starting…”
 - “Start fresh”

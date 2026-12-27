@@ -31,7 +31,10 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 - `repository`: true / false
 - `lent`: true / false
 - `pictures`: true / false
+- `asked`: true / false
 - `focused`: true / false
+
+`asked` puts `Asked by Mei in #eng (Telegram)` under the title when the Task came from an **Outside conversation** ([decision 0219](../../../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1341).
 
 `superseded` is what a person sees who had r1 open when r2 arrived: gray, no answer, and `Show r2`. `supersededLine` is r1 in the conversation afterwards. `leftover` and `discard` come after `Accept`, only when the Worktree holds more than the accepted revision, and never for a Lent terminal, whose files the Bot does not touch. The host shows `loading` and `changesLoading` only after 300 ms.
 
@@ -50,6 +53,7 @@ A Review whose Task was canceled is the line `No longer needed`, which the board
 | `repository` | `review.changes.kind`                         | `no_repository`; the code also has `none` and `not_captured`, each with its own sentence                                                         |
 | `lent`       | `review.changes.note`                         | From `lentChangesNote`; only where files changed (decision 0209)                                                                                 |
 | `pictures`   | `review.pictures`                             | `Open preview` stands at an unproven item with `inPreview`                                                                                       |
+| `asked`      | Pending                                       | Who asked and where, and a press opens that conversation                                                                                         |
 | `focused`    | -                                             | Desktop and Web only                                                                                                                             |
 | `when`       | `when` of the settled state                   | -                                                                                                                                                |
 | `revision`   | `review.revision`                             | -                                                                                                                                                |

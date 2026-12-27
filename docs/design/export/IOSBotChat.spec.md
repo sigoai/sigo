@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:a3e9da244207dbb0`
+- Source hash: `sha256:01137c7fd8c72b1c`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / note / notSent / question / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / taskDetails / model / modelProblem / answers / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | "guardrail" |
+| `state` | enum | guardrail / note / notSent / question / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / taskDetails / model / modelProblem / answers / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / outside / outsideEmpty / outsideOffline | "guardrail" |
 | `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -38,6 +38,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=waits | ios | partial | 0 |
 | platform=android, state=waits | android | partial | 0 |
 | platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | android | not-started | 0 |
+| platform=ios, state=viaTelegram / proposal / outside / outsideEmpty / outsideOffline | ios | not-started | 0 |
+| platform=android, state=viaTelegram / proposal / outside / outsideEmpty / outsideOffline | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
@@ -173,6 +175,26 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=failure | light | `IOSBotChat/platform-android__state-failure.light.png` |
 | platform=android, state=answers | dark | `IOSBotChat/platform-android__state-answers.dark.png` |
 | platform=android, state=answers | light | `IOSBotChat/platform-android__state-answers.light.png` |
+| platform=ios, state=viaTelegram | dark | `IOSBotChat/platform-ios__state-viaTelegram.dark.png` |
+| platform=ios, state=viaTelegram | light | `IOSBotChat/platform-ios__state-viaTelegram.light.png` |
+| platform=ios, state=proposal | dark | `IOSBotChat/platform-ios__state-proposal.dark.png` |
+| platform=ios, state=proposal | light | `IOSBotChat/platform-ios__state-proposal.light.png` |
+| platform=ios, state=outside | dark | `IOSBotChat/platform-ios__state-outside.dark.png` |
+| platform=ios, state=outside | light | `IOSBotChat/platform-ios__state-outside.light.png` |
+| platform=ios, state=outsideEmpty | dark | `IOSBotChat/platform-ios__state-outsideEmpty.dark.png` |
+| platform=ios, state=outsideEmpty | light | `IOSBotChat/platform-ios__state-outsideEmpty.light.png` |
+| platform=ios, state=outsideOffline | dark | `IOSBotChat/platform-ios__state-outsideOffline.dark.png` |
+| platform=ios, state=outsideOffline | light | `IOSBotChat/platform-ios__state-outsideOffline.light.png` |
+| platform=android, state=viaTelegram | dark | `IOSBotChat/platform-android__state-viaTelegram.dark.png` |
+| platform=android, state=viaTelegram | light | `IOSBotChat/platform-android__state-viaTelegram.light.png` |
+| platform=android, state=proposal | dark | `IOSBotChat/platform-android__state-proposal.dark.png` |
+| platform=android, state=proposal | light | `IOSBotChat/platform-android__state-proposal.light.png` |
+| platform=android, state=outside | dark | `IOSBotChat/platform-android__state-outside.dark.png` |
+| platform=android, state=outside | light | `IOSBotChat/platform-android__state-outside.light.png` |
+| platform=android, state=outsideEmpty | dark | `IOSBotChat/platform-android__state-outsideEmpty.dark.png` |
+| platform=android, state=outsideEmpty | light | `IOSBotChat/platform-android__state-outsideEmpty.light.png` |
+| platform=android, state=outsideOffline | dark | `IOSBotChat/platform-android__state-outsideOffline.dark.png` |
+| platform=android, state=outsideOffline | light | `IOSBotChat/platform-android__state-outsideOffline.light.png` |
 
 ## Shared components
 
@@ -181,6 +203,7 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=24)
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
+- **StateMark** (theme={{theme}}, platform={{platform}}, state=working, size=18)
 
 ## Token
 
@@ -195,6 +218,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{thread}}` as `m`
       - if `{{m.mine}}`
         - p “{{m.mine}}”
+      - if `{{m.via}}`
+        - p “{{m.via}}”
       - if `{{m.iris}}`
         - p “{{m.iris}}”
       - if `{{m.card}}`
@@ -285,6 +310,8 @@ Only semantic elements, control flow (if / each) and component references are ke
               - span role=“img” aria-label=“Needs you”
               - span role=“button” aria-label=“Details of {{r.name}}”
                 - svg
+            - if `{{r.works}}`
+              - component **StateMark**
             - if `{{r.runs}}`
               - svg
             - if `{{r.time}}` “{{r.time}}”
@@ -329,6 +356,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write the release notes for 0.2.0 from what was merged.”
 - “People can’t pay in Safari. Can you look?”
 - “I found it. Safari holds the click back until the payment window is ready.”
+- “Now make the checkout page open faster.”
+- “I started an agent on it in its own Worktree. I will write to you there and here when it is done.”
+- “via Telegram”
 - “Show the total on the button too.”
 - “Done. I had it checked again, with VoiceOver this time.”
 - “I asked the agent for your changes.”
@@ -366,6 +396,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “DeepSeek rejected the key”
 - “Iris goes on as soon as it has a new one.”
 - “Replace key”
+- “The payout export times out”
+- “#eng (Telegram)”
+- “Which test covers the Safari button?”
+- “Payments (Telegram)”
+- “Who looks at the checkout changes this week?”
+- “Why did some receipts arrive twice after the webhook retry on Friday?”
+- “Dec 18”
+- “Can we still support Safari 15?”
+- “Ended · Checkout beta (Telegram)”
+- “Dec 9”
 - “Tasks”
 - “Needs you”
 - “Orders page is slow”
@@ -375,7 +415,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix the Safari pay click”
 - “You accepted it”
 - “Retire the old payment SDK”
-- “Dec 18”
+- “Outside conversations”
+- “Computer offline. These are the conversations this phone has.”
+- “What people ask Iris in a chat app shows up here.”
 - “Model”
 - “What Iris thinks with, also in its routines.”
 - “Add provider”
@@ -419,12 +461,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “That happened on another of your devices.”
 - “See your Bots”
 - “Iris starts fresh with your next message.”
+- “Cloud computer · offline”
 - “No connection”
 - “Connecting to Cloud computer…”
 - “Leave out the test changes”
 - “Kept until you are back”
 - “Message”
 - “M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010”
+- “M3 5h12v8H8l-4 3v-3H3zM18 9h3v8h-1v3l-4-3h-5v-1”
 - “M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z”
 - “Connectors”
 - “M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4”
