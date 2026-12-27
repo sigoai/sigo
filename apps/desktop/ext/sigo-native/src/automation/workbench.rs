@@ -2,7 +2,7 @@
 
 use super::{AutomationDeps, RpcResponse, invalid_id, parse_id, rpc_shell_error, shell_response};
 use crate::layout::{LayoutController, LayoutShellIntent};
-use crate::state::{ShellError, ShellIntent};
+use crate::state::ShellIntent;
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
 use serde_json::{Value, json};
@@ -127,7 +127,10 @@ fn handle_pane_ime(id: Value, params: &Value) -> RpcResponse {
         };
     match crate::appkit::pane::ime::automation_bridge::dispatch(pane.clone(), command) {
         Some(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-        None => rpc_shell_error(id, &ShellError::PaneNotFound(pane.into_inner())),
+        None => rpc_shell_error(
+            id,
+            &crate::state::ShellError::PaneNotFound(pane.into_inner()),
+        ),
     }
 }
 

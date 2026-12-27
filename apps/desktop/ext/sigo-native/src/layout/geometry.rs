@@ -1,9 +1,9 @@
-use super::{LayoutController, LayoutShellSnapshot, NativeDividerDrag};
+#[cfg(target_os = "macos")]
+use super::NativeDividerDrag;
+use super::{LayoutController, LayoutShellSnapshot};
 use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
-use sigo_layout_client::{
-    LayoutSceneView, SolvedLayoutGeometry, StageSize, presize_grid_from_rect,
-};
+use sigo_layout_client::{LayoutSceneView, SolvedLayoutGeometry, presize_grid_from_rect};
 use sigo_terminal_client::ControlPhase;
 use sigo_types::id::SplitId;
 
@@ -18,7 +18,7 @@ impl LayoutController {
         &self,
         split_id: &SplitId,
         divider_index: usize,
-        stage_size: StageSize,
+        stage_size: sigo_layout_client::StageSize,
     ) -> Option<NativeDividerDrag> {
         let client = self.current_client()?;
         let writer = client.with_current_view(|view| self.infer_writer_mode(view));
