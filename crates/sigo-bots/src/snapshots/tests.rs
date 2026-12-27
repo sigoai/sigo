@@ -1013,8 +1013,9 @@ async fn migration_preserves_wire_errors_for_corrupt_bundles() {
         .await
         .unwrap_err();
     assert!(
-        std::error::Error::source(&failure)
-            .is_some_and(|source| source.is::<super::crypto::SnapshotCryptoError>())
+        std::error::Error::source(&failure).is_some_and(
+            <dyn std::error::Error + 'static>::is::<super::crypto::SnapshotCryptoError>
+        )
     );
     let failed = import_migration(&target.bots, tampered).await.unwrap_err();
     assert_eq!(
@@ -1080,8 +1081,8 @@ async fn migration_checks_active_tasks_before_exporting_an_encrypted_bundle() {
     assert_eq!(ready.source_environment_id, "env-source");
     assert_eq!(ready.source_environment_name, "Studio Mac");
     assert_eq!(ready.bot_id, bot.as_str());
-    assert!(ready.active_tasks.is_empty());
-    assert!(ready.interrupted_task_ids.is_empty());
+    assert_eq!(ready.active_tasks.len(), 0);
+    assert_eq!(ready.interrupted_task_ids.len(), 0);
     let imported = import_migration(
         &target.bots,
         ImportMigrationRequest {
@@ -1104,8 +1105,8 @@ async fn migration_checks_active_tasks_before_exporting_an_encrypted_bundle() {
     seed_running_task(&source, &bot);
     let active = export_migration(&source.bots, request).await.unwrap();
     assert_eq!(active.status, "active_tasks_running");
-    assert!(active.ciphertext.is_empty());
-    assert!(active.key_base64_url.is_empty());
+    assert_eq!(active.ciphertext, "");
+    assert_eq!(active.key_base64_url, "");
     assert_eq!(active.active_tasks.len(), 1);
     assert_eq!(active.active_tasks[0].task_id, "t1");
     assert_eq!(active.active_tasks[0].title, "Fix the login page");

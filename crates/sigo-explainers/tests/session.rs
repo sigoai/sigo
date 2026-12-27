@@ -37,7 +37,7 @@ async fn relinking_fences_an_existing_publication_session() {
         None,
         None,
     );
-    let caller = SessionCaller::Relay(device.clone());
+    let caller = SessionCaller::Relay(Arc::clone(&device));
     assert!(!sees_publications(&environment, &caller).await);
     outbox.attach_session(&device).await;
     assert!(sees_publications(&environment, &caller).await);

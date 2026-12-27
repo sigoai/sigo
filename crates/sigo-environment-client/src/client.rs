@@ -1216,7 +1216,7 @@ mod tests {
                         let state = match req.event() {
                             CorePowerEventKind::Suspend => CorePowerState::Suspended,
                             CorePowerEventKind::Resume => CorePowerState::Probing,
-                            _ => panic!("unexpected power event"),
+                            CorePowerEventKind::Unspecified => panic!("unexpected power event"),
                         };
                         Ok(ReportCorePowerResponse {
                             ok: true,

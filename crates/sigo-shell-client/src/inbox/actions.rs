@@ -500,7 +500,7 @@ mod tests {
     fn an_empty_layout_never_marks_an_unplaced_terminal_seen() {
         let inbox = WorkbenchProjection::default();
         let mut turns = SettledTurns::new();
-        assert!(seen_targets(&inbox, &mut turns, Vec::new()).is_empty());
+        assert_eq!(seen_targets(&inbox, &mut turns, Vec::new()).len(), 0);
     }
 
     #[test]

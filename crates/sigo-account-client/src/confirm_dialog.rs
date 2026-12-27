@@ -187,7 +187,7 @@ impl Owner {
                 records.push(ConfirmationRecord {
                     pending: pending.clone(),
                     decision: None,
-                })
+                });
             });
             if let Some(decision) = self.auto_answer {
                 self.finish(decision);

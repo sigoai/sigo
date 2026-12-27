@@ -6,8 +6,7 @@ mod navigation;
 mod platform;
 pub(crate) use navigation::dispatch_desktop_layout_intent;
 
-use crate::live_preview::controller::LivePreviewController;
-use crate::live_preview::port::DesktopPreviewPort;
+use crate::live_preview::{controller::LivePreviewController, port::DesktopPreviewPort};
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
     ExplainerReadyController, FilesController, HandoffController, InboxController,
