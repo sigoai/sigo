@@ -16,6 +16,7 @@ import {
   taskOccurrence,
   type VirtualListItem,
 } from "./task-list-items.ts";
+import type { ActiveTaskRow } from "./task-list-row-state.ts";
 
 export interface TaskListRowOrder {
   readonly visibleTaskIds: readonly string[];
@@ -54,7 +55,6 @@ export function useTaskListRows({
   hasFilters,
   expandedClosed,
   projectsById,
-  selectedTaskId,
   members,
 }: {
   readonly groups: Parameters<typeof flattenGroups>[0];
@@ -67,7 +67,6 @@ export function useTaskListRows({
   readonly hasFilters: boolean;
   readonly expandedClosed: ReadonlySet<string>;
   readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
-  readonly selectedTaskId: string | null;
   readonly members: readonly { readonly accountId: string; readonly name: string }[];
 }) {
   // TanStack Virtual needs stable row data across focus updates to reuse its measurements.
@@ -95,21 +94,18 @@ export function useTaskListRows({
 
   // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
   const getRowOrder = () => taskListRowOrder(flatItems);
-  const selectedRowId = selectedTaskId
-    ? getRowOrder().idsByOccurrence.get(selectedTaskId)
-    : undefined;
-  const activeTaskId = selectedRowId
-    ? selectedTaskId
-    : firstTask
-      ? taskOccurrence(firstTask)
-      : null;
-  const activeRowId = selectedRowId ?? firstTask?.task.id ?? null;
+  /** The selected row while it is in the list, otherwise the first one. */
+  const resolveActive = (selected: string | null): ActiveTaskRow | null => {
+    const taskId = selected && getRowOrder().idsByOccurrence.get(selected);
+    if (selected && taskId) return { occurrence: selected, taskId };
+    return firstTask ? { occurrence: taskOccurrence(firstTask), taskId: firstTask.task.id } : null;
+  };
   const memberNameById = new Map<string, string>();
   for (const member of members) {
     memberNameById.set(member.accountId, member.name);
   }
 
-  return { flatItems, getRowOrder, activeTaskId, activeRowId, memberNameById };
+  return { flatItems, getRowOrder, resolveActive, memberNameById };
 }
 
 export type TaskListFiltersForHook = TaskListFilters;

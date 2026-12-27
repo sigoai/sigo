@@ -146,8 +146,10 @@ export function flattenProjects(
   return items;
 }
 
+export const TASK_ROW_HEIGHT = 36;
+
 export function itemRowHeight(item: VirtualListItem | undefined): number {
-  if (!item) return 36;
+  if (!item) return TASK_ROW_HEIGHT;
   if (
     item.kind === "open-header" ||
     item.kind === "project-header" ||
@@ -156,7 +158,7 @@ export function itemRowHeight(item: VirtualListItem | undefined): number {
   )
     return 42;
   if (item.kind === "closed-header") return 38;
-  return 36;
+  return TASK_ROW_HEIGHT;
 }
 
 export function buildFallbackVirtualRows(items: readonly VirtualListItem[], limit: number) {

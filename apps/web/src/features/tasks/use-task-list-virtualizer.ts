@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useRef } from "react";
+import { useCallback, type RefObject } from "react";
 
 import {
   buildFallbackVirtualRows,
@@ -12,8 +12,8 @@ import {
 export function useTaskListVirtualizer(
   flatItems: readonly VirtualListItem[],
   groupedByLabel: boolean,
+  scrollRef: RefObject<HTMLElement | null>,
 ) {
-  const scrollRef = useRef<HTMLDivElement>(null);
   // TanStack Virtual caches measurements using the identity of these callbacks.
   const getItemKey = useCallback(
     (index: number) => {
@@ -48,7 +48,7 @@ export function useTaskListVirtualizer(
       ? buildFallbackVirtualRows(flatItems, 40)
       : null;
   const virtualRows = fallback ? fallback.rows : measuredRows;
-  const totalCanvasHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
+  const totalHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
 
-  return { canvas: { scrollRef, totalCanvasHeight, virtualRows, flatItems }, scrollToTask };
+  return { virtualRows, totalHeight, scrollToTask };
 }

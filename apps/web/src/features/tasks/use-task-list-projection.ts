@@ -27,7 +27,6 @@ export function useTaskListProjection({
   onlyClosed,
   isProjectList,
   hasFilters,
-  selectedTaskId,
 }: {
   filtered: ReturnType<typeof useTaskListQuery>;
   preferences: ReturnType<typeof useTaskGrouping>;
@@ -42,7 +41,6 @@ export function useTaskListProjection({
   onlyClosed: boolean;
   isProjectList: boolean;
   hasFilters: boolean;
-  selectedTaskId: string | null;
 }) {
   const { grouping, swimlanes, labelGroup, groupByLabel, showCompleted, showEmptyColumns } =
     preferences;
@@ -107,7 +105,6 @@ export function useTaskListProjection({
     hasFilters,
     expandedClosed,
     projectsById,
-    selectedTaskId,
     members,
   });
   return { columns, menuColumns, lanes, rows };

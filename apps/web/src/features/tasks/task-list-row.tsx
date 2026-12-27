@@ -23,6 +23,7 @@ import {
 } from "./task-glyphs.tsx";
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskListRowMenu } from "./task-list-row-menu.tsx";
+import type { ActiveRowPickerKind } from "./task-list-row-state.ts";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -38,8 +39,6 @@ import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 // Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
 // due date (only within 7 days or overdue), owner avatar, and updated relative time.
 // For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
-
-export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
 
 export interface TaskListRowProps {
   readonly task: TaskRow;
@@ -146,7 +145,6 @@ export function TaskListRow({
       data-depth={depth}
       data-selected={selected ? "true" : undefined}
       data-bulk-selected={selection?.checked === true ? "true" : undefined}
-      onMouseEnter={onSelectRow}
       onClickCapture={(event) => {
         if (
           !selection ||

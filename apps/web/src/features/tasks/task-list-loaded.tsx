@@ -3,7 +3,7 @@ import {
   type TaskListFilters,
   type TaskListScope,
 } from "@sigo/tasks/contract";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
@@ -13,10 +13,11 @@ import {
   useTaskOrdering,
 } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
+import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-first-load.tsx";
 import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
-import type { ActiveRowPickerKind } from "./task-list-row.tsx";
+import { useTaskListRowState } from "./task-list-row-state.ts";
 import { hasActiveTaskFilters, TaskListToolbar } from "./task-list-toolbar.tsx";
 import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
@@ -29,7 +30,6 @@ import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useTaskListState } from "./use-task-list-state.ts";
-import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
 import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
@@ -115,11 +115,7 @@ export function TaskListLoaded({
     onClearLinkedStatus?.();
     if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
   }
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [activePicker, setActivePicker] = useState<{
-    readonly taskId: string;
-    readonly kind: ActiveRowPickerKind;
-  } | null>(null);
+  const rowState = useTaskListRowState();
 
   const effectiveScope: TaskListScope =
     canMutate && !isProjectList && linkedLabelId === undefined && linkedStatusId === undefined
@@ -163,13 +159,12 @@ export function TaskListLoaded({
     onlyClosed,
     isProjectList,
     hasFilters,
-    selectedTaskId,
   });
-  const { flatItems, activeTaskId, memberNameById } = rows;
+  const { flatItems, memberNameById } = rows;
 
   const rowActions = taskListRowActions({
     updateTask,
-    closePicker: () => setActivePicker(null),
+    closePicker: rowState.closePicker,
     workspaceKey,
     statusById,
     memberNameById,
@@ -200,7 +195,9 @@ export function TaskListLoaded({
   );
   const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 
-  const { canvas, scrollToTask } = useTaskListVirtualizer(flatItems, groupByLabel);
+  // The canvas owns the virtualizer, so scrolling renders the canvas and nothing above it.
+  const canvasHandle = useRef<TaskListCanvasHandle>(null);
+  const scrollToTask = (occurrence: string) => canvasHandle.current?.scrollToTask(occurrence);
   useTaskListKeyboard({
     canMutate,
     newTaskOpen,
@@ -208,23 +205,20 @@ export function TaskListLoaded({
     projectId,
     flatItems,
     getRowOrder: rows.getRowOrder,
-    activeTaskId,
-    activeRowId: rows.activeRowId,
+    rowState,
+    resolveActive: rows.resolveActive,
     onOpenTask,
     openNewTask,
     deleteTask,
-    setSelectedTaskId,
-    setActivePicker,
     scrollToTask,
-    onSelectionShortcut(event, id) {
+    onSelectionShortcut(event, active) {
       return handleTaskSelectionShortcut(
         event,
-        id,
-        activeTaskId,
+        active,
         manualOrder,
         selection,
         bulk,
-        () => setActivePicker(null),
+        rowState.closePicker,
       );
     },
   });
@@ -330,7 +324,8 @@ export function TaskListLoaded({
         />
       ) : (
         <TaskListVirtualRows
-          canvas={{ ...canvas, flatItems: preview.items }}
+          canvas={{ handle: canvasHandle, layout: flatItems, items: preview.items, groupByLabel }}
+          rowState={rowState}
           move={{
             columns: menuColumns,
             ordering,
@@ -356,8 +351,7 @@ export function TaskListLoaded({
             progressByParent,
             statusById,
             isProjectList,
-            activeTaskId,
-            activePicker,
+            resolveActive: rows.resolveActive,
           }}
           shared={{
             workspaceKey,
@@ -374,8 +368,6 @@ export function TaskListLoaded({
               setClosedOverrides((current) =>
                 new Map(current).set(statusId, !(current.get(statusId) ?? onlyClosed)),
               ),
-            setSelectedTaskId,
-            setActivePicker,
             onOpenTask,
             deleteTask,
             moveToEdge: manualOrder.moveListSelection,
