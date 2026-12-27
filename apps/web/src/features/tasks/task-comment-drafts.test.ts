@@ -63,10 +63,62 @@ it("follows what another tab writes", () => {
 });
 
 it("holds the text in the page when the device cannot keep it", () => {
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
     throw new DOMException("Full", "QuotaExceededError");
   });
   const drafts = taskCommentDrafts(scope);
   drafts.write("task:pay-41", "pay-41", "Not saved");
   expect(taskCommentDrafts(scope).getState()["task:pay-41"]?.text).toBe("Not saved");
+});
+
+const returned = (mutationId: string, text: string) => ({
+  mutationId,
+  target: "task:pay-41" as const,
+  taskId: "pay-41",
+  text,
+  problem: "Not posted.",
+});
+const textOf = (drafts: ReturnType<typeof taskCommentDrafts>) =>
+  drafts.getState()["task:pay-41"]?.text;
+
+it("puts refused texts in the order they were written, before what was typed since", () => {
+  const drafts = taskCommentDrafts(scope);
+  drafts.write("task:pay-41", "pay-41", "Typed since");
+  expect(drafts.giveBack(returned("m-1", "First"))).toBe(true);
+  expect(drafts.giveBack(returned("m-2", "Second"))).toBe(true);
+  expect(textOf(drafts)).toBe("First\n\nSecond\n\nTyped since");
+  expect(drafts.getState()["task:pay-41"]?.returned?.problem).toBe("Not posted.");
+
+  drafts.write("task:pay-41", "pay-41", "First\n\nSecond\n\nTyped since, and more");
+  drafts.giveBack(returned("m-3", "Third"));
+  expect(textOf(drafts)).toBe("First\n\nSecond\n\nThird\n\nTyped since, and more");
+
+  // Nobody can tell the parts apart once the start was edited.
+  drafts.write("task:pay-41", "pay-41", "One text now");
+  drafts.giveBack(returned("m-4", "Fourth"));
+  expect(textOf(drafts)).toBe("Fourth\n\nOne text now");
+});
+
+it("gives a text back once, also after a restart", async () => {
+  taskCommentDrafts(scope).giveBack(returned("m-1", "Only once"));
+  const reopened = (await afterRestart())(scope);
+  expect(reopened.giveBack(returned("m-1", "Only once"))).toBe(true);
+  expect(textOf(reopened)).toBe("Only once");
+});
+
+it("forgets why a text came back once it is posted or emptied", () => {
+  const drafts = taskCommentDrafts(scope);
+  drafts.giveBack(returned("m-1", "Refused"));
+  drafts.write("task:pay-41", "pay-41", "");
+  drafts.write("task:pay-41", "pay-41", "New");
+  expect(drafts.getState()["task:pay-41"]).toEqual({ taskId: "pay-41", text: "New" });
+});
+
+it("does not claim to have kept a text that only this page has", () => {
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+  const drafts = taskCommentDrafts(scope);
+  expect(drafts.giveBack(returned("m-1", "Refused"))).toBe(false);
+  expect(textOf(drafts)).toBe("Refused");
 });

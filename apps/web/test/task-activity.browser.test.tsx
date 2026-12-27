@@ -386,3 +386,80 @@ test("lets a Guest undo the deletion of their own comment", async () => {
   await userEvent.keyboard(`{${MOD}>}z{/${MOD}}`);
   expect(said()).toEqual(["Only Safari 17 is affected.", "Confirmed on 17.2 as well."]);
 });
+
+const refusal = (mutationId: string, payload: Record<string, string>) => ({
+  mutationId,
+  type: "tasks.postComment",
+  payload,
+  code: "INVALID_MUTATION" as const,
+  reason: "No",
+});
+
+test("has every half-written text again after the page was closed", async () => {
+  await openTask(TALK);
+  await userEvent.click(field());
+  await userEvent.keyboard("On the Task");
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply…" }));
+  await waitFor(() => expect(field("Leave a reply…")).toHaveFocus());
+  await userEvent.keyboard("To the thread");
+  cleanup();
+
+  await openTask(TALK);
+  expect(field()).toHaveTextContent("On the Task");
+  expect(field("Leave a reply…")).toHaveTextContent("To the thread");
+  expect(document.body).toHaveFocus();
+
+  // The field stays with the person who empties it, and goes when they leave.
+  await userEvent.click(field("Leave a reply…"));
+  await userEvent.keyboard(`{${MOD}>}a{/${MOD}}{Backspace}`);
+  expect(field("Leave a reply…")).toHaveFocus();
+  await userEvent.click(field());
+  expect(activity().getByRole("button", { name: "Leave a reply…" })).toBeVisible();
+});
+
+test("gives a refused text back before what is being typed, and leaves the caret there", async () => {
+  const { emitRejection } = await openTask(TALK);
+  await userEvent.click(field());
+  await userEvent.keyboard("I think ");
+  emitRejection(refusal("m-1", { id: "a", taskId: "t-1", body: "Refused **words**" }));
+  await waitFor(() => expect(field().textContent).toContain("Refused words"));
+  await userEvent.keyboard("so");
+  expect([...field().querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+    "Refused words",
+    "I think so",
+  ]);
+  expect(field().querySelector("strong")).toHaveTextContent("words");
+  expect(activity().getByRole("alert")).toHaveTextContent(
+    "Not posted. Sigo could not save it. Your text is still here.",
+  );
+  // The page of the Task says it at the field, not a second time in a notice.
+  expect(screen.queryByText("Your comment was not posted")).toBeNull();
+  expect(activity().queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(comments()).toHaveLength(2);
+
+  await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+  expect(said()[2]).toMatch(/^Refused words\s*I think so$/);
+  expect(field()).toHaveTextContent("");
+  expect(activity().queryByRole("alert")).toBeNull();
+});
+
+test("opens the field of a thread for a reply that was refused", async () => {
+  const { emitRejection } = await openTask(TALK);
+  await userEvent.click(field());
+  emitRejection(refusal("m-1", { id: "a", threadId: "c-1", body: "Refused reply" }));
+  await waitFor(() => expect(field("Leave a reply…")).toHaveTextContent("Refused reply"));
+  expect(field()).toHaveFocus();
+  expect(field()).toHaveTextContent("");
+});
+
+test("opens the edit again with the text that was refused, and says why", async () => {
+  const { emitRejection } = await openTask(TALK);
+  const payload = { id: "c-2", body: "Better words" };
+  emitRejection({ ...refusal("m-1", payload), type: "tasks.editComment" });
+  await waitFor(() => expect(field("Edit comment")).toHaveTextContent("Better words"));
+  expect(activity().getByRole("alert")).toHaveTextContent(
+    "Not saved. Sigo could not save it. Your text is still here.",
+  );
+  await userEvent.click(activity().getByRole("button", { name: "Save" }));
+  expect(said()[1]).toBe("Better words");
+});

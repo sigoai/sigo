@@ -53,6 +53,7 @@ export {
   getDeletedTaskInfo,
   listProjectTaskCompletions,
   listTaskEvents,
+  parseDeletedTaskCommentConflict,
   parseDeletedTaskConflict,
   resolveTaskByIdentifier,
   type ResolveTaskByIdentifierOptions,

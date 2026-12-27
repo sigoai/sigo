@@ -12,6 +12,8 @@ import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
 } from "./active-workspace-tasks-bridge.ts";
+import { useRefusedTaskComments } from "./refused-task-comments.ts";
+import { taskCommentDrafts } from "./task-comment-drafts.ts";
 import { addPendingNewTaskCollabId, removePendingNewTaskCollabId } from "./task-draft-storage.ts";
 import {
   createTaskUndoStack,
@@ -258,6 +260,12 @@ function ActiveWorkspaceTasksSyncProvider({
     return createSyncTokenProvider(service, desktopHost)();
   }
 
+  const commentDrafts = taskCommentDrafts({
+    serviceOrigin,
+    workspaceId: workspaceId ?? "",
+    accountId: currentAccountId ?? "",
+  });
+  useRefusedTaskComments(session, commentDrafts, showToast);
   const outdatedChangeRecovery = useOutdatedChangeRecovery(session);
   const descriptionConversion = useTaskDescriptionConversions(
     workspaceId && service && session && currentAccountId && canMutate
@@ -347,6 +355,7 @@ function ActiveWorkspaceTasksSyncProvider({
           session,
           members,
           currentAccountId,
+          commentDrafts,
           role,
           canMutate,
           syncStatus: activeState.syncStatus,

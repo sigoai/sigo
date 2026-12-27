@@ -235,6 +235,7 @@ it("says what is wrong when a change comes too late", async () => {
   await expect(f.send("bea", "editComment", { id: "because", body: "No" })).rejects.toMatchObject({
     code: "CONFLICT",
     message: "This comment was deleted.",
+    data: { reason: "comment_deleted", taskId: "task" },
   });
   // Deleting it once more changes nothing, not even who may restore it.
   await f.send("bea", "deleteComment", { id: "because" });

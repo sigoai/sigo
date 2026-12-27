@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import { PersonMark } from "./task-activity-people.tsx";
+import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
 import { TaskCommentEditField } from "./task-comment-edit-field.tsx";
 import { TaskCommentMenu, type TaskCommentActions } from "./task-comment-menu.tsx";
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
@@ -34,6 +35,7 @@ export function TaskCommentArticle({
   now,
   actions,
   taskId,
+  drafts,
   editing,
   canSave,
 }: {
@@ -45,6 +47,7 @@ export function TaskCommentArticle({
   readonly now: number;
   readonly actions: TaskCommentActions;
   readonly taskId: string;
+  readonly drafts: TaskCommentDraftStore;
   readonly editing: TaskCommentEditing;
   readonly canSave: boolean;
 }) {
@@ -124,7 +127,7 @@ export function TaskCommentArticle({
           <TaskCommentEditField
             comment={comment}
             taskId={taskId}
-            drafts={editing.drafts}
+            drafts={drafts}
             canSave={canSave}
             autoFocus={edit === "asked"}
             onSave={(markdown) => editing.save(comment, markdown)}

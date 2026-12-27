@@ -32,6 +32,7 @@ import type { ReactNode } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import type { TaskCommentDraftStore } from "./task-comment-drafts.ts";
 
 export const TOAST_AUTO_DISMISS_MS = 7_000;
 export const COLLAB_PREFETCH_BATCH_SIZE = 20;
@@ -206,6 +207,8 @@ export interface TaskToastNotice {
         readonly parentIdentifier: string;
       }
     | undefined;
+  /** The page of this Task already says it, so only the others show the notice. */
+  readonly aboutTaskId?: string | undefined;
   readonly undoable: boolean;
 }
 
@@ -218,6 +221,8 @@ export interface WorkspaceTasksContextValue {
   readonly session: WorkspaceSyncSession;
   readonly members: readonly WorkspaceMember[];
   readonly currentAccountId: string | null;
+  /** What this person is writing in the comment fields of this Workspace. */
+  readonly commentDrafts: TaskCommentDraftStore;
   readonly role: WorkspaceRole;
   readonly canMutate: boolean;
   readonly syncStatus: WorkspaceSyncStatus;

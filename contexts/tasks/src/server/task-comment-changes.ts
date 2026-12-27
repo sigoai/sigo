@@ -12,6 +12,7 @@ import {
   editTaskCommentInputSchema,
   taskCommentIdInputSchema,
   type DeleteTaskCommentResult,
+  type DeletedTaskCommentConflictData,
   type PostTaskCommentResult,
   type TaskComment,
 } from "../contract/task-comments.ts";
@@ -42,9 +43,11 @@ export function handleEditTaskComment(
   if (comment.authorId !== ctx.actorAccountId) {
     throw new WorkspaceStoreError("FORBIDDEN", "Only its author can edit a comment.");
   }
-  requireLiveTask(ctx, requireThread(ctx.tx, comment.threadId).taskId);
+  const { taskId } = requireThread(ctx.tx, comment.threadId);
+  requireLiveTask(ctx, taskId);
   if (comment.deletedAt !== null) {
-    throw new WorkspaceStoreError("CONFLICT", "This comment was deleted.");
+    const data: DeletedTaskCommentConflictData = { reason: "comment_deleted", taskId };
+    throw new WorkspaceStoreError("CONFLICT", "This comment was deleted.", data);
   }
   if (comment.body === body) return { comment };
   ctx.tx.run("UPDATE task_comments SET body = ?, edited_at = ? WHERE id = ?", body, ctx.now, id);

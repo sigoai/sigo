@@ -2,6 +2,7 @@ export { createWorkspaceHttpClient } from "./client/workspace-http-client.ts";
 export {
   defineWorkspaceCollection,
   openWorkspaceSyncSession,
+  isOutdatedWorkspaceChange,
   isWorkspaceSyncCollectionReady,
   WorkspaceSyncMutationRejectedError,
   type OpenWorkspaceSyncSessionOptions,

@@ -1,3 +1,4 @@
+import { createStore } from "@sigo/state";
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
@@ -5,10 +6,13 @@ import {
   type TaskEvent,
   type TaskRow,
 } from "@sigo/tasks/contract";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
-import { taskCommentDrafts } from "../../features/tasks/task-comment-drafts.ts";
+import type {
+  TaskCommentDraftStore,
+  TaskCommentDrafts,
+} from "../../features/tasks/task-comment-drafts.ts";
 import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
 import type { TaskCommentEditing } from "../../features/tasks/use-task-comment-editing.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -137,11 +141,6 @@ const ACTIONS: TaskCommentActionsFor = () => [
 
 function editingOf(id?: string): TaskCommentEditing {
   return {
-    drafts: taskCommentDrafts({
-      serviceOrigin: "https://gallery.sigo.sh",
-      workspaceId: "gallery",
-      accountId: ME,
-    }),
     stateOf: (comment) => (comment === id ? "asked" : undefined),
     open: noop,
     close: noop,
@@ -150,15 +149,47 @@ function editingOf(id?: string): TaskCommentEditing {
 }
 const WAITING = talk([REPLY_ID]);
 
+/** Drafts that end with the page. */
+function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
+  const store = createStore<TaskCommentDrafts>(() => initial);
+  return {
+    getState: store.getState,
+    getInitialState: store.getInitialState,
+    subscribe: store.subscribe,
+    write(target, taskId, text) {
+      const { [target]: _before, ...others } = store.getState();
+      store.setState(text ? { ...others, [target]: { taskId, text } } : others, true);
+    },
+    discard: noop,
+    giveBack: () => false,
+  };
+}
+
+const NOTHING_WRITTEN: TaskCommentDrafts = {};
+const REFUSED: TaskCommentDrafts = {
+  [`task:${TASK.id}`]: {
+    taskId: TASK.id,
+    text: "I will test it on an iPad this afternoon.",
+    returned: {
+      mutationIds: [],
+      length: 0,
+      problem: "Not posted. Sigo could not save it. Your text is still here.",
+    },
+  },
+};
+
 function Activity({
   threads = TALK,
   offline = false,
+  written = NOTHING_WRITTEN,
   editingId,
 }: {
   readonly threads?: readonly TaskDiscussionThread[];
   readonly offline?: boolean;
+  readonly written?: TaskCommentDrafts;
   readonly editingId?: string;
 }) {
+  const [drafts] = useState(() => draftsOf(written));
   return (
     <div className="w-170">
       <TaskActivityView
@@ -171,11 +202,13 @@ function Activity({
           roster: ROSTER,
           isOffline: offline,
           canPost: true,
+          drafts,
           now: NOW,
           actionsFor: ACTIONS,
           editing: editingOf(editingId),
         }}
         loading={false}
+        complete
         onPost={noop}
       />
     </div>
@@ -257,6 +290,14 @@ export const taskActivityEntries = {
         >
           <Activity />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-refused": {
+    covers: [],
+    render: () => (
+      <GalleryState title="A refused comment, back in its field" code="state=refused">
+        <Activity written={REFUSED} />
       </GalleryState>
     ),
   },

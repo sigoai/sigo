@@ -104,6 +104,7 @@ export const GALLERY_ENTRIES = [
   { id: "tabs", title: "Tabs" },
   { id: "task-activity", title: "TaskActivity" },
   { id: "task-activity-writing", title: "TaskActivity: Writing" },
+  { id: "task-activity-refused", title: "TaskActivity: Refused" },
   { id: "task-activity-replying", title: "TaskActivity: Replying" },
   { id: "task-activity-menu", title: "TaskActivity: Menu" },
   { id: "task-activity-editing", title: "TaskActivity: Editing" },

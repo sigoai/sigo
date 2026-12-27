@@ -139,6 +139,13 @@ export const editTaskCommentInputSchema: z.ZodObject<
 > = z.strictObject({ id: taskCommentIdSchema, body: taskCommentBodySchema });
 export type EditTaskCommentInput = z.infer<typeof editTaskCommentInputSchema>;
 
+/** Why an edit was refused: the comment is gone. Names the Task, which the device may not find any more. */
+export const deletedTaskCommentConflictDataSchema: z.ZodObject<{
+  reason: z.ZodLiteral<"comment_deleted">;
+  taskId: z.ZodString;
+}> = z.object({ reason: z.literal("comment_deleted"), taskId: taskIdSchema });
+export type DeletedTaskCommentConflictData = z.infer<typeof deletedTaskCommentConflictDataSchema>;
+
 /** Names the comment to delete, or to restore. */
 export const taskCommentIdInputSchema: z.ZodObject<{ id: z.ZodString }, z.core.$strict> =
   z.strictObject({ id: taskCommentIdSchema });

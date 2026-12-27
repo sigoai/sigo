@@ -56,7 +56,9 @@ export function TaskCommentEditField({
         }}
         onCancel={() => onClose(true)}
         problem={
-          changed && !canSave ? "Update Sigo to save this. Your text is still here." : undefined
+          changed && !canSave
+            ? "Update Sigo to save this. Your text is still here."
+            : draft?.returned?.problem
         }
         autoFocus={autoFocus}
       />

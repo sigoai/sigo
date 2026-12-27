@@ -23,6 +23,7 @@ import {
 import { render } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 import { TaskListView } from "./task-list-view.tsx";
 import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
@@ -268,8 +269,12 @@ export async function createSeededSession(options: {
   await session.localReady;
 
   const originalOnRejected = session.onMutationRejected.bind(session);
+  // What the outbox keeps of a refused comment until its text is back in the field.
+  const kept = new Map<string, WorkspaceMutationRejection>();
   const patchedSession: WorkspaceSyncSession = {
     ...session,
+    listArchivedMutations: async () => [...kept.values()],
+    discardArchivedMutation: async (mutationId) => void kept.delete(mutationId),
     onMutationRejected: (listener) => {
       rejectionListeners.add(listener);
       const unsub = originalOnRejected(listener);
@@ -283,6 +288,8 @@ export async function createSeededSession(options: {
   return {
     session: patchedSession,
     emitRejection: (rejection) => {
+      if (TASK_COMMENT_TEXT_MUTATIONS.has(rejection.type))
+        kept.set(rejection.mutationId, rejection);
       for (const listener of rejectionListeners) listener(rejection);
     },
   };
