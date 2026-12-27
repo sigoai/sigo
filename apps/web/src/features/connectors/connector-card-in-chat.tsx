@@ -3,7 +3,12 @@ import {
   connectorCardText,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
-import { atStart, listConnectionRows, type SignInProblem } from "@sigo/connectors/headless";
+import {
+  atStart,
+  ChangeUnconfirmed,
+  listConnectionRows,
+  type SignInProblem,
+} from "@sigo/connectors/headless";
 import { useState } from "react";
 
 import { ConnectorCard, type ConnectorCardState } from "../../ui/index.ts";
@@ -46,12 +51,11 @@ export function ConnectorCardInChat({
 
   const entry = api.data?.catalog.find(({ id }) => id === payload.connectorId);
   const line = connectorCardLine(card, when, currentDeviceLabel);
-  const noAnswer = `${atStart(computerName)} did not answer. Nothing was changed.`;
 
   function begin() {
     setProblem(undefined);
     if (!api.data) {
-      setProblem(noAnswer);
+      setProblem(noAnswer(computerName));
       void api.refresh();
       return;
     }
@@ -59,7 +63,11 @@ export function ConnectorCardInChat({
     if (payload.ask === "turn_on" && connectionId !== undefined) {
       api.setGrant.mutate(
         { connectionId, level: "write" },
-        { onSuccess: () => setMade(true), onError: () => setProblem(noAnswer) },
+        {
+          onSuccess: () => setMade(true),
+          onError: (error) =>
+            setProblem(noAnswer(computerName, error instanceof ChangeUnconfirmed)),
+        },
       );
       return;
     }
@@ -70,7 +78,7 @@ export function ConnectorCardInChat({
     else setProblem(`${payload.service} was disconnected.`);
   }
 
-  const inBrowser = browserState(dialog, payload.service, noAnswer);
+  const inBrowser = browserState(dialog, payload.service, computerName);
   let state: ConnectorCardState;
   if (line) state = { state: "settled", line };
   else if (made)
@@ -107,7 +115,7 @@ export function ConnectorCardInChat({
 function browserState(
   { step, browser }: ConnectorDialogFlow,
   service: string,
-  noAnswer: string,
+  computerName: string,
 ): Exclude<ConnectorCardState, { state: "settled" }> | undefined {
   if (step?.name !== "browser") return undefined;
   const { phase } = browser;
@@ -125,11 +133,21 @@ function browserState(
     case "ended":
       // The dialog offers another way to sign in.
       if (phase.problem.kind === "unsupported" && step.withToken) return undefined;
-      return { state: "open", action: "Try again", problem: notSignedIn(phase.problem, noAnswer) };
+      return {
+        state: "open",
+        action: "Try again",
+        problem: notSignedIn(phase.problem, computerName),
+      };
   }
 }
 
-function notSignedIn(problem: SignInProblem, noAnswer: string): string {
+function notSignedIn(problem: SignInProblem, computerName: string): string {
   if ("text" in problem) return problem.text;
-  return problem.kind === "offline" ? noAnswer : "Not signed in. Nothing was changed.";
+  return problem.kind === "offline"
+    ? noAnswer(computerName, problem.unsure)
+    : "Not signed in. Nothing was changed.";
+}
+
+function noAnswer(computerName: string, unsure = false): string {
+  return `${atStart(computerName)} did not answer${unsure ? ", so it may be done already. You can try again." : ". Nothing was changed."}`;
 }

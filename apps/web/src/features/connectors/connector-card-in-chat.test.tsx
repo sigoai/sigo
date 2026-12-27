@@ -178,10 +178,10 @@ test.each([
     "Not signed in. Nothing was changed.",
   ],
   [
-    "the computer did not take",
+    "the computer did not confirm",
     new Error("offline"),
     "code=c-1",
-    "MacBook Pro did not answer. Nothing was changed.",
+    "MacBook Pro did not answer, so it may be done already. You can try again.",
   ],
 ])("a sign-in that %s says so and can be tried again", async (_, error, returned, problem) => {
   calls.mockImplementation((method) => {
