@@ -701,6 +701,34 @@ async fn nothing_moves_while_the_tables_of_the_tasks_have_drifted() {
     assert_eq!(folder.dump(), before);
 }
 
+/// Drift of the Tasks matters only until migration 11 has moved them.
+#[tokio::test]
+async fn later_migrations_run_although_the_tables_of_the_tasks_have_drifted() {
+    let folder = Folder::earlier(EARLIER_ROWS);
+    let moved = SchemaPlan {
+        namespace: "bots",
+        migrations: BOTS_MIGRATIONS.split_at(11).0,
+    };
+    for plan in [sigo_tasks::schema_plan(), moved] {
+        SqliteStore::open(folder.database(), Some(&plan), StoreConfig::default())
+            .unwrap()
+            .close();
+    }
+    let conn = Connection::open(folder.database()).unwrap();
+    let applied = || -> u32 {
+        let sql = "SELECT COUNT(*) FROM schema_migrations WHERE namespace = 'bots'";
+        conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    conn.execute_batch("UPDATE schema_migrations SET checksum = 'other' WHERE namespace = 'tasks'")
+        .unwrap();
+    assert_eq!(applied(), 11);
+
+    let drift = crate::store::rehearse_bots(&folder.database()).unwrap();
+    assert_eq!(drift, None);
+    assert_eq!(applied(), BOTS_MIGRATIONS.last().unwrap().version);
+    BotStore::open_path(folder.database()).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_bot_takes_what_is_left_of_its_earlier_tasks_with_it() {
     let folder = Folder::earlier(EARLIER_ROWS);
