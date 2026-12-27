@@ -8,6 +8,7 @@ import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import {
   CREATE_TASK_MUTATION,
   POST_TASK_COMMENT_MUTATION,
+  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
@@ -24,7 +25,7 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 const COMMENTS = `[...document.querySelectorAll('[data-slot="task-comment"]')]`;
 const EDITOR = `document.querySelector('[role="textbox"][aria-label="Add a comment"]')`;
 
-test("writes a Task comment with native keys and an input method @desktop-native", async () => {
+function skipWithoutDesktop() {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+.",
@@ -32,62 +33,69 @@ test("writes a Task comment with native keys and an input method @desktop-native
   test.skip(!process.env.SIGO_TEST_HC, "Needs a real isolated herdr-core: set SIGO_TEST_HC.");
   test.skip(!existsSync(compiledSigo()), "Needs the compiled sigo binary: pnpm build:cli.");
   test.setTimeout(180_000);
+}
 
-  const root = mkdtempSync("/tmp/sigo-task-comments-");
-  const stops: (() => unknown)[] = [() => rmSync(root, { recursive: true, force: true })];
-  try {
-    chmodSync(root, 0o700);
-    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
-    const core = await startCore(
-      join(root, "core"),
-      "probe",
-      join(root, "herdr-core", "core.sock"),
-    );
-    stops.unshift(() => core.stop());
-    await seedSinglePaneSpace(core.socketPath, "t7");
-    const github = fakeGitHub();
-    const site = await startAccountSite({ github });
-    stops.unshift(() => site.dispose());
-    const launch = () =>
-      launchNativeDesktop(root, {
-        coreSocket: core.socketPath,
-        serviceOrigin: site.service.origin.origin,
-        daemon: true,
-        env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
-      });
-    const desktop = await launch();
-    stops.unshift(() => desktop.close());
-    const { client } = desktop;
-    await signInNativeDesktop(desktop, site.service, github);
+type Stops = (() => unknown)[];
 
-    const { token } = await client.accountMintJwt(false);
-    const created = await site.service.fetch("/v1/workspaces", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
-    });
-    expect(created.status).toBe(201);
-    const workspace = workspaceSchema.parse(await created.json());
-    const service = createWorkspaceHttpClient({
-      workspaceId: workspace.id,
+/** The Desktop app, signed in, with one Task that has a comment. */
+async function startDesktopTask(root: string, stops: Stops) {
+  chmodSync(root, 0o700);
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  const core = await startCore(join(root, "core"), "probe", join(root, "herdr-core", "core.sock"));
+  stops.unshift(() => core.stop());
+  await seedSinglePaneSpace(core.socketPath, "t7");
+  const github = fakeGitHub();
+  const site = await startAccountSite({ github });
+  stops.unshift(() => site.dispose());
+  const launch = () =>
+    launchNativeDesktop(root, {
+      coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
-      getToken: () => token,
+      daemon: true,
+      env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
     });
-    const mutate = (type: string, payload: Record<string, unknown>) =>
-      service.mutate({ mutationId: crypto.randomUUID(), type, payload });
-    await mutate(CREATE_TASK_MUTATION, { id: "pay-click", title: "Fix Safari pay click" });
-    await mutate(POST_TASK_COMMENT_MUTATION, {
-      id: "first",
-      taskId: "pay-click",
-      body: "Only Safari 17 is affected.",
-      via: "Codex",
-    });
+  const desktop = await launch();
+  stops.unshift(() => desktop.close());
+  await signInNativeDesktop(desktop, site.service, github);
 
-    const page = {
-      tabId: "task",
-      route: `/?workspaces=${workspace.id}&task=PAY-1`,
-      title: "PAY-1",
-    };
+  const { token } = await desktop.client.accountMintJwt(false);
+  const created = await site.service.fetch("/v1/workspaces", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+  });
+  expect(created.status).toBe(201);
+  const workspace = workspaceSchema.parse(await created.json());
+  const service = createWorkspaceHttpClient({
+    workspaceId: workspace.id,
+    serviceOrigin: site.service.origin.origin,
+    getToken: () => token,
+  });
+  const mutate = (type: string, payload: Record<string, unknown>) =>
+    service.mutate({ mutationId: crypto.randomUUID(), type, payload });
+  await mutate(CREATE_TASK_MUTATION, { id: "pay-click", title: "Fix Safari pay click" });
+  await mutate(POST_TASK_COMMENT_MUTATION, {
+    id: "first",
+    taskId: "pay-click",
+    body: "Only Safari 17 is affected.",
+    via: "Codex",
+  });
+
+  const page = {
+    tabId: "task",
+    route: `/?workspaces=${workspace.id}&task=PAY-1`,
+    title: "PAY-1",
+  };
+  return { desktop, launch, page, service, mutate };
+}
+
+test("writes a Task comment with native keys and an input method @desktop-native", async () => {
+  skipWithoutDesktop();
+  const root = mkdtempSync("/tmp/sigo-task-comments-");
+  const stops: Stops = [() => rmSync(root, { recursive: true, force: true })];
+  try {
+    const { desktop, launch, page, service } = await startDesktopTask(root, stops);
+    const { client } = desktop;
     await client.webviewOpenTab(page);
     const texts = async () =>
       z
@@ -174,6 +182,114 @@ test("writes a Task comment with native keys and an input method @desktop-native
     await expect(async () => {
       expect(await restarted.client.webviewEval(`${EDITOR}.textContent`)).toBe("写了一半");
     }).toPass({ timeout: 30_000 });
+  } finally {
+    await cleanUp(...stops);
+  }
+});
+
+test("changes a comment, undoes it, and follows a link into a folded thread @desktop-native", async () => {
+  skipWithoutDesktop();
+  const root = mkdtempSync("/tmp/sigo-task-comments-");
+  const stops: Stops = [() => rmSync(root, { recursive: true, force: true })];
+  try {
+    const { desktop, page, mutate } = await startDesktopTask(root, stops);
+    const { client } = desktop;
+    const say = (id: string, body: string, where: Record<string, string>) =>
+      mutate(POST_TASK_COMMENT_MUTATION, { id, body, ...where });
+    await say("settled", "Is 17.1 fine?", { taskId: "pay-click" });
+    await say("deep", "It is, on every iPad.", { threadId: "settled" });
+    await mutate(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, {
+      threadId: "settled",
+      resolution: { conclusionId: null },
+    });
+    for (let index = 1; index <= 20; index += 1)
+      await say(`more-${index}`, `Finding ${index}.`, { taskId: "pay-click" });
+    await client.webviewOpenTab(page);
+
+    const read = (expression: string) => client.webviewEval(expression);
+    const article = (id: string) => `document.querySelector('[data-comment-id="${id}"]')`;
+    const textOf = (id: string) =>
+      read(`${article(id)}?.querySelector(".sigo-rich-text")?.textContent`);
+    /** Presses the mouse in the middle of an element, as the window gets it. */
+    const click = async (element: string) => {
+      const place = z.object({ x: z.number(), y: z.number() }).parse(
+        await read(`(() => {
+          const element = ${element};
+          element.scrollIntoView({ block: "nearest" });
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return { x: left + width / 2, y: top + height / 2 };
+        })()`),
+      );
+      expect(await client.call("test.window.clickWebPage", place)).toEqual({ clicked: true });
+    };
+    const menuItem = (name: string) =>
+      `[...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === "${name}")`;
+    const choose = async (id: string, name: string) => {
+      await click(`${article(id)}.querySelector('[data-slot="task-comment-more"]')`);
+      await expect.poll(() => read(`Boolean(${menuItem(name)})`)).toBe(true);
+      await click(menuItem(name));
+      await expect.poll(() => read(`document.querySelector('[role="menu"]') === null`)).toBe(true);
+    };
+    const { focusedPaneId } = await client.layoutSnapshot();
+    const pressCommand = (text: string, keyCode: number) =>
+      client.call("test.window.keyDown", {
+        windowPaneId: focusedPaneId,
+        expectedPaneId: "webview",
+        text,
+        keyCode,
+        command: true,
+      });
+
+    const said = "Only Safari 17 is affected.";
+    await expect(async () => {
+      expect(await textOf("first")).toBe(said);
+    }).toPass({ timeout: 30_000 });
+    await click(`${article("first")}.querySelector('[data-slot="task-comment-more"]')`);
+    await expect
+      .poll(() =>
+        read(`[...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)`),
+      )
+      .toEqual(["Edit", "Copy link", "Copy text", "Resolve thread", "Delete"]);
+    await click(menuItem("Edit"));
+    await expect
+      .poll(() => read(`document.activeElement?.getAttribute("aria-label")`))
+      .toBe("Edit comment");
+    await client.call("test.window.composeInWebPage", { text: " 仍然如此", composing: false });
+    await pressCommand("\r", 36);
+    await expect.poll(() => textOf("first")).toBe(`${said} 仍然如此`);
+    expect(await read(`${article("first")}.textContent`)).toContain("Edited");
+
+    await choose("more-1", "Delete");
+    await expect.poll(() => read(`${article("more-1")} === null`)).toBe(true);
+    await pressCommand("z", 6);
+    await expect.poll(() => textOf("more-1")).toBe("Finding 1.");
+
+    const line = `document.querySelector('[data-slot="task-comment-resolved"]')`;
+    expect(await read(`${line}.getAttribute("aria-expanded")`)).toBe("false");
+    await click(line);
+    await expect.poll(() => textOf("deep")).toBe("It is, on every iPad.");
+    await click(line);
+    await expect.poll(() => read(`${article("deep")} === null`)).toBe(true);
+
+    // A link opens the Task at the reply that the fold hides, and the page stays there.
+    await client.webviewOpenTab({
+      tabId: "link",
+      route: `${page.route}&taskComment=settled.deep`,
+      title: "PAY-1",
+    });
+    await expect(async () => {
+      expect(await read(`document.activeElement === ${article("deep")}`)).toBe(true);
+    }).toPass({ timeout: 30_000 });
+    await expect
+      .poll(() =>
+        read(`(() => {
+          const view = document.querySelector('[data-slot="task-detail-scroll"]').getBoundingClientRect();
+          const box = ${article("deep")}.getBoundingClientRect();
+          return box.top >= view.top && box.bottom <= view.bottom;
+        })()`),
+      )
+      .toBe(true);
+    await client.windowScreenshot({ path: test.info().outputPath("task-comment-link.png") });
   } finally {
     await cleanUp(...stops);
   }
