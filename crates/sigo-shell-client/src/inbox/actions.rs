@@ -13,7 +13,7 @@ use sigo_environment_client::{
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, PaneId, TaskId, TerminalId},
+    id::{BotId, DeviceId, EnvironmentId, PaneId, TabId, TerminalId},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -84,8 +84,8 @@ pub trait InboxPort: Clone + Send + Sync + 'static {
     fn focus(&self, pane_id: &PaneId);
     fn begin_navigation(&self) -> u64;
     fn complete_navigation(&self, epoch: u64);
-    fn show_bot(&self, bot: &BotId, route: &str, title: Option<String>);
-    fn show_local_task(&self, task: &TaskId, route: &str, title: Option<String>);
+    /// Shows a Web page in its own tab, or in the one that is open for it already.
+    fn show_page(&self, tab: Option<TabId>, route: &str, title: Option<String>);
     fn close_bot(&self, bot: &BotId);
     fn end_placed<'a>(
         &'a self,
@@ -193,8 +193,8 @@ impl<P: InboxPort> InboxActions<P> {
     /// Shows the card of a Local Task over what is on the screen.
     async fn open_local_task(&self, task: &LocalTaskTarget) {
         self.close_peek().await;
-        self.port.show_local_task(
-            &task.task_id,
+        self.port.show_page(
+            format!("task:{}", task.task_id).parse().ok(),
             &local_task_route(task),
             self.port
                 .projection()
@@ -204,8 +204,8 @@ impl<P: InboxPort> InboxActions<P> {
 
     pub async fn open_bot(&self, environment_id: &EnvironmentId, bot_id: &BotId) {
         self.close_peek().await;
-        self.port.show_bot(
-            bot_id,
+        self.port.show_page(
+            format!("bot:{bot_id}").parse().ok(),
             &bot_route(bot_id, environment_id),
             self.port.projection().bot_name(environment_id, bot_id),
         );

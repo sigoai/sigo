@@ -1320,6 +1320,13 @@ async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
         bots_service::methods::REQUEST_DELIVERY_CHANGES,
         bots_service::methods::CANCEL_LOCAL_TASK,
         bots_service::methods::EDIT_LOCAL_TASK,
+        // What a Bot takes for the word of its owner.
+        bots_service::methods::SEND_BOT_MESSAGE,
+        bots_service::methods::ANSWER_DECISION_CARD,
+        bots_service::methods::REPLY_DECISION_CARD,
+        bots_service::methods::SAVE_BOT_DOCUMENT,
+        // It takes the Tasks and the running agents of the Bot with it.
+        bots_service::methods::DELETE_BOT,
     ];
     for (context, refusal) in [
         (AgentContext::Agent(pane), Some(denied)),

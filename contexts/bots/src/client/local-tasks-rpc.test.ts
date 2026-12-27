@@ -313,19 +313,15 @@ describe("Local Tasks client", () => {
     let shown: object = {
       ...task,
       resultDirectory: "/tmp/result",
-      resultBranch: "sigo/login",
-      resultBranchProblem: "Locked.",
+      branch: { case: "resultBranch", value: "sigo/login" },
     };
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(BotsService.method.listLocalTasks, async () => ({ tasks: [shown] }));
     });
     const { tasks } = await listLocalTasks(rpc, "bot_a");
     const [read] = tasks;
-    expect(read).toMatchObject({
-      resultDirectory: "/tmp/result",
-      resultBranch: "sigo/login",
-      resultBranchProblem: "Locked.",
-    });
+    expect(read).toMatchObject({ resultDirectory: "/tmp/result", resultBranch: "sigo/login" });
+    expect(read).not.toHaveProperty("resultBranchProblem");
     expect(read?.attempts[1]).toMatchObject({
       origin: "restarted",
       failure: "terminal_gone",
@@ -352,6 +348,11 @@ describe("Local Tasks client", () => {
       },
       { attemptId: "a2", directory: "/tmp/v", reason: "Sigo cannot see all of it." },
     ]);
+
+    shown = { ...task, branch: { case: "resultBranchProblem", value: "Locked." } };
+    const [unkept] = await listLocalTasks(rpc, "bot_a");
+    expect(unkept).toMatchObject({ resultBranchProblem: "Locked." });
+    expect(unkept).not.toHaveProperty("resultBranch");
 
     shown = { ...task, revisions: [{ ...revision, review: DeliveryReviewState.SUPERSEDED }] };
     await expect(listLocalTasks(rpc, "bot_a")).rejects.toMatchObject({ kind: "invalid_response" });

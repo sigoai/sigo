@@ -19,7 +19,7 @@ use sigo_shell_client::{
 };
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, OperationId, PaneId, TaskId, TerminalId},
+    id::{BotId, DeviceId, EnvironmentId, OperationId, PaneId, TabId, TerminalId},
 };
 use std::{
     path::{Path, PathBuf},
@@ -126,16 +126,8 @@ impl InboxPort for DesktopPort {
         self.web_surface.complete_workbench_navigation(epoch);
     }
 
-    fn show_bot(&self, bot: &BotId, route: &str, title: Option<String>) {
-        let _ = self
-            .web_surface
-            .open_tab(format!("bot:{bot}").parse().ok(), route, title);
-    }
-
-    fn show_local_task(&self, task: &TaskId, route: &str, title: Option<String>) {
-        let _ = self
-            .web_surface
-            .open_tab(format!("task:{task}").parse().ok(), route, title);
+    fn show_page(&self, tab: Option<TabId>, route: &str, title: Option<String>) {
+        let _ = self.web_surface.open_tab(tab, route, title);
     }
 
     fn close_bot(&self, bot: &BotId) {

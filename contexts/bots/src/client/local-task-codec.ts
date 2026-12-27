@@ -311,9 +311,9 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     openDecisions: proto.openDecisions.map(decodeDecision),
     keptWorktrees: proto.keptWorktrees.map(decodeKeptWorktree),
     ...(proto.resultDirectory !== undefined && { resultDirectory: proto.resultDirectory }),
-    ...(proto.resultBranch !== undefined && { resultBranch: proto.resultBranch }),
-    ...(proto.resultBranchProblem !== undefined && {
-      resultBranchProblem: proto.resultBranchProblem,
+    ...(proto.branch.case === "resultBranch" && { resultBranch: proto.branch.value }),
+    ...(proto.branch.case === "resultBranchProblem" && {
+      resultBranchProblem: proto.branch.value,
     }),
     ...(proto.coreUnreachable && { coreUnreachable: true }),
     agentRequests: proto.agentRequests.map(decodeRequest),
