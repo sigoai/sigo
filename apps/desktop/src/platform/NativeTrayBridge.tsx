@@ -1,12 +1,13 @@
 import { type Accessor, effect } from "nsh";
 import { Application, type MenuItem, Tray } from "nsh/desktop";
-import { SigoComputer, SigoNativeMetrics, SigoShortcuts, SigoUpdater } from "sigo-native";
+import { SigoComputer, SigoNativeMetrics, SigoShortcuts } from "sigo-native";
 import type { TrayItemAction } from "sigo-native";
 import { z } from "zod";
 
 import { openSettings } from "../settings/index.ts";
 import trayDimmed from "../ui/assets/brands/sigo-dimmed.svg";
 import { getBrandAsset } from "../ui/index.ts";
+import { runUpdateAction } from "../updater/update-actions.ts";
 
 export type { TrayItemAction };
 
@@ -68,7 +69,6 @@ export interface TrayMenuHandlers {
   readonly onOpenWindow: () => void;
   readonly onNewAgent: () => void;
   readonly onSignIn: () => void;
-  readonly onOpenUpdates: () => void;
   readonly onClickItem: (itemId: string) => void;
   readonly onUpdateAction: (action: TrayItemAction) => void;
   readonly onQuit: () => void;
@@ -120,7 +120,6 @@ export function buildNativeTrayMenuItems(
         label: item.label,
         disabled: !item.enabled,
         onSelect: () => {
-          handlers.onOpenUpdates();
           handlers.onUpdateAction(item.action);
         },
       });
@@ -257,17 +256,18 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
       onOpenWindow: props.onOpenWindow,
       onNewAgent: () => void SigoShortcuts.setNewTerminalDialogState(true, ""),
       onSignIn: () => openSettings("account"),
-      onOpenUpdates: () => openSettings("general"),
       onClickItem: (itemId) => {
         void SigoComputer.clickTrayItem(itemId);
       },
       onUpdateAction: (action) => {
         if (action === "update-install") {
-          void SigoUpdater.installAndRestart();
+          void runUpdateAction("restart");
         } else if (action === "update-open-download") {
-          void SigoUpdater.openDownloadUrl();
+          void runUpdateAction("openPage");
         } else if (action === "update-download") {
-          void SigoUpdater.downloadUpdate();
+          // The progress shows in Settings.
+          openSettings("general");
+          void runUpdateAction("update");
         }
       },
       onQuit: triggerQuit,

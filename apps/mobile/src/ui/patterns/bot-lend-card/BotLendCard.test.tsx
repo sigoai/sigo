@@ -1,4 +1,4 @@
-import type { LendTaskView, ProposalView } from "@sigo/bots/contract";
+import type { LendTaskView, ProposalView, TaskDetailsView } from "@sigo/bots/contract";
 import { act, createElement } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ vi.mock("../../primitives/input/Input.tsx", () => ({ Input: "Input" }));
 vi.mock("../../primitives/working-text/WorkingText.tsx", () => ({ WorkingText: "WorkingText" }));
 
 import { LendProposalCard, LendTaskCard } from "./BotLendCard.tsx";
+import { TaskDetailsCard } from "./TaskDetailsCard.tsx";
 
 const terminal = { coreId: "core", terminalId: "t1" };
 const proposal: ProposalView = {
@@ -102,5 +103,56 @@ describe("the Task of a Lent terminal", () => {
     act(() => byTestID(root, "bot-lend-open-terminal").props.onPress());
     expect(on.onOpenTerminal).toHaveBeenCalledOnce();
     expect(shows(root, "bot-lend-again")).toBe(false);
+  });
+});
+
+describe("TaskDetailsCard", () => {
+  const view: TaskDetailsView = {
+    what: "Nobody working",
+    version: 1,
+    title: "Remove the old payment code",
+    about: "Nobody uses it.",
+    checks: ["Tests pass"],
+    says: "Nobody works on this Task now.",
+    canEdit: true,
+    canTell: true,
+  };
+  function details(change: Partial<TaskDetailsView>, problem?: string) {
+    const root = createRoot({ textComponentTypes: ["Text", "Button"] });
+    const calls = { onTell: vi.fn(), onCancelTask: vi.fn(), onClose: vi.fn() };
+    act(() =>
+      root.render(
+        createElement(TaskDetailsCard, {
+          view: { ...view, ...change },
+          botName: "Iris",
+          problem,
+          onSave: async () => "saved" as const,
+          ...calls,
+        }),
+      ),
+    );
+    return { root, ...calls };
+  }
+
+  it("offers the next steps of a Task that nobody works on", () => {
+    const { root, onTell, onCancelTask } = details({});
+    act(() => byTestID(root, "task-details-tell").props.onPress());
+    act(() => byTestID(root, "task-details-cancel").props.onPress());
+    expect(onTell).toHaveBeenCalledOnce();
+    expect(onCancelTask).toHaveBeenCalledOnce();
+    act(() => byTestID(root, "task-details-edit").props.onPress());
+    expect(byTestID(root, "bot-lend-title").props.value).toBe("Remove the old payment code");
+    act(() => root.unmount());
+  });
+
+  it("keeps the steps shut while the computer is away, and says why a cancel did nothing", () => {
+    const { root } = details(
+      { canTell: false, offline: "You can change or cancel this when Studio is back." },
+      "Studio did not confirm it.",
+    );
+    expect(shows(root, "task-details-tell")).toBe(false);
+    expect(byTestID(root, "task-details-cancel").props.disabled).toBe(true);
+    expect(textOf(byTestID(root, "task-details-problem"))).toBe("Studio did not confirm it.");
+    act(() => root.unmount());
   });
 });

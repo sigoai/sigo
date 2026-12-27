@@ -2,8 +2,9 @@ import type { BotRuntimeTarget } from "@sigo/bots/contract";
 // Bot chat composer: message input, hold-to-dictate controls, quota lock card, and offline strip (Decision 0054).
 import type { BotConversationViewState } from "@sigo/bots/headless";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
+import type { Ref } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import type { GestureResponderEvent } from "react-native";
+import type { GestureResponderEvent, TextInputInstance } from "react-native";
 
 import { formatRecordingElapsed, type useVoiceDictation } from "../dictation/voice-dictation.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -70,10 +71,12 @@ export interface BotChatComposerModel {
 }
 
 export function BotChatComposer({
+  inputRef,
   input,
   environment,
   model,
 }: {
+  readonly inputRef: Ref<TextInputInstance>;
   readonly input: BotChatComposerInput;
   readonly environment: BotChatComposerEnvironment;
   readonly model: BotChatComposerModel;
@@ -216,6 +219,7 @@ export function BotChatComposer({
                 className="flex-1 flex-row items-end"
               >
                 <TextInput
+                  ref={inputRef}
                   testID="bot-chat-input"
                   accessibilityLabel={input.botName ? `Message ${input.botName}` : "Message Bot"}
                   value={input.draft}

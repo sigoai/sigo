@@ -45,13 +45,17 @@ pub(crate) enum ResultBranch {
     Missing(String),
 }
 
+/// Why there is no snapshot of an accepted result, as a sentence for the owner.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub(super) struct NotCaptured(String);
+
 /// What the owner accepted, and where its agent worked in a Bot terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct AcceptedResult {
     pub attempt: AttemptId,
     pub directory: PathBuf,
-    /// Says why there is none when Sigo could not capture it.
-    pub snapshot: Result<Snapshot, String>,
+    pub snapshot: Result<Snapshot, NotCaptured>,
     /// The agent changed nothing in a Worktree that was made for this Task.
     pub is_unchanged: bool,
 }
@@ -208,9 +212,9 @@ pub(super) fn accepted_result(
     };
     let snapshot = match Attempts::evidence_in(conn, &attempt.id)?.map(|it| it.changes) {
         Some(Changes::Captured(changes)) => Ok(changes.end),
-        Some(Changes::NotCaptured { why }) => Err(why),
-        Some(Changes::NoRepository) => Err("Its repository was not there.".to_owned()),
-        None => Err("There is no evidence for it.".to_owned()),
+        Some(Changes::NotCaptured { why }) => Err(NotCaptured(why)),
+        Some(Changes::NoRepository) => Err(NotCaptured("Its repository was not there.".to_owned())),
+        None => Err(NotCaptured("There is no evidence for it.".to_owned())),
     };
     // In a Worktree that this Task took over, there was work already.
     let was_new = records.iter().any(|record| {

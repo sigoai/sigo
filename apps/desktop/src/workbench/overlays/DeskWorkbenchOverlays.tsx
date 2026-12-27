@@ -6,12 +6,14 @@ import {
   type SidebarSpacesSliceVm,
   SigoLayout,
   SigoScratch,
+  type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { CARD_GAP, type DeskShellOverlaySlots, SIDEBAR_OPEN_WIDTH } from "../../shell/index.ts";
 import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { toast, ToastViewport } from "../../ui/index.ts";
+import { UpdateRequiredNotice } from "../../updater/UpdateNotices.tsx";
 import { ExplainerPeek, stageKind } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
@@ -37,6 +39,7 @@ export interface DeskWorkbenchOverlaysProps {
   readonly onNewTerminalOpenChange: (open: boolean) => void;
   readonly slots?: DeskShellOverlaySlots;
   readonly stageBounds?: Accessor<ScratchStageBounds | undefined>;
+  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
 }
 
 /**
@@ -200,6 +203,14 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
               style={{ left: pageLeft(), pointerEvents: "box-none" }}
             >
               <UndoCloseToast layout={props.layout} />
+            </View>
+          ) : null}
+          {props.updaterSnapshot ? (
+            <View
+              class="absolute top-0 right-2 bottom-2"
+              style={{ left: pageLeft(), pointerEvents: "box-none" }}
+            >
+              <UpdateRequiredNotice updater={props.updaterSnapshot} />
             </View>
           ) : null}
           <ToastViewport pageLeft={pageLeft} />

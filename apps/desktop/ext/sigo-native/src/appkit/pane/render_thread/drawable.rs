@@ -5,6 +5,10 @@ use sigo_terminal_client::TerminalPane;
 use sigo_terminal_renderer::wgpu;
 use std::time::{Duration, Instant};
 
+/// The surface size of a pane that let its spare frames go. A full-window frame is 44 MB on a 5K
+/// display, and a layer has three.
+const NO_SPARE_FRAMES: (u32, u32) = (1, 1);
+
 pub(super) struct Drawable<'a> {
     gpu: &'a GpuContext,
     surface: &'a wgpu::Surface<'a>,
@@ -28,6 +32,35 @@ impl<'a> Drawable<'a> {
         }
     }
 
+    pub(super) fn has_spare_frames(&self) -> bool {
+        self.configured != (0, 0) && self.configured != NO_SPARE_FRAMES
+    }
+
+    /// A new size makes the layer drop the frames it has to spare. The one it shows stays until the
+    /// next is presented, so the pane comes back with it.
+    pub(super) fn release_spare_frames(&mut self) {
+        let (width, height) = NO_SPARE_FRAMES;
+        self.configure(width, height);
+        self.configured = NO_SPARE_FRAMES;
+    }
+
+    fn configure(&self, width: u32, height: u32) {
+        self.gpu.configure_surface(
+            self.surface,
+            &wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format: SURFACE_FORMAT,
+                color_space: wgpu::SurfaceColorSpace::Srgb,
+                width,
+                height,
+                present_mode: self.mode,
+                desired_maximum_frame_latency: FRAME_LATENCY,
+                alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                view_formats: vec![],
+            },
+        );
+    }
+
     pub(super) fn acquire(
         &mut self,
         pane: &TerminalPane,
@@ -43,20 +76,7 @@ impl<'a> Drawable<'a> {
                 .shared()
                 .device()
                 .push_error_scope(wgpu::ErrorFilter::Validation);
-            self.gpu.configure_surface(
-                self.surface,
-                &wgpu::SurfaceConfiguration {
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    format: SURFACE_FORMAT,
-                    color_space: wgpu::SurfaceColorSpace::Srgb,
-                    width,
-                    height,
-                    present_mode: self.mode,
-                    desired_maximum_frame_latency: FRAME_LATENCY,
-                    alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-                    view_formats: vec![],
-                },
-            );
+            self.configure(width, height);
             if let Some(error) = self.rt_handle.block_on(validation.pop()) {
                 tracing::warn!(pane_id = %pane.pane_id(), %error, "Metal surface configuration failed");
                 self.configured = (0, 0);

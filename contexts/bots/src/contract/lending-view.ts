@@ -3,8 +3,9 @@
 import { candidateNote, lendingSentence, lentFor } from "@sigo/commands/lending";
 
 import { formatBotRelativeTime } from "./bot-helpers.ts";
-import type { LendCandidate, LendProposal, LentTerminal } from "./lending.ts";
+import type { LendCandidate, LendProposal, LentTerminal, LentWork } from "./lending.ts";
 import type { LocalTask, TaskAttempt } from "./local-tasks.ts";
+import type { TaskWordsView } from "./task-details.ts";
 
 export interface LendCardContext {
   readonly now: number;
@@ -123,19 +124,13 @@ export interface LendProblem {
   readonly final: boolean;
 }
 
-export interface LendTaskView {
+export interface LendTaskView extends TaskWordsView {
   /** Such as `Task for SIGO-13 wrap-up`. */
   readonly what: string;
   readonly time: string;
-  readonly phase: "reading" | "written" | "taken_back";
-  /** Counts the edits. An edit names the version that it was made from. */
-  readonly version: number;
-  readonly title: string;
-  readonly about: string;
-  readonly checks: readonly string[];
+  readonly phase: "reading" | "written" | "ended";
   /** When the agent gets the Task, or what became of the loan. */
   readonly says?: string;
-  readonly offline?: string;
 }
 
 /** Undefined for a Task without a loan, or one that is over. */
@@ -147,7 +142,7 @@ export function lendTaskView(task: LocalTask, context: LendCardContext): LendTas
   return {
     what: `Task for ${lent.terminalTitle || "a terminal"}`,
     time: formatBotRelativeTime(lent.lentAt, now),
-    phase: reading ? "reading" : lent.inUse ? "written" : "taken_back",
+    phase: reading ? "reading" : lent.inUse ? "written" : "ended",
     version: task.requirementsVersion,
     title: task.title,
     about: aboutOf(task.description),
@@ -155,17 +150,30 @@ export function lendTaskView(task: LocalTask, context: LendCardContext): LendTas
     // What the agent has by now is not known while its computer is away.
     ...(offline
       ? { offline: `You can change this or take the terminal back when ${computer} is back.` }
-      : { says: lendTaskSays(lent, botName, now) }),
+      : { says: lendTaskSays(task, lent, botName, now) }),
   };
 }
 
-function lendTaskSays(
-  { giving, givenAt, inUse }: NonNullable<LocalTask["lent"]>,
+/** Only the last Attempt in the terminal can have lost it. A person takes back what is still there. */
+function lostTerminal({ attempts }: LocalTask, { terminal }: LentWork): boolean {
+  const last = attempts.findLast(
+    ({ lentTerminal }) =>
+      lentTerminal && lentTerminalKey(lentTerminal) === lentTerminalKey(terminal),
+  );
+  return last?.failure === "terminal_gone";
+}
+
+export function lendTaskSays(
+  task: LocalTask,
+  lent: LentWork,
   botName: string,
   now: number,
 ): string {
+  const { giving, givenAt, inUse } = lent;
   if (!inUse)
-    return "You took the terminal back. Its agent goes on, and nobody works on this Task now.";
+    return lostTerminal(task, lent)
+      ? "The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it."
+      : "You took the terminal back. Its agent goes on, and nobody works on this Task now.";
   switch (giving) {
     case "drafting":
       return `${botName} already answers this agent.`;
@@ -189,7 +197,7 @@ const CHECK = /^\s*[-*+]\s+\[[ xX]\]\s+\S/;
 const FENCE = /^\s*(```|~~~)/;
 
 /** The description without the lines of its checklist, which `LocalTask.checklist` holds. */
-function aboutOf(description: string): string {
+export function aboutOf(description: string): string {
   let fence: string | undefined;
   return description
     .split("\n")

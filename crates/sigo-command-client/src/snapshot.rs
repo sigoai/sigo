@@ -64,7 +64,6 @@ pub struct NativeMenuItem {
     /// Hidden Scratch has an active foreground process (Create/View menu status).
     pub status_dot: bool,
     pub generation: u64,
-    pub target_space_id: Option<SpaceId>,
 }
 
 /// One live NSH `keymap.bind(...)` registration synchronized from `@sigo/commands` + `@sigo/keymap`.
@@ -140,8 +139,6 @@ pub struct ShortcutsSnapshot {
     pub diagnostic_last_owner: String,
     pub diagnostic_last_action: String,
     pub menu_generation: u64,
-    pub menu_target_space_id: Option<SpaceId>,
-    pub menu_target_pane_id: Option<PaneId>,
     pub menu_items: Vec<NativeMenuItem>,
     pub keymap_revision: u64,
     pub registered_bindings: Vec<RegisteredKeyBinding>,
@@ -157,8 +154,6 @@ pub struct RuntimeSyncPayload {
     pub menu_items: Vec<NativeMenuItem>,
     pub registered_bindings: Vec<RegisteredKeyBinding>,
     pub terminal_pass_chords: Vec<String>,
-    pub target_space_id: Option<SpaceId>,
-    pub target_pane_id: Option<PaneId>,
 }
 
 /// Payload sent from TSX palette UI to mirror palette state into `ShortcutsSnapshot`.
@@ -215,8 +210,6 @@ impl Default for ShortcutsSnapshot {
             diagnostic_last_action: String::new(),
 
             menu_generation: 0,
-            menu_target_space_id: None,
-            menu_target_pane_id: None,
             menu_items: Vec::new(),
             keymap_revision: 0,
             registered_bindings: Vec::new(),

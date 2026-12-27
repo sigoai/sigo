@@ -29,7 +29,6 @@ const onMini = (space: SidebarSpaceSliceVm): SidebarSpaceSliceVm => ({
   folder: "/srv/media",
   checkoutPath: null,
   branch: null,
-  active: false,
 });
 const spaces = signal<SidebarSpacesSliceVm>({
   ...makeFixtureSidebarSpaces(),

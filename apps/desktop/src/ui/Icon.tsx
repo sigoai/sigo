@@ -1,4 +1,4 @@
-import { Image } from "nsh";
+import { Image, split } from "nsh";
 
 import { getIconAsset, type IconName } from "./icon-catalog.ts";
 
@@ -51,6 +51,8 @@ const TONE_CLASSES: Readonly<Record<IconTone, string>> = {
  * Recolors natively across light and dark themes via NSH `tint-*` semantic classes.
  */
 export function Icon(props: IconProps) {
+  const [passed] = split(props, ["accessibilityLabel", "testID"]);
+  const role = props.accessibilityLabel !== undefined && ({ role: "image" } as const);
   const classes = () => {
     const size = SIZE_CLASSES[props.size ?? "md"];
     const tone = TONE_CLASSES[props.tone ?? "default"];
@@ -62,11 +64,8 @@ export function Icon(props: IconProps) {
       src={getIconAsset(props.name)}
       class={classes()}
       accessible={props.accessibilityLabel !== undefined}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-        role: "image" as const,
-      })}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
+      {...role}
     />
   );
 }

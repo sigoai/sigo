@@ -1,9 +1,9 @@
 import type { LendTaskView, LentTerminal, ProposalView } from "@sigo/bots/contract";
-import { Circle } from "lucide-react";
+import type { SaveTaskWords } from "@sigo/bots/headless";
 import { useState } from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
-import { TaskFields, type SaveWords } from "./bot-lend-card-fields.tsx";
+import { TaskFields } from "./bot-lend-card-fields.tsx";
 import {
   About,
   Action,
@@ -13,6 +13,7 @@ import {
   Quiet,
   SMALL,
   Surface,
+  TaskWords,
   Title,
 } from "./bot-lend-card-parts.tsx";
 import { Button } from "./button.tsx";
@@ -98,7 +99,7 @@ function LendProposalCard({
 
 interface LendTaskCardProps {
   readonly view: LendTaskView;
-  readonly onSave: SaveWords;
+  readonly onSave: SaveTaskWords;
   readonly onTakeBack: () => void;
   readonly onOpenTerminal: () => void;
   readonly onLendAgain: () => void;
@@ -131,36 +132,12 @@ function LendTaskCard({
               <span className="chat-light">Reading the conversation</span>
             </p>
           ) : (
-            <>
-              <Title className="mt-2.5">{view.title}</Title>
-              {view.about && <About>{view.about}</About>}
-              {view.checks.length > 0 && (
-                <>
-                  <h4 className={cn("m-0 mt-4 mb-0.5 font-medium text-fg-muted", SMALL)}>
-                    Done when
-                  </h4>
-                  <ul className="m-0 list-none p-0">
-                    {[...new Set(view.checks)].map((check) => (
-                      <li
-                        key={check}
-                        className="flex items-start gap-2.5 py-1 text-body-lg leading-5.25"
-                      >
-                        <Circle
-                          aria-hidden="true"
-                          className="mt-0.5 size-4 flex-none text-fg-subtle"
-                        />
-                        <span className="min-w-0 flex-1 wrap-anywhere">{check}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </>
+            <TaskWords view={view} />
           )}
           {view.says && <Effect role="status">{view.says}</Effect>}
           {view.offline && <Offline text={view.offline} />}
           <Footer>
-            {view.phase === "taken_back" ? (
+            {view.phase === "ended" ? (
               <>
                 <Action disabled={off} onClick={onLendAgain}>
                   Lend again…

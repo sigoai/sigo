@@ -3,7 +3,7 @@
 # Component · DiffLines lines of a file (DiffLines)
 
 - Source: [DiffLines.dc.html](../DiffLines.dc.html)
-- Source hash: `sha256:6d614f014e128119`
+- Source hash: `sha256:43465ccd3e81cef5`
 - Page title: Component · Lines of a file
 - Group: Shared components
 - Preview size: 820 × 300
@@ -51,12 +51,16 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{r.isFile}}`
     - h3 “{{r.name}}”
     - component **ChangeCounts**
+    - if `{{r.fact}}` “{{r.fact}}”
     - “{{r.dir}}”
   - if `{{r.isNote}}`
     - “{{r.note}}”
     - if `{{r.action}}`
       - button type=“button” “{{r.action}}”
-  - if `{{r.isGap}}` “{{r.gap}}”
+  - if `{{r.isGap}}`
+    - “{{r.gap}}”
+    - if `{{r.action}}`
+      - button type=“button” “{{r.action}}”
   - if `{{r.isLine}}`
     - “{{r.num}}”
     - “{{r.sign}}”

@@ -605,7 +605,15 @@ fn render_loop(
     let mut last_preedit_cursor = (u16::MAX, u16::MAX, 0_u16, 0_u16);
     let mut sync_hold_since: Option<Instant> = None;
 
-    while let Some(frame_request) = pacing.next(shared, pane) {
+    while let Some(next) = pacing.next(shared, pane, drawable.has_spare_frames()) {
+        let frame_request = match next {
+            pacing::Next::Draw(request) => request,
+            pacing::Next::ReleaseSpareFrames => {
+                ack.wait_for(submitted_frames);
+                drawable.release_spare_frames();
+                continue;
+            }
+        };
         let focused = frame_request.focused;
         let period = frame_request.period;
         let Some(geometry) = geometry::measure(

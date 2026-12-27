@@ -51,6 +51,8 @@ export {
   localTasksQueryOptions,
   useLocalTaskCards,
   useReviewDiff,
+  type AnswerOutcome,
+  type GivenAnswer,
   type LocalTaskCards,
   type LocalTaskReach,
   type ReviewDiff,
@@ -74,6 +76,14 @@ export {
   type LendCards,
   type LendDialogState,
   type LendingTarget,
-  type SaveTaskResult,
 } from "./use-lending.ts";
+export {
+  useTaskActions,
+  useTaskDraft,
+  type SaveTaskResult,
+  type SaveTaskWords,
+  type TaskActions,
+  type TaskDraft,
+  type TaskWords,
+} from "./use-task-actions.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

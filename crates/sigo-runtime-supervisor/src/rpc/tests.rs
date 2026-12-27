@@ -67,12 +67,12 @@ async fn host_rechecks_link_and_selection_on_each_private_call() {
     let linked = identity().await.unwrap();
     assert_eq!(linked.environment_id, "env-1");
     assert_eq!(linked.service_origin, service);
-    let request = AuthorizeRelayRequestInput {
+    let request = AuthorizeRelayRequestRequest {
         identity: Some(linked),
         operation: Some(Operation::Presence(RuntimeRelayPresence {})),
         body_sha256: vec![9; 32],
     };
-    let authorize = |request: &AuthorizeRelayRequestInput| {
+    let authorize = |request: &AuthorizeRelayRequestRequest| {
         let request = request.clone();
         let client = client.clone();
         async move { client.authorize_relay_request(&request, options()).await }

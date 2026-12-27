@@ -30,7 +30,11 @@ export function FilesViewButtons(props: FilesViewButtonsProps) {
         class={`h-7 ${props.words() ? "px-[9px]" : "px-[7px]"} flex-row items-center gap-1.5 rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${open() ? "bg-fill-selected" : "hover:bg-fill-hover"}`}
         accessibilityLabel={count() > 0 ? `${name}, ${formatFileCount(count())}` : name}
         accessibilityState={{ pressed: open() }}
-        {...(!props.words() && { tooltip: <Tooltip placement="bottom">{name}</Tooltip> })}
+        tooltip={
+          <Tooltip placement="bottom" disabled={props.words()}>
+            {name}
+          </Tooltip>
+        }
         onPress={() => props.onPress(view)}
       >
         <Icon name={icon} size="sm" tone={open() ? "default" : "muted"} />

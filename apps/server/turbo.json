@@ -3,7 +3,12 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "build", "@sigo/relay-worker#build"]
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "build",
+        "@sigo/relay-worker#build",
+        "@sigo/explainer-public#build"
+      ]
     }
   }
 }

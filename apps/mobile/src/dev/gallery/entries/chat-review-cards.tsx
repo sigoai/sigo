@@ -119,6 +119,7 @@ const ANSWERS: readonly (readonly [string, ReviewStateView])[] = [
   ["sending", { state: "open", delivery: { state: "sending", answer: "accept" } }],
   ["notSent", { state: "open", delivery: { state: "not_sent", reason: NO_REPLY } }],
   ["offline", OFFLINE],
+  ["offlineNotSent", { ...OFFLINE, notSent: true }],
   ["superseded", { state: "superseded", by: 2, onScreen: true, when: "now" }],
   ["resolved", { state: "accepted", when: "2m" }],
   ["changesRequested", { state: "changes_requested", when: "2m" }],
@@ -170,7 +171,17 @@ const DIFF: ReviewDiffView = {
       ],
     },
     { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
-    { path: "apps/checkout/src/pay-icon.png", kind: "picture" },
+    {
+      path: "apps/checkout/tests/run-safari.sh",
+      fact: "Can be run as a program now",
+      kind: "unread",
+      reason: "No lines were changed.",
+    },
+    {
+      path: "apps/checkout/src/pay-icon.png",
+      fact: "Renamed from apps/checkout/src/icon.png",
+      kind: "picture",
+    },
   ],
 };
 

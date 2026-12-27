@@ -1,4 +1,4 @@
-import { type Accessor, computed, effect, type KeyEvent, signal, View } from "nsh";
+import { type Accessor, computed, effect, type KeyEvent, signal, untracked, View } from "nsh";
 import {
   type PaletteIndexSliceVm,
   type ShortcutsSnapshot,
@@ -122,9 +122,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   effect(() => {
     if (props.fixtureProjection || !isOpen()) return;
     // Track paletteIndex slice updates reactively.
-    const indexVersion = props.paletteIndex?.().spaces.length ?? 0;
-    const webVersion = props.paletteIndex?.().webResults.length ?? 0;
-    void (indexVersion + webVersion);
+    void props.paletteIndex?.();
     const request = buildPaletteQueryRequest({
       query: query(),
       stack: activeStack(),
@@ -165,19 +163,21 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   });
 
   const projection = computed<PaletteQueryResultVm>(() => {
-    if (props.fixtureProjection) return props.fixtureProjection;
-    const rust = rustProjection();
-    if (rust) return rust;
-    return buildFallbackPaletteProjection({
-      query: query(),
-      stack: activeStack(),
-      actionsOpen: actionsOpen(),
-      quickSwitchPhase: activeQuickSwitch(),
-      context: commandContext(),
-      paletteIndex: props.paletteIndex?.(),
-      effective: effective(),
-      signedIn: signedIn(),
-    });
+    const known = props.fixtureProjection ?? rustProjection();
+    if (known) return known;
+    const build = () =>
+      buildFallbackPaletteProjection({
+        query: query(),
+        stack: activeStack(),
+        actionsOpen: actionsOpen(),
+        quickSwitchPhase: activeQuickSwitch(),
+        context: commandContext(),
+        paletteIndex: props.paletteIndex?.(),
+        effective: effective(),
+        signedIn: signedIn(),
+      });
+    // Nobody sees it while it is closed, so what happens then does not list every Command again.
+    return isOpen() ? build() : untracked(build);
   });
 
   const flatRows = computed(() => flatRowsFromProjection(projection()));

@@ -22,13 +22,14 @@ body{margin:0}
       <div style="height: 52px; margin-top: 12px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line-hair); font-family: var(--font-sans); white-space: nowrap">
         <h3 style="{{r.nameStyle}}">{{r.name}}</h3>
         <span style="flex: none"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{r.add}}" removed="{{r.del}}" hint-size="64px,16px"></dc-import></span>
+        <sc-if value="{{r.fact}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 13px">{{r.fact}}</span></sc-if>
         <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.dir}}</span>
       </div>
     </sc-if>
     <sc-if value="{{r.isNote}}" hint-placeholder-val="{{ false }}">
       <div style="padding: 0 20px 12px; display: flex; align-items: center; gap: 12px; font-family: var(--font-sans); font-size: 13px; line-height: 28px; color: var(--fg-muted)"><span>{{r.note}}</span><sc-if value="{{r.action}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">{{r.action}}</button></sc-if></div>
     </sc-if>
-    <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div style="height: 34px; line-height: 34px; padding-left: 70px; font-family: var(--font-sans); color: var(--fg-subtle)">{{r.gap}}</div></sc-if>
+    <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div style="height: 34px; line-height: 34px; padding-left: 70px; display: flex; align-items: center; gap: 12px; font-family: var(--font-sans); color: var(--fg-subtle)"><span>{{r.gap}}</span><sc-if value="{{r.action}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; line-height: 28px; font-weight: 500">{{r.action}}</button></sc-if></div></sc-if>
     <sc-if value="{{r.isLine}}" hint-placeholder-val="{{ true }}"><div style="{{r.style}}"><span aria-hidden="true" style="{{r.numStyle}}">{{r.num}}</span><span style="{{r.signStyle}}">{{r.sign}}</span><span style="flex: 1; min-width: 0; white-space: pre; overflow: hidden"><sc-for list="{{r.parts}}" as="p" hint-placeholder-count="4"><span style="{{p.style}}">{{p.t}}</span></sc-for></span></div></sc-if>
   </sc-for>
 </div>
@@ -36,7 +37,7 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"lines":{"editor":null},"marked":{"editor":null},"tone":{"editor":null},"quiet":{"editor":null},"$preview":{"width":820,"height":300}}'>
 class Component extends DCLogic {
   renderVals() {
-    // lines: [sign, number, text] / { gap } the unchanged lines between two changes / { file, add, del, dir } the next file / { note, action } a file without lines to show.
+    // lines: [sign, number, text] / { gap, action } the unchanged lines between two changes, or the lines left out at the end / { file, add, del, fact, dir } the next file, with what happened to it besides its lines / { note, action } a file without lines to show.
     // marked: numbers of the lines that are marked, with tone as their fill. quiet: a deleted file, in one gray.
     const theme = this.props.theme ?? 'dark', alone = !this.props.lines, quiet = this.props.quiet === true;
     const src = this.props.lines ?? [
@@ -74,7 +75,7 @@ class Component extends DCLogic {
       words.set(r, [s, x.length - e]); words.set(n, [s, y.length - e]);
     });
     const rows = src.map((r) => {
-      if (!Array.isArray(r)) return { isFile: !!r.file, isGap: !!r.gap, isNote: !!r.note, ...r, name: r.file, add: r.add || 0, del: r.del || 0, action: r.action || '',
+      if (!Array.isArray(r)) return { isFile: !!r.file, isGap: !!r.gap, isNote: !!r.note, ...r, name: r.file, add: r.add || 0, del: r.del || 0, fact: r.fact || '', action: r.action || '',
         nameStyle: 'margin: 0; flex: none; font-size: 14px; line-height: 20px; font-weight: 600;' + (r.gone ? ' text-decoration: line-through; color: var(--fg-muted);' : '') };
       const [sign, num, text] = r, add = sign === '+', del = sign === '-', hot = words.get(r), parts = [];
       const hue = add ? 'var(--status-done)' : 'var(--danger)', ink = add ? 'var(--fg-diff-added)' : del ? 'var(--fg-diff-removed)' : 'var(--fg-subtle)';

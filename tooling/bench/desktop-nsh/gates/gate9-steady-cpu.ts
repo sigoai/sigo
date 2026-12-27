@@ -17,6 +17,7 @@ import { mergeQuietMetadata, startQuietSampler, waitForQuietMachine } from "../l
 import { evaluateGate9 } from "../lib/thresholds.ts";
 import type { Gate9Result, SteadyCpuMeasurement } from "../lib/types.ts";
 import { runShellStallCheck } from "./gate9-shell-stall.ts";
+import { runSwitchCheck } from "./gate9-switch.ts";
 
 export interface Gate9Options {
   readonly outDir: string;
@@ -235,6 +236,7 @@ export async function runGate9(options: Gate9Options): Promise<Gate9Result> {
 
   const shellStall =
     options.includeShellStall !== false ? await runShellStallCheck(options, gateDir) : undefined;
+  const switchCheck = await runSwitchCheck(options, gateDir);
   const nshSteady = await runNshSteadyCpu(options, gateDir);
 
   const unfocusedCapDiagnostic =
@@ -244,12 +246,14 @@ export async function runGate9(options: Gate9Options): Promise<Gate9Result> {
 
   const allQuiets = [
     ...(shellStall ? [shellStall.quiet] : []),
+    switchCheck.quiet,
     nshSteady.quiet,
     ...(unfocusedCapDiagnostic ? [unfocusedCapDiagnostic.quiet] : []),
   ];
   const quiet = mergeQuietMetadata(allQuiets, "flood-aware");
   const evaluation = evaluateGate9({
     ...(shellStall !== undefined && { shellStall }),
+    switchCheck,
     nshSteady,
     quiet,
   });
@@ -259,6 +263,7 @@ export async function runGate9(options: Gate9Options): Promise<Gate9Result> {
     verdict: evaluation.verdict,
     reasons: evaluation.reasons,
     ...(shellStall !== undefined && { shellStall }),
+    switchCheck,
     nshSteady,
     ...(unfocusedCapDiagnostic !== undefined && { unfocusedCapDiagnostic }),
     quiet,

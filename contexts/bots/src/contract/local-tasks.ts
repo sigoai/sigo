@@ -60,7 +60,10 @@ export interface TaskAttempt {
   readonly endedAt?: number;
   /** Set when the state is `waiting_for_limit`. */
   readonly limitResetsAt?: number;
-  /** Set while a message of Sigo waits for the person, in `lentTerminal` or else `botTerminal`. */
+  /**
+   * Set while words for the agent wait for its message field: the owner has unsent text there, or Sigo
+   * cannot read it. It goes away by itself.
+   */
   readonly messageWaits?: MessageWaitReason;
 }
 

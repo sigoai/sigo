@@ -128,6 +128,7 @@ function ReviewCardAnswersGallery() {
     ["sending", { state: "open", delivery: { state: "sending", answer: "accept" } }],
     ["notSent", { state: "open", delivery: { state: "not_sent", reason: NO_REPLY } }],
     ["offline", REVIEW_OFFLINE],
+    ["offlineNotSent", { ...REVIEW_OFFLINE, notSent: true }],
     ["superseded", SUPERSEDED],
     ["resolved", { state: "accepted", when: "2m" }],
     ["changesRequested", { state: "changes_requested", when: "2m" }],

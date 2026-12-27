@@ -33,7 +33,7 @@ import {
   resolveWorkArea,
   TAB_STRIP_HEIGHT,
 } from "./shell/index.ts";
-import { spaceRefKey } from "./shell/space-ref.ts";
+import { spaceKeyInFront, spaceRefKey } from "./shell/space-ref.ts";
 import { terminalInFront } from "./shell/terminal-ref.ts";
 import {
   registerComponentCommand,
@@ -271,14 +271,7 @@ export function DesktopShell(props: DesktopShellProps) {
     changes: () => {
       const rail = props.filesRail?.();
       if (!rail || rail.changesFileCount === 0) return null;
-      const spaces = props.sidebarSpaces?.();
-      if (!spaces) return null;
-      const inFrontKey = spaceRefKey({
-        environmentId: spaces.activeEnvironmentId,
-        coreId: spaces.activeCoreId,
-        spaceId: spaces.activeSpaceId,
-      });
-      if (spaceRefKey(rail) !== inFrontKey) return null;
+      if (spaceRefKey(rail) !== spaceKeyInFront(props.sidebarSpaces?.())) return null;
       return { added: rail.changesAdded, removed: rail.changesRemoved };
     },
   };

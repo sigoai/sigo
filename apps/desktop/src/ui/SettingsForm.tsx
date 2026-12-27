@@ -1,8 +1,9 @@
-import { type JSX, Text, View } from "nsh";
+import { type JSX, Text, View, split } from "nsh";
 import { Button as NshButton, Input, type InputProps, Slider, Switch } from "nsh/base";
 
 import { Icon, type IconName } from "./Icon.tsx";
 import { type DesktopMenuEntry, popupMenu } from "./Menu.ts";
+import { testIdOf } from "./test-id.ts";
 
 /**
  * Settings form kit (Decisions 0167 and 0180): plain rows on the window surface, a line between two
@@ -50,6 +51,7 @@ export interface SettingsButtonProps {
  * edge. `fix`, `primary` and `danger` have a resting fill, and that fill meets the column edge.
  */
 export function SettingsButton(props: SettingsButtonProps) {
+  const [passed] = split(props, ["testID"]);
   const variant = () => props.variant ?? "plain";
   const edge = () => {
     if (variant() !== "plain") return "";
@@ -60,7 +62,7 @@ export function SettingsButton(props: SettingsButtonProps) {
       class={`shrink-0 flex-row items-center justify-center gap-1.5 text-(--text-body) cursor-default select-none disabled:opacity-45 ${FOCUS} ${BUTTON_VARIANTS[variant()]} ${edge()}`}
       disabled={props.disabled ?? false}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onPress={() => props.onPress()}
     >
       {props.icon ? <Icon name={props.icon} size="xs" tone="muted" /> : null}
@@ -85,8 +87,9 @@ export interface SettingsSectionProps {
 }
 
 export function SettingsSection(props: SettingsSectionProps) {
+  const [passed] = split(props, ["testID"]);
   return (
-    <View class="flex-col" {...(props.testID !== undefined && { testID: props.testID })}>
+    <View class="flex-col" {...passed}>
       {props.title !== undefined ? (
         <View class="mb-0.5 flex-row">
           <Text role="header" class="flex-1 text-(--text-label) text-fg-subtle">
@@ -135,6 +138,9 @@ const TONES = {
 } as const;
 
 export function SettingsRow(props: SettingsRowProps) {
+  const [passed1] = split(props, ["testID"]);
+  const [passed2] = split(props, ["role", "testID"]);
+  const descriptionId = testIdOf(props.descriptionTestID);
   const height = () => {
     if (props.description || props.detail) return props.dense ? "min-h-[48px]" : "min-h-[52px]";
     return props.dense ? "min-h-[34px]" : "min-h-[40px]";
@@ -155,7 +161,7 @@ export function SettingsRow(props: SettingsRowProps) {
           props.description ? (
             <Text
               class={`text-(--text-label) ${TONES[props.tone ?? "default"]}`}
-              {...(props.descriptionTestID !== undefined && { testID: props.descriptionTestID })}
+              {...descriptionId}
             >
               {props.description}
             </Text>
@@ -194,11 +200,12 @@ export function SettingsRow(props: SettingsRowProps) {
         <NshButton
           class={`-mt-px -mx-2 px-2 flex-row items-center gap-3.5 rounded-(--radius-inner) cursor-default hover:bg-fill-hover active:bg-fill-selected ${FOCUS} ${height()}`}
           accessibilityLabel={props.value ? `${props.title}, ${props.value}` : props.title}
-          {...(props.chevron !== undefined &&
-            props.chevron !== "page" && {
-              accessibilityState: { expanded: props.chevron === "open" },
-            })}
-          {...(props.testID !== undefined && { testID: props.testID })}
+          accessibilityState={
+            props.chevron === undefined || props.chevron === "page"
+              ? {}
+              : { expanded: props.chevron === "open" }
+          }
+          {...passed1}
           onPress={() => press()}
         >
           {content()}
@@ -207,11 +214,7 @@ export function SettingsRow(props: SettingsRowProps) {
     );
   }
   return (
-    <View
-      class={`flex-row items-center gap-3.5 ${SETTINGS_ROW_LINE} ${height()}`}
-      {...(props.role !== undefined && { role: props.role })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
+    <View class={`flex-row items-center gap-3.5 ${SETTINGS_ROW_LINE} ${height()}`} {...passed2}>
       {content()}
     </View>
   );
@@ -226,6 +229,7 @@ export interface SettingsSwitchProps {
 }
 
 export function SettingsSwitch(props: SettingsSwitchProps) {
+  const [passed] = split(props, ["testID"]);
   return (
     <Switch
       checked={props.checked}
@@ -234,7 +238,7 @@ export function SettingsSwitch(props: SettingsSwitchProps) {
       class={`shrink-0 rounded-(--radius-capsule) cursor-default disabled:opacity-40 ${FOCUS}`}
       trackClass="w-[32px] h-[18px] p-0.5 rounded-(--radius-capsule) bg-fill-switch-off checked:bg-fill-switch-on"
       thumbClass="w-3.5 h-3.5 rounded-(--radius-capsule) bg-fill-switch-thumb checked:translate-x-3.5"
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onChange={(event) => props.onChange(event.checked)}
     />
   );
@@ -251,6 +255,7 @@ export interface SettingsSliderProps {
 
 /** Whole steps. The row shows the number, since the track does not. */
 export function SettingsSlider(props: SettingsSliderProps) {
+  const [passed] = split(props, ["testID"]);
   return (
     <Slider
       value={props.value}
@@ -263,7 +268,7 @@ export function SettingsSlider(props: SettingsSliderProps) {
       indicatorClass="h-1 rounded-(--radius-capsule) bg-fill-strong"
       rangeClass="rounded-(--radius-capsule) bg-transparent"
       thumbClass={`w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb border-[0.5px] border-line shadow-sm ${FOCUS}`}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onChange={({ value }) => {
         const next = typeof value === "number" ? value : value[1];
         if (next !== props.value) props.onChange(next);
@@ -287,6 +292,7 @@ export interface SettingsFieldProps {
 
 /** Visible label above a control, helper below. An error replaces the helper. */
 export function SettingsField(props: SettingsFieldProps) {
+  const errorId = testIdOf(props.errorTestID);
   return (
     <View class={`flex-col gap-1.5 ${props.class ?? ""}`}>
       <View class={`flex-row justify-between ${props.tight ? "" : "mb-1"}`}>
@@ -300,11 +306,7 @@ export function SettingsField(props: SettingsFieldProps) {
       {props.children}
       {() =>
         props.error ? (
-          <Text
-            role="alert"
-            class="text-(--text-label) leading-[16px] text-danger"
-            {...(props.errorTestID !== undefined && { testID: props.errorTestID })}
-          >
+          <Text role="alert" class="text-(--text-label) leading-[16px] text-danger" {...errorId}>
             {props.error}
           </Text>
         ) : props.helper ? (
@@ -350,12 +352,13 @@ export interface SettingsMenuButtonProps {
 
 /** Current value with up-and-down arrows, or dots for rare things. The choices are a native menu. */
 export function SettingsMenuButton(props: SettingsMenuButtonProps) {
+  const [passed] = split(props, ["testID"]);
   return (
     <NshButton
       class={`shrink-0 -mr-[9px] px-[9px] flex-row items-center gap-1.5 text-(--text-body) text-fg-muted cursor-default select-none disabled:opacity-45 ${FOCUS} ${PLAIN}`}
       disabled={props.disabled ?? false}
       accessibilityLabel={props.accessibilityLabel}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       onPress={() => void popupMenu(props.items(), { menuId: props.menuId })}
     >
       {props.label === undefined ? (

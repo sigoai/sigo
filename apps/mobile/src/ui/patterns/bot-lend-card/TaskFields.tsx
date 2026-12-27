@@ -1,6 +1,6 @@
-// The Task of a Lent terminal as fields, in its card and next to the conversation it came from.
-import type { LendTaskView } from "@sigo/bots/contract";
-import { useRef, useState } from "react";
+// The words of a Task as fields, in the card that shows them.
+import type { TaskWordsView } from "@sigo/bots/contract";
+import { useTaskDraft, type SaveTaskWords } from "@sigo/bots/headless";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
@@ -9,46 +9,20 @@ import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Input } from "../../primitives/input/Input.tsx";
 import { CardOffline } from "./CardOffline.tsx";
 
-/** `conflict` when the Task was changed after the version of the words. */
-export type SaveLendTask = (words: {
-  /** The version of the Task that the words were written from. */
-  readonly version: number;
-  readonly title: string;
-  readonly about: string;
-  readonly checks: readonly string[];
-}) => Promise<"saved" | "conflict" | "failed">;
-
 const FIELD = "rounded-[14px] border border-line bg-fill-faint px-3.5 py-[11px] text-title text-fg";
 
-export function LendTaskFields({
+export function TaskFields({
   view,
   onSave,
   onDone,
 }: {
-  readonly view: LendTaskView;
-  readonly onSave: SaveLendTask;
+  readonly view: TaskWordsView;
+  readonly onSave: SaveTaskWords;
   readonly onDone: () => void;
 }) {
   const colors = useThemeColors();
-  const nextId = useRef(view.checks.length);
-  const [openedAt] = useState(view.version);
-  const [title, setTitle] = useState(view.title);
-  const [about, setAbout] = useState(view.about);
-  const [checks, setChecks] = useState<readonly { readonly id: number; readonly text: string }[]>(
-    () => view.checks.map((text, id) => ({ id, text })),
-  );
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<"conflict" | "failed">();
-
-  async function save() {
-    // `Save mine` was pressed with the other words known, so it may replace them.
-    const version = problem === "conflict" ? view.version : openedAt;
-    setSaving(true);
-    const result = await onSave({ version, title, about, checks: checks.map(({ text }) => text) });
-    setSaving(false);
-    if (result === "saved") onDone();
-    else setProblem(result);
-  }
+  const draft = useTaskDraft(view, onSave, onDone);
+  const { about, checks, conflict, problem, saving, title } = draft;
 
   return (
     <View testID="bot-lend-fields" className="gap-3.5 pt-3.5">
@@ -59,7 +33,7 @@ export function LendTaskFields({
           accessibilityLabel="Task"
           testID="bot-lend-title"
           value={title}
-          onChangeText={(text) => setTitle(text.replaceAll("\n", " "))}
+          onChangeText={draft.setTitle}
           className={FIELD}
         />
       </View>
@@ -70,7 +44,7 @@ export function LendTaskFields({
           accessibilityLabel="What to do"
           testID="bot-lend-about"
           value={about}
-          onChangeText={setAbout}
+          onChangeText={draft.setAbout}
           className={`${FIELD} max-h-48 min-h-[76px]`}
         />
       </View>
@@ -83,20 +57,14 @@ export function LendTaskFields({
               accessibilityLabel="Thing to check"
               testID={`bot-lend-check-${index}`}
               value={text}
-              onChangeText={(next) =>
-                setChecks((lines) =>
-                  lines.map((line) =>
-                    line.id === id ? { id, text: next.replaceAll("\n", " ") } : line,
-                  ),
-                )
-              }
+              onChangeText={(next) => draft.setCheck(id, next)}
               className={`${FIELD} min-w-0 flex-1`}
             />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Remove ${text || "empty line"}`}
               testID={`bot-lend-remove-${index}`}
-              onPress={() => setChecks((lines) => lines.filter((line) => line.id !== id))}
+              onPress={() => draft.removeCheck(id)}
               className="h-12 w-11 items-center justify-center"
             >
               <Icon accessible={false} name="close" size={18} color={colors.fgMuted} />
@@ -104,15 +72,7 @@ export function LendTaskFields({
           </View>
         ))}
         <View className="items-start">
-          <Button
-            variant="ghost"
-            size="regular"
-            testID="bot-lend-add"
-            onPress={() => {
-              const id = nextId.current++;
-              setChecks((lines) => [...lines, { id, text: "" }]);
-            }}
-          >
+          <Button variant="ghost" size="regular" testID="bot-lend-add" onPress={draft.addCheck}>
             Add a line
           </Button>
         </View>
@@ -120,9 +80,7 @@ export function LendTaskFields({
       {view.offline !== undefined && <CardOffline text={view.offline} />}
       {problem !== undefined && (
         <Text accessibilityRole="alert" testID="bot-lend-problem" className="text-body text-danger">
-          {problem === "conflict"
-            ? "This Task was changed somewhere else meanwhile. Your text is still here."
-            : "Not saved. Your text is still here, so you can try again."}
+          {problem}
         </Text>
       )}
       <View className="gap-2">
@@ -130,14 +88,14 @@ export function LendTaskFields({
           full
           variant="primary"
           loading={saving}
-          disabled={view.offline !== undefined || title.trim() === ""}
+          disabled={!saving && !draft.canSave}
           testID="bot-lend-save"
-          onPress={() => void save()}
+          onPress={() => void draft.save()}
         >
-          {problem === "conflict" ? "Save mine" : "Save"}
+          {conflict ? "Save mine" : "Save"}
         </Button>
         <Button full variant="secondary" testID="bot-lend-cancel-edit" onPress={onDone}>
-          {problem === "conflict" ? "Show the other" : "Cancel"}
+          {conflict ? "Show the other" : "Cancel"}
         </Button>
       </View>
     </View>

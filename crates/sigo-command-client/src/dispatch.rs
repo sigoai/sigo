@@ -212,10 +212,7 @@ impl Controller {
         port: &dyn DispatchPort,
     ) -> Result<MenuResult, ShortcutError> {
         let current = self.snapshot();
-        let target = port
-            .layout()
-            .active
-            .or_else(|| current.menu_target_space_id.clone());
+        let target = port.layout().active;
         let availability = menu_availability(
             &current,
             item,

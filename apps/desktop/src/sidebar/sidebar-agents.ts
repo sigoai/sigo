@@ -1,9 +1,9 @@
 import type {
+  ComputerGroupSliceVm,
   InboxEntrySliceVm,
   InboxTargetVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
-  SidebarSpacesSliceVm,
 } from "sigo-native";
 
 import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
@@ -51,7 +51,7 @@ export interface SidebarAgent {
 }
 
 export interface SidebarAgentSources {
-  readonly spaces: SidebarSpacesSliceVm;
+  readonly computers: readonly ComputerGroupSliceVm[];
   readonly inbox: SidebarInboxSliceVm | undefined;
   readonly bots: SidebarBotsSliceVm | undefined;
   /** Keys of the agents whose tab was closed. They end in a moment, so they are not listed. */
@@ -103,7 +103,7 @@ function idOf(target: InboxTargetVm): string {
  * Space, then what Bots work on. Plain terminals are tabs, so they are not in it.
  */
 export function collectAgents(sources: SidebarAgentSources): readonly SidebarAgent[] {
-  const { spaces, inbox, bots, closing } = sources;
+  const { computers, inbox, bots, closing } = sources;
   const entries = new Map(
     (inbox?.entries ?? [])
       .map((entry) => [inboxTargetKey(entry.target), entry] as const)
@@ -112,7 +112,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
   const waiting = new Map(waitingAgents(inbox).map((agent) => [agent.key, agent]));
   // Until the tabs of a core are listed, nothing says that one of its agents has none.
   const listedCores = new Set(
-    spaces.computers
+    computers
       .flatMap((computer) => computer.spaces)
       .flatMap(({ environmentId, terminals }) =>
         terminals.map(({ coreId }) => `${environmentId}:${coreId}`),
@@ -124,7 +124,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     listedCores.has(`${target.environmentId}:${target.coreId}`);
 
   const nameOf = (id: string, reported: string) => {
-    const computer = spaces.computers.find(({ environmentId }) => environmentId === id);
+    const computer = computers.find(({ environmentId }) => environmentId === id);
     return computer ? computerName(computer) : reported;
   };
 
@@ -182,7 +182,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
   };
 
   const agents = new Map<string, SidebarAgent>();
-  for (const computer of spaces.computers) {
+  for (const computer of computers) {
     const computerOff = resolveComputerStatusInfo(computer).offlineVisual;
     for (const { space, members } of groupSpaces(computer.spaces)) {
       for (const member of members) {

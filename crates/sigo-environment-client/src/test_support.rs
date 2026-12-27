@@ -309,9 +309,15 @@ impl EnvironmentConnectionPort for FakeHost {
                     }
                     .encode_to_vec())
                 }
+                crate::bots::BOTS_GET_INBOX_PATH => {
+                    Ok(sigo_protocol::bots::v1::GetBotInboxResponse {
+                        environment_id: self.environment_id.to_string(),
+                        ..Default::default()
+                    }
+                    .encode_to_vec())
+                }
                 // An empty message is an empty layout, and a Bot that was deleted.
-                sigo_protocol::layout::v1::layout_service::methods::READ_LAYOUT
-                | crate::bots::BOTS_GET_INBOX_PATH => Ok(Vec::new()),
+                sigo_protocol::layout::v1::layout_service::methods::READ_LAYOUT => Ok(Vec::new()),
                 _ if method.ends_with("/DeleteBot") => {
                     let bot_id = String::from_utf8_lossy(&request[2..]);
                     let call = format!("delete bot {bot_id}");

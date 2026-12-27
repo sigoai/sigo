@@ -5,6 +5,7 @@ import { focusedWindow, Menu } from "nsh/desktop";
 import type { ShellCommand } from "sigo-native";
 import {
   type LayoutShellSnapshot,
+  type NativeMenuItemVm,
   type RuntimeSyncPayload,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
@@ -15,7 +16,6 @@ import {
   SigoScratch,
   SigoShortcuts,
   SigoShell,
-  SigoUpdater,
   SigoWebSurface,
   type TerminalCommandQueue,
   type UpdaterSnapshot,
@@ -25,16 +25,16 @@ import {
 import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { isLivePreviewWindow } from "../live-preview/index.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
+import { reuse } from "../shell/reuse.ts";
+import { createSettled } from "../shell/settled.ts";
+import { runUpdateAction } from "../updater/update-actions.ts";
+import type { UpdateAction } from "../updater/update-words.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
 } from "../workbench/scratch/scratch-sheet-model.ts";
-import {
-  buildApplicationMenuTree,
-  updateMenuItem,
-  type UpdateMenuActions,
-} from "./application-menu.ts";
+import { buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
 import { runComponentCommand } from "./command-handlers.ts";
 import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
 import { createInstallCommand } from "./install-command.ts";
@@ -284,16 +284,14 @@ function zoomPage(action: DesktopPageZoom): void {
   if (id !== SETTINGS_WINDOW_ID && !isLivePreviewWindow(id)) SigoWebSurface.zoomPage(action);
 }
 
-const updateMenuActions: UpdateMenuActions = {
-  check: () => {
-    // The answer shows in Settings, as it does for the menu bar item.
-    openSettings("general");
-    void SigoUpdater.checkForUpdates(true);
-  },
-  download: () => void SigoUpdater.downloadUpdate(),
-  openDownloadPage: () => void SigoUpdater.openDownloadUrl(),
-  installAndRestart: () => void SigoUpdater.installAndRestart(),
-};
+function runFromMenu(action: UpdateAction): void {
+  // How a check or a download goes shows in Settings, as it does for the menu bar item.
+  if (action === "check" || action === "update") openSettings("general");
+  void runUpdateAction(action);
+}
+
+/** Longer than a switch takes, and shorter than the way to the menu bar. */
+const MENU_SETTLE_MS = 100;
 
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
@@ -302,7 +300,6 @@ const updateMenuActions: UpdateMenuActions = {
  * - Synchronizes native macOS `Menu.setApplicationMenu(...)` and `SigoShortcuts` state
  */
 export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps) {
-  let lastSync: RuntimeSyncPayload | undefined;
   let lastTerminalCommand = 0;
 
   const install = createInstallCommand();
@@ -381,34 +378,38 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     };
   });
 
-  effect(() => {
-    const snap = props.shortcuts();
-    const layoutSnap = props.layout?.();
+  // Most switches change none of the items, and a new menu costs AppKit a rebuild of all of it. So
+  // the items say nothing about what is in front, and stay the same object while they are equal. The
+  // menu is closed while someone switches, so it follows the panes instead of holding them up.
+  const settledLayout = createSettled(() => props.layout?.(), MENU_SETTLE_MS);
+  const menuItems = computed<readonly NativeMenuItemVm[]>((previous) => {
+    const layoutSnap = settledLayout();
     const scratchSnap = props.scratch?.();
-    const menuItems = buildDesktopMenuItems(effective(), {
+    const next = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       rightPanel: rightPanel(),
-      paletteOpen: snap.palette.open,
+      paletteOpen: props.shortcuts().palette.open,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
-      activeSpaceId: layoutSnap?.activeSpaceId ?? "",
-      menuGeneration: snap.menuGeneration,
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
     });
+    return reuse(previous, next);
+  });
 
+  effect(() => {
     // Update native macOS application menu immediately.
     try {
       Menu.setApplicationMenu(
         buildApplicationMenuTree(
-          menuItems,
+          menuItems(),
           (action) => {
             runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
           { enabled: webContentVisible(), onZoom: zoomPage },
           {
             ...(props.updater && {
-              updateItem: updateMenuItem(props.updater(), updateMenuActions),
+              updateItem: updateMenuItem(props.updater(), runFromMenu),
             }),
             ...installItem,
           },
@@ -417,21 +418,18 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     } catch {
       // Headless NSH test runner without a native menu bar ignores setApplicationMenu safely.
     }
+  });
 
-    const syncPayload = {
-      menuItems: [...menuItems],
+  effect(() => {
+    const payload: RuntimeSyncPayload = {
+      menuItems: [...menuItems()],
       registeredBindings: [
         ...specs().map(toRegisteredBindingVm),
         ...buildTerminalEditBindings(effective()),
       ],
       terminalPassChords: [...buildTerminalPassKeystrokes(effective())],
-      targetSpaceId: layoutSnap?.activeSpaceId ?? "",
-      targetPaneId: layoutSnap?.focusedPaneId ?? "",
     };
-    if (!lastSync || !sameShortcutValues(lastSync, syncPayload)) {
-      lastSync = syncPayload;
-      void SigoShortcuts.syncRuntimeBindings(syncPayload);
-    }
+    void SigoShortcuts.syncRuntimeBindings(payload);
   });
 
   return null;

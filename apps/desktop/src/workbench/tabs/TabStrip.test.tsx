@@ -175,3 +175,11 @@ test("the menu of an agent's tab has the rows of the agent, and closes it", asyn
   await app.press("id:btn-menu");
   expect(app.shows("Rename | Move | - | Close")).toBe(true);
 });
+
+test("a tab comes to the front as the button goes down", async () => {
+  const app = await openStrip();
+  // Released off the tab, which is no click: only the button that went down can have selected it.
+  await app.drag("id:tab-tab-2", { y: 90 });
+  expect(app.shows("id:tab-close-tab-2")).toBe(true);
+  expect(app.shows("id:tab-close-tab-1")).toBe(false);
+});

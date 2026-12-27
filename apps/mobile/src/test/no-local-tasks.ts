@@ -14,6 +14,7 @@ export function noLocalTasks(): BotLocalTasks {
     failed: false,
     retry: vi.fn(),
     answer: vi.fn(),
+    outcomeOf: () => ({ state: "sending" }),
     hasTerminal: () => false,
     target: {
       environmentKey: "env",
