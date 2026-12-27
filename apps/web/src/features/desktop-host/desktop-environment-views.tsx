@@ -95,7 +95,7 @@ export function DesktopLocalTaskSurface({
   return (
     <EnvironmentContext value={session}>
       <div data-slot="desktop-local-task-surface" className="absolute inset-0 bg-surface-ground" />
-      <LocalTaskDialog environmentId={environmentId} {...dialog} />
+      <LocalTaskDialog environmentId={environmentId} closeOnRouteChange={false} {...dialog} />
     </EnvironmentContext>
   );
 }

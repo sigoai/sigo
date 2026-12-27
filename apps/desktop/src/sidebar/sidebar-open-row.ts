@@ -1,8 +1,4 @@
-import type {
-  ComputerGroupSliceVm,
-  SidebarSpaceSliceVm,
-  SidebarSpacesSliceVm,
-} from "sigo-native";
+import type { ComputerGroupSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
 import { toast } from "../ui/index.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";

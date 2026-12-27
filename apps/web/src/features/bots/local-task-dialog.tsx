@@ -29,6 +29,7 @@ export function LocalTaskDialog({
   botId,
   taskId,
   computerName: knownName,
+  closeOnRouteChange,
   onOpenChat,
   onClose,
 }: {
@@ -37,6 +38,8 @@ export function LocalTaskDialog({
   readonly taskId: string;
   /** Undefined in a window that does not list the computers. */
   readonly computerName?: string | undefined;
+  /** `false` in a tab of the Desktop window, where the route of the page says which tab is in front. */
+  readonly closeOnRouteChange?: boolean | undefined;
   readonly onOpenChat: () => void;
   readonly onClose: () => void;
 }) {
@@ -132,6 +135,7 @@ export function LocalTaskDialog({
       <CardDialog
         open
         beside
+        closeOnRouteChange={closeOnRouteChange}
         label={`${place.bot.name} needs you`}
         firstFocus={() => focused.current?.element ?? null}
         onClose={onClose}
@@ -140,6 +144,7 @@ export function LocalTaskDialog({
       </CardDialog>
       <CardDialog
         open={changes !== undefined}
+        closeOnRouteChange={closeOnRouteChange}
         label={`Changes in r${changes?.revision ?? 1}`}
         onClose={() => setChanges(undefined)}
       >

@@ -92,6 +92,8 @@ function DesktopWebTabContent({
   }
 
   if (target.kind === "local-task") {
+    // Its dialog would lie over the tab in front.
+    if (!active) return null;
     return (
       <DesktopLocalTaskSurface
         service={service}

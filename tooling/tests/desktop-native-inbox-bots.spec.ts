@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { acceptDelivery, createBot } from "../../contexts/bots/src/client.ts";
+import { acceptDelivery, createBot, updateBot } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { seedFailedTask, seedPresentedTask } from "./bot-store-seed.ts";
@@ -146,6 +146,12 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
       title: "Weekly report",
       summary: "The report is written",
     });
+    // The Tasks are written beside the Host daemon, so something it does itself has to tell its clients.
+    const tellClients = () =>
+      withLocalDaemon(state, ({ rpc }) =>
+        updateBot(rpc, { botId: bot.id, action: "rename", name: "Iris" }),
+      );
+    await tellClients();
     const cardOf = (task: string) => ({
       page: `/?bot=${bot.id}&env=${bot.environmentId}&task=${task}`,
       peek: null,
@@ -179,6 +185,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
       title: "Approve the release",
       said: "The release needs a key that is not here.",
     });
+    await tellClients();
     const failure = cardOf(failed.id);
     await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
     await next(1);

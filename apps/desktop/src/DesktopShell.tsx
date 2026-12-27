@@ -241,8 +241,10 @@ export function DesktopShell(props: DesktopShellProps) {
 
   cleanup(
     registerComponentCommand("next-attention", () => {
-      const here = terminalInFront(props.layout?.(), paneArea());
-      const page = stageRoute(props.webSurface?.());
+      const surface = props.webSurface?.();
+      // A card covers what is on the stage, so the card alone is in front.
+      const here = surface?.dialog ? null : terminalInFront(props.layout?.(), paneArea());
+      const page = surface?.dialog ? surface.activeRoute : stageRoute(surface);
       const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
       if (next) nativeSidebarActions.openTarget(next.target);
       return true;

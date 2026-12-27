@@ -16,7 +16,7 @@ export function CardDialog({
   readonly label: string;
   /** It stands next to the sidebar, whose row opened it. */
   readonly beside?: boolean;
-  readonly closeOnRouteChange?: boolean;
+  readonly closeOnRouteChange?: boolean | undefined;
   /** What has the focus when it opens; without it the first control. */
   readonly firstFocus?: () => HTMLElement | null;
   readonly onClose: () => void;

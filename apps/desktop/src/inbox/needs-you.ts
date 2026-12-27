@@ -61,7 +61,15 @@ export function waitingAgents(inbox: SidebarInboxSliceVm | undefined): readonly 
     .toSorted((a, b) => a.since - b.since);
 }
 
-/** Tells whether the main area shows a target: the terminal in it, or the Bot of its page. */
+/** The route of a Local Task's card. Matches `local_task_route` in `sigo-shell-client`. */
+function cardRoute(target: Extract<InboxTargetVm, { kind: "localTask" }>): string {
+  const [bot, env, task] = [target.botId, target.environmentId, target.taskId].map((id) =>
+    encodeURIComponent(id),
+  );
+  return `/?bot=${bot}&env=${env}&task=${task}`;
+}
+
+/** Tells whether the main area shows a target: the terminal in it, a Task's card, or the Bot of its page. */
 export function inFront(
   terminal: TerminalTargetVm | null,
   route: string,
@@ -70,14 +78,15 @@ export function inFront(
   const bot = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])].find(
     (one) => one.route === route,
   );
-  return (target) =>
-    target.kind === "terminal"
-      ? sameTerminal(terminal, target)
-      : target.botId === bot?.botId && target.environmentId === bot.environmentId;
+  return (target) => {
+    if (target.kind === "terminal") return sameTerminal(terminal, target);
+    if (target.kind === "localTask") return cardRoute(target) === route;
+    return target.botId === bot?.botId && target.environmentId === bot.environmentId;
+  };
 }
 
 /**
- * Who waits after the place in front, round and round. The tasks of one Bot are one stop, so they
+ * Who waits after the place in front, round and round. The questions of one Bot are one stop, so they
  * never hold the round in place, and one that cannot be opened is none.
  */
 export function nextWaiting(
