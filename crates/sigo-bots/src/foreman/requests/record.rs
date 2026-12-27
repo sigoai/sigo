@@ -164,6 +164,7 @@ impl Asked {
             command: self.command.clone(),
             files: self.files.iter().map(|file| file.path.clone()).collect(),
             prose,
+            for_tool: self.kind == AskedKind::Permission,
         }
     }
 

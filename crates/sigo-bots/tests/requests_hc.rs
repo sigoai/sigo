@@ -657,6 +657,30 @@ fn a_guardrail_never_reaches_the_bot() {
     });
 }
 
+/// The same merge is work in the Worktree of the Task and a Guardrail in the checkout of the owner.
+#[test]
+fn the_branch_where_the_agent_works_decides_about_a_merge() {
+    isolated(
+        the_branch_where_the_agent_works_decides_about_a_merge,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("git merge main", json!({ "option": 1 })));
+            office.desk.shows(permission("p1", "git merge main"));
+            let answered = office.request(AgentRequestState::Answered).await;
+            assert!(answered.answered_by_bot, "{answered:?}");
+            assert_eq!(office.typed(), 1);
+
+            let checkout = bench.repo("other");
+            let command = format!("cd {} && git merge feature", checkout.display());
+            office.desk.shows(permission("p2", &command));
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert!(shown.guardrail.is_some(), "{shown:?}");
+            assert_eq!(office.typed(), 1);
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn the_inbox_says_what_the_agent_asks_the_owner() {
     isolated(

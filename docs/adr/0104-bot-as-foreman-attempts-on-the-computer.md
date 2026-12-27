@@ -63,7 +63,7 @@ Approved by the owner on 2026-12-27.
 
 ### Answering for the owner
 
-1. Sigo matches guardrails in code, on the exact command or change, before the Bot sees the request. A hit goes to the Bot's owner.
+1. Sigo matches guardrails in code, on the exact command or change, before the Bot sees the request. A hit goes to the Bot's owner. For `Merge into main` a command line is followed from the directory where the agent was started, with the branch that is checked out there at that moment (SIGO-1320): `git merge main` in the Worktree of the Task is work, and `git merge feature` on main is a hit. What cannot be known, such as a variable, a repository that cannot be read or a command that is nested too deep, is a hit. Sigo does not see where an earlier `cd` left the shell of the agent, what a script or an alias does, or a plain `git commit` on main.
 2. A request Sigo cannot read in full, or one with several questions, goes to the owner.
 3. Otherwise the Bot judges it against the Task and the conversation, and answers or passes it on.
 
