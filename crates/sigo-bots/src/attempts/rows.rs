@@ -194,7 +194,7 @@ impl Rows<'_> {
     }
 
     /// Parses an enum without payload, stored as its bare name.
-    fn word<T: DeserializeOwned>(
+    pub(super) fn word<T: DeserializeOwned>(
         &self,
         column: &'static str,
         text: String,

@@ -1,5 +1,5 @@
 // Lending a terminal to a Bot (boards LendDialog and BotLendCard, decision 0209).
-import type { LendingBot, LendTaskView, ProposalView } from "@sigo/bots/contract";
+import type { LendingBot, LendTaskView, ProposalView, TaskDetailsView } from "@sigo/bots/contract";
 import {
   lendDialogView,
   type CannotLendReason,
@@ -8,7 +8,7 @@ import {
 } from "@sigo/commands/lending";
 import { View } from "react-native";
 
-import { LendProposalCard, LendSheet, LendTaskCard } from "../../../ui/index.ts";
+import { LendProposalCard, LendSheet, LendTaskCard, TaskDetailsCard } from "../../../ui/index.ts";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
@@ -120,6 +120,32 @@ const renderTask = (over: Partial<LendTaskView>) => (
 
 const refused = (reason: CannotLendReason) => renderSheet({ lendable: { ...LENDABLE, reason } });
 
+const renderDetails = (change: Partial<TaskDetailsView>) => (
+  <View className="p-4">
+    <TaskDetailsCard
+      view={{
+        what: "Working",
+        version: 1,
+        title: "Finish the mobile sub-tickets of SIGO-13",
+        about: "Check the four merged sub-tickets and write down what was not tested.",
+        checks: ["pnpm check passes"],
+        ...(change.offline === undefined && {
+          says: "The agent at work does not get what you change here. It counts from the next time that an agent starts on this Task.",
+        }),
+        canEdit: true,
+        canTell: false,
+        ...change,
+      }}
+      botName="PR acceptance"
+      onSave={async () => "conflict"}
+      onTell={noop}
+      onCancelTask={noop}
+      onShowInChat={noop}
+      onClose={noop}
+    />
+  </View>
+);
+
 export const lendingGalleryEntries: readonly GalleryEntry[] = [
   {
     component: "LendSheet",
@@ -130,6 +156,7 @@ export const lendingGalleryEntries: readonly GalleryEntry[] = [
         render: () => renderSheet({ progress: "checking", lendable: undefined }),
       },
       { label: "state=unconfirmed", render: () => renderSheet({ progress: "unconfirmed" }) },
+      { label: "state=refused", render: () => renderSheet({ progress: "refused" }) },
       { label: "state=offline", render: () => renderSheet({ offline: true }) },
       { label: "state=noConversation", render: () => refused("noConversation") },
       { label: "state=noBot", render: () => refused("noBotHere") },
@@ -179,6 +206,26 @@ export const lendingGalleryEntries: readonly GalleryEntry[] = [
           renderTask({
             offline: "You can change this or take the terminal back when MacBook Pro is back.",
           }),
+      },
+    ],
+  },
+  {
+    component: "TaskDetailsCard",
+    states: [
+      { label: "state=handed", render: () => renderDetails({}) },
+      {
+        label: "state=nobody",
+        render: () =>
+          renderDetails({
+            what: "Nobody working",
+            says: "Nobody works on this Task now. Tell PR acceptance what to do next, or cancel it.",
+            canTell: true,
+          }),
+      },
+      {
+        label: "state=handedOffline",
+        render: () =>
+          renderDetails({ offline: "You can change or cancel this when MacBook Pro is back." }),
       },
     ],
   },

@@ -3,7 +3,7 @@
 # Component · Lend a terminal (LendDialog)
 
 - Source: [LendDialog.dc.html](../LendDialog.dc.html)
-- Source hash: `sha256:e2a8e5b8f5468b6a`
+- Source hash: `sha256:0ba5ce305f31eabe`
 - Page title: Component · Lend a terminal
 - Group: Shared components
 - Preview size: 400 × 380
@@ -17,15 +17,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `state` | enum | confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | "confirm" |
+| `state` | enum | confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / refused / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | "confirm" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | desktop | partial | 1 |
-| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | web | partial | 2 |
-| platform=ios, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | ios | partial | 2 |
+| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / refused / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | desktop | partial | 1 |
+| platform=desk, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / refused / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | web | partial | 2 |
+| platform=ios, state=confirm / severalBots / neverAsks / mayNotAsk / botNotReady / lending / notConfirmed / refused / offline / noConversation / conversationUnknown / agentTooNew / noBotHere / remoteMachine / alreadyLent | ios | partial | 2 |
 | platform=android, state=confirm | android | partial | 0 |
 
 State screenshots (run `pnpm design:render LendDialog` into `docs/design/export/LendDialog/`, 2×, not committed):
@@ -46,6 +46,8 @@ State screenshots (run `pnpm design:render LendDialog` into `docs/design/export/
 | platform=desk, state=lending | light | `LendDialog/platform-desk__state-lending.light.png` |
 | platform=desk, state=notConfirmed | dark | `LendDialog/platform-desk__state-notConfirmed.dark.png` |
 | platform=desk, state=notConfirmed | light | `LendDialog/platform-desk__state-notConfirmed.light.png` |
+| platform=desk, state=refused | dark | `LendDialog/platform-desk__state-refused.dark.png` |
+| platform=desk, state=refused | light | `LendDialog/platform-desk__state-refused.light.png` |
 | platform=desk, state=offline | dark | `LendDialog/platform-desk__state-offline.dark.png` |
 | platform=desk, state=offline | light | `LendDialog/platform-desk__state-offline.light.png` |
 | platform=desk, state=noConversation | dark | `LendDialog/platform-desk__state-noConversation.dark.png` |
@@ -74,6 +76,8 @@ State screenshots (run `pnpm design:render LendDialog` into `docs/design/export/
 | platform=ios, state=lending | light | `LendDialog/platform-ios__state-lending.light.png` |
 | platform=ios, state=notConfirmed | dark | `LendDialog/platform-ios__state-notConfirmed.dark.png` |
 | platform=ios, state=notConfirmed | light | `LendDialog/platform-ios__state-notConfirmed.light.png` |
+| platform=ios, state=refused | dark | `LendDialog/platform-ios__state-refused.dark.png` |
+| platform=ios, state=refused | light | `LendDialog/platform-ios__state-refused.light.png` |
 | platform=ios, state=offline | dark | `LendDialog/platform-ios__state-offline.dark.png` |
 | platform=ios, state=offline | light | `LendDialog/platform-ios__state-offline.light.png` |
 | platform=ios, state=noConversation | dark | `LendDialog/platform-ios__state-noConversation.dark.png` |
@@ -152,6 +156,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Lending…”
 - “MacBook Pro did not confirm it. Check the connection and try again.”
 - “Try again”
+- “Not lent. Look at the terminal and try again.”
 - “Computer offline. You can lend this terminal when MacBook Pro is back.”
 - “Nothing to look after yet”
 - “This agent has not been told what to do. Write to it first, then lend its terminal.”

@@ -14,6 +14,7 @@ import json
 import os
 import re
 import select
+import signal
 import subprocess
 import sys
 import termios
@@ -113,6 +114,7 @@ class Agent:
         self.keyboard = Keyboard()
         self.said = []
         self.settings, self.prompt = {}, ""
+        self.fills, self.draft = False, ""
         args = iter(sys.argv[1:])
         for arg in args:
             if arg == "--settings":
@@ -176,13 +178,29 @@ class Agent:
 
     def draw(self, lines, cursor=None):
         above = [line for said in self.said[-3:] for line in (*said.splitlines()[-4:], "")]
+        if self.fills:
+            columns, rows = os.get_terminal_size(0)
+            above = [self.colors(row, columns) for row in range(rows - len(lines))]
         sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(above + lines))
         if cursor:
             row, column = cursor
             sys.stdout.write(f"\x1b[{len(above) + row};{column}H")
         sys.stdout.flush()
 
+    def colors(self, row, columns):
+        """A row that takes many bytes: every character has its own color and three bytes."""
+        cells = (f"\x1b[38;2;{row};{at};9m\u4fee\u2502" for at in range(columns // 3))
+        return "".join(cells) + "\x1b[0m"
+
+    def redraw(self, *_):
+        """What Claude Code does in a new size. The text comes a moment after the field."""
+        draft = self.draft
+        self.draw_field()
+        time.sleep(0.05)
+        self.draw_field(draft)
+
     def draw_field(self, draft=""):
+        self.draft = draft
         self.draw([RULE, f"{MARK}\u00a0{draft}", RULE, "  ? for shortcuts"], cursor=(2, 3 + len(draft)))
 
     # The steps of a script.
@@ -225,6 +243,11 @@ class Agent:
             refuse(f"the requirements have {len(lines)} commands with{flag}")
         words = summary.replace("'", "'\\''")
         return re.sub(r"'<[^']*>'$", lambda _: f"'{words}'", lines[0])
+
+    def do_fill_screen(self):
+        self.fills = True
+        signal.signal(signal.SIGWINCH, self.redraw)
+        self.draw_field()
 
     def do_quiet(self):
         self.log("quiet")

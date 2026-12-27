@@ -1,8 +1,9 @@
 import type { CoreTerminalRef } from "@sigo/bots/contract";
-import type {
-  LivePreviewTarget,
-  LocalTaskCard as LocalTaskCardModel,
-  ReviewChangesRef,
+import {
+  newerResult,
+  type LivePreviewTarget,
+  type LocalTaskCard as LocalTaskCardModel,
+  type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 
@@ -38,12 +39,7 @@ export function BotLocalTaskCards({
 
   /** The newer result of the same Task, when there is one to go to. */
   function newerOf(card: LocalTaskCardModel) {
-    if (card.kind !== "review" || card.view.review.state !== "superseded") return undefined;
-    const { by } = card.view.review;
-    const newer = cards.find(
-      (other) =>
-        other.kind === "review" && other.task.id === card.task.id && other.view.revision === by,
-    );
+    const newer = newerResult(cards, card);
     return newer && (() => shown.current.get(newer.key)?.focus());
   }
 
@@ -57,7 +53,7 @@ export function BotLocalTaskCards({
           </Button>
         </p>
       )}
-      <BotAttemptWaits waits={waits} />
+      <BotAttemptWaits waits={waits} hasTerminal={hasTerminal} onOpenTerminal={onOpenTerminal} />
       {cards.map((card) => {
         const preview = card.kind === "review" ? card.preview : undefined;
         return (

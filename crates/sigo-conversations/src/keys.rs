@@ -85,10 +85,17 @@ pub(crate) struct Reply {
 const LOOK_EVERY: Duration = Duration::from_millis(15);
 /// How long an agent may take to draw what a key did.
 const DRAWS_WITHIN: Duration = Duration::from_millis(1500);
+/// How long nothing Sigo knows has to be there before a list counts as gone.
+const STAYS_AWAY_FOR: Duration = Duration::from_millis(300);
 /// Longer than core watches for a turn after it typed something.
 const RUNS_WITHIN: Duration = Duration::from_secs(8);
 /// How the row for own words begins while nothing is typed there: `Type something else`.
 const EMPTY_OWN_WORDS: &str = "Type something";
+/// Nobody has typed on the row for own words.
+pub(crate) fn is_empty_own_words(label: &str) -> bool {
+    label.is_empty() || label.starts_with(EMPTY_OWN_WORDS)
+}
+
 /// `Next`, `Submit answers`: the rows that go on when all is chosen.
 const GO_ON: &[&str] = &["Next", "Submit", "Submit answers"];
 
@@ -280,37 +287,26 @@ impl Seat<'_> {
         .await
     }
 
-    /// Waits until the list is answered: it is gone, or shows something else.
+    /// Waits until the list is answered: something else is there, or it stays away. A screen that is drawn again shows
+    /// nothing for a moment.
     async fn answered(&self, is_it: impl Fn(&List) -> bool) -> Result<bool, Miss> {
+        let mut away_since = None;
         let gone = self
             .until(DRAWS_WITHIN, |_, look| match look {
-                Look::List(list) if is_it(list) => None,
+                Look::List(list) if is_it(list) => {
+                    away_since = None;
+                    None
+                }
+                Look::Unknown { .. } => {
+                    let since = *away_since.get_or_insert_with(Instant::now);
+                    (since.elapsed() >= STAYS_AWAY_FOR).then_some(())
+                }
                 _ => Some(()),
             })
-            .await?;
+            .await
+            // The key was pressed, so not to see more does not mean that nothing happened.
+            .map_err(|_| Miss::Input(InputFailure::Unknown))?;
         Ok(gone.is_some())
-    }
-
-    /// What somebody typed on the row for own words and did not send. Only an agent that takes them on a row of its
-    /// list shows them there.
-    pub(crate) async fn words_typed(
-        &self,
-        questions: &[AskQuestion],
-    ) -> Result<Option<String>, Miss> {
-        if self.adapter.keys.own_words != OwnWords::AfterChoices {
-            return Ok(None);
-        }
-        let Look::List(list) = self.look().await? else {
-            return Ok(None);
-        };
-        let Some(question) = questions.iter().find(|ask| asks(&list, &ask.question)) else {
-            return Ok(None);
-        };
-        let place = u32::try_from(question.options.len() + 1).ok();
-        let row = list.rows.into_iter().find(|row| row.number == place);
-        Ok(row
-            .map(|row| row.label)
-            .filter(|words| !words.is_empty() && !words.starts_with(EMPTY_OWN_WORDS)))
     }
 
     /// Answers every question of a request from its record, one after the other.

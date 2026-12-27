@@ -7,7 +7,8 @@ use herdr_client::layout::{
 use herdr_client::session::{CoreSession, CoreSessionOptions, HeartbeatTrigger};
 use herdr_client::types::{
     CoreErrorKind, EventsSubscribeParams, InitialSize, LOCKED_HERDR_CORE_VERSION,
-    LOCKED_OPENRPC_SHA256, TerminalListParams, TerminalRunParams, TerminalState,
+    LOCKED_OPENRPC_SHA256, TerminalListParams, TerminalReadParams, TerminalRunParams,
+    TerminalState,
 };
 use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
 use serde_json::json;
@@ -463,4 +464,97 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
     // Cleanup live terminal cleanly.
     let _ = adopted.terminal_kill(&addr).await;
     adopted.close("done");
+}
+
+fn ends_with_the_cursor(paint: &[u8]) -> bool {
+    let paint = String::from_utf8_lossy(paint);
+    let (_, last) = paint.rsplit_once('H').unwrap();
+    last.split('\x1b').skip(1).all(|it| it.starts_with('['))
+}
+
+/// The core sends a paint in pieces of 16 KiB, and says nowhere how many there are.
+#[tokio::test]
+async fn the_first_paint_of_a_full_screen_comes_whole() {
+    let Some(hc) = find_hc_binary() else {
+        return;
+    };
+    let core = IsolatedHc::start(hc);
+    let options = CoreSessionOptions {
+        framed: true,
+        require_framed: true,
+        idle_heartbeat: None,
+        ..Default::default()
+    };
+    let session = CoreSession::connect(core.socket(), options).await.unwrap();
+    let mut cut_characters = 0;
+    for shift in 0..3 {
+        // Characters of three bytes, at another place of the piece each time. The cursor is hidden once.
+        let draw = format!(
+            r#"$| = 1; print "\e[?1049h\e[?2004h\e[H", "x" x {shift}, "\r\n";
+            for my $row (1 .. 100) {{
+                print map({{ "\e[38;2;$row;$_;9m\xe4\xbf\xae\xe2\x94\x80" }} 1 .. 60), "\e[0m\r\n";
+            }}
+            print "the last line\e[3;5H\e[?25{}"; sleep 600"#,
+            if shift == 1 { "l" } else { "h" }
+        );
+        let run = TerminalRunParams {
+            argv: Some(vec!["perl".to_owned(), "-e".to_owned(), draw]),
+            ..Default::default()
+        };
+        let address = session.terminal_run(run).await.unwrap().address;
+        let read = async || {
+            let params = TerminalReadParams {
+                caller: None,
+                lines: Some(0),
+                terminal: address.clone(),
+            };
+            session.terminal_read(params).await.unwrap().text
+        };
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !read().await.contains("the last line") {
+            assert!(tokio::time::Instant::now() < deadline, "never drawn");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let observe =
+            || TerminalViewer::observe(&session, address.as_str(), ViewerOptions::default());
+
+        let mut viewer = observe().await.unwrap();
+        for _ in 0..5 {
+            let event = viewer.next_event().await.unwrap().unwrap();
+            if let ViewerEvent::Data(piece) = event {
+                let ends_inside = std::str::from_utf8(&piece)
+                    .is_err_and(|error| error.valid_up_to() > 0 && error.error_len().is_none());
+                cut_characters += usize::from(ends_inside);
+            }
+        }
+        for _ in 0..5 {
+            let paint = observe().await.unwrap().first_paint().await.unwrap();
+            assert!(paint.len() > 5 * 16 * 1024, "{}", paint.len());
+            let paint = String::from_utf8(paint).unwrap();
+            assert_eq!(paint.matches("\u{4fee}").count(), 6000);
+            assert_eq!(paint.matches("\u{2500}").count(), 6000);
+            let (_, end) = paint.split_once("the last line").unwrap();
+            assert!(end.contains("\x1b[3;5H"), "{end:?}");
+        }
+        session.terminal_kill(&address).await.unwrap();
+    }
+    assert!(cut_characters > 0, "no piece ended inside a character");
+
+    // A screen of one line is whole as well, and so is an empty one.
+    for script in ["printf 'hi\\n$ '; exec sleep 600", "exec sleep 600"] {
+        let run = TerminalRunParams {
+            argv: Some(vec![
+                "/bin/sh".to_owned(),
+                "-c".to_owned(),
+                script.to_owned(),
+            ]),
+            ..Default::default()
+        };
+        let address = session.terminal_run(run).await.unwrap().address;
+        let viewer = TerminalViewer::observe(&session, address, ViewerOptions::default());
+        let mut viewer = viewer.await.unwrap();
+        let paint = tokio::time::timeout(Duration::from_secs(1), viewer.first_paint()).await;
+        let paint = paint.expect("no end was found").unwrap();
+        assert!(ends_with_the_cursor(&paint), "{paint:?}");
+    }
 }

@@ -71,7 +71,9 @@ export type LendProgress =
   | "ready"
   | "lending"
   /** The computer did not answer, so nobody knows. Sending the same click again is safe. */
-  | "unconfirmed";
+  | "unconfirmed"
+  /** The computer said no to the last click, and gives no reason why the terminal cannot be lent now. */
+  | "refused";
 
 export interface LendDialogInput<Bot extends LendableBot> {
   readonly terminal: string;
@@ -139,7 +141,9 @@ export function lendDialogView<Bot extends LendableBot>(
     ? `Computer offline. You can lend this terminal when ${computer} is back.`
     : progress === "unconfirmed"
       ? `${computer} did not confirm it. Check the connection and try again.`
-      : undefined;
+      : progress === "refused"
+        ? "Not lent. Look at the terminal and try again."
+        : undefined;
   const label = progress === "lending" ? "Lending…" : problem && !offline ? "Try again" : "Lend";
   return {
     kind: "lend",
@@ -243,4 +247,19 @@ export function takenBackNotice(terminal: string, botName: string): string {
 /** What the title row of a Lent terminal says. */
 export function loanLabel(loan: { readonly botName: string; readonly answering: boolean }): string {
   return loan.answering ? `${loan.botName} is answering` : `Lent to ${loan.botName}`;
+}
+
+export interface LoanOffer {
+  readonly label: string;
+  /** Set when the terminal is lent: the Bot that it is taken back from. */
+  readonly takeBackFrom?: string;
+}
+
+/** What the menu of an agent offers about lending. A terminal without an agent has nothing. */
+export function loanOffer(entry: {
+  readonly agent?: unknown;
+  readonly loan?: { readonly botName: string } | null | undefined;
+}): LoanOffer | undefined {
+  if (entry.loan) return { label: "Take back", takeBackFrom: entry.loan.botName };
+  return entry.agent ? { label: "Lend to a Bot\u2026" } : undefined;
 }

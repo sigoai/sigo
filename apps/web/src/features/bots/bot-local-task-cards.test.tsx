@@ -295,6 +295,25 @@ const captured = {
   },
 };
 
+test("the whole of a long command waits behind a button", async () => {
+  const value = { command: "cat > a.py <<'E'\nsecret line\nE", ending: "exit code 0", output: "" };
+  const checks = [
+    {
+      item: "Tests pass",
+      finding: ChecklistFinding.MET,
+      note: "",
+      basis: { case: "command" as const, value },
+    },
+  ];
+  showCards({ ...task, attempts: [{ ...attempt, evidence: { changes: captured, checks } }] });
+  const card = await review();
+  expect(card).not.toHaveTextContent("secret line");
+  press("Show the whole command");
+  expect(card).toHaveTextContent("secret line");
+  press("Hide the command");
+  expect(card).not.toHaveTextContent("secret line");
+});
+
 test("a result shows its changes, what the Bot found, and takes a request for changes", async () => {
   const evidence = {
     changes: captured,
@@ -490,7 +509,7 @@ test("an accepted result says on which branch it is, also after a reload", async
   const writeText = vi.fn(async () => undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
-  showCards({ ...accepted, resultBranch: "sigo/fix-login" });
+  showCards({ ...accepted, branch: { case: "resultBranch", value: "sigo/fix-login" } });
   expect(await screen.findByText("The result is on branch sigo/fix-login")).toBeVisible();
   press("Copy name");
   await screen.findByRole("button", { name: "Copied" });
@@ -498,14 +517,15 @@ test("an accepted result says on which branch it is, also after a reload", async
 });
 
 test("a result that got no branch says why", async () => {
-  const resultBranchProblem = "Sigo could not put the result on a branch. It is locked.";
+  const problem = "Sigo could not put the result on a branch. It is locked.";
   const resultDirectory = "/Users/ada/.sigo-host/worktrees/login";
-  showCards({ ...accepted, resultDirectory, resultBranchProblem });
-  const both = `The result is in ${resultDirectory}. ${resultBranchProblem}`;
+  const branch = { case: "resultBranchProblem", value: problem } as const;
+  showCards({ ...accepted, resultDirectory, branch });
+  const both = `The result is in ${resultDirectory}. ${problem}`;
   expect(await screen.findByText(both)).toBeVisible();
   cleanup();
-  showCards({ ...accepted, resultBranchProblem });
-  expect(await screen.findByText(resultBranchProblem)).toBeVisible();
+  showCards({ ...accepted, branch });
+  expect(await screen.findByText(problem)).toBeVisible();
   expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
 });
 
@@ -525,19 +545,12 @@ test("the terminal of the work can be opened while it exists", async () => {
 });
 
 test("Tasks that cannot be read say so and can be read again", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.INTERNAL, "", "database"));
+  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the Tasks of Iris.");
   computer.onDecision(task);
   press("Try again");
   expect(await screen.findByRole("button", { name: "Accept" })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("a computer without Local Tasks shows nothing", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
-  await computer.settled();
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("several questions of an agent are asked one by one and answered together", async () => {
@@ -684,7 +697,7 @@ test("the answers of the Bot are listed, and each can be corrected", async () =>
   ]);
 });
 
-test("a Task says when its agent waits for a place, for its limit or for herdr-core", async () => {
+test("a Task says when its agent waits for a place, for its limit or for its terminal", async () => {
   const [first] = working.attempts;
   const computer = showCards({
     ...working,
@@ -711,7 +724,7 @@ test("a Task says when its agent waits for a place, for its limit or for herdr-c
   await computer.change({ ...working, coreUnreachable: true });
   await waitFor(() =>
     expect(screen.getByRole("listitem")).toHaveTextContent(
-      "No connection to herdr-core \u00b7 Goes on by itself when herdr-core runs again",
+      "Its terminal cannot be reached \u00b7 Goes on by itself when it can",
     ),
   );
   await computer.change(working);

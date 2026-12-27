@@ -604,6 +604,8 @@ enum ChatRefusalCode {
   CHAT_REFUSAL_CODE_NOT_SENT = 5;
   // It was pressed, but the agent did not react as expected. Look before trying again.
   CHAT_REFUSAL_CODE_NOT_CONFIRMED = 6;
+  // The message field cannot be read, so it may hold text. Only a Bot is refused for it.
+  CHAT_REFUSAL_CODE_FIELD_NOT_READABLE = 7;
 }
 
 // Why something the person did had no effect. Absent when it worked.

@@ -49,13 +49,6 @@ impl WebHostFailure {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(any(target_os = "macos", test)),
-    expect(
-        dead_code,
-        reason = "only the macOS view reports failures and unmounts"
-    )
-)]
 pub enum WebHostEvent {
     /// A Web surface or palette search needs the host.
     Demanded,

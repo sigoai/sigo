@@ -15,11 +15,13 @@ import type {
   DiscardKeptWorktreeRequest,
   EditLocalTaskRequest,
   LocalTask,
+  LocalTaskList,
   OpenFollowUpTaskRequest,
   ReadDeliveryChangeRequest,
   RequestDeliveryChangesRequest,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import { decodeProposal } from "./lending-codec.ts";
 import { decodeLocalTask, known } from "./local-task-codec.ts";
 
 const NO_PATCH: ReadonlyMap<
@@ -31,13 +33,17 @@ const NO_PATCH: ReadonlyMap<
   [ProtoNoPatchReason.GONE, "gone"],
 ]);
 
+/** The Tasks of a Bot, the newest first, and the terminals that it offers to look after. */
 export async function listLocalTasks(
   rpc: DaemonRpcClient,
   botId: string,
   signal?: AbortSignal,
-): Promise<LocalTask[]> {
+): Promise<LocalTaskList> {
   const reply = await rpc.unary(BotsService.method.listLocalTasks, { botId }, signal && { signal });
-  return reply.tasks.map(decodeLocalTask);
+  return {
+    tasks: reply.tasks.map(decodeLocalTask),
+    proposals: reply.lendProposals.map(decodeProposal).filter((proposal) => proposal !== undefined),
+  };
 }
 
 /** Fails with `version_conflict` when the Task was edited after the version the person saw. */

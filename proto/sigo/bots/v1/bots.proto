@@ -636,6 +636,17 @@ message TaskAttempt {
   optional BotTerminalRef bot_terminal = 13;
   // Set while the Attempt waits for its agent's limit.
   optional int64 limit_resets_at = 14 [jstype = JS_NUMBER];
+  // Set while a message of Sigo to the agent waits for something that only a person can change in the
+  // terminal: `lent_terminal`, or else `bot_terminal`. Sigo types it by itself once that is done.
+  optional MessageWaitReason message_waits = 15;
+}
+
+enum MessageWaitReason {
+  MESSAGE_WAIT_REASON_UNSPECIFIED = 0;
+  // The message field holds text of a person, which Sigo never replaces.
+  MESSAGE_WAIT_REASON_UNSENT_TEXT = 1;
+  // Sigo has not been able to read the message field for a while, so it cannot tell whether it is empty.
+  MESSAGE_WAIT_REASON_FIELD_NOT_READABLE = 2;
 }
 
 // What Sigo itself saw of a result, and what the Bot found when it checked it. Paths, commands and

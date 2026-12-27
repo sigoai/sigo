@@ -1,5 +1,5 @@
 // The terminals a Bot offers to look after, and the Tasks of those it was lent (board BotLendCard, decision 0209).
-import { withChecklist, type BotSummary, type LocalTask } from "@sigo/bots/contract";
+import { cancelTaskQuestion, type BotSummary, type LocalTask } from "@sigo/bots/contract";
 import { useLendCards } from "@sigo/bots/headless";
 import { useStore } from "@sigo/state/react";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
@@ -89,37 +89,33 @@ export function BotLendCards({
                 key={card.key}
                 view={card.view}
                 onLend={(terminal) => lend.lend(card.proposal, terminal)}
-                onDismiss={() => lend.dismiss(card.proposal)}
+                onDismiss={() => lend.dismiss(card.proposal, notConfirmed("dismiss"))}
                 onNewTerminal={() => lending?.newTerminal()}
               />
             ) : (
               <LendTaskCard
                 key={card.key}
                 view={card.view}
-                onSave={({ about, checks, title, version }) =>
-                  lend.save(card.task, version, {
-                    title,
-                    description: withChecklist(about, checks),
-                  })
-                }
+                onSave={(words) => lend.save(card.task, words)}
                 onTakeBack={() => {
                   onNotice(null);
                   lend.takeBack(card.task, notConfirmed("take back"));
                 }}
                 onOpenTerminal={() => open(card.task)}
                 onLendAgain={() => void again.present(card.task)}
-                onCancelTask={() =>
+                onCancelTask={() => {
+                  const question = cancelTaskQuestion(card.task, bot.name);
                   confirm({
-                    title: "Cancel this Task?",
-                    message: `${bot.name} stops working on it. The terminal and its agent stay as they are.`,
-                    confirmLabel: "Cancel Task",
-                    cancelLabel: "Keep Task",
+                    title: question.title,
+                    message: question.text,
+                    confirmLabel: question.confirm,
+                    cancelLabel: question.keep,
                     onConfirm: () => {
                       onNotice(null);
-                      lend.cancel(card.task, notConfirmed("cancel"));
+                      lend.cancel(card.task, { onError: notConfirmed("cancel") });
                     },
-                  })
-                }
+                  });
+                }}
               />
             ),
           )}

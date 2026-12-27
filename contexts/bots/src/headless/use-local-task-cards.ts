@@ -1,4 +1,3 @@
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import {
   useMutation,
   useMutationState,
@@ -19,6 +18,7 @@ import {
   type DeliveryChange,
   type FilePatch,
   type LocalTask,
+  type LocalTaskList,
   type LocalTaskViewContext,
   type ReadDeliveryChangeRequest,
   type ReviewDiffView,
@@ -96,21 +96,14 @@ function isSentDecision(variables: unknown): variables is SentDecision {
   return typeof variables === "object" && variables !== null && "operationId" in variables;
 }
 
+/** The one read of the Tasks of a Bot and of the terminals that it offers to look after. */
 export function localTasksQueryOptions(
   target: BotActionTarget,
   botId: string,
-): UseQueryOptions<readonly LocalTask[]> {
+): UseQueryOptions<LocalTaskList> {
   return {
     queryKey: botQueryKeys.localTasks(target.environmentKey, botId),
-    async queryFn({ signal }) {
-      try {
-        return await listLocalTasks(target.rpc, botId, signal);
-      } catch (error) {
-        // An older Sigo on the computer has no Local Tasks.
-        if (error instanceof DaemonRpcError && error.status === StatusCode.UNIMPLEMENTED) return [];
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => listLocalTasks(target.rpc, botId, signal),
   };
 }
 
@@ -139,8 +132,13 @@ export function useLocalTaskCards(
     },
     onSuccess(task) {
       if (!current()) return;
-      client.setQueryData<readonly LocalTask[]>(queryKey, (tasks) =>
-        tasks?.map((shown) => (shown.id === task.id ? task : shown)),
+      client.setQueryData<LocalTaskList>(
+        queryKey,
+        (listed) =>
+          listed && {
+            ...listed,
+            tasks: listed.tasks.map((shown) => (shown.id === task.id ? task : shown)),
+          },
       );
     },
     // The Task may have changed since it was shown.
@@ -155,7 +153,7 @@ export function useLocalTaskCards(
   });
   const lastSent = (key: string) => sent.findLast((entry) => entry?.key === key);
 
-  const tasks = query.data ?? [];
+  const tasks = query.data?.tasks ?? [];
   const [seenOpen, setSeenOpen] = useState<ReadonlySet<string>>(new Set());
   const [seenRequests, setSeenRequests] = useState<SeenRequests>(new Map());
   const requests = seeRequests(seenRequests, tasks);
@@ -188,7 +186,7 @@ export function useLocalTaskCards(
 
   const cards = tasks.toReversed().flatMap((task) => taskCards(task, context, onScreen, requests));
   return {
-    tasks: query.data,
+    tasks: query.data?.tasks,
     cards,
     waits: live ? attemptWaits(tasks, now) : [],
     loading: live && query.isPending,
@@ -220,6 +218,25 @@ export function useLocalTaskCards(
       return { state: entry?.status === "success" ? "arrived" : "sending" };
     },
   };
+}
+
+/** Why the Tasks of a Bot are not known here, and what can be done about it. */
+export interface UnreadTasks {
+  readonly text: string;
+  readonly onRetry?: () => void;
+}
+
+/** Undefined once they were read here. They stay on the computer of the Bot (ADR-0104). */
+export function unreadTasks(
+  { failed, retry, tasks }: Pick<LocalTaskCards, "failed" | "retry" | "tasks">,
+  offline: boolean,
+  computer: string,
+): UnreadTasks | undefined {
+  if (tasks) return undefined;
+  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
+  return offline
+    ? { text: `They are on ${computer}. Connect it to see them.` }
+    : { text: "Reading the Tasks\u2026" };
 }
 
 /** The change of one file never changes: a new result has a new Attempt. */

@@ -432,6 +432,7 @@ fn refusal_code(code: chat::ChatRefusalCode) -> RefusalCode {
         chat::ChatRefusalCode::Busy => RefusalCode::Busy,
         chat::ChatRefusalCode::NotSent => RefusalCode::NotSent,
         chat::ChatRefusalCode::NotConfirmed => RefusalCode::NotConfirmed,
+        chat::ChatRefusalCode::FieldNotReadable => RefusalCode::FieldNotReadable,
         chat::ChatRefusalCode::Unspecified => RefusalCode::Unspecified,
     }
 }

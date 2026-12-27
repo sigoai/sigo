@@ -1,4 +1,7 @@
-use super::{HiddenPaneSizing, LayoutController, LayoutShellSnapshot, MeasuredPane, PEEK_PANE_ID};
+#[cfg(target_os = "macos")]
+use super::{HiddenPaneSizing, MeasuredPane};
+use super::{LayoutController, LayoutShellSnapshot, PEEK_PANE_ID};
+#[cfg(target_os = "macos")]
 use sigo_layout_client::{LayoutSceneView, solve_layout_geometry_with_overrides};
 use sigo_types::id::PaneId;
 

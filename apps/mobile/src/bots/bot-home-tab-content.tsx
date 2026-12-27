@@ -7,33 +7,18 @@ import {
   type LocalTaskHomeRow,
   type LocalTaskResultRow,
 } from "@sigo/bots/contract";
-import { resultChanges, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
+import {
+  resultChanges,
+  type LivePreviewTarget,
+  type ReviewChangesRef,
+  type UnreadTasks,
+} from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon, StatusDot } from "../ui/index.ts";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
-import type { BotLocalTasks } from "./use-bot-local-tasks.ts";
-
-/** Why the Tasks are not known here, and what can be done about it. */
-export interface UnreadTasks {
-  readonly text: string;
-  readonly onRetry?: (() => void) | undefined;
-}
-
-/** Why the Tasks are not known here. They stay on the computer of the Bot (ADR-0104). */
-export function unreadTasks(
-  { failed, retry, tasks }: Pick<BotLocalTasks, "failed" | "retry" | "tasks">,
-  offline: boolean,
-  computer: string,
-): UnreadTasks | undefined {
-  if (tasks) return undefined;
-  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
-  return offline
-    ? { text: `They are on ${computer}. Connect it to see them.` }
-    : { text: "Reading the Tasks\u2026" };
-}
 
 /** What a press on a Task does, when there is something to see. */
 type OpenTask = (taskId: string) => (() => void) | undefined;
@@ -43,11 +28,14 @@ function TaskGroup({
   status,
   tasks,
   openTask,
+  openDetails,
 }: {
   readonly label: string;
   readonly status: "attention" | "active" | "done" | "idle";
   readonly tasks: readonly LocalTaskHomeRow[];
   readonly openTask: OpenTask;
+  /** Set when a press shows something else than the words of the Task. */
+  readonly openDetails?: ((taskId: string) => void) | undefined;
 }) {
   const colors = useThemeColors();
   if (tasks.length === 0) return null;
@@ -60,12 +48,8 @@ function TaskGroup({
         {tasks.map((task, index) => {
           const open = openTask(task.id);
           return (
-            <Pressable
+            <View
               key={task.id}
-              testID={`bot-home-task-${task.id}`}
-              accessibilityRole={open ? "button" : undefined}
-              disabled={!open}
-              onPress={open}
               style={[
                 styles.taskRow,
                 index > 0 && {
@@ -74,14 +58,38 @@ function TaskGroup({
                 },
               ]}
             >
-              <StatusDot status={status} size="sm" />
-              <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg">
-                {task.title}
-              </Text>
-              {task.note !== undefined && (
-                <Text className="shrink-0 text-label text-fg-muted">{task.note}</Text>
+              <Pressable
+                testID={`bot-home-task-${task.id}`}
+                accessibilityRole={open ? "button" : undefined}
+                disabled={!open}
+                onPress={open}
+                className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2.5"
+              >
+                <StatusDot status={status} size="sm" />
+                <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg">
+                  {task.title}
+                </Text>
+                {task.note !== undefined && (
+                  <Text className="shrink-0 text-label text-fg-muted">{task.note}</Text>
+                )}
+              </Pressable>
+              {openDetails && (
+                <Pressable
+                  testID={`bot-home-details-${task.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Details of ${task.title}`}
+                  onPress={() => openDetails(task.id)}
+                  className="-mr-2.5 h-11 w-11 items-center justify-center"
+                >
+                  <Icon
+                    accessible={false}
+                    name="ellipsis-horizontal"
+                    size={18}
+                    color={colors.fgMuted}
+                  />
+                </Pressable>
               )}
-            </Pressable>
+            </View>
           );
         })}
       </View>
@@ -93,14 +101,18 @@ export function BotHomeTasksTab({
   home,
   unread,
   openTask,
+  openDetails,
 }: {
   readonly home: LocalTaskHome;
   readonly unread?: UnreadTasks | undefined;
   readonly openTask: OpenTask;
+  /** Shows the words of an open Task, which can be changed there. */
+  readonly openDetails: (taskId: string) => void;
 }) {
   const colors = useThemeColors();
   const [doneExpanded, setDoneExpanded] = useState(false);
   const { needsYou, working, nobodyWorking, done } = home;
+  const details = (taskId: string) => () => openDetails(taskId);
   if (needsYou.length + working.length + nobodyWorking.length + done.length === 0) {
     return (
       <View testID="bot-home-tasks-tab" className="items-center gap-3 py-4">
@@ -117,9 +129,15 @@ export function BotHomeTasksTab({
   }
   return (
     <View testID="bot-home-tasks-tab" className="gap-3.5">
-      <TaskGroup label="Needs you" status="attention" tasks={needsYou} openTask={openTask} />
-      <TaskGroup label="Working" status="active" tasks={working} openTask={openTask} />
-      <TaskGroup label="Nobody working" status="idle" tasks={nobodyWorking} openTask={openTask} />
+      <TaskGroup
+        label="Needs you"
+        status="attention"
+        tasks={needsYou}
+        openTask={openTask}
+        openDetails={openDetails}
+      />
+      <TaskGroup label="Working" status="active" tasks={working} openTask={details} />
+      <TaskGroup label="Nobody working" status="idle" tasks={nobodyWorking} openTask={details} />
       {done.length > 0 && (
         <View className="gap-1.5">
           <Pressable

@@ -16,7 +16,14 @@ import {
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as renderView,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Profiler, useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -46,11 +53,13 @@ vi.mock("../skills/bot-skills-section.tsx", () => ({
 
 /** Bot home with the page's part: what it shows. */
 function BotHomePanel(
-  props: Omit<ComponentProps<typeof ControlledPanel>, "view" | "onViewChange" | "onWrite">,
+  props: Omit<ComponentProps<typeof ControlledPanel>, "view" | "onViewChange" | "onWrite"> & {
+    readonly onWrite?: (draft?: string) => void;
+  },
 ) {
   const [view, setView] = useState(() => firstBotHomeView(props.tasks.tasks?.length ?? 0));
   return (
-    <ControlledPanel {...props} view={view} onViewChange={setView} onWrite={() => undefined} />
+    <ControlledPanel onWrite={() => undefined} {...props} view={view} onViewChange={setView} />
   );
 }
 
@@ -208,15 +217,81 @@ describe("BotHomePanel Tasks & Materials tabs", () => {
       screen.getAllByRole("region").map((region) => region.getAttribute("aria-label")),
     ).toEqual(["Needs you", "Working", "Done"]);
     expect(screen.getByText(/^to review/)).toBeVisible();
-    expect(screen.getByText("waits for this computer")).toBeVisible();
-    // It has no card and no result, so there is nothing to open.
-    expect(screen.getByRole("button", { name: /Faster checkout/ })).toBeDisabled();
+    expect(screen.getByText("queued")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: /Safari pay button/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Safari pay button/ }));
     expect(onShowTask).toHaveBeenCalledExactlyOnceWith("Safari pay button");
 
     fireEvent.click(screen.getByRole("button", { name: /Pay page/ }));
     expect(screen.getByRole("dialog", { name: "Changes in r2" })).toBeVisible();
+  });
+
+  const waiting = localTask("Old payment code", {
+    description: "Nobody uses it.\n\n- [ ] Tests pass",
+    checklist: ["Tests pass"],
+    requirementsVersion: 2,
+  });
+
+  test("a Task at work opens its words, and an edit names the version it was made from", async () => {
+    const sent = vi.fn(async () => ({ task: { ...working, state: 1 } }));
+    show(homeTasks([working], [], sent));
+    fireEvent.click(screen.getByRole("button", { name: /Faster checkout/ }));
+    const card = await screen.findByRole("region", { name: "Task: Faster checkout" });
+    expect(card).toHaveTextContent("The agent at work does not get what you change here.");
+    fireEvent.click(within(card).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(card).getByRole("textbox", { name: "Task" }), {
+      target: { value: "Fast checkout" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "EditLocalTask",
+          input: expect.objectContaining({
+            taskId: "Faster checkout",
+            requirementsVersion: 1,
+            title: "Fast checkout",
+          }),
+        }),
+      ),
+    );
+  });
+
+  test("a Task that nobody works on leads to the Bot, or is canceled", async () => {
+    const sent = vi.fn(async () => ({ task: undefined }));
+    const onWrite = vi.fn();
+    show(homeTasks([waiting], [], sent), { onWrite });
+    const row = screen.getByRole("button", { name: /Old payment code/ });
+    fireEvent.click(row);
+    fireEvent.click(await screen.findByRole("button", { name: "Tell Iris what to do\u2026" }));
+    await waitFor(() =>
+      expect(onWrite).toHaveBeenCalledExactlyOnceWith("About \u201cOld payment code\u201d: "),
+    );
+    expect(screen.queryByRole("region", { name: "Task: Old payment code" })).toBeNull();
+
+    fireEvent.click(row);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Task\u2026" }));
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel Task" }));
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "CancelLocalTask",
+          input: expect.objectContaining({ taskId: "Old payment code" }),
+        }),
+      ),
+    );
+  });
+
+  test("a Task that needs you keeps its card in the conversation and has its words beside it", async () => {
+    const card = { kind: "review", key: "k", task: review } as unknown as LocalTaskCard;
+    const onShowTask = vi.fn();
+    show(homeTasks([review], [card]), { onShowTask });
+    fireEvent.click(screen.getByRole("button", { name: "Details of Safari pay button" }));
+    await screen.findByRole("region", { name: "Task: Safari pay button" });
+    expect(onShowTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show in chat" }));
+    await waitFor(() => expect(onShowTask).toHaveBeenCalledExactlyOnceWith("Safari pay button"));
   });
 
   test("Materials lists the results with what can be opened of them", () => {
