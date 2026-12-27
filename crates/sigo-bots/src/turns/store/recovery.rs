@@ -5,7 +5,7 @@ use crate::turn_machine::{TurnEffect, reconcile_on_startup as reconcile_machine}
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_store::row_id;
-use sigo_types::id::{ConversationId, DecisionCardId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
 
 /// The new version number makes the Host daemon refuse an answer to the old payload.
@@ -62,6 +62,34 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
     Ok(())
 }
 
+/// Ending a conversation closes admission first. A crash before Stop can leave its turn
+/// queued, including a running Outside turn just requeued by the machine.
+fn stop_ended_turns(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
+    let turns: Vec<(BotId, TurnId)> = {
+        let mut stmt = conn.prepare(
+            "UPDATE bot_turns SET status = 'aborted', finished_at = ?1, updated_at = ?1
+             WHERE status = 'queued' AND conversation_id IN (
+                SELECT id FROM bot_conversations WHERE kind = 'outside' AND ended = 1
+             ) RETURNING bot_id, id",
+        )?;
+        let rows = stmt.query_map([now_ms], |row| Ok((row_id(row, 0)?, row_id(row, 1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (bot, turn) in turns {
+        super::append_conversation_item_tx(
+            conn,
+            &bot,
+            "system_notice",
+            Some(&turn),
+            &serde_json::json!({"kind": "system_notice", "code": "stopped", "text": "Stopped"}),
+            now_ms,
+            None,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
 impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
     ///
@@ -72,7 +100,8 @@ impl TurnStore {
     /// 2. Interrupts active owner turns and requeues active Outside turns, marks every
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
     ///    `Error` DecisionCard for interrupted owner messages naming any uncertain external actions.
-    /// 3. Preserves every `parked_decision` turn and its non-expired `pending` DecisionCard intact.
+    /// 3. Stops work left behind in ended Outside conversations.
+    /// 4. Preserves every `parked_decision` turn and its non-expired `pending` DecisionCard intact.
     pub async fn reconcile_on_startup(
         &self,
         now_ms: i64,
@@ -132,7 +161,8 @@ impl TurnStore {
                     }
                 }
 
-                let preserved_parked: Vec<sigo_types::id::TurnId> = {
+                stop_ended_turns(&tx, now_ms)?;
+                let preserved_parked: Vec<TurnId> = {
                     let mut stmt = tx.prepare(
                         "SELECT id FROM bot_turns
                      WHERE status = 'parked_decision'

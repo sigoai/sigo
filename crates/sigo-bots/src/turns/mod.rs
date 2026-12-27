@@ -24,7 +24,7 @@ pub use owner_messages::{
     FinishedTurn, MessageSource, OutsideError, OwnerMessages, ProposalLine, QuestionAccess,
 };
 mod proposals;
-pub(crate) use proposals::record_proposal_lines;
+pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
 mod quiet_turns;
 mod rpc;

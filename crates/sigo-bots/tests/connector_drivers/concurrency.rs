@@ -150,6 +150,14 @@ async fn another_speaker_steers_the_same_turn_and_replay_keeps_the_original_item
     let (base_url, requests) = model_endpoint_gated(
         vec![
             replies(protocol, "Stale reply"),
+            asks(
+                protocol,
+                "bot_propose_task",
+                &json!({
+                    "messageSeq": 2, "title": "Fix login", "description": "Fix the redirect",
+                    "checklist": ["Sign in twice"]
+                }),
+            ),
             replies(protocol, "Both speakers"),
         ],
         None,
@@ -224,10 +232,21 @@ async fn another_speaker_steers_the_same_turn_and_replay_keeps_the_original_item
             .iter()
             .any(|item| item.payload_json.contains("Stale reply"))
     );
+    let card = bench
+        .bot()
+        .await
+        .decision_cards_json
+        .iter()
+        .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+        .find(|card| card["payload"]["proposal"].is_object())
+        .unwrap();
+    assert_eq!(card["origin"]["speaker"], "Jo");
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     let prompt = requests[1].to_string();
+    assert!(prompt.contains("Message 1"));
     assert!(prompt.contains("Mei: First question"));
+    assert!(prompt.contains("Message 2"));
     assert!(prompt.contains("Jo: Another question"));
     bench.state.shutdown();
 }

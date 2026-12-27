@@ -276,6 +276,8 @@ impl TurnEngine {
                     }),
                 );
                 self.emit_bots_updated().await;
+                drop(admission);
+                self.release_slot(&bot_id, &turn.conversation_id).await;
             }
             return Ok(StopOutcome::Stopped);
         }

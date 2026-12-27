@@ -576,6 +576,11 @@ fn validate_conversations(core: &BotCoreMigrationData, bot: &BotId) -> Result<()
         if is_proposal
             && (card["kind"] != "question"
                 || card
+                    .pointer("/payload/title")
+                    .and_then(Value::as_str)
+                    .and_then(crate::turns::proposal_title)
+                    .is_none()
+                || card
                     .pointer("/payload/answerableOn")
                     .and_then(Value::as_str)
                     != Some("trusted_device")

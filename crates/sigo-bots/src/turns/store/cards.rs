@@ -9,6 +9,54 @@ use super::{
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
+/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
+fn answer_for_bot<'a>(card: &super::DecisionCardView, answer: &'a Value) -> Option<&'a str> {
+    if card.kind != "question"
+        || (card.payload.get("taskId").is_none()
+            && card
+                .payload
+                .get("directoryQuestion")
+                .and_then(Value::as_bool)
+                != Some(true))
+    {
+        return None;
+    }
+    let text = answer.get("text").or_else(|| answer.get("label"))?;
+    text.as_str()
+}
+
+/// Keep a settled Task answer recoverable even if the Runtime stops before scheduling it.
+fn queue_answer_tx(
+    tx: &Connection,
+    card: &super::DecisionCardView,
+    answer: &Value,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    let Some(text) = answer_for_bot(card, answer) else {
+        return Ok(false);
+    };
+    let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
+    let prompt_text = format!(
+        "[The owner's answer to your question \"{}\" about Task {}]\n{text}",
+        field("title").unwrap_or("Question"),
+        field("taskId").unwrap_or("(none)"),
+    );
+    let input = super::InsertQuietTurnInput {
+        bot_id: card.bot_id.clone(),
+        turn_id: super::new_turn_id()?,
+        operation_id: format!("answer:{}", card.id)
+            .parse()
+            .map_err(std::io::Error::other)?,
+        kind: super::WAKE_TURN_KIND.to_owned(),
+        prompt_text,
+        tainted: false,
+        only_when_idle: false,
+        now_ms,
+    };
+    super::turns::insert_quiet_turn_tx(tx, input, crate::turn_machine::TurnStatus::Queued)?;
+    Ok(true)
+}
+
 /// Whether another turn waits for the card too, so that it has to stay open.
 fn others_wait_for_card(
     conn: &Connection,
@@ -253,8 +301,10 @@ impl TurnStore {
                 recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
+                let queued_answer = resumed_turn.is_none() && queue_answer_tx(&tx, &settled, &answer, now_ms)?;
                 tx.commit()?;
                 Ok(AnswerCardOutcome::Answered {
+                    queued_answer,
                     card: settled,
                     bot,
                     resumed_turn: resumed_turn.map(Box::new),

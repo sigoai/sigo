@@ -22,6 +22,13 @@ pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &BotId) -> Result<
     )
 }
 
+pub(super) fn owner_idle(conn: &Connection, bot: &BotId) -> Result<bool, StoreError> {
+    Ok(!conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running','compacting'))",
+        [bot.as_str()], |row| row.get::<_, bool>(0),
+    )?)
+}
+
 /// One of the four slots belongs to the Bot conversation, even while it is idle.
 const MAX_CONCURRENT_TURNS: u32 = 4;
 const OUTSIDE_SLOTS: u32 = MAX_CONCURRENT_TURNS - 1;
@@ -83,6 +90,54 @@ fn replay(
     }))
 }
 
+pub(super) fn insert_quiet_turn_tx(
+    tx: &Connection,
+    input: InsertQuietTurnInput,
+    status: crate::turn_machine::TurnStatus,
+) -> Result<TurnRecord, StoreError> {
+    let InsertQuietTurnInput {
+        bot_id,
+        turn_id,
+        operation_id,
+        kind,
+        prompt_text,
+        tainted,
+        now_ms,
+        ..
+    } = input;
+    let effective_tainted = tainted || context_tainted_conn(tx, &bot_id)?;
+    tx.execute(
+        "INSERT INTO bot_turns (
+            id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
+            started_at, finished_at, steering_count, parked_card_id, parked_call_id,
+            prompt_text, updated_at
+         ) VALUES (?1, ?2, ?2, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+        params![
+            turn_id.as_str(),
+            bot_id.as_str(),
+            operation_id.as_str(),
+            kind,
+            i32::from(effective_tainted),
+            now_ms,
+            prompt_text,
+            status.as_str(),
+        ],
+    )?;
+    append_turn_message_tx(
+        tx,
+        &bot_id,
+        &turn_id,
+        "user",
+        None,
+        None,
+        &prompt_text,
+        effective_tainted,
+        now_ms,
+    )?;
+    query_turn_by_id(tx, &turn_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing after insert")))
+}
+
 impl TurnStore {
     /// Claim the oldest waiting conversations in arrival order, including equal clock readings.
     pub(crate) async fn claim_waiting(
@@ -94,10 +149,7 @@ impl TurnStore {
         self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let slots = outside_slots(&tx, &bot)?;
-            let owner_idle = !tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running','compacting'))",
-                [bot.as_str()], |row| row.get::<_, bool>(0),
-            )?;
+            let owner_idle = owner_idle(&tx, &bot)?;
             let mut ids: Vec<TurnId> = {
                 let mut stmt = tx.prepare(
                     "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id
@@ -371,6 +423,11 @@ impl TurnStore {
                     &message_id(&conversation, &input.operation_id)?,
                 )?;
 
+                let prompt = if conversation == ConversationId::owner(&input.bot_id) {
+                    input.prompt_text
+                } else {
+                    format!("Message {}\n{}", user_item.seq, input.prompt_text)
+                };
                 append_turn_message_tx(
                     &tx,
                     &input.bot_id,
@@ -378,7 +435,7 @@ impl TurnStore {
                     "user",
                     None,
                     None,
-                    &input.prompt_text,
+                    &prompt,
                     effective_tainted,
                     input.now_ms,
                 )?;
@@ -430,24 +487,16 @@ impl TurnStore {
     ) -> Result<QuietTurnOutcome, StoreError> {
         let insert = move |conn: &mut Connection| {
             let tx = conn.transaction()?;
-            let InsertQuietTurnInput {
-                bot_id,
-                turn_id,
-                operation_id,
-                kind,
-                prompt_text,
-                tainted,
-                only_when_idle,
-                now_ms,
-            } = input;
-            let Some(bot) = query_bot_by_id(&tx, &bot_id)? else {
+            let bot_id = &input.bot_id;
+            let only_when_idle = input.only_when_idle;
+            let Some(bot) = query_bot_by_id(&tx, bot_id)? else {
                 return Ok(QuietTurnOutcome::NoBot);
             };
             if only_when_idle && bot.status != "active" {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            let conversation = ConversationId::owner(&bot_id);
-            if let Some(turn) = query_turn_by_op(&tx, &conversation, &operation_id)? {
+            let conversation = ConversationId::owner(bot_id);
+            if let Some(turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
                 return Ok(QuietTurnOutcome::InsertedBefore(
                     match turn.status.as_str() {
                         "running" | "compacting" => EarlierTurn::Runs,
@@ -465,42 +514,12 @@ impl TurnStore {
             if only_when_idle && busy {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            let effective_tainted = tainted || context_tainted_conn(&tx, &bot_id)?;
-            tx.execute(
-                "INSERT INTO bot_turns (
-                    id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
-                    started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-                    prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?2, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
-                params![
-                    turn_id.as_str(),
-                    bot_id.as_str(),
-                    operation_id.as_str(),
-                    kind,
-                    i32::from(effective_tainted),
-                    now_ms,
-                    prompt_text,
-                    if busy || bot.status != "active" {
-                        "queued"
-                    } else {
-                        "running"
-                    },
-                ],
-            )?;
-            append_turn_message_tx(
-                &tx,
-                &bot_id,
-                &turn_id,
-                "user",
-                None,
-                None,
-                &prompt_text,
-                effective_tainted,
-                now_ms,
-            )?;
-            let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
-                StoreError::Io(std::io::Error::other("turn missing after insert"))
-            })?;
+            let status = if busy || bot.status != "active" {
+                crate::turn_machine::TurnStatus::Queued
+            } else {
+                crate::turn_machine::TurnStatus::Running
+            };
+            let turn = insert_quiet_turn_tx(&tx, input, status)?;
             tx.commit()?;
             Ok(QuietTurnOutcome::Inserted(Box::new(turn)))
         };

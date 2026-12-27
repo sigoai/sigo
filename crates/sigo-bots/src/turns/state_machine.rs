@@ -1,5 +1,6 @@
 use super::connector_calls::ConnectorCall;
 use super::http_tools::{name_calls, reason_not_to_run};
+use super::store::new_turn_id;
 use super::{
     Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, DecisionCardView, FinishedCliSession, InsertQuietTurnInput,
@@ -8,7 +9,7 @@ use super::{
     RETRY_OPERATION_PREFIX, ResolvedBrainTarget, StoreError, ToolCallFlow, ToolIdempotencyRecord,
     ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value,
     WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash, estimate_tokens,
-    invoke_brain_provider, io, is_session_resume_failure, mpsc, short_hex_12, tool_effect_for_name,
+    invoke_brain_provider, io, is_session_resume_failure, mpsc, tool_effect_for_name,
     wait_at_barrier,
 };
 use crate::turn_machine::{
@@ -16,11 +17,6 @@ use crate::turn_machine::{
     step as machine_step,
 };
 use sigo_types::id::{BotId, CliSessionId, ConversationItemId, ToolCallId, TurnId};
-
-pub(super) fn new_turn_id() -> Result<TurnId, StoreError> {
-    let id = format!("turn_{}", short_hex_12()).parse();
-    Ok(id.map_err(io::Error::other)?)
-}
 
 impl TurnEngine {
     pub(super) async fn conversation_for_turn(
@@ -244,7 +240,10 @@ impl TurnEngine {
             match self.run_waiting_call(&bot_id, &turn_id, &call).await {
                 Ok(ToolCallFlow::Continue) => {}
                 // It needs the owner once more, for example to approve what was only connected.
-                Ok(ToolCallFlow::Parked) => return,
+                Ok(ToolCallFlow::Parked) => {
+                    self.release_slot(&bot_id, &turn.conversation_id).await;
+                    return;
+                }
                 Err(err) => {
                     self.finish_tool_run_error(
                         &bot_id,
@@ -254,6 +253,7 @@ impl TurnEngine {
                         &err,
                     )
                     .await;
+                    self.release_slot(&bot_id, &turn.conversation_id).await;
                     return;
                 }
             }
@@ -502,8 +502,9 @@ impl TurnEngine {
         preapproved_call_id: Option<ToolCallId>,
     ) {
         let bot = initial_turn.bot_id.clone();
+        let conversation = initial_turn.conversation_id.clone();
         Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
-        self.start_waiting(&bot).await;
+        self.release_slot(&bot, &conversation).await;
         if let Ok(work) = &self.ports.local_tasks {
             work.attempts.look_again();
         }

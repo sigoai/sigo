@@ -547,3 +547,200 @@ async fn session_cursors_survive_another_conversations_reset() {
     bot_store.close().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_settled_place_question_survives_a_restart_before_the_engine_starts_the_wake() {
+    let dir = std::env::temp_dir().join(format!("sigo-place-answer-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot = "bot_1".parse().unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let store = TurnStore::new(bots.sqlite().clone());
+    let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
+    let card = store
+        .open_decision_card(&bot, "question", &intent, &payload, None, 2_000)
+        .await
+        .unwrap()
+        .unwrap()
+        .card;
+    let answer = serde_json::json!({"kind":"text","text":"/project"});
+    let settle = || store.answer_decision_card(&bot, &card.id, 1, &answer, "Mac", 3_000, None);
+    assert!(matches!(
+        settle().await.unwrap(),
+        AnswerCardOutcome::Answered { .. }
+    ));
+    assert!(matches!(
+        settle().await.unwrap(),
+        AnswerCardOutcome::Rejected { .. }
+    ));
+    bots.close().await;
+
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    let store = TurnStore::new(bots.sqlite().clone());
+    store.reconcile_on_startup(4_000, "Mac").await.unwrap();
+    let turns = store.claim_waiting(&bot, 4_000).await.unwrap();
+    assert_eq!(turns.len(), 1);
+    assert!(
+        turns[0]
+            .prompt_text
+            .as_ref()
+            .unwrap()
+            .contains("Task task_a")
+    );
+    assert!(turns[0].prompt_text.as_ref().unwrap().contains("/project"));
+    bots.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_settled_connection_wait_cannot_overtake_an_owner_turn_claimed_before_registration() {
+    use crate::turn_machine::{ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind};
+    let dir = std::env::temp_dir().join(format!("sigo-owner-slot-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot = "bot_1".parse().unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let store = TurnStore::new(bots.sqlite().clone());
+    insert_turn(&store, "turn_a", false, 2_000).await;
+    let wait = ConnectionWait {
+        turn_id: "turn_a".parse().unwrap(),
+        call_id: "call_a".parse().unwrap(),
+        tool_name: "connectors_request_connection".to_owned(),
+        effect: ToolEffect::Read,
+        args: serde_json::json!({}),
+        kind: ConnectionWaitKind::Request,
+        intent_hash: "linear".to_owned(),
+        card_payload: serde_json::json!({"service":"Linear"}),
+    };
+    store
+        .wait_for_connection(&bot, wait, 3_000)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let card = store.open_connector_cards().await.unwrap().remove(0);
+    bots.set_status(&bot, "paused", 4_000).await.unwrap();
+    store
+        .end_connection_wait(
+            &bot,
+            &card.id,
+            card.version,
+            ConnectionWaitEnd::Granted,
+            5_000,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
+    let question = store
+        .open_decision_card(&bot, "question", &intent, &payload, None, 6_000)
+        .await
+        .unwrap()
+        .unwrap()
+        .card;
+    let answer = serde_json::json!({"kind":"text","text":"/project"});
+    store
+        .answer_decision_card(&bot, &question.id, 1, &answer, "Mac", 7_000, None)
+        .await
+        .unwrap();
+    bots.set_status(&bot, "active", 8_000).await.unwrap();
+    let wake = store.claim_waiting(&bot, 8_001).await.unwrap().remove(0);
+    assert!(
+        store
+            .next_turn_goes_on(&bot, 8_002)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    store
+        .settle_turn_done(&bot, &wake.id, "Done.", &[], 10, 8_003)
+        .await
+        .unwrap()
+        .unwrap();
+    let (resumed, _) = store.next_turn_goes_on(&bot, 8_004).await.unwrap().unwrap();
+    assert_eq!(resumed.id.as_str(), "turn_a");
+    bots.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn startup_stops_work_left_in_closed_outside_conversations_once() {
+    let dir = std::env::temp_dir().join(format!("sigo-ended-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot = "bot_1".parse().unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let store = TurnStore::new(bots.sqlite().clone());
+    let mut closed = Vec::new();
+    for n in 1..=4 {
+        let group = format!("group_{n}").parse().unwrap();
+        store
+            .open_outside(
+                &bot,
+                &group,
+                "Group".to_owned(),
+                "Source".to_owned(),
+                crate::OutsideAccess::AnswerOnly,
+                2_000,
+            )
+            .await
+            .unwrap();
+        let turn = store
+            .insert_user_turn_and_message(InsertUserTurnInput {
+                conversation_id: group.clone(),
+                speaker: Some("Mei".to_owned()),
+                bot_id: bot.clone(),
+                turn_id: format!("turn_{n}").parse().unwrap(),
+                operation_id: "op".parse().unwrap(),
+                display_text: "Hello".to_owned(),
+                source: crate::MessageSource::Untrusted {
+                    label: "Source".to_owned(),
+                },
+                quote: None,
+                prompt_text: "Hello".to_owned(),
+                tainted: true,
+                taint_source: None,
+                reply_to_card_id: None,
+                reply_to_title: None,
+                now_ms: 2_001,
+            })
+            .await
+            .unwrap()
+            .accepted()
+            .unwrap()
+            .turn;
+        assert_eq!(turn.status, if n == 4 { "queued" } else { "running" });
+        closed.push((group, turn.id));
+    }
+    for (group, turn) in &closed {
+        assert_eq!(
+            store.end_outside(&bot, group).await.unwrap(),
+            Some(Some(turn.clone()))
+        );
+    }
+    bots.close().await;
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    let store = TurnStore::new(bots.sqlite().clone());
+    for now in [3_000, 4_000] {
+        store.reconcile_on_startup(now, "Mac").await.unwrap();
+        for (group, turn) in &closed {
+            assert_eq!(
+                store.get_turn(turn).await.unwrap().unwrap().status,
+                "aborted"
+            );
+            let state = store.load_conversation_state(group).await.unwrap().unwrap();
+            assert_eq!(
+                state
+                    .items
+                    .iter()
+                    .filter(|i| i.payload["code"] == "stopped")
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(store.waiting_turns(&bot).await.unwrap(), []);
+    }
+    bots.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
