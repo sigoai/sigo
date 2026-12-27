@@ -100,7 +100,10 @@ export async function measureStoredReplica(
       if (field(chunk, "collection") === "task_comments" && Array.isArray(items))
         comments += items.length;
     }
-    const firstViewBytes = bytes(await read("snapshot"));
+    const snapshot = field(await read("state"), "snapshot");
+    let firstViewBytes = 0;
+    for (let index = 0; index < Number(field(snapshot, "chunks")); index += 1)
+      firstViewBytes += bytes(await read(`snapshot:${String(index)}`));
     db.close();
     const { usage = 0 } = await navigator.storage.estimate();
     return { storedAt, comments, firstViewBytes, deferredBytes, diskBytes: usage };
