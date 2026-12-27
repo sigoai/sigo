@@ -7,12 +7,13 @@ use super::{
     BotConversationItem, BotSummary, DecisionCardView, ParkTurnDecisionOutcome, StoreError,
     ToolIdempotencyRecord, TurnRecord, TurnStore, query_bot_by_id,
 };
-use crate::store::map_item_row;
+use crate::store::{CAN_GO_ON_SQL, map_item_row};
 use crate::turn_machine::{
     CONNECTOR_CARD_KIND, CompactionMirrorState, ConnectionWait, ConnectionWaitEnd,
     ConversationItemState, TurnEffect, TurnError, TurnEvent, step,
 };
 use rusqlite::{Connection, params};
+use sigo_store::row_id;
 use sigo_types::id::{BotId, DecisionCardId};
 use sigo_types::time::UnixMs;
 
@@ -24,13 +25,11 @@ pub(crate) enum ConnectionWaitStarted {
     TurnedDown,
 }
 
-/// A card about a connection that was settled, with the turns that go on.
+/// A card about a connection that was settled.
 #[derive(Debug)]
 pub(crate) struct ConnectionWaitEnded {
     pub(crate) card: DecisionCardView,
     pub(crate) bot: BotSummary,
-    /// The call is set when it runs now.
-    pub(crate) turns: Vec<(TurnRecord, Option<ToolIdempotencyRecord>)>,
 }
 
 /// An empty context, and what of the conversation changed because a waiting turn ended for it.
@@ -132,28 +131,14 @@ impl TurnStore {
                     Ok((_, effects)) => effects,
                     Err(error) => return Ok(Some(Err(error))),
                 };
-                let mut turns = Vec::new();
                 for effect in &effects {
                     apply_effect_tx(&tx, effect)?;
-                    let TurnEffect::EndConnectionWait { woken, .. } = effect else {
-                        continue;
-                    };
-                    for woken in woken {
-                        let turn = query_turn_by_id(&tx, &woken.turn.id)?
-                            .ok_or_else(|| missing("turn missing after its wait"))?;
-                        let call = match (&woken.answered, &woken.turn.parked_call_id) {
-                            (None, Some(call)) => query_tool_call(&tx, &bot_id, call)?,
-                            _ => None,
-                        };
-                        turns.push((turn, call));
-                    }
                 }
                 let ended = ConnectionWaitEnded {
                     card: query_card_by_id(&tx, &card_id)?
                         .ok_or_else(|| missing("card missing after its wait"))?,
                     bot: query_bot_by_id(&tx, &bot_id)?
                         .ok_or_else(|| missing("Bot missing after a wait"))?,
-                    turns,
                 };
                 tx.commit()?;
                 Ok(Some(Ok(ended)))
@@ -207,6 +192,56 @@ impl TurnStore {
                 };
                 tx.commit()?;
                 Ok(Some(Ok(started)))
+            })
+            .await
+    }
+
+    /// Runs [`TurnEvent::GoOn`] for the next turn of the Bot whose wait for a connection is over. The
+    /// call is set when it runs now. `None` when there is none, or the Bot is paused.
+    pub(crate) async fn next_turn_goes_on(
+        &self,
+        bot_id: &BotId,
+        now_ms: i64,
+    ) -> Result<Option<(TurnRecord, Option<ToolIdempotencyRecord>)>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                    return Ok(None);
+                };
+                let Some(turn_id) = state.next_to_go_on().cloned() else {
+                    return Ok(None);
+                };
+                let event = TurnEvent::GoOn {
+                    turn_id: turn_id.clone(),
+                };
+                let Ok((_, effects)) = step(state, event, UnixMs(now_ms)) else {
+                    return Ok(None);
+                };
+                for effect in &effects {
+                    apply_effect_tx(&tx, effect)?;
+                }
+                let turn = query_turn_by_id(&tx, &turn_id)?
+                    .ok_or_else(|| missing("turn missing after its wait"))?;
+                let call = match &turn.parked_call_id {
+                    Some(call) => query_tool_call(&tx, &bot_id, call)?,
+                    None => None,
+                };
+                tx.commit()?;
+                Ok(Some((turn, call)))
+            })
+            .await
+    }
+
+    /// The active Bots with a turn whose wait for a connection is over.
+    pub(crate) async fn bots_that_can_go_on(&self) -> Result<Vec<BotId>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt =
+                    conn.prepare(&format!("SELECT DISTINCT t.bot_id {CAN_GO_ON_SQL}"))?;
+                let rows = stmt.query_map([], |row| row_id(row, 0))?;
+                Ok(rows.collect::<Result<_, _>>()?)
             })
             .await
     }

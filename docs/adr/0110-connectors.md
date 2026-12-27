@@ -90,9 +90,10 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 ### Tools are found, not listed
 
 - **The model is given the Bot's connections and three tools:** one that finds tools by what they do, one that calls a tool of a connection, and one that asks the owner for a service that is missing. It is never handed every tool of every server.
-- **One path for every connector and every model driver,** with no number of tools below which they are listed instead. A service's first use in a turn costs one more step. A model behind an API key or a custom endpoint gets its tools in the request, and a CLI through the MCP bridge. A model that takes no tools still answers.
+- **One path for every connector and every model driver,** with no number of tools below which they are listed instead. A service's first use in a turn costs one more step. A model behind an API key or a custom endpoint gets its tools in the request, and a CLI through the MCP bridge. A model that takes no tools still answers: a request with tools that is refused is sent once more without them.
 - **The list of connections is in the system prompt:** service, account, access and state, without the ones that are `off`.
 - **A search matches every word or nothing** (P1): the name, the description, the parameters and the service. Up to six tools come back with their whole definitions, and more by name. When nothing fits, the answer says so and names the services it looked at.
+- **An answer longer than 64 KB is cut** and says so, for every driver.
 - **The policy is applied when a tool is called.** A search only names the effect of each tool, so the model knows that a `secret read` or an `external send` asks.
 - **What a search returns does not taint the turn.** It stays inside a fence, and only a catalog service or a server that the owner reviewed wrote it. Otherwise every `own write` would ask, since a search comes before each. What a tool answers taints, as before.
 - **The parameter descriptions of an owner-added server are left out,** because the review does not show them either.

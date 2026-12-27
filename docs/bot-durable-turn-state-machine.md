@@ -175,7 +175,9 @@ A turn that needs a service the owner has to sign in to, connect or turn on is `
 
 - **The call keeps its rules.** After the wait it is `in_flight` before it runs, as every call, and a guardrail still parks it. An approval that the owner gave before the connection broke counts for the same call and is not asked for again.
 - **Waiting does not taint the turn**, also when the service was asked before it refused: nothing that it wrote is read.
-- All turns of one card start again one after the other.
+- **One turn at a time.** Settling a card leaves its turns `parked_decision`. The turns of a Bot whose card is settled go on one after the other, the oldest first, whichever cards they waited on. A turn becomes `running` only when it is its turn, so `Stop` ends one that still waits, and a Runtime that ends before starts again for it.
+- **A paused Bot does not go on.** Its card may settle, and the turn stays parked until the Bot is resumed.
+- `signal_key` of the parked call is `connection:call` for a call that runs after the wait, and `connection:request` for a request whose answer is that the service works.
 
 ---
 
@@ -198,7 +200,7 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 ### Mandatory Ordering Invariants
 
 1. **Intent before side effect**: `record_in_flight(bot_id, tool_call_id, ...)` MUST commit to SQLite WAL **before** any external HTTP call, MCP call, or filesystem mutation begins. This covers built-in tools and connector actions on every path (provider tool calls, the MCP bridge, and approved calls).
-   - A model asks for a connector action with `connectors_call_tool`. The row holds what runs, not that request: `tool_name` is the connector's own name for the tool, and `args_json` is what the tool takes. A request that names no connection or tool is a committed error row, and nothing runs.
+   - A model asks for a connector action with `connectors_call_tool`. The row holds what runs, not that request: `tool_name` is the connector's own name for the tool, and `args_json` is what the tool takes. A request that names no connection or tool, or whose arguments were cut off or cannot be read, is a committed error row, and nothing runs.
    - If that write fails, the tool MUST NOT run. A provider tool call or an approved call settles the turn `failed` with an `Error` Decision card that says the tool did not run; an MCP bridge call returns the same message to the CLI as a tool error.
    - If the write succeeds but saving the result fails, the tool has run. The turn settles `failed` (or the bridge returns an error) with a message to check the outcome before retrying; the row stays `in_flight`.
    - The connector policy is evaluated by the same request that runs the action, so a connector row is `in_flight` before the policy answers. `park_for_decision` moves it to `parked`; nothing has run at that point.
@@ -208,8 +210,8 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
    - `parked`: do not invoke; verify the linked `DecisionCard` is still `pending` (or consume its settled answer).
    - `uncertain`: return an explicit non-retryable `outcome_unknown` tool error (`"Tool '<name>' was interrupted before its result was confirmed and was not re-executed."`); **never** auto-retry.
    - `in_flight` (impossible during normal execution because startup recovery converts every `in_flight` row to `uncertain` before accepting turns): fail closed as `uncertain` (`outcome_unknown`), **never** re-execute.
-3. **One call at a time, none after parking**: A CLI may request several bridge tools in parallel. They run one at a time, and once one parks the turn every later call of that provider run is refused without running. The run then ends as `parked_decision`, however the CLI exits, unless the user stopped the turn. An answer that arrives while the CLI is still exiting waits for that run to end.
-4. **Approval binding**: Approving a `guardrail` Decision card unlocks execution **strictly** for the single `(bot_id, tool_call_id, args_hash)` bound to that card's `signal_key` and `intent_hash`. A second call to the same tool or with different arguments requires a new Decision card. An approved connector action runs on the `connectionId` its card carries, through the connector runtime. Approving a card whose turn is no longer parked on it runs nothing: the card settles `superseded` and the answer is rejected as `stale`.
+3. **One call at a time, none after parking**: A CLI may request several bridge tools in parallel. They run one at a time, and once one parks the turn every later call of that provider run is refused without running. The run then ends as `parked_decision`, however the CLI exits, unless the user stopped the turn. The same holds for a model behind an HTTP API that asks for several calls in one answer: each call after the one that parked is a committed error row, so the model learns that it did not run, and after Stop no further call runs. An answer that arrives while the CLI is still exiting waits for that run to end.
+4. **Approval binding**: Approving a `guardrail` Decision card unlocks execution **strictly** for the single `(bot_id, tool_call_id, args_hash)` bound to that card's `signal_key` and `intent_hash`. A second call to the same tool or with different arguments requires a new Decision card. An approved connector action runs on the `connectionId` its card carries, through the connector runtime. The approval covers only what the card's `ruleId` said: when the tool may do more by the time it runs, the turn parks on a new card. Approving a card whose turn is no longer parked on it runs nothing: the card settles `superseded` and the answer is rejected as `stale`.
 
 ---
 

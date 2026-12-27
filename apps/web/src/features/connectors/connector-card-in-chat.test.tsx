@@ -1,4 +1,5 @@
 import { botDecisionCardViewSchema, type ConnectorAsk } from "@sigo/bots/contract";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -165,17 +166,34 @@ test("Cancel ends only the sign-in, and Not now ends the wait", async () => {
   expect(onNotNow).toHaveBeenCalledOnce();
 });
 
-test("a sign-in that was refused says so and can be tried again", async () => {
+test.each([
+  [
+    "was refused",
+    new DaemonRpcError(
+      StatusCode.FAILED_PRECONDITION,
+      DOMAIN_CODES.SIGN_IN_FAILED,
+      "The sign-in was cancelled.",
+    ),
+    "error=access_denied",
+    "Not signed in. Nothing was changed.",
+  ],
+  [
+    "the computer did not take",
+    new Error("offline"),
+    "code=c-1",
+    "MacBook Pro did not answer. Nothing was changed.",
+  ],
+])("a sign-in that %s says so and can be tried again", async (_, error, returned, problem) => {
   calls.mockImplementation((method) => {
-    if (method === "CompleteConnectorOAuth") throw new Error("refused");
+    if (method === "CompleteConnectorOAuth") throw error;
     return answer(method);
   });
   show("reconnect");
   await listed();
   await press("Reconnect");
   await screen.findByRole("button", { name: "Open Linear again" });
-  await comesBack("error=access_denied");
-  expect(await screen.findByText("Not signed in. Nothing was changed.")).toBeVisible();
+  await comesBack(returned);
+  expect(await screen.findByText(problem)).toBeVisible();
   await press("Try again");
   expect(callsOf("StartConnectorOAuth")).toHaveLength(2);
 });

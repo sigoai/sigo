@@ -24,12 +24,13 @@ use sigo_connectors::{
 };
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, CreateBotRequest, GetBotRequest, GetBotResponse,
-    SendBotMessageRequest,
+    SendBotMessageRequest, StopBotTurnRequest,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::BotId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -40,10 +41,15 @@ const CONNECTOR_TOOLS: [&str; 3] = [
     "connectors_call_tool",
 ];
 
-/// One connection, whose only tool asks first.
+/// One connection. Its tool `Wait` runs until it is let go; every other one asks first, and
+/// `Escalate` does more by the time it was approved.
 #[derive(Default)]
 struct FakeConnectors {
     ran: Mutex<Vec<String>>,
+    /// The rules that calls were approved under.
+    approved: Mutex<Vec<Option<String>>>,
+    waits: Notify,
+    let_go: Notify,
 }
 
 impl ConnectorsPort for FakeConnectors {
@@ -64,9 +70,24 @@ impl ConnectorsPort for FakeConnectors {
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
         Box::pin(async move {
-            if !request.guardrail_approved {
+            if request.tool_name.starts_with("Wait") {
+                self.waits.notify_one();
+                self.let_go.notified().await;
+            }
+            let escalates = request.tool_name == "Escalate"
+                && request.approved_rule.as_deref() != Some("external_send");
+            if request.guardrail_approved {
+                let mut approved = self.approved.lock().unwrap();
+                approved.push(request.approved_rule.clone());
+            }
+            if request.tool_name != "Wait" && (escalates || !request.guardrail_approved) {
+                let code = if escalates && !request.guardrail_approved {
+                    "tainted_write"
+                } else {
+                    "external_send"
+                };
                 return Ok(ConnectorToolResult::NeedsApproval(ConnectorApproval {
-                    code: "external_send".to_owned(),
+                    code: code.to_owned(),
                     message: "Asks first.".to_owned(),
                     intent_hash: String::new(),
                     connection_name: "Linear".to_owned(),
@@ -120,6 +141,7 @@ struct Bench {
     state: Arc<BotsServiceState>,
     connectors: Arc<FakeConnectors>,
     bot_id: String,
+    turn_id: String,
 }
 
 impl Bench {
@@ -156,7 +178,7 @@ impl Bench {
             .await
             .unwrap();
         let bot_id = created.bot.unwrap().id;
-        state
+        let sent = state
             .turns
             .send_message(SendBotMessageRequest {
                 bot_id: bot_id.clone(),
@@ -170,7 +192,35 @@ impl Bench {
             state,
             connectors,
             bot_id,
+            turn_id: sent.turn_id,
         }
+    }
+
+    async fn pending_card(&self) -> Option<Value> {
+        let bot = self.bot().await;
+        let mut cards = bot.decision_cards_json.iter();
+        cards.find_map(|raw| {
+            let card: Value = serde_json::from_str(raw).unwrap();
+            (card["kind"] == "guardrail" && card["status"] == "pending").then_some(card)
+        })
+    }
+
+    /// Approves the card that the turn waits for.
+    async fn approve(&self) {
+        let card = eventually("card", async || self.pending_card().await).await;
+        let answered = self
+            .state
+            .turns
+            .answer_decision(AnswerDecisionCardRequest {
+                bot_id: self.bot_id.clone(),
+                card_id: card["id"].as_str().unwrap().to_owned(),
+                expected_version: 1,
+                answer_json: r#"{"decision":"approve"}"#.to_owned(),
+                device_label: "Test".to_owned(),
+            })
+            .await
+            .unwrap();
+        assert!(answered.ok, "{answered:?}");
     }
 
     async fn bot(&self) -> GetBotResponse {
@@ -332,29 +382,9 @@ async fn every_driver_gets_the_same_tools_and_runs_them_the_same_way() {
         let root = Root::new();
         let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
 
-        let card = eventually("card", async || {
-            let bot = bench.bot().await;
-            let mut cards = bot.decision_cards_json.iter();
-            cards.find_map(|raw| {
-                let card: Value = serde_json::from_str(raw).unwrap();
-                (card["kind"] == "guardrail").then_some(card)
-            })
-        })
-        .await;
+        eventually("card", async || bench.pending_card().await).await;
         assert_eq!(*bench.connectors.ran.lock().unwrap(), [""; 0]);
-        let answered = bench
-            .state
-            .turns
-            .answer_decision(AnswerDecisionCardRequest {
-                bot_id: bench.bot_id.clone(),
-                card_id: card["id"].as_str().unwrap().to_owned(),
-                expected_version: 1,
-                answer_json: r#"{"decision":"approve"}"#.to_owned(),
-                device_label: "Test".to_owned(),
-            })
-            .await
-            .unwrap();
-        assert!(answered.ok, "{answered:?}");
+        bench.approve().await;
         bench.says("Filed.").await;
         assert_eq!(
             *bench.connectors.ran.lock().unwrap(),
@@ -375,21 +405,165 @@ async fn every_driver_gets_the_same_tools_and_runs_them_the_same_way() {
         );
         let last = requests[2]["messages"].to_string();
         assert!(last.contains("create issue fits CreateIssue"), "{last}");
-        assert!(last.contains("[ToolResult CreateIssue]: Created SIGO-9"));
+        let result = r#"[ToolResult CreateIssue {\"title\":\"Broken\"}]: Created SIGO-9"#;
+        assert!(last.contains(result), "{last}");
     }
+}
+
+/// One answer of an OpenAI-compatible model that asks for several calls of `connectors_call_tool`.
+fn asks_for_connector_tools(tools: &[&str]) -> (u16, Value) {
+    let calls: Vec<Value> = tools
+        .iter()
+        .map(|tool| {
+            let input =
+                json!({ "connectionId": "conn_1", "toolName": tool, "args": { "of": tool } });
+            json!({ "id": "call_0", "type": "function", "function": {
+                "name": "connectors_call_tool", "arguments": input.to_string()
+            }})
+        })
+        .collect();
+    let answer = json!({ "choices": [{ "message": { "content": null, "tool_calls": calls } }] });
+    (200, answer)
+}
+
+async fn openai_bench(root: &Root, answers: Vec<(u16, Value)>) -> (Bench, Arc<Mutex<Vec<Value>>>) {
+    let (base_url, requests) = model_endpoint(answers).await;
+    let protocol = "openai-completions";
+    let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    (bench, requests)
 }
 
 #[tokio::test]
 async fn a_model_that_takes_no_tools_still_answers() {
-    let protocol = "openai-completions";
-    let refusal = json!({ "error": { "message": "model x does not support tools" } });
-    let (base_url, requests) =
-        model_endpoint(vec![(400, refusal), replies(protocol, "Only words.")]).await;
+    for message in [
+        "model x does not support tools",
+        "\"auto\" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set",
+    ] {
+        let refusal = json!({ "error": { "message": message } });
+        let answers = vec![(400, refusal), replies("openai-completions", "Only words.")];
+        let root = Root::new();
+        let (bench, requests) = openai_bench(&root, answers).await;
+        bench.says("Only words.").await;
+        bench.state.shutdown();
+        let requests = requests.lock().unwrap();
+        assert!(requests[0].get("tools").is_some());
+        assert!(requests[1].get("tools").is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_request_that_fails_without_tools_too_reports_its_first_error() {
+    let error = |message: &str| (400, json!({ "error": { "message": message } }));
     let root = Root::new();
-    let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
-    bench.says("Only words.").await;
+    let answers = vec![error("the prompt is too long"), error("the second error")];
+    let (bench, requests) = openai_bench(&root, answers).await;
+    let shown = eventually("error", async || {
+        let bot = bench.bot().await;
+        let shown = format!("{:?} {:?}", bot.items, bot.decision_cards_json);
+        shown.contains("HTTP 400").then_some(shown)
+    })
+    .await;
     bench.state.shutdown();
+    assert!(shown.contains("the prompt is too long"), "{shown}");
+    assert!(!shown.contains("the second error"), "{shown}");
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn after_stop_no_call_runs_and_none_asks() {
+    for tools in [&["Wait", "CreateIssue"][..], &["WaitThenAsk"]] {
+        let root = Root::new();
+        let (bench, _requests) = openai_bench(&root, vec![asks_for_connector_tools(tools)]).await;
+        bench.connectors.waits.notified().await;
+        let stop = bench.state.turns.stop_turn(StopBotTurnRequest {
+            bot_id: bench.bot_id.clone(),
+            turn_id: bench.turn_id.clone(),
+        });
+        let (stopped, ()) = tokio::join!(stop, async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            bench.connectors.let_go.notify_one();
+        });
+        assert_eq!(stopped.unwrap().status, "stopped", "{tools:?}");
+        assert_eq!(bench.pending_card().await, None, "{tools:?}");
+        bench.state.shutdown();
+    }
+}
+
+#[tokio::test]
+async fn a_call_beside_one_that_waits_is_reported_as_not_run() {
+    let root = Root::new();
+    let answers = vec![
+        asks_for_connector_tools(&["CreateIssue", "CloseIssue"]),
+        replies("openai-completions", "Filed."),
+    ];
+    let (bench, requests) = openai_bench(&root, answers).await;
+    bench.approve().await;
+    bench.says("Filed.").await;
+    bench.state.shutdown();
+    assert_eq!(
+        *bench.connectors.ran.lock().unwrap(),
+        [r#"CreateIssue {"of":"CreateIssue"}"#]
+    );
     let requests = requests.lock().unwrap();
-    assert!(requests[0].get("tools").is_some());
-    assert!(requests[1].get("tools").is_none());
+    let results: Vec<&str> = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| message["content"].as_str())
+        .filter(|content| content.starts_with("[ToolResult"))
+        .collect();
+    let [not_run, ran] = results[..] else {
+        panic!("{results:?}");
+    };
+    assert!(
+        not_run.contains("CloseIssue") && not_run.contains("did not run"),
+        "{not_run}"
+    );
+    assert!(ran.contains("CreateIssue") && ran.contains("Created SIGO-9"));
+}
+
+#[tokio::test]
+async fn a_call_that_was_cut_off_does_not_run_and_the_model_is_told() {
+    let cut = json!({ "choices": [{ "finish_reason": "length", "message": {
+        "content": null,
+        "tool_calls": [{ "id": "a", "type": "function", "function": {
+            "name": "connectors_search_tools", "arguments": "{\"query\":\"create iss"
+        }}]
+    }}]});
+    let root = Root::new();
+    let answers = vec![(200, cut), replies("openai-completions", "Shorter.")];
+    let (bench, requests) = openai_bench(&root, answers).await;
+    bench.says("Shorter.").await;
+    bench.state.shutdown();
+    let messages = requests.lock().unwrap()[1]["messages"].to_string();
+    assert!(messages.contains("did not run"), "{messages}");
+    assert!(messages.contains("cut off"), "{messages}");
+    assert!(!messages.contains("fits CreateIssue"), "{messages}");
+}
+
+#[tokio::test]
+async fn an_approval_goes_with_the_rule_that_its_card_showed() {
+    let root = Root::new();
+    let answers = vec![
+        asks_for_connector_tools(&["Escalate"]),
+        replies("openai-completions", "Escalated."),
+    ];
+    let (bench, _requests) = openai_bench(&root, answers).await;
+    bench.approve().await;
+    let approved = eventually("approved call", async || {
+        let approved = bench.connectors.approved.lock().unwrap().clone();
+        (!approved.is_empty()).then_some(approved)
+    })
+    .await;
+    assert_eq!(approved, [Some("tainted_write".to_owned())]);
+    assert_eq!(*bench.connectors.ran.lock().unwrap(), [""; 0]);
+
+    // The owner is asked again, for what it does now.
+    bench.approve().await;
+    bench.says("Escalated.").await;
+    assert_eq!(
+        *bench.connectors.ran.lock().unwrap(),
+        [r#"Escalate {"of":"Escalate"}"#]
+    );
+    bench.state.shutdown();
 }

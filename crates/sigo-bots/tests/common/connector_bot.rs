@@ -39,6 +39,8 @@ pub(crate) const CONNECTION: &str = "conn_linear";
 pub(crate) struct FakeConnectors {
     executed: Mutex<Vec<ConnectorToolInput>>,
     linear: Mutex<Linear>,
+    /// Nobody is signed in to Notion until this is set.
+    notion: Mutex<bool>,
 }
 
 /// How the Bot stands with Linear.
@@ -56,6 +58,20 @@ impl FakeConnectors {
     /// `settle_connection_waits`, as the Runtime does.
     pub(crate) fn set(&self, linear: Linear) {
         *self.linear.lock().unwrap() = linear;
+    }
+
+    pub(crate) fn connect_notion(&self) {
+        *self.notion.lock().unwrap() = true;
+    }
+
+    fn missing_notion(&self) -> Option<MissingAccess> {
+        (!*self.notion.lock().unwrap()).then(|| MissingAccess {
+            step: AccessStep::Connect,
+            connector_id: "notion".parse().unwrap(),
+            service: "Notion".to_owned(),
+            connection_id: None,
+            account: None,
+        })
     }
 
     fn missing(&self) -> Option<MissingAccess> {
@@ -100,14 +116,14 @@ impl ConnectorsPort for FakeConnectors {
         Box::pin(async move {
             let refused = match *self.linear.lock().unwrap() {
                 Linear::Works => None,
-                Linear::SignInEnded => Some("connection_reauth_required"),
-                Linear::TurnedOff => Some("grant_off"),
-                Linear::NotConnected => Some("connection_not_found"),
+                Linear::SignInEnded => Some(ConnectorFailureKind::SignInEnded),
+                Linear::TurnedOff => Some(ConnectorFailureKind::TurnedOff),
+                Linear::NotConnected => Some(ConnectorFailureKind::Denied),
             };
-            if let Some(code) = refused {
+            if let Some(kind) = refused {
                 return Ok(ConnectorToolResult::Failure(ConnectorToolFailure {
-                    kind: ConnectorFailureKind::Denied,
-                    code: code.to_owned(),
+                    kind,
+                    code: "refused".to_owned(),
                     message: "Linear cannot be used.".to_owned(),
                     text: String::new(),
                     // The service was asked before it said so.
@@ -148,6 +164,9 @@ impl ConnectorsPort for FakeConnectors {
         wanted: &'a WantedAccess,
     ) -> BoxFuture<'a, Result<Option<MissingAccess>, ConnectorsError>> {
         Box::pin(async move {
+            if matches!(wanted, WantedAccess::Service(id) if id.as_str() == "notion") {
+                return Ok(self.missing_notion());
+            }
             Ok(self.missing().filter(|missing| match wanted {
                 WantedAccess::Connection(id) => missing.connection_id.as_ref() == Some(id),
                 WantedAccess::Service(id) => missing.connector_id == *id,
@@ -161,7 +180,12 @@ impl ConnectorsPort for FakeConnectors {
         missing: &'a MissingAccess,
     ) -> BoxFuture<'a, Result<AccessStanding, ConnectorsError>> {
         Box::pin(async move {
-            Ok(match self.missing() {
+            let now = if missing.connector_id.as_str() == "notion" {
+                self.missing_notion()
+            } else {
+                self.missing()
+            };
+            Ok(match now {
                 None => AccessStanding::Granted,
                 Some(now) if now.step == missing.step => AccessStanding::StillMissing,
                 Some(_) => AccessStanding::Withdrawn("Linear was disconnected.".to_owned()),

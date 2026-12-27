@@ -259,6 +259,8 @@ pub struct TurnEngine {
     supervisor: TurnSupervisor,
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
+    /// Held while turns of a Bot go on after a wait for a connection.
+    going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
 }
 
 impl TurnEngine {
@@ -274,6 +276,7 @@ impl TurnEngine {
             supervisor,
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
+            going_on: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())

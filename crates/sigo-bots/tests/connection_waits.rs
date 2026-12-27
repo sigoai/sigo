@@ -9,7 +9,9 @@ use common::connector_bot::{
     CONNECTION, Fixture, Linear, READ_TOOL, WRITE_TOOL, eventually, open_bots, request_issue,
 };
 use serde_json::{Value, json};
-use sigo_protocol::bots::v1::{DeleteBotRequest, StartCleanBotContextRequest};
+use sigo_protocol::bots::v1::{
+    DeleteBotRequest, StartCleanBotContextRequest, StopBotTurnRequest, UpdateBotRequest,
+};
 use sigo_types::id::{DecisionCardId, TurnId};
 
 const NOT_NOW: &str = r#"{"decision":"not_now"}"#;
@@ -347,4 +349,124 @@ async fn two_messages_that_need_the_same_connection_wait_on_one_card() {
     fixture.turn_reaches(&first, "done").await;
     fixture.turn_reaches(&second, "done").await;
     assert_eq!(fixture.connectors.executed().len(), 2);
+}
+
+/// The first turn calls Linear and the second asks for Notion, so each has a card of its own. What
+/// runs after a wait writes to `runs` and goes on once `gate` is there.
+async fn two_waits() -> (Fixture, TurnId, TurnId) {
+    let fixture = signed_out(&format!(
+        r#"asked="$(dirname "$0")/asked"
+        if [ -e "$asked" ]; then
+          call connectors_request_connection '{{"connectorId":"notion","why":"to read"}}'
+        else touch "$asked"; use_tool {READ_TOOL} '{{}}'; fi; say "Waiting.""#
+    ))
+    .await;
+    let script = std::fs::read_to_string(fixture.root.join("codex")).unwrap();
+    let gated = script.replace(
+        r#"*"[ToolResult "*)"#,
+        r#"*"[ToolResult "*) dir="$(dirname "$0")"; echo start >> "$dir/runs"; while [ ! -e "$dir/gate" ]; do sleep 0.02; done; echo end >> "$dir/runs";"#,
+    );
+    assert_ne!(script, gated);
+    std::fs::write(fixture.root.join("codex"), gated).unwrap();
+    let first = fixture.send_as("op_first").await;
+    fixture.turn_reaches(&first, "parked_decision").await;
+    let second = fixture.send_as("op_second").await;
+    fixture.turn_reaches(&second, "parked_decision").await;
+    assert_eq!(fixture.cards("connector").await.len(), 2);
+    (fixture, first, second)
+}
+
+impl Fixture {
+    fn runs(&self) -> String {
+        std::fs::read_to_string(self.root.join("runs")).unwrap_or_default()
+    }
+
+    async fn one_run_starts(&self) {
+        eventually("a run after a wait", async || {
+            (self.runs() == "start\n").then_some(())
+        })
+        .await;
+    }
+
+    fn open_gate(&self) {
+        std::fs::write(self.root.join("gate"), "").unwrap();
+    }
+
+    async fn set_status(&self, action: &str) {
+        let request = UpdateBotRequest {
+            bot_id: self.bot_id.to_string(),
+            action: action.to_owned(),
+            ..Default::default()
+        };
+        self.state.update_bot(&request).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn turns_of_two_cards_that_settle_together_run_one_after_the_other() {
+    let (fixture, first, second) = two_waits().await;
+    fixture.connectors.connect_notion();
+    fixture.linear_becomes(Linear::Works).await;
+
+    fixture.one_run_starts().await;
+    for card in fixture.cards("connector").await {
+        assert_eq!(card["status"], "answered");
+    }
+    assert_eq!(fixture.turn_status(&first).await, "running");
+    assert_eq!(fixture.turn_status(&second).await, "parked_decision");
+    // Its work is not lost if the Runtime ends now.
+    assert!(fixture.state.has_pending_durable_work().await.unwrap());
+
+    fixture.open_gate();
+    fixture.turn_reaches(&second, "done").await;
+    assert_eq!(fixture.turn_status(&first).await, "done");
+    assert_eq!(fixture.runs(), "start\nend\nstart\nend\n");
+}
+
+#[tokio::test]
+async fn a_turn_that_is_not_its_turn_yet_can_be_stopped() {
+    let (fixture, first, second) = two_waits().await;
+    fixture.connectors.connect_notion();
+    fixture.linear_becomes(Linear::Works).await;
+    fixture.one_run_starts().await;
+    let stopped = fixture
+        .state
+        .turns
+        .stop_turn(StopBotTurnRequest {
+            bot_id: fixture.bot_id.to_string(),
+            turn_id: second.to_string(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(stopped.status, "stopped");
+    fixture.open_gate();
+    fixture.turn_reaches(&first, "done").await;
+    fixture.state.turns.settle_connection_waits().await;
+    fixture.state.wait_for_active_turns().await;
+    assert_eq!(fixture.turn_status(&second).await, "aborted");
+    assert_eq!(fixture.runs(), "start\nend\n");
+}
+
+#[tokio::test]
+async fn a_paused_bot_goes_on_when_it_is_resumed_also_after_a_restart() {
+    let mut fixture = signed_out(&list_issues()).await;
+    let turn = fixture.send().await;
+    fixture.waits(&turn).await;
+    fixture.set_status("pause").await;
+    fixture.linear_becomes(Linear::Works).await;
+    assert_eq!(fixture.connector_card().await["status"], "answered");
+    assert_eq!(fixture.turn_status(&turn).await, "parked_decision");
+    // Nothing for a Runtime to do until then.
+    assert!(!fixture.state.has_pending_durable_work().await.unwrap());
+
+    fixture.state.shutdown();
+    fixture.state.close().await;
+    fixture.state = open_bots(&fixture.root, &fixture.connectors).await;
+    fixture.state.turns.settle_connection_waits().await;
+    assert_eq!(fixture.turn_status(&turn).await, "parked_decision");
+    assert_eq!(fixture.connectors.executed(), []);
+
+    fixture.set_status("resume").await;
+    fixture.turn_reaches(&turn, "done").await;
+    assert_eq!(fixture.connectors.executed().len(), 1);
 }

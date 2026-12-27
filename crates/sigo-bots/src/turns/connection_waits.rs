@@ -4,21 +4,26 @@
 //! or from anywhere, and [`TurnEngine::settle_connection_waits`] finds out what it means for the turns
 //! that wait. It runs after each change of a connection and at the start of the Runtime.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 use sigo_connectors::{AccessStanding, AccessStep, MissingAccess, WantedAccess};
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, ConnectorId, DecisionCardId, ToolCallId, TurnId};
+use sigo_types::sync::MutexExt;
 
 use super::connector_calls::SEARCH_TOOLS;
 use super::decisions::CardAnswer;
 use super::store::ConnectionWaitStarted;
 use super::{
     BotSummary, BrainToolSpec, DecisionCardView, ModelToolCall, StoreError, ToolCallFlow,
-    ToolEffect, ToolIdempotencyRecord, ToolRunError, TurnCommandError, TurnEngine, TurnRecord,
-    bot_summary_to_json, compute_intent_hash,
+    ToolEffect, ToolRunError, TurnCommandError, TurnEngine, bot_summary_to_json,
+    compute_intent_hash,
 };
 use crate::config::ConnectorsPort;
-use crate::turn_machine::{CONNECTOR_CARD_KIND, ConnectionWait, ConnectionWaitEnd, TurnError};
+use crate::turn_machine::{
+    CONNECTOR_CARD_KIND, ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind, TurnError,
+};
 
 pub(super) const REQUEST_CONNECTION: &str = "connectors_request_connection";
 
@@ -50,6 +55,7 @@ pub(super) struct WaitingCall<'a> {
     pub(super) call_id: &'a ToolCallId,
     pub(super) tool_name: &'a str,
     pub(super) effect: ToolEffect,
+    pub(super) kind: ConnectionWaitKind,
     pub(super) args: &'a Value,
 }
 
@@ -115,6 +121,7 @@ impl TurnEngine {
                     call_id: &call.id,
                     tool_name: &call.name,
                     effect: ToolEffect::Read,
+                    kind: ConnectionWaitKind::Request,
                     args: &call.arguments,
                 };
                 return self
@@ -164,6 +171,7 @@ impl TurnEngine {
             tool_name: call.tool_name.to_owned(),
             effect: call.effect,
             args: call.args.clone(),
+            kind: call.kind,
             intent_hash: compute_intent_hash(&serde_json::json!({
                 "kind": CONNECTOR_CARD_KIND,
                 "botId": bot_id,
@@ -197,12 +205,24 @@ impl TurnEngine {
         Ok(ToolCallFlow::Parked)
     }
 
-    /// Ends every wait for a connection whose question is settled by now.
+    /// Ends every wait for a connection whose question is settled by now, and starts the turns again
+    /// that an earlier Runtime left waiting for their turn.
     pub async fn settle_connection_waits(&self) {
-        let Some(connectors) = self.ports.connectors.as_ref() else {
-            return;
-        };
         let _lease = self.core.activity.acquire_lease();
+        if let Some(connectors) = &self.ports.connectors {
+            self.settle_connector_cards(&**connectors).await;
+        }
+        match self.core.turn_store.bots_that_can_go_on().await {
+            Ok(bots) => {
+                for bot in bots {
+                    self.go_on_later(&bot).await;
+                }
+            }
+            Err(error) => tracing::error!(%error, "Turns that can go on cannot be read"),
+        }
+    }
+
+    async fn settle_connector_cards(&self, connectors: &dyn ConnectorsPort) {
         let cards = match self.core.turn_store.open_connector_cards().await {
             Ok(cards) => cards,
             Err(error) => {
@@ -277,7 +297,7 @@ impl TurnEngine {
         })
     }
 
-    /// Settles the card, and starts the turns that waited for it again, one after the other.
+    /// Settles the card, and starts the turns that waited for it again.
     async fn end_connection_wait(
         &self,
         bot_id: &BotId,
@@ -298,25 +318,43 @@ impl TurnEngine {
         self.emit_card_updated(&ended.card, &ended.bot);
         self.emit_bots_updated().await;
 
-        if !ended.turns.is_empty() {
-            let going_on = self.go_on_with(bot_id.clone(), ended.turns);
-            let _ = self.supervisor.spawn_task(going_on).await;
-        }
+        self.go_on_later(bot_id).await;
         Ok(Some(Ok((ended.card, ended.bot))))
     }
 
-    /// The type is written out, because a turn that goes on can come to wait again.
-    fn go_on_with(
-        &self,
-        bot_id: BotId,
-        turns: Vec<(TurnRecord, Option<ToolIdempotencyRecord>)>,
-    ) -> BoxFuture<'static, ()> {
+    /// Starts the turns of the Bot again whose wait for a connection is over.
+    pub(crate) async fn go_on_later(&self, bot_id: &BotId) {
+        let going_on = self.go_on(bot_id.clone());
+        let _ = self.supervisor.spawn_task(going_on).await;
+    }
+
+    /// One turn after the other, whichever cards they waited on. Each stays parked until it is its turn,
+    /// so a restart or `Stop` finds it as it was. The type is written out, because a turn that goes on
+    /// can come to wait again.
+    fn go_on(&self, bot_id: BotId) -> BoxFuture<'static, ()> {
         let engine = self.clone();
+        let order = {
+            let mut orders = self.going_on.lock_unpoisoned();
+            Arc::clone(orders.entry(bot_id.clone()).or_default())
+        };
         Box::pin(async move {
+            let _in_order = order.lock().await;
             let _lease = engine.core.activity.acquire_lease();
-            for (turn, call) in turns {
+            loop {
                 engine.supervisor.wait_for_active_run(&bot_id).await;
-                engine.resume_parked_turn_async(turn, call).await;
+                // Sigo ends. The next Runtime lets the others go on.
+                if engine.active_turns_token.is_cancelled() {
+                    break;
+                }
+                let store = &engine.core.turn_store;
+                match store.next_turn_goes_on(&bot_id, engine.core.now_ms()).await {
+                    Ok(Some((turn, call))) => engine.resume_parked_turn_async(turn, call).await,
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::error!(%bot_id, %error, "A turn could not go on");
+                        break;
+                    }
+                }
             }
         })
     }

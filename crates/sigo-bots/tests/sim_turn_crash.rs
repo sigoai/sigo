@@ -22,8 +22,8 @@ use rusqlite::Connection;
 use serde_json::Value;
 use sigo_bots::{
     BotDurableState, CardStatus, CliCursorState, ConnectionWait, ConnectionWaitEnd,
-    ConstraintCandidate, DecisionCardState, ToolCallState, ToolCallStatus, ToolEffect,
-    ToolExecutionResultState, TurnEffect, TurnEvent, TurnStatus, apply_effect,
+    ConnectionWaitKind, ConstraintCandidate, DecisionCardState, ToolCallState, ToolCallStatus,
+    ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent, TurnStatus, apply_effect,
     pending_intent_counts, reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns,
     step,
 };
@@ -72,6 +72,8 @@ enum SimOp {
     EndConnectionWait {
         end: WaitEnd,
     },
+    /// The next turn whose card about a connection is settled goes on.
+    GoOn,
     /// The call that waited for its connection runs.
     ConnectedCallRuns,
     AdvanceClock {
@@ -119,6 +121,7 @@ fn op_strategy() -> impl Strategy<Value = SimOp> {
             1 => Just(WaitEnd::Withdrawn),
         ]
         .prop_map(|end| SimOp::EndConnectionWait { end }),
+        3 => Just(SimOp::GoOn),
         2 => Just(SimOp::ConnectedCallRuns),
         2 => (50u64..=700).prop_map(|advance_ms| SimOp::AdvanceClock { advance_ms }),
         1 => Just(SimOp::CompactionRequired),
@@ -360,7 +363,7 @@ impl SimDriver {
             .oracle
             .turns
             .iter()
-            .any(|turn| turn.progress.status.holds_lease());
+            .any(|turn| turn.progress.status.holds_lease() || self.waits_on_settled_card(turn));
         assert_eq!(
             loaded.has_pending_durable_work(),
             expected_pending,
@@ -378,9 +381,8 @@ impl SimDriver {
             if turn.progress.status == TurnStatus::ParkedDecision {
                 let card = turn.progress.parked_card_id.as_ref();
                 let card = card.and_then(|id| loaded.card(id)).expect("parked card");
-                assert_eq!(
-                    card.status,
-                    CardStatus::Pending,
+                assert!(
+                    card.status == CardStatus::Pending || card.kind == "connector",
                     "turn {} waits on a settled card",
                     turn.progress.id
                 );
@@ -1124,6 +1126,15 @@ impl SimDriver {
                 };
                 self.execute_event(event, crash_pick).await
             }
+            SimOp::GoOn => {
+                let mut waiting = self.oracle.turns.iter();
+                let Some(turn) = waiting.find(|turn| self.waits_on_settled_card(turn)) else {
+                    return StepOutcome::Skipped;
+                };
+                let turn_id = turn.progress.id.clone();
+                self.execute_event(TurnEvent::GoOn { turn_id }, crash_pick)
+                    .await
+            }
             SimOp::ConnectedCallRuns => {
                 let Some(call) = self.oracle.tool_calls.iter().find(|call| {
                     call.status == ToolCallStatus::Parked
@@ -1267,6 +1278,16 @@ impl SimDriver {
         self.execute_event(event, crash_pick).await
     }
 
+    fn waits_on_settled_card(&self, turn: &sigo_bots::TurnState) -> bool {
+        turn.progress.status == TurnStatus::ParkedDecision
+            && turn
+                .progress
+                .parked_card_id
+                .as_ref()
+                .and_then(|id| self.oracle.card(id))
+                .is_some_and(|card| card.status != CardStatus::Pending)
+    }
+
     async fn run_connection_wait(
         &mut self,
         tool_name: &str,
@@ -1284,6 +1305,11 @@ impl SimDriver {
             tool_name: tool_name.to_owned(),
             effect,
             args,
+            kind: if effect == ToolEffect::Read {
+                ConnectionWaitKind::Request
+            } else {
+                ConnectionWaitKind::Call
+            },
             intent_hash: format!("connection:{service}"),
             card_payload: serde_json::json!({
                 "title": "Linear needs you to sign in again",
@@ -1479,12 +1505,19 @@ async fn one_card_wakes_every_turn_that_waits_for_the_connection() {
             .filter(|turn| turn.progress.status == TurnStatus::Running)
             .count()
     };
-    assert_eq!(running(&driver), 2);
     assert_eq!(driver.oracle.needs_you_count, 0);
-    // The request for the service has its answer. The call to the service runs, once.
-    assert!(driver.sink.is_empty());
+    // One goes on. The other still waits for its turn after a crash, and then goes on too.
+    assert_eq!(running(&driver), 0);
+    assert_eq!(driver.run_op(SimOp::GoOn, None).await, applied);
+    assert_eq!(running(&driver), 1);
     assert_eq!(driver.run_op(SimOp::ConnectedCallRuns, None).await, applied);
+    driver.crash_and_reconcile().await;
+    assert_eq!(running(&driver), 0);
+    assert!(driver.oracle.has_pending_durable_work());
+    assert_eq!(driver.run_op(SimOp::GoOn, None).await, applied);
+    assert_eq!(running(&driver), 1);
     assert_eq!(driver.sink.len(), 1);
+    // The request for the service has its answer, and the call does not run again.
     assert_eq!(
         driver.run_op(SimOp::ConnectedCallRuns, None).await,
         StepOutcome::Skipped
@@ -1499,7 +1532,13 @@ async fn a_turn_whose_owner_said_not_now_does_not_ask_again() {
     let not_now = SimOp::EndConnectionWait {
         end: WaitEnd::NotNow,
     };
-    for op in [SimOp::SendMessage { tainted: false }, call, not_now, call] {
+    for op in [
+        SimOp::SendMessage { tainted: false },
+        call,
+        not_now,
+        SimOp::GoOn,
+        call,
+    ] {
         assert_eq!(driver.run_op(op, None).await, applied);
     }
     assert_eq!(driver.oracle.cards.len(), 1);

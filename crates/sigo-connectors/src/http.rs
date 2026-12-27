@@ -95,11 +95,20 @@ pub(crate) struct McpSession {
     id: Option<McpSessionId>,
 }
 
+/// What a server said when a session was opened.
+struct Greeting {
+    session: McpSession,
+    server_name: Option<String>,
+    tools_changed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct McpToolResult {
     pub text: String,
     pub data: Value,
-    /// The server said beside its answer that its list of tools changed.
+    /// The tool ran into an error, and `text` says which.
+    pub is_error: bool,
+    /// The server said beside an answer that its list of tools changed.
     pub tools_changed: bool,
 }
 
@@ -399,7 +408,12 @@ impl ConnectorHttpClient {
         token: Option<&str>,
     ) -> Result<McpListing, ConnectorHttpError> {
         let url = assert_allowed_connector_url(server_url)?;
-        let (session, server_name) = self.greet(&url, token).await;
+        // What the greeting says of a change is older than the list that follows.
+        let Greeting {
+            session,
+            server_name,
+            ..
+        } = self.greet(&url, token).await;
         let mut listing = McpListing {
             server_name: server_name.unwrap_or_else(|| url.host_str().unwrap_or("mcp").to_owned()),
             session,
@@ -442,19 +456,25 @@ impl ConnectorHttpClient {
 
     /// Opens a session, and reads what the server calls itself. Some small servers know no
     /// `initialize`, so what goes wrong here shows in the request that follows.
-    async fn greet(&self, url: &Url, token: Option<&str>) -> (McpSession, Option<String>) {
+    async fn greet(&self, url: &Url, token: Option<&str>) -> Greeting {
         let greeting = self
             .build_mcp_request(url, token, None)
             .json(&initialize_request());
         let Ok(answer) = greeting.send().await else {
-            return (McpSession { id: None }, None);
+            return Greeting {
+                session: McpSession { id: None },
+                server_name: None,
+                tools_changed: false,
+            };
         };
         let id = session_id_of(&answer);
-        let mut name = None;
+        let mut server_name = None;
+        let mut tools_changed = false;
         if answer.status().is_success()
             && let Ok(reply) = parse_mcp_json_or_sse(answer).await
         {
-            name = reply
+            tools_changed = reply.tools_changed;
+            server_name = reply
                 .message
                 .pointer("/result/serverInfo/name")
                 .and_then(Value::as_str)
@@ -464,7 +484,11 @@ impl ConnectorHttpClient {
         if let Some(id) = id.as_ref() {
             self.end_handshake(url, token, id).await;
         }
-        (McpSession { id }, name)
+        Greeting {
+            session: McpSession { id },
+            server_name,
+            tools_changed,
+        }
     }
 
     /// Runs one tool (`tools/call`), in the session that listing the tools opened or in a new one.
@@ -478,12 +502,12 @@ impl ConnectorHttpClient {
     ) -> Result<McpToolResult, ConnectorHttpError> {
         let url = assert_allowed_connector_url(server_url)?;
         let params = json!({ "name": tool_name, "arguments": args });
-        let opened;
-        let session = if let Some(session) = session {
-            session
+        let greeting;
+        let (session, changed_before) = if let Some(session) = session {
+            (session, false)
         } else {
-            opened = self.greet(&url, token).await.0;
-            &opened
+            greeting = self.greet(&url, token).await;
+            (&greeting.session, greeting.tools_changed)
         };
         let McpReply {
             message: data,
@@ -506,8 +530,9 @@ impl ConnectorHttpClient {
             .unwrap_or_else(|| data.to_string());
         Ok(McpToolResult {
             text,
+            is_error: data.get("isError").and_then(Value::as_bool) == Some(true),
             data,
-            tools_changed,
+            tools_changed: tools_changed || changed_before,
         })
     }
 

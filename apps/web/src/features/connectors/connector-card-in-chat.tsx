@@ -70,7 +70,7 @@ export function ConnectorCardInChat({
     else setProblem(`${payload.service} was disconnected.`);
   }
 
-  const inBrowser = browserState(dialog, payload.service);
+  const inBrowser = browserState(dialog, payload.service, noAnswer);
   let state: ConnectorCardState;
   if (line) state = { state: "settled", line };
   else if (made)
@@ -107,6 +107,7 @@ export function ConnectorCardInChat({
 function browserState(
   { step, browser }: ConnectorDialogFlow,
   service: string,
+  noAnswer: string,
 ): Exclude<ConnectorCardState, { state: "settled" }> | undefined {
   if (step?.name !== "browser") return undefined;
   const { phase } = browser;
@@ -124,10 +125,11 @@ function browserState(
     case "ended":
       // The dialog offers another way to sign in.
       if (phase.problem.kind === "unsupported" && step.withToken) return undefined;
-      return { state: "open", action: "Try again", problem: notSignedIn(phase.problem) };
+      return { state: "open", action: "Try again", problem: notSignedIn(phase.problem, noAnswer) };
   }
 }
 
-function notSignedIn(problem: SignInProblem): string {
-  return "text" in problem ? problem.text : "Not signed in. Nothing was changed.";
+function notSignedIn(problem: SignInProblem, noAnswer: string): string {
+  if ("text" in problem) return problem.text;
+  return problem.kind === "offline" ? noAnswer : "Not signed in. Nothing was changed.";
 }

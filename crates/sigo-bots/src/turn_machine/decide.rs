@@ -126,6 +126,7 @@ pub(super) fn decide(
             end,
             now,
         ),
+        TurnEvent::GoOn { turn_id } => super::connection_wait::decide_go_on(state, &turn_id, now),
         TurnEvent::AdvanceClock => return Ok(advance_clock(state, now)),
         TurnEvent::CompactionRequired { turn_id } => {
             let turn = require_turn(state, &turn_id, "CompactionRequired")?;

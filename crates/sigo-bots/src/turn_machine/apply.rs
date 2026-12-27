@@ -1,5 +1,5 @@
 use super::helpers::{recompute_counts, update_turn, upsert_card, upsert_tool_call, upsert_turn};
-use super::types::{BotDurableState, TurnEffect, WokenTurn};
+use super::types::{BotDurableState, TurnEffect};
 
 pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
     match effect {
@@ -110,16 +110,16 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             }
             recompute_counts(state);
         }
-        TurnEffect::EndConnectionWait { card, woken, .. } => {
+        TurnEffect::EndConnectionWait { card, .. } => {
             upsert_card(state, card.clone());
-            for WokenTurn { turn, answered } in woken {
-                update_turn(state, turn);
-                if let Some((call, message)) = answered {
-                    upsert_tool_call(state, call.clone());
-                    state.turn_messages.push(message.clone());
-                }
-            }
             recompute_counts(state);
+        }
+        TurnEffect::GoOn { turn, answered } => {
+            update_turn(state, turn);
+            if let Some((call, message)) = answered {
+                upsert_tool_call(state, call.clone());
+                state.turn_messages.push(message.clone());
+            }
         }
         TurnEffect::SetTurnStatus { turn } => {
             update_turn(state, turn);

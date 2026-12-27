@@ -295,6 +295,7 @@ impl TryFrom<wire::ExecuteConnectorToolRequest> for ConnectorToolInput {
             args_json: req.args_json,
             tainted: req.tainted.unwrap_or(false),
             guardrail_approved: req.guardrail_approved.unwrap_or(false),
+            approved_rule: None,
         })
     }
 }
@@ -317,7 +318,9 @@ impl From<ConnectorToolResult> for wire::ExecuteConnectorToolResponse {
             },
             ConnectorToolResult::Failure(failure) => {
                 let (outcome, diff) = match failure.kind {
-                    ConnectorFailureKind::Denied => ("denied", None),
+                    ConnectorFailureKind::Denied
+                    | ConnectorFailureKind::SignInEnded
+                    | ConnectorFailureKind::TurnedOff => ("denied", None),
                     ConnectorFailureKind::Error => ("error", None),
                     ConnectorFailureKind::DriftBlocked(diff) => {
                         ("drift_blocked", diff.map(Into::into))
