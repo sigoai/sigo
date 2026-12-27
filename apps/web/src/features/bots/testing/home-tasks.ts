@@ -4,12 +4,14 @@ import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 
 import type { BotHomeLocalTasks } from "../bot-home-panel.tsx";
 
-/** What Bot home gets of these Local Tasks, on a computer that answers nothing more. */
+/** What Bot home gets of these Local Tasks. */
 export function homeTasks(
   tasks: readonly LocalTask[] | undefined = [],
   cards: readonly LocalTaskCard[] = [],
+  /** Without it the computer answers nothing. */
+  reply: Parameters<typeof createFakeRpcClient>[0] = () => new Promise<unknown>(() => undefined),
 ): BotHomeLocalTasks {
-  const rpc = createFakeRpcClient(() => new Promise<unknown>(() => undefined));
+  const rpc = createFakeRpcClient(reply);
   return {
     tasks,
     cards,

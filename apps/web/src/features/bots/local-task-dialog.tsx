@@ -16,6 +16,7 @@ import { DecisionCardNote, ReviewCardLoading, type NeedsYouPlace } from "../../u
 import { useAccountBots, useBotComputer, useBotLocalTasks } from "./bots-api.ts";
 import { CardDialog } from "./card-dialog.tsx";
 import { LocalTaskCard, LocalTaskChanges } from "./local-task-card.tsx";
+import { TaskDetailsDialog } from "./task-details-dialog.tsx";
 
 /** A quick read shows its card at once instead of flashing bones first. */
 const BONES_AFTER_MS = 300;
@@ -62,6 +63,7 @@ export function LocalTaskDialog({
   });
   const { card, done, notSent, answer, showNewer } = useOneLocalTask(tasks, taskId);
   const [changes, setChanges] = useState<ReviewChangesRef>();
+  const [details, setDetails] = useState(false);
   const focused = useRef<{ readonly key: string; readonly element: HTMLElement }>(undefined);
   const close = useRef(onClose);
   useEffect(() => {
@@ -76,6 +78,7 @@ export function LocalTaskDialog({
     bot: { name: bot?.name ?? "Bot", avatar: bot?.avatar ?? { seed: 1, tone: 1 } },
     computer,
     onOpenChat,
+    onOpenDetails: card && (() => setDetails(true)),
     onClose,
   };
 
@@ -142,6 +145,16 @@ export function LocalTaskDialog({
       >
         {content()}
       </CardDialog>
+      <TaskDetailsDialog
+        target={tasks.target}
+        task={details ? card?.task : undefined}
+        botName={place.bot.name}
+        computer={computerName}
+        offline={offline}
+        closeOnRouteChange={closeOnRouteChange}
+        onTell={onOpenChat}
+        onClose={() => setDetails(false)}
+      />
       <CardDialog
         open={changes !== undefined}
         closeOnRouteChange={closeOnRouteChange}

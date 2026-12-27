@@ -5,6 +5,7 @@ import type {
   BotDocument,
   BotDocumentKind,
   BotSummary,
+  LocalTask,
   LocalTaskHome,
 } from "@sigo/bots/contract";
 import type { FreshStart, LivePreviewTarget, ReviewChangesRef } from "@sigo/bots/headless";
@@ -23,6 +24,7 @@ import {
 import { BotHomeSettings } from "./bot-home-settings.tsx";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
 import { BotHomeMaterialsTab, BotHomeTasksTab, type UnreadTasks } from "./bot-home-tab-content.tsx";
+import { LocalTaskDetails, type LocalTaskDetailsPlace } from "./local-task-details.tsx";
 
 type HomeTab = "tasks" | "materials";
 
@@ -35,6 +37,9 @@ export interface BotHomePanelProps {
   readonly bot: BotSummary;
   readonly now: number;
   readonly home: LocalTaskHome;
+  /** Undefined until they are read. */
+  readonly tasks: readonly LocalTask[] | undefined;
+  readonly taskPlace: LocalTaskDetailsPlace;
   readonly unread?: UnreadTasks | undefined;
   readonly openTask: (taskId: string) => (() => void) | undefined;
   readonly documents: readonly BotDocument[];
@@ -61,6 +66,8 @@ export function BotHomeContent({
   bot,
   now,
   home,
+  tasks,
+  taskPlace,
   unread,
   openTask,
   documents,
@@ -81,6 +88,11 @@ export function BotHomeContent({
 }: BotHomePanelProps) {
   const colors = useThemeColors();
   const [activeTab, setActiveTab] = useState<HomeTab>("tasks");
+  const [detailsOf, setDetailsOf] = useState<string>();
+  // A Task that is over goes back to the list by itself.
+  const detailed = tasks?.find(
+    ({ id, state }) => id === detailsOf && state !== "done" && state !== "canceled",
+  );
   const [internalSettingsOpen, setInternalSettingsOpen] = useState(initialSettingsOpen);
   const settingsOpen = settingsOpenProp ?? internalSettingsOpen;
   function setSettingsOpen(next: boolean | ((current: boolean) => boolean)) {
@@ -138,6 +150,15 @@ export function BotHomeContent({
           onTogglePause={onTogglePause}
           onDeleteBot={onDeleteBot}
         />
+      ) : detailed ? (
+        <LocalTaskDetails
+          key={detailed.id}
+          task={detailed}
+          botName={bot.name}
+          now={now}
+          place={taskPlace}
+          onClose={() => setDetailsOf(undefined)}
+        />
       ) : (
         <>
           <Segmented
@@ -148,7 +169,12 @@ export function BotHomeContent({
           />
 
           {activeTab === "tasks" ? (
-            <BotHomeTasksTab home={home} unread={unread} openTask={openTask} />
+            <BotHomeTasksTab
+              home={home}
+              unread={unread}
+              openTask={openTask}
+              openDetails={setDetailsOf}
+            />
           ) : (
             <BotHomeMaterialsTab
               documents={documents}

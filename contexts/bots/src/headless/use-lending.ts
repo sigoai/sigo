@@ -1,12 +1,10 @@
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import {
-  cancelLocalTask,
   checkLendable,
   dismissLendProposal,
-  editLocalTask,
   lendTerminal,
   listLendProposals,
   takeBackTerminal,
@@ -29,7 +27,9 @@ import {
 import { BotReadOnlyError, botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
+import { useClickId } from "./use-click-id.ts";
 import { localTasksQueryOptions } from "./use-local-task-cards.ts";
+import { useTaskActions, type TaskActions } from "./use-task-actions.ts";
 
 /** The computer that a terminal is on. */
 export type LendingTarget = Pick<BotActionTarget, "environmentKey" | "rpc" | "mutationSignal">;
@@ -41,20 +41,6 @@ const isRefusal = (error: unknown) =>
   isDaemonRpcError(error) &&
   error.domainCode !== undefined &&
   error.domainCode !== DOMAIN_CODES.CORE_UNAVAILABLE;
-
-/** The same click keeps its ID until it is known what became of it, so it counts once. */
-function useClickId(newOperationId: () => string) {
-  const open = useRef<{ readonly key: string; readonly id: string }>(undefined);
-  return {
-    of(key: string) {
-      if (open.current?.key !== key) open.current = { key, id: newOperationId() };
-      return open.current.id;
-    },
-    settle() {
-      open.current = undefined;
-    },
-  };
-}
 
 export interface LendDialogState {
   readonly lendable: TerminalLendable | undefined;
@@ -164,22 +150,12 @@ export type LendCard = { readonly key: string } & (
   | { readonly kind: "task"; readonly task: LocalTask; readonly view: LendTaskView }
 );
 
-/** What became of `Save` in a card. */
-export type SaveTaskResult = "saved" | "conflict" | "failed";
-
-export interface LendCards {
+export interface LendCards extends Pick<TaskActions, "save" | "cancel"> {
   /** The oldest first, as the conversation reads. */
   readonly cards: readonly LendCard[];
   readonly lend: (proposal: LendProposal, terminal: LentTerminal) => void;
   readonly dismiss: (proposal: LendProposal) => void;
   readonly takeBack: (task: LocalTask, onError: () => void) => void;
-  readonly save: (
-    task: LocalTask,
-    /** `conflict` when the Task was changed after this version. */
-    version: number,
-    words: { readonly title: string; readonly description: string },
-  ) => Promise<SaveTaskResult>;
-  readonly cancel: (task: LocalTask, onError: () => void) => void;
 }
 
 export function lendProposalsQueryOptions(
@@ -217,14 +193,7 @@ export function useLendCards(
     void client.invalidateQueries({ queryKey: tasksKey, exact: true });
     void client.invalidateQueries({ queryKey: proposalsKey, exact: true });
   };
-  const show = (task: LocalTask) => {
-    if (!current()) return;
-    client.setQueryData<readonly LocalTask[]>(tasksKey, (shown = []) =>
-      shown.some(({ id }) => id === task.id)
-        ? shown.map((other) => (other.id === task.id ? task : other))
-        : [task, ...shown],
-    );
-  };
+  const { cancel, save, show } = useTaskActions(target, botId, newOperationId);
 
   const lend = useMutation({
     ...botMutationPolicy,
@@ -266,20 +235,6 @@ export function useLendCards(
     onSettled: refresh,
   });
   const takeBack = useTakeBack(newOperationId);
-  const cancel = useMutation({
-    ...botMutationPolicy,
-    mutationFn: (task: LocalTask) =>
-      cancelLocalTask(
-        rpc,
-        { taskId: task.id, operationId: click.of(`cancel:${task.id}`) },
-        signal(),
-      ),
-    onSuccess(task) {
-      click.settle();
-      show(task);
-    },
-    onSettled: refresh,
-  });
 
   const taskList = tasks.data ?? [];
   const cards: (LendCard & { readonly at: number })[] = [];
@@ -312,19 +267,8 @@ export function useLendCards(
     takeBack: (task, onError) => {
       if (task.lent) takeBack(target, task.lent.terminal, { onError });
     },
-    async save(task, requirementsVersion, words) {
-      try {
-        const request = { taskId: task.id, requirementsVersion, ...words };
-        show(await editLocalTask(rpc, request, signal()));
-        return "saved";
-      } catch (error) {
-        refresh();
-        return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.VERSION_CONFLICT
-          ? "conflict"
-          : "failed";
-      }
-    },
-    cancel: (task, onError) => cancel.mutate(task, { onError }),
+    save,
+    cancel,
   };
 }
 

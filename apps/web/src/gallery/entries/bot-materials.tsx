@@ -265,7 +265,13 @@ function BotMaterialsGallery() {
       <GalleryState title="Tasks, and a Bot without any" code="view=tasks|tasksEmpty">
         <RailCard>
           <BotHomeCardBody>
-            <BotHomeTasksTab botName="Iris" home={HOME} openTask={() => noop} onWrite={noop} />
+            <BotHomeTasksTab
+              botName="Iris"
+              home={HOME}
+              openTask={() => noop}
+              openDetails={noop}
+              onWrite={noop}
+            />
           </BotHomeCardBody>
         </RailCard>
         <RailCard>
@@ -274,6 +280,7 @@ function BotMaterialsGallery() {
               botName="Iris"
               home={EMPTY_HOME}
               openTask={() => noop}
+              openDetails={noop}
               onWrite={noop}
             />
           </BotHomeCardBody>

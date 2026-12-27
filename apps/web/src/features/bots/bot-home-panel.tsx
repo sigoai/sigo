@@ -44,6 +44,7 @@ import { RevealConversationContext } from "./bot-page-layout.tsx";
 import { BotActionsMenu, BotSettingsView } from "./bot-settings-view.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
 import { LocalTaskChangesDialog } from "./local-task-card.tsx";
+import { TaskDetailsDialog } from "./task-details-dialog.tsx";
 import type { useLivePreview } from "./use-live-preview.ts";
 
 const TABS: readonly { readonly id: BotHomeTab; readonly label: string }[] = [
@@ -186,8 +187,8 @@ export function BotHomePanel({
   deletingBot: boolean;
   view: BotHomeView;
   onViewChange: (view: BotHomeView) => void;
-  /** Gives the keyboard to the message field. */
-  onWrite: () => void;
+  /** Gives the keyboard to the message field, which takes the draft when it is empty. */
+  onWrite: (draft?: string) => void;
   /** Shows the cards of a Task in the conversation. */
   onShowTask: (taskId: string) => void;
   onSaveDocument: SaveBotDocumentFn;
@@ -203,6 +204,7 @@ export function BotHomePanel({
 }) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [changes, setChanges] = useState<ReviewChangesRef>();
+  const [detailsOf, setDetailsOf] = useState<string>();
   const home = localTaskHome(tasks.tasks ?? [], useNow());
   const revealConversation = use(RevealConversationContext);
   const ref = useViewFocus(view);
@@ -219,14 +221,19 @@ export function BotHomePanel({
   const openSkill = (slug: string) =>
     onViewChange({ tab: "materials", page: { kind: "skill", slug } });
 
+  /** Its cards in the conversation, when it has any there. */
+  function showInChat(taskId: string) {
+    if (!tasks.cards.some(({ task }) => task.id === taskId)) return undefined;
+    return () => {
+      revealConversation();
+      onShowTask(taskId);
+    };
+  }
+
   /** Its cards in the conversation, or else the files of its result. */
   function openTask(taskId: string) {
-    if (tasks.cards.some(({ task }) => task.id === taskId)) {
-      return () => {
-        revealConversation();
-        onShowTask(taskId);
-      };
-    }
+    const show = showInChat(taskId);
+    if (show) return show;
     const result = home.results.find((item) => item.taskId === taskId);
     const files = result && resultChanges(result);
     return files && (() => setChanges(files));
@@ -311,6 +318,7 @@ export function BotHomePanel({
                 home={home}
                 unread={unreadTasks(tasks)}
                 openTask={openTask}
+                openDetails={setDetailsOf}
                 onWrite={() => {
                   revealConversation();
                   onWrite();
@@ -374,6 +382,19 @@ export function BotHomePanel({
         target={tasks.target}
         changes={changes}
         onClose={() => setChanges(undefined)}
+      />
+      <TaskDetailsDialog
+        target={tasks.target}
+        task={detailsOf === undefined ? undefined : tasks.tasks?.find(({ id }) => id === detailsOf)}
+        botName={bot.name}
+        computer={tasks.place.computer}
+        offline={!tasks.place.live}
+        onTell={(draft) => {
+          revealConversation();
+          onWrite(draft);
+        }}
+        onShowInChat={detailsOf === undefined ? undefined : showInChat(detailsOf)}
+        onClose={() => setDetailsOf(undefined)}
       />
       <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <AlertDialogContent>
