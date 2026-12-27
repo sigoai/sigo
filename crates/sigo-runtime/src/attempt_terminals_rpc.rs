@@ -561,6 +561,9 @@ mod tests {
             ..chat::ChatPanel::default()
         };
         assert_eq!(agent_panel(panel(false)).unwrap().lines, ["hunter2"]);
-        assert!(agent_panel(panel(true)).unwrap().lines.is_empty());
+        assert_eq!(
+            agent_panel(panel(true)).unwrap().lines,
+            Vec::<String>::new()
+        );
     }
 }

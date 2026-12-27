@@ -393,7 +393,7 @@ fn went_quiet(
     let is_new = !work.applied.contains(&EventId::new(event.as_str()));
     Ok(Noted {
         again: !asked,
-        event: is_new.then(|| (event, SystemEvent::WentQuiet { attempt })),
+        event: is_new.then_some((event, SystemEvent::WentQuiet { attempt })),
     })
 }
 
@@ -481,7 +481,7 @@ fn look_at_clock(
                 && !Attempts::has_wake_for(conn, &it.task, &it.attempt)?;
             Ok(Noted {
                 again: false,
-                event: is_new.then(|| (id, SystemEvent::RanLong { attempt })),
+                event: is_new.then_some((id, SystemEvent::RanLong { attempt })),
             })
         }
         _ => Ok(Noted::only(false)),
