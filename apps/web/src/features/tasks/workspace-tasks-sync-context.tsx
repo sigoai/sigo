@@ -177,6 +177,7 @@ function ActiveWorkspaceTasksSyncProvider({
     workspace !== undefined &&
     activeState.syncStatus !== "upgrade-required" &&
     canMutateTasks(role);
+  const canUndo = workspace !== undefined && activeState.syncStatus !== "upgrade-required";
   const workspaceKey = activeState.workspaceKey || workspace?.key || "";
   const activeCollabPending =
     collabPendingState.workspaceId === workspaceId
@@ -215,6 +216,7 @@ function ActiveWorkspaceTasksSyncProvider({
     session,
     workspaceKey,
     canMutate,
+    canUndo,
     currentAccountId,
     service,
     desktopHost,
@@ -230,7 +232,8 @@ function ActiveWorkspaceTasksSyncProvider({
 
   // Per-window `Cmd+Z` / `Ctrl+Z` undoes the last Task change when focus is outside editable inputs / Yjs editors.
   useEffect(() => {
-    if (!canMutate || !session || typeof window === "undefined") return;
+    // Guests have changes of their own to undo: their comments.
+    if (!canUndo || !session || typeof window === "undefined") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTaskComposingKey(event) || event.defaultPrevented) return;
       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
@@ -242,7 +245,7 @@ function ActiveWorkspaceTasksSyncProvider({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canMutate, session]);
+  }, [canUndo, session]);
 
   // Reset prefetch tracking when switching Workspaces.
   useEffect(() => {

@@ -8,7 +8,9 @@ import {
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
+import { taskCommentDrafts } from "../../features/tasks/task-comment-drafts.ts";
 import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
+import type { TaskCommentEditing } from "../../features/tasks/use-task-comment-editing.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
@@ -100,16 +102,62 @@ function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
     ),
   ];
 }
+
+/** The first comment is gone and keeps its place, and the reader's own reply just went. */
+function talkWithDeletions(): TaskDiscussionThread[] {
+  const [first, second] = talk();
+  if (!first || !second) return [];
+  const [opening, ...replies] = first.comments;
+  if (!opening) return [];
+  return [
+    { ...first, comments: [{ ...opening, body: null, deletedAt: NOW }, ...replies] },
+    { ...second, comments: second.comments.slice(0, 1) },
+  ];
+}
+
+function talkWithEdit(): TaskDiscussionThread[] {
+  const [first, second] = talk();
+  const [opening, reply] = second?.comments ?? [];
+  if (!first || !second || !opening || !reply) return [];
+  return [first, { ...second, comments: [opening, { ...reply, editedAt: NOW - 5 * MINUTE }] }];
+}
+
+const REPLY_ID = `${ME}-${12 * MINUTE}`;
 const TALK = talk();
-const ACTIONS: TaskCommentActionsFor = () => [[{ label: "Copy text", onSelect: noop }]];
-const WAITING = talk([`${ME}-${12 * MINUTE}`]);
+const EDITED = talkWithEdit();
+const DELETED = talkWithDeletions();
+/** The menu of a reply on the board. `Copy link` and the resolution come with their own tickets. */
+const ACTIONS: TaskCommentActionsFor = () => [
+  [
+    { label: "Edit", onSelect: noop },
+    { label: "Copy text", onSelect: noop },
+  ],
+  [{ label: "Delete", onSelect: noop }],
+];
+
+function editingOf(id?: string): TaskCommentEditing {
+  return {
+    drafts: taskCommentDrafts({
+      serviceOrigin: "https://gallery.sigo.sh",
+      workspaceId: "gallery",
+      accountId: ME,
+    }),
+    stateOf: (comment) => (comment === id ? "asked" : undefined),
+    open: noop,
+    close: noop,
+    save: noop,
+  };
+}
+const WAITING = talk([REPLY_ID]);
 
 function Activity({
   threads = TALK,
   offline = false,
+  editingId,
 }: {
   readonly threads?: readonly TaskDiscussionThread[];
   readonly offline?: boolean;
+  readonly editingId?: string;
 }) {
   return (
     <div className="w-170">
@@ -125,6 +173,7 @@ function Activity({
           canPost: true,
           now: NOW,
           actionsFor: ACTIONS,
+          editing: editingOf(editingId),
         }}
         loading={false}
         onPost={noop}
@@ -174,7 +223,7 @@ export const taskActivityEntries = {
     render: () => (
       <>
         <GalleryState title="A discussion" code="state=open">
-          <Activity />
+          <Activity threads={EDITED} />
         </GalleryState>
         <GalleryState title="Nothing was said" code="state=empty">
           <Activity threads={[]} />
@@ -206,6 +255,22 @@ export const taskActivityEntries = {
         <Written reply text="I can test it on an iPad this afternoon.">
           <Activity />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-editing": {
+    covers: [],
+    render: () => (
+      <GalleryState title="A reply being edited" code="state=editing">
+        <Activity editingId={REPLY_ID} />
+      </GalleryState>
+    ),
+  },
+  "task-activity-deleted": {
+    covers: [],
+    render: () => (
+      <GalleryState title="Deleted comments" code="state=deleted">
+        <Activity threads={DELETED} />
       </GalleryState>
     ),
   },

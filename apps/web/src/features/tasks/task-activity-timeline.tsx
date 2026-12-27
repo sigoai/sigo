@@ -6,6 +6,7 @@ import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
 import { useTaskActivityEvents } from "./use-task-activity-events.ts";
 import { useTaskCommentActions } from "./use-task-comment-actions.ts";
+import { useTaskCommentEditing } from "./use-task-comment-editing.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
@@ -34,7 +35,8 @@ export function TaskActivityTimeline({
   const threads = useTaskDiscussion(session, task.id);
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
-  const actionsFor = useTaskCommentActions();
+  const editing = useTaskCommentEditing(task.id);
+  const actionsFor = useTaskCommentActions(editing);
   // Guests write here too, so this is not `canMutate`.
   const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
 
@@ -57,7 +59,7 @@ export function TaskActivityTimeline({
       history={history}
       threads={threads}
       statuses={statuses}
-      reader={{ accountId: currentAccountId, roster, isOffline, canPost, now, actionsFor }}
+      reader={{ accountId: currentAccountId, roster, isOffline, canPost, now, actionsFor, editing }}
       loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
       onPost={post}
     />

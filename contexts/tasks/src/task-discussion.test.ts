@@ -7,7 +7,10 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import {
   TASK_SYNC_COLLECTIONS,
   createTaskDiscussion,
+  deleteTaskCommentOptimistically,
+  editTaskCommentOptimistically,
   postTaskCommentOptimistically,
+  restoreTaskCommentOptimistically,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
 } from "./client.ts";
@@ -155,4 +158,69 @@ it("takes the Service's comment in the place of its own, once", async () => {
   const last = createTaskDiscussion(session, "task").getState().at(-1);
   expect(last).toMatchObject({ id, unsentIds: [], comments: [{ id, createdAt: 900 }] });
   expect(session.getCollection(taskCommentThreadsCollectionDescriptor).size).toBe(4);
+});
+
+it("shows an edit at once, with the time of it", async () => {
+  const session = await openSession();
+  editTaskCommentOptimistically(session, { id: "answer", body: "Better" });
+  const [first] = createTaskDiscussion(session, "task").getState();
+  expect(first?.comments[1]).toMatchObject({ body: "Better", editedAt: expect.any(Number) });
+});
+
+it("takes deleted comments away at once and brings them back where they were", async () => {
+  const enqueue = vi.fn<Outbox["enqueue"]>(NEVER);
+  const session = await openSession(enqueue);
+  const discussion = createTaskDiscussion(session, "task");
+  const threads = () =>
+    discussion.getState().map(({ comments }) => comments.map(({ id, body }) => body ?? `(${id})`));
+  const remove = (id: string) => {
+    const thread = discussion.getState().find(({ comments }) => comments.some((c) => c.id === id));
+    const said = thread?.comments.find((c) => c.id === id);
+    if (!thread || !said) throw new Error(`${id} is not there.`);
+    deleteTaskCommentOptimistically(session, thread, id);
+    return () => restoreTaskCommentOptimistically(session, thread, said);
+  };
+  const all = discussion.getState();
+
+  const restoreFirst = remove("first");
+  expect(threads()).toEqual([["(first)", "Text of answer"], ["Text of second"]]);
+  const restoreAnswer = remove("answer");
+  expect(threads()).toEqual([["Text of second"]]);
+  const restoreSecond = remove("second");
+  expect(threads()).toEqual([]);
+
+  restoreSecond();
+  restoreAnswer();
+  expect(threads()).toEqual([["(first)", "Text of answer"], ["Text of second"]]);
+  restoreFirst();
+  expect(discussion.getState().map(({ comments }) => comments)).toEqual(
+    all.map(({ comments }) => comments),
+  );
+  expect(enqueue.mock.calls.map(([{ type, payload }]) => ({ type, payload }))).toEqual([
+    ...["first", "answer", "second"].map((id) => ({
+      type: "tasks.deleteComment",
+      payload: { id },
+    })),
+    ...["second", "answer", "first"].map((id) => ({
+      type: "tasks.restoreComment",
+      payload: { id },
+    })),
+  ]);
+});
+
+it("brings a reply back into a thread whose first comment was deleted after it", async () => {
+  const session = await openSession();
+  const discussion = createTaskDiscussion(session, "task");
+  const [before] = discussion.getState();
+  const answer = before?.comments[1];
+  if (!before || !answer) throw new Error("The thread is missing.");
+  deleteTaskCommentOptimistically(session, before, "answer");
+  const [left] = discussion.getState();
+  if (!left) throw new Error("The thread is missing.");
+  deleteTaskCommentOptimistically(session, left, "first");
+  restoreTaskCommentOptimistically(session, before, answer);
+  expect(discussion.getState()[0]?.comments).toMatchObject([
+    { id: "first", body: null },
+    { id: "answer", body: "Text of answer" },
+  ]);
 });

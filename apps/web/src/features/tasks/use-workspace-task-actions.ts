@@ -33,6 +33,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly session: WorkspaceSyncSession | null;
   readonly workspaceKey: string;
   readonly canMutate: boolean;
+  readonly canUndo: boolean;
   readonly currentAccountId: string | null;
   readonly service: URL | undefined;
   readonly desktopHost?: import("../desktop-host/desktop-host.ts").DesktopHost | undefined;
@@ -50,6 +51,7 @@ export function useWorkspaceTaskActions({
   session,
   workspaceKey,
   canMutate,
+  canUndo,
   currentAccountId,
   service,
   desktopHost,
@@ -223,7 +225,7 @@ export function useWorkspaceTaskActions({
   }
 
   function undoLast(): void {
-    if (!canMutate || !session) return;
+    if (!canUndo || !session) return;
     const entry = undoStackRef.current.pop();
     if (!entry) return;
     dismissToast();

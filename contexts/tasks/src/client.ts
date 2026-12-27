@@ -10,6 +10,12 @@ export {
   taskViewsCollectionDescriptor,
 } from "./client/task-collections.ts";
 export {
+  deleteTaskCommentOptimistically,
+  editTaskCommentOptimistically,
+  restoreTaskCommentOptimistically,
+  type TaskCommentChange,
+} from "./client/task-comment-changes.ts";
+export {
   postTaskCommentOptimistically,
   type PostTaskCommentOptimisticallyInput,
 } from "./client/task-comment-mutations.ts";

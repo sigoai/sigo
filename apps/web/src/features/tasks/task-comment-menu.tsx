@@ -43,7 +43,7 @@ export function TaskCommentMenu({
           <Ellipsis aria-hidden="true" className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label="Comment" className="w-52">
+      <DropdownMenuContent align="end" className="w-52">
         {groups.map((group, index) => (
           <Fragment key={group[0]?.label}>
             {index > 0 && <DropdownMenuSeparator />}

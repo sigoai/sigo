@@ -5,6 +5,7 @@ import { commentAuthor, type TaskActivityRoster } from "./task-activity-people.t
 import { TaskCommentField } from "./task-comment-field.tsx";
 import { TaskCommentArticle } from "./task-comment.tsx";
 import type { TaskCommentActionsFor } from "./use-task-comment-actions.ts";
+import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
 
 const REPLY_LABEL = "Leave a reply\u2026";
 
@@ -16,6 +17,7 @@ export interface TaskCommentReader {
   readonly canPost: boolean;
   readonly now: number;
   readonly actionsFor: TaskCommentActionsFor;
+  readonly editing: TaskCommentEditing;
 }
 
 /** A first comment, its replies one step in, and the place for the next one. */
@@ -40,6 +42,9 @@ export function TaskCommentThread({
           waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
           now={reader.now}
           actions={reader.actionsFor(comment, thread)}
+          taskId={thread.taskId}
+          editing={reader.editing}
+          canSave={reader.canPost}
         />
       ))}
       {replying ? (

@@ -1,10 +1,29 @@
 import type { TaskComment } from "@sigo/tasks/contract";
+import { useRef } from "react";
+import { flushSync } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import { PersonMark } from "./task-activity-people.tsx";
+import { TaskCommentEditField } from "./task-comment-edit-field.tsx";
 import { TaskCommentMenu, type TaskCommentActions } from "./task-comment-menu.tsx";
+import { formatTaskDetailDate } from "./task-detail-helpers.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
+import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
+
+const MORE = "[data-slot=task-comment-more]";
+const AGO = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
+/** `5 minutes ago`, for a time that is said on hover. */
+function formatAgo(time: number, now: number): string {
+  const minutes = Math.floor((now - time) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return AGO.format(-minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return AGO.format(-hours, "hour");
+  const days = Math.floor(hours / 24);
+  return days < 30 ? AGO.format(-days, "day") : `on ${formatTaskDetailDate(time)}`;
+}
 
 /** One comment of a Task, or the place of a deleted one that has replies (TaskActivity board). */
 export function TaskCommentArticle({
@@ -14,6 +33,9 @@ export function TaskCommentArticle({
   waits,
   now,
   actions,
+  taskId,
+  editing,
+  canSave,
 }: {
   readonly comment: TaskComment;
   readonly author: { readonly name: string; readonly former: boolean };
@@ -22,8 +44,13 @@ export function TaskCommentArticle({
   readonly waits: boolean;
   readonly now: number;
   readonly actions: TaskCommentActions;
+  readonly taskId: string;
+  readonly editing: TaskCommentEditing;
+  readonly canSave: boolean;
 }) {
-  const { body, via, createdAt } = comment;
+  const article = useRef<HTMLElement>(null);
+  const { body, via, createdAt, editedAt } = comment;
+  const edit = editing.stateOf(comment.id);
   const time = (
     <time
       dateTime={new Date(createdAt).toISOString()}
@@ -45,13 +72,26 @@ export function TaskCommentArticle({
       </div>
     );
 
+  function closeEdit(done: boolean) {
+    if (!done) {
+      editing.close(comment.id);
+      return;
+    }
+    // The menu that opened the edit has to be there again to take the focus back.
+    flushSync(() => editing.close(comment.id));
+    article.current?.querySelector<HTMLElement>(MORE)?.focus();
+  }
+
   return (
     <article
+      ref={article}
       data-slot="task-comment"
       data-comment-id={comment.id}
       aria-label={`Comment by ${author.name}`}
       className={cn(
-        "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 hover:bg-fill-selected has-[[data-slot=task-comment-more]:focus-visible]:bg-fill-selected has-[[data-slot=task-comment-more][data-state=open]]:bg-fill-selected",
+        "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5",
+        !edit &&
+          "hover:bg-fill-selected has-[[data-slot=task-comment-more]:focus-visible]:bg-fill-selected has-[[data-slot=task-comment-more][data-state=open]]:bg-fill-selected",
         isReply ? "ml-4.5" : "mt-2 -ml-2.5",
       )}
     >
@@ -69,10 +109,30 @@ export function TaskCommentArticle({
           )}
           {author.former && <span className="flex-none text-fg-subtle">Former member</span>}
           <span className="flex-1" />
-          <TaskCommentMenu author={author.name} actions={actions} />
+          {!edit && <TaskCommentMenu author={author.name} actions={actions} />}
+          {editedAt !== null && (
+            <span
+              title={`Edited ${formatAgo(editedAt, now)}`}
+              className="flex-none text-label text-fg-subtle"
+            >
+              Edited
+            </span>
+          )}
           {time}
         </div>
-        <CommentBody markdown={body} />
+        {edit ? (
+          <TaskCommentEditField
+            comment={comment}
+            taskId={taskId}
+            drafts={editing.drafts}
+            canSave={canSave}
+            autoFocus={edit === "asked"}
+            onSave={(markdown) => editing.save(comment, markdown)}
+            onClose={closeEdit}
+          />
+        ) : (
+          <CommentBody markdown={body} />
+        )}
       </div>
     </article>
   );
