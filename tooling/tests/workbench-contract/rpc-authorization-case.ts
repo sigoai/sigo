@@ -175,6 +175,9 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.prepareRestart, LOCAL_OWNER],
   [environment.mutateEnvironment, LOCAL_OWNER],
   [environment.refreshLink, LOCAL_OWNER],
+  [environment.requestUpdate, TRUSTED_RELAY_DEVICE],
+  [environment.watchUpdateRequests, LOCAL_OWNER],
+  [environment.reportUpdate, LOCAL_OWNER],
   ...allMethods(EnvironmentStreamService, WORKBENCH),
   ...allMethods(CoreManagementService, LOCAL_OWNER),
   [device.redeemGrant, RELAY_DEVICE],
@@ -232,7 +235,13 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
  * protobuf proves authorization and capability revalidation passed (decode fails with
  * `INVALID_ARGUMENT`) without restarting the test daemon.
  */
-const MALFORMED_ON_ALLOW = new Set<ProtoMethodSpec>([environment.prepareRestart]);
+const MALFORMED_ON_ALLOW = new Set<ProtoMethodSpec>([
+  environment.prepareRestart,
+  // It opens the Sigo app of this computer.
+  environment.requestUpdate,
+  // Sends nothing until a device asks for an update.
+  environment.watchUpdateRequests,
+]);
 
 type RequestMode = "none" | "empty" | "malformed";
 
