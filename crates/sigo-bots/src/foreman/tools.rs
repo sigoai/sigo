@@ -364,8 +364,9 @@ pub(crate) async fn run_tool(
         "bot_read_tasks" => foreman.read(&parse(args)?).await,
         "bot_dispatch_task" => {
             let start: Start = parse(args)?;
-            let directory =
-                place(start.repository, start.directory)?.ok_or(ForemanError::NoPlace)?;
+            let directory = place(start.repository, start.directory)
+                .await?
+                .ok_or(ForemanError::NoPlace)?;
             foreman
                 .start(&start.task_id, Some(directory), |attempt, directory| {
                     BotCommand::Dispatch { attempt, directory }
@@ -374,7 +375,7 @@ pub(crate) async fn run_tool(
         }
         "bot_restart_task" => {
             let start: Start = parse(args)?;
-            let directory = place(start.repository, start.directory)?;
+            let directory = place(start.repository, start.directory).await?;
             foreman
                 .start(&start.task_id, directory, |attempt, directory| {
                     BotCommand::Restart { attempt, directory }
@@ -395,7 +396,7 @@ pub(super) fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ForemanError
 }
 
 /// Where the model wants the agent to work. A bad path is refused here, before it costs an Attempt.
-fn place(
+async fn place(
     repository: Option<PathBuf>,
     directory: Option<PathBuf>,
 ) -> Result<Option<WorkDirectory>, ForemanError> {
@@ -405,7 +406,9 @@ fn place(
         (Some(repository), None) => WorkDirectory::NewWorktree { repository },
         (None, Some(directory)) => WorkDirectory::Named(directory),
     };
-    check_directory(&place).map_err(|why| ForemanError::Directory(why.to_string()))?;
+    check_directory(&place)
+        .await
+        .map_err(|why| ForemanError::Directory(why.to_string()))?;
     Ok(Some(place))
 }
 
@@ -442,7 +445,7 @@ impl Foreman<'_> {
     }
 
     async fn create(&self, create: Create) -> Result<ForemanAnswer, ForemanError> {
-        let place = place(create.repository, create.directory)?;
+        let place = place(create.repository, create.directory).await?;
         let title = TaskTitle::try_from(create.title.as_str())?;
         let task = TaskId::try_from(Uuid::new_v4().to_string())
             .map_err(|error| AttemptsError::Task(error.into()))?;

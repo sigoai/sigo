@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::TaskId;
 
-use super::cleanup::{others_work_in, was_made_by_sigo};
+use super::cleanup::{is_sigos, others_work_in};
 use super::evidence_rows::parsed;
 use super::worktree::{self, DirectoryError};
 use super::{Attempts, AttemptsError};
@@ -88,8 +88,10 @@ async fn choose(
         let common = worktree::common_dir(repository).await;
         if let Some(last) = &before.directory
             && before.is_free
-            && was_made_by_sigo(state_dir, last)
-            && last.is_dir()
+            && is_sigos(state_dir, last).await
+            && tokio::fs::metadata(last)
+                .await
+                .is_ok_and(|last| last.is_dir())
             && common.is_some()
             && worktree::common_dir(last).await == common
         {

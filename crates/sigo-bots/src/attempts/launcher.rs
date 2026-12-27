@@ -160,11 +160,17 @@ impl AttemptLauncher {
                     .to_owned(),
             )
         })?;
+        let is_still_there = match &earlier {
+            Some(launch) => tokio::fs::metadata(&launch.directory)
+                .await
+                .is_ok_and(|place| place.is_dir()),
+            None => false,
+        };
         let Place {
             directory,
             earlier: earlier_work,
             baseline,
-        } = match earlier.filter(|launch| launch.directory.is_dir()) {
+        } = match earlier.filter(|_| is_still_there) {
             Some(launch) => Place {
                 directory: launch.directory,
                 earlier: launch.earlier,
@@ -195,10 +201,12 @@ impl AttemptLauncher {
             token: token.as_str().to_owned(),
         };
         let cwd = utf8(&directory)?;
-        let command = agent.command(
-            &self.state_dir,
-            &requirements::text(&task, earlier_work.as_ref(), &feedback, &report),
-        );
+        let command = agent
+            .command(
+                &self.state_dir,
+                &requirements::text(&task, earlier_work.as_ref(), &feedback, &report),
+            )
+            .await;
         let core_id = core.core_id().clone();
         let launch = Launch {
             core_id,
@@ -486,7 +494,7 @@ impl Agent {
 
     /// The interactive agent with `prompt` as its first message. It asks before it acts, whatever
     /// the owner's own settings skip: guardrails see only what an agent asks.
-    fn command(self, state_dir: &Path, prompt: &str) -> AgentCommand {
+    async fn command(self, state_dir: &Path, prompt: &str) -> AgentCommand {
         let (driver, words): (_, &[&str]) = match self {
             Self::ClaudeCode => ("claude-code", &["claude", "--permission-mode=default"]),
             Self::Codex => (
@@ -499,7 +507,7 @@ impl Agent {
                 ],
             ),
         };
-        let hook = prepare_chat_hook(driver, state_dir);
+        let hook = prepare_chat_hook(driver, state_dir).await;
         let (hook_args, label) = match hook {
             Some(hook) => (
                 hook.args,
@@ -520,13 +528,13 @@ impl Agent {
 mod tests {
     use super::*;
 
-    #[test]
-    fn agents_ask_before_they_act() {
+    #[tokio::test]
+    async fn agents_ask_before_they_act() {
         let state = Path::new("/state");
-        let claude = Agent::ClaudeCode.command(state, "It's this").line;
+        let claude = Agent::ClaudeCode.command(state, "It's this").await.line;
         assert!(claude.starts_with("claude --permission-mode=default "));
         assert!(claude.ends_with(r" 'It'\''s this'"));
-        let codex = Agent::Codex.command(state, "Do it").line;
+        let codex = Agent::Codex.command(state, "Do it").await.line;
         assert!(codex.starts_with(
             "codex --no-daemon --ask-for-approval=on-request --sandbox=workspace-write "
         ));
