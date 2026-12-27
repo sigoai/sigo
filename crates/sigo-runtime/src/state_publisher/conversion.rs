@@ -446,6 +446,21 @@ mod tests {
         let bots = HashMap::from([(&bot.id, &bot)]);
         let activity = build_live_activity(&bots, &[shown_task(&task).unwrap()], &[]);
         assert_eq!(activity.front_since, Some(7));
+        assert_eq!(activity.waiting, 1);
+        // A card about that Task is the same Task, and any other card is one more.
+        let card = |task_id: Option<&str>| {
+            let card = serde_json::json!({
+                "id": "c1", "botId": "iris", "taskId": task_id, "kind": "question",
+                "status": "pending", "version": 1, "payload": {}, "createdAt": 9, "updatedAt": 9,
+            });
+            serde_json::from_value::<DecisionCardView>(card).unwrap()
+        };
+        let cards = [card(Some("t1")), card(None)];
+        let waiting = |cards: &[DecisionCardView]| {
+            build_live_activity(&bots, &[shown_task(&task).unwrap()], cards).waiting
+        };
+        assert_eq!(waiting(&cards[..1]), 1);
+        assert_eq!(waiting(&cards), 2);
         task.open_decisions.clear();
         assert_eq!(alerts(&task, &iris(false)), []);
     }
