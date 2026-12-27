@@ -164,7 +164,7 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
   if (slow && account?.status !== "connecting") setSlow(false);
 
   const wake = `Wake ${computerName} or turn it on, then try again.`;
-  const row = ((): { status: string; help?: string; label?: string; action?: () => void } => {
+  const row = ((): AccountRow => {
     if (offline)
       return { status: "Computer offline", help: wake, label: "Try again", action: onTryAgain };
     if (api.accounts.isError)
