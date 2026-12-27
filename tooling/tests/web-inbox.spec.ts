@@ -1,4 +1,11 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,12 +13,10 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
-import { getProtoInbox } from "../../contexts/terminals/src/client/proto-inbox.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 import { sidebarOf } from "./web-shell-page.ts";
 
 // The account Inbox in the browser workbench (SIGO-1281): three computers with real isolated cores behind the local
@@ -25,6 +30,8 @@ const agentScript = fileURLToPath(new URL("./web-inbox-agent.py", import.meta.ur
 
 let root: string;
 let agents: string;
+/** Comes first on the PATH of the Host daemons. */
+let programs: string;
 let site: AccountSite;
 let owner: TestAccount;
 let cores: Awaited<ReturnType<typeof startCore>>[] = [];
@@ -61,6 +68,7 @@ async function startAgents(browser: Browser, name: string, names: string[], asks
     root: join(root, name),
     coreSocket: core.socketPath,
     account: { site, owner },
+    env: { PATH: `${programs}:${process.env.PATH}`, SIGO_AGY_HOME: join(root, "agy-home") },
     ...(asksFirst && { newDevices: "default" as const }),
   });
 }
@@ -70,6 +78,12 @@ test.beforeAll(async ({ browser }) => {
   root = mkdtempSync("/tmp/hb-web-inbox-");
   agents = join(root, "agents");
   mkdirSync(agents);
+  programs = join(root, "bin");
+  mkdirSync(programs);
+  // Chat reads an agent of Antigravity only when the installed program is a version that it knows.
+  writeFileSync(join(programs, "agy"), '#!/bin/sh\n[ "$1" = --version ] && echo 1.6.0\n', {
+    mode: 0o755,
+  });
   site = await startAccountSite({ persistRoot: join(root, "service") });
   owner = await createTestAccount(await site.service.d1(), { name: "ada" });
   studio = await startAgents(browser, "studio", ["alpha", "beta", "gamma"]);
@@ -87,21 +101,6 @@ test.afterAll(async () => {
   );
   cores = [];
   rmSync(root, { recursive: true, force: true });
-});
-
-/** What the core and the Host daemon knew when a test failed: a card shows only what both could read. */
-test.afterEach(async () => {
-  const { status, expectedStatus } = test.info();
-  if (status === expectedStatus) return;
-  const screen = await coreRpc(cores[1]!.socketPath, "terminal.read", {
-    terminal: addresses.get("delta"),
-    lines: 0,
-  });
-  const local = await connectProtoLocalDaemon(join(root, "attic", "state"));
-  const inbox = await getProtoInbox(local.rpc, AbortSignal.timeout(10_000));
-  local.close();
-  console.log(`delta's screen: ${JSON.stringify(screen.result ?? screen.error)}`);
-  console.log(`attic's Inbox: ${JSON.stringify(inbox.entries)}`);
 });
 
 const tell = (agent: string, command: string) =>
