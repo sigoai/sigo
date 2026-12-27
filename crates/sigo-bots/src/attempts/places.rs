@@ -24,12 +24,25 @@ impl Attempts {
     /// Whether `effect` can be carried out as far as places go. It takes one when one is free and it
     /// is the turn of the Attempt: the oldest goes first.
     pub(super) async fn has_place(&self, effect: &PendingEffect) -> Result<bool, AttemptsError> {
-        let (attempt, takes) = match &effect.effect {
-            AttemptEffect::StartTerminal { terminal, .. } => (terminal.label().clone(), true),
-            AttemptEffect::SendFeedback { attempt, .. } => (attempt.clone(), true),
+        let takes = match &effect.effect {
+            AttemptEffect::StartTerminal { .. } | AttemptEffect::SendFeedback { .. } => true,
             // Alone it would set an agent to work that waits for its feedback.
-            AttemptEffect::SendCorrection { attempt, .. } => (attempt.clone(), false),
-            _ => return Ok(true),
+            AttemptEffect::SendCorrection { .. } => false,
+            // For an agent that has its place, or for none.
+            AttemptEffect::GiveRequirements { .. }
+            | AttemptEffect::Nudge { .. }
+            | AttemptEffect::Continue { .. }
+            | AttemptEffect::AllowReport { .. }
+            | AttemptEffect::SendReply { .. }
+            | AttemptEffect::SendGuardrailDecision { .. }
+            | AttemptEffect::KeepResult { .. }
+            | AttemptEffect::StopTerminal(_)
+            | AttemptEffect::ReturnTerminal(_)
+            | AttemptEffect::WakeBot(_)
+            | AttemptEffect::AskOwner(_) => return Ok(true),
+        };
+        let Some(attempt) = effect.effect.attempt().cloned() else {
+            return Ok(true);
         };
         let task = effect.task.clone();
         let asked = attempt.clone();

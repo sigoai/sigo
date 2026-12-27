@@ -172,7 +172,6 @@ pub enum LendObstacle {
     NoConversation,
     ConversationUnknown,
     AgentTooNew,
-    Unspecified,
 }
 
 impl LendObstacle {
@@ -183,10 +182,9 @@ impl LendObstacle {
             Self::AlreadyLent => CannotLend::AlreadyLent,
             Self::StartedByBot => CannotLend::StartedByBot,
             Self::NoAgent => CannotLend::NoAgent,
-            Self::NoConversation
-            | Self::ConversationUnknown
-            | Self::AgentTooNew
-            | Self::Unspecified => CannotLend::ConversationUnresolved,
+            Self::NoConversation | Self::ConversationUnknown | Self::AgentTooNew => {
+                CannotLend::ConversationUnresolved
+            }
         }
     }
 }

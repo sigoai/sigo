@@ -288,6 +288,17 @@ async fn deleting_a_bot_deletes_its_local_tasks() {
 }
 
 #[tokio::test]
+async fn a_damaged_task_that_is_closed_hides_no_open_one() {
+    let bench = Bench::new().await;
+    bench.accept(1, "click").await.unwrap();
+    rusqlite::Connection::open(&bench.database)
+        .unwrap()
+        .execute("UPDATE bot_attempts SET origin = '\"unknown\"'", [])
+        .unwrap();
+    assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
+}
+
+#[tokio::test]
 async fn an_edit_names_the_version_it_was_made_on() {
     let bench = Bench::new().await;
     let edit = async |version, title: &str| {

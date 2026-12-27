@@ -50,7 +50,6 @@ const fn shown_reason(reason: LendObstacle) -> CannotLendReason {
         LendObstacle::NoConversation => CannotLendReason::NoConversation,
         LendObstacle::ConversationUnknown => CannotLendReason::ConversationUnknown,
         LendObstacle::AgentTooNew => CannotLendReason::AgentTooNew,
-        LendObstacle::Unspecified => CannotLendReason::Unspecified,
     }
 }
 

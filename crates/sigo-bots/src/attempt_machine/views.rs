@@ -1,7 +1,7 @@
 use super::types::{
-    AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEnd, AttemptId, AttemptOrigin,
-    AttemptStatus, AttemptTerminal, OwnerDecision, RequestId, RequestStatus, ReviewStatus,
-    TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
+    AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
+    AttemptOrigin, AttemptStatus, AttemptTerminal, OwnerDecision, RequestId, RequestStatus,
+    ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
 };
 
 impl Attempt {
@@ -20,6 +20,29 @@ impl Attempt {
             self.status,
             AttemptStatus::Running | AttemptStatus::WaitingForLimit { .. }
         )
+    }
+}
+
+impl AttemptEffect {
+    /// The Attempt whose agent it starts or types for. The effects that end something, and those
+    /// for the Bot or the owner, have none.
+    pub(crate) fn attempt(&self) -> Option<&AttemptId> {
+        match self {
+            Self::StartTerminal { terminal, .. } => Some(terminal.label()),
+            Self::GiveRequirements { attempt }
+            | Self::SendFeedback { attempt, .. }
+            | Self::Nudge { attempt }
+            | Self::Continue { attempt, .. }
+            | Self::AllowReport { attempt, .. }
+            | Self::SendReply { attempt, .. }
+            | Self::SendGuardrailDecision { attempt, .. }
+            | Self::SendCorrection { attempt, .. } => Some(attempt),
+            Self::KeepResult { .. }
+            | Self::StopTerminal(_)
+            | Self::ReturnTerminal(_)
+            | Self::WakeBot(_)
+            | Self::AskOwner(_) => None,
+        }
     }
 }
 

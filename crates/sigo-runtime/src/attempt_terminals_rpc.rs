@@ -502,14 +502,16 @@ fn facts(found: wire::ExamineTerminalResponse) -> TerminalFacts {
 fn obstacle(reason: CannotLendReason) -> LendObstacle {
     match reason {
         CannotLendReason::NoConversation => LendObstacle::NoConversation,
-        CannotLendReason::ConversationUnknown => LendObstacle::ConversationUnknown,
         CannotLendReason::AgentTooNew => LendObstacle::AgentTooNew,
         CannotLendReason::RemoteMachine => LendObstacle::RemoteMachine,
         CannotLendReason::NoBotHere => LendObstacle::NoBotHere,
         CannotLendReason::AlreadyLent => LendObstacle::AlreadyLent,
         CannotLendReason::StartedByBot => LendObstacle::StartedByBot,
         CannotLendReason::NoAgent => LendObstacle::NoAgent,
-        CannotLendReason::Unspecified => LendObstacle::Unspecified,
+        // A reason that this build does not know is no permission: nothing is sure about the agent.
+        CannotLendReason::ConversationUnknown | CannotLendReason::Unspecified => {
+            LendObstacle::ConversationUnknown
+        }
     }
 }
 
@@ -569,6 +571,15 @@ mod tests {
             })
         };
         assert_eq!(facts("").obstacle, Some(LendObstacle::ConversationUnknown));
+        let unknown = wire::ExamineTerminalResponse {
+            conversation_id: "c1".to_owned(),
+            reason: Some(99),
+            ..wire::ExamineTerminalResponse::default()
+        };
+        assert_eq!(
+            super::facts(unknown).obstacle,
+            Some(LendObstacle::ConversationUnknown)
+        );
         let known = facts("c1");
         assert_eq!(known.obstacle, None);
         assert_eq!(known.conversation, Some("c1".parse().unwrap()));

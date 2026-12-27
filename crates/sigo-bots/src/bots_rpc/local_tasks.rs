@@ -76,18 +76,9 @@ impl LocalTaskWork {
     /// The open Local Tasks of every Bot.
     pub(crate) async fn open_tasks(&self) -> Result<Vec<LocalTask>, AttemptsError> {
         let work = self.clone();
-        let read = self.attempts.snapshot(move |_, conn| {
-            let mut open = Attempts::open_tasks(conn)?
-                .iter()
-                .map(|task| work.show(conn, task))
-                .collect::<Result<Vec<_>, _>>()?;
-            open.retain(|task| {
-                !matches!(
-                    task.state(),
-                    LocalTaskState::Done | LocalTaskState::Canceled
-                )
-            });
-            Ok(open)
+        let read = self.attempts.snapshot(move |attempts, conn| {
+            let open = attempts.open_tasks(conn)?;
+            open.iter().map(|task| work.show(conn, task)).collect()
         });
         read.await
     }
