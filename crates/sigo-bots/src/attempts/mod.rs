@@ -38,7 +38,7 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 pub(crate) use self::bot_terminals::TerminalGuard;
-pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
+pub(crate) use self::cleanup::{Discarded, discard, is_sigos, others_work_in, was_made_by_sigo};
 pub(crate) use self::earlier_work::{EarlierWork, NOTE_EARLIER_WORK};
 pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;

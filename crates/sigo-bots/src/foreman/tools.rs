@@ -1,6 +1,6 @@
 //! The commands a Bot has for its Tasks.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -10,6 +10,7 @@ use sigo_types::id::{BotId, TaskId};
 use thiserror::Error;
 use uuid::Uuid;
 
+use super::named_places::is_named_by_owner;
 use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use super::terminals::TerminalCallError;
@@ -17,7 +18,9 @@ use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptTerminal, BotCommand, CannotLend, EventId, Feedback,
     MAX_SEND_BACKS, RequestId, TaskWork, WorkDirectory,
 };
-use crate::attempts::{Attempts, AttemptsError, MAX_PLACES, check_directory, new_attempt_id};
+use crate::attempts::{
+    Attempts, AttemptsError, MAX_PLACES, check_directory, is_sigos, new_attempt_id,
+};
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 use crate::turns::provider::BrainToolSpec;
@@ -29,7 +32,7 @@ pub(crate) const PLACE_QUESTION: &str = "task_place";
 pub(super) const MAX_OFFERED: usize = 6;
 
 const REPOSITORY: &str = "Full path of the Git repository to work on. The agent gets a new Worktree of it, and nothing in the owner's checkout changes. Give this one unless the owner asked for a certain directory.";
-const DIRECTORY: &str = "Full path of a directory the owner named. The agent works right in it. Do not give it together with repository.";
+const DIRECTORY: &str = "Full path of a directory. The agent works right in it, so Sigo refuses one that the owner did not name with its full path in this conversation or in the answer to your question. Do not give it together with repository.";
 
 /// What a tool call came to.
 pub(crate) struct ForemanAnswer {
@@ -82,6 +85,13 @@ pub(crate) enum ForemanError {
     /// The text names the next step.
     #[error("{0}")]
     Directory(String),
+    #[error(
+        "Sigo starts an agent right in {} only when the owner named it with its full path in this \
+         conversation. Give it as repository to work in a new Worktree of it, or ask the owner where \
+         to work.",
+        .0.display()
+    )]
+    NotNamed(PathBuf),
     #[error("{0}")]
     Refused(#[from] AttemptsError),
     #[error("Give exactly one of option, reply and passToOwner.")]
@@ -353,6 +363,7 @@ fn checks() -> Value {
 /// Runs the tool `name` for `bot`. `call` identifies the tool call, which changes a Task once.
 pub(crate) async fn run_tool(
     work: &LocalTaskWork,
+    state_dir: &Path,
     bot: &BotId,
     call: &str,
     name: &str,
@@ -360,7 +371,7 @@ pub(crate) async fn run_tool(
 ) -> Result<ForemanAnswer, ForemanError> {
     let foreman = Foreman { work, bot, call };
     match name {
-        "bot_create_task" => foreman.create(parse(args)?).await,
+        "bot_create_task" => foreman.create(state_dir, parse(args)?).await,
         "bot_read_tasks" => foreman.read(&parse(args)?).await,
         "bot_dispatch_task" => {
             let start: Start = parse(args)?;
@@ -368,18 +379,24 @@ pub(crate) async fn run_tool(
                 .await?
                 .ok_or(ForemanError::NoPlace)?;
             foreman
-                .start(&start.task_id, Some(directory), |attempt, directory| {
-                    BotCommand::Dispatch { attempt, directory }
-                })
+                .start(
+                    state_dir,
+                    &start.task_id,
+                    Some(directory),
+                    |attempt, directory| BotCommand::Dispatch { attempt, directory },
+                )
                 .await
         }
         "bot_restart_task" => {
             let start: Start = parse(args)?;
             let directory = place(start.repository, start.directory).await?;
             foreman
-                .start(&start.task_id, directory, |attempt, directory| {
-                    BotCommand::Restart { attempt, directory }
-                })
+                .start(
+                    state_dir,
+                    &start.task_id,
+                    directory,
+                    |attempt, directory| BotCommand::Restart { attempt, directory },
+                )
                 .await
         }
         "bot_present_result" => foreman.present(parse(args)?).await,
@@ -444,8 +461,32 @@ impl Foreman<'_> {
         }
     }
 
-    async fn create(&self, create: Create) -> Result<ForemanAnswer, ForemanError> {
+    /// Refuses a directory of the owner that the owner did not name. A Worktree of Sigo is none.
+    async fn may_work_in(
+        &self,
+        state_dir: &Path,
+        place: &WorkDirectory,
+    ) -> Result<(), ForemanError> {
+        let WorkDirectory::Named(directory) = place else {
+            return Ok(());
+        };
+        if is_sigos(state_dir, directory).await
+            || is_named_by_owner(&self.work.attempts, self.bot, directory).await?
+        {
+            return Ok(());
+        }
+        Err(ForemanError::NotNamed(directory.clone()))
+    }
+
+    async fn create(
+        &self,
+        state_dir: &Path,
+        create: Create,
+    ) -> Result<ForemanAnswer, ForemanError> {
         let place = place(create.repository, create.directory).await?;
+        if let Some(place) = &place {
+            self.may_work_in(state_dir, place).await?;
+        }
         let title = TaskTitle::try_from(create.title.as_str())?;
         let task = TaskId::try_from(Uuid::new_v4().to_string())
             .map_err(|error| AttemptsError::Task(error.into()))?;
@@ -532,6 +573,7 @@ impl Foreman<'_> {
     /// Starts an agent in `directory`, or where the last Attempt was asked to work.
     async fn start(
         &self,
+        state_dir: &Path,
         task: &TaskId,
         directory: Option<WorkDirectory>,
         command: fn(AttemptId, WorkDirectory) -> BotCommand,
@@ -544,6 +586,7 @@ impl Foreman<'_> {
             let last = records.into_iter().rev().find_map(|it| it.directory);
             last.ok_or(ForemanError::NoPlace)?
         };
+        self.may_work_in(state_dir, &directory).await?;
         let attempt = new_attempt_id();
         self.apply(&task, command(attempt.clone(), directory))
             .await?;

@@ -358,7 +358,8 @@ fn a_quiet_agent_is_asked_once_and_then_the_bot_looks() {
             let looked = bench.brain_replies(
                 &Reply::when("stopped again without a report").say("It is not finished."),
             );
-            say(&local, &bot, "Fix the login page").await;
+            let asked = format!("Fix the login page in {}", folder.display());
+            say(&local, &bot, &asked).await;
 
             let nudge = agent.event("message").await;
             let nudge = nudge["text"].as_str().unwrap();
