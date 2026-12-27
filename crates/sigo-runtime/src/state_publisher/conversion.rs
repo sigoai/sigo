@@ -600,14 +600,20 @@ mod tests {
         assert!(!demanded(&state_dir));
 
         dispatch(&state, &bot, &"t1".parse().unwrap()).await;
+        // A dispatch that lands while the state is read shows in the demand first and in the activity with the
+        // next write.
         let written = tokio::time::timeout(Duration::from_secs(5), async {
-            while !demanded(&state_dir) {
+            loop {
+                let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
+                if demanded(&state_dir) && snapshot.live_activity.unwrap().running == 1 {
+                    break;
+                }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         });
-        written.await.expect("the demand is written");
-        let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
-        assert_eq!(snapshot.live_activity.unwrap().running, 1);
+        written
+            .await
+            .expect("the demand and the running Task are written");
 
         token.cancel();
         tracker.close();
