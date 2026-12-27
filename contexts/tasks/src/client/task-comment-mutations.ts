@@ -60,7 +60,15 @@ export function postTaskCommentOptimistically(
       optimistic: [
         ...(input.threadId === undefined
           ? [{ collection: TASK_COMMENT_THREADS_COLLECTION, op: "upsert" as const, item: thread }]
-          : []),
+          : [
+              // A reply opens a resolved thread, also one that somebody resolves before it is sent.
+              {
+                collection: TASK_COMMENT_THREADS_COLLECTION,
+                op: "patch" as const,
+                id: threadId,
+                patch: { resolution: null },
+              },
+            ]),
         { collection: TASK_COMMENTS_COLLECTION, op: "upsert", item: comment },
       ],
     })

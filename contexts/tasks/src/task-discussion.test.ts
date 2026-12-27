@@ -8,6 +8,7 @@ import {
   TASK_SYNC_COLLECTIONS,
   createTaskDiscussion,
   postTaskCommentOptimistically,
+  setTaskCommentThreadResolutionOptimistically,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
 } from "./client.ts";
@@ -155,4 +156,62 @@ it("takes the Service's comment in the place of its own, once", async () => {
   const last = createTaskDiscussion(session, "task").getState().at(-1);
   expect(last).toMatchObject({ id, unsentIds: [], comments: [{ id, createdAt: 900 }] });
   expect(session.getCollection(taskCommentThreadsCollectionDescriptor).size).toBe(4);
+});
+
+const resolutionOf = (session: Awaited<ReturnType<typeof openSession>>, id: string) =>
+  createTaskDiscussion(session, "task")
+    .getState()
+    .find((thread) => thread.id === id)?.resolution;
+
+it("resolves a thread at once, and a reply opens it again, before the Service knows", async () => {
+  const enqueue = vi.fn<Outbox["enqueue"]>(NEVER);
+  const session = await openSession(enqueue);
+  vi.useFakeTimers({ now: 900, toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+
+  const actor = { actorId: "gus", actorName: "Gus" };
+  setTaskCommentThreadResolutionOptimistically(session, {
+    threadId: "first",
+    resolution: { conclusionId: "answer" },
+    ...actor,
+  });
+  expect(resolutionOf(session, "first")).toEqual({
+    resolvedBy: "gus",
+    resolvedByName: "Gus",
+    resolvedAt: 900,
+    conclusionId: "answer",
+  });
+  expect(resolutionOf(session, "second")).toBeNull();
+
+  postTaskCommentOptimistically(session, {
+    taskId: "task",
+    threadId: "first",
+    body: "But why?",
+    authorId: "gus",
+    authorName: "Gus",
+  });
+  expect(resolutionOf(session, "first")).toBeNull();
+
+  setTaskCommentThreadResolutionOptimistically(session, {
+    threadId: "first",
+    resolution: { conclusionId: null },
+    ...actor,
+  });
+  expect(resolutionOf(session, "first")).toMatchObject({ conclusionId: null });
+  setTaskCommentThreadResolutionOptimistically(session, {
+    threadId: "first",
+    resolution: null,
+    ...actor,
+  });
+  expect(resolutionOf(session, "first")).toBeNull();
+  expect(
+    enqueue.mock.calls
+      .map(([{ type, payload }]) => ({ type, payload }))
+      .filter(({ type }) => type !== "tasks.postComment"),
+  ).toEqual(
+    [{ conclusionId: "answer" }, { conclusionId: null }, null].map((resolution) => ({
+      type: "tasks.setCommentThreadResolution",
+      payload: { threadId: "first", resolution },
+    })),
+  );
 });
