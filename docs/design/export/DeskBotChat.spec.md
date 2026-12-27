@@ -52,12 +52,14 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=outside / oneOutside, state=offline, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=oneOutside, state=guardrail, width=narrow, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | desktop | not-started | 0 |
-| platform=desktop, panel=closed, state=viaTelegram / proposal, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=proposal, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=viaTelegram, width=wide, fresh=none | desktop | partial | 0 |
 | platform=web, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=outside / oneOutside, state=offline, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=oneOutside, state=guardrail, width=narrow, fresh=none | web | not-started | 0 |
 | platform=web, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | web | not-started | 0 |
-| platform=web, panel=closed, state=viaTelegram / proposal, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=proposal, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=viaTelegram, width=wide, fresh=none | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -213,10 +215,10 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=confirm | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-confirm.light.png` |
 | platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.dark.png` |
 | platform=desktop, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | light | `DeskBotChat/platform-desktop__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.light.png` |
-| platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
-| platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=proposal, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-proposal__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=proposal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-proposal__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=guardrail, panel=materials, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide__fresh-none.dark.png` |
 | platform=web, state=guardrail, panel=materials, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-materials__width-wide__fresh-none.light.png` |
 | platform=web, state=guardrail, panel=materialsEmpty, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-materialsEmpty__width-wide__fresh-none.dark.png` |
@@ -239,10 +241,10 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=confirm | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-confirm.light.png` |
 | platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | dark | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.dark.png` |
 | platform=web, state=guardrail, panel=oneOutside, width=wide, fresh=unconfirmed | light | `DeskBotChat/platform-web__state-guardrail__panel-oneOutside__width-wide__fresh-unconfirmed.light.png` |
-| platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
-| platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=proposal, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-proposal__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=proposal, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-proposal__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=viaTelegram, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-viaTelegram__panel-closed__width-wide__fresh-none.light.png` |
 
 ## Shared components
 

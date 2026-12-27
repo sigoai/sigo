@@ -211,6 +211,8 @@ pub struct InsertUserTurnInput {
     pub turn_id: TurnId,
     pub operation_id: OperationId,
     pub display_text: String,
+    pub source: crate::MessageSource,
+    pub quote: Option<String>,
     pub prompt_text: String,
     pub steered_turn_id: Option<TurnId>,
     pub tainted: bool,

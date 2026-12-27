@@ -220,7 +220,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 3: terminal records revision 10, where every mount states its client's grid.
 /// - 4: Bots work on Local Tasks (ADR-0104). The calls and fields for their earlier Tasks are gone.
 ///   `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0110).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[4];
+/// - 5: Bot messages and Question answers carry their source, and Questions specify where to answer.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[5];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

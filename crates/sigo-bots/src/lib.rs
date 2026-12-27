@@ -86,7 +86,10 @@ pub use turn_machine::{
 pub use turns::adapters::minimum_isolated_cli_version;
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
-pub use turns::{StreamEventEnvelope, TurnEngine, TurnSnapshotError, TurnSupervisor};
+pub use turns::{
+    FinishedTurn, MessageSource, OwnerMessages, QuestionAccess, StreamEventEnvelope, TurnEngine,
+    TurnSnapshotError, TurnSupervisor,
+};
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

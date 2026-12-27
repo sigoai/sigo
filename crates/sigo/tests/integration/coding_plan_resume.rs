@@ -217,7 +217,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 3,
+                        protocol_version: 4,
                     },
                     RpcCallOptions::default(),
                 )
@@ -1547,7 +1547,7 @@ exit 1
                 bots_service::methods::GET_BOT,
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 3,
+                    protocol_version: 4,
                 },
                 RpcCallOptions::default(),
             )

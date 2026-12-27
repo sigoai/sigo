@@ -32,21 +32,47 @@ impl TurnEngine {
         bot_id: BotId,
         card_id: DecisionCardId,
         expected_version: u32,
-        answer: Value,
+        mut answer: Value,
         device_label: &str,
+        source: crate::MessageSource,
     ) -> Result<CardAnswer, TurnCommandError> {
         let answered_by = if device_label.trim().is_empty() {
             "This computer".to_owned()
         } else {
             device_label.trim().to_owned()
         };
-        if let Some(card) = self.core.turn_store.get_decision_card(&card_id).await?
-            && card.bot_id == bot_id
-            && card.kind == CONNECTOR_CARD_KIND
-        {
-            return self
-                .answer_connector_card(card, expected_version, &answer, answered_by)
-                .await;
+        let card = self
+            .core
+            .turn_store
+            .get_decision_card(&card_id)
+            .await?
+            .filter(|card| card.bot_id == bot_id);
+        if let Some(card) = card {
+            if matches!(source, crate::MessageSource::ChatAccount { .. })
+                && (card.kind != "question"
+                    || serde_json::from_value::<crate::QuestionAccess>(
+                        card.payload["answerableOn"].clone(),
+                    )
+                    .ok()
+                        != Some(crate::QuestionAccess::Typing)
+                    || card.payload["allowFreeText"] == false)
+            {
+                return Ok(CardAnswer::Rejected {
+                    reason: "trusted_device_required",
+                    detail: Some("Answer this decision on a trusted device.".to_owned()),
+                    card: Some(card),
+                });
+            }
+            if card.kind == CONNECTOR_CARD_KIND {
+                return self
+                    .answer_connector_card(card, expected_version, &answer, answered_by)
+                    .await;
+            }
+            if card.kind == "question"
+                && let Some(fields) = answer.as_object_mut()
+            {
+                fields.insert("source".to_owned(), serde_json::json!(source));
+            }
         }
 
         // Preflight: if this is an Error turn Retry, verify the Bot's model is Ready first.
@@ -302,6 +328,7 @@ impl TurnEngine {
                     card.version,
                     answer,
                     device_label,
+                    crate::MessageSource::TrustedDevice,
                 ))
                 .await?;
                 if let CardAnswer::Answered { bot, .. } = outcome {
@@ -328,6 +355,8 @@ impl TurnEngine {
             turn_id,
             operation_id: op_id,
             display_text: text.to_owned(),
+            source: crate::MessageSource::TrustedDevice,
+            quote: None,
             prompt_text: prompt,
             steered_turn_id: None,
             tainted: false,
@@ -375,7 +404,9 @@ impl TurnEngine {
 
 /// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
 fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
-    if card.kind != "question" || card.payload.get("taskId").is_none() {
+    if card.kind != "question"
+        || (card.payload.get("taskId").is_none() && card.payload["directoryQuestion"] != true)
+    {
         return None;
     }
     let text = answer.get("text").or_else(|| answer.get("label"))?;

@@ -43,6 +43,7 @@ const item = (seq: number) => ({
   botId,
   turnId: "turn_a",
   kind: "user_message" as const,
+  source: { kind: "trusted_device" as const },
   text: `Message ${seq}`,
   createdAt: seq,
 });
@@ -53,7 +54,12 @@ const card: BotDecisionCardView = {
   kind: "question",
   status: "pending",
   version: 1,
-  payload: { title: "Choose", prompt: "Which option?", options: [{ key: "a", label: "A" }] },
+  payload: {
+    answerableOn: "typing",
+    title: "Choose",
+    prompt: "Which option?",
+    options: [{ key: "a", label: "A" }],
+  },
   createdAt: 7,
   updatedAt: 7,
 };

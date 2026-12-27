@@ -263,11 +263,20 @@ export function BotChatTimeline({
           }
           if (item.kind === "user_message") {
             return (
-              <View
-                testID={`bot-msg-user-${item.seq}`}
-                className="max-w-[82%] self-end rounded-[20px] bg-accent px-3.5 py-2.5"
-              >
-                <Text className="text-body text-fg-on-accent">{item.text}</Text>
+              <View className="max-w-[82%] gap-1 self-end">
+                <View
+                  testID={`bot-msg-user-${item.seq}`}
+                  className="rounded-[20px] bg-accent px-3.5 py-2.5"
+                >
+                  <Text className="text-body text-fg-on-accent">{item.text}</Text>
+                </View>
+                {item.source.kind === "chat_account" && (
+                  <Text className="self-end pr-4 text-label text-fg-muted">
+                    via {"\u2068"}
+                    {item.source.label}
+                    {"\u2069"}
+                  </Text>
+                )}
               </View>
             );
           }

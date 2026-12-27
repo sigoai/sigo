@@ -82,7 +82,7 @@ mod tests {
     /// terminal records (ADR-0095). A new revision of the records raises both numbers.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [4]);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [5]);
         assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 

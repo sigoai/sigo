@@ -224,6 +224,7 @@ fn decide_send_message(
     let seq = next_item_seq(state);
     let payload = serde_json::json!({
         "kind": "user_message",
+        "source": crate::MessageSource::TrustedDevice,
         "turnId": turn_id,
         "text": display_text,
     });
@@ -308,6 +309,7 @@ fn decide_steer_message(
     let seq = next_item_seq(state);
     let payload = serde_json::json!({
         "kind": "user_message",
+        "source": crate::MessageSource::TrustedDevice,
         "turnId": turn_id,
         "text": display_text,
         "steered": true,

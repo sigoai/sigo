@@ -22,6 +22,7 @@ function BotDecisionCardGallery() {
         { key: "3", label: "Hold off until I check the logs" },
       ],
       allowFreeText: true,
+      answerableOn: "typing",
     },
     createdAt: 1_000,
     updatedAt: 1_000,

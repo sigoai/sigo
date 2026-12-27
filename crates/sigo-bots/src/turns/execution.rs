@@ -10,6 +10,24 @@ use super::{
 use crate::foreman;
 use sigo_types::id::{BotId, ToolCallId, TurnId};
 
+/// The display text is kept separate from quoted words. A later turn needs the same trust
+/// boundary as the original prompt, even after a restart.
+fn history_text(item: BotConversationItem) -> String {
+    let Ok(payload) = serde_json::from_str::<Value>(&item.payload_json) else {
+        return item.text;
+    };
+    if let Some(quote) = payload["quote"].as_str() {
+        let wrapped = super::wrap_untrusted_content(quote, Some("quoted message"));
+        return format!("{}\n{}", item.text, wrapped.wrapped);
+    }
+    if let Ok(crate::MessageSource::Untrusted { label }) =
+        serde_json::from_value(payload["source"].clone())
+    {
+        return super::wrap_untrusted_content(&item.text, Some(&label)).wrapped;
+    }
+    item.text
+}
+
 impl TurnEngine {
     pub(super) async fn execute_registered_tool(
         &self,
@@ -147,6 +165,25 @@ impl TurnEngine {
         .await
         {
             Ok(answer) => answer,
+            Err(foreman::ForemanError::NeedsDevice(directory)) => {
+                let payload = serde_json::json!({
+                    "title": "Where should this be done?",
+                    "prompt": "Give the full path of the directory on a trusted device.",
+                    "options": [],
+                    "allowFreeText": true,
+                    "answerableOn": crate::QuestionAccess::TrustedDevice,
+                    "directoryQuestion": true,
+                });
+                let intent = format!("directory:{}", directory.display());
+                if !matches!(
+                    self.open_decision_card(bot, "question", &intent, &payload, false)
+                        .await,
+                    Ok(Some(_))
+                ) {
+                    return failed("Sigo could not ask for a directory. Ask the owner to name it on a trusted device.".to_owned());
+                }
+                return failed(foreman::ForemanError::NeedsDevice(directory).to_string());
+            }
             Err(refused) => return failed(refused.to_string()),
         };
         if let Some((task, title)) = answer.place_missing {
@@ -155,6 +192,7 @@ impl TurnEngine {
                 "prompt": format!("Give the full path of the repository or directory for \"{title}\"."),
                 "options": [],
                 "allowFreeText": true,
+                "answerableOn": crate::QuestionAccess::TrustedDevice,
                 "taskId": task.as_str(),
             });
             let intent_key = format!("{}:{task}", foreman::PLACE_QUESTION);
@@ -330,7 +368,7 @@ impl TurnEngine {
             match item.kind.as_str() {
                 "user_message" => messages.push(BrainMessage {
                     role: "user".to_owned(),
-                    text: item.text,
+                    text: history_text(item),
                     tool_name: None,
                     tool_call_id: None,
                 }),
@@ -520,7 +558,7 @@ impl TurnEngine {
             match item.kind.as_str() {
                 "user_message" => messages.push(BrainMessage {
                     role: "user".to_owned(),
-                    text: item.text,
+                    text: history_text(item),
                     tool_name: None,
                     tool_call_id: None,
                 }),

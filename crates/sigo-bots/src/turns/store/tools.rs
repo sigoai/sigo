@@ -274,6 +274,7 @@ impl TurnStore {
                 "kind": "user_message",
                 "turnId": turn_id,
                 "text": text,
+                "source": crate::MessageSource::TrustedDevice,
                 "replyToCardId": card_id,
                 "replyToTitle": title,
             });

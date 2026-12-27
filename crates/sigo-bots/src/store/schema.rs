@@ -389,6 +389,43 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "stopped_agents_are_requests",
         sql: crate::attempts::DROP_QUIET_WAKES,
     },
+    Migration {
+        version: 17,
+        name: "record_message_sources",
+        sql: r#"
+            WITH items AS (
+                SELECT bot_id, seq, turn_id,
+                    row_number() OVER (PARTITION BY bot_id, turn_id ORDER BY seq) AS ordinal
+                FROM bot_conversation_items WHERE kind = 'user_message'
+            ), messages AS (
+                SELECT bot_id, turn_id, content,
+                    row_number() OVER (PARTITION BY bot_id, turn_id ORDER BY seq) AS ordinal
+                FROM bot_turn_messages WHERE role = 'user'
+            ), external AS MATERIALIZED (
+                SELECT items.bot_id, items.seq
+                FROM items JOIN messages USING (bot_id, turn_id, ordinal)
+                WHERE instr(messages.content, '[UNTRUSTED EXTERNAL CONTENT:') > 0
+            )
+            UPDATE bot_conversation_items
+            SET payload_json = json_set(payload_json, '$.source', json(CASE
+                WHEN instr(payload_json, '[UNTRUSTED EXTERNAL CONTENT:') > 0
+                    OR (bot_id, seq) IN (SELECT bot_id, seq FROM external)
+                    THEN '{"kind":"untrusted","label":"External content"}'
+                ELSE '{"kind":"trusted_device"}'
+            END))
+            WHERE kind = 'user_message';
+
+            UPDATE bot_decision_cards
+            SET payload_json = json_set(payload_json, '$.answerableOn', CASE
+                WHEN json_extract(payload_json, '$.taskId') IS NOT NULL THEN 'trusted_device'
+                ELSE 'typing'
+            END),
+            answer_json = CASE WHEN answer_json IS NOT NULL THEN
+                json_set(answer_json, '$.source', json('{"kind":"trusted_device"}'))
+            END
+            WHERE kind = 'question';
+        "#,
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

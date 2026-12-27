@@ -16,6 +16,7 @@ const item = (seq: number) => ({
   botId,
   turnId: "turn_1",
   kind: "user_message" as const,
+  source: { kind: "trusted_device" as const },
   text: `Message ${seq}`,
   createdAt: seq,
 });

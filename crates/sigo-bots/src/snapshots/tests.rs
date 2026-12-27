@@ -250,6 +250,8 @@ impl Computer {
                 turn_id: turn_id.to_owned(),
                 operation_id: format!("op_{turn_id}").parse().unwrap(),
                 display_text: text.to_owned(),
+                source: crate::MessageSource::TrustedDevice,
+                quote: None,
                 prompt_text: text.to_owned(),
                 steered_turn_id: None,
                 tainted,
@@ -771,7 +773,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(5);
+    later["version"] = json!(6);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
@@ -906,7 +908,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(4));
+    assert_eq!(onward["version"], json!(5));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();

@@ -26,7 +26,8 @@ impl TurnEngine {
         bot_id: BotId,
         op_id: OperationId,
         text: &str,
-        untrusted_source: &str,
+        source: super::MessageSource,
+        quote: Option<&str>,
     ) -> Result<SentMessage, TurnCommandError> {
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
@@ -64,22 +65,40 @@ impl TurnEngine {
 
         let now_ms = self.core.now_ms();
         let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
-        let (raw_prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
-            let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
-            (wrapped.wrapped, true, Some(wrapped.source))
-        } else if let Some(skills) = &self.ports.skills
-            && let Some(preprocessed) = skills.preprocess_user_message(&bot_id, text).await
-        {
-            (
-                preprocessed.content,
-                preprocessed.tainted,
-                preprocessed.taint_source,
-            )
-        } else {
-            (text.to_owned(), false, None)
+        let (raw_prompt_text, tainted, taint_source) =
+            if let super::MessageSource::Untrusted { label } = &source {
+                let wrapped = wrap_untrusted_content(text, Some(label));
+                (wrapped.wrapped, true, Some(wrapped.source))
+            } else if let Some(skills) = &self.ports.skills
+                && let Some(preprocessed) = skills.preprocess_user_message(&bot_id, text).await
+            {
+                (
+                    preprocessed.content,
+                    preprocessed.tainted,
+                    preprocessed.taint_source,
+                )
+            } else {
+                (text.to_owned(), false, None)
+            };
+        let source = match source {
+            super::MessageSource::Untrusted { .. } => super::MessageSource::Untrusted {
+                label: taint_source.clone().unwrap_or_default(),
+            },
+            source => source,
         };
         let (display_text, _) = scrub_webhook_tokens(text);
-        let (prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
+        let (mut prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
+        let quote = quote
+            .filter(|q| !q.is_empty())
+            .map(|q| scrub_webhook_tokens(q).0);
+        let (tainted, taint_source) = if let Some(quote) = &quote {
+            let wrapped = wrap_untrusted_content(quote, Some("quoted message"));
+            prompt_text.push('\n');
+            prompt_text.push_str(&wrapped.wrapped);
+            (true, Some(wrapped.source))
+        } else {
+            (tainted, taint_source)
+        };
 
         let steered_turn_id = self.supervisor.steered_turn_id(&bot_id);
 
@@ -89,6 +108,8 @@ impl TurnEngine {
             turn_id,
             operation_id: op_id,
             display_text,
+            source,
+            quote,
             prompt_text,
             steered_turn_id,
             tainted,

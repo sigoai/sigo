@@ -273,6 +273,7 @@ describe("BotsService client", () => {
             createdAt: now,
             payloadJson: JSON.stringify({
               kind: "user_message",
+              source: { kind: "trusted_device" as const },
               id: "item_u1",
               botId: req.botId,
               seq: 3,
@@ -312,6 +313,7 @@ describe("BotsService client", () => {
           createdAt: now,
           payloadJson: JSON.stringify({
             kind: "user_message",
+            source: { kind: "trusted_device" as const },
             id: "item_u2",
             botId: req.botId,
             seq: 4,

@@ -558,6 +558,13 @@ impl TurnEngine {
                     .await;
             }
 
+            if self.finished.receiver_count() > 0 {
+                let _ = self.finished.send(super::FinishedTurn {
+                    bot_id: bot_id.clone(),
+                    turn_id: turn_id.clone(),
+                    reply: trimmed.to_owned(),
+                });
+            }
             if had_part || !trimmed.is_empty() {
                 let rev = self.next_revision();
                 self.emit_event(

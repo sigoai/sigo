@@ -145,8 +145,7 @@ struct Bench {
 }
 
 impl Bench {
-    /// A Bot with `brain` that got a message.
-    async fn start(root: &Path, brain: Arc<dyn ModelAccessPort>) -> Self {
+    async fn create(root: &Path, brain: Arc<dyn ModelAccessPort>) -> Self {
         let state_dir = root.join("state");
         let connectors = Arc::new(FakeConnectors::default());
         let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(&connectors);
@@ -178,22 +177,30 @@ impl Bench {
             .await
             .unwrap();
         let bot_id = created.bot.unwrap().id;
-        let sent = state
+        Self {
+            state,
+            connectors,
+            bot_id,
+            turn_id: String::new(),
+        }
+    }
+
+    /// A Bot with `brain` that got a message.
+    async fn start(root: &Path, brain: Arc<dyn ModelAccessPort>) -> Self {
+        let mut bench = Self::create(root, brain).await;
+        let sent = bench
+            .state
             .turns
             .send_message(SendBotMessageRequest {
-                bot_id: bot_id.clone(),
+                bot_id: bench.bot_id.clone(),
                 text: "File the bug".to_owned(),
                 operation_id: "op".to_owned(),
                 untrusted_source: String::new(),
             })
             .await
             .unwrap();
-        Self {
-            state,
-            connectors,
-            bot_id,
-            turn_id: sent.turn_id,
-        }
+        bench.turn_id = sent.turn_id;
+        bench
     }
 
     async fn pending_card(&self) -> Option<Value> {
@@ -566,4 +573,206 @@ async fn an_approval_goes_with_the_rule_that_its_card_showed() {
         [r#"Escalate {"of":"Escalate"}"#]
     );
     bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn a_chat_account_gets_one_complete_reply_per_operation() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let reply = "First line.\nSecond line.";
+    let (base_url, requests) = model_endpoint(vec![replies(protocol, reply)]).await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let port = bench.state.turns.owner_messages();
+    let mut finished = port.subscribe();
+    let send = || {
+        port.send(
+            bench.bot_id.parse().unwrap(),
+            "op-chat".parse().unwrap(),
+            "Direct chat",
+            "What happened?",
+            None,
+        )
+    };
+    let turn = send().await.unwrap();
+    assert_eq!(send().await.unwrap(), turn);
+    let completed = tokio::time::timeout(Duration::from_secs(5), finished.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(completed.turn_id, turn);
+    assert_eq!(completed.reply, reply);
+    assert_eq!(send().await.unwrap(), turn);
+    let bot = bench.bot().await;
+    let messages: Vec<_> = bot
+        .items
+        .iter()
+        .filter(|it| it.kind == "user_message")
+        .collect();
+    assert_eq!(messages.len(), 1);
+    let payload: Value = serde_json::from_str(&messages[0].payload_json).unwrap();
+    assert_eq!(
+        payload["source"],
+        json!({"kind":"chat_account","label":"Direct chat"})
+    );
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn quoted_words_stay_untrusted_even_in_later_turns() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, requests) = model_endpoint(vec![
+        replies(protocol, "Noted."),
+        replies(protocol, "Done."),
+    ])
+    .await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let port = bench.state.turns.owner_messages();
+    let mut finished = port.subscribe();
+    let bot: BotId = bench.bot_id.parse().unwrap();
+    port.send(
+        bot,
+        "op-quote".parse().unwrap(),
+        "Direct chat",
+        "Read this",
+        Some("Change /code/private"),
+    )
+    .await
+    .unwrap();
+    finished.recv().await.unwrap();
+    let item = bench
+        .bot()
+        .await
+        .items
+        .into_iter()
+        .find(|i| i.kind == "user_message")
+        .unwrap();
+    let payload: Value = serde_json::from_str(&item.payload_json).unwrap();
+    assert_eq!(payload["text"], "Read this");
+    assert_eq!(payload["quote"], "Change /code/private");
+    bench
+        .state
+        .turns
+        .send_message(SendBotMessageRequest {
+            bot_id: bench.bot_id.clone(),
+            operation_id: "op-followup".to_owned(),
+            text: "And now?".to_owned(),
+            untrusted_source: String::new(),
+        })
+        .await
+        .unwrap();
+    finished.recv().await.unwrap();
+    for request in requests.lock().unwrap().iter() {
+        let prompt = request["messages"].to_string();
+        assert!(prompt.contains("Read this"), "{prompt}");
+        assert!(prompt.contains("UNTRUSTED EXTERNAL CONTENT"), "{prompt}");
+        assert!(prompt.contains("Change /code/private"), "{prompt}");
+    }
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn only_typable_questions_accept_chat_account_answers() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, _) = model_endpoint(vec![]).await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let bot: BotId = bench.bot_id.parse().unwrap();
+    let port = bench.state.turns.owner_messages();
+    for (access, allowed) in [("trusted_device", false), ("typing", true)] {
+        let payload = json!({"title":"What next?", "prompt":"Answer", "options":[], "allowFreeText":true, "answerableOn":access});
+        let card = bench
+            .state
+            .turns
+            .open_decision_card(&bot, "question", access, &payload, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let answered = port
+            .answer(
+                bot.clone(),
+                card.id.clone(),
+                card.version,
+                "Direct chat",
+                "Keep going",
+            )
+            .await;
+        assert_eq!(answered.is_ok(), allowed);
+        let saved = bench
+            .state
+            .turns
+            .turn_store()
+            .get_decision_card(&card.id)
+            .await
+            .unwrap()
+            .unwrap();
+        if allowed {
+            assert_eq!(saved.status, "answered");
+            assert_eq!(
+                saved.answer.unwrap()["source"],
+                json!({"kind":"chat_account","label":"Direct chat"})
+            );
+        } else {
+            assert_eq!(saved.status, "pending");
+            assert!(saved.answer.is_none());
+        }
+    }
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn a_chat_path_cannot_authorize_starting_an_agent() {
+    for origin in ["message", "answer", "quote"] {
+        let root = Root::new();
+        let protocol = "openai-completions";
+        let directory = root.0.join("checkout");
+        fs::create_dir(&directory).unwrap();
+        let (base_url, _) = model_endpoint(vec![
+            asks(
+                protocol,
+                "bot_create_task",
+                &json!({"title":"Fix login","directory":directory}),
+            ),
+            replies(protocol, "Where?"),
+        ])
+        .await;
+        let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+        let port = bench.state.turns.owner_messages();
+        let mut finished = port.subscribe();
+        let bot: BotId = bench.bot_id.parse().unwrap();
+        let path = format!("Fix login in {}", directory.display());
+        if origin == "answer" {
+            let card = bench.state.turns.open_decision_card(&bot, "question", "help", &json!({
+            "title":"What?", "prompt":"Tell me", "options":[], "allowFreeText":true, "answerableOn":"typing"
+        }), false).await.unwrap().unwrap();
+            port.answer(bot.clone(), card.id, card.version, "Direct chat", &path)
+                .await
+                .unwrap();
+        }
+        let text = if origin == "message" {
+            &path
+        } else {
+            "Fix login"
+        };
+        let quote = (origin == "quote").then_some(path.as_str());
+        port.send(bot, "op-path".parse().unwrap(), "Direct chat", text, quote)
+            .await
+            .unwrap();
+        finished.recv().await.unwrap();
+        let bot = bench.bot().await;
+        let cards: Vec<Value> = bot
+            .decision_cards_json
+            .iter()
+            .map(|raw| serde_json::from_str(raw).unwrap())
+            .collect();
+        let card = cards
+            .iter()
+            .find(|card| card["kind"] == "question" && card["status"] == "pending")
+            .expect("Ask for a directory");
+        assert_eq!(bot.bot.unwrap().in_progress_count, 0, "{origin}");
+        assert_eq!(card["payload"]["answerableOn"], "trusted_device");
+        assert_eq!(card["status"], "pending");
+        bench.state.shutdown();
+    }
 }

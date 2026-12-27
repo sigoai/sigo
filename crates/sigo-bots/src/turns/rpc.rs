@@ -41,7 +41,19 @@ impl TurnEngine {
             return Err(invalid_request("untrustedSource exceeds 160 characters."));
         }
         let sent = self
-            .submit_message(bot_id, op_id, text, untrusted_source)
+            .submit_message(
+                bot_id,
+                op_id,
+                text,
+                if untrusted_source.is_empty() {
+                    super::MessageSource::TrustedDevice
+                } else {
+                    super::MessageSource::Untrusted {
+                        label: untrusted_source.to_owned(),
+                    }
+                },
+                None,
+            )
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(SendBotMessageResponse {
@@ -124,6 +136,7 @@ impl TurnEngine {
                 req.expected_version,
                 answer,
                 &req.device_label,
+                crate::MessageSource::TrustedDevice,
             )
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;

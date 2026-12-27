@@ -10,7 +10,7 @@ use sigo_types::id::{BotId, TaskId};
 use thiserror::Error;
 use uuid::Uuid;
 
-use super::named_places::is_named_by_owner;
+use super::named_places::{Naming, naming};
 use super::requests::{BadAnswer, ToBot, Took, answer_of_bot};
 use super::state;
 use super::terminals::TerminalCallError;
@@ -92,6 +92,8 @@ pub(crate) enum ForemanError {
         .0.display()
     )]
     NotNamed(PathBuf),
+    #[error("The owner must name this directory on a trusted device. Sigo has asked them.")]
+    NeedsDevice(PathBuf),
     #[error("{0}")]
     Refused(#[from] AttemptsError),
     #[error("Give exactly one of option, reply, passToOwner and wait.")]
@@ -478,12 +480,14 @@ impl Foreman<'_> {
         let WorkDirectory::Named(directory) = place else {
             return Ok(());
         };
-        if is_sigos(state_dir, directory).await
-            || is_named_by_owner(&self.work.attempts, self.bot, directory).await?
-        {
+        if is_sigos(state_dir, directory).await {
             return Ok(());
         }
-        Err(ForemanError::NotNamed(directory.clone()))
+        match naming(&self.work.attempts, self.bot, directory).await? {
+            Naming::Trusted => Ok(()),
+            Naming::NeedsDevice => Err(ForemanError::NeedsDevice(directory.clone())),
+            Naming::Missing => Err(ForemanError::NotNamed(directory.clone())),
+        }
     }
 
     async fn create(

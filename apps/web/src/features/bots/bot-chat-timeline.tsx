@@ -169,20 +169,26 @@ export function BotChatTimeline({
         }
         if (item.kind === "user_message") {
           return (
-            <div
-              key={item.id}
-              data-slot="bot-user-message"
-              data-steered={item.steered ? "true" : undefined}
-              data-reply-card={item.replyToCardId}
-              className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
-            >
-              {item.replyToCardId && (
-                <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
-                  <Reply aria-hidden="true" className="size-3 flex-none" />
-                  <span>{item.replyToTitle ?? "Quoted decision"}</span>
+            <div key={item.id} className="flex max-w-[78%] flex-col gap-1 self-end">
+              <div
+                data-slot="bot-user-message"
+                data-steered={item.steered ? "true" : undefined}
+                data-reply-card={item.replyToCardId}
+                className="flex flex-col gap-1 rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
+              >
+                {item.replyToCardId && (
+                  <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
+                    <Reply aria-hidden="true" className="size-3 flex-none" />
+                    <span>{item.replyToTitle ?? "Quoted decision"}</span>
+                  </span>
+                )}
+                <span>{item.text}</span>
+              </div>
+              {item.source.kind === "chat_account" && (
+                <span className="self-end pr-4 text-label text-fg-subtle">
+                  via <bdi>{item.source.label}</bdi>
                 </span>
               )}
-              <span>{item.text}</span>
             </div>
           );
         }

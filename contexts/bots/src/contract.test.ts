@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 
 import {
   BOT_CONVERSATION_STARTERS,
+  botConversationItemSchema,
+  botDecisionCardViewSchema,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   createDefaultBotGuardrails,
@@ -130,6 +132,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
         ...baseItems,
         {
           kind: "user_message",
+          source: { kind: "trusted_device" as const },
           id: "u1",
           botId: "bot_1",
           seq: 3,
@@ -200,4 +203,37 @@ test("default responder issues bot_update_memory tool calls for remember request
     toolNames: ["bot_update_memory"],
   });
   expect(step2.kind).toBe("text");
+});
+
+test("a chat account stays visible on the owner's message and answer", () => {
+  const source = { kind: "chat_account", label: "Direct chat" };
+  const common = { id: "u1", botId: "bot_1", createdAt: 1000 };
+  const item = {
+    ...common,
+    kind: "user_message",
+    seq: 1,
+    turnId: "t1",
+    text: "Tell me",
+    quote: "Other words",
+    source,
+  };
+  expect(botConversationItemSchema.parse(item)).toEqual(item);
+  const card = botDecisionCardViewSchema.parse({
+    ...common,
+    kind: "question",
+    status: "answered",
+    version: 2,
+    updatedAt: 2000,
+    payload: {
+      title: "Which?",
+      prompt: "Choose",
+      options: [],
+      allowFreeText: true,
+      answerableOn: "typing",
+    },
+    answer: { kind: "text", text: "This one", source },
+    answeredBy: "Direct chat",
+  });
+  expect(card).toMatchObject({ payload: { answerableOn: "typing" }, answer: { source } });
+  expect(formatDecisionResolvedLine(card).text).toContain("via \u2068Direct chat\u2069");
 });
