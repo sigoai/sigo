@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import {
+  BOARD_COLUMN_WIDTH_CLASS,
   BoardColumnHeader,
   BoardColumnHeading,
   BoardClosedColumns,
@@ -148,13 +149,7 @@ export function TaskBoardSwimlanes({
                 <span className="sr-only">{column.name}</span>
               </button>
             ) : (
-              <div
-                key={column.id}
-                className={cn(
-                  "w-[13.333333rem] flex-none",
-                  column.group.dimension.startsWith("label") && "w-59",
-                )}
-              >
+              <div key={column.id} className={BOARD_COLUMN_WIDTH_CLASS}>
                 <BoardColumnHeader
                   column={column}
                   statuses={statuses}

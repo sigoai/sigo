@@ -97,7 +97,7 @@ function VirtualColumnCards({
     estimateSize,
     rangeExtractor,
     overscan: 5,
-    initialRect: { width: 200, height: 640 },
+    initialRect: { width: 320, height: 640 },
   });
   useLayoutEffect(() => {
     if (!revealTaskId) return;

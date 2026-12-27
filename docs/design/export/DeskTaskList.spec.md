@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:e5e14cb8623eb74f`
+- Source hash: `sha256:f49356df58645bab`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -564,6 +564,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
                         - svg
                     - “{{r.key}}”
+                    - if `{{r.parentTitle}}`
+                      - svg
+                      - “{{r.parentTitle}}”
                     - if `{{r.bot}}`
                       - component **MarkIcon**
                     - if `{{r.owner}}`
@@ -573,7 +576,6 @@ Only semantic elements, control flow (if / each) and component references are ke
                         - span role=“img” aria-label=“Needs you” title=“Needs you”
                       - if `{{r.runs}}`
                         - component **StateMark**
-                    - if `{{r.parentTitle}}` “{{r.parentTitle}}”
                     - “{{r.title}}”
                     - if `{{r.hasFacts}}`
                       - each `{{r.labels}}` as `l` “{{l.name}}”

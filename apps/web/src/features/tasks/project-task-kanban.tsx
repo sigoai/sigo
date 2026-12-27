@@ -12,6 +12,7 @@ import type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 import { BoardCardMoveMenu } from "./task-board-card-move-menu.tsx";
 import { TaskBoardColumnCards } from "./task-board-column-cards.tsx";
 import {
+  BOARD_COLUMN_WIDTH_CLASS,
   BoardColumnHeader,
   BoardColumnMoveFeedback,
   BoardGap,
@@ -221,14 +222,14 @@ export function ProjectTaskKanban({
         key={id}
         id={id}
         name={column.laneName ? `${column.laneName}, ${name}` : name}
-        // 13.333333rem at the 15px app root equals the designed 200px card column without a raw px literal.
         className={cn(
-          "flex min-h-0 w-[13.333333rem] flex-none flex-col rounded-card bg-fill-faint",
+          "flex min-h-0 flex-col rounded-card bg-fill-faint",
+          BOARD_COLUMN_WIDTH_CLASS,
           inLane && "max-h-96 min-h-14 pt-1.5",
-          column.group.dimension.startsWith("label") && (inLane ? "w-59" : "w-59 max-w-[45%]"),
           column.group.dimension.startsWith("label") &&
             column.group.value === null &&
-            "border-s border-line-hair",
+            // Without lanes this column stays at the right edge, so it leaves room for the others.
+            cn("border-s border-line-hair", !inLane && "max-w-[45%]"),
           active && result?.allowed && "ring-1 ring-accent ring-inset",
           result && !result.allowed && (!sortedSource || active) && "opacity-50",
         )}

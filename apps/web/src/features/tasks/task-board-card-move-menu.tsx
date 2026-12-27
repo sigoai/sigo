@@ -103,7 +103,7 @@ export function BoardCardMoveMenu(props: TaskMoveMenuProps) {
         <button
           type="button"
           aria-label={labels ? `Move ${task.title} to another label column` : `Move ${task.title}`}
-          className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted opacity-0 transition-opacity outline-none group-focus-within/card:opacity-100 group-hover/card:opacity-100 hover:bg-fill-regular focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:opacity-100 pointer-coarse:opacity-100"
         >
           <Ellipsis aria-hidden="true" className="size-4" />
         </button>
