@@ -36,8 +36,7 @@ struct Parameters {
 
 #[derive(Deserialize)]
 struct SentMessage {
-    #[serde(rename = "message_id")]
-    _message_id: i64,
+    message_id: i64,
 }
 
 #[derive(Deserialize)]
@@ -210,15 +209,15 @@ impl Telegram {
         &self,
         token: &SecretString,
         message: crate::messages::Outbound<'_>,
-    ) -> Result<()> {
+    ) -> Result<i64> {
         let mut body = json!({"chat_id": message.recipient, "text": message.text});
         if !message.entities.is_empty() {
             body.as_object_mut()
                 .ok_or(Error::Storage)?
                 .insert("entities".to_owned(), json!(message.entities));
         }
-        let _: SentMessage = self.call(token, "sendMessage", body).await?;
-        Ok(())
+        let sent: SentMessage = self.call(token, "sendMessage", body).await?;
+        Ok(sent.message_id)
     }
 
     pub(crate) async fn poll(

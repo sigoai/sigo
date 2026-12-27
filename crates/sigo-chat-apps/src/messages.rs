@@ -13,6 +13,7 @@ pub(crate) struct Inbound {
     pub sender: i64,
     pub text: String,
     pub forwarded: bool,
+    pub reply_to: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +35,7 @@ struct Message {
     chat: Chat,
     text: String,
     date: i64,
+    reply_to_message: Option<Value>,
 }
 
 impl Inbound {
@@ -59,7 +61,14 @@ impl Inbound {
         {
             return None;
         }
+        let reply_to = message.reply_to_message.and_then(|quoted| {
+            if quoted["chat"]["id"].as_i64() != Some(sender) {
+                return None;
+            }
+            quoted["message_id"].as_i64()
+        });
         Some(Self {
+            reply_to,
             sender,
             text: message.text,
             forwarded,

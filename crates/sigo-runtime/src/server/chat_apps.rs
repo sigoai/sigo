@@ -3,9 +3,10 @@ use super::{
     RuntimeLifecycle, RuntimeStatePublisher, SqliteStore, SystemClock,
 };
 use sigo_chat_apps::{ChatApps, Host, Telegram};
+use sigo_service_client::RuntimeRelay;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, OperationId, TurnId},
+    id::{BotId, DecisionCardId, OperationId, TurnId},
     time::Clock,
 };
 
@@ -13,6 +14,7 @@ struct Ports {
     bots: Option<Arc<BotsServiceState>>,
     activity: RuntimeActivityTracker,
     publisher: RuntimeStatePublisher,
+    relay: Arc<dyn RuntimeRelay>,
 }
 
 impl Host for Ports {
@@ -72,6 +74,51 @@ impl Host for Ports {
         })
     }
 
+    fn answer<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+        version: u32,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<bool, sigo_chat_apps::Error>> {
+        Box::pin(async move {
+            let bots = self
+                .bots
+                .as_ref()
+                .ok_or(sigo_chat_apps::Error::Unavailable)?;
+            let result = bots
+                .turns
+                .owner_messages()
+                .answer(bot.clone(), card.clone(), version, "Telegram", text)
+                .await;
+            match result {
+                Ok(()) => Ok(true),
+                Err(error)
+                    if matches!(
+                        error.kind,
+                        sigo_types::error::ErrorKind::FailedPrecondition
+                            | sigo_types::error::ErrorKind::InvalidArgument
+                    ) =>
+                {
+                    Ok(false)
+                }
+                Err(_) => Err(sigo_chat_apps::Error::Unavailable),
+            }
+        })
+    }
+
+    fn decision_link<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(sigo_service_client::decision_link(
+            self.relay.as_ref(),
+            bot,
+            card,
+        ))
+    }
+
     fn changed(&self) {
         self.publisher.notify();
     }
@@ -92,11 +139,16 @@ pub(super) async fn open(
     activity: RuntimeActivityTracker,
     bots: Option<&BotsServices>,
     publisher: RuntimeStatePublisher,
+    relay: Arc<dyn RuntimeRelay>,
 ) -> Result<ChatApps, DomainError> {
+    let notices = publisher.decision_notices(&lifecycle.tracker, lifecycle.runtime_token.clone());
+    #[cfg(test)]
+    let relay = lifecycle.relay.clone().unwrap_or(relay);
     let ports = Ports {
         bots: bots.map(|b| Arc::clone(&b.state)),
         activity,
         publisher,
+        relay,
     };
     let telegram = Telegram::new().map_err(DomainError::from)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -121,6 +173,7 @@ pub(super) async fn open(
         clock,
         Arc::new(ports),
         sigo_chat_apps::Lifecycle {
+            notices,
             tracker: lifecycle.tracker.clone(),
             stop: lifecycle.runtime_token.clone(),
         },

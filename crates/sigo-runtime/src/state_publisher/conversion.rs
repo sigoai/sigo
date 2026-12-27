@@ -196,15 +196,21 @@ fn task_ask(task: &LocalTask, decision: &Decision) -> Option<TaskAsk> {
     }
 }
 
-impl From<&Alert> for RuntimeBotPushAlert {
-    fn from(alert: &Alert) -> Self {
-        let card_id = match &alert.source {
+impl AlertSource {
+    pub(super) fn card_id(&self) -> String {
+        match self {
             AlertSource::Pairing(id) => format!("pairing:{id}"),
             AlertSource::Decision(card) => card.to_string(),
             AlertSource::Task(task, name) => format!("task:{task}:{name}"),
             AlertSource::RoutineTurn(routine, turn) => format!("routine:{routine}:{turn}"),
             AlertSource::RoutineOutput(routine, output) => format!("routine:{routine}:{output}"),
-        };
+        }
+    }
+}
+
+impl From<&Alert> for RuntimeBotPushAlert {
+    fn from(alert: &Alert) -> Self {
+        let card_id = alert.source.card_id();
         Self {
             key: format!("bot:{}:{}:{card_id}", alert.environment_id, alert.bot_id),
             category: alert.category.to_owned(),
@@ -423,6 +429,29 @@ mod tests {
                 .map(Into::into)
                 .collect()
         };
+        let bot = iris(false);
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let mut asks = shown_task(&task).unwrap();
+        asks.asks.push(TaskAsk {
+            category: "delivery",
+            name: "r3".to_owned(),
+            subtitle: "delivery",
+            line: "Ready for your review.".to_owned(),
+            since: 8,
+        });
+        let mut decisions = build_alerts(&"env".parse().unwrap(), &bots, &[], &[asks], &[]);
+        decisions[0].tail.clear();
+        let question = decisions[0].decision_notice().unwrap();
+        assert_eq!(question.card.as_str(), "task:t1:request:q1");
+        assert_eq!(question.summary, "Fix the login page · question");
+        assert!(matches!(
+            question.source,
+            sigo_chat_apps::NoticeSource::Task
+        ));
+        let review = decisions[2].decision_notice().unwrap();
+        assert_eq!(review.kind, "Review");
+        assert_eq!(review.card.as_str(), "task:t1:r3");
+        assert!(matches!(review.source, sigo_chat_apps::NoticeSource::Task));
         let shown: Vec<_> = alerts(&task, &iris(false))
             .into_iter()
             .map(|it| {

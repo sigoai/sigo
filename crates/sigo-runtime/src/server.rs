@@ -61,6 +61,10 @@ pub struct RuntimeLifecycle {
     clock: Option<Arc<sigo_types::time::FakeClock>>,
     #[cfg(test)]
     model: Option<Arc<dyn sigo_bots::ModelAccessPort>>,
+    #[cfg(test)]
+    turns: Arc<std::sync::OnceLock<sigo_bots::TurnEngine>>,
+    #[cfg(test)]
+    relay: Option<Arc<dyn sigo_service_client::RuntimeRelay>>,
 }
 
 impl Default for RuntimeLifecycle {
@@ -95,6 +99,10 @@ impl RuntimeLifecycle {
             clock: None,
             #[cfg(test)]
             model: None,
+            #[cfg(test)]
+            turns: Arc::default(),
+            #[cfg(test)]
+            relay: None,
         }
     }
 }
@@ -411,6 +419,10 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         publish_readiness_on_change(&lifecycle, &bots.state, model_access);
     }
 
+    #[cfg(test)]
+    if let Some(bots) = bots_services.ready() {
+        let _ = lifecycle.turns.set(bots.state.turns.clone());
+    }
     lifecycle.publish_owner_messages(bots_services.ready());
     let (bot_events_notify, state_publisher) = start_publishers(
         &config,
@@ -431,6 +443,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 activity.clone(),
                 bots_services.ready(),
                 state_publisher.clone(),
+                host.clone(),
             )
             .await
         })
