@@ -8,13 +8,7 @@ import {
   type DelegatedAnswerView,
 } from "./agent-request-view.ts";
 import { formatBotRelativeTime } from "./bot-helpers.ts";
-import {
-  missingChanges,
-  type CapturedChanges,
-  type ChecklistCheck,
-  type DeliveryChanges,
-  type DeliveryEvidence,
-} from "./delivery-evidence.ts";
+import { missingChanges, type CapturedChanges, type DeliveryChanges } from "./delivery-evidence.ts";
 import type {
   FailedQuestionView,
   FailureAnswer,
@@ -29,9 +23,9 @@ import type {
   TaskAttempt,
   TaskDeliveryRevision,
 } from "./local-tasks.ts";
+import { checklistItems } from "./review-checklist.ts";
 import type {
   AnswerDelivery,
-  ChecklistItemView,
   ComputerOfflineView,
   LeftoverAnswer,
   LeftoverChangesView,
@@ -124,7 +118,7 @@ export function reviewView(
     revision: revision.number,
     waiting: formatBotRelativeTime(revision.presentedAt, context.now),
     agentSummary: revision.summary,
-    checklist: checklistItems(task, attempt, evidence),
+    checklist: checklistItems(task, revision),
     changes:
       attempt && evidence
         ? changesView(evidence.changes, lentChangesNote(attempt))
@@ -133,48 +127,6 @@ export function reviewView(
     review: reviewState(task, revision, context, screen),
     ...(place && { resultPlace: place }),
   };
-}
-
-function checklistItems(
-  task: LocalTask,
-  attempt: TaskAttempt | undefined,
-  evidence: DeliveryEvidence | undefined,
-): readonly ChecklistItemView[] {
-  const checks = evidence?.checks ?? [];
-  const checked = new Set(checks.map(({ item }) => item));
-  const added = task.checklist.filter((item) => !checked.has(item));
-  const older = attempt !== undefined && attempt.requirementsVersion < task.requirementsVersion;
-  const late = older && checks.length > 0 ? "You added this after the work started." : undefined;
-  return [...checks.map(checkView), ...added.map((text) => notVerified(text, late))].map(
-    (item, index): ChecklistItemView =>
-      Object.assign(item, {
-        id: String(index),
-        ...(item.verdict === "not_verified" && evidence?.preview && { inPreview: true }),
-      }),
-  );
-}
-
-type Unidentified<Item> = Item extends unknown ? Omit<Item, "id"> : never;
-
-function notVerified(text: string, reason: string | undefined): Unidentified<ChecklistItemView> {
-  return { text, verdict: "not_verified", ...(reason && { reason }) };
-}
-
-function checkView({
-  item,
-  finding,
-  note,
-  basis,
-}: ChecklistCheck): Unidentified<ChecklistItemView> {
-  if (finding === "not_verified") return notVerified(item, note);
-  const shows = basis
-    ? basis.kind === "command"
-      ? `${basis.command}: ${basis.ending}`
-      : `Changed file: ${basis.path}`
-    : undefined;
-  // Only a not met item may have nothing but the words of the Bot.
-  const words = [shows, note].filter(Boolean).join(" \u00b7 ");
-  return { text: item, verdict: finding, basis: words || "The Bot gave no reason." };
 }
 
 function changesView(changes: DeliveryChanges, note: string | undefined): ReviewChangesView {

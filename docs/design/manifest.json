@@ -5482,7 +5482,7 @@
         "platform": "desk",
         "place": "chat",
         "state": "open",
-        "checks": "met|notMet|many|none"
+        "checks": "met|notMet|many|secondRound|none"
       },
       "platform": "desktop",
       "target": {
@@ -5628,7 +5628,7 @@
         "platform": "ios",
         "place": "chat",
         "state": "open",
-        "checks": "met|notMet|many|none"
+        "checks": "met|notMet|many|secondRound|none"
       },
       "platform": "ios",
       "target": {
@@ -5759,7 +5759,7 @@
         "platform": "android",
         "place": "chat",
         "state": "open",
-        "checks": "met|notMet|many|none"
+        "checks": "met|notMet|many|secondRound|none"
       },
       "platform": "android",
       "target": {

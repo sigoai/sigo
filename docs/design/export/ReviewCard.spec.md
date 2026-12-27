@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:860b9cc77fcbef6f`
+- Source hash: `sha256:d430e9656f43cd5a`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -19,7 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | desk / ios / android | "desk" |
 | `place` | enum | chat / needsYou / home | "chat" |
 | `state` | enum | open / note / sending / notSent / offline / offlineNotSent / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed | "open" |
-| `checks` | enum | met / unverified / notMet / many / none | "unverified" |
+| `checks` | enum | met / unverified / notMet / many / secondRound / none | "unverified" |
 | `repository` | boolean | true / false | true |
 | `lent` | boolean | true / false | false |
 | `pictures` | boolean | true / false | false |
@@ -33,7 +33,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desk, place=chat / needsYou, state=open, checks=unverified | desktop | partial | 0 |
 | platform=desk, place=chat / needsYou, state=offline / superseded, checks=unverified | desktop | partial | 0 |
-| platform=desk, place=chat, state=open, checks=met / notMet / many / none | desktop | partial | 0 |
+| platform=desk, place=chat, state=open, checks=met / notMet / many / secondRound / none | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, repository=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, lent=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, pictures=true / false | desktop | partial | 0 |
@@ -43,7 +43,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, place=chat, state=leftover / discard | desktop | partial | 0 |
 | platform=desk, place=chat / needsYou, state=open, focused=true / false | desktop | partial | 0 |
 | platform=ios, place=chat / home, state=open / offline / superseded, checks=unverified | ios | partial | 0 |
-| platform=ios, place=chat, state=open, checks=met / notMet / many / none | ios | partial | 0 |
+| platform=ios, place=chat, state=open, checks=met / notMet / many / secondRound / none | ios | partial | 0 |
 | platform=ios, place=chat, state=open, repository=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, lent=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, pictures=true / false | ios | partial | 0 |
@@ -52,7 +52,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, place=chat, state=leftover / discard | ios | partial | 0 |
 | platform=ios, place=chat, state=loading | ios | partial | 0 |
 | platform=android, place=chat / home, state=open / offline / superseded, checks=unverified | android | partial | 0 |
-| platform=android, place=chat, state=open, checks=met / notMet / many / none | android | partial | 0 |
+| platform=android, place=chat, state=open, checks=met / notMet / many / secondRound / none | android | partial | 0 |
 | platform=android, place=chat, state=open, repository=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, lent=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, pictures=true / false | android | partial | 0 |
@@ -83,6 +83,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=desk, place=chat, state=open, checks=notMet | light | `ReviewCard/platform-desk__place-chat__state-open__checks-notMet.light.png` |
 | platform=desk, place=chat, state=open, checks=many | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-many.dark.png` |
 | platform=desk, place=chat, state=open, checks=many | light | `ReviewCard/platform-desk__place-chat__state-open__checks-many.light.png` |
+| platform=desk, place=chat, state=open, checks=secondRound | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-secondRound.dark.png` |
+| platform=desk, place=chat, state=open, checks=secondRound | light | `ReviewCard/platform-desk__place-chat__state-open__checks-secondRound.light.png` |
 | platform=desk, place=chat, state=open, checks=none | dark | `ReviewCard/platform-desk__place-chat__state-open__checks-none.dark.png` |
 | platform=desk, place=chat, state=open, checks=none | light | `ReviewCard/platform-desk__place-chat__state-open__checks-none.light.png` |
 | platform=desk, place=chat, state=open, repository=true | dark | `ReviewCard/platform-desk__place-chat__state-open__repository-true.dark.png` |
@@ -155,6 +157,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=ios, place=chat, state=open, checks=notMet | light | `ReviewCard/platform-ios__place-chat__state-open__checks-notMet.light.png` |
 | platform=ios, place=chat, state=open, checks=many | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-many.dark.png` |
 | platform=ios, place=chat, state=open, checks=many | light | `ReviewCard/platform-ios__place-chat__state-open__checks-many.light.png` |
+| platform=ios, place=chat, state=open, checks=secondRound | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-secondRound.dark.png` |
+| platform=ios, place=chat, state=open, checks=secondRound | light | `ReviewCard/platform-ios__place-chat__state-open__checks-secondRound.light.png` |
 | platform=ios, place=chat, state=open, checks=none | dark | `ReviewCard/platform-ios__place-chat__state-open__checks-none.dark.png` |
 | platform=ios, place=chat, state=open, checks=none | light | `ReviewCard/platform-ios__place-chat__state-open__checks-none.light.png` |
 | platform=ios, place=chat, state=open, repository=true | dark | `ReviewCard/platform-ios__place-chat__state-open__repository-true.dark.png` |
@@ -219,6 +223,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=android, place=chat, state=open, checks=notMet | light | `ReviewCard/platform-android__place-chat__state-open__checks-notMet.light.png` |
 | platform=android, place=chat, state=open, checks=many | dark | `ReviewCard/platform-android__place-chat__state-open__checks-many.dark.png` |
 | platform=android, place=chat, state=open, checks=many | light | `ReviewCard/platform-android__place-chat__state-open__checks-many.light.png` |
+| platform=android, place=chat, state=open, checks=secondRound | dark | `ReviewCard/platform-android__place-chat__state-open__checks-secondRound.dark.png` |
+| platform=android, place=chat, state=open, checks=secondRound | light | `ReviewCard/platform-android__place-chat__state-open__checks-secondRound.light.png` |
 | platform=android, place=chat, state=open, checks=none | dark | `ReviewCard/platform-android__place-chat__state-open__checks-none.dark.png` |
 | platform=android, place=chat, state=open, checks=none | light | `ReviewCard/platform-android__place-chat__state-open__checks-none.light.png` |
 | platform=android, place=chat, state=open, repository=true | dark | `ReviewCard/platform-android__place-chat__state-open__repository-true.dark.png` |
@@ -332,6 +338,8 @@ Only semantic elements, control flow (if / each) and component references are ke
               - svg
             - “{{c.text}}”
             - “{{c.how}}”
+            - if `{{c.whole}}`
+              - pre “{{c.whole}}”
             - if `{{c.below}}`
               - button type=“button” “{{c.below}}”
             - “{{c.result}}”
@@ -480,11 +488,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm test pay-safari: 14 passed”
 - “Chrome and Firefox behave as before”
 - “pnpm test:e2e checkout: 38 passed”
+- “cat > pay-safari.spec.ts <<'E'”
+- “Verified in r1, not repeated”
+- “…: 14 passed”
+- “Hide the command”
+- “test('opens within 300 ms', payWindowOpens); E pnpm test pay-safari”
+- “The same command as for “The pay window opens within 300 ms in Safari 17”: 14 passed”
 - “pnpm test pay-label: 6 passed”
 - “The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark”
 - “Yen amounts have no decimals”
-- “without a checklist”
 - “with 1 item not verified”
+- “without a checklist”
 - “with 1 item not met and 1 not verified”
 - “with 1 item not met and 3 not verified”
 - “Accepted”
