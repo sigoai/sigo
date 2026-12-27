@@ -66,6 +66,11 @@ impl RuntimeLifecycle {
         self.owner_messages.subscribe()
     }
 
+    fn publish_owner_messages(&self, bots: Option<&BotsServices>) {
+        self.owner_messages
+            .send_replace(bots.map(|bots| bots.state.turns.owner_messages()));
+    }
+
     pub fn new() -> Self {
         let runtime_token = CancellationToken::new();
         Self {
@@ -327,11 +332,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         publish_readiness_on_change(&lifecycle, &bots.state, model_access);
     }
 
-    lifecycle.owner_messages.send_replace(
-        bots_services
-            .ready()
-            .map(|bots| bots.state.turns.owner_messages()),
-    );
+    lifecycle.publish_owner_messages(bots_services.ready());
     let bot_events_notify = Arc::new(Notify::new());
     let state_publisher = RuntimeStatePublisher::new(
         config.state_dir.clone(),
