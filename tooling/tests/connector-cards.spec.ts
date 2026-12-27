@@ -3,10 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  createBotResponseSchema,
-  getBotResponseSchema,
-} from "../../contexts/bots/src/contract.ts";
+import { createBotResponseSchema, getBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import {
   connectorServerEnv,
