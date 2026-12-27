@@ -370,13 +370,19 @@ mod tests {
             })
         };
         let all = ["mcp__sigo__bot_create_task", "mcp__sigo__github_search"];
-        assert!(denied_at_start(&init("connected", &all), &declared).is_empty());
+        assert_eq!(
+            denied_at_start(&init("connected", &all), &declared),
+            [""; 0]
+        );
         assert_eq!(
             denied_at_start(&init("connected", &all[1..]), &declared),
             ["bot_create_task"]
         );
-        assert!(denied_at_start(&init("pending", &[]), &declared).is_empty());
-        assert!(denied_at_start(&serde_json::json!({ "type": "system" }), &declared).is_empty());
+        assert_eq!(denied_at_start(&init("pending", &[]), &declared), [""; 0]);
+        assert_eq!(
+            denied_at_start(&serde_json::json!({ "type": "system" }), &declared),
+            [""; 0]
+        );
     }
 
     #[test]
@@ -390,7 +396,10 @@ mod tests {
             ],
         });
         assert_eq!(denied_calls(&result), ["bot_create_task"]);
-        assert!(denied_calls(&serde_json::json!({ "type": "result" })).is_empty());
+        assert_eq!(
+            denied_calls(&serde_json::json!({ "type": "result" })),
+            [""; 0]
+        );
     }
 
     #[test]
