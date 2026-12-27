@@ -3,16 +3,17 @@ import {
   changedFileNames,
   checklistView,
   computerLabel,
+  COPY_RESULT_PLACE,
   fileCountLabel,
   NO_CHECKLIST,
   noDiffText,
   offlineNotice,
-  resultFolderText,
   reviewLine,
   unprovenMark,
   VERDICT_LABEL,
   verdictBasis,
   type ChecklistItemView,
+  type ResultPlace,
   type ReviewAnswer,
   type ReviewPictureView,
   type ReviewView,
@@ -174,21 +175,27 @@ export function ReviewCard({
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
       />
-      {review.resultFolder !== undefined && <ResultFolder folder={review.resultFolder} />}
+      {review.resultPlace && <ResultLine place={review.resultPlace} />}
       {expanded && card}
     </View>
   );
 }
 
-/** Where an accepted result is that is on no branch. The folder is on the computer, not on the phone. */
-function ResultFolder({ folder }: { readonly folder: string }) {
+/** Where an accepted result is. Its folder and its branch are on the computer, not on the phone. */
+function ResultLine({ place: { text, copy: target } }: { readonly place: ResultPlace }) {
   const { copy, isCopied, error } = useCopy();
   return (
     <View>
-      <Text className="text-body text-fg-muted">{resultFolderText(folder)}</Text>
-      <CardSmallButton onPress={() => copy(folder)}>
-        {isCopied(folder) ? "Copied" : error === folder ? "Could not copy" : "Copy path"}
-      </CardSmallButton>
+      <Text className="text-body text-fg-muted">{text}</Text>
+      {target && (
+        <CardSmallButton onPress={() => copy(target.value)}>
+          {isCopied(target.value)
+            ? "Copied"
+            : error === target.value
+              ? "Could not copy"
+              : COPY_RESULT_PLACE[target.what]}
+        </CardSmallButton>
+      )}
     </View>
   );
 }

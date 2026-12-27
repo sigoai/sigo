@@ -344,12 +344,18 @@ impl ModelAccessPort for CliModelAccess {
         &'a self,
         _bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        let is_claude = self.executable.ends_with("claude");
+        let (adapter, cli_kind, model_id) = if is_claude {
+            ("claude-agent-sdk", "claude", "claude-sonnet-4-5")
+        } else {
+            ("codex-app-server", "codex", "gpt-5-codex")
+        };
         Box::pin(async move {
             Ok(ResolvedModelTarget::SubscriptionCli {
-                adapter: "codex-app-server".to_owned(),
-                cli_kind: "codex".to_owned(),
+                adapter: adapter.to_owned(),
+                cli_kind: cli_kind.to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
-                model_id: "gpt-5-codex".parse().unwrap(),
+                model_id: model_id.parse().unwrap(),
                 effort: None,
             })
         })

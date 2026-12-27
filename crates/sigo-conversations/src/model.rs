@@ -281,6 +281,8 @@ pub(crate) struct PermissionEntry {
     pub question: String,
     pub command: Option<String>,
     pub files: Vec<PermissionFile>,
+    /// `files` is not all that would change.
+    pub cut: bool,
     pub at: i64,
 }
 

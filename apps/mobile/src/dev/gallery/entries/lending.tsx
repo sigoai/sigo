@@ -164,7 +164,15 @@ export const lendingGalleryEntries: readonly GalleryEntry[] = [
     states: [
       { label: "state=reading", render: () => renderTask({ phase: "reading", time: "just now" }) },
       { label: "state=draft", render: () => renderTask({}) },
-      { label: "state=takenBack", render: () => renderTask({ phase: "taken_back" }) },
+      { label: "state=takenBack", render: () => renderTask({ phase: "ended" }) },
+      {
+        label: "state=lost",
+        render: () =>
+          renderTask({
+            phase: "ended",
+            says: "The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.",
+          }),
+      },
       {
         label: "state=taskOffline",
         render: () =>

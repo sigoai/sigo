@@ -286,7 +286,12 @@ fn letter(
         _ => Words::Nudge,
     };
     Ok(Letter {
-        terminal: BotsTerminal::new(&pending.bot, bot_name, &state.terminal),
+        terminal: BotsTerminal::new(
+            &pending.bot,
+            bot_name,
+            &state.terminal,
+            Attempts::lent_conversation(conn, task, &state.terminal)?,
+        ),
         since_ms,
         words,
     })

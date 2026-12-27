@@ -1,4 +1,5 @@
 import {
+  cutLinesText,
   DIFF_ABOUT,
   fileCountLabel,
   fileName,
@@ -23,7 +24,7 @@ type DiffRow =
   | { readonly kind: "file"; readonly key: string; readonly file: ReviewFileView }
   | { readonly kind: "gap"; readonly key: string }
   | { readonly kind: "line"; readonly key: string; readonly line: ReviewDiffLine }
-  | { readonly kind: "cut"; readonly key: string; readonly count: number };
+  | { readonly kind: "cut"; readonly key: string; readonly path: string; readonly count: number };
 
 /** One row for each line, so that only the lines near the screen are drawn. */
 function diffRows(files: readonly ReviewFileView[]): DiffRow[] {
@@ -41,7 +42,7 @@ function diffRows(files: readonly ReviewFileView[]): DiffRow[] {
         })),
       ]),
       ...(file.cutLines > 0
-        ? [{ kind: "cut" as const, key: `${file.path}:cut`, count: file.cutLines }]
+        ? [{ kind: "cut" as const, key: `${file.path}:cut`, path: file.path, count: file.cutLines }]
         : []),
     ];
   });
@@ -57,7 +58,7 @@ export function ReviewChanges({
   readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onRetry: () => void;
-  /** Reads the lines of a file that waits for it. */
+  /** Shows the lines of a file that waits for it, or the rest of them. */
   readonly onShowFile: (path: string) => void;
 }) {
   const head = (
@@ -130,9 +131,10 @@ function Row({
   if (row.kind === "gap") return <View className="h-3" />;
   if (row.kind === "cut")
     return (
-      <Text className="px-[18px] py-2 text-label text-fg-muted">
-        {`${row.count} more changed ${row.count === 1 ? "line" : "lines"}`}
-      </Text>
+      <View className="px-[18px] py-2">
+        <Text className="text-label text-fg-muted">{cutLinesText(row.count)}</Text>
+        <CardSmallButton onPress={() => onShowFile(row.path)}>Show it</CardSmallButton>
+      </View>
     );
   if (row.kind === "line") {
     const look = LINE[row.line.kind];
@@ -163,6 +165,7 @@ function Row({
         )}
       </View>
       {folder !== "" && <Text className="text-label text-fg-muted">{folder}</Text>}
+      {file.fact && <Text className="mt-1 text-body text-fg">{file.fact}</Text>}
       {file.kind !== "lines" && (
         <Text className="mt-2 text-body text-fg-muted">{noLinesText(file)}</Text>
       )}

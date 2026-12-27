@@ -37,6 +37,7 @@ struct Terms {
     terminal: BotsTerminal,
     since_ms: i64,
     task: TaskRequirements,
+    earlier_feedback: Vec<String>,
     giving: Giving,
 }
 
@@ -110,9 +111,15 @@ async fn terms(
         let task = attempts.requirements_in(conn, &task_id)?;
         Ok((
             Terms {
-                terminal: BotsTerminal::new(&bot, &bot_name, &state.terminal),
+                terminal: BotsTerminal::new(
+                    &bot,
+                    &bot_name,
+                    &state.terminal,
+                    loan.conversation.clone(),
+                ),
                 since_ms: record.created_at_ms,
                 giving: loan.giving(task.version),
+                earlier_feedback: Attempts::feedback_before_loan(conn, &work, &attempt)?,
                 task,
             },
             loan.agent,
@@ -154,7 +161,7 @@ impl Lender {
                 state_dir: utf8(&self.state_dir)?,
                 token: token.as_str().to_owned(),
             };
-            let text = lent_text(&terms.task, &report);
+            let text = lent_text(&terms.task, &terms.earlier_feedback, &report);
             if !send(
                 &self.attempts,
                 terminals,

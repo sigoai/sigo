@@ -3,8 +3,12 @@
 use sigo_tasks::{RequirementsVersion, TaskRequirements};
 use sigo_types::report_command::{ReportCommand, ReportOutcome};
 
+use super::EarlierWork;
+
 /// Chat types at most 32,000 characters. This leaves room for the report commands.
 const MAX_TYPED_CHARS: usize = 28_000;
+/// Files that a message names. The rest are counted.
+const MAX_NAMED: usize = 10;
 /// Each kind of message starts with its own words, so that Sigo finds it in the conversation.
 pub(crate) const FEEDBACK_OPENING: &str =
     "Message from Sigo: your work on the task was checked, and it needs changes.";
@@ -24,10 +28,11 @@ pub(crate) fn lent_opening(version: RequirementsVersion) -> String {
 
 const CORRECTION_OPENING: &str = "Message from Sigo: the owner corrected an answer that you got.";
 
-/// The whole first message: the Task in the owner's words, then what an earlier agent on it was
-/// asked to change, then how to report.
+/// The whole first message: the Task in the owner's words, then what there is of the work of an
+/// earlier agent and what that was asked to change, then how to report.
 pub(super) fn text(
     task: &TaskRequirements,
+    earlier_work: Option<&EarlierWork>,
     earlier_feedback: &[String],
     report: &ReportCommand,
 ) -> String {
@@ -36,18 +41,12 @@ pub(super) fn text(
     } else {
         "check your work against every `- [ ]` item above"
     };
-    let feedback = if earlier_feedback.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "\n\nAn earlier agent worked on this task and was asked to change this:\n\n{}",
-            earlier_feedback.join("\n\n")
-        )
-    };
+    let found = earlier_work.map_or_else(String::new, |it| format!("\n\n{}", found_here(it)));
+    let feedback = earlier(earlier_feedback);
     format!(
         "Task: {title}
 
-{description}{feedback}
+{description}{found}{feedback}
 
 ---
 
@@ -61,13 +60,68 @@ open.
     )
 }
 
+/// The first of `paths`, and how many more there are.
+pub(super) fn named(paths: &[String]) -> String {
+    let names: Vec<&str> = paths.iter().take(MAX_NAMED).map(String::as_str).collect();
+    let more = match paths.len().saturating_sub(MAX_NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    format!("{}{more}", names.join(", "))
+}
+
+/// What the new agent finds in its directory.
+fn found_here(earlier: &EarlierWork) -> String {
+    match earlier {
+        EarlierWork::Here => "An earlier agent worked on this task in this directory. Its work is \
+             still here, also what it did not commit. Look at it first, and go on from there."
+            .to_owned(),
+        EarlierWork::Restored { left_out } => {
+            let missing = if left_out.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Sigo could not keep this, so it is missing: {}.",
+                    named(left_out)
+                )
+            };
+            format!(
+                "An earlier agent worked on this task, and its directory is gone. This one has its \
+                 work as it last handed it in. What it did after that is lost.{missing} Look at the \
+                 work first, and go on from there."
+            )
+        }
+        EarlierWork::NotHere => {
+            "An earlier agent worked on this task, but its work is not in this \
+             directory. You start without it."
+                .to_owned()
+        }
+    }
+}
+
+/// What agents that are not told any more were asked to change.
+fn earlier(feedback: &[String]) -> String {
+    if feedback.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nAn earlier agent worked on this task and was asked to change this:\n\n{}",
+        feedback.join("\n\n")
+    )
+}
+
 /// Tells an agent that a person started what its Bot takes the work to be. It has worked already, and
 /// may be finished.
-pub(crate) fn lent_text(task: &TaskRequirements, report: &ReportCommand) -> String {
+pub(crate) fn lent_text(
+    task: &TaskRequirements,
+    earlier_feedback: &[String],
+    report: &ReportCommand,
+) -> String {
     let words = typed(&format!(
-        "Task: {}\n\n{}",
+        "Task: {}\n\n{}{}",
         task.title.as_str(),
-        task.description.as_str()
+        task.description.as_str(),
+        earlier(earlier_feedback)
     ));
     let check = if task.description.checklist().is_empty() {
         "check your work against the task above"

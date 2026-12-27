@@ -237,7 +237,8 @@ impl Step {
                 && request.status == RequestStatus::Open
                 && !records.iter().any(|record| {
                     record.request == request.id
-                        && shown.is_some_and(|(chat_id, ..)| *chat_id == record.chat_id)
+                        && shown
+                            .is_some_and(|(chat_id, ..)| record.chat_id.as_ref() == Some(chat_id))
                 })
         });
         if let Some(left) = left {
@@ -246,7 +247,10 @@ impl Step {
         let Some((chat_id, asked, report)) = shown else {
             return Ok(None);
         };
-        let known = records.iter().rev().find(|it| it.chat_id == *chat_id);
+        let known = records
+            .iter()
+            .rev()
+            .find(|it| it.chat_id.as_ref() == Some(chat_id));
         let Some(known) = known else {
             return Ok(Some(Self::New {
                 chat_id: chat_id.clone(),
@@ -344,7 +348,7 @@ impl Sorter {
                     &it.attempt,
                     &Record {
                         request: request.clone(),
-                        chat_id,
+                        chat_id: Some(chat_id),
                         asked,
                         guardrail: sorted.guardrail,
                         answer: None,

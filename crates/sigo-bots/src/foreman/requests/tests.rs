@@ -368,7 +368,7 @@ fn asked(kind: AskedKind, text: &str, options: &[&str]) -> Asked {
         command: String::new(),
         files: Vec::new(),
         questions: vec![AskedQuestion {
-            id: "1".parse().unwrap(),
+            id: Some("1".parse().unwrap()),
             text: text.to_owned(),
             several: false,
             options: options.collect(),

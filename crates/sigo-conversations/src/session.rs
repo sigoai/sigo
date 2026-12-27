@@ -58,10 +58,12 @@ pub(crate) struct Host {
 mod files;
 mod sends;
 mod status;
+mod typist;
 use files::{Files, Seen};
 pub(crate) use files::{Late, Work};
 pub(crate) use sends::Sends;
 use sends::Sent;
+pub(crate) use typist::{ANOTHER_CONVERSATION, Typist};
 
 /// What a person chose for one setting.
 #[derive(Default)]
@@ -582,12 +584,23 @@ impl Session {
     }
 
     /// What the agent did since `since`. An error is one sentence that says why it cannot be read.
-    pub(crate) async fn record(&mut self, since: i64) -> Result<AttemptRecord, NoRecord> {
+    pub(crate) async fn record(
+        &mut self,
+        since: i64,
+        only: Option<&CliSessionId>,
+    ) -> Result<AttemptRecord, NoRecord> {
         let deadline = Instant::now() + FOUND_WITHIN;
         loop {
             self.refresh().await;
             if let StatusPhase::Unavailable(why) = self.snapshot().status.phase {
                 return Err(NoRecord(why.text));
+            }
+            let open = self
+                .seen
+                .as_ref()
+                .and_then(|seen| seen.conversation.as_ref());
+            if only.is_some() && open.is_some() && open != only {
+                return Err(NoRecord(ANOTHER_CONVERSATION.to_owned()));
             }
             let read = self.with_files(move |files, _| files.reader.record(since));
             if let Some(record) = read.await.flatten() {
@@ -693,10 +706,11 @@ impl Session {
         send_id: &ChatSendId,
         text: &str,
         images: &[String],
-        replace_draft: bool,
+        by: Typist<'_>,
     ) -> Result<(), ChatRefusal> {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
+        self.may_type_here(by)?;
         let seat = seat(&host, &terminal, adapter);
         let message = with_images(text, images);
         if message.trim().is_empty() || !may_be_typed(&message) {
@@ -714,7 +728,7 @@ impl Session {
             Some(Look::Ready {
                 draft: Some(draft), ..
             }) => {
-                if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
+                if !by.replaces_draft() && self.handed_back.as_ref() != Some(&draft) {
                     self.waits_for_field = true;
                     return Err(ChatRefusal {
                         draft,
@@ -731,6 +745,7 @@ impl Session {
                 // message.
                 self.refresh().await;
                 let (_, _, now) = self.seat()?;
+                self.may_type_here(by)?;
                 if !std::ptr::eq(now, adapter) || self.facts.blocked() {
                     return Err(waits());
                 }
@@ -761,16 +776,17 @@ impl Session {
         Ok(())
     }
 
-    /// With `replace_draft` off it refuses while the row for own words holds some.
+    /// Without leave to replace a draft it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
         request_id: &ChatRequestId,
         answers: Result<&[ChatQuestionAnswer], &sigo_types::id::IdError>,
         device: &str,
-        replace_draft: bool,
+        by: Typist<'_>,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
+        self.may_type_here(by)?;
         let request = self
             .request
             .clone()
@@ -791,7 +807,9 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
-                if !replace_draft && let Some(draft) = seat.words_typed(&asked.questions).await? {
+                if !by.replaces_draft()
+                    && let Some(draft) = seat.words_typed(&asked.questions).await?
+                {
                     return Err(ChatRefusal {
                         draft,
                         ..refuse(

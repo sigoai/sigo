@@ -1,8 +1,8 @@
 //! What becomes of the Worktrees Sigo made for a Task once its result is accepted (ADR-0103).
 //!
-//! A Worktree goes when it holds nothing new, or exactly the accepted result as a commit on a branch,
-//! so that nothing is lost except ignored files. A copy under `refs/sigo/` does not count: no screen
-//! shows it. A Worktree with exactly the accepted result on no branch stays as the place of that
+//! A Worktree goes when it holds nothing new, or exactly the accepted result and a branch has that
+//! too, so that nothing is lost except ignored files. [`super::result_branch`] makes the branch
+//! before. When it could not, a Worktree with exactly the accepted result stays as the place of that
 //! result. Any other stays too, and the owner is told once: they go on with it in a new Task or
 //! discard it. A directory the owner named and the Worktree of a Lent terminal are
 //! never touched, and neither is anything of a Task that was not accepted.
@@ -13,23 +13,19 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::Connection;
-use sigo_git::{
-    GitReadScope, GitRunOutcome, run_readonly_git_full, run_scoped_readonly_git, run_worktree_git,
-};
+use sigo_git::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
 use sigo_types::id::TaskId;
 use thiserror::Error;
 use tokio::sync::watch;
 
+use super::result_branch::{accepted_result, has_a_branch, needs_a_branch};
 use super::worktree::{WORKTREES_FOLDER, git_words};
 use super::{Attempts, AttemptsError, KeptWorktree, Rows};
-use crate::attempt_machine::{
-    AttemptEffect, AttemptId, AttemptTerminal, BotTerminal, TaskOutcome, WorkDirectory,
-};
+use crate::attempt_machine::{AttemptEffect, AttemptId, BotTerminal, TaskOutcome, WorkDirectory};
 use crate::evidence::{Baseline, Changes, Snapshot, snapshot};
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(60);
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(120);
-const MAX_LINE_BYTES: usize = 64 * 1024;
 const MAX_INDEX_BYTES: usize = 256 * 1024 * 1024;
 
 struct Worktree {
@@ -43,17 +39,17 @@ struct Worktree {
     start: Option<Snapshot>,
 }
 
-/// Cleans up after `stopped`, the last terminal of `task` to go. Does nothing for a Task that was
-/// not accepted. A problem is written down for the owner and never holds up the Task.
+/// Cleans up once the last terminal of `task` is gone. `stopped` is the one that just went. Does
+/// nothing for a Task that was not accepted. A problem is written down for the owner and never holds up the Task.
 pub(super) async fn clean_up(
     attempts: &Attempts,
     state_dir: &Path,
     task: &TaskId,
-    stopped: &BotTerminal,
+    stopped: Option<&BotTerminal>,
 ) -> Result<(), AttemptsError> {
-    let (id, last) = (task.clone(), stopped.clone());
+    let (id, last) = (task.clone(), stopped.cloned());
     let worktrees = attempts
-        .snapshot(move |this, conn| to_remove(this, conn, &id, &last))
+        .snapshot(move |this, conn| to_remove(this, conn, &id, last.as_ref()))
         .await?;
     for worktree in worktrees {
         if !was_made_by_sigo(state_dir, &worktree.directory) || !worktree.directory.exists() {
@@ -87,13 +83,15 @@ pub(crate) enum Discarded {
     No(String),
 }
 
-/// Deletes a kept Worktree that still holds what `token` names.
+/// Deletes a kept Worktree of `task` that still holds what `token` names, once the accepted result
+/// is on a branch.
 ///
 /// shortcut: a write in the moment between the look and the deletion is lost. The Task is closed and
 /// its agents are stopped, so only the owner could make one.
 pub(crate) async fn discard(
     attempts: &Attempts,
     state_dir: &Path,
+    task: &TaskId,
     kept: KeptWorktree,
     token: &str,
 ) -> Result<Discarded, AttemptsError> {
@@ -128,6 +126,9 @@ pub(crate) async fn discard(
         store_kept(attempts, again).await?;
         return Ok(Discarded::Changed);
     }
+    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
+        return Ok(Discarded::No(why));
+    }
     match delete(&kept.directory, &seen).await {
         Ok(()) => {
             forget(attempts, kept.attempt).await?;
@@ -156,39 +157,20 @@ fn to_remove(
     attempts: &Attempts,
     conn: &Connection,
     task: &TaskId,
-    stopped: &BotTerminal,
+    stopped: Option<&BotTerminal>,
 ) -> Result<Vec<Worktree>, AttemptsError> {
     let (work, records) = attempts.read_in(conn, task)?;
-    let TaskOutcome::Accepted(accepted) = work.outcome else {
+    if !matches!(work.outcome, TaskOutcome::Accepted(_)) {
         return Ok(Vec::new());
-    };
+    }
     // An agent that may still run writes in its Worktree. Its own stop comes back here.
-    let others_run = Rows { conn, task }
-        .effects()?
-        .iter()
-        .any(|(_, effect)| matches!(effect, AttemptEffect::StopTerminal(it) if it != stopped));
+    let others_run = Rows { conn, task }.effects()?.iter().any(
+        |(_, effect)| matches!(effect, AttemptEffect::StopTerminal(it) if Some(it) != stopped),
+    );
     if others_run {
         return Ok(Vec::new());
     }
-    let accepted = work
-        .revisions
-        .iter()
-        .find(|revision| revision.number == accepted)
-        .and_then(|revision| work.attempt(&revision.attempt));
-    let accepted_in = match accepted.map(|attempt| &attempt.terminal) {
-        Some(AttemptTerminal::Bot(it)) => Attempts::launch_directory(conn, it.label())?,
-        _ => None,
-    };
-    let accepted_end = match accepted {
-        Some(attempt) => match Attempts::evidence_in(conn, &attempt.id)? {
-            Some(evidence) => match evidence.changes {
-                Changes::Captured(changes) => Some(changes.end),
-                _ => None,
-            },
-            None => None,
-        },
-        None => None,
-    };
+    let accepted = accepted_result(attempts, conn, task)?;
     let mut worktrees: Vec<Worktree> = Vec::new();
     for record in records {
         let Some(directory) = Attempts::launch_directory(conn, &record.id)? else {
@@ -210,9 +192,10 @@ fn to_remove(
         }
         worktrees.push(Worktree {
             attempt: record.id,
-            accepted: accepted_end
-                .clone()
-                .filter(|_| accepted_in.as_ref() == Some(&directory)),
+            accepted: accepted
+                .as_ref()
+                .filter(|accepted| accepted.directory == directory)
+                .and_then(|accepted| accepted.snapshot.clone().ok()),
             directory,
             start,
         });
@@ -293,7 +276,7 @@ async fn fate(worktree: &Worktree, seen: &Seen) -> Fate {
     if !now.left_out.is_empty() {
         return stays("It has files that are too large for Sigo to keep.");
     }
-    let is_same = |saved: &Snapshot| saved.tree == now.tree && saved.head == now.head;
+    let is_same = |saved: &Snapshot| saved.holds_the_same_as(now);
     if worktree.start.as_ref().is_some_and(is_same) {
         Fate::Goes
     } else if !worktree.accepted.as_ref().is_some_and(is_same) {
@@ -305,52 +288,12 @@ async fn fate(worktree: &Worktree, seen: &Seen) -> Fate {
     }
 }
 
-/// Whether a local or a remote-tracking branch has the commit of `now`, and that commit has
-/// everything `now` has. Also `false` when that cannot be told.
+/// Also `false` when that cannot be told.
 async fn is_on_a_branch(now: &Snapshot) -> bool {
-    let Some(head) = &now.head else {
-        return false;
-    };
-    let tree = format!("{head}^{{tree}}");
-    let committed = read(&now.repository, &["rev-parse", "--verify", &tree]).await;
-    if committed.as_deref() != Some(now.tree.as_str()) {
-        return false;
-    }
-    // Prints the commit unless a branch has it.
-    let args = [
-        "rev-list",
-        "--max-count=1",
-        head,
-        "--not",
-        "--branches",
-        "--remotes",
-    ];
-    let on_none = read(&now.repository, &args).await;
-    on_none.is_some_and(|commit| commit.is_empty())
-}
-
-/// The line that a Git command prints about commits, or an empty one. `None` when it fails.
-async fn read(repository: &Path, args: &[&str]) -> Option<String> {
-    let (_keep_open, mut cancel) = watch::channel(false);
-    let outcome = run_scoped_readonly_git(
-        GitReadScope::CommittedData,
-        args,
-        repository,
-        None,
-        MAX_LINE_BYTES,
-        SNAPSHOT_TIMEOUT,
-        &mut cancel,
-    )
-    .await;
-    match outcome {
-        GitRunOutcome::Success { stdout, .. } => {
-            Some(String::from_utf8(stdout).ok()?.trim().to_owned())
-        }
-        other => {
-            tracing::warn!(outcome = ?other, "Sigo could not tell whether a branch has the result");
-            None
-        }
-    }
+    has_a_branch(now).await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "Sigo could not tell whether a branch has the result");
+        false
+    })
 }
 
 async fn kept(worktree: Worktree, seen: Seen, reason: String) -> KeptWorktree {
@@ -406,10 +349,13 @@ async fn delete(directory: &Path, seen: &Seen) -> Result<(), NotDeleted> {
     let (Baseline::Taken(now), Some(path)) = (&seen.now, directory.to_str()) else {
         return Err(NotDeleted::Unseen);
     };
+    let Some(repository) = now.repository.to_str() else {
+        return Err(NotDeleted::Unseen);
+    };
     let outcome = run_worktree_git(
         &["remove", "--force", path],
         &now.repository,
-        None,
+        Some(repository),
         REMOVE_TIMEOUT,
     )
     .await;
@@ -551,6 +497,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_uncommitted_result_goes_once_it_was_put_on_a_branch() {
+        let place = Place::new().await;
+        place.fix();
+        let now = take(&place.state, &place.worktree).await;
+        let put =
+            sigo_git::put_on_a_branch(&now.repository, now.state(), "fix", "Fix", SNAPSHOT_TIMEOUT);
+        assert_eq!(put.await.unwrap().as_deref(), Some("sigo/fix"));
+        assert_eq!(place.accepted(|_| ()).await, Fate::Goes);
+    }
+
+    #[tokio::test]
     async fn a_result_committed_on_the_detached_head_stays_where_it_is() {
         let place = Place::new().await;
         place.fix();
@@ -558,6 +515,22 @@ mod tests {
         // A tag is no branch, and neither is another branch without the commit.
         git(&place.worktree, &["tag", "fixed"]);
         assert_eq!(place.accepted(|_| ()).await, Fate::HoldsResult);
+    }
+
+    /// Git 2.55 treats every `.git` folder like the bare repository here.
+    #[tokio::test]
+    async fn a_worktree_of_a_bare_repository_is_deleted() {
+        let place = Place::new().await;
+        let (bare, linked) = (place.root.join("bare.git"), place.root.join("linked"));
+        let path = linked.to_str().unwrap();
+        git(
+            &place.repo,
+            &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+        );
+        git(&bare, &["worktree", "add", "-q", "--detach", path]);
+        let seen = look(&place.state, &AttemptId::new("a1"), &linked).await;
+        delete(&linked, &seen).await.unwrap();
+        assert!(!linked.exists());
     }
 
     #[tokio::test]

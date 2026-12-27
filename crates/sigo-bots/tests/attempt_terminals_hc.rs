@@ -260,8 +260,12 @@ fn checkout(repo: &Path) -> (String, String, String, Vec<PathBuf>) {
     files.sort();
     (
         git(repo, &["status", "--porcelain=v2", "--branch"]),
-        // Sigo keeps its snapshots under `refs/sigo`.
-        git(repo, &["for-each-ref", "--exclude=refs/sigo"]),
+        // Sigo keeps its snapshots under `refs/sigo`. Git before 2.42 cannot leave them out itself.
+        git(repo, &["for-each-ref"])
+            .lines()
+            .filter(|line| !line.contains("\trefs/sigo/"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         git(repo, &["reflog"]),
         files,
     )
@@ -734,8 +738,8 @@ fn a_terminal_that_an_older_sigo_started_stops_with_its_task() {
     );
 }
 
-#[tokio::test]
-async fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
+#[test]
+fn a_bot_is_deleted_only_once_its_terminals_are_stopped() {
     isolated(
         a_bot_is_deleted_only_once_its_terminals_are_stopped,
         async |bench| {
@@ -788,8 +792,8 @@ fn a_dispatch_waits_for_a_core_that_is_away() {
     });
 }
 
-#[tokio::test]
-async fn an_attempt_goes_on_when_its_core_comes_back() {
+#[test]
+fn an_attempt_goes_on_when_its_core_comes_back() {
     isolated(an_attempt_goes_on_when_its_core_comes_back, async |bench| {
         let foreman = Foreman::new(&bench).await;
         let agent = bench.next_agent([Step::Stop]);

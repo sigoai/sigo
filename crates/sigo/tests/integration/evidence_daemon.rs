@@ -16,7 +16,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::RpcCallOptions;
 
 use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, say, task};
-use crate::test_bench::{Reply, Script, Step, isolated, token_in};
+use crate::test_bench::{Reply, Script, Step, eventually, isolated, token_in};
 
 fn creates(place: &Path, named: bool) -> Reply {
     let mut arguments = json!({
@@ -303,14 +303,21 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                 )
                 .await
                 .unwrap();
-            // The result is on no branch: the owner finds it in the Worktree, with nothing to decide.
-            let done = task(&local, &bot, "the place of the result", |task| {
-                task.result_directory.is_some()
+            // The uncommitted result is on a branch now, so nothing needs the Worktree any more.
+            let done = task(&local, &bot, "the branch of the result", |task| {
+                task.result_branch.is_some()
             })
             .await;
-            assert_eq!(Path::new(done.result_directory()), worktree);
-            let there = std::fs::read_to_string(worktree.join("login.txt")).unwrap();
-            assert_eq!(there, "fixed for Safari too\n");
+            eventually("the Worktree to go", async || {
+                (!worktree.exists()).then_some(())
+            })
+            .await;
+            let accepted = format!("{}:login.txt", done.result_branch());
+            assert_eq!(
+                git(&repository, &["show", &accepted]),
+                "fixed for Safari too\n"
+            );
+            assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
             // The accepted change can still be read, and the owner's checkout never moved.
             let shown = patch(&local, &r2.id, &last.id, "login.txt").await;

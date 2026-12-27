@@ -8,6 +8,7 @@
 mod bot_terminals;
 mod chat_hook;
 mod cleanup;
+mod earlier_work;
 mod evidence_rows;
 mod launcher;
 mod loans;
@@ -16,6 +17,7 @@ mod port;
 mod report;
 mod requests;
 mod requirements;
+mod result_branch;
 mod rows;
 mod runner;
 mod worktree;
@@ -36,6 +38,7 @@ use tokio::sync::watch;
 
 pub(crate) use self::bot_terminals::TerminalGuard;
 pub(crate) use self::cleanup::{Discarded, discard, others_work_in, was_made_by_sigo};
+pub(crate) use self::earlier_work::{EarlierWork, NOTE_EARLIER_WORK};
 pub(crate) use self::evidence_rows::{CAPTURE_EVIDENCE, KeptWorktree};
 pub(crate) use self::launcher::AttemptLauncher;
 pub(crate) use self::loans::{AgentIs, Giving, HeldLoan, LEND_TERMINALS, Loan, NewLoan};
@@ -47,6 +50,7 @@ pub(crate) use self::requirements::{
     CONTINUE_OPENING, FEEDBACK_OPENING, NUDGE_OPENING, continue_text, correction_text,
     feedback_text, lent_opening, lent_text, nudge_text,
 };
+pub(crate) use self::result_branch::{KEEP_RESULTS, ResultBranch};
 use self::rows::Rows;
 pub(crate) use self::rows::{CREATE_ATTEMPTS, LIMIT_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
@@ -759,7 +763,8 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
         AttemptEffect::WakeBot(BotWake::Asked(request)) => {
             return !has_status(request, RequestStatus::Open);
         }
-        AttemptEffect::StopTerminal(_)
+        AttemptEffect::KeepResult { .. }
+        | AttemptEffect::StopTerminal(_)
         | AttemptEffect::ReturnTerminal(_)
         | AttemptEffect::WakeBot(_)
         | AttemptEffect::AskOwner(_) => return false,

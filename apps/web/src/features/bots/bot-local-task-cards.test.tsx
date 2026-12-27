@@ -17,7 +17,7 @@ import {
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, onTestFinished, test, vi } from "vitest";
 
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
@@ -148,12 +148,12 @@ function showCards(first: Answer) {
         return { tasks: [answer(listed)] };
       }
       if (method === "ReadDeliveryChange") {
-        return {
-          result: {
-            case: "patch",
-            value: `@@ -0,0 +1 @@\n+fixed **${(input as { path: string }).path}**\n`,
-          },
-        };
+        const { path } = input as { path: string };
+        const value =
+          path === "long.ts"
+            ? `@@ -1,4099 +1,4100 @@\n${" same\n".repeat(4099)}+last\n`
+            : `@@ -0,0 +1 @@\n+fixed **${path}**\n`;
+        return { result: { case: "patch", value } };
       }
       if (ANSWERS.has(method)) {
         sent.push({ method, ...input });
@@ -344,6 +344,20 @@ test("a result shows its changes, what the Bot found, and takes a request for ch
   ]);
 });
 
+test("a long diff says how many lines are missing and shows them on a press", async () => {
+  const long = { path: "long.ts", previousPath: "old.ts", kind: ChangedFileKind.RENAMED };
+  const files = [{ ...long, addedLines: 1, removedLines: 0 }];
+  const evidence = { changes: { ...captured, value: { ...captured.value, files } }, checks: [] };
+  showCards({ ...task, attempts: [{ ...attempt, evidence }] });
+  await review();
+  press(/^View all changes/u);
+  const file = await screen.findByRole("region", { name: "long.ts" });
+  await waitFor(() => expect(file).toHaveTextContent("100 more lines"));
+  expect(file).toHaveTextContent("Renamed from old.ts");
+  press("Show it");
+  expect(file).not.toHaveTextContent("more lines");
+});
+
 test("a newer result turns an open one gray, and leads to itself", async () => {
   const computer = showCards(task);
   await review();
@@ -439,6 +453,25 @@ test("what is left after Accept goes on as a Task or is discarded", async () => 
   ]);
 });
 
+test("changes that came after the press are not discarded, and the new card says so", async () => {
+  const kept = { attemptId: "a1", directory: "/tmp/w", reason: "", changes: captured.value };
+  const seen = { ...accepted, keptWorktrees: [{ ...kept, discardToken: "seen" }] };
+  const newer = { ...accepted, keptWorktrees: [{ ...kept, discardToken: "newer" }] };
+  const computer = showCards(seen);
+  await screen.findByRole("region", { name: "Changes after r1" });
+  press("Discard changes\u2026");
+  computer.onDecision(
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.VERSION_CONFLICT, ""),
+    newer,
+  );
+  press("Discard changes");
+  await screen.findByRole("button", { name: "Discard changes\u2026" });
+  expect(
+    screen.getByText("Not sent. Something changed meanwhile. Look at it again."),
+  ).toBeVisible();
+  expect(computer.sent).toMatchObject([{ discardToken: "seen" }]);
+});
+
 test("an accepted result on no branch says in which folder it is, also after a reload", async () => {
   const writeText = vi.fn(async () => undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -451,6 +484,29 @@ test("an accepted result on no branch says in which folder it is, also after a r
   press("Copy path");
   await screen.findByRole("button", { name: "Copied" });
   expect(writeText).toHaveBeenCalledWith("/Users/ada/.sigo-host/worktrees/login");
+});
+
+test("an accepted result says on which branch it is, also after a reload", async () => {
+  const writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
+  showCards({ ...accepted, resultBranch: "sigo/fix-login" });
+  expect(await screen.findByText("The result is on branch sigo/fix-login")).toBeVisible();
+  press("Copy name");
+  await screen.findByRole("button", { name: "Copied" });
+  expect(writeText).toHaveBeenCalledWith("sigo/fix-login");
+});
+
+test("a result that got no branch says why", async () => {
+  const resultBranchProblem = "Sigo could not put the result on a branch. It is locked.";
+  const resultDirectory = "/Users/ada/.sigo-host/worktrees/login";
+  showCards({ ...accepted, resultDirectory, resultBranchProblem });
+  const both = `The result is in ${resultDirectory}. ${resultBranchProblem}`;
+  expect(await screen.findByText(both)).toBeVisible();
+  cleanup();
+  showCards({ ...accepted, resultBranchProblem });
+  expect(await screen.findByText(resultBranchProblem)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Copy/u })).toBeNull();
 });
 
 test("the changes of work in a Lent terminal may be the owner's own", async () => {
@@ -509,6 +565,24 @@ test("several questions of an agent are asked one by one and answered together",
       operationId: "click1",
     },
   ]);
+});
+
+test("own words stay until they were carried out, also when going back", async () => {
+  const [first] = question.questions;
+  const words = { ...asking, agentRequests: [{ ...question, questions: [first, first] }] };
+  const computer = showCards(words);
+  await asked("Which color?");
+  press("Answer in your own words\u2026");
+  write("Your answer", "Green");
+  press("Next");
+  press("Answer in your own words\u2026");
+  write("Your answer", "Teal");
+  computer.onDecision(new Error("connection lost"), words);
+  press("Send");
+  await screen.findByText("Not sent. Studio did not reply.");
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Teal");
+  press("Question 2 of 2. Back to question 1");
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Green");
 });
 
 test("a question that is gone without an answer here takes no more answers", async () => {

@@ -29,7 +29,7 @@ use crate::attempt_machine::{
     EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber,
     TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
-use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
+use crate::attempts::{AttemptRecord, Attempts, AttemptsError, ResultBranch};
 use crate::bots_service::BotsServiceState;
 use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
 use crate::live_preview::{PreviewState, preview_in};
@@ -235,6 +235,11 @@ impl LocalTaskWork {
         let task = self.tasks.read(conn, id).map_err(of_task)?;
         let (work, records) = self.attempts.read_in(conn, id)?;
         let requirements = &task.requirements;
+        let (result_branch, result_branch_problem) = match Attempts::result_branch_in(conn, id)? {
+            Some(ResultBranch::Made(branch)) => (Some(branch), None),
+            Some(ResultBranch::Missing(problem)) => (None, Some(problem)),
+            None => (None, None),
+        };
         Ok(LocalTask {
             id: id.to_string(),
             bot_id: Attempts::bot_of(conn, id)?.to_string(),
@@ -324,6 +329,8 @@ impl LocalTaskWork {
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())
                 .map(|(_, directory)| directory.to_string_lossy().into_owned()),
+            result_branch,
+            result_branch_problem,
             kept_worktrees: Attempts::kept_worktrees_in(conn, id)?
                 .into_iter()
                 .map(|kept| KeptWorktree {

@@ -204,7 +204,7 @@ export function LendTaskCard({
           )}
           {view.offline !== undefined && <CardOffline text={view.offline} />}
           <View className="gap-2 pt-4">
-            {view.phase === "taken_back" ? (
+            {view.phase === "ended" ? (
               <>
                 {action("Lend again…", "bot-lend-again", onLendAgain)}
                 {action("Cancel Task…", "bot-lend-cancel-task", onCancelTask)}

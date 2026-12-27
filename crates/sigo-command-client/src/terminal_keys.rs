@@ -4,33 +4,10 @@
 //! bindings while a terminal has the keyboard. The terminal is not an editor: it matches those
 //! bindings here instead.
 
-use serde::{Deserialize, Serialize};
-use sigo_terminal_client::{LineEdit, TerminalPane};
+use sigo_terminal_client::LineEdit;
+pub use sigo_terminal_client::TerminalScrollTarget;
 
 use crate::{RegisteredKeyBinding, ShortcutScope, normalize_keystroke};
-
-/// Where a scrollback shortcut moves the viewport.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TerminalScrollTarget {
-    PageUp,
-    PageDown,
-    Top,
-    Bottom,
-}
-
-impl TerminalScrollTarget {
-    /// Moves `pane`'s viewport.
-    pub fn apply(self, pane: &TerminalPane) {
-        let page = isize::try_from(pane.view_model().rows.saturating_sub(1).max(1)).unwrap_or(1);
-        let _ = match self {
-            Self::PageUp => pane.scroll_by_rows(-page),
-            Self::PageDown => pane.scroll_by_rows(page),
-            Self::Top => pane.scroll_to_top(),
-            Self::Bottom => pane.scroll_to_bottom(),
-        };
-    }
-}
 
 /// A command the terminal runs on itself, without a QuickJS round trip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

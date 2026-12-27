@@ -10,7 +10,7 @@ use sigo_types::id::TaskId;
 
 use super::rows::json;
 use super::{Attempts, AttemptsError};
-use crate::attempt_machine::{AttemptId, EvidenceId, RevisionNumber};
+use crate::attempt_machine::{Attempt, AttemptId, EvidenceId, RevisionNumber};
 use crate::evidence::{Baseline, CapturedChanges, Changes, Evidence, ItemCheck};
 
 /// Migration 7 of the `bots` namespace.
@@ -71,7 +71,7 @@ pub(crate) struct KeptWorktree {
     pub token: Option<String>,
 }
 
-fn parsed<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> rusqlite::Result<T> {
+pub(super) fn parsed<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> rusqlite::Result<T> {
     let text: String = row.get(column)?;
     serde_json::from_str(&text).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(column, Type::Text, error.into())
@@ -156,7 +156,8 @@ impl Attempts {
         Ok(())
     }
 
-    /// Where the terminal that was started for `attempt` works.
+    /// Where the terminal that was started for `attempt` works. `None` also for work from before
+    /// Local Tasks whose folder was not recorded.
     pub(crate) fn launch_directory(
         conn: &Connection,
         attempt: &AttemptId,
@@ -168,7 +169,7 @@ impl Attempts {
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(directory.map(Into::into))
+        Ok(directory.filter(|it| !it.is_empty()).map(Into::into))
     }
 
     /// The start of the work in the terminal that was started for `attempt`.
@@ -230,6 +231,17 @@ impl Attempts {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// What `attempts` were asked to change, in their order.
+    pub(crate) fn feedback_of<'a>(
+        conn: &Connection,
+        attempts: impl IntoIterator<Item = &'a Attempt>,
+    ) -> Result<Vec<String>, AttemptsError> {
+        attempts
+            .into_iter()
+            .filter_map(|it| Self::feedback_in(conn, &it.id).transpose())
+            .collect()
     }
 
     /// The Worktrees of `task` that wait for the owner.

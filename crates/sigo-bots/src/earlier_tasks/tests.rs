@@ -23,6 +23,7 @@ use crate::attempts::{AttemptExecutor, EffectOutcome, PendingEffect};
 use crate::bots_service::BotsServiceState;
 use crate::config::{ActivityLease, ActivityPort, Config, SavedCoreSelectionPort};
 use crate::evidence::Changes;
+use crate::foreman::Records;
 use crate::live_preview::LivePreview;
 use crate::local_tasks::LocalTaskWork;
 use crate::store::{BOTS_MIGRATIONS, BotStore, BotsStore};
@@ -295,6 +296,23 @@ async fn answers_of_the_bot_stay_with_the_attempt_that_asked() {
     );
     let lost = &tasks_of(&work, "bot_nova").await["task_no_runs"];
     assert_eq!(lost.agent_requests[0].attempt_id, "task_no_runs-earlier");
+
+    // No terminal shows these any more, so there is no ID that an answer could be sent to.
+    let task = "task_done".parse().unwrap();
+    store
+        .sqlite()
+        .read(|conn| {
+            let records = Records { conn, task: &task }.all().unwrap();
+            assert_eq!(records.len(), 3);
+            for record in records {
+                assert_eq!(record.chat_id, None);
+                assert_eq!(record.asked.questions[0].id, None);
+                let stored = serde_json::to_value(&record.asked).unwrap();
+                assert_eq!(stored["questions"][0]["id"], "");
+            }
+            Ok(())
+        })
+        .unwrap();
     store.close().await;
 }
 
@@ -674,6 +692,41 @@ async fn nothing_moves_while_the_tables_of_the_tasks_have_drifted() {
         Some(StoreError::MigrationDrift(_))
     ));
     assert_eq!(folder.dump(), before);
+
+    // The updater tries the same on a copy: it must see the drift, and neither fail nor move them.
+    let drift = crate::store::rehearse_bots(&folder.database())
+        .unwrap()
+        .unwrap();
+    assert_eq!(drift.namespace, "tasks");
+    assert_eq!(folder.dump(), before);
+}
+
+/// Drift of the Tasks matters only until migration 11 has moved them.
+#[tokio::test]
+async fn later_migrations_run_although_the_tables_of_the_tasks_have_drifted() {
+    let folder = Folder::earlier(EARLIER_ROWS);
+    let moved = SchemaPlan {
+        namespace: "bots",
+        migrations: BOTS_MIGRATIONS.split_at(11).0,
+    };
+    for plan in [sigo_tasks::schema_plan(), moved] {
+        SqliteStore::open(folder.database(), Some(&plan), StoreConfig::default())
+            .unwrap()
+            .close();
+    }
+    let conn = Connection::open(folder.database()).unwrap();
+    let applied = || -> u32 {
+        let sql = "SELECT COUNT(*) FROM schema_migrations WHERE namespace = 'bots'";
+        conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    conn.execute_batch("UPDATE schema_migrations SET checksum = 'other' WHERE namespace = 'tasks'")
+        .unwrap();
+    assert_eq!(applied(), 11);
+
+    let drift = crate::store::rehearse_bots(&folder.database()).unwrap();
+    assert_eq!(drift, None);
+    assert_eq!(applied(), BOTS_MIGRATIONS.last().unwrap().version);
+    BotStore::open_path(folder.database()).await.unwrap();
 }
 
 #[tokio::test]

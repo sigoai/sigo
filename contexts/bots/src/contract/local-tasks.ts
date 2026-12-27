@@ -173,6 +173,10 @@ export interface LocalTask {
    * absent once the folder is gone.
    */
   readonly resultDirectory?: string;
+  /** The branch Sigo made for the accepted result. The owner may have renamed or deleted it since. */
+  readonly resultBranch?: string;
+  /** Why the accepted result could not be put on a branch, and where it is instead. */
+  readonly resultBranchProblem?: string;
   /** The terminal of its agent cannot be reached now, so what the agent does is not known. */
   readonly coreUnreachable?: boolean;
   /** What waits for an answer, and every answer of the Bot, oldest first. */

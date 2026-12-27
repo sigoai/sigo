@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use crate::ChatTerminal;
 use crate::chat::{
-    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus, Input,
-    Kind, StatusPhase as Phase,
+    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus,
+    ChatUnavailableReason, Input, Kind, StatusPhase as Phase,
 };
 use herdr_client::types::{AgentStatusState, BlockedKind};
 use sigo_types::BoxFuture;
@@ -26,9 +26,11 @@ use crate::log::tests::TestDir;
 use crate::ports::{
     AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, TerminalPort,
 };
+use crate::session::Typist;
 use crate::updates::Snapshot;
 
 const SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000a";
+const OTHER_SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000c";
 const CHAT_TOKEN: &str = "f0fe98ac-0000-4000-8000-00000000000b";
 
 #[derive(Clone)]
@@ -676,6 +678,10 @@ impl View {
         }
     }
 
+    fn now(&self) -> Snapshot {
+        self.lease.shown.borrow().as_deref().unwrap().clone()
+    }
+
     async fn request(&mut self) -> ChatRequest {
         self.until(|now| asked(&now.status)).await
     }
@@ -691,6 +697,16 @@ impl View {
         answers: &[(&[&str], &str)],
     ) -> Result<(), ChatRefusalCode> {
         self.answer_as("MacBook Pro", request, answers, true).await
+    }
+
+    /// Sends a message of a Bot for the conversation `only`.
+    async fn send_only_to(&self, only: &str, text: &str) -> Result<(), ChatRefusalCode> {
+        let (id, only) = ("s1".parse().unwrap(), only.parse().unwrap());
+        let by = Typist::Bot { only: Some(&only) };
+        self.lease
+            .with(async |session| session.send(&id, text, &[], by).await)
+            .await
+            .map_err(|refusal| refusal.code)
     }
 
     async fn answer_as(
@@ -712,10 +728,9 @@ impl View {
             .collect();
         self.lease
             .with(async |session| {
-                session
-                    .answer(&request.id, Ok(&answers), device, replace_draft)
-                    .await
-                    .map(|_| ())
+                let by = Typist::Person { replace_draft };
+                let answered = session.answer(&request.id, Ok(&answers), device, by).await;
+                answered.map(|_| ())
             })
             .await
             .map_err(|refusal| refusal.code)
@@ -727,8 +742,11 @@ impl View {
         text: &str,
         replace: bool,
     ) -> Result<(), (ChatRefusalCode, String)> {
+        let by = Typist::Person {
+            replace_draft: replace,
+        };
         self.lease
-            .with(async |session| session.send(&id.parse().unwrap(), text, &[], replace).await)
+            .with(async |session| session.send(&id.parse().unwrap(), text, &[], by).await)
             .await
             .map_err(|refusal| (refusal.code, refusal.draft))
     }
@@ -832,8 +850,11 @@ async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
         let mut view = open(&claude);
         view.lease
             .with(async |session| {
+                let by = Typist::Person {
+                    replace_draft: false,
+                };
                 session
-                    .send(&"s1".parse().unwrap(), text, &pictures, false)
+                    .send(&"s1".parse().unwrap(), text, &pictures, by)
                     .await
             })
             .await
@@ -930,6 +951,69 @@ async fn nothing_is_typed_into_the_shell_that_an_agent_leaves_behind() {
     assert_eq!(state.exits_after, Some(0), "it never exited");
     assert_eq!(state.got, [""; 0]);
     assert_eq!(state.pressed, [""; 0]);
+}
+
+/// The agent was lent, not the terminal (ADR-0104).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_types_only_in_the_conversation_that_was_lent() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    let mut view = open(&claude);
+    view.until(|now| now.conversation.clone()).await;
+    let sent = view.send_only_to(OTHER_SESSION, "Go on").await;
+    assert_eq!(sent, Err(ChatRefusalCode::Stale));
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+
+    claude.asks(&[SIZE]);
+    let request = view.request().await;
+    let other = OTHER_SESSION.parse().unwrap();
+    let by = Typist::Bot { only: Some(&other) };
+    let answer = [ChatQuestionAnswer {
+        question_id: request.questions[0].id.clone(),
+        option_ids: vec!["1".parse().unwrap()],
+        text: String::new(),
+    }];
+    let answered = view
+        .lease
+        .with(async |session| {
+            let answered = session.answer(&request.id, Ok(&answer), "Iris", by).await;
+            answered.map(|_| ()).map_err(|refusal| refusal.code)
+        })
+        .await;
+    assert_eq!(answered, Err(ChatRefusalCode::Stale));
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_conversation_in_a_lent_terminal_is_no_agent_for_its_bot() {
+    let claude = Claude::new();
+    let mut view = open(&claude);
+    let lent = SESSION.parse().unwrap();
+    let away = |now: &Snapshot| match now.status_in(Some(&lent)).phase {
+        Phase::Unavailable(why) => why.reason == ChatUnavailableReason::NoAgent,
+        _ => false,
+    };
+    // An agent that has said nothing yet is another one too.
+    view.until(|now| matches!(now.status.phase, Phase::NotStarted(_)).then_some(()))
+        .await;
+    assert!(away(&view.now()));
+
+    claude.writes("u1", "user", r#""Go""#);
+    claude.reports(AgentStatusState::Idle);
+    let known = view
+        .until(|now| now.conversation.is_some().then(|| now.clone()))
+        .await;
+    assert!(!away(&known));
+    let other = OTHER_SESSION.parse().unwrap();
+    assert!(matches!(
+        known.status_in(Some(&other)).phase,
+        Phase::Unavailable(_)
+    ));
+    assert_eq!(known.status_in(None), known.status);
+    view.send_only_to(SESSION, "Go on").await.unwrap();
+    assert_eq!(claude.state().got, ["Go on"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

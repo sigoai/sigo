@@ -9,6 +9,7 @@ use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::chat::{ChatChoice, ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, Input};
 use crate::images::valid_terminal_image;
 use crate::ports::{NativeCallerInput, NativeCallerPane, TerminalPort};
+use crate::session::Typist;
 use crate::{ChatTerminal, Chats};
 
 /// Identity available to a native caller on this computer.
@@ -135,25 +136,25 @@ impl Chats {
         send_id: Result<ChatSendId, IdError>,
         text: &str,
         images: &[String],
-        replace_draft: bool,
+        by: Typist<'_>,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
         let send_id = send_id.map_err(|_| gone_request())?;
         self.lease(terminal)
-            .with(async |session| session.send(&send_id, text, images, replace_draft).await)
+            .with(async |session| session.send(&send_id, text, images, by).await)
             .await?;
         self.inbox.typed(terminal, session_id).await;
         Ok(())
     }
 
-    /// With `replace_draft` off it refuses while somebody types another answer.
+    /// Without leave to replace a draft it refuses while somebody types another answer.
     pub(crate) async fn answer_request(
         &self,
         session_id: &WorkbenchSession,
         terminal: &ChatTerminal,
         request_id: Result<ChatRequestId, IdError>,
         answers: Result<Vec<ChatQuestionAnswer>, IdError>,
-        replace_draft: bool,
+        by: Typist<'_>,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
         let device = self.access.device_name(session_id).await;
@@ -167,7 +168,7 @@ impl Chats {
                         &request_id.map_err(|_| gone_request())?,
                         answers.as_deref(),
                         &device,
-                        replace_draft,
+                        by,
                     )
                     .await
             })

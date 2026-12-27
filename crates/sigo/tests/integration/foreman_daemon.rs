@@ -249,7 +249,7 @@ sys.exit(runtime.wait())
 "#;
 
 /// A Host daemon whose Runtime this test can speak for.
-async fn as_runtime(bench: &TestBench) -> (crate::test_bench::Daemon, CliDaemonClient) {
+pub(crate) async fn as_runtime(bench: &TestBench) -> (crate::test_bench::Daemon, CliDaemonClient) {
     use std::os::unix::fs::DirBuilderExt as _;
 
     let folder = bench.root().join("stand-in");
@@ -264,13 +264,13 @@ async fn as_runtime(bench: &TestBench) -> (crate::test_bench::Daemon, CliDaemonC
     (daemon, connect(&bench.state_dir()).await)
 }
 
-struct Attempt<'a> {
-    service: &'a AttemptTerminalServiceClient,
-    terminal: AttemptTerminal,
+pub(crate) struct Attempt<'a> {
+    pub(crate) service: &'a AttemptTerminalServiceClient,
+    pub(crate) terminal: AttemptTerminal,
 }
 
 impl Attempt<'_> {
-    async fn look(&self) -> Result<ChatStatus, RpcError> {
+    pub(crate) async fn look(&self) -> Result<ChatStatus, RpcError> {
         let request = LookAtAttemptRequest {
             terminal: Some(self.terminal.clone()),
         };
@@ -290,7 +290,7 @@ impl Attempt<'_> {
         watch.await.unwrap()
     }
 
-    async fn send(&self, text: &str) -> Option<ChatRefusalCode> {
+    pub(crate) async fn send(&self, text: &str) -> Option<ChatRefusalCode> {
         let request = SendToAttemptRequest {
             terminal: Some(self.terminal.clone()),
             send_id: format!("send-{text}"),
@@ -371,7 +371,7 @@ fn request_in(status: ChatStatus) -> Option<ChatRequest> {
     }
 }
 
-fn status_code(error: &RpcError) -> i32 {
+pub(crate) fn status_code(error: &RpcError) -> i32 {
     match error {
         RpcError::Status { status, .. } => *status,
         other => panic!("expected a status, got {other:?}"),
@@ -395,6 +395,7 @@ pub(crate) async fn dispatch(
         bot_name: "Iris".to_owned(),
         attempt_id: task.attempts[0].id.clone(),
         lent: None,
+        conversation_id: String::new(),
     };
     (agent, terminal)
 }
@@ -516,7 +517,7 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
 }
 
 /// The only agent in `Agents`, once it `fits`.
-async fn listed(
+pub(crate) async fn listed(
     local: &CliDaemonClient,
     what: &str,
     fits: impl Fn(&InboxEntry) -> bool,

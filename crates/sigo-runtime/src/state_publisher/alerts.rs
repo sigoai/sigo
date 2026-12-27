@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 use sigo_bots::DecisionCardView;
@@ -263,6 +263,7 @@ fn build_task_alerts(
     alerts
 }
 
+/// A Task counts once in `waiting`, also when a decision card asks about it too.
 pub(super) fn build_live_activity(
     bots: &HashMap<&BotId, &Bot>,
     tasks: &[ShownTask],
@@ -270,6 +271,7 @@ pub(super) fn build_live_activity(
 ) -> LiveActivity {
     let mut running = 0u32;
     let mut waiting = 0u32;
+    let mut waiting_tasks: HashSet<&TaskId> = HashSet::new();
     let mut latest_since: Option<u64> = None;
     let mut front_title: Option<String> = None;
     let mut front_message: Option<String> = None;
@@ -282,6 +284,7 @@ pub(super) fn build_live_activity(
             running = running.saturating_add(1);
         } else if task.needs_you {
             waiting = waiting.saturating_add(1);
+            waiting_tasks.insert(&task.id);
             let latest = task.asks.iter().map(|ask| ask.since).max();
             let ts = latest.and_then(|at| u64::try_from(at).ok()).unwrap_or(0);
             if latest_since.is_none_or(|prev| ts > prev) {
@@ -305,7 +308,13 @@ pub(super) fn build_live_activity(
         if bot.notifications_muted {
             continue;
         }
-        waiting = waiting.saturating_add(1);
+        if card
+            .task_id
+            .as_ref()
+            .is_none_or(|id| waiting_tasks.insert(id))
+        {
+            waiting = waiting.saturating_add(1);
+        }
         let ts = u64::try_from(card.created_at).unwrap_or(0);
         if latest_since.is_none_or(|prev| ts > prev) {
             let task_number = card.task_number.map(u64::from);

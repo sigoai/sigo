@@ -971,7 +971,7 @@ fn accepting_returns_a_lent_terminal_and_never_stops_it() {
     assert!(
         !effects
             .iter()
-            .any(|effect| matches!(effect, Effect::StopTerminal(_))),
+            .any(|effect| matches!(effect, Effect::StopTerminal(_) | Effect::KeepResult { .. })),
         "{effects:?}"
     );
 }
@@ -984,7 +984,16 @@ fn accepting_finishes_the_task_and_stops_the_bot_terminal() {
     assert_eq!(driver.work.display(), TaskDisplay::NobodyWorking);
     driver.bot(present("a1"));
     assert_eq!(driver.work.display(), TaskDisplay::NeedsYou);
-    assert_eq!(driver.owner(accept(1)), [Effect::StopTerminal(terminal)]);
+    // The result is safe before anything can take its Worktree away.
+    assert_eq!(
+        driver.owner(accept(1)),
+        [
+            Effect::KeepResult {
+                attempt: attempt("a1")
+            },
+            Effect::StopTerminal(terminal)
+        ]
+    );
     assert_eq!(
         driver.work.outcome,
         TaskOutcome::Accepted(RevisionNumber(1))

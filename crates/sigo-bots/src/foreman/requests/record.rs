@@ -40,8 +40,9 @@ pub(crate) struct AskedOption {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AskedQuestion {
-    /// The ID the answer must name.
-    pub id: ChatQuestionId,
+    /// The ID the answer must name. `None` for an answer from before Local Tasks, which is over.
+    #[serde(with = "no_id_is_empty")]
+    pub id: Option<ChatQuestionId>,
     pub text: String,
     pub several: bool,
     pub options: Vec<AskedOption>,
@@ -100,7 +101,7 @@ impl Asked {
             .questions
             .iter()
             .map(|question| AskedQuestion {
-                id: question.question.clone(),
+                id: Some(question.question.clone()),
                 text: shorten(&question.text, &mut cut),
                 several: question.several,
                 options: question
@@ -304,7 +305,8 @@ fn asks(question: &AskedQuestion) -> Asks {
 pub(crate) struct Record {
     pub request: RequestId,
     /// The ID the Host daemon knows it by. It can come up again for another Request.
-    pub chat_id: ChatRequestId,
+    /// `None` for an answer from before Local Tasks: no terminal shows that Request any more.
+    pub chat_id: Option<ChatRequestId>,
     pub asked: Asked,
     /// The label of the Guardrail it hit.
     pub guardrail: Option<String>,
@@ -333,7 +335,7 @@ impl Records<'_> {
                 self.task.as_str(),
                 record.request.as_str(),
                 attempt.as_str(),
-                record.chat_id.as_str(),
+                record.chat_id.as_ref().map_or(NO_ID, ChatRequestId::as_str),
                 json(&record.asked)?,
                 record.guardrail,
                 record.asked_at
@@ -399,11 +401,49 @@ impl Records<'_> {
     }
 }
 
+/// How a Request without a chat ID is stored. Migration 11 wrote it, and the column is `NOT NULL`.
+const NO_ID: &str = "";
+
+fn chat_id(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<ChatRequestId>> {
+    if row.get_ref(index)?.as_str()? == NO_ID {
+        return Ok(None);
+    }
+    row_id(row, index).map(Some)
+}
+
+/// The same for the ID of a question in the stored JSON.
+mod no_id_is_empty {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use sigo_types::id::ChatQuestionId;
+
+    use super::NO_ID;
+
+    #[expect(clippy::ref_option, reason = "serde passes the field by reference")]
+    pub(super) fn serialize<S: Serializer>(
+        id: &Option<ChatQuestionId>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(id.as_ref().map_or(NO_ID, ChatQuestionId::as_str))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ChatQuestionId>, D::Error> {
+        let stored = String::deserialize(deserializer)?;
+        if stored == NO_ID {
+            return Ok(None);
+        }
+        ChatQuestionId::try_from(stored)
+            .map(Some)
+            .map_err(D::Error::custom)
+    }
+}
+
 fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
     let asked: String = row.get(2)?;
     Ok(Record {
         request: RequestId::new(row.get::<_, String>(0)?),
-        chat_id: row_id(row, 1)?,
+        chat_id: chat_id(row, 1)?,
         asked: serde_json::from_str(&asked).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(error))
         })?,
