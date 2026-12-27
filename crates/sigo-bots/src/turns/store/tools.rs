@@ -178,13 +178,15 @@ impl TurnStore {
                 if query_bot_by_id(&tx, &input.bot_id)?.is_none() {
                     return Ok(None);
                 }
+                let payload =
+                    crate::turn_machine::card_payload_for_turn(input.card_payload, &input.turn_id);
                 let (created_card, card) = create_or_dedupe_card_tx(
                     &tx,
                     &input.bot_id,
                     &ConversationId::owner(&input.bot_id),
                     "guardrail",
                     &input.intent_hash,
-                    &input.card_payload,
+                    &payload,
                     input.expires_at,
                     input.now_ms,
                 )?;

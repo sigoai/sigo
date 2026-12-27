@@ -21,7 +21,8 @@ mod lifecycle;
 mod messaging;
 mod owner_messages;
 pub use owner_messages::{
-    FinishedTurn, MessageSource, OutsideError, OwnerMessages, ProposalLine, QuestionAccess,
+    DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError, OwnerMessages,
+    ProposalLine, QuestionAccess,
 };
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};

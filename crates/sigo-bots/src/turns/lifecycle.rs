@@ -119,7 +119,6 @@ impl TurnEngine {
         else {
             return Ok(None);
         };
-        let created = outcome.created;
         let card = outcome.card;
         let card_item = outcome.card_item;
         let mut bot = outcome.bot;
@@ -137,34 +136,8 @@ impl TurnEngine {
         {
             bot = marked;
         }
-        if created && let Some(ref item) = card_item {
-            let rev = self.next_revision();
-            self.emit_event(
-                "conversation_item",
-                rev,
-                Some(bot_id),
-                &serde_json::json!({
-                    "kind": "conversation_item",
-                    "revision": rev,
-                    "botId": bot_id,
-                    "item": bot_item_to_json(item),
-                }),
-            );
-        }
-        let rev = self.next_revision();
-        self.emit_event(
-            "decision_card_updated",
-            rev,
-            Some(bot_id),
-            &serde_json::json!({
-                "kind": "decision_card_updated",
-                "revision": rev,
-                "botId": bot_id,
-                "card": card,
-                "bot": bot_summary_to_json(&bot),
-            }),
-        );
-        self.emit_bots_updated().await;
+        self.emit_parked(bot_id, card_item.as_ref(), &card, &bot)
+            .await;
         Ok(Some(card))
     }
 

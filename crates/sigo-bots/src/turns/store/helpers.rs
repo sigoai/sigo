@@ -348,7 +348,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
             continue;
         }
         // Another message does not make up for a wake-up that failed: its Task still waits.
-        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id.as_str())
+        if card.turn_id.as_ref() == Some(answered_turn_id)
             || card.payload.get("retryTurnId").is_some()
         {
             continue;
@@ -741,10 +741,14 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
         .map_err(|err| {
             rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(err))
         })?;
-    let turn_id = origin
-        .as_ref()
-        .and_then(|_| payload.as_object_mut()?.remove("turnId"))
-        .and_then(|id| id.as_str()?.parse().ok());
+    let turn_id = payload
+        .as_object_mut()
+        .and_then(|fields| fields.remove("turnId"))
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(err))
+        })?;
     Ok(DecisionCardView {
         origin,
         turn_id,

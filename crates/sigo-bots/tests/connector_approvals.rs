@@ -19,8 +19,21 @@ use sigo_types::id::{DecisionCardId, TurnId};
 #[tokio::test]
 async fn approving_a_connector_action_runs_it_exactly_once() {
     let fixture = Fixture::new(&request_issue()).await;
+    let mut decisions = fixture.state.turns.owner_messages().subscribe_decisions();
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
+    let opened = tokio::time::timeout(std::time::Duration::from_secs(5), decisions.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(opened.bot_id, fixture.bot_id);
+    assert_eq!(
+        opened.conversation_id,
+        sigo_types::id::ConversationId::owner(&fixture.bot_id)
+    );
+    assert_eq!(opened.turn_id.as_ref(), Some(&turn_id));
+    assert_eq!(opened.card_id, card_id);
+    assert_eq!(opened.kind, "guardrail");
     fixture.turn_reaches(&turn_id, "parked_decision").await;
     assert_eq!(fixture.connectors.executed(), []);
 
@@ -85,6 +98,9 @@ async fn approving_after_a_restart_runs_the_parked_connector_action_once() {
     fixture.state.close().await;
     fixture.state = open_bots(&fixture.root, &fixture.connectors).await;
     assert_eq!(fixture.turn_status(&turn_id).await, "parked_decision");
+    let cards = fixture.cards("guardrail").await;
+    assert_eq!(cards[0]["turnId"], turn_id.as_str());
+    assert_eq!(cards[0]["conversationId"], fixture.bot_id.as_str());
 
     assert!(
         fixture

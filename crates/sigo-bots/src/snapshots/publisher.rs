@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sigo_service_client::{
@@ -134,7 +134,7 @@ fn add_outside_windows(
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
          FROM bot_conversation_items WHERE conversation_id = ?1 AND seq < ?2
-         ORDER BY seq DESC LIMIT 1",
+         ORDER BY seq DESC LIMIT ?3",
     )?;
     for _ in 0..limit {
         let mut added = false;
@@ -142,29 +142,33 @@ fn add_outside_windows(
             if window.before_seq == 0 {
                 continue;
             }
-            let item = stmt
-                .query_row(
-                    rusqlite::params![window.summary.id.as_str(), window.before_seq],
-                    crate::store::map_item_row,
-                )
-                .optional()?;
-            let Some(item) = item else {
-                window.before_seq = 0;
-                continue;
-            };
-            let value = bot_item_to_json(&item);
-            let bytes = serde_json::to_vec(&value)
-                .map_err(std::io::Error::other)?
-                .len()
-                + usize::from(!window.items.is_empty());
-            if bytes > remaining {
-                window.before_seq = 0;
-                continue;
+            let mut rows = stmt.query(rusqlite::params![
+                window.summary.id.as_str(),
+                window.before_seq,
+                u32::try_from(limit).unwrap_or(u32::MAX),
+            ])?;
+            window.before_seq = 0;
+            while let Some(row) = rows.next()? {
+                let item = crate::store::map_item_row(row)?;
+                let value = bot_item_to_json(&item);
+                let bytes = serde_json::to_vec(&value)
+                    .map_err(std::io::Error::other)?
+                    .len()
+                    + usize::from(!window.items.is_empty());
+                if bytes > remaining {
+                    // Try an older item before giving up on an empty window. Once a
+                    // window starts, keep its items contiguous.
+                    if window.items.is_empty() {
+                        continue;
+                    }
+                    break;
+                }
+                remaining -= bytes;
+                window.before_seq = i64::from(item.seq);
+                window.items.push(value);
+                added = true;
+                break;
             }
-            remaining -= bytes;
-            window.before_seq = i64::from(item.seq);
-            window.items.push(value);
-            added = true;
         }
         if !added {
             break;

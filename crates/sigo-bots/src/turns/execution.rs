@@ -4,8 +4,8 @@ use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
     ToolExecutionResult, ToolIdempotencyRecord, TurnContextError, TurnEngine, Value,
-    bot_item_to_json, bot_summary_to_json, builtin_tool_specs, execute_builtin_tool,
-    render_compaction_mirror_section, tool_effect_for_name, tools,
+    bot_item_to_json, builtin_tool_specs, execute_builtin_tool, render_compaction_mirror_section,
+    tool_effect_for_name, tools,
 };
 use crate::foreman;
 use crate::{ConversationKind, OutsideAccess};
@@ -90,8 +90,10 @@ impl TurnEngine {
             "bot_read_tasks" | "bot_read_result" | "bot_read_terminals"
         ) || tool_effect_for_name(tool_name) == Some(ToolEffect::Foreman)
         {
-            return Box::pin(self.execute_foreman_tool(bot_id, call_id, tool_name, args, kind))
-                .await;
+            return Box::pin(
+                self.execute_foreman_tool(bot_id, turn_id, call_id, tool_name, args, kind),
+            )
+            .await;
         }
         if tool_name == SEARCH_TOOLS {
             return self.search_connector_tools(bot_id, args, kind).await;
@@ -103,7 +105,9 @@ impl TurnEngine {
                 | "propose_routine_update"
                 | "propose_routine_delete"
         ) {
-            return self.execute_routine_tool(bot_id, tool_name, args).await;
+            return self
+                .execute_routine_tool(bot_id, turn_id, tool_name, args)
+                .await;
         }
         Box::pin(execute_builtin_tool(
             &self.core.bot_store,
@@ -120,6 +124,7 @@ impl TurnEngine {
     async fn execute_foreman_tool(
         &self,
         bot: &BotId,
+        turn_id: &TurnId,
         call_id: &ToolCallId,
         tool_name: &str,
         args: &Value,
@@ -195,6 +200,7 @@ impl TurnEngine {
                     "allowFreeText": true,
                     "answerableOn": crate::QuestionAccess::TrustedDevice,
                     "directoryQuestion": true,
+                    "turnId": turn_id,
                 });
                 let intent = format!("directory:{}", directory.display());
                 if !matches!(
@@ -210,6 +216,7 @@ impl TurnEngine {
         };
         if let Some((task, title)) = answer.place_missing {
             let (intent_key, payload) = foreman::place_question(&task, &title);
+            let payload = crate::turn_machine::card_payload_for_turn(payload, turn_id);
             let opened = self
                 .open_decision_card(bot, "question", &intent_key, &payload, false)
                 .await;
@@ -230,6 +237,7 @@ impl TurnEngine {
     pub(super) async fn execute_routine_tool(
         &self,
         bot_id: &BotId,
+        turn_id: &TurnId,
         tool_name: &str,
         args: &Value,
     ) -> tools::ExecutedToolOutcome {
@@ -250,10 +258,12 @@ impl TurnEngine {
         let open_card: &crate::config::ProposalCardOpener<'_> = &move |proposal_id, payload| {
             let engine = engine.clone();
             let bot_id = card_bot_id.clone();
+            let turn_id = turn_id.clone();
             Box::pin(async move {
                 let intent_key = format!("automation:{proposal_id}");
+                let payload = crate::turn_machine::card_payload_for_turn(payload.clone(), &turn_id);
                 let card = engine
-                    .open_decision_card(&bot_id, "setting", &intent_key, payload, false)
+                    .open_decision_card(&bot_id, "setting", &intent_key, &payload, false)
                     .await?
                     .ok_or(AutomationError::BotNotFound)?;
                 Ok(card.id)
@@ -550,7 +560,7 @@ impl TurnEngine {
         }
     }
 
-    /// Announces the Decision card a turn has just parked behind.
+    /// Announce the card only on creation. A deduplicated request can still change Bot state.
     pub(super) async fn emit_parked(
         &self,
         bot_id: &BotId,
@@ -571,20 +581,8 @@ impl TurnEngine {
                     "item": bot_item_to_json(item),
                 }),
             );
+            self.emit_card_updated(card, bot);
         }
-        let rev = self.next_revision();
-        self.emit_event(
-            "decision_card_updated",
-            rev,
-            Some(bot_id),
-            &serde_json::json!({
-                "kind": "decision_card_updated",
-                "revision": rev,
-                "botId": bot_id,
-                "card": card,
-                "bot": bot_summary_to_json(bot),
-            }),
-        );
         self.emit_bots_updated().await;
     }
 

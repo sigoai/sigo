@@ -175,7 +175,7 @@ pub(super) fn decide_wait_for_connection(
             state,
             CONNECTOR_CARD_KIND,
             &wait.intent_hash,
-            wait.card_payload,
+            super::card_payload_for_turn(wait.card_payload, &tool_call.turn_id),
             None,
             now,
         )

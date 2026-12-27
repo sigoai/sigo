@@ -817,6 +817,7 @@ async fn only_typable_questions_accept_chat_account_answers() {
     let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
     let bot: BotId = bench.bot_id.parse().unwrap();
     let port = bench.state.turns.owner_messages();
+    let mut decisions = port.subscribe_decisions();
     for (access, allowed) in [("trusted_device", false), ("typing", true)] {
         let payload = json!({"title":"What next?", "prompt":"Answer", "options":[], "allowFreeText":true, "answerableOn":access});
         let card = bench
@@ -826,6 +827,25 @@ async fn only_typable_questions_accept_chat_account_answers() {
             .await
             .unwrap()
             .unwrap();
+        let opened = tokio::time::timeout(Duration::from_secs(5), decisions.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened.kind, "question");
+        assert_eq!(opened.card_id, card.id);
+        assert_eq!(
+            opened.conversation_id,
+            sigo_types::id::ConversationId::owner(&bot)
+        );
+        assert_eq!(opened.turn_id, None);
+        let same = bench
+            .state
+            .turns
+            .open_decision_card(&bot, "question", access, &payload, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(same.id, card.id);
         let answered = port
             .answer(
                 bot.clone(),
@@ -896,7 +916,7 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
         port.send(bot, "op-path".parse().unwrap(), "Direct chat", text, quote)
             .await
             .unwrap();
-        finished.recv().await.unwrap();
+        let completed = finished.recv().await.unwrap();
         let bot = bench.bot().await;
         let cards: Vec<Value> = bot
             .decision_cards_json
@@ -907,6 +927,7 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
             .iter()
             .find(|card| card["kind"] == "question" && card["status"] == "pending")
             .expect("Ask for a directory");
+        assert_eq!(card["turnId"], completed.turn_id.as_str());
         assert_eq!(bot.bot.unwrap().in_progress_count, 0, "{origin}");
         assert_eq!(card["payload"]["answerableOn"], "trusted_device");
         assert_eq!(card["status"], "pending");
@@ -1454,6 +1475,7 @@ async fn identical_proposals_ask_the_owner_once_per_outside_conversation() {
     let bot: BotId = bench.bot_id.parse().unwrap();
     let port = bench.state.turns.owner_messages();
     let mut finished = port.subscribe();
+    let mut decisions = port.subscribe_decisions();
     let mut origins = Vec::new();
     for (title, speaker, access) in [
         ("#eng", "Mei", OutsideAccess::AnswerOnly),
@@ -1463,9 +1485,17 @@ async fn identical_proposals_ask_the_owner_once_per_outside_conversation() {
             .open_outside(&bot, title, "Telegram", access)
             .await
             .unwrap();
-        port.send_outside(&bot, &group, "op".parse().unwrap(), speaker, "Fix login")
+        let turn = port
+            .send_outside(&bot, &group, "op".parse().unwrap(), speaker, "Fix login")
             .await
             .unwrap();
+        let opened = tokio::time::timeout(Duration::from_secs(5), decisions.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened.conversation_id, group);
+        assert_eq!(opened.turn_id, Some(turn));
+        assert_eq!(opened.kind, "question");
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(5), finished.recv())
                 .await
@@ -1780,7 +1810,7 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
             let report = ReportAttemptRequest {
                 token: agent.report_token().await,
                 outcome: AttemptReportOutcome::Done.into(),
-                summary: "Private notes https://github.com.evil.example/a/b/pull/9 https://github.com/o/r/pull/42".to_owned(),
+                summary: "Private notes https://github.com.evil.example/a/b/pull/9 https://github.com/o/r/pull/5?token=secret [Fix login](https://github.com/o/r/pull/42).".to_owned(),
             };
             client
                 .report_attempt(&report, sigo_rpc::RpcCallOptions::default())

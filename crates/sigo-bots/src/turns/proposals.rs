@@ -193,30 +193,40 @@ pub(crate) fn record_proposal_lines(
     Ok(())
 }
 
-/// Reports carry a summary. Only a standalone canonical GitHub pull request URL can leave it.
+/// Only the canonical URL can leave a report, even when wrapped in Markdown or punctuation.
 fn pull_request(summary: &str) -> Option<&str> {
-    summary.split_ascii_whitespace().find(|word| {
-        let Some(path) = word.strip_prefix("https://github.com/") else {
-            return false;
-        };
-        let mut parts = path.split('/');
-        let valid = |part: &str| {
-            !part.is_empty()
-                && !matches!(part, "." | "..")
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
-        };
-        parts.next().is_some_and(valid)
-            && parts.next().is_some_and(valid)
-            && parts.next() == Some("pull")
-            && parts.next().is_some_and(|number| {
-                !number.starts_with('0')
-                    && number.bytes().all(|byte| byte.is_ascii_digit())
-                    && number.parse::<u64>().is_ok()
-            })
-            && parts.next().is_none()
-    })
+    summary
+        .split_whitespace()
+        .filter_map(|word| {
+            let word = word.trim_end_matches(['.', ',', ';', '!', '?', '。', '，', '！', '？']);
+            let word = match word.rsplit_once("](") {
+                Some((_, target)) => target.strip_suffix(')')?,
+                None => word,
+            };
+            Some(word.trim_matches(['(', ')', '<', '>', '[', ']', '`', '"', '\'']))
+        })
+        .find(|word| {
+            let Some(path) = word.strip_prefix("https://github.com/") else {
+                return false;
+            };
+            let mut parts = path.split('/');
+            let valid = |part: &str| {
+                !part.is_empty()
+                    && !matches!(part, "." | "..")
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            };
+            parts.next().is_some_and(valid)
+                && parts.next().is_some_and(valid)
+                && parts.next() == Some("pull")
+                && parts.next().is_some_and(|number| {
+                    !number.starts_with('0')
+                        && number.bytes().all(|byte| byte.is_ascii_digit())
+                        && number.parse::<u64>().is_ok()
+                })
+                && parts.next().is_none()
+        })
 }
 
 pub(super) fn line_text(kind: &str, url: Option<&str>) -> Option<String> {

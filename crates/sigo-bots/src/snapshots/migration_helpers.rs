@@ -326,13 +326,12 @@ fn import_bot_history(
         } else {
             format!("migrated:{card_id}")
         };
-        if let Some(origin) = card.get("origin") {
-            let fields = payload
-                .as_object_mut()
-                .ok_or(rusqlite::Error::InvalidQuery)?;
-            fields.insert("origin".to_owned(), origin.clone());
-            if let Some(turn) = card.get("turnId") {
-                fields.insert("turnId".to_owned(), turn.clone());
+        for key in ["origin", "turnId"] {
+            if let Some(value) = card.get(key) {
+                payload
+                    .as_object_mut()
+                    .ok_or(rusqlite::Error::InvalidQuery)?
+                    .insert(key.to_owned(), value.clone());
             }
         }
         let payload_json = payload.to_string();

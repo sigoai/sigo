@@ -496,6 +496,7 @@ fn decide_tool_call(
                 "detail": detail,
                 "signalKey": signal_key,
                 "toolName": tool_name,
+                "turnId": turn_id,
             });
             text.map_err(|ApprovalTextTooLong| TurnError::ApprovalTextTooLong)?
                 .add_to(&mut card_payload);

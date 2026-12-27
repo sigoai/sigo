@@ -84,6 +84,7 @@ async fn three_calls_to_a_broken_connection_open_one_card_and_the_turn_goes_on_a
     fixture.waits(&turn).await;
 
     let card = fixture.connector_card().await;
+    assert_eq!(card["turnId"], turn.as_str());
     assert_eq!(
         card["payload"],
         json!({

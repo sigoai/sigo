@@ -46,6 +46,45 @@ pub struct FinishedTurn {
     pub reply: String,
 }
 
+/// A new decision for the owner. Only its identity and scope cross the port.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionOpened {
+    pub bot_id: BotId,
+    pub conversation_id: ConversationId,
+    pub turn_id: Option<TurnId>,
+    #[serde(rename = "id")]
+    pub card_id: DecisionCardId,
+    pub kind: String,
+}
+
+pub struct DecisionEvents(broadcast::Receiver<super::StreamEventEnvelope>);
+
+impl DecisionEvents {
+    /// Read only newly opened cards. Lag and closure propagate to the subscriber.
+    pub async fn recv(&mut self) -> Result<DecisionOpened, broadcast::error::RecvError> {
+        loop {
+            let event = self.0.recv().await?;
+            if event.kind != "decision_card_updated" {
+                continue;
+            }
+            let Ok(mut payload) = serde_json::from_str::<serde_json::Value>(&event.event_json)
+            else {
+                continue;
+            };
+            let Some(card) = payload.get_mut("card") else {
+                continue;
+            };
+            if card.get("status").and_then(serde_json::Value::as_str) == Some("pending")
+                && card.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+                && let Ok(opened) = serde_json::from_value(card.take())
+            {
+                return Ok(opened);
+            }
+        }
+    }
+}
+
 /// One pending line for the opener of an Outside conversation. Its ID survives restarts and moves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProposalLine {
@@ -64,6 +103,11 @@ impl OwnerMessages {
     /// Subscribe before sending. Only completed replies are delivered, never streaming parts.
     pub fn subscribe(&self) -> broadcast::Receiver<FinishedTurn> {
         self.0.finished.subscribe()
+    }
+
+    /// Subscribe before sending. These notifications are for the owner only.
+    pub fn subscribe_decisions(&self) -> DecisionEvents {
+        DecisionEvents(self.0.subscribe())
     }
 
     /// Subscribe before reading pending lines. A notification means to read again, also after

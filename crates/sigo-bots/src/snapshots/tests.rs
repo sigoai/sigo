@@ -742,7 +742,11 @@ async fn a_moved_bot_waits_for_no_connection() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
-    let payload = json!({ "title": "Linear needs you to sign in again" });
+    let turn: TurnId = "turn_linear".parse().unwrap();
+    source
+        .talk(&bot, &turn, "List issues", "Please sign in.", false)
+        .await;
+    let payload = json!({ "title": "Linear needs you to sign in again", "turnId": turn });
     source
         .bots
         .turns
@@ -755,6 +759,7 @@ async fn a_moved_bot_waits_for_no_connection() {
         .unwrap();
     let cards = target.bots.turns.turn_store().list_decision_cards(&bot);
     let card = cards.await.unwrap().remove(0);
+    assert_eq!(card.turn_id, Some(turn));
     assert_eq!(card.status, "superseded");
     assert!(card.settled_at.is_some());
     assert_eq!(
@@ -859,8 +864,6 @@ async fn large_outside_transcripts_share_the_encrypted_read_snapshot_with_the_ow
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
-    let mut bundle = source.bundle(&bot).await;
-    let owner_items = bundle["core"]["items"].clone();
     let mut outside = Vec::new();
     for group in 1..=5 {
         let mut conversation = outside_conversation(&bot);
@@ -878,10 +881,54 @@ async fn large_outside_transcripts_share_the_encrypted_read_snapshot_with_the_ow
         conversation["items"] = Value::Array(items);
         outside.push(conversation);
     }
+    let windows = published_outside_windows(&source, &target, &bot, outside).await;
+    assert_eq!(windows.len(), 5);
+    for window in windows {
+        let items = window["items"].as_array().unwrap();
+        assert!(items.len() >= 48);
+        for (index, item) in items.iter().rev().enumerate() {
+            assert_eq!(item["seq"], 80 - index);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_shorter_message_can_fill_a_window_when_the_newest_does_not_fit() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut outside = Vec::new();
+    for group in 1..=250 {
+        let mut conversation = outside_conversation(&bot);
+        let id = format!("group_{group:03}");
+        conversation["id"] = json!(id);
+        let mut short = conversation["items"][0].clone();
+        short["conversationId"] = json!(id);
+        short["id"] = json!(format!("item_{group}_1"));
+        let mut long = short.clone();
+        long["id"] = json!(format!("item_{group}_2"));
+        long["seq"] = json!(2);
+        long["text"] = json!("x".repeat(32_000));
+        conversation["items"] = json!([short, long]);
+        outside.push(conversation);
+    }
+    let windows = published_outside_windows(&source, &target, &bot, outside).await;
+    assert_eq!(windows.len(), 250);
+    assert_eq!(windows.last().unwrap()["items"][0]["text"], "Hello");
+}
+
+async fn published_outside_windows(
+    source: &Computer,
+    target: &Computer,
+    bot: &BotId,
+    outside: Vec<Value>,
+) -> Vec<Value> {
+    let mut bundle = source.bundle(bot).await;
+    let owner_items = bundle["core"]["items"].clone();
     bundle["core"]["outsideConversations"] = Value::Array(outside);
     // The history is larger than a single RPC import. Seed the local Bot through the
     // migration service so the publisher sees the same history as a long-running Bot.
-    let request = target.import_request(&bundle, &bot);
+    let request = target.import_request(&bundle, bot);
     import_bot_migration(
         &target.bots,
         super::migration::ImportMigration {
@@ -899,7 +946,7 @@ async fn large_outside_transcripts_share_the_encrypted_read_snapshot_with_the_ow
 
     let service = Service::default();
     let env = target.host.link(&service.start().await);
-    let publisher = open_publisher_with_window(&target, &Revocations::default(), 80).await;
+    let publisher = open_publisher_with_window(target, &Revocations::default(), 80).await;
     *service.reject.lock_unpoisoned() = Some("migration-snapshot");
     assert_eq!(publisher.publish_all_now().await.bots_published, 1);
     assert!(
@@ -915,7 +962,7 @@ async fn large_outside_transcripts_share_the_encrypted_read_snapshot_with_the_ow
         "encoded bytes: {}",
         ciphertext.len()
     );
-    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let aad = bot_read_snapshot_aad(&env, bot, read["snapshotSeq"].as_i64().unwrap());
     let snapshot = decrypt_e2e_json(
         publisher.key().key_base64_url.expose_secret(),
         &aad,
@@ -926,15 +973,7 @@ async fn large_outside_transcripts_share_the_encrypted_read_snapshot_with_the_ow
     let owner = snapshot["items"].as_array().unwrap();
     assert!(owner.starts_with(owner_items.as_array().unwrap()));
     assert_eq!(owner.last().unwrap()["kind"], "activity_summary");
-    let windows = snapshot["outsideConversations"].as_array().unwrap();
-    assert_eq!(windows.len(), 5);
-    for window in windows {
-        let items = window["items"].as_array().unwrap();
-        assert!(items.len() >= 48);
-        for (index, item) in items.iter().rev().enumerate() {
-            assert_eq!(item["seq"], 80 - index);
-        }
-    }
+    snapshot["outsideConversations"].as_array().unwrap().clone()
 }
 
 #[tokio::test]
