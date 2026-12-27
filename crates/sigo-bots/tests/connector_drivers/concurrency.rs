@@ -153,7 +153,7 @@ async fn another_speaker_steers_the_same_turn_and_replay_keeps_the_original_item
             replies(protocol, "Both speakers"),
         ],
         None,
-        Some(release.clone()),
+        Some(Arc::clone(&release)),
     )
     .await;
     let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
@@ -270,7 +270,7 @@ async fn after_thirty_days_the_transcript_keeps_one_boundary_and_the_prompt_forg
     bench.clock.advance(Duration::from_secs(30 * 86400 - 1));
     assert_eq!(read().await.compacted_through_seq, 0);
     send("two", "Still remembered").await;
-    bench.clock.advance(Duration::from_secs(30 * 86400));
+    bench.clock.advance(Duration::from_hours(30 * 24));
     let expired = read().await;
     assert!(expired.compacted_through_seq > 0);
     assert_eq!(read().await.items, expired.items);
@@ -295,4 +295,83 @@ async fn after_thirty_days_the_transcript_keeps_one_boundary_and_the_prompt_forg
     assert!(!requests[2].to_string().contains("Still remembered"));
     assert!(requests[2].to_string().contains("New question"));
     bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn a_directory_answer_waits_for_the_owner_slot_and_for_resume() {
+    for pause in [false, true] {
+        let root = Root::new();
+        let protocol = "openai-completions";
+        let release = Arc::new(Notify::new());
+        let (base_url, requests) = model_endpoint_gated(
+            vec![
+                replies(protocol, "First reply"),
+                replies(protocol, "Got the directory"),
+            ],
+            None,
+            Some(Arc::clone(&release)),
+        )
+        .await;
+        let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+        let bot = bench.bot_id.parse().unwrap();
+        let update = async |action: &str| {
+            bench
+                .state
+                .update_bot(&sigo_protocol::bots::v1::UpdateBotRequest {
+                    bot_id: bench.bot_id.clone(),
+                    action: action.into(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap()
+        };
+        eventually("first request", async || {
+            (!requests.lock().unwrap().is_empty()).then_some(())
+        })
+        .await;
+        let card = bench
+            .state
+            .turns
+            .open_decision_card(
+                &bot,
+                "question",
+                "task_place",
+                &json!({
+                    "title": "Where?", "prompt": "Where?", "directoryQuestion": true,
+                    "allowFreeText": true, "options": [], "answerableOn": "trusted_device"
+                }),
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        if pause {
+            update("pause").await;
+        }
+        let answer = bench
+            .state
+            .turns
+            .answer_decision(AnswerDecisionCardRequest {
+                bot_id: bench.bot_id.clone(),
+                card_id: card.id.to_string(),
+                expected_version: card.version,
+                answer_json: json!({ "kind": "text", "text": "Project directory" }).to_string(),
+                device_label: "Test".to_owned(),
+            })
+            .await
+            .unwrap();
+        assert!(answer.ok);
+        assert_eq!(requests.lock().unwrap().len(), 1);
+        release.notify_one();
+        bench.says("First reply").await;
+        if pause {
+            assert_eq!(requests.lock().unwrap().len(), 1);
+            update("resume").await;
+        }
+        bench.says("Got the directory").await;
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].to_string().contains("Project directory"));
+        bench.state.shutdown();
+    }
 }

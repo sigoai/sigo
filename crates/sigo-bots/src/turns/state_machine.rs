@@ -746,7 +746,7 @@ impl TurnEngine {
                         final_reply = text;
                     }
                     if tool_calls.is_empty() {
-                        let _admission = self.admission(conversation).lock_owned().await;
+                        let admission = self.admission(conversation).lock_owned().await;
                         if self.steering_count(&turn_id).await != steering_count {
                             final_reply.clear();
                             continue;
@@ -771,6 +771,7 @@ impl TurnEngine {
                             started_at,
                             &final_reply,
                             cursor_update,
+                            admission,
                         )
                         .await;
                         return;

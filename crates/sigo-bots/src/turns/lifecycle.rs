@@ -534,6 +534,7 @@ impl TurnEngine {
         started_at: i64,
         reply_text: &str,
         cli_session: Option<FinishedCliSession<'_>>,
+        admission: tokio::sync::OwnedMutexGuard<()>,
     ) {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
@@ -557,6 +558,8 @@ impl TurnEngine {
             )
             .await
         {
+            // The reply is durable. A new message can start while we record the cursor.
+            drop(admission);
             // Persist Coding plan session cursor in SQLite WAL BEFORE emitting `turn_finished`
             // so even an immediate `SIGKILL` after turn completion never loses the session cursor.
             // A checkpoint committed since the step started replaced the context this session holds.

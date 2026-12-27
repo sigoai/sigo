@@ -186,7 +186,7 @@ impl Bench {
             TaskTracker::new(),
             Arc::new(common::SavedSocket(None)),
         )
-        .with_clock(clock.clone())
+        .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
         .with_model_access(brain)
         .with_connectors(port);
         let agent_driver = if program.is_some() {

@@ -443,7 +443,7 @@ impl TurnStore {
             let Some(bot) = query_bot_by_id(&tx, &bot_id)? else {
                 return Ok(QuietTurnOutcome::NoBot);
             };
-            if bot.status != "active" {
+            if only_when_idle && bot.status != "active" {
                 return Ok(QuietTurnOutcome::Busy);
             }
             let conversation = ConversationId::owner(&bot_id);
@@ -480,7 +480,11 @@ impl TurnStore {
                     i32::from(effective_tainted),
                     now_ms,
                     prompt_text,
-                    if busy { "queued" } else { "running" },
+                    if busy || bot.status != "active" {
+                        "queued"
+                    } else {
+                        "running"
+                    },
                 ],
             )?;
             append_turn_message_tx(
