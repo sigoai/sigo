@@ -3,6 +3,7 @@ import type { TaskComment } from "@sigo/tasks/contract";
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import { PersonMark } from "./task-activity-people.tsx";
+import { TaskCommentMenu, type TaskCommentActions } from "./task-comment-menu.tsx";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
 
 /** One comment of a Task, or the place of a deleted one that has replies (TaskActivity board). */
@@ -12,6 +13,7 @@ export function TaskCommentArticle({
   isReply,
   waits,
   now,
+  actions,
 }: {
   readonly comment: TaskComment;
   readonly author: { readonly name: string; readonly former: boolean };
@@ -19,6 +21,7 @@ export function TaskCommentArticle({
   /** It is on this device only, until the Service can be reached. */
   readonly waits: boolean;
   readonly now: number;
+  readonly actions: TaskCommentActions;
 }) {
   const { body, via, createdAt } = comment;
   const time = (
@@ -48,7 +51,7 @@ export function TaskCommentArticle({
       data-comment-id={comment.id}
       aria-label={`Comment by ${author.name}`}
       className={cn(
-        "relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5",
+        "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 hover:bg-fill-selected has-[[data-slot=task-comment-more]:focus-visible]:bg-fill-selected has-[[data-slot=task-comment-more][data-state=open]]:bg-fill-selected",
         isReply ? "ml-4.5" : "mt-2 -ml-2.5",
       )}
     >
@@ -66,6 +69,7 @@ export function TaskCommentArticle({
           )}
           {author.former && <span className="flex-none text-fg-subtle">Former member</span>}
           <span className="flex-1" />
+          <TaskCommentMenu author={author.name} actions={actions} />
           {time}
         </div>
         <CommentBody markdown={body} />

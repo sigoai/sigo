@@ -222,3 +222,42 @@ test("keeps the field in its place when others write above it", async () => {
   await userEvent.keyboard(" so");
   expect(field()).toHaveTextContent("I think so");
 });
+
+const more = (author: string) =>
+  activity().getByRole("button", { name: `More actions for the comment by ${author}` });
+const menuItems = () => screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
+
+test("copies the text of a comment from its menu with the keyboard alone", async () => {
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  onTestFinished(() => writeText.mockRestore());
+  await openTask(TALK, { role: "guest" });
+  const button = more("Mei");
+  expect(getComputedStyle(button).opacity).toBe("0");
+
+  activity().getAllByRole("button", { name: "Leave a reply\u2026" })[0]?.focus();
+  await userEvent.keyboard("{Shift>}{Tab}{Tab}{/Shift}");
+  expect(button).toHaveFocus();
+  expect(getComputedStyle(button).opacity).toBe("1");
+  await userEvent.keyboard("{Enter}");
+  expect(menuItems()).toContain("Copy text");
+  await userEvent.keyboard("copy t{Enter}");
+
+  expect(writeText).toHaveBeenCalledExactlyOnceWith("Only Safari 17 is affected.");
+  await waitFor(() => expect(button).toHaveFocus());
+  expect(screen.getByRole("status")).toHaveTextContent("Text copied");
+});
+
+test("shows the tools of the comment under the pointer, and moves nothing", async () => {
+  await openTask(TALK);
+  const [first, reply] = comments();
+  if (!first || !reply) throw new Error("The thread is missing.");
+  const before = top(reply);
+  await userEvent.hover(first);
+  expect(getComputedStyle(more("Mei")).opacity).toBe("1");
+  expect(getComputedStyle(more("Zio")).opacity).toBe("0");
+  expect(top(reply)).toBe(before);
+  await userEvent.click(more("Mei"));
+  expect(menuItems()).toContain("Copy text");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(more("Mei")).toHaveFocus());
+});
