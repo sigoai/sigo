@@ -1,4 +1,5 @@
 import {
+  ChangeUnconfirmed,
   addServerErrorText,
   allowServerTools,
   listBotConnections,
@@ -52,6 +53,15 @@ export interface ConnectorsNotice {
   readonly undo?: { readonly id: string; readonly level: ConnectionGrantLevel } | undefined;
 }
 
+/** A change that the computer did not keep, as far as anybody knows. */
+export interface UnsavedChange {
+  readonly id: string;
+  /** What was asked for. The row has gone back to what it was. */
+  readonly level: ConnectionGrantLevel;
+  /** The computer may have kept it all the same. */
+  readonly unsure: boolean;
+}
+
 export interface ConnectorsFlow {
   readonly step: ConnectorsStep;
   /** Undefined until the computer has answered once. */
@@ -59,8 +69,7 @@ export interface ConnectorsFlow {
   /** Connections whose change the computer has not confirmed yet. */
   readonly turningOn: ReadonlySet<string>;
   readonly turningOff: ReadonlySet<string>;
-  /** The connection whose last change was not kept. */
-  readonly notSaved: string | undefined;
+  readonly notSaved: UnsavedChange | undefined;
   readonly notice: ConnectorsNotice | undefined;
   readonly undo: () => void;
   readonly browser: BrowserSignIn<BrowserSignInRequest>;
@@ -104,7 +113,7 @@ export function useConnectorsFlow({
   /** The levels that rows show until the computer has confirmed the change. */
   const [held, setHeld] = useState<ReadonlyMap<string, ConnectionGrantLevel>>(new Map());
   const [changing, setChanging] = useState<ReadonlySet<string>>(new Set());
-  const [notSaved, setNotSaved] = useState<string>();
+  const [notSaved, setNotSaved] = useState<UnsavedChange>();
   const [notice, setNotice] = useState<ConnectorsNotice>();
   /** Answers to a page that was left change nothing. */
   const visit = useRef(0);
@@ -152,9 +161,9 @@ export function useConnectorsFlow({
     try {
       await api.setGrant.mutateAsync({ connectionId: id, level });
       return true;
-    } catch {
+    } catch (error) {
       // The list went back by itself; the page says so.
-      setNotSaved(id);
+      setNotSaved({ id, level, unsure: error instanceof ChangeUnconfirmed });
       return false;
     } finally {
       setHeld((before) => new Map([...before].filter(([key]) => !shown.has(key))));

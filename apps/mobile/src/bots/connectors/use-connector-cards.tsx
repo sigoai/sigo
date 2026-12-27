@@ -1,6 +1,7 @@
 import type { BotDecisionCardView } from "@sigo/bots/contract";
 import { listConnectors } from "@sigo/connectors/client";
 import {
+  ChangeUnconfirmed,
   atStart,
   listBotConnections,
   useBotConnectors,
@@ -12,6 +13,7 @@ import {
 } from "@sigo/connectors/headless";
 import { useRef, useState, type ReactElement } from "react";
 
+import { useNetworkReconnect } from "../../app-signals.ts";
 import { relayConnectionFor } from "../../environment/relay.ts";
 import { useSheet } from "../../ui/index.ts";
 import { ConnectorCard, type ConnectorCardState } from "./connector-card.tsx";
@@ -26,6 +28,8 @@ interface Attempt {
   readonly cardId: string;
   readonly stage: "asking" | "browser" | "done" | "failed";
   readonly problem?: string;
+  /** What is signed in to in the browser. */
+  readonly row?: BotConnectionRow;
 }
 
 export interface ConnectorCards {
@@ -50,20 +54,30 @@ export function useConnectorCards({
   environmentId,
   bot,
   computerName,
+  online,
   live,
 }: {
   readonly service: URL;
   readonly environmentId: string;
   readonly bot: { readonly id: string; readonly name: string };
   readonly computerName: string;
+  /** Whether the account says that the computer can answer. */
+  readonly online: boolean;
   /** The computer can be asked now. */
   readonly live: boolean;
 }): ConnectorCards {
   const relay = relayConnectionFor(service, environmentId);
   const sheet = useSheet();
+  const phoneOnline = useNetworkReconnect().online;
+  const unreachable = !phoneOnline ? "no_connection" : online ? undefined : "computer_offline";
   const [start, setStart] = useState<ConnectorsStart>();
   // Pressing a card asks the computer itself; the sheet has the list behind its page.
-  const api = useBotConnectors(relay.id, relay.rpc, bot.id, start !== undefined);
+  const api = useBotConnectors(
+    relay.id,
+    relay.rpc,
+    bot.id,
+    start !== undefined && unreachable === undefined,
+  );
   const [attempt, setAttempt] = useState<Attempt>();
   /** An answer to an attempt that was left opens nothing. */
   const latest = useRef(0);
@@ -103,19 +117,20 @@ export function useConnectorCards({
     try {
       const answer = await call();
       return latest.current === mine ? answer : undefined;
-    } catch {
+    } catch (error) {
       if (latest.current !== mine) return undefined;
-      setAttempt({ cardId, stage: "failed", problem: noAnswer(computerName) });
+      const problem = noAnswer(computerName, error instanceof ChangeUnconfirmed);
+      setAttempt({ cardId, stage: "failed", problem });
       return undefined;
     }
   }
 
   async function turnOn({ id: cardId, payload: { connectionId } }: ConnectorCardView) {
     if (connectionId === undefined) return;
-    const answer = await ask(cardId, () =>
-      api.setGrant.mutateAsync({ connectionId, level: "write" }),
+    const on = await ask(cardId, () =>
+      api.setGrant.mutateAsync({ connectionId, level: "write" }).then(() => true),
     );
-    if (answer) setAttempt({ cardId, stage: "done" });
+    if (on) setAttempt({ cardId, stage: "done" });
   }
 
   async function reconnect({ id: cardId, payload }: ConnectorCardView) {
@@ -136,7 +151,7 @@ export function useConnectorCards({
   function signIn(cardId: string, row: BotConnectionRow) {
     const request = signInRequestOf(row, bot.id);
     if (request) {
-      setAttempt({ cardId, stage: "browser" });
+      setAttempt({ cardId, stage: "browser", row });
       browser.start(request);
       return;
     }
@@ -159,6 +174,11 @@ export function useConnectorCards({
         disabled={!live || answering}
         testID={`connector-card-${card.id}`}
         onStart={() => void (card.payload.ask === "turn_on" ? turnOn(card) : reconnect(card))}
+        onUseToken={() => {
+          const row = attempt?.row;
+          leave();
+          if (row) openSheet({ name: "token", row });
+        }}
         onReopen={browser.reopen}
         onCancel={leave}
         onNotNow={() => {
@@ -174,6 +194,7 @@ export function useConnectorCards({
         relay={relay}
         bot={bot}
         computerName={computerName}
+        unreachable={unreachable}
         start={start}
       />
     ),
@@ -181,7 +202,7 @@ export function useConnectorCards({
 }
 
 function stateOf(
-  { stage, problem }: Attempt,
+  { stage, problem, row }: Attempt,
   phase: BrowserSignInPhase,
   computerName: string,
 ): ConnectorCardState {
@@ -194,9 +215,19 @@ function stateOf(
       return { kind: "done" };
     case "browser":
       return phase.kind === "ended"
-        ? { kind: "open", problem: problemText(phase.problem, computerName) }
+        ? {
+            kind: "open",
+            problem: problemText(phase.problem, computerName),
+            withToken: row !== undefined && takesToken(phase.problem, row),
+          }
         : { kind: "signingIn", starting: phase.kind === "starting" || phase.kind === "saving" };
   }
+}
+
+/** Whether a token gets further where the page of the service did not. */
+function takesToken({ kind }: SignInProblem, { entry }: BotConnectionRow): boolean {
+  if (kind === "needsToken") return true;
+  return kind === "unsupported" && (!entry || entry.signIn.includes("token"));
 }
 
 function problemText(problem: SignInProblem, computerName: string): string {
@@ -209,10 +240,11 @@ function problemText(problem: SignInProblem, computerName: string): string {
     case "needsToken":
       return problem.text;
     case "offline":
-      return noAnswer(computerName);
+      return noAnswer(computerName, problem.unsure);
   }
 }
 
-function noAnswer(computerName: string): string {
-  return `${atStart(computerName)} did not answer. Nothing was changed.`;
+/** Both ways that a card asks for can be tried again without harm. */
+function noAnswer(computerName: string, unsure = false): string {
+  return `${atStart(computerName)} did not answer${unsure ? ", so it may be done already. You can try again." : ". Nothing was changed."}`;
 }

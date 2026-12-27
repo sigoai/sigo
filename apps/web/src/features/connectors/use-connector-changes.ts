@@ -1,5 +1,10 @@
 import type { ConnectionGrantLevel } from "@sigo/connectors/contract";
-import { otherInUse, type BotConnectionRow, type ConnectionRow } from "@sigo/connectors/headless";
+import {
+  ChangeUnconfirmed,
+  otherInUse,
+  type BotConnectionRow,
+  type ConnectionRow,
+} from "@sigo/connectors/headless";
 import { useState } from "react";
 
 import type { ConnectorsApi } from "./connectors-api.ts";
@@ -16,11 +21,13 @@ interface Moment {
   readonly changes: ReadonlyMap<string, ConnectorChange>;
   /** The row whose last change was not kept. */
   readonly failed: string | undefined;
+  /** Nobody knows whether the computer kept that change. */
+  readonly unconfirmed: boolean;
   /** Said by a screen reader; there is no toast. */
   readonly said: string;
 }
 
-const NOTHING: Moment = { changes: new Map(), failed: undefined, said: "" };
+const NOTHING: Moment = { changes: new Map(), failed: undefined, unconfirmed: false, said: "" };
 
 /**
  * Changes of what a Bot may do with the connections of its computer. Each happens at once and its
@@ -50,9 +57,13 @@ export function useConnectorChanges(
     api.setGrant.mutate(
       { connectionId, level },
       {
-        onError() {
+        onError(error) {
           setFresh(undefined);
-          setMoment({ ...before, failed: connectionId });
+          setMoment({
+            ...before,
+            failed: connectionId,
+            unconfirmed: error instanceof ChangeUnconfirmed,
+          });
         },
       },
     );

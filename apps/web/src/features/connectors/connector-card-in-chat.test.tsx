@@ -199,6 +199,8 @@ test("Turn on lets the Bot read and write without a sign-in", async () => {
 test("Turn on that the computer did not take can be tried again", async () => {
   calls.mockImplementation((method) => {
     if (method === "SetConnectionGrant") throw new Error("offline");
+    // The computer says afterwards that the Bot still does not use it.
+    if (method === "ListConnectors") return { ...Object(answer(method)), grants: [] };
     return answer(method);
   });
   show("turn_on");

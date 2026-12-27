@@ -20,6 +20,7 @@ import {
   SheetPage,
   type ConnectorsPlace,
 } from "./sheet-parts.tsx";
+import type { UnsavedChange } from "./use-connectors-flow.ts";
 
 export type OnLevel = Exclude<ConnectionGrantLevel, "off">;
 
@@ -32,8 +33,8 @@ export interface ConnectionPageProps {
   readonly place: ConnectorsPlace;
   readonly row: BotConnectionRow;
   readonly level: OnLevel;
-  /** The last change was not kept. */
-  readonly notSaved?: boolean | undefined;
+  /** The last change was not kept, or nobody knows. */
+  readonly notSaved?: UnsavedChange | undefined;
   readonly turningOff?: boolean | undefined;
   readonly onChangeLevel: (level: OnLevel) => void;
   readonly onTurnOff: () => void;
@@ -47,7 +48,7 @@ export function ConnectionPage({
   place: { botName, computerName },
   row,
   level,
-  notSaved = false,
+  notSaved,
   turningOff = false,
   onChangeLevel,
   onTurnOff,
@@ -120,8 +121,8 @@ export function ConnectionPage({
         })}
       </Group>
       {notSaved && (
-        <Help trouble="Not saved.">
-          {`${atStart(computerName)} did not reply. ${botName} can still ${level === "write" ? "read and write" : "only read"}.`}
+        <Help trouble={notSaved.unsure ? "Not confirmed." : "Not saved."}>
+          {`${atStart(computerName)} did not reply${notSaved.unsure ? `, so the change may have been saved. Before it, ${botName} could` : `. ${botName} can still`} ${level === "write" ? "read and write" : "only read"}.`}
         </Help>
       )}
       <PageActions>

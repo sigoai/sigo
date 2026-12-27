@@ -129,6 +129,7 @@ export function BotChatScreen({
     ...target,
     bot: { id: botId, name: name ?? "The Bot" },
     computerName: environmentName,
+    online,
     live: !readOnly,
   });
   const liveTurnId = state.activeTurn?.turnId;

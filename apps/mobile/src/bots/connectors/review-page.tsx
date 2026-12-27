@@ -32,6 +32,8 @@ export interface ReviewPageProps {
   readonly manifest: McpFrozenManifest | undefined;
   readonly pending?: boolean | undefined;
   readonly problem?: string | undefined;
+  /** `Turn off` was not kept. */
+  readonly notTurnedOff?: string | undefined;
   readonly turningOff?: boolean | undefined;
   readonly onAllow: () => void;
   readonly onAskAgain: () => void;
@@ -61,6 +63,7 @@ export function ReviewPage({
   manifest,
   pending = false,
   problem,
+  notTurnedOff,
   turningOff = false,
   onAllow,
   onAskAgain,
@@ -102,6 +105,7 @@ export function ReviewPage({
           ))}
         </Group>
       )}
+      {notTurnedOff !== undefined && <Help trouble={notTurnedOff} />}
       {reading.cut && <Help>Show the full text to allow this.</Help>}
       <PageActions>
         {manifest || problem === undefined ? (

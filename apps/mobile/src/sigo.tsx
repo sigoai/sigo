@@ -15,6 +15,7 @@ import {
   usePushResponses,
   type PushInbox,
 } from "./app-signals.ts";
+import { useLostSignIn } from "./bots/connectors/lost-sign-in.ts";
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import type { InboxVerification, InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { useNow } from "./inbox/use-now.ts";
@@ -52,6 +53,7 @@ import type { MobileJoinViewerSummary } from "./workspaces/workspace-join-state.
 export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobileLaunch> }) {
   const accountCache = useQueryClient();
   const { destination } = launch;
+  useLostSignIn(destination);
   const { width, height } = useWindowDimensions();
   const windowLayout = useSplitLayout();
   /** Enable split layout only after sign-in: welcome, sign-in, and unreachable service screens render full-screen. */

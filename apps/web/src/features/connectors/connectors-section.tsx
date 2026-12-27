@@ -92,6 +92,7 @@ export function ConnectorsSection({
         changes={changes.changes}
         fresh={changes.fresh}
         failed={changes.failed}
+        unconfirmed={changes.unconfirmed}
         onAdd={dialog.openCatalog}
         onTryAgain={offline ? onTryAgain : () => void api.refresh()}
         onChangeLevel={changes.changeLevel}
@@ -131,6 +132,8 @@ export interface ConnectorsViewProps {
   readonly changes?: ReadonlyMap<string, ConnectorChange> | undefined;
   readonly fresh?: string | undefined;
   readonly failed?: string | undefined;
+  /** Nobody knows whether the computer kept the change of `failed`. */
+  readonly unconfirmed?: boolean | undefined;
   readonly onAdd: () => void;
   readonly onTryAgain: () => void;
   readonly onChangeLevel: (row: BotConnectionRow, level: ConnectionGrantLevel) => void;
@@ -151,6 +154,7 @@ export function ConnectorsView({
   changes = NO_CHANGES,
   fresh,
   failed,
+  unconfirmed = false,
   onAdd,
   onTryAgain,
   onChangeLevel,
@@ -226,7 +230,9 @@ export function ConnectorsView({
         why={whyOf(change, state, botName, computerName)}
         trouble={
           failed === id
-            ? `Not changed: ${computerName} did not answer. Check that it is on, then try again.`
+            ? unconfirmed
+              ? `Not confirmed: ${computerName} did not answer, so the change may have been saved. Check that it is on, then look again.`
+              : `Not changed: ${computerName} did not answer. Check that it is on, then try again.`
             : undefined
         }
       />

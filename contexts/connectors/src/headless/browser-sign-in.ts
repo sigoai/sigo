@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   addMcpServer,
-  completeConnectorOAuth,
   startConnectorOAuth,
   type CompleteConnectorOAuthRequest,
   type ConnectionView,
   type StartConnectorOAuthResponse,
 } from "../client.ts";
+import { ChangeUnconfirmed, completeSignIn } from "./lost-replies.ts";
 import { connectorErrorText } from "./words.ts";
 
 // Signing in on the page of the service (ADR-0110). Each app brings its own way to show the page and
@@ -85,7 +85,7 @@ export async function requestSignIn(
   return { kind: "page", page };
 }
 
-/** Why a sign-in ended without a connection. Nothing was changed in any of these cases. */
+/** Why a sign-in ended without a connection. Nothing was changed, unless it is `unsure`. */
 export type SignInProblem =
   | { readonly kind: "cancelled" }
   /** The service refused; `code` is its own word for it. */
@@ -96,7 +96,8 @@ export type SignInProblem =
   | { readonly kind: "unsupported"; readonly text: string }
   /** An added server takes a token and does not say how to get one. */
   | { readonly kind: "needsToken"; readonly text: string }
-  | { readonly kind: "offline" };
+  /** `unsure`: the computer got the answer of the service, and its own reply got lost. */
+  | { readonly kind: "offline"; readonly unsure?: boolean };
 
 export type BrowserSignInPhase =
   | { readonly kind: "starting" }
@@ -169,8 +170,8 @@ export function useBrowserSignIn<S extends BrowserSignInRequest>({
     attempt.release();
     if (!attempt.over) setPhase({ kind: "saving" });
     // The computer hears of a refusal too, so that it stops waiting.
-    completeConnectorOAuth(rpc, answer).then(
-      ({ connection }) => onConnected(connection, !attempt.over),
+    completeSignIn(rpc, attempt.signIn, answer).then(
+      (connection) => onConnected(connection, !attempt.over),
       (error: unknown) => end(attempt, problemOf(error, answer.error)),
     );
   }
@@ -245,9 +246,11 @@ const ADDING: ReadonlySet<string> = new Set([
 ]);
 
 function problemOf(error: unknown, refusal: string | undefined): SignInProblem {
-  if (!isDaemonRpcError(error)) return { kind: "offline" };
+  // The service said no, whether the computer has heard of it or not.
   if (refusal === "access_denied") return { kind: "cancelled" };
   if (refusal !== undefined) return { kind: "refused", code: refusal };
+  if (error instanceof ChangeUnconfirmed) return { kind: "offline", unsure: true };
+  if (!isDaemonRpcError(error)) return { kind: "offline" };
   if (error.domainCode === DOMAIN_CODES.TOKEN_REQUIRED)
     return { kind: "needsToken", text: error.rpcMessage };
   const text =

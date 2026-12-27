@@ -15,7 +15,7 @@ import { relayConnectionFor } from "../../environment/relay.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon, Sheet, useSheet, type SheetController } from "../../ui/index.ts";
 import { ConnectionPage } from "./connection-page.tsx";
-import { ConnectorList, type ConnectorsUnreachable } from "./connector-list.tsx";
+import { ConnectorList, unsavedText, type ConnectorsUnreachable } from "./connector-list.tsx";
 import { ConnectorsNoticeBar } from "./notice-bar.tsx";
 import { ReviewPage } from "./review-page.tsx";
 import type { ConnectorsPlace } from "./sheet-parts.tsx";
@@ -158,7 +158,7 @@ function ConnectorsPage({
           place={place}
           row={row}
           level={row.level}
-          notSaved={flow.notSaved === step.id}
+          notSaved={flow.notSaved?.id === step.id ? flow.notSaved : undefined}
           // A level is shown at the tap; only `Turn off` keeps the old one until it is done.
           turningOff={flow.turningOff.has(step.id)}
           onChangeLevel={(level) => flow.changeLevel(row, level)}
@@ -181,6 +181,11 @@ function ConnectorsPage({
           manifest={manifest}
           pending={flow.allowing}
           problem={problem}
+          notTurnedOff={
+            flow.notSaved?.id === connection.id
+              ? unsavedText(flow.notSaved, place.computerName)
+              : undefined
+          }
           turningOff={flow.turningOff.has(connection.id)}
           onAllow={flow.allowTools}
           onAskAgain={() => flow.review(connection)}

@@ -117,6 +117,8 @@ function endedBecause(problem: SignInProblem, name: string, place: ConnectorsPla
     case "needsToken":
       return problem.text;
     case "offline":
+      if (problem.unsure)
+        return `${atStart(place.computerName)} did not reply, so the sign-in may have been saved. Look at Connectors before you try again.`;
       return `${atStart(place.computerName)} did not answer. Nothing was changed. Wake it, then try again.`;
   }
 }

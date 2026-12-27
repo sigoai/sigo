@@ -1,12 +1,11 @@
 import { DESKTOP_PROTOCOL } from "@sigo/accounts/contract";
 import {
-  completeConnectorOAuth,
   parseOAuthCallbackFragment,
-  type CompleteConnectorOAuthResponse,
   type ConnectionView,
   type StartConnectorOAuthResponse,
 } from "@sigo/connectors/client";
 import {
+  completeSignIn,
   connectorErrorText,
   type SignInAnswer,
   type SignInBrowser,
@@ -86,7 +85,7 @@ export function leaveForSignIn(
 /** What came back from the browser, and the sign-in of this tab that it answers. */
 export interface ReturnedSignIn {
   readonly signIn: ConnectorSignIn;
-  complete(rpc: DaemonRpcClient): Promise<CompleteConnectorOAuthResponse>;
+  complete(rpc: DaemonRpcClient): Promise<ConnectionView>;
 }
 
 /**
@@ -98,9 +97,10 @@ export function takeReturnedSignIn(fragment: string): ReturnedSignIn | undefined
   const pending = readPending();
   if (!answer || !pending || pending.state !== answer.state) return undefined;
   sessionStorage.removeItem(PENDING_SIGN_IN_KEY);
+  const signIn = connectorSignInSchema.parse(pending);
   return {
-    signIn: connectorSignInSchema.parse(pending),
-    complete: (rpc) => completeConnectorOAuth(rpc, answer),
+    signIn,
+    complete: (rpc) => completeSignIn(rpc, signIn, answer),
   };
 }
 
