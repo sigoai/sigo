@@ -186,6 +186,7 @@ impl TurnEngine {
                 bot,
                 resumed_turn,
                 place_question,
+                queued_answer,
             } => {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -244,8 +245,8 @@ impl TurnEngine {
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
                 {
                     self.start_retry_turn_from_card(&bot, &card).await;
-                } else if let Some(text) = answer_for_bot(&card, &answer) {
-                    self.start_answer_turn(&card, text).await;
+                } else if queued_answer {
+                    self.start_waiting(&bot_id).await;
                 }
 
                 Ok(CardAnswer::Answered {
@@ -415,22 +416,6 @@ impl TurnEngine {
             user_item: outcome.user_item,
         })
     }
-}
-
-/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
-fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
-    if card.kind != "question"
-        || (card.payload.get("taskId").is_none()
-            && card
-                .payload
-                .get("directoryQuestion")
-                .and_then(Value::as_bool)
-                != Some(true))
-    {
-        return None;
-    }
-    let text = answer.get("text").or_else(|| answer.get("label"))?;
-    text.as_str()
 }
 
 /// The answer that a quoted reply gives to an open card, or `None` when it only sends the text.

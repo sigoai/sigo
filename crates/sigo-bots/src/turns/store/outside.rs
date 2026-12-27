@@ -163,6 +163,7 @@ impl TurnStore {
         &self,
         bot: &BotId,
         turn: &TurnId,
+        message_seq: u32,
         mut payload: serde_json::Value,
         now: i64,
     ) -> Result<super::OpenDecisionCardOutcome, StoreError> {
@@ -177,14 +178,14 @@ impl TurnStore {
                  JOIN bot_conversation_items i ON i.conversation_id = c.id AND i.turn_id = t.id
                  WHERE c.bot_id = ?1 AND c.kind = 'outside' AND c.ended = 0
                    AND t.id = ?2 AND t.status = 'running' AND i.kind = 'user_message'
-                 ORDER BY i.seq LIMIT 1",
-                params![bot.as_str(), turn.as_str()],
+                   AND i.seq = ?3",
+                params![bot.as_str(), turn.as_str(), message_seq],
                 |row| Ok(super::DecisionOrigin {
                     conversation_id: sigo_store::row_id(row, 0)?, title: row.get(1)?,
                     source_label: row.get(2)?, speaker: row.get(3)?,
                 }),
             )?;
-            let intent = super::compute_intent_hash(&payload);
+            let intent = super::compute_intent_hash(&serde_json::json!([message_seq, payload]));
             let fields = payload.as_object_mut().ok_or(rusqlite::Error::InvalidQuery)?;
             fields.insert("origin".to_owned(), serde_json::json!(origin));
             fields.insert("turnId".to_owned(), serde_json::json!(turn));

@@ -233,6 +233,16 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
+                // A queued wake may already own the slot before the supervisor sees its run.
+                if !super::turns::owner_idle(&tx, &bot_id)?
+                    || !tx.query_row(
+                        &format!("SELECT EXISTS (SELECT 1 {CAN_GO_ON_SQL} AND t.bot_id = ?1)"),
+                        [bot_id.as_str()],
+                        |row| row.get::<_, bool>(0),
+                    )?
+                {
+                    return Ok(None);
+                }
                 let Some(state) =
                     load_conversation_state_conn(&tx, &ConversationId::owner(&bot_id), "")?
                 else {

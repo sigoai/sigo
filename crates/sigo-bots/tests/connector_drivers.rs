@@ -356,6 +356,23 @@ async fn model_endpoint_gated(
                 });
                 continue;
             };
+            let mut answer = answer;
+            // Copy the Task and directory from the owner answer, as the model would.
+            if let Some(args) =
+                answer.pointer_mut("/choices/0/message/tool_calls/0/function/arguments")
+                && args.as_str().is_some_and(|text| text.contains("$task"))
+            {
+                let requests = kept.lock().unwrap();
+                let message = requests.last().unwrap()["messages"]
+                    .as_array()
+                    .unwrap()
+                    .last()
+                    .unwrap();
+                let prompt = message["content"].as_str().unwrap();
+                let (_, rest) = prompt.split_once("about Task ").unwrap();
+                let (task, repository) = rest.split_once("]\n").unwrap();
+                *args = json!(json!({"taskId":task,"repository":repository}).to_string());
+            }
             let answer = answer.to_string();
             let head = format!(
                 "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1421,8 +1438,7 @@ async fn identical_proposals_ask_the_owner_once_per_outside_conversation() {
     use sigo_bots::OutsideAccess;
     let root = Root::new();
     let protocol = "openai-completions";
-    let draft =
-        json!({"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+    let draft = json!({"messageSeq":1,"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
     let (base_url, requests) = model_endpoint(
         (0..2)
             .flat_map(|_| {
@@ -1500,8 +1516,7 @@ async fn outside_proposals_need_a_trusted_choice_and_create_one_task_on_start() 
     use sigo_protocol::bots::v1::ReplyDecisionCardRequest;
     let root = Root::new();
     let protocol = "openai-completions";
-    let draft =
-        json!({"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+    let draft = json!({"messageSeq":1,"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
     let (base_url, requests) = model_endpoint(
         (0..2)
             .flat_map(|_| {
@@ -1609,6 +1624,7 @@ async fn outside_proposals_need_a_trusted_choice_and_create_one_task_on_start() 
     work.apply(&task, sigo_bots::EventId::new("dispatch"), dispatch)
         .await
         .unwrap();
+    assert_eq!(port.proposal_lines(&bot, &group).await.unwrap(), []);
     let started = sigo_bots::AttemptInput::System(sigo_bots::SystemEvent::Started {
         attempt: attempt.clone(),
     });
@@ -1663,11 +1679,17 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
         a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link,
         async |core| {
             let protocol = "openai-completions";
-            let draft = json!({"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+            let draft = json!({"messageSeq":1,"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+            let repo = core.repo("app");
             let (base_url, requests) = model_endpoint(vec![
                 asks(protocol, "bot_propose_task", &draft),
                 replies(protocol, "I asked."),
-                replies(protocol, "I will start the agent."),
+                asks(
+                    protocol,
+                    "bot_dispatch_task",
+                    &json!({"taskId":"$task","repository":"$repository"}),
+                ),
+                replies(protocol, "I started the agent."),
                 replies(protocol, "I have the result."),
                 asks(protocol, "bot_read_tasks", &json!({})),
                 replies(protocol, "The work was delivered."),
@@ -1732,29 +1754,27 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
                 .find(|card| card["payload"]["taskId"].is_string())
                 .unwrap();
             let agent = core.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
-            let repo = core.repo("app");
             answer(&place, json!({"kind":"text","text":repo})).await;
-            bench.says("I will start the agent.").await;
-            let task = place["payload"]["taskId"]
-                .as_str()
-                .unwrap()
-                .parse()
-                .unwrap();
-            let attempt = sigo_bots::AttemptId::from_static("first");
-            let dispatch = sigo_bots::AttemptInput::Bot(sigo_bots::BotCommand::Dispatch {
-                attempt,
-                directory: sigo_bots::WorkDirectory::NewWorktree {
-                    repository: repo.clone(),
-                },
-            });
-            bench
-                .state
-                .local_tasks()
-                .unwrap()
-                .attempts
-                .apply(&task, sigo_bots::EventId::new("dispatch"), dispatch)
-                .await
-                .unwrap();
+            bench.says("I started the agent.").await;
+            {
+                let requests = requests.lock().unwrap();
+                let task = place["payload"]["taskId"].as_str().unwrap();
+                assert!(
+                    requests[2]
+                        .to_string()
+                        .contains(&format!("about Task {task}"))
+                );
+                assert!(
+                    requests[2]
+                        .to_string()
+                        .contains(&repo.to_string_lossy().to_string())
+                );
+                assert!(
+                    requests[3]
+                        .to_string()
+                        .contains(&format!("Gave Task {task} to an agent"))
+                );
+            }
             agent.event("stopped").await;
             let (client, _session, _revocation, _dispatch) = common::start_rpc(&bench.state);
             let report = ReportAttemptRequest {
@@ -1790,16 +1810,16 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
             .await
             .unwrap();
             eventually("the Outside reply", async || {
-                (requests.lock().unwrap().len() == 6).then_some(())
+                (requests.lock().unwrap().len() == 7).then_some(())
             })
             .await;
             let requests = requests.lock().unwrap();
             assert!(
-                requests[3]
+                requests[4]
                     .to_string()
                     .contains("its agent reported it done")
             );
-            for request in &requests[4..] {
+            for request in &requests[5..] {
                 let text = request.to_string();
                 assert!(!text.contains("Private notes"));
                 assert!(!text.contains(&repo.to_string_lossy().to_string()));
@@ -1810,11 +1830,44 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
 }
 
 #[tokio::test]
+async fn a_proposal_title_must_fit_the_client_utf16_limit() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, _) = model_endpoint(
+        [101, 100].into_iter().flat_map(|count| [
+            asks(protocol, "bot_propose_task", &json!({
+                "messageSeq":1,"title":"\u{1f4a1}".repeat(count),"description":"Fix","checklist":["Test it"]
+            })),
+            replies(protocol, "Done."),
+        ]).collect()
+    ).await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let bot = bench.bot_id.parse().unwrap();
+    let port = bench.state.turns.owner_messages();
+    let mut finished = port.subscribe();
+    for (name, expected) in [("long", 0), ("fits", 1)] {
+        let group = port
+            .open_outside(&bot, name, "Telegram", sigo_bots::OutsideAccess::AnswerOnly)
+            .await
+            .unwrap();
+        port.send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Fix login")
+            .await
+            .unwrap();
+        finished.recv().await.unwrap();
+        assert_eq!(
+            port.proposal_lines(&bot, &group).await.unwrap().len(),
+            expected
+        );
+    }
+    bench.state.shutdown();
+}
+
+#[tokio::test]
 async fn a_long_proposal_requires_the_owner_to_see_the_whole_draft() {
     use sigo_bots::OutsideAccess;
     let root = Root::new();
     let protocol = "openai-completions";
-    let draft = json!({"title":"Fix login","description":"x".repeat(601),"checklist":["Test it"]});
+    let draft = json!({"messageSeq":1,"title":"Fix login","description":"x".repeat(601),"checklist":["Test it"]});
     let (base_url, _) = model_endpoint(vec![
         asks(protocol, "bot_propose_task", &draft),
         replies(protocol, "I asked."),

@@ -14,22 +14,33 @@ pub(super) const PROPOSE_TASK: &str = "bot_propose_task";
 pub(super) fn tool() -> BrainToolSpec {
     BrainToolSpec {
         name: PROPOSE_TASK.to_owned(),
-        description: "Ask the owner to start a Task. Describe the requested work and what counts as done. Only the owner can start it.".to_owned(),
+        description: "Ask the owner to start a Task. Cite the message that requested the work in this turn. Describe the requested work and what counts as done. Only the owner can start it.".to_owned(),
         parameters: json!({
             "type":"object", "additionalProperties":false,
             "properties":{
+                "messageSeq":{"type":"integer","minimum":1,"description":"The number from the Message heading of the request."},
                 "title":{"type":"string","minLength":1,"maxLength":200},
                 "description":{"type":"string","minLength":1},
                 "checklist":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}}
             },
-            "required":["title","description","checklist"]
+            "required":["messageSeq","title","description","checklist"]
         }),
     }
+}
+
+/// The owner's Question uses the client's UTF-16 length limit as well as the Task title rules.
+pub(crate) fn proposal_title(title: &str) -> Option<TaskTitle> {
+    if title.encode_utf16().count() > sigo_tasks::MAX_TITLE_CHARS {
+        return None;
+    }
+    TaskTitle::try_from(title).ok()
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Draft {
+    #[serde(rename = "messageSeq")]
+    message_seq: u32,
     title: String,
     description: String,
     checklist: Vec<String>,
@@ -39,10 +50,8 @@ impl Draft {
     fn parse(args: &Value) -> Option<Self> {
         let draft = Self::deserialize(args).ok()?;
         let draft = Self {
-            title: TaskTitle::try_from(draft.title.as_str())
-                .ok()?
-                .as_str()
-                .to_owned(),
+            message_seq: draft.message_seq,
+            title: proposal_title(draft.title.trim())?.as_str().to_owned(),
             description: draft.description.trim().to_owned(),
             checklist: draft
                 .checklist
@@ -52,7 +61,8 @@ impl Draft {
         };
         let description =
             TaskDescription::with_checklist(&draft.description, &draft.checklist).ok()?;
-        if draft.description.is_empty()
+        if draft.message_seq == 0
+            || draft.description.is_empty()
             || draft.checklist.is_empty()
             || description.checklist() != draft.checklist
         {
@@ -85,7 +95,7 @@ impl TurnEngine {
         }
         let Some(draft) = Draft::parse(args) else {
             return result(
-                "Give a Task title, description and a checklist of single-line items.",
+                "Give the request message number, a Task title, description and a checklist of single-line items.",
                 true,
             );
         };
@@ -98,10 +108,13 @@ impl TurnEngine {
         let Ok(opened) = self
             .core
             .turn_store
-            .open_proposal(bot, turn, payload, self.core.now_ms())
+            .open_proposal(bot, turn, draft.message_seq, payload, self.core.now_ms())
             .await
         else {
-            return result("Sigo could not ask the owner. Try again.", true);
+            return result(
+                "Sigo could not ask the owner. Check the request message number and try again.",
+                true,
+            );
         };
         if opened.created {
             if let Ok(work) = &self.ports.local_tasks {
@@ -141,7 +154,12 @@ pub(crate) fn record_proposal_lines(
     else {
         return Ok(());
     };
-    if before.attempts.is_empty() && first.is_some() {
+    if first.is_some_and(|attempt| attempt.status == AttemptStatus::Running)
+        && before
+            .attempts
+            .first()
+            .is_none_or(|attempt| attempt.status == AttemptStatus::Queued)
+    {
         conn.execute("INSERT OR IGNORE INTO bot_proposal_lines (card_id,position,kind) VALUES (?1,2,'started')", [&card])?;
     }
     let (kind, pr) = match first.map(|attempt| &attempt.status) {

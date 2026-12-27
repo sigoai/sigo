@@ -12,6 +12,11 @@ use sigo_types::id::{
 
 use crate::turns::taint::ToolEffect;
 
+pub(in crate::turns) fn new_turn_id() -> Result<TurnId, StoreError> {
+    let id = format!("turn_{}", crate::turns::short_hex_12()).parse();
+    Ok(id.map_err(std::io::Error::other)?)
+}
+
 /// Durable row in `bot_turns`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRecord {
@@ -128,7 +133,7 @@ pub struct ToolIdempotencyRecord {
     pub updated_at: i64,
 }
 
-/// Display metadata from the conversation and the user item that opened the turn.
+/// Display metadata from the conversation and the user item that prompted the decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionOrigin {
@@ -290,6 +295,7 @@ pub enum AnswerCardOutcome {
         bot: BotSummary,
         resumed_turn: Option<Box<ResumedParkedTurn>>,
         place_question: Option<Box<OpenDecisionCardOutcome>>,
+        queued_answer: bool,
     },
     Rejected {
         reason: &'static str,

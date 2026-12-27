@@ -1463,6 +1463,12 @@ async fn a_moved_task_keeps_its_outside_origin_and_only_unacknowledged_lines() {
     work["bot_task_work"] = json!([{"task_id":"t1","bot_id":bot,"proposal_id":"proposal","created_at":120,"updated_at":120}]);
     work["bot_proposal_lines"] =
         json!([{"card_id":"proposal","position":1,"kind":"asked","acknowledged":1}]);
+    let mut invalid = bundle.clone();
+    invalid["core"]["decisionCards"][0]["payload"]["title"] = json!("\u{1f4a1}".repeat(101));
+    assert_eq!(
+        target.import(&invalid, &bot).await.unwrap_err(),
+        "invalid_bundle"
+    );
     target.import(&bundle, &bot).await.unwrap();
     let cards = target
         .bots
