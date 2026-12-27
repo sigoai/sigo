@@ -1,4 +1,6 @@
 import type { BotDocument, BotSummary } from "@sigo/bots/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render as renderView, screen } from "@testing-library/react";
 import { useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -16,7 +18,9 @@ function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
   return renderView(ui, {
     wrapper: ({ children }) => (
-      <ModalStackProvider store={modalStackStore}>{children}</ModalStackProvider>
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ModalStackProvider store={modalStackStore}>{children}</ModalStackProvider>
+      </QueryClientProvider>
     ),
   });
 }

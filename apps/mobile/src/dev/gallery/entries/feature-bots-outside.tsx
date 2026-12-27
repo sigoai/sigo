@@ -163,8 +163,9 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
     states: ["idle", "working", "offline", "ended"].map((state) => ({
       label: `state=${state}`,
       render: () => (
-        <View className="h-[650px]">
+        <View className="h-[640px]">
           <BotOutsideConversation
+            animateActivity={false}
             bot={bot}
             outside={{ ...outside, ended: state === "ended" }}
             transcript={

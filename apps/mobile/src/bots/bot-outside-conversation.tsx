@@ -197,6 +197,7 @@ export function BotOutsideConversation({
   stopping,
   notStopped,
   onFresh,
+  animateActivity = true,
 }: {
   readonly bot: Pick<BotSummary, "name" | "avatar">;
   readonly outside: OutsideConversation;
@@ -207,6 +208,7 @@ export function BotOutsideConversation({
   readonly stopping: boolean;
   readonly notStopped: boolean;
   readonly onFresh: () => void;
+  readonly animateActivity?: boolean;
 }) {
   const last = transcript.items.at(-1);
   const justReset = last?.kind === "system_notice" && last.code === "context_reset";
@@ -220,14 +222,16 @@ export function BotOutsideConversation({
           autoscrollToBottomThreshold: 0.1,
         }}
         contentContainerClassName="p-4"
-        ItemSeparatorComponent={() => <View className="h-5.5" />}
+        ItemSeparatorComponent={() => <View className="h-[22px]" />}
         renderItem={({ item }) =>
           item.kind === "notice" ? (
             <Text className="text-center text-label text-fg-subtle">{item.text}</Text>
           ) : (
             <View className="flex-row items-start gap-2.5">
               {item.bot ? (
-                <BotAvatar {...bot.avatar} size="sm" />
+                <View className="size-6 items-center justify-center">
+                  <BotAvatar {...bot.avatar} size="sm" />
+                </View>
               ) : (
                 <View className="size-6 items-center justify-center rounded-full bg-fill-regular">
                   <Text className="text-label font-semibold text-fg-muted">
@@ -237,7 +241,9 @@ export function BotOutsideConversation({
               )}
               <View className="min-w-0 flex-1 gap-0.5">
                 <View className="flex-row items-baseline gap-2">
-                  <Text className="shrink text-callout font-semibold text-fg">{item.speaker}</Text>
+                  <Text className="min-h-6 shrink text-body font-semibold text-fg">
+                    {item.speaker}
+                  </Text>
                   {!item.working && (
                     <Text className="text-label text-fg-muted">
                       {formatBotRelativeTime(item.createdAt, now)}
@@ -245,15 +251,19 @@ export function BotOutsideConversation({
                   )}
                 </View>
                 {item.activity.map((line) => (
-                  <Text key={line} className="text-callout text-fg-muted">
+                  <Text key={line} className="text-body text-fg-muted">
                     {line}
                   </Text>
                 ))}
-                {item.text !== "" && <Text className="text-body text-fg">{item.text}</Text>}
+                {item.text !== "" && <Text className="text-title text-fg">{item.text}</Text>}
                 {item.working && (
                   <View className="flex-row items-center gap-1">
-                    <WorkingText>{item.working}</WorkingText>
-                    <Text className="text-callout text-fg-muted">
+                    {animateActivity ? (
+                      <WorkingText>{item.working}</WorkingText>
+                    ) : (
+                      <Text className="shrink text-body text-fg-muted">{item.working}</Text>
+                    )}
+                    <Text className="text-body text-fg-muted">
                       {Math.max(0, Math.floor((now - item.createdAt) / 1000))}s
                     </Text>
                   </View>
@@ -263,29 +273,29 @@ export function BotOutsideConversation({
           )
         }
       />
-      <View className="mx-4 mb-8 gap-3.5 rounded-card bg-surface-card px-4 py-4">
+      <View className="mx-4 mb-8 gap-3.5 rounded-[26px] bg-surface-card px-[18px] py-4">
         {offline ? (
           <>
             <Text className="text-callout font-semibold text-fg">Computer offline</Text>
-            <Text className="text-callout text-fg-muted">
+            <Text className="text-body text-fg-muted">
               These are the last messages on this device. Newer ones show when the computer is back.
             </Text>
           </>
         ) : outside.ended ? (
           <>
             <Text className="text-callout font-semibold text-fg">This conversation has ended</Text>
-            <Text className="text-callout text-fg-muted">
+            <Text className="text-body text-fg-muted">
               {bot.name} no longer answers here. You can still read it.
             </Text>
           </>
         ) : (
           <>
             {notStopped ? (
-              <Text className="text-callout text-fg-muted">
+              <Text className="text-body text-fg-muted">
                 {bot.name} was not stopped. Check the connection and try again.
               </Text>
             ) : (
-              <Text className="text-callout text-fg-muted">
+              <Text className="text-body text-fg-muted">
                 To say something, write in {"\u2068"}
                 {outside.sourceLabel}
                 {"\u2069"}.

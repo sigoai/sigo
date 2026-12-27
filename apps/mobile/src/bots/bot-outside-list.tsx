@@ -65,12 +65,12 @@ export function BotOutsideList({
   return (
     <View testID="bot-outside-list" className="gap-3 px-4 pb-6">
       {offline && (
-        <Text className="text-callout text-fg-muted">
+        <Text className="text-body text-fg-muted">
           Computer offline. These are the conversations this phone has.
         </Text>
       )}
       {!rows.length && (
-        <Text className="text-callout text-fg-muted">
+        <Text className="text-body text-fg-muted">
           What people ask {botName} in a chat app shows up here.
         </Text>
       )}
@@ -84,7 +84,7 @@ export function BotOutsideList({
           >
             <View className="min-w-0 flex-1">
               <Text
-                className={offline ? "text-body text-fg-muted" : "text-body text-fg"}
+                className={offline ? "text-title text-fg-muted" : "text-title text-fg"}
                 numberOfLines={1}
               >
                 {title}
@@ -99,7 +99,7 @@ export function BotOutsideList({
                 <StatusDot status="active" />
               </View>
             ) : (
-              <Text className="text-callout text-fg-muted">
+              <Text className="text-body text-fg-muted">
                 {formatBotRelativeTime(lastActivityAt, now)}
               </Text>
             )}
