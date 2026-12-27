@@ -120,7 +120,9 @@ impl BotsServiceState {
         Ok(GetOutsideConversationResponse {
             items: items.into_iter().map(Into::into).collect(),
             compacted_through_seq,
-            active_turn_json: String::new(),
+            active_turn_json: self
+                .turns
+                .active_conversation_json(&bot_id, &conversation_id),
         })
     }
 

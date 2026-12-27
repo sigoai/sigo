@@ -90,6 +90,7 @@ pub(crate) struct TurnFinishSnapshot {
 enum TurnCommand {
     Register {
         bot_id: BotId,
+        conversation_id: sigo_types::id::ConversationId,
         turn_id: TurnId,
         started_at: i64,
         cancelled: bool,
@@ -188,6 +189,7 @@ impl TurnSupervisor {
     pub(crate) async fn register(
         &self,
         bot_id: &BotId,
+        conversation_id: &sigo_types::id::ConversationId,
         turn_id: &TurnId,
         started_at: i64,
         cancelled: bool,
@@ -196,6 +198,7 @@ impl TurnSupervisor {
         let _ = self
             .tx
             .send(TurnCommand::Register {
+                conversation_id: conversation_id.clone(),
                 bot_id: bot_id.to_owned(),
                 turn_id: turn_id.to_owned(),
                 started_at,
@@ -352,10 +355,15 @@ impl TurnSupervisor {
         let _ = reply_rx.await;
     }
 
-    pub(crate) fn active_turn_json(&self, bot_id: &BotId) -> String {
+    pub(crate) fn active_turn_json(
+        &self,
+        bot_id: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+    ) -> String {
         let guard = self.view_rx.borrow();
         guard
             .get(bot_id)
+            .filter(|view| &view.conversation_id == conversation)
             .and_then(|view| serde_json::to_string(&view.snapshot_json()).ok())
             .unwrap_or_default()
     }
@@ -364,6 +372,7 @@ impl TurnSupervisor {
         let guard = self.view_rx.borrow();
         guard
             .get(bot_id)
+            .filter(|view| view.conversation_id == sigo_types::id::ConversationId::owner(bot_id))
             .map_or(Value::Null, ActiveTurnView::snapshot_json)
     }
 
@@ -380,6 +389,7 @@ impl TurnSupervisor {
         self.view_rx
             .borrow()
             .get(bot_id)
+            .filter(|view| view.conversation_id == sigo_types::id::ConversationId::owner(bot_id))
             .map(|view| view.turn_id.clone())
     }
 
@@ -462,6 +472,7 @@ impl TurnSupervisorActor {
             match command {
                 TurnCommand::Register {
                     bot_id,
+                    conversation_id,
                     turn_id,
                     started_at,
                     cancelled,
@@ -470,7 +481,7 @@ impl TurnSupervisorActor {
                     let (cancel_tx, _) = watch::channel(cancelled);
                     let state = ActiveTurnState {
                         view: ActiveTurnView {
-                            conversation_id: sigo_types::id::ConversationId::owner(&bot_id),
+                            conversation_id,
                             turn_id,
                             started_at,
                             status: "thinking".to_owned(),
@@ -600,6 +611,7 @@ impl TurnSupervisorActor {
         let Some(state) = self.shown_mut(bot_id) else {
             return;
         };
+        let conversation_id = state.view.conversation_id.clone();
         let turn_id = state.view.turn_id.clone();
         state.view.activities.push(entry.clone());
         self.publish_view();
@@ -614,6 +626,7 @@ impl TurnSupervisorActor {
                 "kind": "part_completed",
                 "revision": rev,
                 "botId": bot_id,
+                "conversationId": conversation_id,
                 "turnId": turn_id,
                 "part": {
                     "kind": "activity",
@@ -625,6 +638,13 @@ impl TurnSupervisorActor {
     }
 
     fn apply_stream_event(&mut self, bot_id: &BotId, turn_id: &TurnId, evt: ProviderStreamEvent) {
+        let Some(conversation_id) = self
+            .shown_mut(bot_id)
+            .filter(|state| &state.view.turn_id == turn_id)
+            .map(|state| state.view.conversation_id.clone())
+        else {
+            return;
+        };
         match evt {
             ProviderStreamEvent::Thinking => {
                 let emit_status = {
@@ -650,6 +670,7 @@ impl TurnSupervisorActor {
                             "kind": "part_completed",
                             "revision": rev,
                             "botId": bot_id,
+                            "conversationId": conversation_id,
                             "turnId": turn_id,
                             "part": { "kind": "status", "id": "status", "status": "thinking" },
                         }),
@@ -688,6 +709,7 @@ impl TurnSupervisorActor {
                             "kind": "part_completed",
                             "revision": rev,
                             "botId": bot_id,
+                            "conversationId": conversation_id,
                             "turnId": turn_id,
                             "part": { "kind": "status", "id": "status", "status": "writing" },
                         }),
@@ -703,6 +725,7 @@ impl TurnSupervisorActor {
                             "kind": "part_started",
                             "revision": rev,
                             "botId": bot_id,
+                            "conversationId": conversation_id,
                             "turnId": turn_id,
                             "startedAt": started_at,
                             "part": { "kind": "text", "id": "reply", "text": "" },
@@ -718,6 +741,7 @@ impl TurnSupervisorActor {
                         "kind": "part_delta",
                         "revision": rev,
                         "botId": bot_id,
+                        "conversationId": conversation_id,
                         "turnId": turn_id,
                         "partId": "reply",
                         "offset": utf16_offset,
@@ -747,6 +771,7 @@ impl TurnSupervisorActor {
                         "kind": "part_completed",
                         "revision": rev,
                         "botId": bot_id,
+                        "conversationId": conversation_id,
                         "turnId": turn_id,
                         "part": {
                             "kind": "status",
@@ -806,17 +831,41 @@ mod tests {
         let (first, second): (TurnId, TurnId) =
             ("turn_1".parse().unwrap(), "turn_2".parse().unwrap());
 
-        supervisor.register(&bot, &first, 1, false).await;
+        supervisor
+            .register(
+                &bot,
+                &sigo_types::id::ConversationId::owner(&bot),
+                &first,
+                1,
+                false,
+            )
+            .await;
         let waits = supervisor.active_run(&bot, None).await.unwrap();
         // The owner steers: the second run is shown, and the first one goes on.
-        supervisor.register(&bot, &second, 2, false).await;
+        supervisor
+            .register(
+                &bot,
+                &sigo_types::id::ConversationId::owner(&bot),
+                &second,
+                2,
+                false,
+            )
+            .await;
         let ended = supervisor.finish_snapshot(&bot, &first).await;
         ended.expect("the first run has a session").done.cancel();
         assert!(waits.is_cancelled());
         assert_eq!(supervisor.steered_turn_id(&bot), Some(second.clone()));
 
         // And the other way round: the one that is still at work is shown again.
-        supervisor.register(&bot, &first, 3, false).await;
+        supervisor
+            .register(
+                &bot,
+                &sigo_types::id::ConversationId::owner(&bot),
+                &first,
+                3,
+                false,
+            )
+            .await;
         supervisor.take_parked(&bot, &first).await.unwrap().cancel();
         assert_eq!(supervisor.steered_turn_id(&bot), Some(second.clone()));
         supervisor

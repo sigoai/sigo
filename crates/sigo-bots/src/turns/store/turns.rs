@@ -31,10 +31,10 @@ impl TurnStore {
 
     pub(crate) async fn get_turn_by_operation_id(
         &self,
-        bot_id: &BotId,
+        conversation: &ConversationId,
         operation_id: &OperationId,
     ) -> Result<Option<TurnRecord>, StoreError> {
-        let (conversation, op) = (ConversationId::owner(bot_id), operation_id.clone());
+        let (conversation, op) = (conversation.clone(), operation_id.clone());
         self.sqlite
             .read_async(move |conn| query_turn_by_op(conn, &conversation, &op))
             .await
@@ -66,10 +66,10 @@ impl TurnStore {
 
     pub async fn find_user_item_for_turn(
         &self,
-        bot_id: &BotId,
+        conversation: &ConversationId,
         turn_id: &TurnId,
     ) -> Result<Option<BotConversationItem>, StoreError> {
-        let conversation = ConversationId::owner(bot_id);
+        let conversation = conversation.clone();
         let turn_id = turn_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
@@ -115,15 +115,15 @@ impl TurnStore {
     pub async fn insert_user_turn_and_message(
         &self,
         input: InsertUserTurnInput,
-    ) -> Result<Option<InsertUserTurnOutcome>, StoreError> {
+    ) -> Result<super::UserTurnAdmission, StoreError> {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 let Some(bot) = query_bot_by_id(&tx, &input.bot_id)? else {
-                    return Ok(None);
+                    return Ok(super::UserTurnAdmission::Unavailable);
                 };
 
-                let conversation = ConversationId::owner(&input.bot_id);
+                let conversation = input.conversation_id;
                 if let Some(existing_turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
                     let existing_item = tx
                         .query_row(
@@ -141,24 +141,41 @@ impl TurnStore {
                             .and_then(|v| v.get("steered").and_then(Value::as_bool))
                             .unwrap_or(false);
                         tx.commit()?;
-                        return Ok(Some(InsertUserTurnOutcome {
+                        return Ok(super::UserTurnAdmission::Accepted(Box::new(InsertUserTurnOutcome {
                             replayed: true,
                             turn: existing_turn,
                             user_item: item,
                             bot,
                             steered,
-                        }));
+                        })));
                     }
                 }
 
-                let effective_tainted = input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
+                let outside = conversation != ConversationId::owner(&input.bot_id);
+                if outside && !tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1 AND bot_id = ?2 AND ended = 0 AND kind = 'outside')",
+                    [conversation.as_str(), input.bot_id.as_str()], |row| row.get::<_, bool>(0)
+                )? {
+                    return Ok(super::UserTurnAdmission::Unavailable);
+                }
+                // SIGO-1339 replaces the single slot with per-conversation admission.
+                // Keep the existing owner steering path within its own conversation.
+                if let Some(active) = tx.query_row(
+                    "SELECT id FROM bot_turns
+                     WHERE bot_id = ?1 AND status IN ('running', 'compacting', 'parked_decision')
+                       AND (?2 OR conversation_id != bot_id) LIMIT 1",
+                    params![input.bot_id.as_str(), outside], |row| row_id(row, 0)
+                ).optional()? {
+                    return Ok(super::UserTurnAdmission::Busy(active));
+                }
+                let effective_tainted = outside || input.tainted || context_tainted_conn(&tx, &input.bot_id)?;
 
                 tx.execute(
                     "INSERT INTO bot_turns (
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
                     prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?2, ?3, 'user', 'running', ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+                 ) VALUES (?1, ?2, ?8, ?3, 'user', 'running', ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
                     params![
                         input.turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -167,6 +184,7 @@ impl TurnStore {
                         input.taint_source,
                         input.now_ms,
                         input.prompt_text,
+                        conversation.as_str(),
                     ],
                 )?;
 
@@ -194,6 +212,9 @@ impl TurnStore {
                     "source": input.source,
                 });
                 if let Some(obj) = payload.as_object_mut() {
+                    if let Some(speaker) = input.speaker {
+                        obj.insert("speaker".to_owned(), Value::String(speaker));
+                    }
                     if let Some(quote) = input.quote {
                         obj.insert("quote".to_owned(), Value::String(quote));
                     }
@@ -238,13 +259,13 @@ impl TurnStore {
                     StoreError::Io(std::io::Error::other("turn missing after insert"))
                 })?;
                 tx.commit()?;
-                Ok(Some(InsertUserTurnOutcome {
+                Ok(super::UserTurnAdmission::Accepted(Box::new(InsertUserTurnOutcome {
                     replayed: false,
                     turn,
                     user_item,
                     bot: updated_bot,
                     steered,
-                }))
+                })))
             })
             .await
     }
@@ -305,8 +326,8 @@ impl TurnStore {
             }
             let busy: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM bot_turns
-                     WHERE conversation_id = ?1 AND status IN ('running', 'compacting'))",
-                [conversation.as_str()],
+                     WHERE bot_id = ?1 AND status IN ('running', 'compacting'))",
+                [bot_id.as_str()],
                 |row| row.get(0),
             )?;
             if only_when_idle && busy {
@@ -365,7 +386,7 @@ impl TurnStore {
                  SET tainted = 1,
                      taint_source = COALESCE(taint_source, ?1),
                      updated_at = ?2
-                 WHERE id = ?3 AND conversation_id = bot_id",
+                 WHERE id = ?3",
                     params![taint_source, now_ms, turn_id.as_str()],
                 )?;
                 Ok(())
@@ -384,7 +405,7 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 conn.execute(
-                    "UPDATE bot_turns SET status = ?1, updated_at = ?2 WHERE id = ?3 AND conversation_id = bot_id",
+                    "UPDATE bot_turns SET status = ?1, updated_at = ?2 WHERE id = ?3",
                     params![status, now_ms, turn_id.as_str()],
                 )?;
                 Ok(())
@@ -429,18 +450,26 @@ impl TurnStore {
         &self,
         bot_id: &BotId,
     ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        self.get_conversation_mirror(&ConversationId::owner(bot_id))
+            .await
+    }
+
+    pub async fn get_conversation_mirror(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
+        let conversation = conversation.clone();
         self.sqlite
-            .read_async(move |conn| query_compaction_mirror(conn, &ConversationId::owner(&bot_id)))
+            .read_async(move |conn| query_compaction_mirror(conn, &conversation))
             .await
     }
 
     pub async fn list_turn_messages(
         &self,
-        bot_id: &BotId,
+        conversation: &ConversationId,
         turn_id: &TurnId,
     ) -> Result<Vec<TurnMessageRecord>, StoreError> {
-        let conversation = ConversationId::owner(bot_id);
+        let conversation = conversation.clone();
         let turn_id = turn_id.to_owned();
         self.sqlite.read_async(move |conn| {
             let mut stmt = conn.prepare(

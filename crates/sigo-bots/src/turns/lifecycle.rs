@@ -75,14 +75,21 @@ impl TurnEngine {
     pub(super) async fn compact_bot_context(
         &self,
         bot_id: &BotId,
+        conversation_id: &ConversationId,
         instructions: Option<&str>,
     ) -> Result<super::CompactionMirrorRecord, super::TurnCommandError> {
-        if self.core.bot_store.get_bot(bot_id).await?.is_none() {
+        if self
+            .core
+            .turn_store
+            .load_conversation_state(conversation_id)
+            .await?
+            .is_none_or(|state| &state.bot_id != bot_id)
+        {
             return Err(super::TurnCommandError::BotNotFound);
         }
         let _lease = self.core.activity.acquire_lease();
         Ok(self
-            .run_compaction_checkpoint(bot_id, None, instructions)
+            .run_compaction_checkpoint(conversation_id, None, instructions)
             .await?)
     }
 
@@ -250,7 +257,16 @@ impl TurnEngine {
     }
 
     pub fn active_turn_json(&self, bot_id: &BotId) -> String {
-        self.supervisor.active_turn_json(bot_id)
+        self.supervisor
+            .active_turn_json(bot_id, &ConversationId::owner(bot_id))
+    }
+
+    pub(crate) fn active_conversation_json(
+        &self,
+        bot_id: &BotId,
+        conversation_id: &ConversationId,
+    ) -> String {
+        self.supervisor.active_turn_json(bot_id, conversation_id)
     }
 
     pub fn active_turn_value(&self, bot_id: &BotId) -> Value {
@@ -532,15 +548,26 @@ impl TurnEngine {
             // Persist Coding plan session cursor in SQLite WAL BEFORE emitting `turn_finished`
             // so even an immediate `SIGKILL` after turn completion never loses the session cursor.
             // A checkpoint committed since the step started replaced the context this session holds.
+            let Some(conversation_id) = items.first().map(|item| item.conversation_id.clone())
+            else {
+                return;
+            };
             if let Some(FinishedCliSession {
                 adapter,
                 model_id,
                 cli_session_id,
                 compaction_epoch,
             }) = cli_session
+                && conversation_id == ConversationId::owner(bot_id)
                 && let Some(last) = items.last()
-                && let Ok((post_system_prompt, post_history, post_epoch)) =
-                    self.build_completed_history_prompt(bot_id, last.seq).await
+                && let Ok((post_system_prompt, post_history, post_epoch)) = self
+                    .build_completed_history_prompt(
+                        bot_id,
+                        &last.conversation_id,
+                        crate::ConversationKind::Owner,
+                        last.seq,
+                    )
+                    .await
                 && post_epoch == compaction_epoch
                 && !post_history.is_empty()
             {
@@ -567,6 +594,7 @@ impl TurnEngine {
 
             if self.finished.receiver_count() > 0 {
                 let _ = self.finished.send(super::FinishedTurn {
+                    conversation_id: conversation_id.clone(),
                     bot_id: bot_id.clone(),
                     turn_id: turn_id.clone(),
                     reply: trimmed.to_owned(),
@@ -583,6 +611,7 @@ impl TurnEngine {
                         "revision": rev,
                         "botId": bot_id,
                         "turnId": turn_id,
+                        "conversationId": conversation_id,
                         "part": { "kind": "text", "id": "reply", "text": trimmed },
                     }),
                 );
@@ -626,6 +655,7 @@ impl TurnEngine {
                     "revision": rev,
                     "botId": bot_id,
                     "turnId": turn_id,
+                    "conversationId": conversation_id,
                     "status": "done",
                     "bot": bot_summary_to_json(&bot),
                 }),
@@ -671,6 +701,10 @@ impl TurnEngine {
             )
             .await
         {
+            let Some(conversation_id) = items.first().map(|item| item.conversation_id.clone())
+            else {
+                return;
+            };
             if !partial_text.is_empty() {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -682,6 +716,7 @@ impl TurnEngine {
                         "revision": rev,
                         "botId": bot_id,
                         "turnId": turn_id,
+                        "conversationId": conversation_id,
                         "part": { "kind": "text", "id": "reply", "text": partial_text },
                     }),
                 );
@@ -725,6 +760,7 @@ impl TurnEngine {
                     "revision": rev,
                     "botId": bot_id,
                     "turnId": turn_id,
+                    "conversationId": conversation_id,
                     "status": "stopped",
                     "bot": bot_summary_to_json(&bot),
                 }),
@@ -814,6 +850,10 @@ impl TurnEngine {
             )
             .await
         {
+            let Some(conversation_id) = items.first().map(|item| item.conversation_id.clone())
+            else {
+                return;
+            };
             for item in items {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -853,6 +893,7 @@ impl TurnEngine {
                     "revision": rev,
                     "botId": bot_id,
                     "turnId": turn_id,
+                    "conversationId": conversation_id,
                     "status": "failed",
                     "bot": bot_summary_to_json(&bot),
                 }),

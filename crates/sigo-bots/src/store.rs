@@ -295,11 +295,17 @@ impl BotStore {
     }
 
     pub async fn list_items(&self, bot_id: &BotId) -> Result<Vec<BotConversationItem>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        self.list_conversation_items(&ConversationId::owner(bot_id))
+            .await
+    }
+
+    pub(crate) async fn list_conversation_items(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<Vec<BotConversationItem>, StoreError> {
+        let conversation = conversation.clone();
         self.sqlite
-            .read_async(move |conn| {
-                query_items_by_conversation(conn, &ConversationId::owner(&bot_id))
-            })
+            .read_async(move |conn| query_items_by_conversation(conn, &conversation))
             .await
     }
 

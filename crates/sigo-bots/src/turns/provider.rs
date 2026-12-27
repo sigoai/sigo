@@ -98,6 +98,17 @@ pub enum ResolvedBrainTarget {
     },
 }
 
+impl ResolvedBrainTarget {
+    /// ADR-0105. The resolved target has no verified installed CLI version. Until one is
+    /// available, even an adapter that declares a minimum cannot establish isolation.
+    pub(super) fn isolated_for_outside(&self) -> bool {
+        match self {
+            Self::HttpApi { .. } => true,
+            Self::SubscriptionCli { .. } => false,
+        }
+    }
+}
+
 /// Request for a single model generation step.
 #[derive(Clone)]
 pub(crate) struct ProviderInvokeRequest {

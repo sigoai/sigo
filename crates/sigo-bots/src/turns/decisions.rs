@@ -352,6 +352,8 @@ impl TurnEngine {
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
         let input = InsertUserTurnInput {
+            conversation_id: sigo_types::id::ConversationId::owner(&bot_id),
+            speaker: None,
             bot_id: bot_id.clone(),
             turn_id,
             operation_id: op_id,
@@ -366,9 +368,7 @@ impl TurnEngine {
             reply_to_title: Some(title),
             now_ms,
         };
-        let Some(outcome) = ts.insert_user_turn_and_message(input).await? else {
-            return Err(TurnCommandError::BotNotFound);
-        };
+        let outcome = ts.insert_user_turn_and_message(input).await?.accepted()?;
 
         if !outcome.replayed {
             let rev = self.next_revision();

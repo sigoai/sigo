@@ -204,6 +204,8 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
+            conversation_id: sigo_types::id::ConversationId::owner(&"bot_1".parse().unwrap()),
+            speaker: None,
             bot_id: "bot_1".parse().unwrap(),
             turn_id: turn_id.parse().unwrap(),
             operation_id: format!("op_{turn_id}").parse().unwrap(),
@@ -220,6 +222,7 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
         })
         .await
         .unwrap()
+        .accepted()
         .unwrap();
 }
 

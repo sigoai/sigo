@@ -218,6 +218,20 @@ fn load_turn_messages(
     Ok(out)
 }
 
+fn conversation_kind(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<ConversationKind> {
+    match (
+        row.get::<_, String>(column)?.as_str(),
+        row.get::<_, Option<String>>(column + 1)?.as_deref(),
+    ) {
+        ("owner", None) => Ok(ConversationKind::Owner),
+        ("outside", Some("answer_only")) => {
+            Ok(ConversationKind::Outside(OutsideAccess::AnswerOnly))
+        }
+        ("outside", Some("read")) => Ok(ConversationKind::Outside(OutsideAccess::Read)),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
 /// Loads one conversation's complete durable state from an open connection (for pure machine decisions).
 pub(crate) fn load_conversation_state_conn(
     conn: &Connection,
@@ -231,17 +245,7 @@ pub(crate) fn load_conversation_state_conn(
          WHERE c.id = ?1",
             [conversation_id.as_str()],
             |row| {
-                let kind = match (
-                    row.get::<_, String>(4)?.as_str(),
-                    row.get::<_, Option<String>>(5)?.as_deref(),
-                ) {
-                    ("owner", None) => ConversationKind::Owner,
-                    ("outside", Some("answer_only")) => {
-                        ConversationKind::Outside(OutsideAccess::AnswerOnly)
-                    }
-                    ("outside", Some("read")) => ConversationKind::Outside(OutsideAccess::Read),
-                    _ => return Err(rusqlite::Error::InvalidQuery),
-                };
+                let kind = conversation_kind(row, 4)?;
                 Ok((
                     row_id::<BotId>(row, 0)?,
                     row.get(1)?,
@@ -332,6 +336,7 @@ fn insert_item_tx(
     super::update_conversation_activity(
         conn,
         &item.bot_id,
+        &ConversationId::owner(&item.bot_id),
         item.seq,
         preview.as_deref(),
         mark_read,
@@ -341,10 +346,11 @@ fn insert_item_tx(
 }
 
 fn insert_turn_message_tx(conn: &Connection, message: &TurnMessageState) -> Result<(), StoreError> {
+    let conversation = super::turn_conversation(conn, &message.bot_id, &message.turn_id)?;
     conn.execute(
         "INSERT INTO bot_turn_messages (
             id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
-         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         ) VALUES (?1, ?2, ?11, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             message.id.as_str(),
             message.bot_id.as_str(),
@@ -356,6 +362,7 @@ fn insert_turn_message_tx(conn: &Connection, message: &TurnMessageState) -> Resu
             message.content,
             i32::from(message.tainted),
             message.created_at,
+            conversation.as_str(),
         ],
     )?;
     Ok(())
@@ -422,6 +429,7 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
 }
 
 fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), StoreError> {
+    let conversation = super::turn_conversation(conn, &call.bot_id, &call.turn_id)?;
     let result_json = match call.result.as_ref() {
         Some(result) => Some(json_string(result)?),
         None => None,
@@ -431,7 +439,7 @@ fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), St
             bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
             args_json, args_hash, status, result_json, task_id, signal_key, card_id,
             tainted_at_call, updated_at
-         ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ) VALUES (?1, ?15, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
             turn_id = excluded.turn_id,
             tool_name = excluded.tool_name,
@@ -460,6 +468,7 @@ fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), St
             call.card_id.as_ref().map(DecisionCardId::as_str),
             i32::from(call.tainted_at_call),
             call.updated_at,
+            conversation.as_str(),
         ],
     )?;
     Ok(())
@@ -824,16 +833,40 @@ fn insert_turn_if_missing_update(conn: &Connection, turn: &TurnState) -> Result<
 }
 
 impl TurnStore {
+    pub(crate) async fn conversation_kind(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<Option<ConversationKind>, StoreError> {
+        let conversation = conversation.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT kind, access_level FROM bot_conversations WHERE id = ?1",
+                        [conversation.as_str()],
+                        |row| conversation_kind(row, 0),
+                    )
+                    .optional()?)
+            })
+            .await
+    }
+
     /// Loads a Bot's durable state for pure state-machine decisions.
     pub async fn load_bot_durable_state(
         &self,
         bot_id: &BotId,
     ) -> Result<Option<BotDurableState>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        self.load_conversation_state(&ConversationId::owner(bot_id))
+            .await
+    }
+
+    pub async fn load_conversation_state(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<Option<BotDurableState>, StoreError> {
+        let conversation = conversation.clone();
         self.sqlite
-            .read_async(move |conn| {
-                load_conversation_state_conn(conn, &ConversationId::owner(&bot_id), "")
-            })
+            .read_async(move |conn| load_conversation_state_conn(conn, &conversation, ""))
             .await
     }
 

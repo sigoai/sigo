@@ -244,8 +244,10 @@ impl Computer {
     /// The user writes `text` and the Bot answers `reply`. `tainted` as if it read text from outside.
     async fn talk(&self, bot_id: &BotId, turn_id: &TurnId, text: &str, reply: &str, tainted: bool) {
         let turns = &self.bots.core.turn_store;
-        turns
+        let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                conversation_id: sigo_types::id::ConversationId::owner(bot_id),
+                speaker: None,
                 bot_id: bot_id.clone(),
                 turn_id: turn_id.to_owned(),
                 operation_id: format!("op_{turn_id}").parse().unwrap(),
@@ -261,8 +263,11 @@ impl Computer {
                 now_ms: 2_000,
             })
             .await
-            .unwrap()
             .unwrap();
+        assert!(matches!(
+            admission,
+            crate::turns::store::UserTurnAdmission::Accepted(_)
+        ));
         turns
             .settle_turn_done(bot_id, turn_id, reply, &[], 10, 2_010)
             .await
@@ -277,7 +282,12 @@ impl Computer {
         let (system, messages, _) = self
             .bots
             .turns
-            .build_turn_prompt(bot_id, &"turn_next".parse().unwrap())
+            .build_turn_prompt(
+                bot_id,
+                &sigo_types::id::ConversationId::owner(bot_id),
+                crate::ConversationKind::Owner,
+                &"turn_next".parse().unwrap(),
+            )
             .await
             .unwrap();
         let texts: Vec<&str> = messages

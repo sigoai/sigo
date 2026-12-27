@@ -1,12 +1,24 @@
-//! The Bot conversation's in-process port for a paired owner. The caller owns routing and
+//! In-process port for owner messages and Outside conversations. The caller owns routing and
 //! authentication. A display label is never a device credential.
 
 use serde::{Deserialize, Serialize};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
-use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
 use tokio::sync::broadcast;
 
+use super::TurnCommandError;
 use super::TurnEngine;
+use crate::OutsideAccess;
+
+#[derive(Debug, thiserror::Error)]
+pub enum OutsideError {
+    #[error(
+        "Choose an API model for this Bot. The current model is not verified for Outside conversations."
+    )]
+    ModelNotIsolated,
+    #[error("{0}")]
+    Rejected(#[from] DomainError),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -28,6 +40,7 @@ pub struct OwnerMessages(TurnEngine);
 
 #[derive(Debug, Clone)]
 pub struct FinishedTurn {
+    pub conversation_id: ConversationId,
     pub bot_id: BotId,
     pub turn_id: TurnId,
     pub reply: String,
@@ -43,6 +56,96 @@ impl OwnerMessages {
     /// Subscribe before sending. Only completed replies are delivered, never streaming parts.
     pub fn subscribe(&self) -> broadcast::Receiver<FinishedTurn> {
         self.0.finished.subscribe()
+    }
+
+    pub async fn open_outside(
+        &self,
+        bot_id: &BotId,
+        title: &str,
+        source_label: &str,
+        access: OutsideAccess,
+    ) -> Result<ConversationId, OutsideError> {
+        let title = display_label(title)?.to_owned();
+        let source = display_label(source_label)?.to_owned();
+        let id: ConversationId = format!("group_{}", uuid::Uuid::new_v4())
+            .parse()
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        let created = self
+            .0
+            .core
+            .turn_store
+            .open_outside(bot_id, &id, title, source, access, self.0.core.now_ms())
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        if !created {
+            return Err(TurnCommandError::BotNotFound.into_domain_error().into());
+        }
+        self.0.emit_bots_updated().await;
+        Ok(id)
+    }
+
+    /// Close admission and keep the transcript available. An active reply is stopped.
+    pub async fn end_outside(
+        &self,
+        bot_id: &BotId,
+        conversation_id: &ConversationId,
+    ) -> Result<(), OutsideError> {
+        let active = self
+            .0
+            .core
+            .turn_store
+            .end_outside(bot_id, conversation_id)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?
+            .ok_or_else(outside_missing)?;
+        if let Some(turn) = active {
+            self.0
+                .stop_bot_turn(bot_id.clone(), turn)
+                .await
+                .map_err(IntoDomainError::into_domain_error)?;
+        }
+        self.0.emit_bots_updated().await;
+        Ok(())
+    }
+
+    pub async fn send_outside(
+        &self,
+        bot_id: &BotId,
+        conversation_id: &ConversationId,
+        operation_id: OperationId,
+        speaker: &str,
+        text: &str,
+    ) -> Result<TurnId, OutsideError> {
+        let speaker = display_label(speaker)?;
+        let text = text.trim();
+        validate_message(text, None, 32_000)?;
+        let label = self
+            .0
+            .core
+            .turn_store
+            .outside_source(bot_id, conversation_id)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?
+            .ok_or_else(outside_missing)?;
+        self.0
+            .submit_message(
+                bot_id.clone(),
+                operation_id,
+                text,
+                MessageSource::Untrusted { label },
+                None,
+                Some((conversation_id, speaker)),
+            )
+            .await
+            .map(|sent| sent.turn_id)
+            .map_err(|error| match error {
+                TurnCommandError::ModelNotIsolated => OutsideError::ModelNotIsolated,
+                other => OutsideError::Rejected(other.into_domain_error()),
+            })
     }
 
     pub async fn answer(
@@ -83,11 +186,19 @@ impl OwnerMessages {
         let text = text.trim();
         let source = chat_source(label.trim(), text, quote, 32_000)?;
         self.0
-            .submit_message(bot_id, operation_id, text, source, quote)
+            .submit_message(bot_id, operation_id, text, source, quote, None)
             .await
             .map(|sent| sent.turn_id)
             .map_err(IntoDomainError::into_domain_error)
     }
+}
+
+fn outside_missing() -> DomainError {
+    DomainError::new(
+        ErrorKind::NotFound,
+        codes::INVALID_REQUEST,
+        "Open an Outside conversation first.",
+    )
 }
 
 fn chat_source(
@@ -96,6 +207,15 @@ fn chat_source(
     quote: Option<&str>,
     limit: usize,
 ) -> Result<MessageSource, DomainError> {
+    display_label(label)?;
+    validate_message(text, quote, limit)?;
+    Ok(MessageSource::ChatAccount {
+        label: label.to_owned(),
+    })
+}
+
+fn display_label(label: &str) -> Result<&str, DomainError> {
+    let label = label.trim();
     if label.is_empty()
         || label.encode_utf16().count() > 160
         || label.contains(['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'])
@@ -106,6 +226,10 @@ fn chat_source(
             "Give a display label of up to 160 characters.",
         ));
     }
+    Ok(label)
+}
+
+fn validate_message(text: &str, quote: Option<&str>, limit: usize) -> Result<(), DomainError> {
     if text.is_empty()
         || text.encode_utf16().count() + quote.map_or(0, |q| q.encode_utf16().count()) > limit
     {
@@ -115,7 +239,5 @@ fn chat_source(
             format!("Give a message of up to {limit} characters."),
         ));
     }
-    Ok(MessageSource::ChatAccount {
-        label: label.to_owned(),
-    })
+    Ok(())
 }

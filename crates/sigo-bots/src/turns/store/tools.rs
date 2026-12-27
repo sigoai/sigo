@@ -41,7 +41,10 @@ impl TurnStore {
                  ORDER BY updated_at ASC",
                 )?;
                 let rows = stmt.query_map(
-                    params![ConversationId::owner(&bot_id).as_str(), turn_id.as_str()],
+                    params![
+                        super::turn_conversation(conn, &bot_id, &turn_id)?.as_str(),
+                        turn_id.as_str()
+                    ],
                     map_tool_row,
                 )?;
                 let mut out = Vec::new();
@@ -83,7 +86,7 @@ impl TurnStore {
                     bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                     args_json, args_hash, status, result_json, task_id, signal_key, card_id,
                     tainted_at_call, updated_at
-                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'in_flight', NULL, NULL, NULL, NULL, ?8, ?9)
+                 ) VALUES (?1, ?10, ?2, ?3, ?4, ?5, ?6, ?7, 'in_flight', NULL, NULL, NULL, NULL, ?8, ?9)
                  ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
                     status = 'in_flight',
                     updated_at = excluded.updated_at",
@@ -97,6 +100,7 @@ impl TurnStore {
                         args_hash,
                         i32::from(tainted_at_call),
                         now_ms,
+                        super::turn_conversation(conn, &bot_id, &turn_id)?.as_str(),
                     ],
                 )?;
                 Ok(())
@@ -133,11 +137,16 @@ impl TurnStore {
                     "UPDATE bot_tool_idempotency
                  SET status = 'committed', result_json = ?1, updated_at = ?2
                  WHERE conversation_id = ?3 AND pi_tool_call_id = ?4",
-                    params![result_json, now_ms, ConversationId::owner(&bot_id).as_str(), call_id.as_str()],
+                    params![
+                        result_json,
+                        now_ms,
+                        super::turn_conversation(&tx, &bot_id, &turn_id)?.as_str(),
+                        call_id.as_str()
+                    ],
                 )?;
                 if tainted_result {
                     tx.execute(
-                        "UPDATE bot_turns SET tainted = 1, updated_at = ?1 WHERE id = ?2 AND conversation_id = bot_id",
+                        "UPDATE bot_turns SET tainted = 1, updated_at = ?1 WHERE id = ?2",
                         params![now_ms, turn_id.as_str()],
                     )?;
                 }

@@ -164,7 +164,7 @@ impl TurnStore {
                             tx.execute(
                                 "UPDATE bot_turns
                              SET status = 'running', parked_card_id = NULL, updated_at = ?1
-                             WHERE id = ?2 AND conversation_id = bot_id",
+                             WHERE id = ?2",
                                 params![now_ms, turn.id.as_str()],
                             )?;
                         } else {
@@ -203,7 +203,7 @@ impl TurnStore {
                                 "UPDATE bot_turns
                              SET status = 'running', parked_card_id = NULL, parked_call_id = NULL,
                                  updated_at = ?1
-                             WHERE id = ?2 AND conversation_id = bot_id",
+                             WHERE id = ?2",
                                 params![now_ms, turn.id.as_str()],
                             )?;
                         }
@@ -270,6 +270,7 @@ impl TurnStore {
                     None,
                     false,
                 )?;
+                let act_conversation = act_item.conversation_id.clone();
                 appended.push(act_item);
 
                 if !reply_text.is_empty() {
@@ -297,14 +298,19 @@ impl TurnStore {
                     "UPDATE bot_turns
                  SET status = 'done', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2 AND conversation_id = bot_id",
+                 WHERE id = ?2",
                     params![finished_at, turn_id.as_str()],
                 )?;
 
                 // Expire stale pending turn Error cards from earlier turns.
-                let expired_cards =
-                    expire_stale_turn_error_cards_tx(&tx, &bot_id, &turn_id, finished_at)?;
-                recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
+                let expired_cards = if act_conversation == ConversationId::owner(&bot_id) {
+                    expire_stale_turn_error_cards_tx(&tx, &bot_id, &turn_id, finished_at)?
+                } else {
+                    Vec::new()
+                };
+                if act_conversation == ConversationId::owner(&bot_id) {
+                    recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
+                }
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
                 tx.commit()?;
@@ -373,6 +379,7 @@ impl TurnStore {
                     None,
                     false,
                 )?;
+                let act_conversation = act_item.conversation_id.clone();
                 appended.push(act_item);
 
                 if !partial_text.is_empty() {
@@ -405,7 +412,7 @@ impl TurnStore {
                     &tx,
                     &bot_id,
                     "system_notice",
-                    None,
+                    Some(&turn_id),
                     &notice_payload,
                     finished_at,
                     None,
@@ -417,10 +424,12 @@ impl TurnStore {
                     "UPDATE bot_turns
                  SET status = 'aborted', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2 AND conversation_id = bot_id",
+                 WHERE id = ?2",
                     params![finished_at, turn_id.as_str()],
                 )?;
-                recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
+                if act_conversation == ConversationId::owner(&bot_id) {
+                    recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
+                }
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
                 tx.commit()?;
@@ -468,18 +477,21 @@ impl TurnStore {
                     None,
                     false,
                 )?;
+                let act_conversation = act_item.conversation_id.clone();
                 appended.push(act_item);
 
                 tx.execute(
                     "UPDATE bot_turns
                  SET status = 'failed', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2 AND conversation_id = bot_id",
+                 WHERE id = ?2",
                     params![finished_at, turn_id.as_str()],
                 )?;
 
                 let mut opened_card = None;
-                if let Some(payload) = error_card_payload {
+                if act_conversation == ConversationId::owner(&bot_id)
+                    && let Some(payload) = error_card_payload
+                {
                     let intent_hash = compute_intent_hash(&serde_json::json!({
                         "kind": "error",
                         "intentKey": format!("turn_failed:{turn_id}"),
@@ -513,7 +525,9 @@ impl TurnStore {
                     opened_card = Some(card);
                 }
 
-                recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
+                if act_conversation == ConversationId::owner(&bot_id) {
+                    recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
+                }
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
                 tx.commit()?;

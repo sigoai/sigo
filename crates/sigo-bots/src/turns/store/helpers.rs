@@ -44,11 +44,19 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
 pub(super) fn update_conversation_activity(
     conn: &Connection,
     bot_id: &BotId,
+    conversation: &ConversationId,
     seq: u32,
     preview: Option<&str>,
     mark_read: bool,
     now: i64,
 ) -> Result<(), StoreError> {
+    if conversation != &ConversationId::owner(bot_id) {
+        conn.execute(
+             "UPDATE bot_conversations SET last_activity_at = MAX(last_activity_at, ?1) WHERE id = ?2",
+             params![now, conversation.as_str()],
+        )?;
+        return Ok(());
+    }
     if preview.is_some() || mark_read {
         conn.execute(
             "UPDATE bot_conversations
@@ -86,7 +94,10 @@ pub(crate) fn append_conversation_item_tx(
     preview: Option<&str>,
     mark_read: bool,
 ) -> Result<(BotConversationItem, BotSummary), StoreError> {
-    let conversation = ConversationId::owner(bot_id);
+    let conversation = match turn_id {
+        Some(turn) => turn_conversation(conn, bot_id, turn)?,
+        None => ConversationId::owner(bot_id),
+    };
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE conversation_id = ?1",
         params![conversation.as_str()],
@@ -99,7 +110,7 @@ pub(crate) fn append_conversation_item_tx(
 
     conn.execute(
         "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             bot_id.as_str(),
             next_seq,
@@ -108,10 +119,19 @@ pub(crate) fn append_conversation_item_tx(
             turn_id.map(TurnId::as_str),
             payload_json,
             created_at,
+            conversation.as_str(),
         ],
     )?;
 
-    update_conversation_activity(conn, bot_id, next_seq, preview, mark_read, created_at)?;
+    update_conversation_activity(
+        conn,
+        bot_id,
+        &conversation,
+        next_seq,
+        preview,
+        mark_read,
+        created_at,
+    )?;
 
     let item = conn.query_row(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id
@@ -140,7 +160,7 @@ pub(crate) fn append_turn_message_tx(
     tainted: bool,
     created_at: i64,
 ) -> Result<(), StoreError> {
-    let conversation = ConversationId::owner(bot_id);
+    let conversation = turn_conversation(conn, bot_id, turn_id)?;
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_turn_messages WHERE conversation_id = ?1 AND turn_id = ?2",
         params![conversation.as_str(), turn_id.as_str()],
@@ -151,7 +171,7 @@ pub(crate) fn append_turn_message_tx(
     conn.execute(
         "INSERT INTO bot_turn_messages (
             id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
-         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         ) VALUES (?1, ?2, ?11, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             id.as_str(),
             bot_id.as_str(),
@@ -163,6 +183,7 @@ pub(crate) fn append_turn_message_tx(
             content,
             i32::from(tainted),
             created_at,
+            conversation.as_str(),
         ],
     )?;
     Ok(())
@@ -408,6 +429,18 @@ pub(crate) fn validate_card_answer(
 }
 
 /// Turn IDs are globally unique. The current RPC addresses only owner turns.
+pub(super) fn turn_conversation(
+    conn: &Connection,
+    bot: &BotId,
+    turn: &TurnId,
+) -> Result<ConversationId, StoreError> {
+    Ok(conn.query_row(
+        "SELECT conversation_id FROM bot_turns WHERE bot_id = ?1 AND id = ?2",
+        [bot.as_str(), turn.as_str()],
+        |row| row_id(row, 0),
+    )?)
+}
+
 pub(crate) fn query_turn_by_id(
     conn: &Connection,
     turn_id: &TurnId,
@@ -416,7 +449,7 @@ pub(crate) fn query_turn_by_id(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
                 parked_call_id, prompt_text, updated_at, conversation_id
-         FROM bot_turns WHERE id = ?1 AND conversation_id = bot_id",
+         FROM bot_turns WHERE id = ?1",
         params![turn_id.as_str()],
         map_turn_row,
     )

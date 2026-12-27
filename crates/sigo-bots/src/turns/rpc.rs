@@ -63,6 +63,7 @@ impl TurnEngine {
                     }
                 },
                 None,
+                None,
             )
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
@@ -81,7 +82,6 @@ impl TurnEngine {
             .trim()
             .parse()
             .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
-        require_owner(&bot_id, &req.conversation_id)?;
         let turn_id: TurnId = req
             .turn_id
             .trim()
@@ -262,10 +262,13 @@ impl TurnEngine {
             .parse()
             .map_err(|_| invalid_request("Invalid botId."))?;
 
-        require_owner(&bot_id, &req.conversation_id)?;
+        let conversation_id = req
+            .conversation_id
+            .parse()
+            .map_err(|_| invalid_request("Invalid conversationId."))?;
         let instructions = (!req.instructions.trim().is_empty()).then_some(req.instructions.trim());
         let mirror = self
-            .compact_bot_context(&bot_id, instructions)
+            .compact_bot_context(&bot_id, &conversation_id, instructions)
             .await
             .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(CompactBotContextResponse {

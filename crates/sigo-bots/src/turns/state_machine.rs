@@ -23,29 +23,36 @@ pub(super) fn new_turn_id() -> Result<TurnId, StoreError> {
 }
 
 impl TurnEngine {
-    async fn owner_conversation_state(
+    pub(super) async fn conversation_for_turn(
         &self,
         bot_id: &BotId,
+        turn_id: &TurnId,
     ) -> Result<TurnSnapshot, TurnContextError> {
-        self.core
-            .turn_store
-            .load_bot_durable_state(bot_id)
+        let store = &self.core.turn_store;
+        let turn = store
+            .get_turn(turn_id)
             .await?
-            .ok_or_else(|| {
-                TurnContextError::Store(StoreError::Io(io::Error::other(
-                    "Bot durable state missing",
-                )))
-            })
+            .filter(|turn| &turn.bot_id == bot_id)
+            .ok_or_else(|| io::Error::other("Turn unavailable"))?;
+        store
+            .load_conversation_state(&turn.conversation_id)
+            .await?
+            .ok_or_else(|| io::Error::other("Conversation unavailable").into())
     }
 
     pub(super) async fn run_compaction_checkpoint(
         &self,
-        bot_id: &BotId,
+        conversation: &sigo_types::id::ConversationId,
         active_turn_id: Option<&TurnId>,
         instructions: Option<&str>,
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let now_ms = self.core.now_ms();
-        let mut snapshot = self.owner_conversation_state(bot_id).await?;
+        let mut snapshot = self
+            .core
+            .turn_store
+            .load_conversation_state(conversation)
+            .await?
+            .ok_or_else(|| io::Error::other("Conversation unavailable"))?;
         if let Some(tid) = active_turn_id {
             let (next, effects) = machine_step(
                 snapshot,
@@ -205,7 +212,7 @@ impl TurnEngine {
         let retry_item_id = self
             .core
             .turn_store
-            .find_user_item_for_turn(&bot_id, &turn_id)
+            .find_user_item_for_turn(&sigo_types::id::ConversationId::owner(&bot_id), &turn_id)
             .await
             .ok()
             .flatten()
@@ -257,9 +264,14 @@ impl TurnEngine {
         let args: Value = serde_json::from_str(&call.args_json)
             .map_err(|err| not_run(StoreError::Io(io::Error::other(err)).into()))?;
         let snapshot = self
-            .owner_conversation_state(bot_id)
+            .conversation_for_turn(bot_id, turn_id)
             .await
             .map_err(not_run)?;
+        if snapshot.conversation_kind != crate::ConversationKind::Owner {
+            return Err(not_run(
+                io::Error::other("Outside turns cannot resume an approved call").into(),
+            ));
+        }
         let approved_rule = snapshot
             .approved_rule(turn_id, &call.pi_tool_call_id)
             .map(str::to_owned);
@@ -354,7 +366,15 @@ impl TurnEngine {
         wait_at_barrier("before_tool_exec").await;
 
         let executed = self
-            .execute_registered_tool(bot_id, turn_id, call_id, tool_name, args, tainted)
+            .execute_registered_tool(
+                bot_id,
+                turn_id,
+                call_id,
+                tool_name,
+                args,
+                tainted,
+                next.conversation_kind,
+            )
             .await;
 
         // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
@@ -464,6 +484,21 @@ impl TurnEngine {
         }
     }
 
+    async fn resolve_turn_target(
+        &self,
+        bot: &BotId,
+        kind: crate::ConversationKind,
+    ) -> Result<ResolvedBrainTarget, String> {
+        let target = self
+            .resolve_brain_target(bot)
+            .await
+            .map_err(|err| err.to_string())?;
+        if kind != crate::ConversationKind::Owner && !target.isolated_for_outside() {
+            return Err(super::OutsideError::ModelNotIsolated.to_string());
+        }
+        Ok(target)
+    }
+
     async fn run_turn(
         &self,
         initial_turn: TurnRecord,
@@ -479,9 +514,28 @@ impl TurnEngine {
         let turn_token = self.active_turns_token.child_token();
         let (cancel_tx, cancel_rx) = self
             .supervisor
-            .register(&bot_id, &turn_id, started_at, turn_token.is_cancelled())
+            .register(
+                &bot_id,
+                &initial_turn.conversation_id,
+                &turn_id,
+                started_at,
+                turn_token.is_cancelled(),
+            )
             .await;
         self.emit_turn_started(&initial_turn);
+
+        let conversation = &initial_turn.conversation_id;
+        let Ok(Some(kind)) = self.core.turn_store.conversation_kind(conversation).await else {
+            self.finish_failed(
+                &bot_id,
+                &turn_id,
+                started_at,
+                None,
+                local_failure("model_error", "Conversation unavailable.".to_owned()),
+            )
+            .await;
+            return;
+        };
 
         let mut step_index = 0usize;
         let mut final_reply = String::new();
@@ -503,36 +557,37 @@ impl TurnEngine {
                 return;
             }
 
-            let target = match self.resolve_brain_target(&bot_id).await {
-                Ok(t) => t,
+            let target = match self.resolve_turn_target(&bot_id, kind).await {
+                Ok(target) => target,
+                Err(failure) => {
+                    self.finish_failed(
+                        &bot_id,
+                        &turn_id,
+                        started_at,
+                        retry_item_id.as_ref(),
+                        local_failure("model_access", failure),
+                    )
+                    .await;
+                    return;
+                }
+            };
+            let (system_prompt, messages, epoch) = match self
+                .prepare_turn_prompt(&bot_id, conversation, kind, &turn_id)
+                .await
+            {
+                Ok(triple) => triple,
                 Err(err) => {
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
                         started_at,
                         retry_item_id.as_ref(),
-                        local_failure("model_access", err.to_string()),
+                        local_failure("model_error", err.to_string()),
                     )
                     .await;
                     return;
                 }
             };
-
-            let (system_prompt, messages, epoch) =
-                match self.prepare_turn_prompt(&bot_id, &turn_id).await {
-                    Ok(triple) => triple,
-                    Err(err) => {
-                        self.finish_failed(
-                            &bot_id,
-                            &turn_id,
-                            started_at,
-                            retry_item_id.as_ref(),
-                            local_failure("model_error", err.to_string()),
-                        )
-                        .await;
-                        return;
-                    }
-                };
 
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
@@ -554,7 +609,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.turn_tools(),
+                        tools: self.turn_tools(kind),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
@@ -768,6 +823,7 @@ impl TurnEngine {
                 "revision": rev,
                 "botId": bot_id,
                 "turnId": turn_id,
+                "conversationId": turn.conversation_id,
                 "startedAt": started_at,
                 "part": { "kind": "status", "id": "status", "status": "thinking" },
             }),
@@ -777,10 +833,13 @@ impl TurnEngine {
     async fn prepare_turn_prompt(
         &self,
         bot_id: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+        kind: crate::ConversationKind,
         turn_id: &TurnId,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let (mut system_prompt, mut messages, mut epoch) =
-            self.build_turn_prompt(bot_id, turn_id).await?;
+        let (mut system_prompt, mut messages, mut epoch) = self
+            .build_turn_prompt(bot_id, conversation, kind, turn_id)
+            .await?;
         // Automatic context compaction if transcript exceeds budget; rebuild prompt and
         // compaction epoch immediately so stale CLI session cursors are invalidated.
         let est_tokens = estimate_tokens(&system_prompt)
@@ -790,10 +849,12 @@ impl TurnEngine {
                 .sum::<usize>();
         if est_tokens > compaction_trigger_tokens()
             && self
-                .run_compaction_checkpoint(bot_id, Some(turn_id), None)
+                .run_compaction_checkpoint(conversation, Some(turn_id), None)
                 .await
                 .is_ok()
-            && let Ok(rebuilt) = self.build_turn_prompt(bot_id, turn_id).await
+            && let Ok(rebuilt) = self
+                .build_turn_prompt(bot_id, conversation, kind, turn_id)
+                .await
         {
             (system_prompt, messages, epoch) = rebuilt;
         }
@@ -933,6 +994,7 @@ impl TurnEngine {
         turn_id: &TurnId,
         call: ModelToolCall,
         preapproved_call_id: Option<&ToolCallId>,
+        snapshot: TurnSnapshot,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let now_ms = self.core.now_ms();
         let store = &self.core.turn_store;
@@ -948,10 +1010,6 @@ impl TurnEngine {
                 .await;
         };
 
-        let snapshot = self
-            .owner_conversation_state(bot_id)
-            .await
-            .map_err(not_run)?;
         let already_parked = snapshot
             .tool_call(bot_id, &call.id)
             .is_some_and(|existing| existing.status == ToolCallStatus::Parked);

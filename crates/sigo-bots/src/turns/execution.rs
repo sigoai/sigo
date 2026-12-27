@@ -8,8 +8,9 @@ use super::{
     render_compaction_mirror_section, tool_effect_for_name, tools,
 };
 use crate::foreman;
+use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
-use sigo_types::id::{BotId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, ConversationId, ToolCallId, TurnId};
 
 /// The display text is kept separate from quoted words. A later turn needs the same trust
 /// boundary as the original prompt, even after a restart.
@@ -25,12 +26,21 @@ fn history_text(item: BotConversationItem) -> String {
         .get("source")
         .and_then(|source| crate::MessageSource::deserialize(source).ok())
     {
-        return super::wrap_untrusted_content(&item.text, Some(&label)).wrapped;
+        let text = payload
+            .get("speaker")
+            .and_then(Value::as_str)
+            .map(|speaker| format!("{speaker}: {}", item.text));
+        return super::wrap_untrusted_content(text.as_deref().unwrap_or(&item.text), Some(&label))
+            .wrapped;
     }
     item.text
 }
 
 impl TurnEngine {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the execution path binds the tool call and its conversation"
+    )]
     pub(super) async fn execute_registered_tool(
         &self,
         bot_id: &BotId,
@@ -39,6 +49,7 @@ impl TurnEngine {
         tool_name: &str,
         args: &Value,
         tainted: bool,
+        kind: ConversationKind,
     ) -> tools::ExecutedToolOutcome {
         if matches!(tool_name, "read_skill" | "save_skill") {
             let Some(skills) = self.ports.skills.as_ref() else {
@@ -81,7 +92,7 @@ impl TurnEngine {
                 .await;
         }
         if tool_name == SEARCH_TOOLS {
-            return self.search_connector_tools(bot_id, args).await;
+            return self.search_connector_tools(bot_id, args, kind).await;
         }
         if matches!(
             tool_name,
@@ -357,12 +368,19 @@ impl TurnEngine {
     pub(super) async fn build_completed_history_prompt(
         &self,
         bot_id: &BotId,
+        conversation: &ConversationId,
+        kind: ConversationKind,
         through_seq: u32,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let (system_prompt, epoch, after_seq) = self.build_system_prompt(bot_id).await?;
+        let (system_prompt, epoch, after_seq) =
+            self.build_system_prompt(bot_id, conversation, kind).await?;
 
         let mut messages = Vec::new();
-        let items = self.core.bot_store.list_items(bot_id).await?;
+        let items = self
+            .core
+            .bot_store
+            .list_conversation_items(conversation)
+            .await?;
         for item in items {
             if item.seq <= after_seq || item.seq > through_seq {
                 continue;
@@ -398,10 +416,26 @@ impl TurnEngine {
     }
 
     /// The tools of a turn. Their number does not grow with the services the Bot is connected to.
-    pub(super) fn turn_tools(&self) -> Vec<BrainToolSpec> {
+    pub(super) fn turn_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
+        if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
+            return Vec::new();
+        }
         let mut specs = builtin_tool_specs();
         if self.ports.connectors.is_some() {
             specs.extend(connector_tool_specs());
+        }
+        if kind != ConversationKind::Owner {
+            specs.retain(|spec| {
+                matches!(
+                    spec.name.as_str(),
+                    "bot_read_tasks"
+                        | "bot_read_result"
+                        | "list_routines"
+                        | "read_skill"
+                        | SEARCH_TOOLS
+                        | CALL_TOOL
+                )
+            });
         }
         specs
     }
@@ -411,6 +445,8 @@ impl TurnEngine {
     async fn build_system_prompt(
         &self,
         bot_id: &BotId,
+        conversation: &ConversationId,
+        kind: ConversationKind,
     ) -> Result<(String, u32, u32), TurnContextError> {
         let soul = self
             .core
@@ -418,13 +454,20 @@ impl TurnEngine {
             .read_document(bot_id, "soul")
             .await?
             .unwrap_or_default();
-        let memory = self
+        let memory = if kind == ConversationKind::Owner {
+            self.core
+                .files
+                .read_document(bot_id, "memory")
+                .await?
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let mirror = self
             .core
-            .files
-            .read_document(bot_id, "memory")
-            .await?
-            .unwrap_or_default();
-        let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
+            .turn_store
+            .get_conversation_mirror(conversation)
+            .await?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
@@ -441,14 +484,17 @@ impl TurnEngine {
                 render_compaction_mirror_section(m)
             ));
         }
-        if let Some(skills) = &self.ports.skills
+        if kind != ConversationKind::Outside(OutsideAccess::AnswerOnly)
+            && let Some(skills) = &self.ports.skills
             && let Some(skill_catalog) = skills.prompt_section_for_bot(bot_id).await
         {
             sys_sections.push(format!(
                 "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
             ));
         }
-        if let Some(connectors) = &self.ports.connectors {
+        if kind == ConversationKind::Owner
+            && let Some(connectors) = &self.ports.connectors
+        {
             sys_sections.push(format!(
                 "<connections>\nServices this Bot may use. Find a tool with {SEARCH_TOOLS}, then run it with {CALL_TOOL}. For a service that is not here, {REQUEST_CONNECTION} asks the owner for it.\n{}\n</connections>",
                 connectors.describe_connections(bot_id).await?
@@ -543,12 +589,19 @@ impl TurnEngine {
     pub(crate) async fn build_turn_prompt(
         &self,
         bot_id: &BotId,
+        conversation: &ConversationId,
+        kind: ConversationKind,
         turn_id: &TurnId,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let (system_prompt, epoch, after_seq) = self.build_system_prompt(bot_id).await?;
+        let (system_prompt, epoch, after_seq) =
+            self.build_system_prompt(bot_id, conversation, kind).await?;
 
         let mut messages = Vec::new();
-        let items = self.core.bot_store.list_items(bot_id).await?;
+        let items = self
+            .core
+            .bot_store
+            .list_conversation_items(conversation)
+            .await?;
         for item in items {
             if item.seq <= after_seq {
                 continue;
@@ -588,7 +641,7 @@ impl TurnEngine {
         let turn_msgs = self
             .core
             .turn_store
-            .list_turn_messages(bot_id, turn_id)
+            .list_turn_messages(conversation, turn_id)
             .await?;
         for tm in turn_msgs {
             messages.push(BrainMessage {

@@ -198,6 +198,13 @@ pub enum CliCursorResolution {
 
 /// Outcome of inserting a user turn with `operation_id` idempotency.
 #[derive(Debug, Clone)]
+pub enum UserTurnAdmission {
+    Accepted(Box<InsertUserTurnOutcome>),
+    Busy(TurnId),
+    Unavailable,
+}
+
+#[derive(Debug, Clone)]
 pub struct InsertUserTurnOutcome {
     pub replayed: bool,
     pub turn: TurnRecord,
@@ -209,6 +216,8 @@ pub struct InsertUserTurnOutcome {
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub speaker: Option<String>,
     pub bot_id: BotId,
     pub turn_id: TurnId,
     pub operation_id: OperationId,

@@ -20,7 +20,9 @@ mod http_tools;
 mod lifecycle;
 mod messaging;
 mod owner_messages;
-pub use owner_messages::{FinishedTurn, MessageSource, OwnerMessages, QuestionAccess};
+pub use owner_messages::{
+    FinishedTurn, MessageSource, OutsideError, OwnerMessages, QuestionAccess,
+};
 pub(crate) mod provider;
 mod quiet_turns;
 mod rpc;
@@ -125,6 +127,10 @@ enum TurnCommandError {
     BotNotFound,
     #[error("Invalid AnswerDecisionCardRequest.")]
     InvalidAnswer,
+    #[error(
+        "Choose an API model for this Bot. The current model is not verified for Outside conversations."
+    )]
+    ModelNotIsolated,
     #[error("Decision card not found.")]
     DecisionNotFound,
     #[error("Bot \"{0}\" is paused.")]
@@ -143,10 +149,23 @@ enum TurnCommandError {
     Context(#[from] TurnContextError),
 }
 
+impl store::UserTurnAdmission {
+    fn accepted(self) -> Result<store::InsertUserTurnOutcome, TurnCommandError> {
+        match self {
+            Self::Accepted(outcome) => Ok(*outcome),
+            Self::Busy(turn_id) => Err(TurnCommandError::TurnActive(
+                crate::turn_machine::TurnError::TurnNotSettled { turn_id },
+            )),
+            Self::Unavailable => Err(TurnCommandError::BotNotFound),
+        }
+    }
+}
+
 impl IntoDomainError for TurnCommandError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
+            Self::ModelNotIsolated => (ErrorKind::FailedPrecondition, codes::MODEL_NOT_READY),
             Self::InvalidAnswer => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
             Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
             Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
