@@ -4,6 +4,7 @@
 //! integer-to-float helpers only round for values no window can show. Float-to-integer `as`
 //! casts saturate at the target bounds and map NaN to 0, which is the clamp these UI paths want.
 
+#[cfg(any(target_os = "macos", test, feature = "automation"))]
 /// `value` (an AppKit `CGFloat` point or scale) narrowed to `f32`.
 #[expect(
     clippy::cast_possible_truncation,
@@ -13,6 +14,7 @@ pub(crate) fn narrow_f32(value: f64) -> f32 {
     value as f32
 }
 
+#[cfg(any(target_os = "macos", test))]
 /// `value` as `f32` pixel geometry.
 #[expect(
     clippy::cast_precision_loss,
@@ -22,13 +24,7 @@ pub(crate) fn f32_from_u32(value: u32) -> f32 {
     value as f32
 }
 
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the AppKit modules call it; its unit test runs on every platform"
-    )
-)]
+#[cfg(any(target_os = "macos", test))]
 /// `value` as `f32` pixel geometry.
 #[expect(
     clippy::cast_precision_loss,
@@ -38,13 +34,7 @@ pub(crate) fn f32_from_usize(value: usize) -> f32 {
     value as f32
 }
 
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the AppKit modules call it; its unit test runs on every platform"
-    )
-)]
+#[cfg(any(target_os = "macos", test))]
 /// `value` as `f32` for scrollbar ratios.
 #[expect(
     clippy::cast_precision_loss,
