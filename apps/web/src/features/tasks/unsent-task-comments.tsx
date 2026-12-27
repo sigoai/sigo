@@ -56,7 +56,11 @@ function UnsentTaskComment({ text }: { readonly text: string }) {
         <h2 className="m-0 flex-1 text-body leading-5 font-medium text-fg">
           Your comment was not posted
         </h2>
-        <Button variant="ghost" className="-mr-2 h-7 px-2.25 text-body" onClick={() => void copy()}>
+        <Button
+          variant="ghost"
+          className="-mr-2 h-7 px-2.25 text-body font-normal text-fg-muted"
+          onClick={() => void copy()}
+        >
           <span aria-live="polite">{copied === text ? "Copied" : "Copy text"}</span>
         </Button>
       </div>

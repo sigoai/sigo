@@ -60,9 +60,11 @@ Manifest records (`docs/design/manifest.json`):
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
 | state=planned / reviewer, platform=web, width=small | web | not-started | 0 |
 | state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 2 |
-| state=comments-unread / comment-arrived / deleted-comment, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=deleted-comment, platform=desktop, width=wide | desktop | partial | 0 |
+| state=comments-unread / comment-arrived, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=comments / comment-writing, platform=web, width=wide | web | partial | 2 |
-| state=comments-unread / comment-arrived / deleted-comment, platform=web, width=wide | web | not-started | 0 |
+| state=deleted-comment, platform=web, width=wide | web | partial | 0 |
+| state=comments-unread / comment-arrived, platform=web, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -290,22 +292,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=comments, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments__width-wide.light.png` |
 | platform=desktop, state=comment-writing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-writing__width-wide.dark.png` |
 | platform=desktop, state=comment-writing, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-writing__width-wide.light.png` |
+| platform=desktop, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.dark.png` |
+| platform=desktop, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.light.png` |
 | platform=desktop, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.dark.png` |
 | platform=desktop, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-desktop__state-comments-unread__width-wide.light.png` |
 | platform=desktop, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.dark.png` |
 | platform=desktop, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-desktop__state-comment-arrived__width-wide.light.png` |
-| platform=desktop, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.dark.png` |
-| platform=desktop, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-desktop__state-deleted-comment__width-wide.light.png` |
 | platform=web, state=comments, width=wide | dark | `DeskTaskDetail/platform-web__state-comments__width-wide.dark.png` |
 | platform=web, state=comments, width=wide | light | `DeskTaskDetail/platform-web__state-comments__width-wide.light.png` |
 | platform=web, state=comment-writing, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-writing__width-wide.dark.png` |
 | platform=web, state=comment-writing, width=wide | light | `DeskTaskDetail/platform-web__state-comment-writing__width-wide.light.png` |
+| platform=web, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.dark.png` |
+| platform=web, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.light.png` |
 | platform=web, state=comments-unread, width=wide | dark | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.dark.png` |
 | platform=web, state=comments-unread, width=wide | light | `DeskTaskDetail/platform-web__state-comments-unread__width-wide.light.png` |
 | platform=web, state=comment-arrived, width=wide | dark | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.dark.png` |
 | platform=web, state=comment-arrived, width=wide | light | `DeskTaskDetail/platform-web__state-comment-arrived__width-wide.light.png` |
-| platform=web, state=deleted-comment, width=wide | dark | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.dark.png` |
-| platform=web, state=deleted-comment, width=wide | light | `DeskTaskDetail/platform-web__state-deleted-comment__width-wide.light.png` |
 
 ## Shared components
 
