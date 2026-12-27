@@ -71,7 +71,9 @@ export type LendProgress =
   | "ready"
   | "lending"
   /** The computer did not answer, so nobody knows. Sending the same click again is safe. */
-  | "unconfirmed";
+  | "unconfirmed"
+  /** The computer said no to the last click, and gives no reason why the terminal cannot be lent now. */
+  | "refused";
 
 export interface LendDialogInput<Bot extends LendableBot> {
   readonly terminal: string;
@@ -139,7 +141,9 @@ export function lendDialogView<Bot extends LendableBot>(
     ? `Computer offline. You can lend this terminal when ${computer} is back.`
     : progress === "unconfirmed"
       ? `${computer} did not confirm it. Check the connection and try again.`
-      : undefined;
+      : progress === "refused"
+        ? "Not lent. Look at the terminal and try again."
+        : undefined;
   const label = progress === "lending" ? "Lending…" : problem && !offline ? "Try again" : "Lend";
   return {
     kind: "lend",

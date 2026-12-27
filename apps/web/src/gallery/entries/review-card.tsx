@@ -224,7 +224,7 @@ function ReviewChangesGallery() {
         ] as const
       ).map(([state, diff]) => (
         <GalleryState key={state} title="Diff" code={`platform=desk place=chat state=${state}`}>
-          <ReviewChanges revision={1} diff={diff} onClose={noop} onRetry={noop} onShowFile={noop} />
+          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
         </GalleryState>
       ))}
     </div>

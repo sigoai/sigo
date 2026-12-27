@@ -15,6 +15,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
+import { Toaster } from "../../ui/index.ts";
 import { BotLendCards } from "./bot-lend-cards.tsx";
 
 vi.mock("@tanstack/react-router", async (original) => ({
@@ -104,6 +105,16 @@ test("a terminal that ended keeps its row and says so", async () => {
   });
   fireEvent.click(await screen.findByRole("button", { name: "Lend Wrap-up" }));
   expect(await screen.findByText("Not lent. This terminal has ended.")).toBeInTheDocument();
+});
+
+test("a proposal that could not be dismissed says so and stays", async () => {
+  show({ lendProposals: [proposal] }, () => {
+    throw new Error("The link broke.");
+  });
+  render(<Toaster />);
+  fireEvent.click(await screen.findByRole("button", { name: "None of these" }));
+  expect(await screen.findByText(/did not confirm it.* dismiss again/u)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Lend Wrap-up" })).toBeInTheDocument();
 });
 
 test("an edit writes the checklist back into the description", async () => {

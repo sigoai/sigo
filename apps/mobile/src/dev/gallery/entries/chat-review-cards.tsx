@@ -326,7 +326,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       render: () => (
         // The list needs a height of its own in the scrolling Gallery.
         <View className={state === "changes" ? "h-[560px]" : ""}>
-          <ReviewChanges revision={1} diff={diff} onRetry={noop} onShowFile={noop} />
+          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
         </View>
       ),
     })),

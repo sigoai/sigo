@@ -58,6 +58,7 @@ export type {
   LendCandidate,
   LendingBot,
   LendProposal,
+  LocalTaskList,
   LendTerminalRequest,
   LentTerminal,
   LentWork,

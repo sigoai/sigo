@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:d430e9656f43cd5a`
+- Source hash: `sha256:a0172fbb6524ba40`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -406,8 +406,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“status” aria-label=“Loading the changes”
         - each `{{diff.bones}}` as `b`
     - if `{{diff.failed}}`
-      - p role=“status” “The changes could not be read. The Cloud computer did not reply.”
-      - button type=“button” “Try again”
+      - p role=“status” “The changes could not be read. The computer sent no list of files.”
+      - button type=“button” “Close”
     - if `{{diff.desk}}`
       - component **DiffLines**
     - if `{{diff.phone}}`
@@ -465,8 +465,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changes in r1”
 - “Everything that changed since the work started: committed, not committed, and new files.”
 - “Loading the changes”
-- “The changes could not be read. The Cloud computer did not reply.”
-- “Try again”
+- “The changes could not be read. The computer sent no list of files.”
 - “+{{f.add}}”
 - “−{{f.del}}”
 - “Changed lines”

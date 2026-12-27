@@ -9,13 +9,8 @@ import {
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { describe, expect, it } from "vitest";
 
-import {
-  checkLendable,
-  dismissLendProposal,
-  lendTerminal,
-  listLendProposals,
-  takeBackTerminal,
-} from "../client.ts";
+import { checkLendable, dismissLendProposal, lendTerminal, takeBackTerminal } from "../client.ts";
+import { listLocalTasks } from "./local-tasks-rpc.ts";
 
 const terminal = { coreId: "core", terminalId: "t1" };
 
@@ -152,7 +147,7 @@ describe("lending and taking back", () => {
         ],
       }));
     });
-    const listed = await listLendProposals(rpc, "bot");
+    const { proposals: listed } = await listLocalTasks(rpc, "bot");
     expect(listed.map(({ id, state, taskId }) => [id, state, taskId])).toEqual([
       ["open", "open", undefined],
       ["lent", "lent", "task"],

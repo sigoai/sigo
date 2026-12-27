@@ -79,7 +79,7 @@ function ChecklistRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn("wrap-anywhere", !met && "font-semibold")}>{item.text}</span>
         <span className="text-body leading-5 wrap-anywhere text-fg-muted">
-          {verdictBasis(item)}
+          {verdictBasis(item, onOpenPreview !== undefined)}
         </span>
         {item.verdict !== "not_verified" && item.wholeCommand && (
           <>
