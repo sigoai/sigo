@@ -2,6 +2,7 @@
 //! and the revisioned live stream event bus (ADR-0082).
 use sigo_types::id::{BotId, EnvironmentId};
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -23,6 +24,7 @@ pub(crate) struct BotCore {
     pub bot_store: BotStore,
     pub turn_store: TurnStore,
     pub files: BotFileStore,
+    pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
     revision: AtomicI64,
@@ -34,7 +36,7 @@ impl BotCore {
         environment_id: EnvironmentId,
         environment_name: Option<String>,
         store: BotsStore,
-        state_dir: &std::path::Path,
+        state_dir: &Path,
         clock: Arc<dyn Clock>,
         activity: Arc<dyn ActivityPort>,
     ) -> Arc<Self> {
@@ -50,6 +52,7 @@ impl BotCore {
             bot_store,
             turn_store,
             files,
+            state_dir: state_dir.to_owned(),
             clock,
             activity,
             revision: AtomicI64::new(1),

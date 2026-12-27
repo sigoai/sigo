@@ -104,6 +104,9 @@ pub(crate) async fn discard(
         forget(attempts, kept.attempt).await?;
         return Ok(Discarded::Yes);
     }
+    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
+        return Ok(Discarded::No(why));
+    }
     let seen = look(state_dir, &kept.attempt, &kept.directory).await;
     if seen.token.is_none() {
         return Ok(Discarded::No(format!(
@@ -125,9 +128,6 @@ pub(crate) async fn discard(
         let again = self::kept(worktree, seen, kept.reason).await;
         store_kept(attempts, again).await?;
         return Ok(Discarded::Changed);
-    }
-    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
-        return Ok(Discarded::No(why));
     }
     match delete(&kept.directory, &seen).await {
         Ok(()) => {
@@ -211,7 +211,7 @@ pub(crate) fn was_made_by_sigo(state_dir: &Path, directory: &Path) -> bool {
 }
 
 /// [`was_made_by_sigo`] for an async task.
-pub(super) async fn is_sigos(state_dir: &Path, directory: &Path) -> bool {
+pub(crate) async fn is_sigos(state_dir: &Path, directory: &Path) -> bool {
     let real = tokio::fs::canonicalize(directory).await;
     let real = real.unwrap_or_else(|_| directory.to_owned());
     tokio::fs::canonicalize(state_dir.join(WORKTREES_FOLDER))

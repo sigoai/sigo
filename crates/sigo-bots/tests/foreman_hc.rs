@@ -1174,6 +1174,74 @@ fn a_result_that_gets_no_branch_stays_and_cannot_be_discarded() {
     );
 }
 
+/// `work` makes the file `clip`, which Sigo does not keep.
+async fn is_only_in_the_worktree(bench: TestBench, work: Vec<Step>) {
+    let office = Office::new(&bench).await;
+    let repository = bench.repo("app");
+    let agent = bench.next_agent(work.into_iter().chain([Step::Stop]));
+    bench.brain_replies(&creates(&repository));
+    bench.brain_replies(&presents());
+    office.says("Fix the login page").await;
+    agent.event("stopped").await;
+    office.report(&agent, DONE, "Fixed it").await;
+    let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+    office.accept(&task, 1).await;
+    let task = office
+        .task("the notice", |task| !task.kept_worktrees.is_empty())
+        .await;
+    let kept = &task.kept_worktrees[0];
+    let Some(Branch::ResultBranchProblem(problem)) = &task.branch else {
+        panic!("{:?}", task.branch);
+    };
+    let request = DiscardKeptWorktreeRequest {
+        task_id: task.id.clone(),
+        attempt_id: kept.attempt_id.clone(),
+        discard_token: kept.discard_token.clone().unwrap_or("any".to_owned()),
+    };
+    let refused = office.client.discard_kept_worktree(&request, options());
+    let refused = refused.await.unwrap_err().to_string();
+    for told in [problem, &refused] {
+        assert!(told.contains("clip"), "{told}");
+        assert!(told.contains(&kept.directory), "{told}");
+    }
+    assert!(Path::new(&kept.directory).join("clip").exists());
+    let branches = git(&repository, &["branch", "--list", "sigo/*"]);
+    assert_eq!(branches, "");
+    office.stop().await;
+}
+
+const LARGE: &str = "dd if=/dev/zero of=clip bs=1048576 count=11";
+
+#[test]
+fn a_result_with_a_file_that_sigo_does_not_keep_is_never_discarded() {
+    isolated(
+        a_result_with_a_file_that_sigo_does_not_keep_is_never_discarded,
+        async |bench| {
+            let work = vec![Step::edit("login.txt", "fixed\n"), Step::run(LARGE)];
+            is_only_in_the_worktree(bench, work).await;
+        },
+    );
+}
+
+#[test]
+fn a_result_of_nothing_but_such_a_file_is_never_discarded() {
+    isolated(
+        a_result_of_nothing_but_such_a_file_is_never_discarded,
+        async |bench| is_only_in_the_worktree(bench, vec![Step::run(LARGE)]).await,
+    );
+}
+
+#[test]
+fn a_result_with_a_repository_inside_is_never_discarded() {
+    isolated(
+        a_result_with_a_repository_inside_is_never_discarded,
+        async |bench| {
+            let work = vec![Step::run("git init -q clip && touch clip/a")];
+            is_only_in_the_worktree(bench, work).await;
+        },
+    );
+}
+
 #[test]
 fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
     isolated(
@@ -1216,6 +1284,84 @@ fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
 }
 
 #[test]
+fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
+    isolated(
+        a_bot_gets_the_owners_checkout_only_when_the_owner_named_it,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let (place, other) = (bench.repo("app"), bench.repo("other"));
+            let path = place.to_str().unwrap();
+            // What came in from outside is not the owner's word, and neither is a longer path.
+            bench.brain_replies(&Reply::when("Somebody opened an issue").say("Noted."));
+            let request = SendBotMessageRequest {
+                bot_id: office.bot.clone(),
+                text: format!("Somebody opened an issue about {path}"),
+                operation_id: "op-issue".to_owned(),
+                untrusted_source: "webhook:github".to_owned(),
+            };
+            office
+                .client
+                .send_bot_message(&request, options())
+                .await
+                .unwrap();
+            office.until_said("Noted.").await;
+
+            let create =
+                |place: &Path| json!({ "title": "Fix the login page", "directory": place });
+            let first = bench.brain_replies(
+                &Reply::when("the login page")
+                    .call("bot_create_task", create(&place))
+                    .call("bot_create_task", json!({ "title": "Fix the login page" }))
+                    .say("Where?"),
+            );
+            office
+                .says(&format!(
+                    "Fix the login page. {path}-old and {path}/old are gone"
+                ))
+                .await;
+            let refused = call_error(&first, 1).await;
+            assert!(refused.contains("named it with its full path"), "{refused}");
+            assert!(refused.contains("ask the owner"), "{refused}");
+
+            // The answer to a Question names it.
+            let card = office.card("question").await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(
+                &Reply::when("The owner's answer to your question")
+                    .call(
+                        "bot_dispatch_task",
+                        json!({ "taskId": { "copy": r"about Task (\S+)\]" }, "directory": path }),
+                    )
+                    .say("Started."),
+            );
+            let answer = json!({ "kind": "text", "text": format!("Right in {path}, please.") });
+            office.answer(&card, answer).await;
+            let cwd = agent.event("started").await["cwd"].clone();
+            assert_eq!(
+                std::fs::canonicalize(cwd.as_str().unwrap()).unwrap(),
+                std::fs::canonicalize(&place).unwrap()
+            );
+
+            // The same for another agent on the Task.
+            let attempt = running(&office, 1).await;
+            let restart = |place: &Path| json!({ "taskId": { "copy": TASK }, "directory": place });
+            let second = bench.next_agent([Step::Stop]);
+            let woken = bench.brain_replies(
+                &Reply::when(" has ended: it was lost.")
+                    .call("bot_restart_task", restart(&other))
+                    .call("bot_restart_task", restart(&place))
+                    .say("Once more."),
+            );
+            end_terminal(&bench, &attempt);
+            let refused = call_error(&woken, 1).await;
+            assert!(refused.contains("named it with its full path"), "{refused}");
+            assert_eq!(second.event("started").await["cwd"], cwd);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
 fn a_directory_the_owner_named_is_never_deleted() {
     isolated(
         a_directory_the_owner_named_is_never_deleted,
@@ -1230,7 +1376,8 @@ fn a_directory_the_owner_named_is_never_deleted() {
                     .say("On it."),
             );
             bench.brain_replies(&presents());
-            office.says("Fix the login page").await;
+            let asked = format!("Fix the login page in {}", place.display());
+            office.says(&asked).await;
             agent.event("stopped").await;
             office.report(&agent, DONE, "Fixed it").await;
             let task = office.task("r1", |task| !task.revisions.is_empty()).await;

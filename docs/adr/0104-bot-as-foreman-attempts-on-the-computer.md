@@ -59,6 +59,7 @@ Approved by the owner on 2026-12-27.
 - The branch is made before a terminal is stopped, from a snapshot that no longer changes. A repeat after a crash finds the branch by its content.
 - With the result on a branch, the Worktree goes under the rule of [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md).
 - If Git cannot make the branch, Accept still succeeds. The Worktree stays, the Task says why, where the result is and which command makes the branch, and `Discard changes` refuses as long as the accepted result is on no branch. That is checked at the moment of discarding.
+- A snapshot leaves out files that are too large or too many, and repositories inside the Worktree. An accepted result with such a part gets no branch, because the branch would pass for the whole result. The Task names the files and the folder, and `Discard changes` always refuses there: only the owner removes that Worktree.
 - A result in a directory the owner named, or in a Lent terminal, is in the owner's own place already and gets no branch.
 
 ### Answering for the owner
@@ -84,7 +85,7 @@ The Bot may choose an option the agent showed or type a reply to a question. Whe
 
 ### Limits
 
-- Dispatch needs a directory: a new Worktree for a repository, or a directory the owner named. If the Worktree cannot be made, the Attempt is lost and says why; Sigo never falls back to the owner's checkout or the home directory.
+- Dispatch needs a directory: a new Worktree for a repository, or a directory the owner named. If the Worktree cannot be made, the Attempt is lost and says why; Sigo never falls back to the owner's checkout or the home directory. A directory counts as named when the owner wrote its full path in the conversation with the Bot, or in the answer to a Question. Code checks that for every start, also a restart, so that a path from a file, a website or an incoming message never puts an agent into a checkout of the owner. A Worktree that Sigo made needs no such words.
 - The next agent on a Task goes on with the work of the one before it (amended by SIGO-1320). It gets the same Worktree when Sigo made that, it is still there, and no open Task or running agent of another Attempt is in it. When the Worktree is gone, Sigo makes a new one from the last result it captured in a Bot terminal of this Task: committed work is committed, the rest is staged, and the Review still counts from the start of that result. Otherwise the agent starts without the earlier work, and the requirements and what the Bot reads say so in plain words. The work of a Lent terminal is never carried over, because it lies in the owner's own place.
 - A computer runs at most three dispatched Attempts; more wait as `Queued`, and the oldest starts first. Work that goes on after a review needs a place too. Lent terminals do not count.
 - An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`; Sigo has it go on at the reset with a message of its own, without a model. This holds only for a limit that is known to be the agent's own; any other agent that stops counts as quiet. Limits make no Inbox row (ADR-0053).

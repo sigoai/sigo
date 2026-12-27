@@ -13,6 +13,7 @@ use sigo_tasks::TaskTitle;
 use sigo_types::id::TaskId;
 
 use super::cleanup::is_sigos;
+use super::requirements::named;
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{AttemptId, AttemptTerminal, TaskOutcome, WorkDirectory};
 use crate::evidence::{Baseline, Changes, Snapshot};
@@ -69,8 +70,21 @@ impl Snapshot {
         }
     }
 
+    /// Also `false` when that cannot be told, because a file was left out.
     pub(super) fn holds_the_same_as(&self, other: &Self) -> bool {
-        self.state() == other.state()
+        self.is_whole() && other.is_whole() && self.state() == other.state()
+    }
+
+    fn is_whole(&self) -> bool {
+        self.left_out.is_empty()
+    }
+
+    /// What Sigo did not copy, as a sentence. It is only in the Worktree.
+    fn not_copied(&self) -> String {
+        format!(
+            "Sigo did not copy {}: too large, too many, or a repository of its own.",
+            named(&self.left_out)
+        )
     }
 }
 
@@ -111,6 +125,12 @@ pub(super) async fn keep_result(
     }
     let name = branch_name(title.as_str(), task);
     let branch = match &accepted.snapshot {
+        Ok(saved) if !saved.is_whole() => ResultBranch::Missing(format!(
+            "Sigo did not put the result on a branch, because it would not be all of it. {} The \
+             whole result is in {}. Commit it there to have it on a branch.",
+            saved.not_copied(),
+            accepted.directory.display()
+        )),
         Ok(saved) => {
             let put = put_on_a_branch(
                 &saved.repository,
@@ -153,7 +173,7 @@ fn by_hand(saved: &Snapshot, name: &str) -> String {
 }
 
 /// Why nothing may be deleted in `directory`: it is where the accepted result of `task` was made,
-/// and that result is on no branch now.
+/// and that result is on no branch now, or a part of it was never copied.
 pub(super) async fn needs_a_branch(
     attempts: &Attempts,
     task: &TaskId,
@@ -173,6 +193,14 @@ pub(super) async fn needs_a_branch(
             )));
         }
     };
+    if !saved.is_whole() {
+        return Ok(Some(format!(
+            "Sigo does not delete this Worktree, because a part of the accepted result may be only \
+             here. {} Look at {} and remove it yourself when you have what you need.",
+            saved.not_copied(),
+            directory.display()
+        )));
+    }
     let help = by_hand(&saved, &branch_name(title.as_str(), task));
     Ok(match has_a_branch(&saved).await {
         Ok(true) => None,
