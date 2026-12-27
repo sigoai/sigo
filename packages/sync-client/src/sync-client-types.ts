@@ -84,6 +84,11 @@ export interface SyncStoragePort {
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
   saveDelta(input: SyncDeltaInput): Promise<void>;
+  /**
+   * Takes rows that later changes replaced out of the stored snapshot, so that no deleted or earlier
+   * text stays on the device. Changes that arrive together share one call.
+   */
+  removeSuperseded?(): Promise<void>;
   clear(): Promise<void>;
 }
 

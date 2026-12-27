@@ -5,6 +5,7 @@ import type { SyncPersistedState } from "./sync-idb.ts";
 import type { PersistedOutboxEntry } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
 import { addPartition, setComplete } from "./sync-session-partition.ts";
+import { scheduleRemoval } from "./sync-session-removal.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 
@@ -88,6 +89,7 @@ async function hydrateDeferred(
       invalid ??= problem;
     }
     for (const reload of reloads.values()) reload.finish();
+    scheduleRemoval(runtime);
     // A later load replaces this one and speaks for the rows then.
     if (!invalid && !runtime.needsCollectionSnapshot && runtime.deferredReloads === reloads)
       setComplete(runtime);
@@ -189,7 +191,10 @@ export async function hydrateFromStorage(
       // Non-fatal: outbox restore errors will recover on next sync.
     }
   }
-  if (hasReplica && deferred.length === 0 && !runtime.needsCollectionSnapshot) setComplete(runtime);
+  if (hasReplica && deferred.length === 0) {
+    scheduleRemoval(runtime);
+    if (!runtime.needsCollectionSnapshot) setComplete(runtime);
+  }
   runtime.notifySession();
   runtime.resolveLocalReady();
   if (storage?.deferred && deferred.length > 0 && !runtime.closed && !runtime.revoked) {

@@ -28,6 +28,7 @@ import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
 import { loadPartition, storeDelta } from "./sync-session-partition.ts";
+import { finishRemoval } from "./sync-session-removal.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import {
   DEFAULT_RECONNECT_BASE_MS,
@@ -392,6 +393,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       }
       const coordinatorToDispose = runtime.tabCoordinator;
       runtime.tabCoordinator = null;
+      finishRemoval(runtime);
       void runtime.storageQueue.finally(async () => {
         if (coordinatorToDispose) {
           await coordinatorToDispose.dispose().catch(() => undefined);

@@ -96,6 +96,8 @@ export interface SyncSessionRuntime {
   /** Rows that a page waits for. The background load lets them go first. */
   urgentRead: Promise<unknown>;
 
+  /** Set while stored rows wait to leave the device. */
+  removalTimer: ReturnType<typeof setTimeout> | null;
   storageQueue: Promise<void>;
   readonly sessionListeners: Set<() => void>;
   pendingCollectionNotifications: Set<() => void> | null;
@@ -189,6 +191,7 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     deferredReloads: new Map(),
     knownPartitions: new Set(),
     urgentRead: Promise.resolve(),
+    removalTimer: null,
     storageQueue: Promise.resolve(),
     sessionListeners: new Set(),
     pendingCollectionNotifications: null,

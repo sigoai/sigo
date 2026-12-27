@@ -1,5 +1,4 @@
 import type { IDBPDatabase } from "idb";
-import { z } from "zod";
 
 import type { SyncRole } from "./protocol.ts";
 import {
@@ -18,16 +17,13 @@ import { adoptSupersededOutboxes, type SyncSupersededReplicas } from "./sync-idb
 import { createOutboxStorage, type SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 import {
   META_LEADER_KEY,
-  META_SNAPSHOT_KEY,
   META_STATE_KEY,
   META_STORE,
   OUTBOX_STORE,
   ROWS_STORE,
   extractItemId,
-  invalidRecord,
   partitionKeys,
   isPlainRecord,
-  readSnapshotNames,
   readStoredText,
   recordSchema,
   rowPrimaryKey,
@@ -35,6 +31,8 @@ import {
   storedMetaStateSchema,
   storedRowRecordSchema,
 } from "./sync-idb-schema.ts";
+import { joinSnapshot, readSnapshotRecords, writeSnapshot } from "./sync-idb-snapshot.ts";
+import { createSupersededRows } from "./sync-idb-superseded.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
 // IndexedDB persistence for the local replica, cursor, outbox, and multi-tab leader lease.
@@ -76,6 +74,8 @@ export interface SyncIndexedDbStore {
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
   saveDelta(input: SyncDeltaInput): Promise<void>;
+  /** Takes rows that later changes replaced out of the stored snapshot. */
+  removeSuperseded(): Promise<void>;
   saveMetadata(input: {
     readonly scopeKey: string;
     readonly role?: SyncRole | null | undefined;
@@ -123,6 +123,10 @@ export function createIndexedDbSyncStorage(
       scopeKey: record[metadataFields.key],
     });
   };
+  const storedParts = (state: ReturnType<typeof parseMetaState>["data"]) => ({
+    ...(state?.snapshot && { snapshot: state.snapshot }),
+    ...(state?.deferred && { deferred: state.deferred }),
+  });
   const now = options.now ?? (() => Date.now());
 
   let dbPromise: Promise<IDBPDatabase> | null = null;
@@ -170,7 +174,8 @@ export function createIndexedDbSyncStorage(
     }
   }
 
-  const { clear: clearDeferred, ...deferred } = createDeferredStorage(getDb);
+  const superseded = createSupersededRows(getDb);
+  const { clear: clearSnapshot, ...deferred } = createDeferredStorage(getDb, superseded);
 
   return {
     deferred,
@@ -181,17 +186,17 @@ export function createIndexedDbSyncStorage(
       const tx = db.transaction([META_STORE, ROWS_STORE], "readonly");
       const metaStore = tx.objectStore(META_STORE);
       const rowsStore = tx.objectStore(ROWS_STORE);
-      const [rawState, rawSnapshot]: [unknown, unknown] = await Promise.all([
-        metaStore.get(META_STATE_KEY),
-        metaStore.get(META_SNAPSHOT_KEY),
-      ]);
+      const rawState: unknown = await metaStore.get(META_STATE_KEY);
       const parsedState = parseMetaState(rawState);
       const deferred = parsedState.data?.deferred?.collections;
-      const rawRows = await readFirstViewRows(
-        rowsStore,
-        deferred && readSnapshotNames(rawSnapshot),
-      );
+      const snapshot = parsedState.data?.snapshot ?? { collections: [], chunks: 0 };
+      const [records, rawRows] = await Promise.all([
+        readSnapshotRecords(metaStore, snapshot),
+        readFirstViewRows(rowsStore, deferred && snapshot.collections),
+      ]);
       await tx.done;
+      superseded.reset();
+      if (deferred) superseded.expectMore();
 
       if (!parsedState.success) {
         if (rawState === undefined) return null;
@@ -204,31 +209,11 @@ export function createIndexedDbSyncStorage(
         };
       }
 
-      const invalidRows: SyncRowError[] = [];
-
-      const collections: Record<string, Record<string, unknown>[]> = {};
-      if (rawSnapshot && typeof rawSnapshot === "object") {
-        // Fast structural check for bulk snapshot stored by `saveSnapshot` (avoids 10k Zod parses on cached paint).
-        const snapshotCollections: unknown = Reflect.get(rawSnapshot, "collections");
-        if (isPlainRecord(snapshotCollections)) {
-          for (const [collection, rawItems] of Object.entries(snapshotCollections)) {
-            const parsedItems = z.array(z.unknown()).safeParse(rawItems);
-            if (!parsedItems.success) {
-              invalidRows.push(new SyncRowError(collection, null, parsedItems.error));
-              continue;
-            }
-            const list: Record<string, unknown>[] = [];
-            for (const item of parsedItems.data) {
-              if (isPlainRecord(item)) list.push(item);
-              else invalidRows.push(invalidRecord(collection, null, item));
-            }
-            collections[collection] = list;
-          }
-        } else {
-          invalidRows.push(invalidRecord(null, null, snapshotCollections));
-        }
-      }
-
+      const { rows: collections, invalid: invalidRows } = joinSnapshot(
+        snapshot,
+        records,
+        superseded.locate,
+      );
       const snapshotCollections = Object.keys(collections);
       // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
       if (rawRows.length > 0) {
@@ -255,6 +240,7 @@ export function createIndexedDbSyncStorage(
             );
             continue;
           }
+          superseded.add(parsedRow.data.pk);
           let map = mapsByCollection.get(parsedRow.data.collection);
           if (!map) {
             map = new Map<string, Record<string, unknown>>();
@@ -293,28 +279,24 @@ export function createIndexedDbSyncStorage(
       const nextRole =
         input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
 
-      // Clear incremental deltas and store the snapshot as a single bulk record for fast 10k-row persistence & hydration.
-      const snapshotPayload: Record<string, Record<string, unknown>[]> = {};
-      for (const [collection, items] of Object.entries(input.collections)) {
-        snapshotPayload[collection] = [...items];
-      }
+      await Promise.all([rowsStore.clear(), clearSnapshot(metaStore)]);
+      superseded.reset();
+      const { snapshot, written } = writeSnapshot(metaStore, input.collections, superseded.locate);
       await Promise.all([
-        rowsStore.clear(),
-        clearDeferred(metaStore),
-        metaStore.put({
-          key: META_SNAPSHOT_KEY,
-          collections: snapshotPayload,
-        }),
+        written,
         metaStore.put({
           key: META_STATE_KEY,
           ...writeScopeFields(input.scopeKey),
           seq: input.seq,
+          snapshot,
           ...(nextRole !== undefined && { role: nextRole }),
           updatedAt: now(),
         }),
       ]);
       await tx.done;
     },
+
+    removeSuperseded: superseded.remove,
 
     async saveDelta(input): Promise<void> {
       const payload =
@@ -346,10 +328,11 @@ export function createIndexedDbSyncStorage(
         ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
         seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
         ...(existing.data?.role !== undefined && { role: existing.data.role }),
-        ...(existing.data?.deferred && { deferred: existing.data.deferred }),
+        ...storedParts(existing.data),
         updatedAt: now(),
       });
       await tx.done;
+      superseded.add(pk);
     },
 
     async saveMetadata(input): Promise<void> {
@@ -364,7 +347,7 @@ export function createIndexedDbSyncStorage(
         ...writeScopeFields(input.scopeKey),
         seq: existing.success ? existing.data.seq : 0,
         ...(nextRole !== undefined && { role: nextRole }),
-        ...(existing.data?.deferred && { deferred: existing.data.deferred }),
+        ...storedParts(existing.data),
         updatedAt: now(),
       });
       await tx.done;

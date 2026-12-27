@@ -5,6 +5,7 @@ import {
   BY_COLLECTION_INDEX,
   BY_PARTITION_INDEX,
   META_DEFERRED_PREFIX,
+  META_SNAPSHOT_PREFIX,
   META_STATE_KEY,
   META_STORE,
   ROWS_STORE,
@@ -15,6 +16,7 @@ import {
   storedDeferredSchema,
   storedRowRecordSchema,
 } from "./sync-idb-schema.ts";
+import type { SupersededRows } from "./sync-idb-superseded.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
 // Persistence of the collections that a first view does not need (ADR-0112). Each arriving chunk is
@@ -114,8 +116,11 @@ function unchangedRows(
   };
 }
 
-export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncDeferredStorage & {
-  /** Drops the chunks of the previous snapshot in the transaction that replaces it. */
+export function createDeferredStorage(
+  getDb: () => Promise<IDBPDatabase>,
+  superseded: SupersededRows,
+): SyncDeferredStorage & {
+  /** Drops the records of the previous snapshot in the transaction that replaces it. */
   readonly clear: <Key>(metaStore: MetaStoreWriter<Key>) => Promise<void>;
 } {
   let chunks = 0;
@@ -133,15 +138,21 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
           collection,
           await db.getAllFromIndex(ROWS_STORE, BY_COLLECTION_INDEX, collection),
         );
-        for (const key of keys) changedKeys.add(key);
+        for (const key of keys) {
+          changedKeys.add(key);
+          superseded.add(key);
+        }
         changes.push({ collection, items });
       }
       for (let index = 0; index < stored.chunks; index += 1) {
         const raw: unknown = await db.get(META_STORE, chunkKey(index));
         // A new snapshot replaces the chunks while they are read. It brings every row itself.
         if (raw === undefined && !(await readStored(db))) return;
-        yield unchangedRows(parseChunk(raw), changedKeys);
+        const chunk = parseChunk(raw);
+        superseded.locate(chunkKey(index), chunk.collection, chunk.items);
+        yield unchangedRows(chunk, changedKeys);
       }
+      superseded.complete();
       yield* changes;
     },
 
@@ -175,6 +186,7 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
       const db = await getDb();
       const key = chunkKey(chunks);
       chunks += 1;
+      superseded.locate(key, collection, items);
       await db.put(META_STORE, {
         key,
         collection,
@@ -196,7 +208,9 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
     async clear(metaStore) {
       chunks = 0;
       const keys = (await metaStore.getAllKeys()).filter(
-        (key) => typeof key === "string" && key.startsWith(META_DEFERRED_PREFIX),
+        (key) =>
+          typeof key === "string" &&
+          [META_DEFERRED_PREFIX, META_SNAPSHOT_PREFIX].some((prefix) => key.startsWith(prefix)),
       );
       await Promise.all(keys.map((key) => metaStore.delete(key)));
     },

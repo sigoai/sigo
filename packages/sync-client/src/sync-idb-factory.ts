@@ -7,6 +7,7 @@ import {
   OUTBOX_STORE,
   ROWS_STORE,
 } from "./sync-idb-schema.ts";
+import { convertSnapshotRecord } from "./sync-idb-snapshot.ts";
 
 // IndexedDB handle management for the per-scope replica: factory detection, database upgrade, and
 // deletion, with a structural subset of `IDBFactory` so Node/Workers typecheck cleanly.
@@ -26,6 +27,10 @@ interface RawIdbOpenRequest {
   onsuccess: ((event: unknown) => void) | null;
   onblocked?: ((event: unknown) => void) | null;
   addEventListener(type: string, listener: (event: unknown) => void): void;
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
 }
 
 function isIdbFactory(value: unknown): value is SyncIdbFactory {
@@ -55,7 +60,11 @@ export const SYNC_IDB_VERSION = 2;
 
 type UpgradeTransaction = IDBPTransaction<unknown, string[], "versionchange">;
 
-function upgradeSyncDb(db: IDBPDatabase, transaction: UpgradeTransaction): void {
+function upgradeSyncDb(
+  db: IDBPDatabase,
+  oldVersion: number,
+  transaction: UpgradeTransaction,
+): Promise<void> {
   if (!db.objectStoreNames.contains(META_STORE)) {
     db.createObjectStore(META_STORE, { keyPath: "key" });
   }
@@ -72,6 +81,7 @@ function upgradeSyncDb(db: IDBPDatabase, transaction: UpgradeTransaction): void 
       store.createIndex(BY_PARTITION_INDEX, "partitions", { unique: false, multiEntry: true });
     }
   }
+  return oldVersion === 1 ? convertSnapshotRecord(transaction) : Promise.resolve();
 }
 
 function isWrappedDatabase(value: unknown): value is IDBPDatabase {
@@ -107,8 +117,8 @@ export function openWithFactory(
   const globalFactory = readGlobalIndexedDb();
   if (globalFactory && factory === globalFactory) {
     return openDB(dbName, SYNC_IDB_VERSION, {
-      upgrade(db, _oldVersion, _newVersion, transaction) {
-        upgradeSyncDb(db, transaction);
+      upgrade(db, oldVersion, _newVersion, transaction) {
+        return upgradeSyncDb(db, oldVersion, transaction);
       },
       blocking(_currentVersion, _newVersion, event) {
         const database = event.target;
@@ -124,10 +134,14 @@ export function openWithFactory(
       reject(new Error(`Invalid IndexedDB open request for ${dbName}`));
       return;
     }
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const transaction: unknown = Reflect.apply(wrap, undefined, [request.transaction]);
       if (!isUpgradeTransaction(transaction)) throw new Error("Failed to upgrade the replica.");
-      upgradeSyncDb(wrapDatabase(request.result), transaction);
+      const oldVersion: unknown = isObject(event) ? Reflect.get(event, "oldVersion") : 0;
+      // A failure aborts the transaction, and the request reports it.
+      upgradeSyncDb(wrapDatabase(request.result), Number(oldVersion), transaction).catch(() =>
+        transaction.abort(),
+      );
     };
     request.onsuccess = () => {
       const wrapped = wrapDatabase(request.result);

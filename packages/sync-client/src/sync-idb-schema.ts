@@ -16,7 +16,10 @@ export const BY_PARTITION_INDEX = "byPartition";
 
 export const META_STATE_KEY = "state";
 export const META_LEADER_KEY = "leader";
+/** Version 1 kept the snapshot in this one record. */
 export const META_SNAPSHOT_KEY = "snapshot";
+/** Prefix of the records that hold some rows each of the collections in a first view. */
+export const META_SNAPSHOT_PREFIX = "snapshot:";
 /** Prefix of the records that hold one chunk each of the collections a first view does not need. */
 export const META_DEFERRED_PREFIX = "deferred:";
 
@@ -34,11 +37,16 @@ export const storedDeferredChunkSchema: z.ZodObject<{
   items: z.ZodArray<z.ZodUnknown>;
 }> = z.object({ collection: z.string().min(1), items: z.array(z.unknown()) });
 
+/** The collections of the first view, also those without rows, and in how many records they are. */
+export const storedSnapshotSchema: typeof storedDeferredSchema = storedDeferredSchema;
+export type StoredSnapshot = z.infer<typeof storedSnapshotSchema>;
+
 export const storedMetaStateSchema: z.ZodObject<{
   key: z.ZodLiteral<"state">;
   scopeKey: z.ZodString;
   seq: z.ZodNumber;
   role: z.ZodOptional<z.ZodNullable<typeof syncRoleSchema>>;
+  snapshot: z.ZodOptional<typeof storedSnapshotSchema>;
   deferred: z.ZodOptional<typeof storedDeferredSchema>;
   updatedAt: z.ZodNumber;
 }> = z.object({
@@ -46,6 +54,7 @@ export const storedMetaStateSchema: z.ZodObject<{
   scopeKey: z.string(),
   seq: z.number().int().min(0),
   role: syncRoleSchema.nullable().optional(),
+  snapshot: storedSnapshotSchema.optional(),
   deferred: storedDeferredSchema.optional(),
   updatedAt: z.number().int(),
 });
@@ -122,9 +131,4 @@ export function invalidRecord(
 ): SyncRowError {
   const { error } = recordSchema.safeParse(raw);
   return new SyncRowError(collection, id, error ?? new z.ZodError([]));
-}
-
-export function readSnapshotNames(rawSnapshot: unknown): string[] {
-  const collections: unknown = isPlainRecord(rawSnapshot) ? rawSnapshot["collections"] : undefined;
-  return isPlainRecord(collections) ? Object.keys(collections) : [];
 }

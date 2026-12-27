@@ -1,6 +1,7 @@
 import type { SyncChangeRecord } from "./protocol.ts";
 import { isPlainRecord, type SyncCollectionEntry } from "./sync-collections.ts";
 import type { SyncDeferredRows } from "./sync-idb-deferred.ts";
+import { scheduleRemoval } from "./sync-session-removal.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 
 // Deferred collections load in the background, and a page that opens on some of their rows cannot wait
@@ -35,6 +36,7 @@ export function storeDelta(
   return runtime.enqueueStorageWrite(async () => {
     await storage.saveDelta({ seq, change, partitions });
     onStored?.();
+    scheduleRemoval(runtime);
   });
 }
 
