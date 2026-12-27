@@ -1,4 +1,5 @@
 import type { TaskComment } from "@sigo/tasks/contract";
+import { Check } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
@@ -14,6 +15,7 @@ export function TaskCommentArticle({
   waits,
   now,
   actions,
+  settledBy,
 }: {
   readonly comment: TaskComment;
   readonly author: { readonly name: string; readonly former: boolean };
@@ -22,6 +24,8 @@ export function TaskCommentArticle({
   readonly waits: boolean;
   readonly now: number;
   readonly actions: TaskCommentActions;
+  /** It is the conclusion of its thread, which this person resolved. */
+  readonly settledBy?: string | undefined;
 }) {
   const { body, via, createdAt } = comment;
   const time = (
@@ -68,6 +72,15 @@ export function TaskCommentArticle({
             </span>
           )}
           {author.former && <span className="flex-none text-fg-subtle">Former member</span>}
+          {settledBy !== undefined && (
+            <span
+              title={`Resolved by ${settledBy}`}
+              className="flex flex-none items-center gap-1.25 text-label text-fg-muted"
+            >
+              <Check aria-hidden="true" className="size-3" strokeWidth={2.7} />
+              Conclusion
+            </span>
+          )}
           <span className="flex-1" />
           <TaskCommentMenu author={author.name} actions={actions} />
           {time}

@@ -102,6 +102,19 @@ function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
 }
 const TALK = talk();
 const ACTIONS: TaskCommentActionsFor = () => [[{ label: "Copy text", onSelect: noop }]];
+const SETTLED = { resolvedBy: "Leen", resolvedByName: "Leen", resolvedAt: NOW - DAY };
+/** Mei's thread, settled: with `answer` as its conclusion, or without one. */
+function settled(replies: TaskComment[], answer: TaskComment | null): TaskDiscussionThread[] {
+  const mei = TALK[0]?.comments[0];
+  const open = thread([...(mei ? [mei] : []), ...replies]);
+  const resolution = { ...SETTLED, conclusionId: answer?.id ?? null };
+  return [{ ...open, resolution }, ...TALK.slice(1)];
+}
+const CONFIRMED = said("Leen", "Confirmed on 17.2 as well. 17.1 is fine.", DAY + 2 * HOUR);
+const ASKED = said("Mei", "Do we leave 17.1 as it is?", DAY + HOUR);
+const ANSWER = said("Leen", "Safari 17.0 and 17.2 fail, 17.1 works. We fix all of 17.", DAY);
+const RESOLVED = settled([CONFIRMED, ASKED, ANSWER], null);
+const CONCLUDED = settled([CONFIRMED, ASKED, ANSWER], ANSWER);
 const WAITING = talk([`${ME}-${12 * MINUTE}`]);
 
 function Activity({
@@ -161,7 +174,7 @@ function Written({
       data.setData("text/plain", text);
       field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
     }
-    if (reply) box.current?.querySelector<HTMLButtonElement>("li button")?.click();
+    if (reply) box.current?.querySelector<HTMLButtonElement>("li > button")?.click();
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
   }, [text, reply]);
@@ -181,6 +194,19 @@ export const taskActivityEntries = {
         </GalleryState>
         <GalleryState title="A reply that waits for the connection" code="state=offline">
           <Activity threads={WAITING} offline />
+        </GalleryState>
+      </>
+    ),
+  },
+  "task-activity-resolved": {
+    covers: [],
+    render: () => (
+      <>
+        <GalleryState title="A resolved thread is one line" code="state=resolved">
+          <Activity threads={RESOLVED} />
+        </GalleryState>
+        <GalleryState title="A thread with a conclusion" code="state=conclusion">
+          <Activity threads={CONCLUDED} />
         </GalleryState>
       </>
     ),

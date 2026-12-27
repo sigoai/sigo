@@ -34,9 +34,9 @@ export function TaskActivityTimeline({
   const threads = useTaskDiscussion(session, task.id);
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
-  const actionsFor = useTaskCommentActions();
   // Guests write here too, so this is not `canMutate`.
   const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
+  const actionsFor = useTaskCommentActions(canPost);
 
   function post(body: string, threadId?: string) {
     if (currentAccountId === null) return;
