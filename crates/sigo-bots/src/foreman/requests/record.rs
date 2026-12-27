@@ -19,6 +19,11 @@ const MAX_FILES: usize = 40;
 const MAX_DIFF_LINES: usize = 400;
 const MAX_TEXT_CHARS: usize = 8_000;
 const MAX_SCREEN_LINES: usize = 40;
+/// The words of Claude Code when nobody is signed in to it.
+const NOT_SIGNED_IN: [&str; 2] = ["Not logged in", "Invalid API key"];
+const SIGN_IN: &str = "run /login";
+/// So many lines with words can stand under them, such as the hints below the message field.
+const LINES_UNDER_IT: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -148,6 +153,24 @@ impl Asked {
             questions: Vec::new(),
             cut,
         }
+    }
+
+    /// Whether the screen ends with the agent saying that nobody is signed in to it.
+    pub(crate) fn is_not_signed_in(&self) -> bool {
+        let words = |line: &'_ str| {
+            let from = line.find(char::is_alphanumeric)?;
+            line.get(from..).map(str::to_owned)
+        };
+        self.kind == AskedKind::Screen
+            && self
+                .about
+                .lines()
+                .rev()
+                .filter_map(words)
+                .take(LINES_UNDER_IT + 1)
+                .any(|line| {
+                    line.contains(SIGN_IN) && NOT_SIGNED_IN.iter().any(|it| line.starts_with(it))
+                })
     }
 
     pub(super) fn text_for_rules(&self) -> RequestText {
@@ -341,15 +364,6 @@ impl Records<'_> {
                 record.guardrail,
                 record.asked_at
             ],
-        )?;
-        Ok(())
-    }
-
-    /// The same Request says more or something else now.
-    pub(super) fn change(&self, request: &RequestId, asked: &Asked) -> Result<(), AttemptsError> {
-        self.conn.execute(
-            "UPDATE bot_attempt_asked SET asked = ?3 WHERE task_id = ?1 AND request_id = ?2",
-            params![self.task.as_str(), request.as_str(), json(asked)?],
         )?;
         Ok(())
     }
