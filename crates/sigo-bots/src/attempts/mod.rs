@@ -54,7 +54,7 @@ pub(crate) use self::requirements::{
 };
 pub(crate) use self::result_branch::{KEEP_RESULTS, ResultBranch};
 use self::rows::Rows;
-pub(crate) use self::rows::{CREATE_ATTEMPTS, LIMIT_ATTEMPTS, RECORD_REQUESTS};
+pub(crate) use self::rows::{CREATE_ATTEMPTS, DROP_QUIET_WAKES, LIMIT_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
 pub(crate) use self::worktree::check_directory;
 use uuid::Uuid;
@@ -602,7 +602,7 @@ impl Attempts {
             matches!(
                 effect,
                 AttemptEffect::WakeBot(
-                    BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it)
+                    BotWake::StoodStill(it) | BotWake::RanLong(it)
                 ) if it == attempt
             )
         }))
@@ -804,6 +804,11 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
             !has_status(request, RequestStatus::Open)
         }
         AttemptEffect::WakeBot(BotWake::Lent(attempt)) => has_ended(attempt),
+        // Somebody went on after it, or the owner closed the Task.
+        AttemptEffect::AfterBotTurn { attempt } => {
+            work.outcome != TaskOutcome::Open
+                || work.attempts.last().is_none_or(|last| last.id != *attempt)
+        }
         AttemptEffect::SendReply { request, .. }
         | AttemptEffect::SendGuardrailDecision { request, .. }
             if !has_status(request, RequestStatus::Sending) =>

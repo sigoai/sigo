@@ -13,15 +13,16 @@ use std::time::Duration;
 use rusqlite::Connection;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::agent_status::{AgentPhase, AgentStatus};
 use super::lender::agent_is;
-use super::requests::{RequestIntake, Sight};
+use super::requests::{NextStop, RequestIntake, Sight, next_stop};
 use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::attempt_machine::{
-    AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, SystemEvent, TaskWork,
+    AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, RequestStatus, SystemEvent,
+    TaskWork,
 };
 use crate::attempts::{AgentIs, Attempts, AttemptsError, RunningAttempt};
 use crate::evidence::snapshot;
@@ -32,6 +33,9 @@ pub struct Patience {
     /// How long an agent can do nothing before Sigo asks where its report is. It can end a turn just
     /// before it goes on by itself.
     pub quiet_after: Duration,
+    /// After somebody was asked about an agent that stopped again, how long until the next time. It
+    /// grows with each time that the owner did not answer, and the last one stays.
+    pub stop_pauses: [Duration; 3],
     /// How long an agent can say that it works without anything changing. Time asleep does not count.
     pub still_after: Duration,
     /// The Bot looks each time an Attempt has worked this much longer, without waits for a limit.
@@ -48,6 +52,11 @@ impl Default for Patience {
     fn default() -> Self {
         Self {
             quiet_after: Duration::from_secs(10),
+            stop_pauses: [
+                Duration::from_mins(10),
+                Duration::from_mins(30),
+                Duration::from_hours(2),
+            ],
             still_after: Duration::from_mins(10),
             long_after: Duration::from_hours(2),
             away_after: Duration::from_mins(1),
@@ -58,6 +67,8 @@ impl Default for Patience {
 
 /// A large repository takes a while. Work without a snapshot can still be done and reported.
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(60);
+/// The transcript of a long session takes a moment to read.
+const RECORD_TIMEOUT: Duration = Duration::from_secs(20);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 
@@ -174,6 +185,7 @@ impl TerminalWatcher {
             long_after,
             away_after,
             look_every,
+            ..
         } = self.patience;
         let mut sight = Sight::new();
         let mut stored = self.attempts.watch_stored();
@@ -197,9 +209,7 @@ impl TerminalWatcher {
                     }
                     away_at = (is_lent(it) && has_no_agent(&status))
                         .then(|| away_at.unwrap_or_else(|| Instant::now() + away_after));
-                    // One that never took up its first message has nothing to do either.
-                    let idle = matches!(status.phase, AgentPhase::Idle { .. } | AgentPhase::NotStarted);
-                    quiet_at = idle.then(|| Instant::now() + quiet_after);
+                    quiet_at = rests(&status).then(|| Instant::now() + quiet_after);
                     let began = works(&status) && !seen.as_ref().is_some_and(works);
                     if seen.as_ref().is_none_or(|seen| progressed(seen, &status)) {
                         let can_stall =
@@ -212,7 +222,13 @@ impl TerminalWatcher {
                     }
                     clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
-                Ok(()) = stored.changed() => sight.compare_again(),
+                Ok(()) = stored.changed() => {
+                    sight.compare_again();
+                    // Somebody may have answered, and the agent still rests.
+                    if quiet_at.is_none() && seen.as_ref().is_some_and(rests) {
+                        quiet_at = Some(Instant::now() + quiet_after);
+                    }
+                }
                 () = until(sight.due()) => {
                     self.requests.settle(it, &mut sight).await;
                 }
@@ -226,12 +242,8 @@ impl TerminalWatcher {
                     let resets_at = seen.as_ref().and_then(own_limit_resets_at);
                     let can_type = !is_lent(it)
                         || seen.as_ref().is_some_and(|seen| agent_is(seen) == AgentIs::Waits);
-                    let again = self
-                        .note(it, move |attempts, conn, it| {
-                            went_quiet(attempts, conn, it, resets_at, can_type)
-                        })
-                        .await;
-                    quiet_at = again.then(|| Instant::now() + quiet_after);
+                    let again = self.look_at_quiet(it, resets_at, can_type).await;
+                    quiet_at = again.map(|after| Instant::now() + after);
                     clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
                 () = until(still_at) => {
@@ -240,12 +252,12 @@ impl TerminalWatcher {
                 }
                 // The first status tells whether the agent went on by itself meanwhile.
                 _ = clock.tick(), if clock_runs => {
-                    let for_a_person = seen
-                        .as_ref()
-                        .is_some_and(|seen| matches!(seen.phase, AgentPhase::Asking(_) | AgentPhase::Panel(_)));
+                    let does_not_work = seen.as_ref().is_some_and(|seen| {
+                        rests(seen) || matches!(seen.phase, AgentPhase::Asking(_) | AgentPhase::Panel(_))
+                    });
                     let told = self
                         .note(it, move |attempts, conn, it| {
-                            look_at_clock(attempts, conn, it, long_after, for_a_person)
+                            look_at_clock(attempts, conn, it, long_after, does_not_work)
                         })
                         .await;
                     if told {
@@ -255,6 +267,67 @@ impl TerminalWatcher {
                 }
             }
         }
+    }
+
+    /// Looks after an agent that rests, and says when to do so again.
+    async fn look_at_quiet(
+        &self,
+        it: &RunningAttempt,
+        resets_at: Option<i64>,
+        can_type: bool,
+    ) -> Option<Duration> {
+        let Patience {
+            quiet_after,
+            stop_pauses,
+            look_every,
+            ..
+        } = self.patience;
+        let known = it.clone();
+        let stop = self.attempts.snapshot(move |attempts, conn| {
+            stopped_again(attempts, conn, &known, resets_at, &stop_pauses)
+        });
+        match stop.await {
+            Ok(None) => {
+                let ask = move |attempts: &Attempts, conn: &Connection, it: &RunningAttempt| {
+                    went_quiet(attempts, conn, it, resets_at, can_type)
+                };
+                self.note(it, ask).await.then_some(quiet_after)
+            }
+            Ok(Some(NextStop::AfterAnswer)) => None,
+            Ok(Some(NextStop::InMs(0))) => {
+                let said = self.last_words(it).await;
+                match self.requests.stopped(it, said.as_deref()).await {
+                    Ok(()) => None,
+                    Err(error) => {
+                        tracing::error!(%error, "An agent that stopped could not be noted");
+                        Some(look_every)
+                    }
+                }
+            }
+            // A timer would be late after the computer slept.
+            Ok(Some(NextStop::InMs(pause))) => {
+                Some(look_every.min(Duration::from_millis(pause.unsigned_abs())))
+            }
+            Err(error) => {
+                tracing::error!(%error, "What an agent does could not be read");
+                Some(look_every)
+            }
+        }
+    }
+
+    /// What the agent said last. `None` when that cannot be read.
+    async fn last_words(&self, it: &RunningAttempt) -> Option<String> {
+        let terminal = BotsTerminal::new(&it.bot, "", &it.terminal, it.conversation.clone());
+        let (task, attempt) = (it.task.clone(), it.attempt.clone());
+        let since = self.attempts.snapshot(move |attempts, conn| {
+            let (work, records) = attempts.read_in(conn, &task)?;
+            let mut known = work.attempts.iter().zip(&records);
+            let known = known.find(|(state, _)| state.id == attempt);
+            Ok(known.and_then(|(_, record)| record.started_at_ms))
+        });
+        let since_ms = since.await.ok().flatten()?;
+        let record = timeout(RECORD_TIMEOUT, self.terminals.record(terminal, since_ms));
+        Some(record.await.ok()?.ok()?.last_words)
     }
 
     /// Whether time alone can change something. A lent agent may rest for days, so nothing runs for it
@@ -314,6 +387,14 @@ fn has_no_agent(status: &AgentStatus) -> bool {
     matches!(status.phase, AgentPhase::Unavailable { no_agent: true, .. })
 }
 
+/// One that never took up its first message has nothing to do either.
+const fn rests(status: &AgentStatus) -> bool {
+    matches!(
+        status.phase,
+        AgentPhase::Idle { .. } | AgentPhase::NotStarted
+    )
+}
+
 const fn works(status: &AgentStatus) -> bool {
     matches!(status.phase, AgentPhase::Working { .. })
 }
@@ -356,8 +437,32 @@ impl Noted {
     }
 }
 
+/// When somebody has to look after an agent that was asked for its report already and rests again.
+/// `None` while something else explains that it rests.
+fn stopped_again(
+    attempts: &Attempts,
+    conn: &Connection,
+    it: &RunningAttempt,
+    resets_at: Option<i64>,
+    pauses: &[Duration],
+) -> Result<Option<NextStop>, AttemptsError> {
+    let (work, _) = attempts.read_in(conn, &it.task)?;
+    let now_ms = attempts.now_ms();
+    let runs = work
+        .attempt(&it.attempt)
+        .is_some_and(|it| it.status == AttemptStatus::Running);
+    if !runs
+        || !work.nudged.contains(&it.attempt)
+        || resets_at.is_some_and(|at| at > now_ms)
+        || Attempts::has_words_for(conn, &it.task, &it.attempt)?
+    {
+        return Ok(None);
+    }
+    next_stop(conn, it, &work, pauses, now_ms).map(Some)
+}
+
 /// The agent does nothing. It waits for its limit when that is used up. Otherwise it is asked for its
-/// report, and when that does not help the Bot is woken, once each in an Attempt.
+/// report, once in an Attempt.
 fn went_quiet(
     attempts: &Attempts,
     conn: &Connection,
@@ -390,13 +495,15 @@ fn went_quiet(
     if matches!(status, Some(AttemptStatus::WaitingForLimit { .. })) {
         return Ok(Noted::only(false));
     }
-    let asked = work.nudged.contains(&attempt);
-    let time = if asked { 2 } else { 1 };
-    let event = format!("quiet:{name}:{time}");
-    let is_new = !work.applied.contains(&EventId::new(event.as_str()));
+    let is_new = !work.nudged.contains(&attempt);
     Ok(Noted {
-        again: !asked,
-        event: is_new.then_some((event, SystemEvent::WentQuiet { attempt })),
+        again: true,
+        event: is_new.then(|| {
+            (
+                format!("quiet:{name}:1"),
+                SystemEvent::WentQuiet { attempt },
+            )
+        }),
     })
 }
 
@@ -453,7 +560,7 @@ fn look_at_clock(
     conn: &Connection,
     it: &RunningAttempt,
     long_after: Duration,
-    for_a_person: bool,
+    does_not_work: bool,
 ) -> Result<Noted, AttemptsError> {
     let (work, records) = attempts.read_in(conn, &it.task)?;
     let mut known = work.attempts.iter().zip(&records);
@@ -470,7 +577,7 @@ fn look_at_clock(
                 event: Some((id, SystemEvent::LimitReset { attempt })),
             })
         }
-        AttemptStatus::Running if !for_a_person => {
+        AttemptStatus::Running if !does_not_work => {
             let Some(started_at) = record.started_at_ms else {
                 return Ok(Noted::only(false));
             };
@@ -479,7 +586,12 @@ fn look_at_clock(
             let times = worked / long_after.max(1);
             let id = format!("long:{name}:{times}");
             // One look is enough for a paused or busy Bot.
+            let has_open_request = work
+                .requests
+                .iter()
+                .any(|it| it.attempt == attempt && it.status == RequestStatus::Open);
             let is_new = times > 0
+                && !has_open_request
                 && !work.applied.contains(&EventId::new(id.as_str()))
                 && !Attempts::has_wake_for(conn, &it.task, &it.attempt)?;
             Ok(Noted {
