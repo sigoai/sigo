@@ -26,14 +26,22 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / empty / offline | desktop | partial | 3 |
+| state=open / empty / offline | desktop | partial | 2 |
 | state=writing | desktop | partial | 2 |
 | state=replying | desktop | partial | 2 |
-| state=mentioning / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | desktop | not-started | 0 |
-| state=open / empty / offline | web | partial | 3 |
+| state=hover | desktop | partial | 2 |
+| state=menu | desktop | partial | 4 |
+| state=editing | desktop | partial | 2 |
+| state=deleted | desktop | partial | 2 |
+| state=mentioning / refused / reacting / attachments / long / resolved / conclusion / unread / linked | desktop | not-started | 0 |
+| state=open / empty / offline | web | partial | 2 |
 | state=writing | web | partial | 2 |
 | state=replying | web | partial | 2 |
-| state=mentioning / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | web | not-started | 0 |
+| state=hover | web | partial | 2 |
+| state=menu | web | partial | 4 |
+| state=editing | web | partial | 2 |
+| state=deleted | web | partial | 2 |
+| state=mentioning / refused / reacting / attachments / long / resolved / conclusion / unread / linked | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -49,18 +57,20 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=writing | light | `TaskActivity/state-writing.light.png` |
 | state=replying | dark | `TaskActivity/state-replying.dark.png` |
 | state=replying | light | `TaskActivity/state-replying.light.png` |
-| state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
-| state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
-| state=refused | dark | `TaskActivity/state-refused.dark.png` |
-| state=refused | light | `TaskActivity/state-refused.light.png` |
 | state=hover | dark | `TaskActivity/state-hover.dark.png` |
 | state=hover | light | `TaskActivity/state-hover.light.png` |
 | state=menu | dark | `TaskActivity/state-menu.dark.png` |
 | state=menu | light | `TaskActivity/state-menu.light.png` |
-| state=reacting | dark | `TaskActivity/state-reacting.dark.png` |
-| state=reacting | light | `TaskActivity/state-reacting.light.png` |
 | state=editing | dark | `TaskActivity/state-editing.dark.png` |
 | state=editing | light | `TaskActivity/state-editing.light.png` |
+| state=deleted | dark | `TaskActivity/state-deleted.dark.png` |
+| state=deleted | light | `TaskActivity/state-deleted.light.png` |
+| state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
+| state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
+| state=refused | dark | `TaskActivity/state-refused.dark.png` |
+| state=refused | light | `TaskActivity/state-refused.light.png` |
+| state=reacting | dark | `TaskActivity/state-reacting.dark.png` |
+| state=reacting | light | `TaskActivity/state-reacting.light.png` |
 | state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
 | state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=long | dark | `TaskActivity/state-long.dark.png` |
@@ -69,8 +79,6 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=resolved | light | `TaskActivity/state-resolved.light.png` |
 | state=conclusion | dark | `TaskActivity/state-conclusion.dark.png` |
 | state=conclusion | light | `TaskActivity/state-conclusion.light.png` |
-| state=deleted | dark | `TaskActivity/state-deleted.dark.png` |
-| state=deleted | light | `TaskActivity/state-deleted.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |
 | state=unread | light | `TaskActivity/state-unread.light.png` |
 | state=linked | dark | `TaskActivity/state-linked.dark.png` |

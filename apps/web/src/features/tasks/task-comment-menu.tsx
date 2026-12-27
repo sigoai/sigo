@@ -31,7 +31,7 @@ export function TaskCommentMenu({
   const groups = actions.filter((group) => group.length > 0);
   if (groups.length === 0) return null;
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"

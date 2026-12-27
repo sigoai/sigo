@@ -210,10 +210,22 @@ function Written({
       data.setData("text/plain", text);
       field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
     }
-    if (reply) box.current?.querySelector<HTMLButtonElement>("li button")?.click();
+    if (reply) box.current?.querySelector<HTMLButtonElement>("li > button")?.click();
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
   }, [text, reply]);
+  return <div ref={box}>{children}</div>;
+}
+
+/** Opens the menu of the reader's reply with the keys, as a person does. */
+function WithOpenMenu({ children }: { readonly children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const reply = box.current?.querySelector(`[data-comment-id="${REPLY_ID}"]`);
+    const more = reply?.querySelector<HTMLElement>("[data-slot=task-comment-more]");
+    more?.focus();
+    more?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  }, []);
   return <div ref={box}>{children}</div>;
 }
 
@@ -255,6 +267,16 @@ export const taskActivityEntries = {
         <Written reply text="I can test it on an iPad this afternoon.">
           <Activity />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-menu": {
+    covers: [],
+    render: () => (
+      <GalleryState title="The menu of one's own reply" code="state=menu">
+        <WithOpenMenu>
+          <Activity />
+        </WithOpenMenu>
       </GalleryState>
     ),
   },

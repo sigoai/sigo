@@ -352,7 +352,10 @@ test("lets an emptied edit stay empty, and does not save it", async () => {
 });
 
 test("deletes without asking and brings it back with Undo and with the keys", async () => {
-  await openTask([...TALK, makeComment({ id: "c-3", body: "Mine", authorId: "acc-ken", authorName: "Ken" })]);
+  await openTask([
+    ...TALK,
+    makeComment({ id: "c-3", body: "Mine", authorId: "acc-ken", authorName: "Ken" }),
+  ]);
   await openMenu("Mei");
   await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
   expect(activity().getByText("Comment deleted")).toBeVisible();
