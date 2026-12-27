@@ -11,8 +11,8 @@ use tokio::time::Instant;
 use super::record::{Asked, AskedKind, Record, Records};
 use super::{Sorted, sort};
 use crate::attempt_machine::{
-    AskedOf, Attempt, AttemptInput, AttemptTerminal, EventId, Judge, RequestId, RequestStatus,
-    SystemEvent, TaskOutcome,
+    Attempt, AttemptInput, AttemptTerminal, EventId, Judge, RequestId, RequestStatus, SystemEvent,
+    TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
 use crate::foreman::{AgentPhase, AgentStatus, ShownRequestKind};
@@ -228,15 +228,14 @@ impl RequestIntake {
 
 /// One thing that is stored differently from what the terminal shows.
 enum Step {
-    /// The terminal no longer asks this.
+    /// The terminal no longer asks this, or not in these words. An answer names a Request, so other
+    /// words are another one: nobody answers what they did not read, and the Guardrails see it anew.
     Gone(RequestId),
-    /// It says something else than before.
-    Changed(RequestId, Asked),
     New {
         chat_id: ChatRequestId,
         asked: Asked,
         report: Option<ReportCommand>,
-        /// It was answered already, and still or again stands there.
+        /// It was answered already, and still or again stands there, or it said something else before.
         again: bool,
     },
 }
@@ -273,8 +272,10 @@ impl Step {
                 && request.status == RequestStatus::Open
                 && !records.iter().any(|record| {
                     record.request == request.id
-                        && shown
-                            .is_some_and(|(chat_id, ..)| record.chat_id.as_ref() == Some(chat_id))
+                        && shown.is_some_and(|(chat_id, asked, _)| {
+                            record.chat_id.as_ref() == Some(chat_id)
+                                && is_same_request(&record.asked, asked)
+                        })
                 })
         });
         if let Some(left) = left {
@@ -296,24 +297,18 @@ impl Step {
             }));
         };
         let waits = match work.request(&known.request) {
-            // Who sends the answer compares it with what is shown.
+            // Who sends the answer compares it with what is shown, as for the report command.
             Some(request) if request.status == RequestStatus::Sending => return Ok(None),
             Some(request) => request.status == RequestStatus::Open,
             // The report command, which is no Request of the machine.
             None => Attempts::lets_report_through(conn, &it.task, &known.request)?,
         };
-        Ok(if !waits {
-            Some(Self::New {
-                chat_id: chat_id.clone(),
-                asked: asked.clone(),
-                report: None,
-                again: true,
-            })
-        } else if is_same_request(&known.asked, asked) {
-            None
-        } else {
-            Some(Self::Changed(known.request.clone(), asked.clone()))
-        })
+        Ok((!waits).then(|| Self::New {
+            chat_id: chat_id.clone(),
+            asked: asked.clone(),
+            report: None,
+            again: true,
+        }))
     }
 }
 
@@ -346,18 +341,6 @@ impl Sorter {
             Step::Gone(request) => {
                 let event = format!("gone:{}", request.as_str());
                 system(event, SystemEvent::RequestGone { request })?;
-            }
-            Step::Changed(request, asked) => {
-                records.change(&request, &asked)?;
-                let (work, _) = attempts.read_in(tx, &it.task)?;
-                // The Bot is judging what it said before.
-                if work
-                    .request(&request)
-                    .is_some_and(|it| it.asked_of == AskedOf::Bot)
-                {
-                    let event = format!("changed:{}", request.as_str());
-                    system(event, SystemEvent::NotJudged { request })?;
-                }
             }
             Step::New {
                 chat_id,

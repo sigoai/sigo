@@ -48,6 +48,8 @@ struct Desk {
     arrives_unseen: Mutex<bool>,
     /// Where Sigo dies in the next call that types.
     dies: Mutex<Option<Dies>>,
+    /// The answer ends the agent and its terminal.
+    exits_on_answer: Mutex<bool>,
     /// While this is so, reading the conversation takes for ever.
     reads_slowly: watch::Sender<bool>,
 }
@@ -70,6 +72,7 @@ impl Desk {
             field: Mutex::default(),
             arrives_unseen: Mutex::default(),
             dies: Mutex::default(),
+            exits_on_answer: Mutex::default(),
             reads_slowly: watch::Sender::default(),
         })
     }
@@ -168,6 +171,9 @@ impl AttemptTerminalsPort for Desk {
     }
 
     fn look(&self, _: BotsTerminal) -> BoxFuture<'_, Result<AgentStatus, TerminalCallError>> {
+        if *self.exits_on_answer.lock().unwrap() && !self.answers.lock().unwrap().is_empty() {
+            return Box::pin(async { Err(TerminalCallError::Gone) });
+        }
         let glimpse = self.glimpses.lock().unwrap().pop_front();
         let seen = glimpse.map_or_else(|| self.status.borrow().clone(), status);
         Box::pin(async { Ok(seen) })
@@ -802,6 +808,55 @@ fn what_the_bot_cannot_judge_never_reaches_it() {
     });
 }
 
+/// The dialog keeps its ID, as when only the explanation of an option was drawn later.
+#[test]
+fn an_answer_counts_only_for_the_words_that_the_owner_read() {
+    isolated(
+        an_answer_counts_only_for_the_words_that_the_owner_read,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            office.sets_autonomy("ask_everything").await;
+            office.desk.shows(permission("p1", "git status"));
+            let read = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(read.guardrail, None);
+            office.desk.shows(permission("p1", "git push origin main"));
+            let now = eventually("the new words", async || {
+                let mut requests = office.task().await.agent_requests;
+                requests.pop().filter(|it| it.command.contains("push"))
+            })
+            .await;
+
+            let old = AnswerAgentRequestRequest {
+                task_id: office.task().await.id,
+                request_id: read.id.clone(),
+                answers: vec![AgentRequestAnswer {
+                    options: vec![0],
+                    text: String::new(),
+                }],
+                operation_id: "yes".to_owned(),
+            };
+            let refused = office.client.answer_agent_request(&old, options()).await;
+            settle().await;
+            assert_eq!(office.desk.typed(), []);
+            refused.unwrap_err();
+            assert_ne!(now.id, read.id);
+            assert!(now.guardrail.is_some(), "{now:?}");
+
+            // The answer to what it says now arrives.
+            let approve = DecideAgentGuardrailRequest {
+                task_id: old.task_id,
+                request_id: now.id,
+                approve: true,
+                operation_id: "approve".to_owned(),
+            };
+            let decided = office.client.decide_agent_guardrail(&approve, options());
+            decided.await.unwrap();
+            assert_eq!(office.desk.typed_once().await.1, option(1));
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
     isolated(
@@ -828,6 +883,66 @@ fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
                 (office.task().await.state() == LocalTaskState::Working).then_some(())
             })
             .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// `No, exit` ends the agent, so nothing is left that could confirm the answer.
+#[test]
+fn an_answer_that_ends_the_agent_is_an_answer() {
+    isolated(an_answer_that_ends_the_agent_is_an_answer, async |bench| {
+        let (office, _agent) = Office::at_work(&bench).await;
+        let mut trust = question("l1", "Trust this folder?", &["No, exit", "Yes"]);
+        trust.kind = ShownRequestKind::List;
+        office.desk.shows(trust);
+        let shown = office.request(AgentRequestState::WaitsForOwner).await;
+        *office.desk.exits_on_answer.lock().unwrap() = true;
+        office.desk.refuses(RefusalCode::NotConfirmed);
+        office.answer(&shown, &[0]).await;
+        eventually("the answer to count", async || {
+            let requests = office.task().await.agent_requests;
+            let sending = |it: &AttemptRequest| it.state() == AgentRequestState::Sending;
+            (office.typed() == 1 && !requests.iter().any(sending)).then_some(())
+        })
+        .await;
+        assert_eq!(office.typed(), 1);
+        office.stop().await;
+    });
+}
+
+/// Whoever reads the card learns why the agent does nothing, and not only what its screen shows.
+#[test]
+fn a_screen_of_an_agent_that_is_not_signed_in_says_so() {
+    isolated(
+        a_screen_of_an_agent_that_is_not_signed_in_says_so,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            let rule = "\u{2500}".repeat(40);
+            let shows = |id: &str, lines: &[&str]| {
+                office.desk.phase(AgentPhase::Panel(AgentPanel {
+                    panel: id.parse().unwrap(),
+                    lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+                }));
+            };
+            let request = async |id: &str| {
+                eventually("the panel", async || {
+                    let request = office.task().await.agent_requests.pop()?;
+                    request.id.starts_with(id).then_some(request)
+                })
+                .await
+            };
+            let said = "  \u{23bf}  Not logged in \u{b7} Please run /login";
+            shows("panel-1", &["Fix the tests", said, "", &rule, &rule]);
+            assert!(request("panel-1").await.agent_not_signed_in);
+
+            // The words in the work of the agent say nothing about the agent.
+            let work = "+ throw new Error('Not logged in');";
+            shows(
+                "panel-2",
+                &["Edit login.ts", work, said, "One", "Two", "Three", &rule],
+            );
+            assert!(!request("panel-2").await.agent_not_signed_in);
             office.stop().await;
         },
     );

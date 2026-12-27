@@ -135,7 +135,16 @@ impl TurnEngine {
             }
             _ => None,
         };
-        let answer = match foreman::run_tool(&work, bot, call_id.as_str(), tool_name, args).await {
+        let answer = match foreman::run_tool(
+            &work,
+            &self.core.state_dir,
+            bot,
+            call_id.as_str(),
+            tool_name,
+            args,
+        )
+        .await
+        {
             Ok(answer) => answer,
             Err(refused) => return failed(refused.to_string()),
         };

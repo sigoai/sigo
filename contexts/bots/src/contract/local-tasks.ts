@@ -144,6 +144,8 @@ export interface AgentRequest {
   readonly answeredAt?: number;
   /** Only the terminal shows all of it. */
   readonly cut: boolean;
+  /** Its screen says only that nobody is signed in to the agent. */
+  readonly agentNotSignedIn?: boolean;
 }
 
 /** The answer to one question. `options` are places, counted from 0. */

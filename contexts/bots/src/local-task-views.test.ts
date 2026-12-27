@@ -239,7 +239,7 @@ describe("a failed Question", () => {
     failedQuestionView(
       {
         ...task,
-        attempts: [attempt, last],
+        attempts: [{ ...attempt, state: "lost", failure: last.failure }, last],
         openDecisions: [{ kind: "failure", attemptId: "a2" }],
         ...more,
       },
@@ -261,6 +261,12 @@ describe("a failed Question", () => {
       waiting: "6m",
       state: { state: "open", delivery: { state: "idle" } },
     });
+  });
+
+  it("counts only failures of the same kind", () => {
+    const last = failed({ failure: "terminal_gone" });
+    const first = { ...attempt, state: "lost", failure: "no_directory" } as const;
+    expect(show(last, { attempts: [first, last] }).cause).toMatchObject({ kind: "lost", tries: 1 });
   });
 
   it("says how it was settled", () => {
