@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:54017e8a0128b679`
+- Source hash: `sha256:860b9cc77fcbef6f`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -299,6 +299,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{inChat}}` “{{card.what}}”
       - “18m”
       - if `{{closes}}`
+        - button aria-label=“Details of this Task” type=“button”
+          - svg
         - button aria-label=“Close” type=“button”
           - svg
     - h3 “{{card.title}}”
@@ -438,6 +440,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Iris”
 - “18m”
+- “Details of this Task”
 - “Close”
 - “What the agent says”
 - “What you asked for”

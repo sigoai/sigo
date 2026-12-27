@@ -43,7 +43,7 @@ body{margin:0}
       </sc-if>
       <sc-if value="{{inChat}}" hint-placeholder-val="{{ true }}"><span style="{{s.what}}">{{card.what}}</span></sc-if>
       <time style="{{s.time}}">18m</time>
-      <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+      <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="rc-quiet" aria-label="Details of this Task" style="{{s.close}} margin-right: -6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button><button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
     </header>
     <!-- The name of the Task, not the claim that it is done: the claim is the agent's and says so -->
     <h3 style="{{s.title}}">{{card.title}}</h3>
