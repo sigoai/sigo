@@ -7,8 +7,8 @@
 //! reads no clock, and uses no randomness or UUIDs, so simulations are fully deterministic.
 
 use sigo_types::id::{
-    BotId, CliSessionId, ConversationItemId, DecisionCardId, OperationId, TaskId, ToolCallId,
-    TurnId, TurnMessageId,
+    BotId, CliSessionId, ConversationId, ConversationItemId, DecisionCardId, OperationId, TaskId,
+    ToolCallId, TurnId, TurnMessageId,
 };
 use std::sync::Arc;
 
@@ -294,9 +294,24 @@ pub struct TurnMessageState {
     pub created_at: i64,
 }
 
-/// Complete durable state of one Bot as seen by the pure turn state machine.
+/// Trust belongs to a conversation. Only Outside conversations have an access level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConversationKind {
+    Owner,
+    Outside(OutsideAccess),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OutsideAccess {
+    AnswerOnly,
+    Read,
+}
+
+/// Complete durable state of one conversation as seen by the pure turn state machine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BotDurableState {
+    pub conversation_id: ConversationId,
+    pub conversation_kind: ConversationKind,
     pub bot_id: BotId,
     pub bot_name: String,
     pub computer_name: String,
@@ -311,7 +326,7 @@ pub struct BotDurableState {
     pub needs_you_count: u32,
 }
 
-/// Alias used by [`super::step`]: the snapshot is one Bot's complete durable state.
+/// Alias used by [`super::step`]: the snapshot is one conversation's complete durable state.
 pub type TurnSnapshot = BotDurableState;
 
 impl BotDurableState {

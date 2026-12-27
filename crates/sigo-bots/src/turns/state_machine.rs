@@ -23,7 +23,7 @@ pub(super) fn new_turn_id() -> Result<TurnId, StoreError> {
 }
 
 impl TurnEngine {
-    async fn durable_state_for_bot(
+    async fn owner_conversation_state(
         &self,
         bot_id: &BotId,
     ) -> Result<TurnSnapshot, TurnContextError> {
@@ -45,7 +45,7 @@ impl TurnEngine {
         instructions: Option<&str>,
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let now_ms = self.core.now_ms();
-        let mut snapshot = self.durable_state_for_bot(bot_id).await?;
+        let mut snapshot = self.owner_conversation_state(bot_id).await?;
         if let Some(tid) = active_turn_id {
             let (next, effects) = machine_step(
                 snapshot,
@@ -256,7 +256,10 @@ impl TurnEngine {
         };
         let args: Value = serde_json::from_str(&call.args_json)
             .map_err(|err| not_run(StoreError::Io(io::Error::other(err)).into()))?;
-        let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
+        let snapshot = self
+            .owner_conversation_state(bot_id)
+            .await
+            .map_err(not_run)?;
         let approved_rule = snapshot
             .approved_rule(turn_id, &call.pi_tool_call_id)
             .map(str::to_owned);
@@ -951,7 +954,10 @@ impl TurnEngine {
                 .await;
         };
 
-        let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
+        let snapshot = self
+            .owner_conversation_state(bot_id)
+            .await
+            .map_err(not_run)?;
         let already_parked = snapshot
             .tool_call(bot_id, &call.id)
             .is_some_and(|existing| existing.status == ToolCallStatus::Parked);

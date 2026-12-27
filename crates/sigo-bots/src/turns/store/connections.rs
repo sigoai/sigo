@@ -2,7 +2,7 @@
 //! sign-in that ends meanwhile meets the card or the settled turns and nothing in between.
 
 use super::helpers::{map_card_row, query_card_by_id, query_tool_call, query_turn_by_id};
-use super::machine::{apply_effect_tx, load_bot_state_conn, load_mirror};
+use super::machine::{apply_effect_tx, load_conversation_state_conn, load_mirror};
 use super::{
     BotConversationItem, BotSummary, DecisionCardView, ParkTurnDecisionOutcome, StoreError,
     ToolIdempotencyRecord, TurnRecord, TurnStore, query_bot_by_id,
@@ -14,7 +14,7 @@ use crate::turn_machine::{
 };
 use rusqlite::{Connection, params};
 use sigo_store::row_id;
-use sigo_types::id::{BotId, DecisionCardId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId};
 use sigo_types::time::UnixMs;
 
 /// What became of a call that needs a connection.
@@ -51,8 +51,11 @@ fn stored_item(
 ) -> Result<BotConversationItem, StoreError> {
     Ok(conn.query_row(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
-         FROM bot_conversation_items WHERE id = ?1",
-        params![item.id.as_str()],
+         FROM bot_conversation_items WHERE id = ?1 AND conversation_id = ?2",
+        params![
+            item.id.as_str(),
+            ConversationId::owner(&item.bot_id).as_str()
+        ],
         map_item_row,
     )?)
 }
@@ -69,7 +72,9 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                let Some(state) =
+                    load_conversation_state_conn(&tx, &ConversationId::owner(&bot_id), "")?
+                else {
                     return Ok(None);
                 };
                 let event = TurnEvent::WaitForConnection(wait);
@@ -119,7 +124,9 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                let Some(state) =
+                    load_conversation_state_conn(&tx, &ConversationId::owner(&bot_id), "")?
+                else {
                     return Ok(None);
                 };
                 let event = TurnEvent::EndConnectionWait {
@@ -157,7 +164,9 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                let Some(state) =
+                    load_conversation_state_conn(&tx, &ConversationId::owner(&bot_id), "")?
+                else {
                     return Ok(None);
                 };
                 let effects = match step(state, TurnEvent::StartCleanContext, UnixMs(now_ms)) {
@@ -183,7 +192,7 @@ impl TurnStore {
                     }
                 }
                 let started = CleanStart {
-                    checkpoint: load_mirror(&tx, &bot_id)?
+                    checkpoint: load_mirror(&tx, &ConversationId::owner(&bot_id))?
                         .ok_or_else(|| missing("no checkpoint after a clean start"))?,
                     items,
                     cards,
@@ -207,7 +216,9 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
+                let Some(state) =
+                    load_conversation_state_conn(&tx, &ConversationId::owner(&bot_id), "")?
+                else {
                     return Ok(None);
                 };
                 let Some(turn_id) = state.next_to_go_on().cloned() else {
@@ -225,7 +236,7 @@ impl TurnStore {
                 let turn = query_turn_by_id(&tx, &turn_id)?
                     .ok_or_else(|| missing("turn missing after its wait"))?;
                 let call = match &turn.parked_call_id {
-                    Some(call) => query_tool_call(&tx, &bot_id, call)?,
+                    Some(call) => query_tool_call(&tx, &ConversationId::owner(&bot_id), call)?,
                     None => None,
                 };
                 tx.commit()?;
@@ -254,7 +265,7 @@ impl TurnStore {
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                         answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
                  FROM bot_decision_cards
-                 WHERE status = 'pending' AND kind = ?1
+                 WHERE conversation_id = scope_id AND status = 'pending' AND kind = ?1
                  ORDER BY created_at ASC, id ASC",
                 )?;
                 let rows = stmt.query_map([CONNECTOR_CARD_KIND], map_card_row)?;

@@ -997,6 +997,50 @@ fn a_result_that_the_bot_only_talks_about_reaches_the_owner_unchecked() {
 }
 
 #[test]
+fn an_outside_turn_does_not_hold_up_a_wake_or_delivery() {
+    isolated(
+        an_outside_turn_does_not_hold_up_a_wake_or_delivery,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&Reply::when("its agent reported it done").say("It is done."));
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            let db = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
+            db.execute(
+                "INSERT INTO bot_conversations (id, bot_id, kind, access_level)
+                    VALUES ('room', ?1, 'outside', 'answer_only')",
+                [&office.bot],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id,
+                    kind, status, tainted, started_at)
+                    VALUES ('outside', ?1, 'room', 'outside-op', 'user', 'running', 1, 1)",
+                [&office.bot],
+            )
+            .unwrap();
+            office.report(&agent, DONE, "Fixed it").await;
+            office.until_said("It is done.").await;
+            let task = office
+                .task("the owner can review", |task| !task.revisions.is_empty())
+                .await;
+            assert_eq!(office.accept(&task, 1).await.state(), LocalTaskState::Done);
+            let status: String = db
+                .query_row(
+                    "SELECT status FROM bot_turns WHERE id = 'outside'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(status, "running");
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
 fn a_paused_bot_is_woken_when_it_is_resumed() {
     isolated(a_paused_bot_is_woken_when_it_is_resumed, async |bench| {
         let office = Office::new(&bench).await;

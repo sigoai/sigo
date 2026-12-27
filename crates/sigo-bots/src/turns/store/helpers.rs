@@ -11,7 +11,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 use sigo_store::{StoreError, row_id, row_optional_id};
 use sigo_types::id::{
-    BotId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId, TurnMessageId,
+    BotId, ConversationId, ConversationItemId, DecisionCardId, OperationId, ToolCallId, TurnId,
+    TurnMessageId,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -39,6 +40,38 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
     }
 }
 
+/// Only a visible message advances the unread position. Activity alone still updates the Bot.
+pub(super) fn update_conversation_activity(
+    conn: &Connection,
+    bot_id: &BotId,
+    seq: u32,
+    preview: Option<&str>,
+    mark_read: bool,
+    now: i64,
+) -> Result<(), StoreError> {
+    if preview.is_some() || mark_read {
+        conn.execute(
+            "UPDATE bot_conversations
+             SET last_message_seq = ?1,
+                 read_seq = CASE WHEN ?2 THEN MAX(read_seq, ?1) ELSE read_seq END,
+                 last_message_preview = COALESCE(?3, last_message_preview)
+             WHERE id = ?4",
+            params![
+                seq,
+                mark_read,
+                preview,
+                ConversationId::owner(bot_id).as_str()
+            ],
+        )?;
+    }
+    conn.execute(
+        "UPDATE bot_bots SET last_activity_at = MAX(last_activity_at, ?1), updated_at = ?1
+         WHERE id = ?2",
+        params![now, bot_id.as_str()],
+    )?;
+    Ok(())
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
@@ -53,9 +86,10 @@ pub(crate) fn append_conversation_item_tx(
     preview: Option<&str>,
     mark_read: bool,
 ) -> Result<(BotConversationItem, BotSummary), StoreError> {
+    let conversation = ConversationId::owner(bot_id);
     let next_seq: u32 = conn.query_row(
-        "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE bot_id = ?1",
-        params![bot_id.as_str()],
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE conversation_id = ?1",
+        params![conversation.as_str()],
         |r| r.get(0),
     )?;
     let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
@@ -64,8 +98,8 @@ pub(crate) fn append_conversation_item_tx(
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
 
     conn.execute(
-        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             bot_id.as_str(),
             next_seq,
@@ -77,54 +111,13 @@ pub(crate) fn append_conversation_item_tx(
         ],
     )?;
 
-    if let Some(preview_text) = preview {
-        if mark_read {
-            conn.execute(
-                "UPDATE bot_bots
-                 SET last_message_seq = ?1,
-                     read_seq = MAX(read_seq, ?1),
-                     last_message_preview = ?2,
-                     last_activity_at = MAX(last_activity_at, ?3),
-                     updated_at = ?3
-                 WHERE id = ?4",
-                params![next_seq, preview_text, created_at, bot_id.as_str()],
-            )?;
-        } else {
-            conn.execute(
-                "UPDATE bot_bots
-                 SET last_message_seq = ?1,
-                     last_message_preview = ?2,
-                     last_activity_at = MAX(last_activity_at, ?3),
-                     updated_at = ?3
-                 WHERE id = ?4",
-                params![next_seq, preview_text, created_at, bot_id.as_str()],
-            )?;
-        }
-    } else if mark_read {
-        conn.execute(
-            "UPDATE bot_bots
-             SET last_message_seq = ?1,
-                 read_seq = MAX(read_seq, ?1),
-                 last_activity_at = MAX(last_activity_at, ?2),
-                 updated_at = ?2
-             WHERE id = ?3",
-            params![next_seq, created_at, bot_id.as_str()],
-        )?;
-    } else {
-        conn.execute(
-            "UPDATE bot_bots
-             SET last_activity_at = MAX(last_activity_at, ?1),
-                 updated_at = ?1
-             WHERE id = ?2",
-            params![created_at, bot_id.as_str()],
-        )?;
-    }
+    update_conversation_activity(conn, bot_id, next_seq, preview, mark_read, created_at)?;
 
     let item = conn.query_row(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
          FROM bot_conversation_items
-         WHERE bot_id = ?1 AND seq = ?2",
-        params![bot_id.as_str(), next_seq],
+         WHERE conversation_id = ?1 AND seq = ?2",
+        params![conversation.as_str(), next_seq],
         map_item_row,
     )?;
     let bot = query_bot_by_id(conn, bot_id)?
@@ -147,17 +140,18 @@ pub(crate) fn append_turn_message_tx(
     tainted: bool,
     created_at: i64,
 ) -> Result<(), StoreError> {
+    let conversation = ConversationId::owner(bot_id);
     let next_seq: u32 = conn.query_row(
-        "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_turn_messages WHERE bot_id = ?1 AND turn_id = ?2",
-        params![bot_id.as_str(), turn_id.as_str()],
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_turn_messages WHERE conversation_id = ?1 AND turn_id = ?2",
+        params![conversation.as_str(), turn_id.as_str()],
         |r| r.get(0),
     )?;
     let id = TurnMessageId::try_from(format!("tmsg_{}", short_hex_12()))
         .map_err(std::io::Error::other)?;
     conn.execute(
         "INSERT INTO bot_turn_messages (
-            id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
+         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             id.as_str(),
             bot_id.as_str(),
@@ -188,8 +182,8 @@ pub(crate) fn create_or_dedupe_card_tx(
             "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                     answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
              FROM bot_decision_cards
-             WHERE scope_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
-            params![bot_id.as_str(), intent_hash],
+             WHERE conversation_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
+            params![ConversationId::owner(bot_id).as_str(), intent_hash],
             map_card_row,
         )
         .optional()?;
@@ -219,9 +213,9 @@ pub(crate) fn create_or_dedupe_card_tx(
         serde_json::to_string(&payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
         "INSERT INTO bot_decision_cards (
-            id, scope_id, kind, intent_hash, status, version, payload_json,
+            id, scope_id, conversation_id, kind, intent_hash, status, version, payload_json,
             created_at, updated_at, expires_at
-         ) VALUES (?1, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
+         ) VALUES (?1, ?2, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
         params![
             id.as_str(),
             bot_id.as_str(),
@@ -243,7 +237,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
     answered_turn_id: &TurnId,
     now_ms: i64,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
-    let cards = query_cards_by_bot(conn, bot_id)?;
+    let cards = query_cards_by_conversation(conn, &ConversationId::owner(bot_id))?;
     let mut expired = Vec::new();
     for card in cards {
         if card.status != "pending" || card.kind != "error" {
@@ -413,6 +407,7 @@ pub(crate) fn validate_card_answer(
     }
 }
 
+/// Turn IDs are globally unique. The current RPC addresses only owner turns.
 pub(crate) fn query_turn_by_id(
     conn: &Connection,
     turn_id: &TurnId,
@@ -421,7 +416,7 @@ pub(crate) fn query_turn_by_id(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
                 parked_call_id, prompt_text, updated_at
-         FROM bot_turns WHERE id = ?1",
+         FROM bot_turns WHERE id = ?1 AND conversation_id = bot_id",
         params![turn_id.as_str()],
         map_turn_row,
     )
@@ -431,14 +426,15 @@ pub(crate) fn query_turn_by_id(
 
 pub(crate) fn query_turn_by_op(
     conn: &Connection,
+    conversation_id: &ConversationId,
     op_id: &OperationId,
 ) -> Result<Option<TurnRecord>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
                 parked_call_id, prompt_text, updated_at
-         FROM bot_turns WHERE operation_id = ?1",
-        params![op_id.as_str()],
+         FROM bot_turns WHERE conversation_id = ?1 AND operation_id = ?2",
+        params![conversation_id.as_str(), op_id.as_str()],
         map_turn_row,
     )
     .optional()
@@ -447,7 +443,7 @@ pub(crate) fn query_turn_by_op(
 
 pub(crate) fn query_tool_call(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
     call_id: &ToolCallId,
 ) -> Result<Option<ToolIdempotencyRecord>, StoreError> {
     conn.query_row(
@@ -455,14 +451,15 @@ pub(crate) fn query_tool_call(
                 args_json, args_hash, status, result_json, task_id,
                 signal_key, card_id, tainted_at_call, updated_at
          FROM bot_tool_idempotency
-         WHERE bot_id = ?1 AND pi_tool_call_id = ?2",
-        params![bot_id.as_str(), call_id.as_str()],
+         WHERE conversation_id = ?1 AND pi_tool_call_id = ?2",
+        params![conversation_id.as_str(), call_id.as_str()],
         map_tool_row,
     )
     .optional()
     .map_err(StoreError::from)
 }
 
+/// Only owner cards can be handled through the existing decision RPC.
 pub(crate) fn query_card_by_id(
     conn: &Connection,
     card_id: &DecisionCardId,
@@ -470,7 +467,7 @@ pub(crate) fn query_card_by_id(
     conn.query_row(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
-         FROM bot_decision_cards WHERE id = ?1",
+         FROM bot_decision_cards WHERE id = ?1 AND conversation_id = scope_id",
         params![card_id.as_str()],
         map_card_row,
     )
@@ -478,18 +475,18 @@ pub(crate) fn query_card_by_id(
     .map_err(StoreError::from)
 }
 
-pub(crate) fn query_cards_by_bot(
+pub(crate) fn query_cards_by_conversation(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
          FROM bot_decision_cards
-         WHERE scope_id = ?1
+         WHERE conversation_id = ?1
          ORDER BY created_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], map_card_row)?;
+    let rows = stmt.query_map(params![conversation_id.as_str()], map_card_row)?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
@@ -499,14 +496,14 @@ pub(crate) fn query_cards_by_bot(
 
 pub(crate) fn query_compaction_mirror(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
 ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
     conn.query_row(
         "SELECT bot_id, compaction_epoch, summary, constraints_json,
                 compacted_through_seq, tainted, updated_at
          FROM bot_compaction_mirror
-         WHERE bot_id = ?1",
-        params![bot_id.as_str()],
+         WHERE conversation_id = ?1",
+        params![conversation_id.as_str()],
         |r| {
             let constraints_raw: String = r.get(3)?;
             let constraints: Vec<ConstraintLedgerEntry> =

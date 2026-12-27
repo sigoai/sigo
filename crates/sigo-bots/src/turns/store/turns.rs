@@ -1,4 +1,4 @@
-use super::machine::load_bot_state_conn;
+use super::machine::load_conversation_state_conn;
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput, InsertUserTurnInput,
@@ -9,11 +9,16 @@ use super::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{BotId, ConversationItemId, ModelId, OperationId, TaskId, TurnId};
+use sigo_types::id::{
+    BotId, ConversationId, ConversationItemId, ModelId, OperationId, TaskId, TurnId,
+};
 
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
 pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
-    Ok(load_bot_state_conn(conn, bot_id, "")?.is_some_and(|state| state.context_tainted()))
+    Ok(
+        load_conversation_state_conn(conn, &ConversationId::owner(bot_id), "")?
+            .is_some_and(|state| state.context_tainted()),
+    )
 }
 
 impl TurnStore {
@@ -24,24 +29,14 @@ impl TurnStore {
             .await
     }
 
-    pub async fn get_turn_by_operation_id(
+    pub(crate) async fn get_turn_by_operation_id(
         &self,
+        bot_id: &BotId,
         operation_id: &OperationId,
     ) -> Result<Option<TurnRecord>, StoreError> {
-        let op = operation_id.to_owned();
+        let (conversation, op) = (ConversationId::owner(bot_id), operation_id.clone());
         self.sqlite
-            .read_async(move |conn| {
-                conn.query_row(
-                    "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
-                        started_at, finished_at, steering_count, parked_card_id,
-                        parked_call_id, prompt_text, updated_at
-                 FROM bot_turns WHERE operation_id = ?1",
-                    params![op.as_str()],
-                    map_turn_row,
-                )
-                .optional()
-                .map_err(StoreError::from)
-            })
+            .read_async(move |conn| query_turn_by_op(conn, &conversation, &op))
             .await
     }
 
@@ -49,7 +44,7 @@ impl TurnStore {
         &self,
         bot_id: &BotId,
     ) -> Result<Option<TurnRecord>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        let conversation = ConversationId::owner(bot_id);
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
@@ -57,10 +52,10 @@ impl TurnStore {
                         started_at, finished_at, steering_count, parked_card_id,
                         parked_call_id, prompt_text, updated_at
                  FROM bot_turns
-                 WHERE bot_id = ?1 AND status IN ('running', 'compacting', 'parked_decision')
+                 WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'parked_decision')
                  ORDER BY started_at DESC
                  LIMIT 1",
-                    params![bot_id.as_str()],
+                    params![conversation.as_str()],
                     map_turn_row,
                 )
                 .optional()
@@ -74,16 +69,16 @@ impl TurnStore {
         bot_id: &BotId,
         turn_id: &TurnId,
     ) -> Result<Option<BotConversationItem>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        let conversation = ConversationId::owner(bot_id);
         let turn_id = turn_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
                     "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
                  FROM bot_conversation_items
-                 WHERE bot_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
+                 WHERE conversation_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
                  ORDER BY seq ASC LIMIT 1",
-                    params![bot_id.as_str(), turn_id.as_str()],
+                    params![conversation.as_str(), turn_id.as_str()],
                     map_item_row,
                 )
                 .optional()
@@ -97,16 +92,16 @@ impl TurnStore {
         bot_id: &BotId,
         item_id: &ConversationItemId,
     ) -> Result<Option<BotConversationItem>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        let conversation = ConversationId::owner(bot_id);
         let item_id = item_id.to_owned();
         self.sqlite
             .read_async(move |conn| {
                 conn.query_row(
                     "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
                  FROM bot_conversation_items
-                 WHERE bot_id = ?1 AND id = ?2
+                 WHERE conversation_id = ?1 AND id = ?2
                  LIMIT 1",
-                    params![bot_id.as_str(), item_id.as_str()],
+                    params![conversation.as_str(), item_id.as_str()],
                     map_item_row,
                 )
                 .optional()
@@ -116,7 +111,7 @@ impl TurnStore {
     }
 
     /// Atomically inserts a user turn (idempotent on `operation_id`), appends its `user_message`
-    /// item, updates `bot_bots` preview/seq/read_seq, and handles steering + monotonic taint latch.
+    /// item, updates the conversation preview/seq/read_seq, and handles steering + monotonic taint latch.
     pub async fn insert_user_turn_and_message(
         &self,
         input: InsertUserTurnInput,
@@ -128,14 +123,15 @@ impl TurnStore {
                     return Ok(None);
                 };
 
-                if let Some(existing_turn) = query_turn_by_op(&tx, &input.operation_id)? {
+                let conversation = ConversationId::owner(&input.bot_id);
+                if let Some(existing_turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
                     let existing_item = tx
                         .query_row(
                             "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
                          FROM bot_conversation_items
-                         WHERE bot_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
+                         WHERE conversation_id = ?1 AND turn_id = ?2 AND kind = 'user_message'
                          ORDER BY seq ASC LIMIT 1",
-                            params![input.bot_id.as_str(), existing_turn.id.as_str()],
+                            params![conversation.as_str(), existing_turn.id.as_str()],
                             map_item_row,
                         )
                         .optional()?;
@@ -159,10 +155,10 @@ impl TurnStore {
 
                 tx.execute(
                     "INSERT INTO bot_turns (
-                    id, bot_id, operation_id, kind, status, tainted, taint_source,
+                    id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
                     prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?3, 'user', 'running', ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+                 ) VALUES (?1, ?2, ?2, ?3, 'user', 'running', ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
                     params![
                         input.turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -181,11 +177,12 @@ impl TurnStore {
                      SET steering_count = steering_count + 1,
                          tainted = CASE WHEN ?1 != 0 THEN 1 ELSE tainted END,
                          updated_at = ?2
-                     WHERE id = ?3",
+                     WHERE id = ?3 AND conversation_id = ?4",
                         params![
                             i32::from(effective_tainted),
                             input.now_ms,
-                            active_turn_id.as_str()
+                            active_turn_id.as_str(),
+                            conversation.as_str()
                         ],
                     )?;
                 }
@@ -252,22 +249,22 @@ impl TurnStore {
             .await
     }
 
-    /// Whether no turn of `bot` runs or waits for a decision, and no card of it about `task` is open.
+    /// Only the Bot conversation can hold up Task review.
     pub(crate) async fn is_through_with(
         &self,
         bot: &BotId,
         task: &TaskId,
     ) -> Result<bool, StoreError> {
-        let (bot, task) = (bot.clone(), task.clone());
+        let (conversation, task) = (ConversationId::owner(bot), task.clone());
         self.sqlite
             .read_async(move |conn| {
                 Ok(conn.query_row(
                     "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
-                         WHERE bot_id = ?1 AND status IN ('running', 'compacting', 'parked_decision'))
+                         WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'parked_decision'))
                      AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
-                         WHERE scope_id = ?1 AND status = 'pending'
+                         WHERE conversation_id = ?1 AND status = 'pending'
                            AND json_extract(payload_json, '$.taskId') = ?2)",
-                    [bot.as_str(), task.as_str()],
+                    [conversation.as_str(), task.as_str()],
                     |row| row.get(0),
                 )?)
             })
@@ -296,7 +293,8 @@ impl TurnStore {
             if query_bot_by_id(&tx, &bot_id)?.is_none() {
                 return Ok(QuietTurnOutcome::NoBot);
             }
-            if let Some(turn) = query_turn_by_op(&tx, &operation_id)? {
+            let conversation = ConversationId::owner(&bot_id);
+            if let Some(turn) = query_turn_by_op(&tx, &conversation, &operation_id)? {
                 return Ok(QuietTurnOutcome::InsertedBefore(
                     match turn.status.as_str() {
                         "running" | "compacting" => EarlierTurn::Runs,
@@ -307,8 +305,8 @@ impl TurnStore {
             }
             let busy: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM bot_turns
-                     WHERE bot_id = ?1 AND status IN ('running', 'compacting'))",
-                [bot_id.as_str()],
+                     WHERE conversation_id = ?1 AND status IN ('running', 'compacting'))",
+                [conversation.as_str()],
                 |row| row.get(0),
             )?;
             if only_when_idle && busy {
@@ -317,10 +315,10 @@ impl TurnStore {
             let effective_tainted = tainted || context_tainted_conn(&tx, &bot_id)?;
             tx.execute(
                 "INSERT INTO bot_turns (
-                    id, bot_id, operation_id, kind, status, tainted, taint_source,
+                    id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
                     prompt_text, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, 'running', ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+                 ) VALUES (?1, ?2, ?2, ?3, ?4, 'running', ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
                 params![
                     turn_id.as_str(),
                     bot_id.as_str(),
@@ -367,7 +365,7 @@ impl TurnStore {
                  SET tainted = 1,
                      taint_source = COALESCE(taint_source, ?1),
                      updated_at = ?2
-                 WHERE id = ?3",
+                 WHERE id = ?3 AND conversation_id = bot_id",
                     params![taint_source, now_ms, turn_id.as_str()],
                 )?;
                 Ok(())
@@ -386,7 +384,7 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 conn.execute(
-                    "UPDATE bot_turns SET status = ?1, updated_at = ?2 WHERE id = ?3",
+                    "UPDATE bot_turns SET status = ?1, updated_at = ?2 WHERE id = ?3 AND conversation_id = bot_id",
                     params![status, now_ms, turn_id.as_str()],
                 )?;
                 Ok(())
@@ -403,17 +401,22 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .write_async(move |conn| {
-                let changed = conn.execute(
-                    "UPDATE bot_bots
-                 SET read_seq = MAX(read_seq, MIN(last_message_seq, ?1)),
-                     updated_at = ?2
-                 WHERE id = ?3",
-                    params![read_seq, now_ms, bot_id.as_str()],
+                let tx = conn.transaction()?;
+                let changed = tx.execute(
+                    "UPDATE bot_conversations
+                     SET read_seq = MAX(read_seq, MIN(last_message_seq, ?1)) WHERE id = ?2",
+                    params![read_seq, ConversationId::owner(&bot_id).as_str()],
                 )?;
                 if changed == 0 {
                     return Ok(None);
                 }
-                query_bot_by_id(conn, &bot_id)
+                tx.execute(
+                    "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
+                    params![now_ms, bot_id.as_str()],
+                )?;
+                let bot = query_bot_by_id(&tx, &bot_id)?;
+                tx.commit()?;
+                Ok(bot)
             })
             .await
     }
@@ -424,7 +427,7 @@ impl TurnStore {
     ) -> Result<Option<CompactionMirrorRecord>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read_async(move |conn| query_compaction_mirror(conn, &bot_id))
+            .read_async(move |conn| query_compaction_mirror(conn, &ConversationId::owner(&bot_id)))
             .await
     }
 
@@ -433,16 +436,16 @@ impl TurnStore {
         bot_id: &BotId,
         turn_id: &TurnId,
     ) -> Result<Vec<TurnMessageRecord>, StoreError> {
-        let bot_id = bot_id.to_owned();
+        let conversation = ConversationId::owner(bot_id);
         let turn_id = turn_id.to_owned();
         self.sqlite.read_async(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
                  FROM bot_turn_messages
-                 WHERE bot_id = ?1 AND turn_id = ?2
+                 WHERE conversation_id = ?1 AND turn_id = ?2
                  ORDER BY seq ASC",
             )?;
-            let rows = stmt.query_map(params![bot_id.as_str(), turn_id.as_str()], |r| {
+            let rows = stmt.query_map(params![conversation.as_str(), turn_id.as_str()], |r| {
                 Ok(TurnMessageRecord {
                     id: row_id(r, 0)?,
                     bot_id: row_id(r, 1)?,
@@ -478,8 +481,12 @@ impl TurnStore {
                     "SELECT bot_id, adapter, compaction_epoch, cli_session_id,
                         synced_message_count, prefix_hash, updated_at
                  FROM bot_cli_cursors
-                 WHERE bot_id = ?1 AND adapter = ?2 AND compaction_epoch = ?3",
-                    params![bot_id.as_str(), adapter, compaction_epoch],
+                 WHERE conversation_id = ?1 AND adapter = ?2 AND compaction_epoch = ?3",
+                    params![
+                        ConversationId::owner(&bot_id).as_str(),
+                        adapter,
+                        compaction_epoch
+                    ],
                     |r| {
                         Ok(CliCursorRecord {
                             bot_id: row_id(r, 0)?,
@@ -498,7 +505,7 @@ impl TurnStore {
             .await
     }
 
-    /// Resolves whether a durable SQLite CLI session cursor exists for `(bot_id, adapter,
+    /// Resolves whether a durable SQLite CLI session cursor exists for `(conversation_id, adapter,
     /// compaction_epoch)` and matches `(model_id, system_prompt, messages[..synced_message_count])`.
     /// Stale or mismatched cursors are deleted so the caller cleanly re-seeds a fresh session.
     pub async fn resolve_cli_cursor(
@@ -541,19 +548,19 @@ impl TurnStore {
                 // Purge cursors belonging to other adapters or superseded compaction epochs for this Bot.
                 tx.execute(
                     "DELETE FROM bot_cli_cursors
-                 WHERE bot_id = ?1 AND (adapter != ?2 OR compaction_epoch != ?3)",
+                 WHERE conversation_id = ?1 AND (adapter != ?2 OR compaction_epoch != ?3)",
                     params![
-                        cursor.bot_id.as_str(),
+                        ConversationId::owner(&cursor.bot_id).as_str(),
                         cursor.adapter,
                         cursor.compaction_epoch
                     ],
                 )?;
                 tx.execute(
                     "INSERT INTO bot_cli_cursors (
-                    bot_id, adapter, compaction_epoch, cli_session_id,
+                    bot_id, conversation_id, adapter, compaction_epoch, cli_session_id,
                     synced_message_count, prefix_hash, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (bot_id, adapter, compaction_epoch) DO UPDATE SET
+                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (conversation_id, adapter, compaction_epoch) DO UPDATE SET
                     cli_session_id = excluded.cli_session_id,
                     synced_message_count = excluded.synced_message_count,
                     prefix_hash = excluded.prefix_hash,
@@ -580,8 +587,8 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 conn.execute(
-                    "DELETE FROM bot_cli_cursors WHERE bot_id = ?1 AND adapter = ?2",
-                    params![bot_id.as_str(), adapter],
+                    "DELETE FROM bot_cli_cursors WHERE conversation_id = ?1 AND adapter = ?2",
+                    params![ConversationId::owner(&bot_id).as_str(), adapter],
                 )?;
                 Ok(())
             })
@@ -593,8 +600,8 @@ impl TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 conn.execute(
-                    "DELETE FROM bot_cli_cursors WHERE bot_id = ?1",
-                    params![bot_id.as_str()],
+                    "DELETE FROM bot_cli_cursors WHERE conversation_id = ?1",
+                    params![ConversationId::owner(&bot_id).as_str()],
                 )?;
                 Ok(())
             })

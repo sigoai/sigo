@@ -8,14 +8,14 @@ use super::{
     query_compaction_mirror, recompute_needs_you_count_tx,
 };
 use crate::presets::truncate_preview;
-use crate::store::query_bot_by_id;
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
-    DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, decide_expire_card_effect,
+    ConversationKind, DecisionCardState, OutsideAccess, ToolCallState, ToolCallStatus,
+    ToolExecutionResultState, TurnEffect, TurnMessageState, TurnOrigin, TurnProgress, TurnState,
+    TurnStatus, decide_expire_card_effect,
 };
 use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{BotId, DecisionCardId, TaskId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TaskId, ToolCallId, TurnId};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -72,17 +72,17 @@ fn tool_call_from_record(record: ToolIdempotencyRecord) -> ToolCallState {
 
 fn load_cards_with_intent(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
 ) -> Result<Vec<DecisionCardState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, intent_hash, status, version, payload_json, answer_json,
                 answered_by, superseded_by, stale_reason, created_at, updated_at, expires_at,
                 settled_at
          FROM bot_decision_cards
-         WHERE scope_id = ?1
+         WHERE conversation_id = ?1
          ORDER BY created_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+    let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
         let id: DecisionCardId = row_id(row, 0)?;
         let bot_id: BotId = row_id(row, 1)?;
         let kind: String = row.get(2)?;
@@ -118,10 +118,10 @@ fn load_cards_with_intent(
 
 pub(super) fn load_mirror(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
 ) -> Result<Option<CompactionMirrorState>, StoreError> {
     Ok(
-        query_compaction_mirror(conn, bot_id)?.map(|record| CompactionMirrorState {
+        query_compaction_mirror(conn, conversation_id)?.map(|record| CompactionMirrorState {
             bot_id: record.bot_id,
             compaction_epoch: record.compaction_epoch,
             summary: record.summary,
@@ -133,15 +133,18 @@ pub(super) fn load_mirror(
     )
 }
 
-fn load_cli_cursors(conn: &Connection, bot_id: &BotId) -> Result<Vec<CliCursorState>, StoreError> {
+fn load_cli_cursors(
+    conn: &Connection,
+    conversation_id: &ConversationId,
+) -> Result<Vec<CliCursorState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT bot_id, adapter, compaction_epoch, cli_session_id, synced_message_count,
                 prefix_hash, updated_at
          FROM bot_cli_cursors
-         WHERE bot_id = ?1
+         WHERE conversation_id = ?1
          ORDER BY adapter ASC, compaction_epoch ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+    let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
         Ok(CliCursorState {
             bot_id: row_id(row, 0)?,
             adapter: row.get(1)?,
@@ -159,12 +162,15 @@ fn load_cli_cursors(conn: &Connection, bot_id: &BotId) -> Result<Vec<CliCursorSt
     Ok(out)
 }
 
-fn load_items(conn: &Connection, bot_id: &BotId) -> Result<Vec<ConversationItemState>, StoreError> {
+fn load_items(
+    conn: &Connection,
+    conversation_id: &ConversationId,
+) -> Result<Vec<ConversationItemState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
-         FROM bot_conversation_items WHERE bot_id = ?1 ORDER BY seq ASC",
+         FROM bot_conversation_items WHERE conversation_id = ?1 ORDER BY seq ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+    let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
         let payload: String = row.get(5)?;
         Ok(ConversationItemState {
             id: row_id(row, 0)?,
@@ -181,16 +187,16 @@ fn load_items(conn: &Connection, bot_id: &BotId) -> Result<Vec<ConversationItemS
 
 fn load_turn_messages(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
 ) -> Result<Vec<TurnMessageState>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted,
                 created_at
          FROM bot_turn_messages
-         WHERE bot_id = ?1
+         WHERE conversation_id = ?1
          ORDER BY turn_id ASC, seq ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
+    let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
         Ok(TurnMessageState {
             id: row_id(row, 0)?,
             bot_id: row_id(row, 1)?,
@@ -211,25 +217,52 @@ fn load_turn_messages(
     Ok(out)
 }
 
-/// Loads one Bot's complete durable state from an open connection (for pure machine decisions).
-pub(crate) fn load_bot_state_conn(
+/// Loads one conversation's complete durable state from an open connection (for pure machine decisions).
+pub(crate) fn load_conversation_state_conn(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
     computer_name: &str,
 ) -> Result<Option<BotDurableState>, StoreError> {
-    let bot = query_bot_by_id(conn, bot_id)?;
-    let Some(bot) = bot else {
+    let conversation = conn
+        .query_row(
+            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level
+         FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
+         WHERE c.id = ?1",
+            [conversation_id.as_str()],
+            |row| {
+                let kind = match (
+                    row.get::<_, String>(4)?.as_str(),
+                    row.get::<_, Option<String>>(5)?.as_deref(),
+                ) {
+                    ("owner", None) => ConversationKind::Owner,
+                    ("outside", Some("answer_only")) => {
+                        ConversationKind::Outside(OutsideAccess::AnswerOnly)
+                    }
+                    ("outside", Some("read")) => ConversationKind::Outside(OutsideAccess::Read),
+                    _ => return Err(rusqlite::Error::InvalidQuery),
+                };
+                Ok((
+                    row_id::<BotId>(row, 0)?,
+                    row.get(1)?,
+                    row.get::<_, String>(2)? == "active",
+                    row.get(3)?,
+                    kind,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((bot_id, bot_name, bot_active, needs_you_count, conversation_kind)) = conversation
+    else {
         return Ok(None);
     };
-    let bot_active = bot.status == "active";
 
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
                 parked_call_id, prompt_text, updated_at
-         FROM bot_turns WHERE bot_id = ?1 ORDER BY started_at ASC, id ASC",
+         FROM bot_turns WHERE conversation_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], map_turn_row)?;
+    let rows = stmt.query_map(params![conversation_id.as_str()], map_turn_row)?;
     let mut turns = Vec::new();
     for row in rows {
         turns.push(turn_state_from_record(row?));
@@ -239,30 +272,32 @@ pub(crate) fn load_bot_state_conn(
         "SELECT bot_id, pi_tool_call_id, turn_id, tool_name, effect_class,
                 args_json, args_hash, status, result_json, task_id,
                 signal_key, card_id, tainted_at_call, updated_at
-         FROM bot_tool_idempotency WHERE bot_id = ?1 ORDER BY updated_at ASC, pi_tool_call_id ASC",
+         FROM bot_tool_idempotency WHERE conversation_id = ?1 ORDER BY updated_at ASC, pi_tool_call_id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], map_tool_row)?;
+    let rows = stmt.query_map(params![conversation_id.as_str()], map_tool_row)?;
     let mut tool_calls = Vec::new();
     for row in rows {
         tool_calls.push(tool_call_from_record(row?));
     }
 
-    let cards = load_cards_with_intent(conn, bot_id)?;
-    let items = load_items(conn, bot_id)?;
-    let turn_messages = load_turn_messages(conn, bot_id)?;
+    let cards = load_cards_with_intent(conn, conversation_id)?;
+    let items = load_items(conn, conversation_id)?;
+    let turn_messages = load_turn_messages(conn, conversation_id)?;
     Ok(Some(BotDurableState {
-        bot_id: bot_id.to_owned(),
-        bot_name: bot.name,
+        conversation_id: conversation_id.clone(),
+        conversation_kind,
+        bot_id,
+        bot_name,
         computer_name: computer_name.to_owned(),
         bot_active,
         turns,
         tool_calls,
         cards,
-        compaction_mirror: load_mirror(conn, bot_id)?,
-        cli_cursors: load_cli_cursors(conn, bot_id)?,
+        compaction_mirror: load_mirror(conn, conversation_id)?,
+        cli_cursors: load_cli_cursors(conn, conversation_id)?,
         items,
         turn_messages,
-        needs_you_count: bot.needs_you_count,
+        needs_you_count,
     }))
 }
 
@@ -273,8 +308,8 @@ fn insert_item_tx(
 ) -> Result<(), StoreError> {
     let payload_json = json_string(&item.payload)?;
     conn.execute(
-        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             item.bot_id.as_str(),
             item.seq,
@@ -285,45 +320,30 @@ fn insert_item_tx(
             item.created_at,
         ],
     )?;
-    if mark_read || item.kind == "user_message" {
-        let preview_text = item
-            .payload
+    let mark_read = mark_read || item.kind == "user_message";
+    let preview = mark_read.then(|| {
+        item.payload
             .get("text")
             .and_then(Value::as_str)
             .map(|text| truncate_preview(text, 160))
-            .unwrap_or_default();
-        conn.execute(
-            "UPDATE bot_bots
-             SET last_message_seq = MAX(last_message_seq, ?1),
-                 read_seq = MAX(read_seq, ?1),
-                 last_message_preview = ?2,
-                 last_activity_at = MAX(last_activity_at, ?3),
-                 updated_at = ?3
-             WHERE id = ?4",
-            params![
-                item.seq,
-                preview_text,
-                item.created_at,
-                item.bot_id.as_str()
-            ],
-        )?;
-    } else {
-        conn.execute(
-            "UPDATE bot_bots
-             SET last_activity_at = MAX(last_activity_at, ?1),
-                 updated_at = ?1
-             WHERE id = ?2",
-            params![item.created_at, item.bot_id.as_str()],
-        )?;
-    }
+            .unwrap_or_default()
+    });
+    super::update_conversation_activity(
+        conn,
+        &item.bot_id,
+        item.seq,
+        preview.as_deref(),
+        mark_read,
+        item.created_at,
+    )?;
     Ok(())
 }
 
 fn insert_turn_message_tx(conn: &Connection, message: &TurnMessageState) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO bot_turn_messages (
-            id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
+         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             message.id.as_str(),
             message.bot_id.as_str(),
@@ -343,10 +363,10 @@ fn insert_turn_message_tx(conn: &Connection, message: &TurnMessageState) -> Resu
 fn insert_turn_row_tx(conn: &Connection, turn: &TurnState) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO bot_turns (
-            id, bot_id, operation_id, kind, status, tainted, taint_source,
+            id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
             started_at, finished_at, steering_count, parked_card_id, parked_call_id,
             prompt_text, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             turn.progress.id.as_str(),
             turn.progress.bot_id.as_str(),
@@ -407,11 +427,11 @@ fn upsert_tool_call_tx(conn: &Connection, call: &ToolCallState) -> Result<(), St
     };
     conn.execute(
         "INSERT INTO bot_tool_idempotency (
-            bot_id, pi_tool_call_id, turn_id, tool_name, effect_class,
+            bot_id, conversation_id, pi_tool_call_id, turn_id, tool_name, effect_class,
             args_json, args_hash, status, result_json, task_id, signal_key, card_id,
             tainted_at_call, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-         ON CONFLICT (bot_id, pi_tool_call_id) DO UPDATE SET
+         ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT (conversation_id, pi_tool_call_id) DO UPDATE SET
             turn_id = excluded.turn_id,
             tool_name = excluded.tool_name,
             effect_class = excluded.effect_class,
@@ -452,10 +472,10 @@ fn insert_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
     };
     conn.execute(
         "INSERT INTO bot_decision_cards (
-            id, scope_id, kind, intent_hash, status, version, payload_json, answer_json,
+            id, scope_id, conversation_id, kind, intent_hash, status, version, payload_json, answer_json,
             answered_by, superseded_by, stale_reason, created_at, updated_at, expires_at,
             settled_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+         ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             card.id.as_str(),
             card.bot_id.as_str(),
@@ -520,7 +540,8 @@ pub(super) fn expire_card_tx(
     card_id: &DecisionCardId,
     now_ms: i64,
 ) -> Result<(), StoreError> {
-    let Some(state) = load_bot_state_conn(conn, bot_id, "")? else {
+    let Some(state) = load_conversation_state_conn(conn, &ConversationId::owner(bot_id), "")?
+    else {
         return Ok(());
     };
     let Some(card) = state.card(card_id) else {
@@ -544,6 +565,45 @@ fn go_on_tx(
         upsert_tool_call_tx(conn, call)?;
         insert_turn_message_tx(conn, message)?;
     }
+    Ok(())
+}
+
+/// Compaction preserves existing taint and keeps cursors from the current epoch.
+/// A clean start replaces the latch and discards every cursor in this conversation.
+fn store_checkpoint(
+    conn: &Connection,
+    record: &CompactionMirrorState,
+    keep_from_epoch: Option<u32>,
+) -> Result<(), StoreError> {
+    let conversation = ConversationId::owner(&record.bot_id);
+    conn.execute(
+        "INSERT INTO bot_compaction_mirror (
+            bot_id, conversation_id, compaction_epoch, summary, constraints_json,
+            compacted_through_seq, tainted, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (conversation_id) DO UPDATE SET
+            compaction_epoch = excluded.compaction_epoch,
+            summary = excluded.summary,
+            constraints_json = excluded.constraints_json,
+            compacted_through_seq = excluded.compacted_through_seq,
+            tainted = CASE WHEN ?9 AND bot_compaction_mirror.tainted != 0 THEN 1 ELSE excluded.tainted END,
+            updated_at = excluded.updated_at",
+        params![
+            record.bot_id.as_str(),
+            conversation.as_str(),
+            record.compaction_epoch,
+            record.summary,
+            json_string(&record.constraints)?,
+            record.compacted_through_seq,
+            record.tainted,
+            record.updated_at,
+            keep_from_epoch.is_some(),
+        ],
+    )?;
+    conn.execute(
+        "DELETE FROM bot_cli_cursors WHERE conversation_id = ?1 AND (?2 IS NULL OR compaction_epoch < ?2)",
+        params![conversation.as_str(), keep_from_epoch],
+    )?;
     Ok(())
 }
 
@@ -668,66 +728,12 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             delete_cursors_before_epoch,
             ..
         } => {
-            let constraints_json = json_string(&record.constraints)?;
-            conn.execute(
-                "INSERT INTO bot_compaction_mirror (
-                    bot_id, compaction_epoch, summary, constraints_json,
-                    compacted_through_seq, tainted, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (bot_id) DO UPDATE SET
-                    compaction_epoch = excluded.compaction_epoch,
-                    summary = excluded.summary,
-                    constraints_json = excluded.constraints_json,
-                    compacted_through_seq = excluded.compacted_through_seq,
-                    tainted = CASE WHEN bot_compaction_mirror.tainted != 0 THEN 1 ELSE excluded.tainted END,
-                    updated_at = excluded.updated_at",
-                params![
-                    record.bot_id.as_str(),
-                    record.compaction_epoch,
-                    record.summary,
-                    constraints_json,
-                    record.compacted_through_seq,
-                    i32::from(record.tainted),
-                    record.updated_at,
-                ],
-            )?;
-            conn.execute(
-                "DELETE FROM bot_cli_cursors WHERE bot_id = ?1 AND compaction_epoch < ?2",
-                params![record.bot_id.as_str(), delete_cursors_before_epoch],
-            )?;
+            store_checkpoint(conn, record, Some(*delete_cursors_before_epoch))?;
             if let Some(turn) = active_turn {
                 update_turn_row_tx(conn, turn)?;
             }
         }
-        TurnEffect::StartCleanContext { record } => {
-            // Unlike a compaction checkpoint, this one overwrites the taint latch.
-            conn.execute(
-                "INSERT INTO bot_compaction_mirror (
-                    bot_id, compaction_epoch, summary, constraints_json,
-                    compacted_through_seq, tainted, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (bot_id) DO UPDATE SET
-                    compaction_epoch = excluded.compaction_epoch,
-                    summary = excluded.summary,
-                    constraints_json = excluded.constraints_json,
-                    compacted_through_seq = excluded.compacted_through_seq,
-                    tainted = excluded.tainted,
-                    updated_at = excluded.updated_at",
-                params![
-                    record.bot_id.as_str(),
-                    record.compaction_epoch,
-                    record.summary,
-                    json_string(&record.constraints)?,
-                    record.compacted_through_seq,
-                    i32::from(record.tainted),
-                    record.updated_at,
-                ],
-            )?;
-            conn.execute(
-                "DELETE FROM bot_cli_cursors WHERE bot_id = ?1",
-                params![record.bot_id.as_str()],
-            )?;
-        }
+        TurnEffect::StartCleanContext { record } => store_checkpoint(conn, record, None)?,
         TurnEffect::SettleTurnDone {
             turn,
             items,
@@ -824,7 +830,9 @@ impl TurnStore {
     ) -> Result<Option<BotDurableState>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read_async(move |conn| load_bot_state_conn(conn, &bot_id, ""))
+            .read_async(move |conn| {
+                load_conversation_state_conn(conn, &ConversationId::owner(&bot_id), "")
+            })
             .await
     }
 
@@ -848,10 +856,10 @@ impl TurnStore {
             .write_async(move |conn| {
                 conn.execute(
                     "INSERT INTO bot_cli_cursors (
-                    bot_id, adapter, compaction_epoch, cli_session_id,
+                    bot_id, conversation_id, adapter, compaction_epoch, cli_session_id,
                     synced_message_count, prefix_hash, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (bot_id, adapter, compaction_epoch) DO UPDATE SET
+                 ) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (conversation_id, adapter, compaction_epoch) DO UPDATE SET
                     cli_session_id = excluded.cli_session_id,
                     synced_message_count = excluded.synced_message_count,
                     prefix_hash = excluded.prefix_hash,

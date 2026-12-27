@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::Value;
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, ConversationId};
 
 use crate::MessageSource;
 use crate::attempts::{Attempts, AttemptsError};
@@ -52,13 +52,15 @@ async fn written_forms(directory: &Path) -> Vec<String> {
 fn naming_in(conn: &Connection, bot: &BotId, forms: &[String]) -> Result<Naming, AttemptsError> {
     let mut statement = conn.prepare_cached(
         "SELECT payload_json FROM bot_conversation_items
-         WHERE bot_id = ?1 AND kind = 'user_message'
+         WHERE conversation_id = ?1 AND kind = 'user_message'
          UNION ALL
          SELECT answer_json FROM bot_decision_cards
-         WHERE scope_id = ?1 AND kind = 'question' AND status = 'answered'
+         WHERE conversation_id = ?1 AND kind = 'question' AND status = 'answered'
             AND answer_json IS NOT NULL",
     )?;
-    let rows = statement.query_map([bot.as_str()], |row| row.get::<_, String>(0))?;
+    let rows = statement.query_map([ConversationId::owner(bot).as_str()], |row| {
+        row.get::<_, String>(0)
+    })?;
     let mut result = Naming::Missing;
     for row in rows {
         let Ok(value) = serde_json::from_str::<Value>(&row?) else {

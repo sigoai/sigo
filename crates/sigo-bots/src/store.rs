@@ -14,7 +14,9 @@ use sigo_store::{
     MigrationDrift, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_writer,
     rehearse_and_apply, row_id, row_optional_id, verify_migration_ledger,
 };
-use sigo_types::id::{BotId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId};
+use sigo_types::id::{
+    BotId, ConversationId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId,
+};
 
 pub(crate) use self::schema::BOTS_MIGRATIONS;
 use self::schema::{MOVES_TASKS, PRE_RUST_BOTS_MIGRATION_NAMES, PRE_RUST_BOTS_REPAIR_SQL};
@@ -54,9 +56,9 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
 /// The turns of active Bots whose wait for a connection is over. They run one after the other, and a
 /// Runtime that ends before has to start again for them.
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
-    JOIN bot_decision_cards c ON c.id = t.parked_card_id
+    JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id
-    WHERE t.status = 'parked_decision' AND c.kind = 'connector' AND c.status != 'pending'
+    WHERE t.conversation_id = t.bot_id AND t.status = 'parked_decision' AND c.kind = 'connector' AND c.status != 'pending'
       AND b.status = 'active'";
 
 /// Default database filename inside the Host daemon state directory.
@@ -227,14 +229,14 @@ impl BotStore {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
+                    "SELECT b.id, environment_id, name, preset, avatar_seed, avatar_tone,
                         responsibility, runtime, agent_driver, status,
                         created_at, updated_at, last_activity_at, last_message_preview,
                         last_message_seq, read_seq, needs_you_count, in_progress_count,
                         paused_at, soul_updated_at, soul_updated_by,
                         memory_updated_at, memory_updated_by, memory_note_count,
                         autonomy_level, guardrails_json
-                 FROM bot_bots
+                 FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner'
                  ORDER BY last_activity_at DESC, created_at DESC",
                 )?;
                 let rows = stmt.query_map([], map_bot_row)?;
@@ -257,7 +259,9 @@ impl BotStore {
     pub async fn list_items(&self, bot_id: &BotId) -> Result<Vec<BotConversationItem>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read_async(move |conn| query_items_by_bot(conn, &bot_id))
+            .read_async(move |conn| {
+                query_items_by_conversation(conn, &ConversationId::owner(&bot_id))
+            })
             .await
     }
 
@@ -275,19 +279,17 @@ impl BotStore {
                 "INSERT INTO bot_bots (
                     id, environment_id, name, preset, avatar_seed, avatar_tone,
                     responsibility, runtime, agent_driver, status,
-                    created_at, updated_at, last_activity_at, last_message_preview,
-                    last_message_seq, read_seq, needs_you_count, in_progress_count,
+                    created_at, updated_at, last_activity_at, needs_you_count, in_progress_count,
                     paused_at, soul_updated_at, soul_updated_by,
                     memory_updated_at, memory_updated_by, memory_note_count,
                     autonomy_level, guardrails_json
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6,
                     ?7, ?8, ?9, 'active',
-                    ?10, ?10, ?10, ?11,
-                    2, 2, 0, 0,
+                    ?10, ?10, ?10, 0, 0,
                     NULL, ?10, 'user',
-                    ?10, 'user', ?12,
-                    ?13, ?14
+                    ?10, 'user', ?11,
+                    ?12, ?13
                 )",
                 params![
                     input.id.as_str(),
@@ -300,11 +302,16 @@ impl BotStore {
                     input.runtime,
                     input.agent_driver,
                     input.now_ms,
-                    input.opening_preview,
                     input.memory_note_count,
                     DEFAULT_AUTONOMY_LEVEL,
                     guardrails_json,
                 ],
+            )?;
+
+            tx.execute(
+                "UPDATE bot_conversations SET last_message_preview = ?1, last_message_seq = 2,
+                    read_seq = 2 WHERE id = ?2",
+                params![input.opening_preview, input.id.as_str()],
             )?;
 
             let notice_payload = serde_json::to_string(&StoredItemPayload {
@@ -317,8 +324,8 @@ impl BotStore {
             .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
             tx.execute(
-                "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-                 VALUES (?1, 1, ?2, 'system_notice', NULL, ?3, ?4)",
+                "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+                 VALUES (?1, ?1, 1, ?2, 'system_notice', NULL, ?3, ?4)",
                 params![input.id.as_str(), input.notice_item_id.as_str(), notice_payload, input.now_ms],
             )?;
 
@@ -336,8 +343,8 @@ impl BotStore {
             .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
             tx.execute(
-                "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-                 VALUES (?1, 2, ?2, 'assistant_message', ?3, ?4, ?5)",
+                "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+                 VALUES (?1, ?1, 2, ?2, 'assistant_message', ?3, ?4, ?5)",
                 params![
                     input.id.as_str(),
                     input.greeting_item_id.as_str(),
@@ -350,7 +357,7 @@ impl BotStore {
             let bot = query_bot_by_id(&tx, &input.id)?.ok_or_else(|| {
                 StoreError::Io(std::io::Error::other("Inserted bot could not be reloaded"))
             })?;
-            let items = query_items_by_bot(&tx, &input.id)?;
+            let items = query_items_by_conversation(&tx, &ConversationId::owner(&input.id))?;
             tx.commit()?;
             Ok((bot, items))
         }).await
@@ -580,15 +587,15 @@ pub(crate) fn query_bot_by_id(
     bot_id: &BotId,
 ) -> Result<Option<BotSummary>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
+        "SELECT b.id, environment_id, name, preset, avatar_seed, avatar_tone,
                 responsibility, runtime, agent_driver, status,
                 created_at, updated_at, last_activity_at, last_message_preview,
                 last_message_seq, read_seq, needs_you_count, in_progress_count,
                 paused_at, soul_updated_at, soul_updated_by,
                 memory_updated_at, memory_updated_by, memory_note_count,
                 autonomy_level, guardrails_json
-         FROM bot_bots
-         WHERE id = ?1",
+         FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner'
+         WHERE b.id = ?1",
     )?;
     let bot = stmt
         .query_row(params![bot_id.as_str()], map_bot_row)
@@ -596,17 +603,17 @@ pub(crate) fn query_bot_by_id(
     Ok(bot)
 }
 
-pub(crate) fn query_items_by_bot(
+fn query_items_by_conversation(
     conn: &Connection,
-    bot_id: &BotId,
+    conversation_id: &ConversationId,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
          FROM bot_conversation_items
-         WHERE bot_id = ?1
+         WHERE conversation_id = ?1
          ORDER BY seq ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id.as_str()], map_item_row)?;
+    let rows = stmt.query_map(params![conversation_id.as_str()], map_item_row)?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);

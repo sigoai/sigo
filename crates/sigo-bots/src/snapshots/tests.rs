@@ -230,9 +230,9 @@ impl Computer {
             .sqlite()
             .write_async(move |conn| {
                 conn.execute(
-                    "INSERT INTO bot_compaction_mirror (bot_id, compaction_epoch, summary,
+                    "INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch, summary,
                         constraints_json, compacted_through_seq, tainted, updated_at)
-                     VALUES (?1, 1, 'Read a web page', '[]', 1, 1, 1)",
+                     VALUES (?1, ?1, 1, 'Read a web page', '[]', 1, 1, 1)",
                     params![bot_id.as_str()],
                 )?;
                 Ok(())

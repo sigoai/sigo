@@ -19,26 +19,29 @@ This document is the normative state-transition specification for the Rust Bot c
 
 All tables live in the `bots` migration namespace inside `<state_dir>/bots.sqlite`.
 
+Migration 18 scopes durable state to one conversation ([ADR-0105](./adr/0105-outside-conversations.md)). Each Bot has an owner conversation with the same stable ID as the Bot. The current RPCs select this conversation. The pair (`bot_id`, `conversation_id`) references `bot_conversations(bot_id, id)` with cascading deletion. Decision cards use `scope_id` for the Bot ID. The owner conversation supplies the preview and read position, and only its turns and cards can hold up Task work.
+
 ### 2.1 `bot_turns`
 
 Authoritative lifecycle row for each Bot turn.
 
-| Column           | Type                         | Constraints / Semantics                                                                                                                   |
-| :--------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | `TEXT PRIMARY KEY`           | Unique turn ID (`turn_<12-hex>`).                                                                                                         |
-| `bot_id`         | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                                                                   |
-| `operation_id`   | `TEXT NOT NULL UNIQUE`       | Client idempotency key (`SendBotMessageRequest.operation_id` or `retry:<card_id>`), or the key of a turn without a message (Section 3.3). |
-| `kind`           | `TEXT NOT NULL`              | `'user'`, `'system'`, `'wake'` or `'judge'` (Section 3.3).                                                                                |
-| `status`         | `TEXT NOT NULL`              | One of `running`, `parked_decision`, `compacting`, `done`, `aborted`, `failed`, `interrupted`, `unanswered`.                              |
-| `tainted`        | `INTEGER NOT NULL DEFAULT 0` | Monotonic boolean latch (`0` or `1`). Once `1`, never transitions back to `0`.                                                            |
-| `taint_source`   | `TEXT`                       | Provenance label (e.g. `webhook:github`, `tool:external`) when tainted.                                                                   |
-| `started_at`     | `INTEGER NOT NULL`           | Epoch ms when the turn started.                                                                                                           |
-| `finished_at`    | `INTEGER`                    | Epoch ms when the turn reached a terminal state (`NULL` while non-terminal).                                                              |
-| `steering_count` | `INTEGER NOT NULL DEFAULT 0` | Number of steered user messages absorbed into this turn.                                                                                  |
-| `parked_card_id` | `TEXT`                       | Pending `bot_decision_cards.id` when `status = 'parked_decision'`.                                                                        |
-| `parked_call_id` | `TEXT`                       | Pending `bot_tool_idempotency.pi_tool_call_id` when `status = 'parked_decision'`.                                                         |
-| `prompt_text`    | `TEXT`                       | Sanitized/wrapped model input prompt needed to resume after a parked decision or retry.                                                   |
-| `updated_at`     | `INTEGER NOT NULL`           | Epoch ms of last durable transition.                                                                                                      |
+| Column            | Type                         | Constraints / Semantics                                                                                                                                            |
+| :---------------- | :--------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | `TEXT PRIMARY KEY`           | Unique turn ID (`turn_<12-hex>`).                                                                                                                                  |
+| `bot_id`          | `TEXT NOT NULL`              | Owning Bot.                                                                                                                                                        |
+| `conversation_id` | `TEXT NOT NULL`              | Owning conversation.                                                                                                                                               |
+| `operation_id`    | `TEXT NOT NULL`              | Unique per conversation. Client idempotency key (`SendBotMessageRequest.operation_id` or `retry:<card_id>`), or the key of a turn without a message (Section 3.3). |
+| `kind`            | `TEXT NOT NULL`              | `'user'`, `'system'`, `'wake'` or `'judge'` (Section 3.3).                                                                                                         |
+| `status`          | `TEXT NOT NULL`              | One of `running`, `parked_decision`, `compacting`, `done`, `aborted`, `failed`, `interrupted`, `unanswered`.                                                       |
+| `tainted`         | `INTEGER NOT NULL DEFAULT 0` | Monotonic boolean latch (`0` or `1`). Once `1`, never transitions back to `0`.                                                                                     |
+| `taint_source`    | `TEXT`                       | Provenance label (e.g. `webhook:github`, `tool:external`) when tainted.                                                                                            |
+| `started_at`      | `INTEGER NOT NULL`           | Epoch ms when the turn started.                                                                                                                                    |
+| `finished_at`     | `INTEGER`                    | Epoch ms when the turn reached a terminal state (`NULL` while non-terminal).                                                                                       |
+| `steering_count`  | `INTEGER NOT NULL DEFAULT 0` | Number of steered user messages absorbed into this turn.                                                                                                           |
+| `parked_card_id`  | `TEXT`                       | Pending `bot_decision_cards.id` when `status = 'parked_decision'`.                                                                                                 |
+| `parked_call_id`  | `TEXT`                       | Pending `bot_tool_idempotency.pi_tool_call_id` when `status = 'parked_decision'`.                                                                                  |
+| `prompt_text`     | `TEXT`                       | Sanitized/wrapped model input prompt needed to resume after a parked decision or retry.                                                                            |
+| `updated_at`      | `INTEGER NOT NULL`           | Epoch ms of last durable transition.                                                                                                                               |
 
 ### 2.2 `bot_tool_idempotency`
 
@@ -46,8 +49,9 @@ Write-ahead execution journal for every tool invocation within a Bot.
 
 | Column            | Type                         | Constraints / Semantics                                                                                    |
 | :---------------- | :--------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| `bot_id`          | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                                    |
-| `pi_tool_call_id` | `TEXT NOT NULL`              | Tool call ID (composite PK `(bot_id, pi_tool_call_id)`).                                                   |
+| `bot_id`          | `TEXT NOT NULL`              | Owning Bot.                                                                                                |
+| `conversation_id` | `TEXT NOT NULL`              | Owning conversation.                                                                                       |
+| `pi_tool_call_id` | `TEXT NOT NULL`              | Tool call ID (composite PK `(conversation_id, pi_tool_call_id)`).                                          |
 | `turn_id`         | `TEXT NOT NULL`              | Owning `bot_turns.id`.                                                                                     |
 | `tool_name`       | `TEXT NOT NULL`              | Built-in tool name from `BotToolPack`, or the connector's own tool name.                                   |
 | `effect_class`    | `TEXT NOT NULL`              | `'read'`, `'own_write'`, `'external_send'`, or `'foreman'`; always `'external_send'` for a connector call. |
@@ -65,33 +69,35 @@ Write-ahead execution journal for every tool invocation within a Bot.
 
 Optimistic CAS-versioned Decision card store.
 
-| Column          | Type                         | Constraints / Semantics                                                                            |
-| :-------------- | :--------------------------- | :------------------------------------------------------------------------------------------------- |
-| `id`            | `TEXT PRIMARY KEY`           | Unique card ID (`card_<12-hex>`).                                                                  |
-| `scope_id`      | `TEXT NOT NULL`              | Owning `bot_id`.                                                                                   |
-| `kind`          | `TEXT NOT NULL`              | `'question'`, `'guardrail'`, `'delivery'`, `'error'`, `'setting'`, or `'connector'` (Section 3.4). |
-| `intent_hash`   | `TEXT NOT NULL`              | Deterministic SHA-256 intent key for pending deduplication.                                        |
-| `status`        | `TEXT NOT NULL`              | `'pending'`, `'answered'`, `'expired'`, or `'superseded'`.                                         |
-| `version`       | `INTEGER NOT NULL DEFAULT 1` | Monotonically incremented on every CAS transition.                                                 |
-| `payload_json`  | `TEXT NOT NULL`              | Kind-specific JSON payload.                                                                        |
-| `answer_json`   | `TEXT`                       | Validated answer JSON once `status = 'answered'`.                                                  |
-| `answered_by`   | `TEXT`                       | Actor/device label.                                                                                |
-| `superseded_by` | `TEXT`                       | Optional replacement ID or stale reason.                                                           |
-| `stale_reason`  | `TEXT`                       | Optional human-readable expiry/staleness reason.                                                   |
-| `created_at`    | `INTEGER NOT NULL`           | Epoch ms.                                                                                          |
-| `updated_at`    | `INTEGER NOT NULL`           | Epoch ms.                                                                                          |
-| `expires_at`    | `INTEGER`                    | Optional expiry epoch ms.                                                                          |
-| `settled_at`    | `INTEGER`                    | Epoch ms when settled (`NULL` while `pending`).                                                    |
+| Column            | Type                         | Constraints / Semantics                                                                            |
+| :---------------- | :--------------------------- | :------------------------------------------------------------------------------------------------- |
+| `id`              | `TEXT PRIMARY KEY`           | Unique card ID (`card_<12-hex>`).                                                                  |
+| `scope_id`        | `TEXT NOT NULL`              | Owning `bot_id`.                                                                                   |
+| `conversation_id` | `TEXT NOT NULL`              | Owning conversation.                                                                               |
+| `kind`            | `TEXT NOT NULL`              | `'question'`, `'guardrail'`, `'delivery'`, `'error'`, `'setting'`, or `'connector'` (Section 3.4). |
+| `intent_hash`     | `TEXT NOT NULL`              | Deterministic SHA-256 intent key for pending deduplication.                                        |
+| `status`          | `TEXT NOT NULL`              | `'pending'`, `'answered'`, `'expired'`, or `'superseded'`.                                         |
+| `version`         | `INTEGER NOT NULL DEFAULT 1` | Monotonically incremented on every CAS transition.                                                 |
+| `payload_json`    | `TEXT NOT NULL`              | Kind-specific JSON payload.                                                                        |
+| `answer_json`     | `TEXT`                       | Validated answer JSON once `status = 'answered'`.                                                  |
+| `answered_by`     | `TEXT`                       | Actor/device label.                                                                                |
+| `superseded_by`   | `TEXT`                       | Optional replacement ID or stale reason.                                                           |
+| `stale_reason`    | `TEXT`                       | Optional human-readable expiry/staleness reason.                                                   |
+| `created_at`      | `INTEGER NOT NULL`           | Epoch ms.                                                                                          |
+| `updated_at`      | `INTEGER NOT NULL`           | Epoch ms.                                                                                          |
+| `expires_at`      | `INTEGER`                    | Optional expiry epoch ms.                                                                          |
+| `settled_at`      | `INTEGER`                    | Epoch ms when settled (`NULL` while `pending`).                                                    |
 
-Partial unique index: `CREATE UNIQUE INDEX bot_decision_cards_pending_intent_idx ON bot_decision_cards (scope_id, intent_hash) WHERE status = 'pending'`.
+Partial unique index: `CREATE UNIQUE INDEX bot_decision_cards_pending_intent_idx ON bot_decision_cards (conversation_id, intent_hash) WHERE status = 'pending'`.
 
 ### 2.4 `bot_compaction_mirror`
 
-Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** deleted or rewritten during compaction.
+Atomic compaction checkpoint per conversation. `bot_conversation_items` is **never** deleted or rewritten during compaction.
 
 | Column                  | Type                         | Constraints / Semantics                                                                    |
 | :---------------------- | :--------------------------- | :----------------------------------------------------------------------------------------- |
-| `bot_id`                | `TEXT PRIMARY KEY`           | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                    |
+| `bot_id`                | `TEXT NOT NULL`              | Owning Bot.                                                                                |
+| `conversation_id`       | `TEXT PRIMARY KEY`           | Owning conversation.                                                                       |
 | `compaction_epoch`      | `INTEGER NOT NULL`           | Strictly monotonic epoch starting at `1`.                                                  |
 | `summary`               | `TEXT NOT NULL`              | Deterministic compaction summary including verified constraints and recap.                 |
 | `constraints_json`      | `TEXT NOT NULL`              | JSON array of verbatim-verified `ConstraintLedgerEntry` rows.                              |
@@ -101,8 +107,8 @@ Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** dele
 
 ### 2.5 `bot_turn_messages` and `bot_cli_cursors`
 
-- `bot_turn_messages(id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at)` persists intermediate model/tool exchanges within an in-flight or parked turn so resumption after a parked Decision card reconstructs the exact transcript including approved/rejected tool results.
-- `bot_cli_cursors(bot_id, adapter, compaction_epoch, cli_session_id, synced_message_count, prefix_hash, updated_at)` persists Coding plan session cursors in SQLite (ADR-0072) so a restarted Runtime resumes incremental sessions and keeps provider prompt caches warm. Any `compaction_epoch` advance or transcript prefix divergence deletes stale cursor rows atomically and forces a clean re-seed.
+- `bot_turn_messages(id, bot_id, conversation_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at)` persists intermediate model/tool exchanges within an in-flight or parked turn so resumption after a parked Decision card reconstructs the exact transcript including approved/rejected tool results.
+- `bot_cli_cursors(bot_id, conversation_id, adapter, compaction_epoch, cli_session_id, synced_message_count, prefix_hash, updated_at)` persists Coding plan session cursors in SQLite (ADR-0072) so a restarted Runtime resumes incremental sessions and keeps provider prompt caches warm. Any `compaction_epoch` advance or transcript prefix divergence deletes stale cursor rows atomically and forces a clean re-seed.
 
 ---
 
@@ -126,9 +132,9 @@ Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** dele
 
 | From                           | Event                     | Guard                                                                                        | Atomic SQLite Write                                                                                                                                                                                                                                                                                                                                                  | To                | Lease       |
 | :----------------------------- | :------------------------ | :------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------- | :---------- |
-| `(none)`                       | `SendMessage(op_id)`      | Bot `active`, model `ready`, `op_id` unseen                                                  | Insert `bot_turns(running, tainted)`, append `user_message` to `bot_conversation_items`, update `bot_bots` (`last_message_seq`, `read_seq`, `last_message_preview`)                                                                                                                                                                                                  | `running`         | Acquire     |
+| `(none)`                       | `SendMessage(op_id)`      | Bot `active`, model `ready`, `op_id` unseen                                                  | Insert `bot_turns(running, tainted)`, append `user_message` to `bot_conversation_items`, update `bot_conversations` (`last_message_seq`, `read_seq`, `last_message_preview`)                                                                                                                                                                                         | `running`         | Acquire     |
 | `(none)`                       | `SendMessage(op_id)`      | `op_id` already exists in `bot_turns`                                                        | None (idempotent replay returning existing `turnId` & `userItem`)                                                                                                                                                                                                                                                                                                    | _(unchanged)_     | None        |
-| `running`                      | `SteerMessage(op_id)`     | Active turn exists on `bot_id`, `op_id` unseen                                               | Insert steered turn row, increment active turn `steering_count`, latch `tainted = tainted \| msg_tainted`, append `user_message(steered=true)`                                                                                                                                                                                                                       | `running`         | Kept        |
+| `running`                      | `SteerMessage(op_id)`     | Active turn exists in the conversation, `op_id` unseen                                       | Insert steered turn row, increment active turn `steering_count`, latch `tainted = tainted \| msg_tainted`, append `user_message(steered=true)`                                                                                                                                                                                                                       | `running`         | Kept        |
 | `running`                      | `ModelTextDelta`          | Turn is `running`                                                                            | In-memory active part buffer + stream broadcast (`part_started`/`part_delta`)                                                                                                                                                                                                                                                                                        | `running`         | Kept        |
 | `running`                      | `ToolCallGateAllow`       | Capability gate returns `allow`                                                              | Upsert `bot_tool_idempotency(status='in_flight')` **BEFORE** tool execution                                                                                                                                                                                                                                                                                          | `running`         | Kept        |
 | `running`                      | `ToolCallCommitted`       | Tool execution returned result                                                               | Update `bot_tool_idempotency(status='committed', result_json)`, append `toolResult` to `bot_turn_messages`                                                                                                                                                                                                                                                           | `running`         | Kept        |
@@ -142,7 +148,7 @@ Atomic compaction checkpoint per Bot. `bot_conversation_items` is **never** dele
 | `running`                      | `ModelCompleted`          | Reply text or final step finished                                                            | Single TX: append `activity_summary` (if activities/duration), append `assistant_message` (if non-empty), update `bot_turns(status='done', finished_at)`, update `bot_bots`, expire stale turn `Error` cards                                                                                                                                                         | `done`            | Release     |
 | `running` \| `parked_decision` | `StopTurn`                | Turn matches `turn_id`                                                                       | Cancel subprocess/HTTP stream; if parked, supersede pending card; Single TX: append `activity_summary`, optional partial `assistant_message`, `system_notice(code='stopped')`, update `bot_turns(status='aborted', finished_at)`                                                                                                                                     | `aborted`         | Release     |
 | `running` \| `compacting`      | `ModelOrProviderError`    | Non-benign error                                                                             | Single TX: update `bot_turns(status='failed', finished_at)`, open `Error` Decision card (unless `limit_reached`), recompute `needs_you_count`                                                                                                                                                                                                                        | `failed`          | Release     |
-| `running` \| `compacting`      | `StartupRecovery`         | Runtime booted after `SIGKILL` / crash                                                       | Single TX per Bot: mark any `bot_tool_idempotency(status='in_flight')` -> `status='uncertain'`; update turn `status='interrupted', finished_at=now`; open `interrupted` `Error` Decision card listing any `uncertain` tool names                                                                                                                                     | `interrupted`     | None        |
+| `running` \| `compacting`      | `StartupRecovery`         | Runtime booted after `SIGKILL` / crash                                                       | Single TX per conversation: mark any `bot_tool_idempotency(status='in_flight')` -> `status='uncertain'`; update turn `status='interrupted', finished_at=now`; open `interrupted` `Error` Decision card listing any `uncertain` tool names                                                                                                                            | `interrupted`     | None        |
 | `parked_decision`              | `StartupRecovery`         | Runtime booted after `SIGKILL` / crash                                                       | Expire only cards with `expires_at <= now`. Otherwise **leave `parked_decision` turn and pending Decision card completely intact**                                                                                                                                                                                                                                   | `parked_decision` | None        |
 
 ### 3.3 Turns Without a Message
@@ -183,7 +189,7 @@ A turn that needs a service the owner has to sign in to, connect or turn on is `
 
 ## 4. Tool Call Idempotency and Write-Ahead Protocol
 
-Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machine in `bot_tool_idempotency`:
+Every tool call `(conversation_id, tool_call_id)` obeys a strict write-ahead state machine in `bot_tool_idempotency`:
 
 ```
                  +---(gate: park_for_decision)---> [parked]
@@ -199,19 +205,19 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 
 ### Mandatory Ordering Invariants
 
-1. **Intent before side effect**: `record_in_flight(bot_id, tool_call_id, ...)` MUST commit to SQLite WAL **before** any external HTTP call, MCP call, or filesystem mutation begins. This covers built-in tools and connector actions on every path (provider tool calls, the MCP bridge, and approved calls).
+1. **Intent before side effect**: `record_in_flight(conversation_id, tool_call_id, ...)` MUST commit to SQLite WAL **before** any external HTTP call, MCP call, or filesystem mutation begins. This covers built-in tools and connector actions on every path (provider tool calls, the MCP bridge, and approved calls).
    - A model asks for a connector action with `connectors_call_tool`. The row holds what runs, not that request: `tool_name` is the connector's own name for the tool, and `args_json` is what the tool takes. A request that names no connection or tool, or whose arguments were cut off or cannot be read, is a committed error row, and nothing runs.
    - If that write fails, the tool MUST NOT run. A provider tool call or an approved call settles the turn `failed` with an `Error` Decision card that says the tool did not run; an MCP bridge call returns the same message to the CLI as a tool error.
    - If the write succeeds but saving the result fails, the tool has run. The turn settles `failed` (or the bridge returns an error) with a message to check the outcome before retrying; the row stays `in_flight`.
    - The connector policy is evaluated by the same request that runs the action, so a connector row is `in_flight` before the policy answers. `park_for_decision` moves it to `parked`; nothing has run at that point.
    - What a connector tool may do is known only when the policy runs, so every connector call is recorded with `effect_class = 'external_send'`, the strongest one. `connectors_search_tools` is a built-in `read`.
-2. **Idempotent lookup before dispatch**: Before evaluating or running a tool call, the engine checks `bot_tool_idempotency(bot_id, tool_call_id)`:
+2. **Idempotent lookup before dispatch**: Before evaluating or running a tool call, the engine checks `bot_tool_idempotency(conversation_id, tool_call_id)`:
    - `committed`: return the persisted `result_json` verbatim; **never** invoke the tool again.
    - `parked`: do not invoke; verify the linked `DecisionCard` is still `pending` (or consume its settled answer).
    - `uncertain`: return an explicit non-retryable `outcome_unknown` tool error (`"Tool '<name>' was interrupted before its result was confirmed and was not re-executed."`); **never** auto-retry.
    - `in_flight` (impossible during normal execution because startup recovery converts every `in_flight` row to `uncertain` before accepting turns): fail closed as `uncertain` (`outcome_unknown`), **never** re-execute.
 3. **One call at a time, none after parking**: A CLI may request several bridge tools in parallel. They run one at a time, and once one parks the turn every later call of that provider run is refused without running. The run then ends as `parked_decision`, however the CLI exits, unless the user stopped the turn. The same holds for a model behind an HTTP API that asks for several calls in one answer: each call after the one that parked is a committed error row, so the model learns that it did not run, and after Stop no further call runs. An answer that arrives while the CLI is still exiting waits for that run to end.
-4. **Approval binding**: Approving a `guardrail` Decision card unlocks execution **strictly** for the single `(bot_id, tool_call_id, args_hash)` bound to that card's `signal_key` and `intent_hash`. A second call to the same tool or with different arguments requires a new Decision card. An approved connector action runs on the `connectionId` its card carries, through the connector runtime. The approval covers only what the card's `ruleId` said: when the tool may do more by the time it runs, the turn parks on a new card. Approving a card whose turn is no longer parked on it runs nothing: the card settles `superseded` and the answer is rejected as `stale`.
+4. **Approval binding**: Approving a `guardrail` Decision card unlocks execution **strictly** for the single `(conversation_id, tool_call_id, args_hash)` bound to that card's `signal_key` and `intent_hash`. A second call to the same tool or with different arguments requires a new Decision card. An approved connector action runs on the `connectionId` its card carries, through the connector runtime. The approval covers only what the card's `ruleId` said: when the tool may do more by the time it runs, the turn parks on a new card. Approving a card whose turn is no longer parked on it runs nothing: the card settles `superseded` and the answer is rejected as `stale`.
 
 ---
 
@@ -236,7 +242,7 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
    - `StartCleanBotContext` empties the context. The conversation items, `SOUL.md`, and `MEMORY.md` stay. It is refused while a turn is active or parked, because that turn still holds the old context. A turn that only waits for a connection is ended instead (Section 3.4).
    - Migration 5 (`latch_bot_context_taint`) marks existing turns that called a connector, and checkpoints of Bots with a tainted turn, so upgraded conversations start gated.
 3. **Capability gate enforcement under taint**:
-   - Rule 1 (`external_send`): Any tool with `effect_class = 'external_send'` ALWAYS parks behind a non-delegable `guardrail` Decision card unless this exact `(bot_id, tool_call_id)` was explicitly approved by a settled `guardrail` card.
+   - Rule 1 (`external_send`): Any tool with `effect_class = 'external_send'` ALWAYS parks behind a non-delegable `guardrail` Decision card unless this exact `(conversation_id, tool_call_id)` was explicitly approved by a settled `guardrail` card.
    - Rule 2 (`tainted_own_write`): When `effective_tainted == true`, any tool with `effect_class = 'own_write'` (such as `bot_update_memory`) ALWAYS parks behind a non-delegable `guardrail` Decision card (`rule_id = 'tainted_write'`). It can NEVER silently mutate `MEMORY.md`, `SOUL.md`, or durable Bot configuration.
    - Rule 3 (`foreman`): The commands of a Bot for its Local Tasks (create, dispatch, present, answer a Request, restart, stop) NEVER park, tainted or not. The limits are in the Attempt state machine, so a command from a tainted turn can do no more than one from a clean turn ([ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
    - Approving a single parked `guardrail` card authorizes ONLY that specific `tool_call_id`; `bot_turns.tainted` remains `1` (`true`) for all subsequent steps in the turn and after any restart or compaction.
@@ -250,8 +256,8 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 3. **Atomic checkpoint commit**:
    - The engine computes the new `summary`, merged verified `constraints`, `compacted_through_seq`, `next_epoch = prev_epoch + 1`, and `next_tainted = context_tainted`.
    - In a **single SQLite transaction**:
-     1. `INSERT ... ON CONFLICT(bot_id) DO UPDATE` into `bot_compaction_mirror`.
-     2. `DELETE FROM bot_cli_cursors WHERE bot_id = ? AND compaction_epoch < ?`.
+     1. `INSERT ... ON CONFLICT(conversation_id) DO UPDATE` into `bot_compaction_mirror`.
+     2. `DELETE FROM bot_cli_cursors WHERE conversation_id = ? AND compaction_epoch < ?`.
      3. Transition `bot_turns.status` from `compacting` back to `running` (if invoked mid-turn).
 4. **Crash atomicity**:
    - `SIGKILL` before the SQLite commit leaves the previous `bot_compaction_mirror` row (or absence thereof) and all `bot_conversation_items` untouched.
@@ -268,7 +274,7 @@ Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` 
    - For each expired card linked to a `parked_decision` turn, mark the linked `bot_tool_idempotency` row `committed` with an expiry error result and settle the turn `failed`, exactly as at runtime (section 3.2).
 1. Inspect all `bot_turns` where `status IN ('running', 'compacting')`:
    - In a single SQLite transaction per turn:
-     a. Transition every `bot_tool_idempotency` row for that `(bot_id, turn_id)` with `status = 'in_flight'` to `status = 'uncertain'`, collecting their `tool_name`s.
+     a. Transition every `bot_tool_idempotency` row for that `(conversation_id, turn_id)` with `status = 'in_flight'` to `status = 'uncertain'`, collecting their `tool_name`s.
      b. Transition `bot_turns.status` to `'interrupted'` and set `finished_at = now_ms`.
      c. Open an `Error` Decision card (`cause = 'interrupted'`, `failureCode = 'interrupted'`, `retryItemId = user_message.id` for user turns). A judging turn and a wake turn that runs again open none (section 3.3). If `uncertain` tools were found, include the explicit warning naming those tools so the user knows an external action's outcome is unknown and was **not** retried automatically.
      d. Recompute `bot_bots.needs_you_count`.

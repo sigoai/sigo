@@ -1,6 +1,8 @@
 //! E2E-encrypted Bot migration export/import with atomic SQLite transaction and
 //! destination X25519 webhook ingress key rotation (ADR-0030, ADR-0072, SIGO-867).
-use sigo_types::id::{BotId, EnvironmentId, IdError, MigrationId, RoutineId, TaskId};
+use sigo_types::id::{
+    BotId, ConversationId, EnvironmentId, IdError, MigrationId, RoutineId, TaskId,
+};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -219,7 +221,7 @@ impl ContextMigrationData {
 
     fn read(conn: &Connection, bot_id: &BotId) -> Result<Self, StoreError> {
         let tainted = context_tainted_conn(conn, bot_id)?;
-        let checkpoint = query_compaction_mirror(conn, bot_id)?;
+        let checkpoint = query_compaction_mirror(conn, &ConversationId::owner(bot_id))?;
         let (compacted_through_seq, summary, constraints) =
             checkpoint.map_or_else(Default::default, |checkpoint| {
                 (

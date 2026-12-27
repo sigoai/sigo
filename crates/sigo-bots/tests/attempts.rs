@@ -78,10 +78,10 @@ impl Bench {
                 conn.execute(
                     "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
                         avatar_tone, responsibility, runtime, agent_driver, status, created_at,
-                        updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                        updated_at, last_activity_at, soul_updated_at,
                         soul_updated_by, memory_updated_at, memory_updated_by)
                      VALUES (?1, 'env', ?1, 'custom', 1, 1, '', 'local', 'pi', 'active',
-                        1, 1, 1, '', 1, 'user', 1, 'user')",
+                        1, 1, 1, 1, 'user', 1, 'user')",
                     [id],
                 )?;
                 Ok(())

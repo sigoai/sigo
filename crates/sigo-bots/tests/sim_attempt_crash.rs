@@ -323,10 +323,10 @@ impl Sim {
         let work = sim.state.local_tasks().unwrap();
         let insert = "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
                 avatar_tone, responsibility, runtime, agent_driver, status, created_at,
-                updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                updated_at, last_activity_at, soul_updated_at,
                 soul_updated_by, memory_updated_at, memory_updated_by)
              VALUES ('bot_a', 'env', 'Iris', 'custom', 1, 1, '', 'local', 'pi', 'active',
-                1, 1, 1, '', 1, 'user', 1, 'user')";
+                1, 1, 1, 1, 'user', 1, 'user')";
         let inserted = work.attempts.sqlite().write(move |conn| {
             conn.execute(insert, [])?;
             Ok(())

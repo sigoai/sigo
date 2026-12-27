@@ -40,9 +40,8 @@ impl TurnEngine {
         if let Some(existing_turn) = self
             .core
             .turn_store
-            .get_turn_by_operation_id(&op_id)
+            .get_turn_by_operation_id(&bot_id, &op_id)
             .await?
-            && existing_turn.bot_id == bot_id
             && let Some(item) = self
                 .core
                 .turn_store

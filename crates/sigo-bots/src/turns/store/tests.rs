@@ -396,16 +396,16 @@ async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
     seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
     let sql = "INSERT INTO bot_turns
-        (id, bot_id, operation_id, kind, status, tainted, started_at, prompt_text, updated_at)
-        VALUES ('turn:7', 'bot_1', 'op:旧/7', 'user', 'running', 0, 1, 'Hello', 1)";
+        (id, bot_id, conversation_id, operation_id, kind, status, tainted, started_at, prompt_text, updated_at)
+        VALUES ('turn:7', 'bot_1', 'bot_1', 'op:旧/7', 'user', 'running', 0, 1, 'Hello', 1)";
     store
         .sqlite()
         .write_async(move |conn| {
             conn.execute(sql, [])?;
             conn.execute(
                 "INSERT INTO bot_decision_cards
-                (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
-             VALUES ('card:旧/7', 'bot_1', 'question', 'i7', 'pending', ?1, 2, 3)",
+                (id, scope_id, conversation_id, kind, intent_hash, status, payload_json, created_at, updated_at)
+             VALUES ('card:旧/7', 'bot_1', 'bot_1', 'question', 'i7', 'pending', ?1, 2, 3)",
                 [r#"{"taskId":"task:旧/7"}"#],
             )?;
             Ok(())
@@ -451,7 +451,7 @@ async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
         .unwrap();
     assert_eq!(reopened, next);
     let turn = store
-        .get_turn_by_operation_id(&"op:旧/7".parse().unwrap())
+        .get_turn_by_operation_id(&"bot_1".parse().unwrap(), &"op:旧/7".parse().unwrap())
         .await
         .unwrap()
         .unwrap();

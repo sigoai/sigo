@@ -7,7 +7,7 @@ use super::{
     query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_types::id::{BotId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
 /// Whether another turn waits for the card too, so that it has to stay open.
 fn others_wait_for_card(
@@ -19,9 +19,9 @@ fn others_wait_for_card(
     Ok(conn.query_row(
         "SELECT EXISTS (
             SELECT 1 FROM bot_turns
-            WHERE bot_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
+            WHERE conversation_id = ?1 AND id != ?2 AND status = 'parked_decision' AND parked_card_id = ?3
          )",
-        params![bot_id.as_str(), turn_id.as_str(), card_id.as_str()],
+        params![ConversationId::owner(bot_id).as_str(), turn_id.as_str(), card_id.as_str()],
         |row| row.get(0),
     )?)
 }
@@ -139,9 +139,9 @@ impl TurnStore {
                             started_at, finished_at, steering_count, parked_card_id,
                             parked_call_id, prompt_text, updated_at
                      FROM bot_turns
-                     WHERE bot_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2
+                     WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2
                      LIMIT 1",
-                        params![bot_id.as_str(), card_id.as_str()],
+                        params![ConversationId::owner(&bot_id).as_str(), card_id.as_str()],
                         map_turn_row,
                     )
                     .optional()?;
@@ -157,14 +157,14 @@ impl TurnStore {
                         .filter(|s| !s.is_empty())
                         .map(ToOwned::to_owned);
                     if let Some(ref call_id) = turn.parked_call_id
-                        && let Some(tool_call) = query_tool_call(&tx, &bot_id, call_id)?
+                        && let Some(tool_call) = query_tool_call(&tx, &ConversationId::owner(&bot_id), call_id)?
                     {
                         if approved {
                             // Unlock turn for exact single-call execution while preserving `turn.tainted`.
                             tx.execute(
                                 "UPDATE bot_turns
                              SET status = 'running', parked_card_id = NULL, updated_at = ?1
-                             WHERE id = ?2",
+                             WHERE id = ?2 AND conversation_id = bot_id",
                                 params![now_ms, turn.id.as_str()],
                             )?;
                         } else {
@@ -185,8 +185,8 @@ impl TurnStore {
                             tx.execute(
                                 "UPDATE bot_tool_idempotency
                              SET status = 'committed', result_json = ?1, updated_at = ?2
-                             WHERE bot_id = ?3 AND pi_tool_call_id = ?4",
-                                params![res_json, now_ms, bot_id.as_str(), call_id.as_str()],
+                             WHERE conversation_id = ?3 AND pi_tool_call_id = ?4",
+                                params![res_json, now_ms, ConversationId::owner(&bot_id).as_str(), call_id.as_str()],
                             )?;
                             append_turn_message_tx(
                                 &tx,
@@ -203,7 +203,7 @@ impl TurnStore {
                                 "UPDATE bot_turns
                              SET status = 'running', parked_card_id = NULL, parked_call_id = NULL,
                                  updated_at = ?1
-                             WHERE id = ?2",
+                             WHERE id = ?2 AND conversation_id = bot_id",
                                 params![now_ms, turn.id.as_str()],
                             )?;
                         }
@@ -297,7 +297,7 @@ impl TurnStore {
                     "UPDATE bot_turns
                  SET status = 'done', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2",
+                 WHERE id = ?2 AND conversation_id = bot_id",
                     params![finished_at, turn_id.as_str()],
                 )?;
 
@@ -417,7 +417,7 @@ impl TurnStore {
                     "UPDATE bot_turns
                  SET status = 'aborted', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2",
+                 WHERE id = ?2 AND conversation_id = bot_id",
                     params![finished_at, turn_id.as_str()],
                 )?;
                 recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
@@ -474,7 +474,7 @@ impl TurnStore {
                     "UPDATE bot_turns
                  SET status = 'failed', finished_at = ?1, parked_card_id = NULL,
                      parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2",
+                 WHERE id = ?2 AND conversation_id = bot_id",
                     params![finished_at, turn_id.as_str()],
                 )?;
 

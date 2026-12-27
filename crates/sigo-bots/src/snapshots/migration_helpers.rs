@@ -122,10 +122,6 @@ pub(super) fn import_bot_core_tx(
         "DELETE FROM bot_bots WHERE id = ?1",
         params![bot_id.as_str()],
     )?;
-    tx.execute(
-        "DELETE FROM bot_decision_cards WHERE scope_id = ?1",
-        params![bot_id.as_str()],
-    )?;
 
     let raw_status = json_str(b, "status", "active");
     let effective_status = if raw_status == "quota_exhausted" {
@@ -158,19 +154,17 @@ pub(super) fn import_bot_core_tx(
         "INSERT INTO bot_bots (
             id, environment_id, name, preset, avatar_seed, avatar_tone,
             responsibility, runtime, agent_driver, status,
-            created_at, updated_at, last_activity_at, last_message_preview,
-            last_message_seq, read_seq, needs_you_count, in_progress_count,
+            created_at, updated_at, last_activity_at, needs_you_count, in_progress_count,
             paused_at, soul_updated_at, soul_updated_by,
             memory_updated_at, memory_updated_by, memory_note_count,
             autonomy_level, guardrails_json
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6,
             ?7, ?8, ?9, ?10,
-            ?11, ?12, ?13, ?14,
-            ?15, ?16, ?17, ?18,
+            ?11, ?12, ?13, ?14, ?15,
+            ?16, ?17, ?18,
             ?19, ?20, ?21,
-            ?22, ?23, ?24,
-            ?25, ?26
+            ?22, ?23
          )",
         params![
             bot_id.as_str(),
@@ -186,9 +180,6 @@ pub(super) fn import_bot_core_tx(
             json_i64(b, "createdAt", timestamp),
             timestamp,
             last_activity_at,
-            json_str(b, "lastMessagePreview", ""),
-            json_i64(b, "lastMessageSeq", 0),
-            json_i64(b, "readSeq", 0),
             json_i64(b, "needsYouCount", 0),
             json_i64(b, "inProgressCount", 0),
             json_opt_i64(b, "pausedAt"),
@@ -243,8 +234,8 @@ pub(super) fn import_bot_core_tx(
     let receipt_json = serde_json::to_string(&receipt_payload)
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     tx.execute(
-        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
+        "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
         params![
             bot_id.as_str(),
             next_seq,
@@ -256,13 +247,15 @@ pub(super) fn import_bot_core_tx(
     )?;
     let preview = truncate_preview(&migration_line, 160);
     tx.execute(
-        "UPDATE bot_bots
-         SET last_message_seq = ?1,
-             last_message_preview = ?2,
-             last_activity_at = MAX(last_activity_at, ?3),
-             updated_at = ?3
+        "UPDATE bot_conversations
+         SET last_message_seq = ?1, last_message_preview = ?2, read_seq = ?3
          WHERE id = ?4",
-        params![next_seq, preview, timestamp, bot_id.as_str()],
+        params![
+            next_seq,
+            preview,
+            json_i64(b, "readSeq", 0),
+            bot_id.as_str()
+        ],
     )?;
 
     sync_bot_task_counts_tx(tx, bot_id)?;
@@ -289,8 +282,8 @@ fn import_bot_history(
         let created_at = json_i64(item, "createdAt", timestamp);
         let payload_json = migration_item_payload(item, kind)?;
         tx.execute(
-            "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+             VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![bot_id.as_str(), seq, item_id, kind, turn_id, payload_json, created_at],
         )?;
     }
@@ -313,10 +306,10 @@ fn import_bot_history(
         let left_behind = kind == CONNECTOR_CARD_KIND && status == "pending";
         tx.execute(
             "INSERT INTO bot_decision_cards (
-                id, scope_id, kind, intent_hash, status, version,
+                id, scope_id, conversation_id, kind, intent_hash, status, version,
                 payload_json, answer_json, answered_by, superseded_by, stale_reason,
                 created_at, updated_at, expires_at, settled_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12, ?13, ?14)",
+             ) VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12, ?13, ?14)",
             params![
                 card_id,
                 bot_id.as_str(),
@@ -366,9 +359,9 @@ fn import_bot_history(
         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     tx.execute(
         "INSERT INTO bot_compaction_mirror (
-            bot_id, compaction_epoch, summary, constraints_json,
+            bot_id, conversation_id, compaction_epoch, summary, constraints_json,
             compacted_through_seq, tainted, updated_at
-         ) VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6)",
+         ) VALUES (?1, ?1, 0, ?2, ?3, ?4, ?5, ?6)",
         params![
             bot_id.as_str(),
             context.summary,

@@ -1,11 +1,11 @@
-use super::machine::{apply_effect_tx, load_bot_state_conn};
+use super::machine::{apply_effect_tx, load_conversation_state_conn};
 use super::{StartupRecoveryReport, StoreError, TurnStore};
 use crate::approval_text::{ApprovalText, mark_unreadable};
 use crate::turn_machine::{TurnEffect, reconcile_on_startup as reconcile_machine};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_store::row_id;
-use sigo_types::id::{BotId, DecisionCardId};
+use sigo_types::id::{ConversationId, DecisionCardId};
 use sigo_types::time::UnixMs;
 
 /// The new version number makes the Host daemon refuse an answer to the old payload.
@@ -32,7 +32,7 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
         let mut stmt = conn.prepare(
             "SELECT c.id, c.payload_json, t.tool_name, t.args_json
              FROM bot_decision_cards c
-             JOIN bot_tool_idempotency t ON t.bot_id = c.scope_id AND t.card_id = c.id
+             JOIN bot_tool_idempotency t ON t.conversation_id = c.conversation_id AND t.card_id = c.id
              WHERE c.kind = 'guardrail' AND c.status = 'pending' AND t.status = 'parked'
                AND json_extract(c.payload_json, '$.fields') IS NULL
                AND json_extract(c.payload_json, '$.fullTextRequired') IS NULL",
@@ -66,7 +66,7 @@ impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
     ///
     /// Decisions come from the pure [`crate::turn_machine::reconcile_on_startup`] state machine;
-    /// this method only loads each Bot's durable state and applies the resulting atomic effects
+    /// this method only loads each owner conversation's durable state and applies the resulting atomic effects
     /// in one SQLite transaction:
     /// 1. Expires overdue `pending` DecisionCards (and fails their parked turns).
     /// 2. Transitions every `running` / `compacting` turn to `interrupted`, marks every
@@ -85,9 +85,11 @@ impl TurnStore {
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
 
-                let bot_ids: Vec<BotId> = {
-                    let mut stmt =
-                        tx.prepare("SELECT id FROM bot_bots ORDER BY created_at ASC, id ASC")?;
+                let conversation_ids: Vec<ConversationId> = {
+                    let mut stmt = tx.prepare(
+                        "SELECT c.id FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
+                            WHERE c.kind = 'owner' ORDER BY b.created_at ASC, c.id ASC",
+                    )?;
                     let rows = stmt.query_map([], |row| row_id(row, 0))?;
                     let mut ids = Vec::new();
                     for row in rows {
@@ -96,8 +98,10 @@ impl TurnStore {
                     ids
                 };
 
-                for bot_id in bot_ids {
-                    let Some(state) = load_bot_state_conn(&tx, &bot_id, &computer_name)? else {
+                for conversation_id in conversation_ids {
+                    let Some(state) =
+                        load_conversation_state_conn(&tx, &conversation_id, &computer_name)?
+                    else {
                         continue;
                     };
                     let effects = reconcile_machine(state, UnixMs(now_ms));
@@ -127,7 +131,7 @@ impl TurnStore {
                 let preserved_parked: Vec<sigo_types::id::TurnId> = {
                     let mut stmt = tx.prepare(
                         "SELECT id FROM bot_turns
-                     WHERE status = 'parked_decision'
+                     WHERE conversation_id = bot_id AND status = 'parked_decision'
                      ORDER BY started_at ASC",
                     )?;
                     let rows = stmt.query_map(params![], |row| row_id(row, 0))?;

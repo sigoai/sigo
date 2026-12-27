@@ -5,7 +5,7 @@
 //! `TurnEffect` stream against both an in-memory oracle and a real SQLite WAL `bots.sqlite`
 //! store, injects a crash at arbitrary `TurnEffect` boundaries, and calls the real startup
 //! reconciliation after each crash while asserting the seven invariants:
-//! 1. zero silent double-execution (`<= 1` external sink call per `(bot_id, tool_call_id)`);
+//! 1. zero silent double-execution (`<= 1` external sink call per `(conversation_id, tool_call_id)`);
 //! 2. monotonic taint, and a model context that stays tainted until a clean start;
 //! 3. lease discipline and intact non-expired parked decisions;
 //! 4. lossless compaction and stale CLI cursor deletion;
@@ -29,7 +29,7 @@ use sigo_bots::{
 };
 use sigo_bots::{BotStore, InsertBotRecord, TurnStore};
 use sigo_store::ensure_private_dir;
-use sigo_types::id::{BotId, DecisionCardId, OperationId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, ToolCallId, TurnId};
 use sigo_types::test_support::PropTier;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use uuid::Uuid;
@@ -161,7 +161,7 @@ struct SimDriver {
     inspect: Connection,
     oracle: BotDurableState,
     clock: FakeClock,
-    sink: HashMap<(BotId, ToolCallId), u32>,
+    sink: HashMap<(ConversationId, ToolCallId), u32>,
     /// Whether any turn became tainted since the last clean context start.
     untrusted_since_clean_start: bool,
     next_turn: u32,
@@ -292,6 +292,8 @@ impl SimDriver {
             .expect("bot state exists");
         loaded.computer_name.clone_from(&self.oracle.computer_name);
         assert_eq!(loaded.bot_id, self.oracle.bot_id);
+        assert_eq!(loaded.conversation_id, self.oracle.conversation_id);
+        assert_eq!(loaded.conversation_kind, self.oracle.conversation_kind);
         assert_eq!(loaded.bot_name, self.oracle.bot_name);
         assert_eq!(loaded.bot_active, self.oracle.bot_active);
         assert_eq!(loaded.needs_you_count, self.oracle.needs_you_count);
@@ -404,9 +406,9 @@ impl SimDriver {
         let mut stmt = self
             .inspect
             .prepare(
-                "SELECT scope_id, intent_hash FROM bot_decision_cards
+                "SELECT conversation_id, intent_hash FROM bot_decision_cards
                  WHERE status = 'pending'
-                 GROUP BY scope_id, intent_hash
+                 GROUP BY conversation_id, intent_hash
                  HAVING COUNT(*) > 1",
             )
             .expect("prepare duplicate query");
@@ -431,15 +433,15 @@ impl SimDriver {
         let mut pending_stmt = self
             .inspect
             .prepare(
-                "SELECT scope_id, intent_hash FROM bot_decision_cards WHERE status = 'pending'",
+                "SELECT conversation_id, intent_hash FROM bot_decision_cards WHERE status = 'pending'",
             )
             .expect("prepare pending query");
-        let sqlite_counts: Vec<(BotId, String)> = pending_stmt
+        let sqlite_counts: Vec<(ConversationId, String)> = pending_stmt
             .query_map([], |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?)))
             .expect("pending rows")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect pending");
-        let mut sqlite_map: HashMap<(BotId, String), usize> = HashMap::new();
+        let mut sqlite_map: HashMap<(ConversationId, String), usize> = HashMap::new();
         for key in sqlite_counts {
             *sqlite_map.entry(key).or_insert(0) += 1;
         }
@@ -486,7 +488,7 @@ impl SimDriver {
         {
             let count = self
                 .sink
-                .entry((bot_id.clone(), call_id.clone()))
+                .entry((ConversationId::owner(bot_id), call_id.clone()))
                 .or_insert(0);
             *count += 1;
             assert!(
