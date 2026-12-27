@@ -555,7 +555,7 @@ describe("WorkspaceStoreKernel", () => {
       const readItems = (tx: SqliteExecutor, closed: 0 | 1) =>
         tx
           .all("SELECT id, number, title FROM ph_items WHERE closed = ? ORDER BY number", closed)
-          .map((row) => ({ ...row, closed: closed === 1 }));
+          .map(({ id, number, title }) => ({ id, number, title, closed: closed === 1 }));
       const phasedModule: WorkspaceContentModule = {
         name: "phased",
         migrations: {

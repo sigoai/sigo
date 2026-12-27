@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { syncRoleSchema } from "./protocol.ts";
+import { SyncRowError } from "./sync-row-error.ts";
 
 // IndexedDB object stores and stored-record schemas for the per-scope replica (ADR-0059, SIGO-650).
 // Object stores: `meta` (state + leader lease + bulk snapshot), `rows` (collection entity rows), and
@@ -97,4 +98,23 @@ export function extractItemId(item: Record<string, unknown>, fallbackIndex: numb
   const id = item["id"];
   if (typeof id === "string" && id.length > 0) return id;
   return `row-${String(fallbackIndex)}`;
+}
+
+export function readStoredText(raw: unknown, key: string): string | null {
+  const value = isPlainRecord(raw) ? raw[key] : undefined;
+  return typeof value === "string" ? value : null;
+}
+
+export function invalidRecord(
+  collection: string | null,
+  id: string | null,
+  raw: unknown,
+): SyncRowError {
+  const { error } = recordSchema.safeParse(raw);
+  return new SyncRowError(collection, id, error ?? new z.ZodError([]));
+}
+
+export function readSnapshotNames(rawSnapshot: unknown): string[] {
+  const collections: unknown = isPlainRecord(rawSnapshot) ? rawSnapshot["collections"] : undefined;
+  return isPlainRecord(collections) ? Object.keys(collections) : [];
 }

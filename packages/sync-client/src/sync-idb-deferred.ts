@@ -33,37 +33,55 @@ export interface SyncDeferredStorage {
 
 interface MetaStoreWriter {
   getAllKeys(): Promise<IDBValidKey[]>;
-  delete(key: string): Promise<void>;
+  delete(key: IDBValidKey): Promise<void>;
+}
+
+interface RowsReader {
+  getAll(): Promise<unknown[]>;
+  index(name: string): { getAll(collection: string): Promise<unknown[]> };
+}
+
+/**
+ * Reads the changes stored after the snapshot. With deferred collections, only those of the
+ * collections in the first view: reading the others would delay the first paint.
+ */
+export async function readFirstViewRows(
+  rowsStore: RowsReader,
+  firstView: readonly string[] | undefined,
+): Promise<unknown[]> {
+  if (!firstView) return rowsStore.getAll();
+  const index = rowsStore.index(BY_COLLECTION_INDEX);
+  const rows = await Promise.all(firstView.map((collection) => index.getAll(collection)));
+  return rows.flat();
 }
 
 function chunkKey(index: number): string {
   return `${META_DEFERRED_PREFIX}${String(index)}`;
 }
 
+async function readStored(db: IDBPDatabase) {
+  const state: unknown = await db.get(META_STORE, META_STATE_KEY);
+  return storedDeferredSchema.safeParse(isPlainRecord(state) ? state["deferred"] : undefined).data;
+}
+
+async function readChanges(db: IDBPDatabase, collection: string) {
+  const keys: string[] = [];
+  const items: unknown[] = [];
+  const rows: unknown[] = await db.getAllFromIndex(ROWS_STORE, BY_COLLECTION_INDEX, collection);
+  for (const raw of rows) {
+    const row = storedRowRecordSchema.safeParse(raw);
+    if (!row.success) throw new SyncRowError(collection, readRowId(raw), row.error);
+    keys.push(row.data.pk);
+    if (row.data.op !== "delete" && row.data.item !== null) items.push(row.data.item);
+  }
+  return { keys, items };
+}
+
 export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncDeferredStorage & {
   /** Drops the chunks of the previous snapshot in the transaction that replaces it. */
-  clearDeferred(metaStore: MetaStoreWriter): Promise<void>;
+  readonly clearDeferred: (metaStore: MetaStoreWriter) => Promise<void>;
 } {
   let chunks = 0;
-
-  async function readStored(db: IDBPDatabase) {
-    const state: unknown = await db.get(META_STORE, META_STATE_KEY);
-    return storedDeferredSchema.safeParse(isPlainRecord(state) ? state["deferred"] : undefined)
-      .data;
-  }
-
-  async function readChanges(db: IDBPDatabase, collection: string) {
-    const keys: string[] = [];
-    const items: unknown[] = [];
-    const rows: unknown[] = await db.getAllFromIndex(ROWS_STORE, BY_COLLECTION_INDEX, collection);
-    for (const raw of rows) {
-      const row = storedRowRecordSchema.safeParse(raw);
-      if (!row.success) throw new SyncRowError(collection, readRowId(raw), row.error);
-      keys.push(row.data.pk);
-      if (row.data.op !== "delete" && row.data.item !== null) items.push(row.data.item);
-    }
-    return { keys, items };
-  }
 
   return {
     async *readDeferred() {
@@ -114,14 +132,10 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
 
     async clearDeferred(metaStore) {
       chunks = 0;
-      const keys = await metaStore.getAllKeys();
-      await Promise.all(
-        keys.map((key) =>
-          typeof key === "string" && key.startsWith(META_DEFERRED_PREFIX)
-            ? metaStore.delete(key)
-            : undefined,
-        ),
+      const keys = (await metaStore.getAllKeys()).filter(
+        (key) => typeof key === "string" && key.startsWith(META_DEFERRED_PREFIX),
       );
+      await Promise.all(keys.map((key) => metaStore.delete(key)));
     },
   };
 }

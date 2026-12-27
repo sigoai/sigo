@@ -2,7 +2,11 @@ import type { IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import type { SyncChangeRecord, SyncRole } from "./protocol.ts";
-import { createDeferredStorage, type SyncDeferredStorage } from "./sync-idb-deferred.ts";
+import {
+  createDeferredStorage,
+  readFirstViewRows,
+  type SyncDeferredStorage,
+} from "./sync-idb-deferred.ts";
 import {
   deleteWithFactory,
   openWithFactory,
@@ -16,11 +20,13 @@ import {
   META_SNAPSHOT_KEY,
   META_STATE_KEY,
   META_STORE,
-  BY_COLLECTION_INDEX,
   OUTBOX_STORE,
   ROWS_STORE,
   extractItemId,
+  invalidRecord,
   isPlainRecord,
+  readSnapshotNames,
+  readStoredText,
   recordSchema,
   rowPrimaryKey,
   storedLeaderLeaseSchema,
@@ -90,21 +96,6 @@ export interface CreateIndexedDbSyncStorageOptions extends SyncReplicaOptions {
   readonly dbName: string;
   readonly indexedDB?: SyncIdbFactory | undefined;
   readonly now?: (() => number) | undefined;
-}
-
-function readStoredText(raw: unknown, key: string): string | null {
-  const value = isPlainRecord(raw) ? raw[key] : undefined;
-  return typeof value === "string" ? value : null;
-}
-
-function invalidRecord(collection: string | null, id: string | null, raw: unknown): SyncRowError {
-  const { error } = recordSchema.safeParse(raw);
-  return new SyncRowError(collection, id, error ?? new z.ZodError([]));
-}
-
-function readSnapshotNames(rawSnapshot: unknown): string[] {
-  const collections: unknown = isPlainRecord(rawSnapshot) ? rawSnapshot["collections"] : undefined;
-  return isPlainRecord(collections) ? Object.keys(collections) : [];
 }
 
 /** Creates an IndexedDB store for one scope. */
@@ -193,16 +184,10 @@ export function createIndexedDbSyncStorage(
       ]);
       const parsedState = parseMetaState(rawState);
       const deferred = parsedState.data?.deferred?.collections;
-      // Leave the rows of deferred collections alone: reading them would delay the first paint.
-      const rawRows: unknown[] = deferred
-        ? (
-            await Promise.all(
-              readSnapshotNames(rawSnapshot).map((name) =>
-                rowsStore.index(BY_COLLECTION_INDEX).getAll(name),
-              ),
-            )
-          ).flat()
-        : await rowsStore.getAll();
+      const rawRows = await readFirstViewRows(
+        rowsStore,
+        deferred && readSnapshotNames(rawSnapshot),
+      );
       await tx.done;
 
       if (!parsedState.success) {
