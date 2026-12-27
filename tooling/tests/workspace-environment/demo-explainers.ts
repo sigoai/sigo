@@ -1,6 +1,6 @@
-import type { Person } from "./workspace-demo-content.ts";
+import type { Person } from "./demo-content.ts";
 
-// Demo Explainers for `pnpm dev:workspace --seed`. Pages are what an agent would publish: one self-contained HTML file.
+// Demo Explainers of a Workspace environment. Pages are what an agent would publish: one self-contained HTML file.
 
 const STYLE = `<style>
   :root { color-scheme: light dark; --line: #8884; --soft: #8882; --accent: #3b6fe0; }

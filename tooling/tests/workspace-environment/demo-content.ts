@@ -1,7 +1,7 @@
-import type { TaskPriority } from "../../contexts/tasks/src/contract.ts";
-import type { ProjectStatus } from "../../contexts/workspaces/src/contract.ts";
+import type { TaskPriority } from "../../../contexts/tasks/src/contract.ts";
+import type { ProjectStatus } from "../../../contexts/workspaces/src/contract.ts";
 
-// Demo content for `pnpm dev:workspace --seed`: a payments team in the middle of a checkout relaunch. The set is chosen so
+// Demo content of a Workspace environment: a payments team in the middle of a checkout relaunch. The set is chosen so
 // that every Project status, Task status, priority, due-date state, and document block type has something to show.
 // `{{kind:key}}` in Markdown becomes a mention of that person, Task, Project, or document.
 

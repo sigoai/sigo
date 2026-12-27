@@ -2,15 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { z } from "zod";
 
-import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
-import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import type { TestService } from "../../apps/server/test/service.ts";
-import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
-import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { createTestAccount, type TestAccount } from "../../../apps/server/test/accounts.ts";
+import type { TestService } from "../../../apps/server/test/service.ts";
+import { addWorkspaceMember } from "../../../apps/server/test/workspaces.ts";
 import {
   CREATE_DOCUMENT_MUTATION,
   DELETE_DOCUMENT_MUTATION,
-} from "../../contexts/documents/src/contract.ts";
+} from "../../../contexts/documents/src/contract.ts";
 import {
   ARCHIVE_TASK_LABEL_MUTATION,
   COMMENT_TASK_MUTATION,
@@ -20,14 +18,13 @@ import {
   DELETE_TASK_MUTATION,
   EDIT_TASK_LABEL_GROUPS_MUTATION,
   UPDATE_TASK_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
-import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
+} from "../../../contexts/tasks/src/contract.ts";
+import { createWorkspaceHttpClient } from "../../../contexts/workspaces/src/client.ts";
 import {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
   UPDATE_PROJECT_MUTATION,
-  workspaceSchema,
-} from "../../contexts/workspaces/src/contract.ts";
+} from "../../../contexts/workspaces/src/contract.ts";
 import {
   DEMO_DOCUMENTS,
   DEMO_LABELS,
@@ -36,19 +33,17 @@ import {
   type DemoStatus,
   type DemoTask,
   type Person,
-} from "./workspace-demo-content.ts";
-import { DEMO_EXPLAINERS, type DemoExplainer } from "./workspace-demo-explainers.ts";
+} from "./demo-content.ts";
+import { DEMO_EXPLAINERS, type DemoExplainer } from "./demo-explainers.ts";
+import { createSeedWorkspace, nextClientIp, seedRequest } from "./seed-workspace.ts";
 
-// `pnpm dev:workspace --seed`: writes the demo content through the same API that clients use, so it always fits the
+// The `demo` data of a Workspace environment: writes the demo content through the same API that clients use, so it always fits the
 // current contracts. Only the teammates' accounts and memberships go straight to D1: they never sign in.
 
-const WORKSPACE_NAME = "Acme Payments";
 const BLOCKED_STATUS = "status_demo_blocked";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const workspaceListSchema = z.array(z.object({ name: z.string() }));
 const createdTaskSchema = z.object({ task: z.object({ identifier: z.string() }) });
-const sessionSchema = z.object({ user: z.object({ id: z.string() }) });
 
 /** The statuses a Task passes through, so that Activity and Project progress have history. */
 const STATUS_PATHS: Readonly<Record<DemoStatus, readonly string[]>> = {
@@ -75,13 +70,6 @@ function lookup<T>(map: ReadonlyMap<string, T>, key: string): T {
   if (value === undefined)
     throw new Error(`Demo content refers to "${key}", which does not exist.`);
   return value;
-}
-
-let requests = 0;
-/** Another documentation address (RFC 5737) per request: the seed sends more requests than one client may in a minute. */
-function nextClientIp(): string {
-  requests += 1;
-  return `203.0.113.${(requests % 254) + 1}`;
 }
 
 class DemoSeeder {
@@ -137,7 +125,7 @@ class DemoSeeder {
   }
 
   async #request(person: Person, path: string, body?: unknown): Promise<Response> {
-    return demoRequest(this.#service, this.#people[person].sessionToken, path, body);
+    return seedRequest(this.#service, this.#people[person].sessionToken, path, body);
   }
 
   #mentions(markdown: string): string {
@@ -336,61 +324,32 @@ class DemoSeeder {
   }
 }
 
-async function demoRequest(
-  service: TestService,
-  token: string,
-  path: string,
-  body?: unknown,
-): Promise<Response> {
-  const response = await service.fetch(path, {
-    ip: nextClientIp(),
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
-  });
-  if (!response.ok)
-    throw new Error(`Demo data: ${path} answered ${response.status}: ${await response.text()}`);
-  return response;
-}
-
-/** Adds the demo Workspace to the fake GitHub account; does nothing when that account already has it. */
-export async function seedDemoWorkspace(
-  service: TestService,
-  github: ReturnType<typeof fakeGitHub>,
-  webOrigin: string,
-): Promise<"created" | "exists"> {
-  const sessionToken = await signInOnWeb(service, github, webOrigin);
-  const listed = await demoRequest(service, sessionToken, "/v1/workspaces");
-  const workspaces = workspaceListSchema.parse(await listed.json());
-  if (workspaces.some(({ name }) => name === WORKSPACE_NAME)) return "exists";
-
-  const session = await demoRequest(service, sessionToken, "/api/auth/get-session");
-  const { user } = sessionSchema.parse(await session.json());
+/** Adds the Workspace **Acme Payments** with four people, owned by the fake GitHub account. */
+export async function seedDemoWorkspace(service: TestService, ada: TestAccount): Promise<void> {
   const d1 = await service.d1();
   const people = {
-    ada: { accountId: user.id, name: "Ada Lovelace", email: "ada@example.test", sessionToken },
+    ada,
     mei: await createTestAccount(d1, { name: "Mei Chen" }),
     sam: await createTestAccount(d1, { name: "Sam Rivera" }),
     jordan: await createTestAccount(d1, { name: "Jordan Park" }),
   };
-  const created = await demoRequest(service, sessionToken, "/v1/workspaces", {
-    name: WORKSPACE_NAME,
+  const workspaceId = await createSeedWorkspace(service, ada, {
+    name: "Acme Payments",
     key: "PAY",
     color: "tile-2",
   });
-  const workspace = workspaceSchema.parse(await created.json());
   for (const [person, role] of [
     ["mei", "member"],
     ["sam", "member"],
     ["jordan", "guest"],
   ] as const)
-    await addWorkspaceMember(d1, workspace.id, people[person], { role, invitedBy: people.ada });
+    await addWorkspaceMember(d1, workspaceId, people[person], { role, invitedBy: ada });
 
-  const seeder = new DemoSeeder(service, people, workspace.id);
+  const seeder = new DemoSeeder(service, people, workspaceId);
   await seeder.projects();
   await seeder.taskSettings();
   await seeder.tasks();
   await seeder.documents();
   await seeder.explainers();
   await seeder.finishProjects();
-  return "created";
 }

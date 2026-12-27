@@ -38,7 +38,7 @@ Useful variants:
 
 - `pnpm dev --dev-core` — connect to a shared development `herdr-core` instead of your daily core (`pnpm dev:core status` / `pnpm dev:core stop` manages it)
 - `pnpm dev --isolated` — start against a temporary isolated `herdr-core`
-- `pnpm dev:workspace` — run the Web app against a local Service for Workspaces, Tasks, Projects, Documents, and Explainers; needs no Desktop, core, or Rust build
+- `pnpm dev:workspace` — run the Web app against a local Service with demo data for Workspaces, Tasks, Projects, Documents, and Explainers ([guide](./.agents/skills/run-workspaces/SKILL.md))
 - `pnpm dev:desktop` — also build and launch the native NSH Desktop app (macOS) against the same Host daemon, loading Web surfaces from Vite (needed when changing `apps/desktop`, native menus, titlebar, or the menu bar)
 
 See [README.md](./README.md) for platform-specific setup (iOS/Android simulators, relay worker, and desktop packaging).

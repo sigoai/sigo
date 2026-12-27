@@ -25,6 +25,7 @@ Use for:
 Do not use for:
 
 - Terminal takeover, input bytes, or PTY sizing on Desktop or Mobile → use `verify-desktop` / `verify-mobile`.
+- Workspaces, Tasks, Projects, Documents, or Explainers without a linked computer → use [run-workspaces](../run-workspaces/SKILL.md) with `--isolated`.
 - Repeatable regression suites → use `e2e`.
 - Exploratory bug hunting → use `dogfood`.
 - Live production deploys (Cloudflare Worker, HTTPS static site, real OAuth) → use `deploy`.
