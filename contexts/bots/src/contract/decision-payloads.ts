@@ -8,6 +8,7 @@ export const BOT_DECISION_KINDS = [
   "delivery",
   "error",
   "setting",
+  "connector",
 ] as const;
 
 export type BotDecisionKind = (typeof BOT_DECISION_KINDS)[number];
@@ -267,3 +268,58 @@ export const settingDecisionAnswerSchema: z.ZodType<SettingDecisionAnswer> = z.d
     z.object({ decision: z.literal("later") }),
   ],
 );
+
+/**
+ * What a turn waits for before a connector call goes on. `reconnect`: the service ended the sign-in of
+ * `connectionId`. `connect`: nobody is signed in to the service on the computer, or the sign-in of
+ * `connectionId`, which this Bot does not use yet, ended. `turn_on`: the computer is signed in with
+ * `connectionId`, only this Bot may not use it.
+ */
+export const CONNECTOR_ASKS = ["reconnect", "connect", "turn_on"] as const;
+export type ConnectorAsk = (typeof CONNECTOR_ASKS)[number];
+
+export interface ConnectorDecisionPayload {
+  readonly title: string;
+  readonly ask: ConnectorAsk;
+  /** An id of the catalog, or `mcp` for a server that the owner added. */
+  readonly connectorId: string;
+  /** The service in words: its name in the catalog, or the host of an added server. */
+  readonly service: string;
+  /** Always there but on `connect` for a service without a connection. */
+  readonly connectionId?: string | undefined;
+  /** The account of `connectionId`, as the service wrote it, when it is known. */
+  readonly account?: string | undefined;
+  /** Why the Bot needs it, in its own words. */
+  readonly why?: string | undefined;
+}
+
+export const connectorDecisionPayloadSchema: z.ZodType<ConnectorDecisionPayload> = z.object({
+  title: z.string().min(1).max(400),
+  ask: z.enum(CONNECTOR_ASKS),
+  connectorId: z.string().min(1).max(128),
+  service: z.string().min(1).max(255),
+  connectionId: z.string().min(1).max(128).optional(),
+  account: z.string().min(1).max(400).optional(),
+  why: z.string().min(1).max(400).optional(),
+});
+
+/**
+ * The only answer a client sends. What the card asks for is done with the calls of Connectors, and the
+ * computer then settles the card by itself.
+ */
+export interface ConnectorDecisionAnswer {
+  readonly decision: "not_now";
+}
+
+export const connectorDecisionAnswerSchema: z.ZodType<ConnectorDecisionAnswer> = z.object({
+  decision: z.literal("not_now"),
+});
+
+/** What a settled connector card holds. `done`: the connection works for the Bot. */
+export interface SettledConnectorAnswer {
+  readonly decision: "not_now" | "done";
+}
+
+export const settledConnectorAnswerSchema: z.ZodType<SettledConnectorAnswer> = z.object({
+  decision: z.enum(["not_now", "done"]),
+});
