@@ -104,6 +104,9 @@ pub(crate) async fn discard(
         forget(attempts, kept.attempt).await?;
         return Ok(Discarded::Yes);
     }
+    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
+        return Ok(Discarded::No(why));
+    }
     let seen = look(state_dir, &kept.attempt, &kept.directory).await;
     if seen.token.is_none() {
         return Ok(Discarded::No(format!(
@@ -125,9 +128,6 @@ pub(crate) async fn discard(
         let again = self::kept(worktree, seen, kept.reason).await;
         store_kept(attempts, again).await?;
         return Ok(Discarded::Changed);
-    }
-    if let Some(why) = needs_a_branch(attempts, task, &kept.directory).await? {
-        return Ok(Discarded::No(why));
     }
     match delete(&kept.directory, &seen).await {
         Ok(()) => {

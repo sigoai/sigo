@@ -1142,6 +1142,74 @@ fn a_result_that_gets_no_branch_stays_and_cannot_be_discarded() {
     );
 }
 
+/// `work` makes the file `clip`, which Sigo does not keep.
+async fn is_only_in_the_worktree(bench: TestBench, work: Vec<Step>) {
+    let office = Office::new(&bench).await;
+    let repository = bench.repo("app");
+    let agent = bench.next_agent(work.into_iter().chain([Step::Stop]));
+    bench.brain_replies(&creates(&repository));
+    bench.brain_replies(&presents());
+    office.says("Fix the login page").await;
+    agent.event("stopped").await;
+    office.report(&agent, DONE, "Fixed it").await;
+    let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+    office.accept(&task, 1).await;
+    let task = office
+        .task("the notice", |task| !task.kept_worktrees.is_empty())
+        .await;
+    let kept = &task.kept_worktrees[0];
+    let Some(Branch::ResultBranchProblem(problem)) = &task.branch else {
+        panic!("{:?}", task.branch);
+    };
+    let request = DiscardKeptWorktreeRequest {
+        task_id: task.id.clone(),
+        attempt_id: kept.attempt_id.clone(),
+        discard_token: kept.discard_token.clone().unwrap_or("any".to_owned()),
+    };
+    let refused = office.client.discard_kept_worktree(&request, options());
+    let refused = refused.await.unwrap_err().to_string();
+    for told in [problem, &refused] {
+        assert!(told.contains("clip"), "{told}");
+        assert!(told.contains(&kept.directory), "{told}");
+    }
+    assert!(Path::new(&kept.directory).join("clip").exists());
+    let branches = git(&repository, &["branch", "--list", "sigo/*"]);
+    assert_eq!(branches, "");
+    office.stop().await;
+}
+
+const LARGE: &str = "dd if=/dev/zero of=clip bs=1048576 count=11";
+
+#[test]
+fn a_result_with_a_file_that_sigo_does_not_keep_is_never_discarded() {
+    isolated(
+        a_result_with_a_file_that_sigo_does_not_keep_is_never_discarded,
+        async |bench| {
+            let work = vec![Step::edit("login.txt", "fixed\n"), Step::run(LARGE)];
+            is_only_in_the_worktree(bench, work).await;
+        },
+    );
+}
+
+#[test]
+fn a_result_of_nothing_but_such_a_file_is_never_discarded() {
+    isolated(
+        a_result_of_nothing_but_such_a_file_is_never_discarded,
+        async |bench| is_only_in_the_worktree(bench, vec![Step::run(LARGE)]).await,
+    );
+}
+
+#[test]
+fn a_result_with_a_repository_inside_is_never_discarded() {
+    isolated(
+        a_result_with_a_repository_inside_is_never_discarded,
+        async |bench| {
+            let work = vec![Step::run("git init -q clip && touch clip/a")];
+            is_only_in_the_worktree(bench, work).await;
+        },
+    );
+}
+
 #[test]
 fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
     isolated(

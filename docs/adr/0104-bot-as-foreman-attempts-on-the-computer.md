@@ -59,6 +59,7 @@ Approved by the owner on 2026-12-27.
 - The branch is made before a terminal is stopped, from a snapshot that no longer changes. A repeat after a crash finds the branch by its content.
 - With the result on a branch, the Worktree goes under the rule of [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md).
 - If Git cannot make the branch, Accept still succeeds. The Worktree stays, the Task says why, where the result is and which command makes the branch, and `Discard changes` refuses as long as the accepted result is on no branch. That is checked at the moment of discarding.
+- A snapshot leaves out files that are too large or too many, and repositories inside the Worktree. An accepted result with such a part gets no branch, because the branch would pass for the whole result. The Task names the files and the folder, and `Discard changes` always refuses there: only the owner removes that Worktree.
 - A result in a directory the owner named, or in a Lent terminal, is in the owner's own place already and gets no branch.
 
 ### Answering for the owner
