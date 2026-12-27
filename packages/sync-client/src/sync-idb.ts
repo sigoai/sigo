@@ -1,11 +1,12 @@
 import type { IDBPDatabase } from "idb";
 import { z } from "zod";
 
-import type { SyncChangeRecord, SyncRole } from "./protocol.ts";
+import type { SyncRole } from "./protocol.ts";
 import {
   createDeferredStorage,
   readFirstViewRows,
   type SyncDeferredStorage,
+  type SyncDeltaInput,
 } from "./sync-idb-deferred.ts";
 import {
   deleteWithFactory,
@@ -24,6 +25,7 @@ import {
   ROWS_STORE,
   extractItemId,
   invalidRecord,
+  partitionKeys,
   isPlainRecord,
   readSnapshotNames,
   readStoredText,
@@ -46,7 +48,7 @@ export {
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
 
-export type { SyncDeferredRows, SyncDeferredStorage } from "./sync-idb-deferred.ts";
+export type { SyncDeferredRows, SyncDeferredStorage, SyncDeltaInput } from "./sync-idb-deferred.ts";
 export type { SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 
 export interface SyncPersistedState {
@@ -73,7 +75,7 @@ export interface SyncIndexedDbStore {
     readonly role?: SyncRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
-  saveDelta(input: { readonly seq: number; readonly change: SyncChangeRecord }): Promise<void>;
+  saveDelta(input: SyncDeltaInput): Promise<void>;
   saveMetadata(input: {
     readonly scopeKey: string;
     readonly role?: SyncRole | null | undefined;
@@ -334,6 +336,7 @@ export function createIndexedDbSyncStorage(
         id: change.entityId,
         op: payload === null ? "delete" : "upsert",
         item: payload === null ? null : payload.data,
+        partitions: payload === null ? [] : partitionKeys(change.collection, input.partitions),
       });
 
       const existingRaw: unknown = await metaStore.get(META_STATE_KEY);

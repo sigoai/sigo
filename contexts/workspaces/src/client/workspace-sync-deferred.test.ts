@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import type { WorkspaceContentModule } from "../server.ts";
@@ -19,6 +19,8 @@ const notesDescriptor = defineWorkspaceCollection({
   name: "notes",
   schema: z.object({ id: z.string(), text: z.string() }),
   getKey: (note) => note.id,
+  // The first word of a note names the item it is about.
+  partitionOf: (note) => note.text.split(" ")[0],
 });
 
 function createNotesModule(): WorkspaceContentModule {
@@ -40,6 +42,12 @@ function createNotesModule(): WorkspaceContentModule {
         const note = z.object({ id: z.string(), text: z.string() }).parse(payload);
         ctx.tx.run("INSERT OR REPLACE INTO nte_rows (id, text) VALUES (?, ?)", note.id, note.text);
         ctx.emitChange({ collection: "notes", op: "upsert", entityId: note.id, payload: note });
+        return null;
+      },
+      "notes.delete": (ctx, payload) => {
+        const { id } = z.object({ id: z.string() }).parse(payload);
+        ctx.tx.run("DELETE FROM nte_rows WHERE id = ?", id);
+        ctx.emitChange({ collection: "notes", op: "delete", entityId: id, payload: null });
         return null;
       },
     },
@@ -269,4 +277,65 @@ it("asks the Service for everything again when a stored row cannot be read", asy
   await expect.poll(() => second.notes().toSorted()).toEqual(["one", "two"]);
   expect(problems).toEqual([{ source: "replica", collection: "notes", entityId: "n1" }]);
   await expect.poll(() => second.session.getStatus()).toBe("synced");
+});
+
+/** Holds back every stored chunk that is read in the background. */
+function holdBackgroundReads() {
+  let release = () => undefined as void;
+  const idle = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("requestIdleCallback", (callback: () => void) => void idle.then(callback));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  return () => release();
+}
+
+it("reads one part of the stored rows before the others, as it is now", async () => {
+  const f = await openWorkspace();
+  await f.write("notes.write", { id: "n3", text: "one more" });
+  const first = f.open();
+  await expect.poll(() => first.session.getStatus()).toBe("synced");
+  await f.write("notes.write", { id: "n1", text: "one, edited" });
+  await f.write("notes.write", { id: "n4", text: "one again" });
+  await f.write("notes.write", { id: "n5", text: "one gone" });
+  await f.write("notes.delete", { id: "n5" });
+  await f.write("notes.delete", { id: "n3" });
+  await expect.poll(() => first.notes().toSorted()).toEqual(["one again", "one, edited", "two"]);
+  await first.session.waitForOutboxIdle();
+  first.session.close();
+
+  f.harness.setOnline(false);
+  const release = holdBackgroundReads();
+  const cached = f.open();
+  await cached.session.loadPartition({ partition: "one", collections: [notesDescriptor] });
+  expect(cached.notes()).toEqual(["one again"]);
+
+  // A page that opens on this part has it from its first frame.
+  const linked = f.open({
+    startAt: ({ items }) => ({
+      partition: items?.length === 1 ? "one" : "",
+      collections: [notesDescriptor],
+    }),
+  });
+  await linked.session.localReady;
+  expect(linked.notes()).toEqual(["one again"]);
+
+  release();
+  await expect.poll(() => cached.notes().toSorted()).toEqual(["one again", "one, edited", "two"]);
+  await cached.session.loadPartition({ partition: "two", collections: [notesDescriptor] });
+});
+
+it("knows a part that is not on this device once the Service has sent everything", async () => {
+  const f = await openWorkspace();
+  const gate = holdAfterFirstNote(f.harness.connectAs("alice"));
+  const view = f.open({ connectWebSocket: gate.connectWebSocket });
+  let known: string[] | undefined;
+  void view.session.loadPartition({ partition: "two", collections: [notesDescriptor] }).then(() => {
+    known = view.notes();
+  });
+  await view.session.ready;
+  await expect.poll(view.notes).toEqual(["one"]);
+  expect(known).toBeUndefined();
+  gate.release();
+  await expect.poll(() => known).toEqual(["one", "two"]);
 });

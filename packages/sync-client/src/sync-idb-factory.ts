@@ -1,6 +1,12 @@
-import { deleteDB, openDB, wrap, type IDBPDatabase } from "idb";
+import { deleteDB, openDB, wrap, type IDBPDatabase, type IDBPTransaction } from "idb";
 
-import { BY_COLLECTION_INDEX, META_STORE, OUTBOX_STORE, ROWS_STORE } from "./sync-idb-schema.ts";
+import {
+  BY_COLLECTION_INDEX,
+  BY_PARTITION_INDEX,
+  META_STORE,
+  OUTBOX_STORE,
+  ROWS_STORE,
+} from "./sync-idb-schema.ts";
 
 // IndexedDB handle management for the per-scope replica: factory detection, database upgrade, and
 // deletion, with a structural subset of `IDBFactory` so Node/Workers typecheck cleanly.
@@ -14,6 +20,7 @@ export interface SyncIdbFactory {
 
 interface RawIdbOpenRequest {
   result: unknown;
+  transaction: unknown;
   error: unknown;
   onupgradeneeded: ((event: unknown) => void) | null;
   onsuccess: ((event: unknown) => void) | null;
@@ -44,9 +51,11 @@ export function readGlobalIndexedDb(): SyncIdbFactory | undefined {
   return isIdbFactory(candidate) ? candidate : undefined;
 }
 
-export const SYNC_IDB_VERSION = 1;
+export const SYNC_IDB_VERSION = 2;
 
-function upgradeSyncDb(db: IDBPDatabase): void {
+type UpgradeTransaction = IDBPTransaction<unknown, string[], "versionchange">;
+
+function upgradeSyncDb(db: IDBPDatabase, transaction: UpgradeTransaction): void {
   if (!db.objectStoreNames.contains(META_STORE)) {
     db.createObjectStore(META_STORE, { keyPath: "key" });
   }
@@ -56,6 +65,12 @@ function upgradeSyncDb(db: IDBPDatabase): void {
   }
   if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
     db.createObjectStore(OUTBOX_STORE, { keyPath: "key" });
+  }
+  for (const name of [META_STORE, ROWS_STORE]) {
+    const store = transaction.objectStore(name);
+    if (!store.indexNames.contains(BY_PARTITION_INDEX)) {
+      store.createIndex(BY_PARTITION_INDEX, "partitions", { unique: false, multiEntry: true });
+    }
   }
 }
 
@@ -84,8 +99,8 @@ export function openWithFactory(
   const globalFactory = readGlobalIndexedDb();
   if (globalFactory && factory === globalFactory) {
     return openDB(dbName, SYNC_IDB_VERSION, {
-      upgrade(db) {
-        upgradeSyncDb(db);
+      upgrade(db, _oldVersion, _newVersion, transaction) {
+        upgradeSyncDb(db, transaction);
       },
       blocking(_currentVersion, _newVersion, event) {
         const database = event.target;
@@ -102,7 +117,9 @@ export function openWithFactory(
       return;
     }
     request.onupgradeneeded = () => {
-      upgradeSyncDb(wrapDatabase(request.result));
+      // `wrap` gives the transaction the types of `idb`, which has no guard for them.
+      const transaction: UpgradeTransaction = Reflect.apply(wrap, undefined, [request.transaction]);
+      upgradeSyncDb(wrapDatabase(request.result), transaction);
     };
     request.onsuccess = () => {
       const wrapped = wrapDatabase(request.result);

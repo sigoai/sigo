@@ -26,6 +26,7 @@ import {
 import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
+import { loadPartition, storeDelta } from "./sync-session-partition.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import {
   DEFAULT_RECONNECT_BASE_MS,
@@ -145,7 +146,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
   }
 
   async function start(): Promise<void> {
-    await runtime.hydrateFromStorage();
+    await runtime.hydrateFromStorage(true);
     if (runtime.closed || runtime.revoked) return;
 
     if (idbStore && options.broadcastChannel !== null) {
@@ -271,6 +272,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         ? descriptor.getCachedFacade(target, createFacade)
         : createFacade();
     },
+    loadPartition: (wanted) => loadPartition(runtime, wanted),
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
       if (runtime.closed || runtime.revoked) {
         throw new Error("Sync session is closed.");
@@ -284,11 +286,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
           const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
           runtime.applyMutationAck(input.mutationId, changes);
           for (const change of changes) {
-            if (storage) {
-              await runtime.enqueueStorageWrite(() =>
-                storage.saveDelta({ seq: change.seq, change }),
-              );
-            }
+            await storeDelta(runtime, change.seq, change);
           }
           if (ack.seq > runtime.seq) {
             runtime.seq = ack.seq;

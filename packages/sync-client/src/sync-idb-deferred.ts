@@ -1,12 +1,15 @@
 import type { IDBPDatabase } from "idb";
 
+import type { SyncChangeRecord } from "./protocol.ts";
 import {
   BY_COLLECTION_INDEX,
+  BY_PARTITION_INDEX,
   META_DEFERRED_PREFIX,
   META_STATE_KEY,
   META_STORE,
   ROWS_STORE,
   isPlainRecord,
+  partitionKeys,
   rowPrimaryKey,
   storedDeferredChunkSchema,
   storedDeferredSchema,
@@ -23,10 +26,25 @@ export interface SyncDeferredRows {
   readonly items: readonly unknown[];
 }
 
+interface Partitioned {
+  /** The partitions these rows belong to. Null stands for one that is not known. */
+  readonly partitions?: readonly (string | null)[] | undefined;
+}
+
+export interface SyncDeltaInput extends Partitioned {
+  readonly seq: number;
+  readonly change: SyncChangeRecord;
+}
+
 export interface SyncDeferredStorage {
   /** Reads the rows of the collections that `loadInitialState` named as deferred, in parts. */
   read(): AsyncIterable<SyncDeferredRows>;
-  saveChunk(input: SyncDeferredRows): Promise<void>;
+  /** Reads the records that hold the rows of one partition. Rows of others may come with them. */
+  readPartition(
+    partition: string,
+    collections: readonly string[],
+  ): Promise<readonly SyncDeferredRows[]>;
+  saveChunk(input: SyncDeferredRows & Partitioned): Promise<void>;
   /** States that every chunk of these collections is stored. */
   finish(collections: readonly string[]): Promise<void>;
 }
@@ -65,10 +83,9 @@ async function readStored(db: IDBPDatabase) {
   return storedDeferredSchema.safeParse(isPlainRecord(state) ? state["deferred"] : undefined).data;
 }
 
-async function readChanges(db: IDBPDatabase, collection: string) {
+function parseChanges(collection: string, rows: readonly unknown[]) {
   const keys: string[] = [];
   const items: unknown[] = [];
-  const rows: unknown[] = await db.getAllFromIndex(ROWS_STORE, BY_COLLECTION_INDEX, collection);
   for (const raw of rows) {
     const row = storedRowRecordSchema.safeParse(raw);
     if (!row.success) throw new SyncRowError(collection, readRowId(raw), row.error);
@@ -76,6 +93,25 @@ async function readChanges(db: IDBPDatabase, collection: string) {
     if (row.data.op !== "delete" && row.data.item !== null) items.push(row.data.item);
   }
   return { keys, items };
+}
+
+function parseChunk(raw: unknown): SyncDeferredRows {
+  const chunk = storedDeferredChunkSchema.safeParse(raw);
+  if (!chunk.success) throw new SyncRowError(null, null, chunk.error);
+  return chunk.data;
+}
+
+/** The rows of a chunk that have not changed since the snapshot. */
+function unchangedRows(
+  { collection, items }: SyncDeferredRows,
+  changedKeys: ReadonlySet<unknown>,
+): SyncDeferredRows {
+  return {
+    collection,
+    items: items.filter(
+      (item) => !changedKeys.has(rowPrimaryKey(collection, readRowId(item) ?? "")),
+    ),
+  };
 }
 
 export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncDeferredStorage & {
@@ -93,7 +129,10 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
       const changedKeys = new Set<string>();
       const changes: SyncDeferredRows[] = [];
       for (const collection of stored.collections) {
-        const { keys, items } = await readChanges(db, collection);
+        const { keys, items } = parseChanges(
+          collection,
+          await db.getAllFromIndex(ROWS_STORE, BY_COLLECTION_INDEX, collection),
+        );
         for (const key of keys) changedKeys.add(key);
         changes.push({ collection, items });
       }
@@ -101,24 +140,47 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
         const raw: unknown = await db.get(META_STORE, chunkKey(index));
         // A new snapshot replaces the chunks while they are read. It brings every row itself.
         if (raw === undefined && !(await readStored(db))) return;
-        const chunk = storedDeferredChunkSchema.safeParse(raw);
-        if (!chunk.success) throw new SyncRowError(null, null, chunk.error);
-        const { collection, items } = chunk.data;
-        yield {
-          collection,
-          items: items.filter(
-            (item) => !changedKeys.has(rowPrimaryKey(collection, readRowId(item) ?? "")),
-          ),
-        };
+        yield unchangedRows(parseChunk(raw), changedKeys);
       }
       yield* changes;
     },
 
-    async saveChunk({ collection, items }) {
+    async readPartition(partition, collections) {
+      const tx = (await getDb()).transaction([META_STORE, ROWS_STORE], "readonly");
+      const chunks = tx.objectStore(META_STORE).index(BY_PARTITION_INDEX);
+      const rows = tx.objectStore(ROWS_STORE);
+      const parts = await Promise.all(
+        collections.map(async (collection) => {
+          // A change whose partition was not known when it was stored may belong to this one.
+          const keys = partitionKeys(collection, [partition, null]);
+          const [changedKeys, stored, changed] = await Promise.all([
+            rows.index(BY_COLLECTION_INDEX).getAllKeys(collection),
+            Promise.all(keys.map((key): Promise<unknown[]> => chunks.getAll(key))),
+            Promise.all(
+              keys.map((key): Promise<unknown[]> => rows.index(BY_PARTITION_INDEX).getAll(key)),
+            ),
+          ]);
+          const known = new Set<unknown>(changedKeys);
+          const { items } = parseChanges(collection, changed.flat());
+          return [
+            ...stored.flat().map((raw) => unchangedRows(parseChunk(raw), known)),
+            { collection, items },
+          ];
+        }),
+      );
+      return parts.flat();
+    },
+
+    async saveChunk({ collection, items, partitions }) {
       const db = await getDb();
       const key = chunkKey(chunks);
       chunks += 1;
-      await db.put(META_STORE, { key, collection, items });
+      await db.put(META_STORE, {
+        key,
+        collection,
+        items,
+        partitions: partitionKeys(collection, partitions),
+      });
     },
 
     async finish(collections) {

@@ -30,10 +30,12 @@ export type {
   WorkspaceSyncCollectionEntry,
   WorkspaceSyncConnectWebSocket,
   WorkspaceSyncOutboxPort,
+  WorkspaceSyncPartition,
   WorkspaceSyncProgress,
   WorkspaceSyncSession,
   WorkspaceSyncStatus,
   WorkspaceSyncStoragePort,
+  WorkspaceSyncStoredRows,
   WorkspaceSyncWebSocket,
 } from "./workspace-sync-client-types.ts";
 export {

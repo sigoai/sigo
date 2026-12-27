@@ -1,5 +1,6 @@
 import type { SyncEvent, SyncRole } from "./protocol.ts";
 import { isPlainRecord } from "./sync-collections.ts";
+import { partitionsOf, setComplete, storeDelta } from "./sync-session-partition.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 
 // Applies one server sync event to the replica: snapshot assembly, deltas, catch-up, and roster updates.
@@ -90,7 +91,10 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
         const deferred = runtime.storage?.deferred;
         if (deferred && col) {
           const { collection, items } = event;
-          void runtime.enqueueStorageWrite(() => deferred.saveChunk({ collection, items }));
+          const partitions = partitionsOf(runtime, collection, items);
+          void runtime.enqueueStorageWrite(() =>
+            deferred.saveChunk({ collection, items, partitions }),
+          );
         }
         return;
       }
@@ -125,6 +129,7 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
       runtime.needsCollectionSnapshot = false;
       runtime.snapshotBuffer = null;
       runtime.snapshotSeenIds = null;
+      setComplete(runtime);
       runtime.notifySession();
       return;
     }
@@ -135,8 +140,7 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
       const currentSeq = runtime.seq;
       const { storage, change } = { storage: runtime.storage, change: event.change };
       if (storage) {
-        void runtime.enqueueStorageWrite(async () => {
-          await storage.saveDelta({ seq: currentSeq, change });
+        void storeDelta(runtime, currentSeq, change, () => {
           runtime.tabCoordinator?.broadcast({
             type: "delta_applied",
             senderId: runtime.tabCoordinator.tabId,

@@ -11,6 +11,8 @@ export const META_STORE = "meta";
 export const ROWS_STORE = "rows";
 export const OUTBOX_STORE = "outbox";
 export const BY_COLLECTION_INDEX = "byCollection";
+/** On `rows` and on the deferred chunks in `meta`: the partitions that a record has rows of. */
+export const BY_PARTITION_INDEX = "byPartition";
 
 export const META_STATE_KEY = "state";
 export const META_LEADER_KEY = "leader";
@@ -88,6 +90,14 @@ export const storedOutboxRecordSchema: z.ZodObject<{
 /** Primary key for one collection row: collection and entity id joined by NUL. */
 export function rowPrimaryKey(collection: string, id: string): string {
   return `${collection}\0${id}`;
+}
+
+/** Index keys of partitions: collection and partition joined by NUL. A partition that is not known is empty. */
+export function partitionKeys(
+  collection: string,
+  partitions: readonly (string | null)[] = [],
+): string[] {
+  return partitions.map((partition) => `${collection}\0${partition ?? ""}`);
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {

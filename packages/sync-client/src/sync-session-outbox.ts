@@ -5,6 +5,7 @@ import {
   type SyncClientMutateInput,
 } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
+import { storeDelta } from "./sync-session-partition.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { isBrowserOffline, untilLost } from "./sync-transport.ts";
 
@@ -140,11 +141,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
         for (const change of changes) {
-          const { storage } = runtime;
-          if (storage) {
-            const deltaSeq = change.seq;
-            await runtime.enqueueStorageWrite(() => storage.saveDelta({ seq: deltaSeq, change }));
-          }
+          await storeDelta(runtime, change.seq, change);
         }
         if (runtime.closed || runtime.revoked) break;
         await runtime.outboxStore.remove(nextEntry.mutationId);

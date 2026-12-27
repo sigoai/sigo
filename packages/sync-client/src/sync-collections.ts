@@ -13,8 +13,17 @@ export type SyncRowParse =
   | { readonly ok: true; readonly id: string; readonly item: Record<string, unknown> }
   | { readonly ok: false; readonly error: z.ZodError };
 
+/** Reads a row that this session already has from any collection. */
+export type SyncRowReader = (
+  collection: string,
+  id: string,
+) => Readonly<Record<string, unknown>> | undefined;
+
 export interface SyncCollectionEntry {
   readonly name: string;
+  readonly partitionOf?:
+    | ((item: Record<string, unknown>, read: SyncRowReader) => string | undefined)
+    | undefined;
   readonly readKey?: ((item: Record<string, unknown>) => string | undefined) | undefined;
   readonly parseEntry: (raw: unknown) => SyncRowParse;
 }
@@ -38,8 +47,13 @@ export function defineSyncCollection<T extends Record<string, unknown>>(config: 
   readonly getKey: (item: T) => string;
   /** Optional fast structural validator for hot 10k-row snapshot paths; falls back to `schema.safeParse`. */
   readonly fastParse?: ((raw: unknown) => T | undefined) | undefined;
+  /**
+   * Names the part of a deferred collection that a row belongs to, so that `loadPartition` can read
+   * it before the rest. Undefined while a row it depends on has not arrived.
+   */
+  readonly partitionOf?: ((item: T, read: SyncRowReader) => string | undefined) | undefined;
 }): SyncCollectionDescriptor<T> {
-  const { fastParse } = config;
+  const { fastParse, partitionOf } = config;
   const validatedItems = new WeakMap<Record<string, unknown>, T>();
   const facadesByOwner = new WeakMap<object, SyncCollection<T>>();
   return {
@@ -50,6 +64,12 @@ export function defineSyncCollection<T extends Record<string, unknown>>(config: 
       const known = validatedItems.get(item);
       return known !== undefined ? config.getKey(known) : undefined;
     },
+    ...(partitionOf && {
+      partitionOf: (row, read) => {
+        const item = validatedItems.get(row) ?? config.schema.safeParse(row).data;
+        return item && partitionOf(item, read);
+      },
+    }),
     readTyped: (item) => validatedItems.get(item),
     rememberTyped: (item) => {
       validatedItems.set(item, item);

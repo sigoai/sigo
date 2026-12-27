@@ -13,7 +13,7 @@ import type {
   SyncStoragePort,
   SyncWebSocket,
 } from "./sync-client-types.ts";
-import type { InternalCollectionState } from "./sync-collections.ts";
+import type { InternalCollectionState, SyncCollectionReload } from "./sync-collections.ts";
 import type { SyncIndexedDbStore } from "./sync-idb.ts";
 import type { SyncMutationRejection, SyncOptimisticOp, SyncOutboxStore } from "./sync-outbox.ts";
 import type { SyncProtocolError, SyncRowError } from "./sync-row-error.ts";
@@ -86,6 +86,16 @@ export interface SyncSessionRuntime {
   snapshotTotal: number;
   snapshotLoaded: number;
 
+  /** Whether this session holds every row, and who waits for that. */
+  complete: boolean;
+  readonly completeWaiters: Set<() => void>;
+  /** The stored rows that are being read, by collection, while newer ones may already arrive. */
+  deferredReloads: ReadonlyMap<string, SyncCollectionReload>;
+  /** Partitions whose rows are here while others still load. */
+  readonly knownPartitions: Set<string>;
+  /** Rows that a page waits for. The background load lets them go first. */
+  urgentRead: Promise<unknown>;
+
   storageQueue: Promise<void>;
   readonly sessionListeners: Set<() => void>;
   pendingCollectionNotifications: Set<() => void> | null;
@@ -113,7 +123,8 @@ export interface SyncSessionRuntime {
   clearOptimisticEverywhere(mutationId: string): void;
   applyMutationAck(mutationId: string, changes: readonly SyncChangeRecord[]): void;
   enqueueStorageWrite(task: () => Promise<void>): Promise<void>;
-  hydrateFromStorage(): Promise<void>;
+  /** `opening` is the first load of a session, before it hears from other tabs or the Service. */
+  hydrateFromStorage(opening?: boolean): Promise<void>;
   handleRevoked(reason: string, fromPeerTab?: boolean): Promise<void>;
   reportProtocolError(error: SyncRowError, source: SyncProtocolError["source"]): void;
   failProtocol(error: SyncRowError): void;
@@ -173,6 +184,11 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     snapshotKey: "",
     snapshotTotal: 0,
     snapshotLoaded: 0,
+    complete: false,
+    completeWaiters: new Set(),
+    deferredReloads: new Map(),
+    knownPartitions: new Set(),
+    urgentRead: Promise.resolve(),
     storageQueue: Promise.resolve(),
     sessionListeners: new Set(),
     pendingCollectionNotifications: null,
@@ -226,8 +242,8 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     enqueueStorageWrite(task) {
       return enqueueStorageWrite(runtime, task);
     },
-    hydrateFromStorage() {
-      return hydrateFromStorage(runtime);
+    hydrateFromStorage(opening) {
+      return hydrateFromStorage(runtime, opening);
     },
     handleRevoked(reason, fromPeerTab) {
       return handleRevoked(runtime, reason, fromPeerTab);

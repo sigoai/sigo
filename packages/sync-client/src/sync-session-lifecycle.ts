@@ -1,6 +1,10 @@
+import type { OpenSyncSessionOptions, SyncStoragePort } from "./sync-client-types.ts";
+import type { SyncCollectionReload } from "./sync-collections.ts";
 import type { SyncDeferredStorage } from "./sync-idb-deferred.ts";
+import type { SyncPersistedState } from "./sync-idb.ts";
 import type { PersistedOutboxEntry } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
+import { addPartition, setComplete } from "./sync-session-partition.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 
@@ -71,21 +75,22 @@ function nextTask(): Promise<void> {
 async function hydrateDeferred(
   runtime: SyncSessionRuntime,
   storage: SyncDeferredStorage,
-  names: readonly string[],
 ): Promise<void> {
-  const reloads = new Map(
-    names.map((name) => [name, runtime.collectionsByName.get(name)?.beginReload()]),
-  );
+  const { deferredReloads: reloads } = runtime;
   let invalid: SyncRowError | undefined;
   try {
     await whenIdle();
     for await (const { collection, items } of storage.read()) {
       await nextTask();
+      await runtime.urgentRead;
       if (runtime.closed || runtime.revoked) return;
       const problem = reloads.get(collection)?.add(items);
       invalid ??= problem;
     }
-    for (const reload of reloads.values()) reload?.finish();
+    for (const reload of reloads.values()) reload.finish();
+    // A later load replaces this one and speaks for the rows then.
+    if (!invalid && !runtime.needsCollectionSnapshot && runtime.deferredReloads === reloads)
+      setComplete(runtime);
   } catch (error) {
     // Reading fails on a closing database too, which needs nothing.
     if (!(error instanceof SyncRowError)) return;
@@ -98,28 +103,71 @@ async function hydrateDeferred(
   runtime.activeSocket?.close(1000, "replica_incomplete");
 }
 
-export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<void> {
+/** Reads what the first page shows, so that it comes in one frame with the rows of the first view. */
+async function readFirstPartition(
+  { deferred }: SyncStoragePort,
+  { startAt }: OpenSyncSessionOptions,
+  { collections, deferredCollections = [] }: SyncPersistedState,
+) {
+  const first = deferredCollections.length > 0 ? startAt?.(collections) : undefined;
+  const names = first?.collections.map(({ name }) => name) ?? [];
+  if (!deferred || !first || !names.every((name) => deferredCollections.includes(name))) return;
+  try {
+    return {
+      partition: first.partition,
+      rows: await deferred.readPartition(first.partition, names),
+    };
+  } catch {
+    // The background load reads the same records and reports what is wrong with them.
+    return undefined;
+  }
+}
+
+/** Starts a load of the stored rows of deferred collections. The previous one ends. */
+function beginDeferredReloads(runtime: SyncSessionRuntime, names: readonly string[]): void {
+  const reloads = new Map<string, SyncCollectionReload>();
+  for (const name of names) {
+    const reload = runtime.collectionsByName.get(name)?.beginReload();
+    if (reload) reloads.set(name, reload);
+  }
+  runtime.deferredReloads = reloads;
+  runtime.knownPartitions.clear();
+}
+
+export async function hydrateFromStorage(
+  runtime: SyncSessionRuntime,
+  opening = false,
+): Promise<void> {
   const { storage, options } = runtime;
   let deferred: readonly string[] = [];
+  let hasReplica = false;
   if (storage) {
     try {
       const cached = await storage.loadInitialState();
+      // Later on a change from another tab could arrive during this wait and be lost.
+      const first =
+        cached && opening ? await readFirstPartition(storage, options, cached) : undefined;
       if (cached && !runtime.closed && !runtime.revoked) {
         const invalidRows = [...(cached.invalidRows ?? [])];
+        hasReplica = true;
         runtime.seq = cached.seq;
-        deferred = cached.deferredCollections ?? [];
+        if (storage.deferred) deferred = cached.deferredCollections ?? [];
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
         runtime.needsCollectionSnapshot = options.collections.some(
           ({ name }) => !cachedNames.has(name),
         );
         runtime.scopeKey = cached.scopeKey;
         if (cached.role !== undefined) runtime.role = cached.role;
-        for (const [name, col] of runtime.collectionsByName) {
-          const items = cached.collections[name];
-          if (!items) continue;
-          const invalid = col.replaceAllSynced(items);
-          if (invalid) invalidRows.push(invalid);
-        }
+        runtime.batchCollectionChanges(() => {
+          for (const [name, col] of runtime.collectionsByName) {
+            const items = cached.collections[name];
+            if (!items) continue;
+            const invalid = col.replaceAllSynced(items);
+            if (invalid) invalidRows.push(invalid);
+          }
+          beginDeferredReloads(runtime, deferred);
+          if (first) addPartition(runtime, first.partition, first.rows);
+        });
         // The valid rows stay readable while a full snapshot replaces the damaged replica.
         if (invalidRows.length > 0) runtime.needsCollectionSnapshot = true;
         for (const invalid of invalidRows) runtime.reportProtocolError(invalid, "replica");
@@ -141,10 +189,11 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
       // Non-fatal: outbox restore errors will recover on next sync.
     }
   }
+  if (hasReplica && deferred.length === 0 && !runtime.needsCollectionSnapshot) setComplete(runtime);
   runtime.notifySession();
   runtime.resolveLocalReady();
   if (storage?.deferred && deferred.length > 0 && !runtime.closed && !runtime.revoked) {
-    void hydrateDeferred(runtime, storage.deferred, deferred);
+    void hydrateDeferred(runtime, storage.deferred);
   }
 }
 

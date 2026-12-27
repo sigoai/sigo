@@ -1,5 +1,4 @@
 import type {
-  SyncChangeRecord,
   SyncMutateInput,
   SyncMutateOutput,
   SyncQueryInput,
@@ -14,6 +13,7 @@ import type {
 } from "./sync-collections.ts";
 import type {
   SyncDeferredStorage,
+  SyncDeltaInput,
   SyncIdbFactory,
   SyncPersistedState,
   SyncReplicaOptions,
@@ -21,6 +21,7 @@ import type {
 import type { SyncClientMutateInput, SyncMutationRejection } from "./sync-outbox.ts";
 import type { SyncProtocolError } from "./sync-row-error.ts";
 import type { SyncScope } from "./sync-scope.ts";
+import type { SyncPartition } from "./sync-session-partition.ts";
 import type { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import type { SyncBroadcastChannelFactory } from "./tab-coordinator.ts";
 
@@ -58,6 +59,9 @@ export type SyncConnectWebSocket = (
   headers?: Readonly<Record<string, string>>,
 ) => Promise<SyncWebSocket>;
 
+/** Rows as they are stored, before they are checked, by collection. */
+export type SyncStoredRows = SyncPersistedState["collections"];
+
 /** How much of what a first view needs has arrived. Deferred collections are not part of it. */
 export interface SyncProgress {
   readonly loaded: number;
@@ -79,7 +83,7 @@ export interface SyncStoragePort {
     readonly role?: SyncRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
-  saveDelta(input: { readonly seq: number; readonly change: SyncChangeRecord }): Promise<void>;
+  saveDelta(input: SyncDeltaInput): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -99,6 +103,11 @@ export interface OpenSyncSessionOptions {
   readonly outdatedMutation?: { readonly code: string; readonly reason: string } | undefined;
   readonly permanentRejectionCodes?: ReadonlySet<string> | undefined;
   readonly collections: readonly SyncCollectionEntry[];
+  /**
+   * Names the partition of deferred collections that the first page shows, from the stored rows of the
+   * other collections. Its rows are there with `localReady`.
+   */
+  readonly startAt?: ((stored: SyncStoredRows) => SyncPartition | undefined) | undefined;
   readonly storage?: SyncStoragePort | undefined;
   readonly outbox?: SyncOutboxPort | undefined;
   /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
@@ -151,6 +160,11 @@ export interface SyncSession {
   getCollection<T extends Record<string, unknown>>(
     descriptor: SyncCollectionDescriptor<T>,
   ): SyncCollection<T>;
+  /**
+   * Resolves once this session has the rows of one partition of deferred collections. It reads them
+   * from this device before all others. While only the Service has them, it waits for the Service.
+   */
+  loadPartition(wanted: SyncPartition): Promise<void>;
   mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput>;
   mutateOverHttp(input: SyncMutateInput): Promise<SyncMutateOutput>;
   query(input: SyncQueryInput): Promise<unknown>;

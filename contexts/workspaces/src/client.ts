@@ -16,11 +16,13 @@ export {
   type WorkspaceSyncCollectionEntry,
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncOutboxPort,
+  type WorkspaceSyncPartition,
   type WorkspaceSyncPersistedState,
   type WorkspaceSyncProgress,
   type WorkspaceSyncSession,
   type WorkspaceSyncStatus,
   type WorkspaceSyncStoragePort,
+  type WorkspaceSyncStoredRows,
   type WorkspaceSyncWebSocket,
 } from "./client/workspace-sync-client.ts";
 export {

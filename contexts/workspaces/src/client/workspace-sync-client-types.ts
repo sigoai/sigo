@@ -1,4 +1,6 @@
 import type {
+  SyncPartition as WorkspaceSyncPartition,
+  SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
   SyncCollectionEntry as WorkspaceSyncCollectionEntry,
@@ -25,6 +27,8 @@ import type {
 } from "./workspace-sync-outbox.ts";
 
 export type {
+  SyncPartition as WorkspaceSyncPartition,
+  SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
   SyncCollectionEntry as WorkspaceSyncCollectionEntry,
@@ -76,6 +80,13 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly accountId?: string | undefined;
   readonly getToken: () => string | Promise<string>;
   readonly collections: readonly WorkspaceSyncCollectionEntry[];
+  /**
+   * Names the partition of deferred collections that the first page shows, from the stored rows of the
+   * other collections. Its rows are there with `localReady`.
+   */
+  readonly startAt?:
+    | ((stored: WorkspaceSyncStoredRows) => WorkspaceSyncPartition | undefined)
+    | undefined;
   readonly connectWebSocket?: WorkspaceSyncConnectWebSocket | undefined;
   readonly fetch?: typeof globalThis.fetch | undefined;
   readonly storage?: WorkspaceSyncStoragePort | undefined;
@@ -124,6 +135,11 @@ export interface WorkspaceSyncSession {
   getCollection<T extends Record<string, unknown>>(
     descriptor: WorkspaceSyncCollectionDescriptor<T>,
   ): WorkspaceSyncCollection<T>;
+  /**
+   * Resolves once this session has the rows of one partition of deferred collections. It reads them
+   * from this device before all others. While only the Service has them, it waits for the Service.
+   */
+  loadPartition(wanted: WorkspaceSyncPartition): Promise<void>;
   mutate(input: WorkspaceClientMutateInput): Promise<WorkspaceMutateOutput>;
   mutateOverHttp(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput>;
   query(input: WorkspaceQueryInput): Promise<unknown>;

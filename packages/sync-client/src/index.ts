@@ -1,4 +1,6 @@
 export * from "./sync-client.ts";
+export type { SyncPartition } from "./sync-session-partition.ts";
+export type { SyncStoredRows } from "./sync-client-types.ts";
 export type { SyncHttpClient, SyncRpcClient, SyncTransport } from "./sync-client-types.ts";
 export {
   createIndexedDbSyncStorage,
@@ -6,6 +8,7 @@ export {
   SYNC_IDB_VERSION,
   type CreateIndexedDbSyncStorageOptions,
   type SyncIdbFactory,
+  type SyncDeltaInput,
   type SyncIndexedDbStore,
   type SyncOutboxStorageAdapter,
   type SyncReplicaOptions,
