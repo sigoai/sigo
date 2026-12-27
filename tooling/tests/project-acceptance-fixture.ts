@@ -90,6 +90,11 @@ export async function startProjectAcceptance(
       else url.searchParams.delete("project");
       return url.href;
     };
+    async function addGuest() {
+      const guest = await createTestAccount(db, { name: "Guest observer" });
+      await addWorkspaceMember(db, workspace.id, guest, { role: "guest", invitedBy: owner });
+      return guest;
+    }
     async function signIn(context: BrowserContext, sessionToken: string) {
       const page = await context.newPage();
       await environment.signIn(page);
@@ -122,11 +127,9 @@ export async function startProjectAcceptance(
       openOwner: () => openWeb(owner.sessionToken),
       /** Opens the app as the Owner in a browser that the caller started. */
       signInOwner: (context: BrowserContext) => signIn(context, owner.sessionToken),
-      async openGuest() {
-        const guest = await createTestAccount(db, { name: "Guest observer" });
-        await addWorkspaceMember(db, workspace.id, guest, { role: "guest", invitedBy: owner });
-        return openWeb(guest.sessionToken);
-      },
+      addGuest,
+      openGuest: async (guest?: Awaited<ReturnType<typeof addGuest>>) =>
+        openWeb((guest ?? (await addGuest())).sessionToken),
       owner,
       service: server,
       workspace,
