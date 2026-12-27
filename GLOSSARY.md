@@ -411,6 +411,18 @@ _Avoid_: Bot task, private Task, draft Task, offline Task
 A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task an optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list.
 _Avoid_: Shared Task, cloud Task, team Task
 
+**Task comment**:
+What one Workspace member or Guest wrote on a Workspace Task, always inside one **Comment thread**. Only its author edits it; its author or the Workspace's Owner deletes it. One written by a coding agent for a person is that person's comment and names the agent (`Leen via Codex`).
+_Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (for one a person's coding agent wrote)
+
+**Comment thread**:
+A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
+_Avoid_: Conversation (which is a coding agent's), discussion, nested reply
+
+**Task update**:
+Something new on a Task a person is subscribed to, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
+_Avoid_: Notification (as the name of the unread item), Inbox item
+
 **Task status**:
 Where a Task stands, named by its Workspace, for example `Planned` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
 _Avoid_: State, stage, column, workflow state

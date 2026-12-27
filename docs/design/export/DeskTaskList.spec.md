@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:59fe2b2f2709a68a`
+- Source hash: `sha256:1c9f72c5e62b73e8`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -79,6 +79,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-tasks-display / swimlanes, platform=web, width=wide | web | not-started | 0 |
 | state=all / board, platform=desktop, width=small | desktop | not-started | 0 |
 | state=all / board, platform=web, width=small | web | not-started | 0 |
+| state=updates / updates-empty, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=updates / updates-empty, platform=web, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -376,6 +378,14 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=all, width=small | light | `DeskTaskList/platform-web__state-all__width-small.light.png` |
 | platform=web, state=board, width=small | dark | `DeskTaskList/platform-web__state-board__width-small.dark.png` |
 | platform=web, state=board, width=small | light | `DeskTaskList/platform-web__state-board__width-small.light.png` |
+| platform=desktop, state=updates, width=wide | dark | `DeskTaskList/platform-desktop__state-updates__width-wide.dark.png` |
+| platform=desktop, state=updates, width=wide | light | `DeskTaskList/platform-desktop__state-updates__width-wide.light.png` |
+| platform=desktop, state=updates-empty, width=wide | dark | `DeskTaskList/platform-desktop__state-updates-empty__width-wide.dark.png` |
+| platform=desktop, state=updates-empty, width=wide | light | `DeskTaskList/platform-desktop__state-updates-empty__width-wide.light.png` |
+| platform=web, state=updates, width=wide | dark | `DeskTaskList/platform-web__state-updates__width-wide.dark.png` |
+| platform=web, state=updates, width=wide | light | `DeskTaskList/platform-web__state-updates__width-wide.light.png` |
+| platform=web, state=updates-empty, width=wide | dark | `DeskTaskList/platform-web__state-updates-empty__width-wide.dark.png` |
+| platform=web, state=updates-empty, width=wide | light | `DeskTaskList/platform-web__state-updates-empty__width-wide.light.png` |
 
 ## Shared components
 
@@ -411,20 +421,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main aria-label=“{{workspaceName}} Tasks”
   - if `{{hasTasks}}`
     - div role=“toolbar” aria-label=“Tasks”
-      - if `{{canOwn}}`
+      - if `{{hasViews}}`
         - div role=“radiogroup” aria-label=“View”
           - each `{{views}}` as `v`
-            - button role=“radio” aria-checked=“{{v.on}}” type=“button” “{{v.name}}”
-      - button aria-expanded=“{{filterMenuOpen}}” type=“button”
-        - svg
-        - “Filter”
-      - if `{{filterMenu}}`
-        - div role=“menu” aria-label=“Filter”
-          - each `{{filterMenu}}` as `m`
-            - button role=“menuitem” type=“button”
-              - svg
-              - “{{m.name}}”
-              - svg
+            - button role=“radio” aria-checked=“{{v.on}}” type=“button”
+              - “{{v.name}}”
+              - if `{{v.count}}` “{{v.count}}”
+      - if `{{arranges}}`
+        - button aria-expanded=“{{filterMenuOpen}}” type=“button”
+          - svg
+          - “Filter”
+        - if `{{filterMenu}}`
+          - div role=“menu” aria-label=“Filter”
+            - each `{{filterMenu}}` as `m`
+              - button role=“menuitem” type=“button”
+                - svg
+                - “{{m.name}}”
+                - svg
       - each `{{filters}}` as `f`
         - div role=“group” aria-label=“{{f.aria}}”
           - button aria-expanded=“{{f.expanded}}” type=“button”
@@ -441,12 +454,15 @@ Only semantic elements, control flow (if / each) and component references are ke
           - component **StatusPicker**
         - if `{{f.labelsOpen}}`
           - component **LabelPicker**
-      - “{{openCount}}”
-      - div role=“radiogroup” aria-label=“Layout”
-        - each `{{layouts}}` as `v`
-          - button role=“radio” aria-label=“{{v.name}}” aria-checked=“{{v.on}}” type=“button” title=“{{v.name}}”
-            - svg
-      - button aria-expanded=“{{displayExpanded}}” type=“button” “Display”
+      - if `{{readAll}}`
+        - button type=“button” “Mark all as read”
+      - if `{{arranges}}`
+        - “{{openCount}}”
+        - div role=“radiogroup” aria-label=“Layout”
+          - each `{{layouts}}` as `v`
+            - button role=“radio” aria-label=“{{v.name}}” aria-checked=“{{v.on}}” type=“button” title=“{{v.name}}”
+              - svg
+        - button aria-expanded=“{{displayExpanded}}” type=“button” “Display”
   - if `{{isList}}`
     - section aria-label=“Tasks”
       - if `{{onlyFinished}}`
@@ -486,6 +502,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - “{{r.parentTitle}}”
                   - “›”
                 - “{{r.title}}”
+                - if `{{r.news}}` “{{r.news}}”
                 - if `{{r.idle}}`
                   - if `{{r.blocked}}` “Blocked”
                   - if `{{r.subs}}`
@@ -691,6 +708,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “View”
 - “Filter”
 - “Clear the {{f.label}} filter”
+- “Mark all as read”
 - “Layout”
 - “Display”
 - “Select all in {{g.name}}”
@@ -829,6 +847,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M9 1.75L4 9h4l-1 5.25L12 7H8z”
 - “M3 4h10M3 8h10M3 12h10”
 - “No labels”
+- “Mentions you”
+- “Leen: @zio-314 does that settle it for you?”
+- “New”
+- “Mei moved it to Next up”
+- “Leen via Codex: Partial refunds now keep the original fee.”
+- “Ana: The new prices start on January 1, not December 31.”
 - “No Project”
 - “M3.5 8.5 6.5 11.5 12.5 4.5”
 - “M4 8h8”
@@ -899,13 +923,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write it down, then hand it to someone, a Bot or an agent.”
 - “New Task”
 - “Import from GitHub…”
+- “Nothing new”
+- “Comments and changes on Tasks you follow show up here.”
+- “All tasks”
 - “No Tasks match”
 - “Nothing in Staging has the label Bug.”
 - “Clear filters”
 - “Design Crit”
 - “Payments”
 - “My tasks”
-- “All tasks”
+- “Updates”
 - “List”
 - “Kanban”
 - “M3 2.750h2v10.500H3zM7 2.750h2v7H7zM11 2.750h2v9h-2z”
