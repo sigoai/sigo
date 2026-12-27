@@ -13,11 +13,13 @@ import { startViteDev } from "../dev/src/vite-dev.ts";
 import { repositoryRoot } from "../dev/src/workspace-sources.ts";
 import { freePort, startGitHubFront } from "./github-front.ts";
 import { WorkerBundles } from "./worker-bundles.ts";
+import { seedDemoWorkspace } from "./workspace-demo.ts";
 
-const USAGE = `Usage: pnpm dev:workspace [--no-open] [--reset]
+const USAGE = `Usage: pnpm dev:workspace [--no-open] [--reset] [--seed]
 
   --no-open  Print the address without opening a browser
-  --reset    Delete this worktree's local Workspace data first`;
+  --reset    Delete this worktree's local Workspace data first
+  --seed     Add a demo Workspace with Tasks, Projects, Documents, and Explainers`;
 
 // Browsers key the session and the local replica by Service origin, so the port stays the same between runs when it can.
 const SERVICE_PORT = 8798;
@@ -29,6 +31,7 @@ function readOptions() {
       options: {
         "no-open": { type: "boolean" },
         reset: { type: "boolean" },
+        seed: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     }).values;
@@ -156,6 +159,15 @@ async function start() {
       }
     }),
   );
+
+  if (options.seed) {
+    const seeded = await seedDemoWorkspace(service, github, `http://127.0.0.1:${vite.port}`);
+    console.log(
+      seeded === "created"
+        ? "[dev] Added the demo Workspace Acme Payments."
+        : "[dev] The demo Workspace Acme Payments already exists; add --reset to start over.",
+    );
+  }
 
   const page = `http://127.0.0.1:${vite.port}/`;
   console.log(`
