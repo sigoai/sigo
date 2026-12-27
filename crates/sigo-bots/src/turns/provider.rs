@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
-use super::http_tools::{HttpApi, message_text};
+use super::http_tools::{HttpApi, StreamedCalls, message_text};
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +217,7 @@ async fn invoke_http_provider(
         };
         let body = serde_json::json!({
             "model": model_id,
+            "stream": true,
             "max_tokens": 4096,
             "system": req.system_prompt,
             "messages": messages,
@@ -236,6 +237,7 @@ async fn invoke_http_provider(
         }
         let body = serde_json::json!({
             "model": model_id,
+            "stream": true,
             "messages": messages,
         });
         (endpoint, body)
@@ -247,8 +249,8 @@ async fn invoke_http_provider(
 
     // The first refusal of a request with tools. It is the error to report when the request fails
     // without them too.
-    let mut refused = None;
-    let (status, content_type, body_text) = loop {
+    let mut refused: Option<(reqwest::StatusCode, String)> = None;
+    let (status, body_text) = loop {
         let mut request = client
             .post(&url)
             .timeout(Duration::from_secs(120))
@@ -301,13 +303,19 @@ async fn invoke_http_provider(
                 resets_at: None,
             });
         }
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let body_text = response.text().await.unwrap_or_default();
+        if status.is_success() {
+            if let Some((first, message)) = refused {
+                let reason: String = message.chars().take(300).collect();
+                tracing::warn!(status = %first, reason, "The model answered only without tools");
+            }
+            return read_answer(response, api, provider, event_tx, cancel_rx).await;
+        }
+        let body_text = tokio::select! {
+            _ = cancel_rx.wait_for(|&v| v) => {
+                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+            }
+            body = response.text() => body.unwrap_or_default(),
+        };
         // Endpoints say in many ways that their model takes no tools. Such a model can still talk with
         // the owner.
         if with_tools && matches!(status.as_u16(), 400 | 404 | 422) {
@@ -315,109 +323,176 @@ async fn invoke_http_provider(
             if let Some(fields) = body.as_object_mut() {
                 fields.remove("tools");
             }
-            refused = Some((status, content_type, body_text));
+            refused = Some((status, body_text));
             continue;
         }
-        if let Some(first) = refused {
-            if !status.is_success() {
-                break first;
-            }
-            let reason: String = first.2.chars().take(300).collect();
-            tracing::warn!(status = %first.0, reason, "The model answered only without tools");
-        }
-        break (status, content_type, body_text);
+        break refused.unwrap_or((status, body_text));
     };
-    if !status.is_success() {
-        let lower_body = body_text.to_ascii_lowercase();
-        let is_out_of_credit = status.as_u16() == 402
-            || lower_body.contains("credit balance is too low")
-            || lower_body.contains("insufficient_quota")
-            || lower_body.contains("out of credit")
-            || lower_body.contains("billing");
-        let is_invalid_key = status.as_u16() == 401
-            || (status.as_u16() == 403 && !is_out_of_credit)
-            || lower_body.contains("invalid_api_key")
-            || lower_body.contains("invalid x-api-key")
-            || lower_body.contains("authentication_error");
-        let quota = !is_out_of_credit && (status.as_u16() == 429 || is_quota_text(&body_text));
-        let failure_code = if is_invalid_key {
-            "invalid_key"
-        } else if is_out_of_credit {
-            "out_of_credit"
-        } else if quota {
-            "limit_reached"
-        } else {
-            "model_error"
+    let lower_body = body_text.to_ascii_lowercase();
+    let is_out_of_credit = status.as_u16() == 402
+        || lower_body.contains("credit balance is too low")
+        || lower_body.contains("insufficient_quota")
+        || lower_body.contains("out of credit")
+        || lower_body.contains("billing");
+    let is_invalid_key = status.as_u16() == 401
+        || (status.as_u16() == 403 && !is_out_of_credit)
+        || lower_body.contains("invalid_api_key")
+        || lower_body.contains("invalid x-api-key")
+        || lower_body.contains("authentication_error");
+    let quota = !is_out_of_credit && (status.as_u16() == 429 || is_quota_text(&body_text));
+    let failure_code = if is_invalid_key {
+        "invalid_key"
+    } else if is_out_of_credit {
+        "out_of_credit"
+    } else if quota {
+        "limit_reached"
+    } else {
+        "model_error"
+    };
+    ProviderStepOutcome::Failed(ProviderFailure {
+        failure_code: failure_code.to_owned(),
+        summary: format!(
+            "Provider returned HTTP {}: {}",
+            status.as_u16(),
+            body_text.chars().take(300).collect::<String>()
+        ),
+        agent_name: Some(provider.to_owned()),
+        agent_label: None,
+        output_tail: Vec::new(),
+        is_quota_exhausted: quota,
+        resets_at: None,
+    })
+}
+
+const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
+
+fn model_error(provider: &str, summary: &str) -> ProviderStepOutcome {
+    ProviderStepOutcome::Failed(ProviderFailure {
+        failure_code: "model_error".to_owned(),
+        summary: summary.to_owned(),
+        agent_name: Some(provider.to_owned()),
+        agent_label: None,
+        output_tail: Vec::new(),
+        is_quota_exhausted: false,
+        resets_at: None,
+    })
+}
+
+async fn read_answer(
+    mut response: reqwest::Response,
+    api: HttpApi,
+    provider: &str,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
+    mut cancel_rx: watch::Receiver<bool>,
+) -> ProviderStepOutcome {
+    let mut streaming = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().contains("text/event-stream"));
+    let mut pending = Vec::new();
+    let mut text = String::new();
+    let mut calls = StreamedCalls::default();
+    loop {
+        let chunk = tokio::select! {
+            _ = cancel_rx.wait_for(|&v| v) => {
+                return ProviderStepOutcome::Aborted { partial_text: text };
+            }
+            chunk = response.chunk() => chunk,
         };
-        return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: failure_code.to_owned(),
-            summary: format!(
-                "Provider returned HTTP {}: {}",
-                status.as_u16(),
-                body_text.chars().take(300).collect::<String>()
-            ),
-            agent_name: Some(provider.to_owned()),
-            agent_label: None,
-            output_tail: Vec::new(),
-            is_quota_exhausted: quota,
-            resets_at: None,
-        });
+        let chunk = match chunk {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) if !streaming => break,
+            Ok(None) | Err(_) => return model_error(provider, "The model response ended early."),
+        };
+        pending.extend_from_slice(&chunk);
+        // Some compatible endpoints omit the SSE content type.
+        if !streaming {
+            let start = pending.trim_ascii_start();
+            streaming = start.starts_with(b"event:") || start.starts_with(b"data:");
+            if !streaming {
+                continue;
+            }
+        }
+        let mut lines = pending.split_inclusive(|byte| *byte == b'\n');
+        let mut consumed = 0;
+        for line in &mut lines {
+            if line.len() > MAX_EVENT_BYTES {
+                return model_error(provider, "The model sent an oversized stream event.");
+            }
+            if !line.ends_with(b"\n") {
+                break;
+            }
+            consumed += line.len();
+            let Some(data) = line.strip_prefix(b"data:") else {
+                continue;
+            };
+            if data.trim_ascii() == b"[DONE]" {
+                return finished(text, calls.finish());
+            }
+            let Ok(event) = serde_json::from_slice::<Value>(data) else {
+                return model_error(provider, "The model sent an invalid stream event.");
+            };
+            if event.get("error").is_some()
+                || event.get("type").and_then(Value::as_str) == Some("error")
+            {
+                return model_error(provider, "The model reported an error during its reply.");
+            }
+            calls.record(api, &event);
+            if let Some(delta) = text_delta(api, &event) {
+                text.push_str(delta);
+                let _ = event_tx
+                    .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
+                    .await;
+            }
+            if event.get("type").and_then(Value::as_str) == Some("message_stop")
+                || event
+                    .pointer("/choices/0/finish_reason")
+                    .is_some_and(Value::is_string)
+            {
+                return finished(text, calls.finish());
+            }
+        }
+        pending.drain(..consumed);
     }
 
-    let (text, tool_calls) = if content_type.contains("text/event-stream")
-        || body_text.trim_start().starts_with("event:")
-        || body_text.trim_start().starts_with("data:")
-    {
-        (
-            extract_sse_reply_text(&body_text, is_anthropic),
-            api.calls_in_events(&body_text),
-        )
-    } else {
-        let Ok(parsed) = serde_json::from_str::<Value>(&body_text) else {
-            return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
-                summary: "Provider returned invalid JSON.".to_owned(),
-                agent_name: Some(provider.to_owned()),
-                agent_label: None,
-                output_tail: Vec::new(),
-                is_quota_exhausted: false,
-                resets_at: None,
-            });
-        };
-
-        let text = if is_anthropic {
-            parsed
-                .get("content")
-                .and_then(Value::as_array)
-                .map(|blocks| {
-                    blocks
-                        .iter()
-                        .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
-                        .filter_map(|b| b.get("text").and_then(Value::as_str))
-                        .collect::<Vec<_>>()
-                        .join("")
-                })
-                .unwrap_or_default()
-        } else {
-            parsed
-                .get("choices")
-                .and_then(Value::as_array)
-                .and_then(|c| c.first())
-                .and_then(|c| c.get("message"))
-                .and_then(|m| m.get("content"))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
-        (text, api.calls_in(&parsed))
+    let Ok(parsed) = serde_json::from_slice::<Value>(&pending) else {
+        return model_error(provider, "Provider returned invalid JSON.");
     };
-
+    let text = if api == HttpApi::AnthropicMessages {
+        parsed
+            .get("content")
+            .and_then(Value::as_array)
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|b| b.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("")
+            })
+            .unwrap_or_default()
+    } else {
+        parsed
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|c| c.first())
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("content"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
     if !text.is_empty() {
         let _ = event_tx
             .send(ProviderStreamEvent::TextDelta(text.clone()))
             .await;
     }
 
+    finished(text, api.calls_in(&parsed))
+}
+
+fn finished(text: String, tool_calls: Vec<ModelToolCall>) -> ProviderStepOutcome {
     ProviderStepOutcome::Completed {
         text,
         tool_calls,
@@ -425,37 +500,15 @@ async fn invoke_http_provider(
     }
 }
 
-fn extract_sse_reply_text(body: &str, is_anthropic: bool) -> String {
-    let mut out = String::new();
-    for line in body.lines() {
-        let Some(data) = line.strip_prefix("data:") else {
-            continue;
-        };
-        let payload = data.trim();
-        if payload.is_empty() || payload == "[DONE]" {
-            continue;
-        }
-        let Ok(parsed) = serde_json::from_str::<Value>(payload) else {
-            continue;
-        };
-        if is_anthropic {
-            if parsed.get("type").and_then(Value::as_str) == Some("content_block_delta")
-                && let Some(delta) = parsed.get("delta")
-                && delta.get("type").and_then(Value::as_str) == Some("text_delta")
-                && let Some(text) = delta.get("text").and_then(Value::as_str)
-            {
-                out.push_str(text);
-            }
-        } else if let Some(text) = parsed
-            .get("choices")
-            .and_then(Value::as_array)
-            .and_then(|c| c.first())
-            .and_then(|c| c.get("delta"))
-            .and_then(|d| d.get("content"))
-            .and_then(Value::as_str)
+fn text_delta(api: HttpApi, event: &Value) -> Option<&str> {
+    match api {
+        HttpApi::AnthropicMessages
+            if event.get("type")?.as_str()? == "content_block_delta"
+                && event.pointer("/delta/type")?.as_str()? == "text_delta" =>
         {
-            out.push_str(text);
+            event.pointer("/delta/text")?.as_str()
         }
+        HttpApi::AnthropicMessages => None,
+        HttpApi::OpenAiCompletions => event.pointer("/choices/0/delta/content")?.as_str(),
     }
-    out
 }
