@@ -1139,7 +1139,7 @@ fn a_loan_shows_that_its_core_cannot_be_reached() {
         async |bench| {
             let office = Office::open(&bench).await;
             office.desk.works();
-            bench.brain_replies(&drafts());
+            let brain = bench.brain_replies(&drafts());
             let status: Value = serde_json::from_str(&bench.hc(&["server", "status"])).unwrap();
             let mut click = office.click("click");
             click.terminal.as_mut().unwrap().core_id =
@@ -1152,6 +1152,8 @@ fn a_loan_shows_that_its_core_cannot_be_reached() {
                 })
                 .await
             };
+            // A restart in the middle of its turn makes the Bot write the draft again.
+            brain.event("replied").await;
             settle().await;
             until(&office, false).await;
 
