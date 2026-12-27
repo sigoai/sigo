@@ -360,8 +360,8 @@ pub async fn run_scoped_readonly_git(
     .await
 }
 
-/// Runs `git worktree add` or `git worktree remove`. Besides [`snapshot_worktree`] and
-/// [`put_on_a_branch`] these are the only commands that write (ADR-0008).
+/// Runs `git worktree add` or `git worktree remove`. Besides [`snapshot_worktree`],
+/// [`restore_worktree`] and [`put_on_a_branch`] these are the only commands that write (ADR-0008).
 /// `args` starts with the action. `git_dir` names the repository when `cwd` can be a bare one, which
 /// Git does not use on its own. No hook, filter or submodule of the repository runs. The user's
 /// system and global filters do, so `git-lfs` files are checked out with their content. Files that a
@@ -420,6 +420,37 @@ pub async fn run_worktree_git(
         }
         other => other,
     }
+}
+
+/// Makes a worktree at `path` that holds what [`snapshot_worktree`] recorded as `commit`, on a
+/// detached `HEAD` at `head`, the commit that was checked out then. What was not committed is staged.
+///
+/// It writes in the new worktree only. When it fails, the caller removes what is there of it.
+pub async fn restore_worktree(
+    repository: &Path,
+    path: &str,
+    commit: &str,
+    head: &str,
+    timeout: Duration,
+) -> GitRunOutcome {
+    let started = Instant::now();
+    let args = ["add", "--detach", path, commit];
+    match run_worktree_git(&args, repository, None, timeout).await {
+        GitRunOutcome::Success { .. } => {}
+        failed => return failed,
+    }
+    // The index and the files stay as the snapshot has them.
+    let mut argv: Vec<String> = GIT_HARDENING.iter().map(|&arg| arg.to_owned()).collect();
+    argv.extend(["update-ref", "--no-deref", "HEAD", head].map(str::to_owned));
+    let (_keep_open, mut cancel) = watch::channel(false);
+    run_git(
+        base_command(Path::new(path), &argv),
+        None,
+        STDERR_CAP_BYTES,
+        timeout.saturating_sub(started.elapsed()),
+        &mut cancel,
+    )
+    .await
 }
 
 /// Whether [`NO_FETCH_ENV`] stopped a fetch, as Git words it with `LC_ALL=C`.
