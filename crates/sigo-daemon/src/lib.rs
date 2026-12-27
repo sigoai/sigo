@@ -79,11 +79,11 @@ pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 #[cfg(test)]
 mod tests {
     /// A new terminal record revision also raises the Environment protocol version (ADR-0095).
-    /// Other incompatible changes can raise the protocol alone (ADR-0108). Version 6 adds
-    /// Outside conversations and keeps terminal records at revision 10.
+    /// Other incompatible changes can raise the protocol alone (ADR-0108). Version 7 adds
+    /// Chat apps and keeps terminal records at revision 10.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [6]);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [7]);
         assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 

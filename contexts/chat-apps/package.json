@@ -1,0 +1,44 @@
+{
+  "name": "@sigo/chat-apps",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "@sigo/source": "./src/client.ts",
+      "types": "./src/client.ts",
+      "import": "./dist/client.js"
+    },
+    "./contract": {
+      "@sigo/source": "./src/contract.ts",
+      "types": "./src/contract.ts",
+      "import": "./dist/contract.js"
+    },
+    "./headless": {
+      "@sigo/source": "./src/headless/index.ts",
+      "types": "./src/headless/index.ts",
+      "import": "./dist/headless/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sigo/daemon-protocol": "workspace:*",
+    "@sigo/state": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/secure-channel": "workspace:*",
+    "@sigo/typescript-config": "workspace:*",
+    "@tanstack/react-query": "^5.108.3",
+    "@types/react": "^19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.108.3",
+    "react": "^19.3.0"
+  }
+}

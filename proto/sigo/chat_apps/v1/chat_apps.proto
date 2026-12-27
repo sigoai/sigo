@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package sigo.chat_apps.v1;
+
+import "sigo/rpc/v1/rpc.proto";
+
+// Only a person can grant a chat account access to a Bot conversation.
+service ChatAppsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
+  rpc ListChatAccounts(ListChatAccountsRequest) returns (ListChatAccountsResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  rpc SubmitTelegramToken(SubmitTelegramTokenRequest) returns (SubmitTelegramTokenResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc GetPairingLink(GetPairingLinkRequest) returns (GetPairingLinkResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RemoveChatAccount(RemoveChatAccountRequest) returns (RemoveChatAccountResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+}
+
+enum ChatAccountStatus {
+  CHAT_ACCOUNT_STATUS_UNSPECIFIED = 0;
+  CHAT_ACCOUNT_STATUS_NOT_PAIRED = 1;
+  CHAT_ACCOUNT_STATUS_CONNECTED = 2;
+  CHAT_ACCOUNT_STATUS_CONNECTING = 3;
+  CHAT_ACCOUNT_STATUS_TOKEN_NEEDED = 4;
+  CHAT_ACCOUNT_STATUS_TOKEN_REJECTED = 5;
+  CHAT_ACCOUNT_STATUS_USED_ELSEWHERE_WEBHOOK = 6;
+  CHAT_ACCOUNT_STATUS_USED_ELSEWHERE_POLLING = 7;
+}
+
+message ChatAccount {
+  string id = 1;
+  string bot_id = 2;
+  string app = 3;
+  string name = 4;
+  string username = 5;
+  ChatAccountStatus status = 6;
+}
+
+message ListChatAccountsRequest {
+  string bot_id = 1;
+}
+
+message ListChatAccountsResponse {
+  repeated ChatAccount accounts = 1;
+}
+
+message SubmitTelegramTokenRequest {
+  string bot_id = 1;
+  string token = 2;
+}
+
+message SubmitTelegramTokenResponse {
+  ChatAccount account = 1;
+}
+
+message GetPairingLinkRequest {
+  string account_id = 1;
+}
+
+message GetPairingLinkResponse {
+  // Encode this same URL in the QR code. Requesting a fresh link revokes the old one.
+  string url = 1;
+  int64 expires_at_ms = 2 [jstype = JS_NUMBER];
+}
+
+message RemoveChatAccountRequest {
+  string account_id = 1;
+}
+
+message RemoveChatAccountResponse {}

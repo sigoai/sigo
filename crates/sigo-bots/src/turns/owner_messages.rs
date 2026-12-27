@@ -265,6 +265,36 @@ impl OwnerMessages {
         }
     }
 
+    /// A missed finish notification can be recovered from the committed transcript. The outer
+    /// option means the turn has settled. The inner one is the text, if it produced any.
+    pub async fn settled_reply(
+        &self,
+        bot: &BotId,
+        turn: &TurnId,
+    ) -> Result<Option<Option<String>>, DomainError> {
+        let (bot, turn) = (bot.clone(), turn.clone());
+        self.0
+            .turn_store()
+            .sqlite()
+            .read_async(move |db| {
+                use rusqlite::OptionalExtension;
+                Ok(db
+                    .query_row(
+                        "SELECT json_extract(i.payload_json, '$.parts[0].text')
+                   FROM bot_turns t LEFT JOIN bot_conversation_items i
+                     ON i.turn_id = t.id AND i.kind = 'assistant_message'
+                  WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = t.bot_id
+                    AND t.finished_at IS NOT NULL ORDER BY i.seq DESC LIMIT 1",
+                        rusqlite::params![turn.as_str(), bot.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            })
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
+    }
+
     pub async fn send(
         &self,
         bot_id: BotId,
