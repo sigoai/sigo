@@ -135,7 +135,6 @@
   > input[type="checkbox"]::before {
   content: "";
   grid-area: 1 / 1;
-  box-sizing: border-box;
   width: 1rem;
   height: 1rem;
   border-radius: var(--radius-inner);
