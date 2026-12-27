@@ -86,8 +86,13 @@ pub enum AttemptsError {
     /// The place that keeps the Task refused.
     #[error("{}", .0.message)]
     Task(DomainError),
-    #[error("The work on Task {task} cannot be read: {detail}")]
-    Unreadable { task: TaskId, detail: String },
+    /// `what` names the stored value.
+    #[error("The work on Task {task} cannot be read: {what}: {source}")]
+    Unreadable {
+        task: TaskId,
+        what: &'static str,
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -136,6 +141,18 @@ impl IntoDomainError for AttemptsError {
 }
 
 impl AttemptsError {
+    pub(crate) fn unreadable(
+        task: &TaskId,
+        what: &'static str,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::Unreadable {
+            task: task.clone(),
+            what,
+            source: source.into(),
+        }
+    }
+
     /// What the agent that ran the report command should do now.
     const fn next_step(&self) -> Option<&'static str> {
         match self {

@@ -876,6 +876,11 @@ async fn an_unreadable_row_is_an_error_and_never_a_default() {
             matches!(error, AttemptsError::Unreadable { .. }),
             "{damage}: {error:?}"
         );
+        let cause = std::error::Error::source(&error);
+        assert!(
+            cause.is_some_and(|it| it.is::<serde_json::Error>()),
+            "{damage}: {cause:?}"
+        );
         bench.apply("t1", "ok", accept(1)).await.unwrap_err();
         assert_eq!(bench.outcome("t1"), TaskOutcome::Open, "{damage}");
         bench.sql(repair).unwrap();
