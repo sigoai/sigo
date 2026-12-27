@@ -14,6 +14,7 @@ import {
   type ProjectAcceptance,
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -88,7 +89,7 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
       .toBe("status_in_progress");
 
     // The toolbar Status filter lists categories with Task counts and selects a whole category.
-    await page.getByRole("button", { name: "Status", exact: true }).click();
+    await openTaskFilter(page, "Status");
     const filter = page.getByRole("dialog", { name: "Filter by status" });
     const started = filter.getByRole("option", { name: "Any Started status, 2 Tasks" });
     await expect(started).toBeVisible();

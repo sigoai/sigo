@@ -16,6 +16,7 @@ import { TaskKeyHeader } from "./task-key-header.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskListView } from "./task-list-view.tsx";
 import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
+import { useTaskView } from "./use-task-view.ts";
 import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
@@ -72,10 +73,10 @@ export function WorkspaceNewTaskButton() {
 }
 
 function WorkspaceNewTaskButtonLoaded() {
-  const { canMutate, openNewTask, session, isFirstLoad, taskProjectFilterId } =
-    useWorkspaceTasksSession();
+  const { canMutate, openNewTask, session, isFirstLoad } = useWorkspaceTasksSession();
+  const [projectFilterId] = useTaskView().definition.filters.projectIds ?? [];
   const { items: projects } = useWorkspaceProjects(session);
-  const project = projects.find(({ id }) => id === taskProjectFilterId);
+  const project = projects.find(({ id }) => id === projectFilterId);
   const defaultProjectId = project && isActiveProject(project) ? project.id : undefined;
   const tasks = useWorkspaceTasks(session);
   const hasTasks = tasks.items.some((task) => task.deletedAt === null);
@@ -121,10 +122,6 @@ function matchLocalTask(
 
 export interface WorkspaceTasksCardContentProps {
   readonly selectedTaskKey?: string | undefined;
-  readonly linkedLabelId?: string | undefined;
-  readonly linkedStatusId?: string | undefined;
-  readonly onClearLinkedLabel?: (() => void) | undefined;
-  readonly onClearLinkedStatus?: (() => void) | undefined;
   readonly onOpenTask: (taskKey: string) => void;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
@@ -139,10 +136,6 @@ export function WorkspaceTasksCardContent(props: WorkspaceTasksCardContentProps)
 
 function WorkspaceTasksCardLoaded({
   selectedTaskKey,
-  linkedLabelId,
-  linkedStatusId,
-  onClearLinkedLabel,
-  onClearLinkedStatus,
   onOpenTask,
   onCloseTask,
   onOpenProject,
@@ -355,11 +348,6 @@ function WorkspaceTasksCardLoaded({
         )
       ) : (
         <TaskListView
-          initialScope={linkedLabelId || linkedStatusId ? "all" : undefined}
-          linkedLabelId={linkedLabelId}
-          linkedStatusId={linkedStatusId}
-          onClearLinkedLabel={onClearLinkedLabel}
-          onClearLinkedStatus={onClearLinkedStatus}
           onOpenTask={(task) => onOpenTask(task.identifier ?? task.id)}
           onOpenProject={onOpenProject}
         />

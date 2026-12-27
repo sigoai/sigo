@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 // Scrolling a Task view moves the content and nothing else. The other specs run with reduced motion, which skips layout
 // animations, so this test turns motion on: a layout animation that mistakes scrolling for a move shows only then.
@@ -23,7 +24,7 @@ async function openTasks(fixture: Fixture, count: number) {
   const page = await fixture.openOwner();
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByRole("tab", { name: "Tasks", exact: true }).click();
-  await page.getByRole("radio", { name: "All tasks" }).click({ timeout: 30_000 });
+  await taskViewTab(page, "All tasks").click({ timeout: 30_000 });
   return page;
 }
 

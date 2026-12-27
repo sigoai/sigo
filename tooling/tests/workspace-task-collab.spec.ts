@@ -13,6 +13,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 // Workspace Tasks v1 — Collaborative rich-text description editor E2E (SIGO-655, ADR-0060, Decision 0075, 0124).
 // Uses TWO+ real browser contexts against a real Miniflare sigo-server (`WorkspaceStore`, `CollabRoom`, D1, R2).
@@ -364,7 +365,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       expect(persistedMarkdown).toContain("- [ ] VoiceOver reads button price");
 
       // Reopen PAY-1, make a second edit, and leave again to close Revision 2!
-      await page.getByRole("radio", { name: "All tasks" }).click();
+      await taskViewTab(page, "All tasks").click();
       await page.getByText("Fix Safari pay click").first().click();
       await expect(leenEditor).toBeVisible({ timeout: 15_000 });
       await leenEditor.click();
@@ -497,8 +498,8 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
 
       // Open Workspace list in Context A (Leen) — wait for tasks + background prefetch of open PAY-1.
       await openWorkspaceUrl(page, localEnv, service, leen.sessionToken, workspace.id);
-      await expect(page.getByRole("radio", { name: "All tasks" })).toBeVisible({ timeout: 20_000 });
-      await page.getByRole("radio", { name: "All tasks" }).click();
+      await expect(taskViewTab(page, "All tasks")).toBeVisible({ timeout: 20_000 });
+      await taskViewTab(page, "All tasks").click();
       await expect(page.getByText("Open prefetched task")).toBeVisible({ timeout: 20_000 });
       // Allow background prefetch of open PAY-1 to finish caching into IndexedDB.
       await page.waitForTimeout(1_000);
@@ -568,10 +569,10 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       meiContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const meiPage = await meiContext.newPage();
       await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id);
-      await expect(meiPage.getByRole("radio", { name: "All tasks" })).toBeVisible({
+      await expect(taskViewTab(meiPage, "All tasks")).toBeVisible({
         timeout: 20_000,
       });
-      await meiPage.getByRole("radio", { name: "All tasks" }).click();
+      await taskViewTab(meiPage, "All tasks").click();
       await expect(meiPage.getByText("Offline created task")).toBeVisible({ timeout: 20_000 });
       await meiPage.getByText("Offline created task").click();
       await expect(meiPage.getByRole("textbox", { name: "Description" })).toContainText(

@@ -1,13 +1,9 @@
 import {
-  canBeTaskOwner,
-  TASK_PRIORITIES,
-  TASK_PRIORITY_LABELS,
-  type SubTaskDisplayMode,
+  taskStatusFilterFrom,
+  taskStatusFilterIds,
   type TaskListFilters,
-  type TaskListScope,
-  type TaskOrdering,
-  type TaskPriority,
   type TaskStatusRow,
+  type TaskViewLayout,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Columns3, List, ListFilter } from "lucide-react";
@@ -25,61 +21,55 @@ import {
   DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
-import type { useTaskGrouping } from "./task-display-preferences.ts";
-import { TaskFilterButton, type FilterChoice } from "./task-filter-button.tsx";
-import { TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
+import type { TaskGroupingPreferences } from "./task-display-preferences.ts";
+import { TaskFilterButton } from "./task-filter-button.tsx";
+import { taskFilterChoices } from "./task-filter-choices.tsx";
 import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
-import { DUE_DATE_OPTIONS, FILTER_CHIP_CLASS, toggleInArray } from "./task-list-filters.ts";
-import { TaskProjectOptions } from "./task-project-picker.tsx";
+import { FILTER_CHIP_CLASS, hasActiveTaskFilters } from "./task-list-filters.ts";
 import { TaskStatusFilterButton } from "./task-status-filter.tsx";
+import type { TaskViewActions } from "./task-view-actions.ts";
+import type { TaskViewFormTarget } from "./task-view-form.tsx";
+import { TaskViewSaveControls } from "./task-view-save.tsx";
+import { TaskViewTabs } from "./task-view-tabs.tsx";
+import type { OpenTaskView } from "./use-task-view.ts";
 
 export { hasActiveTaskFilters } from "./task-list-filters.ts";
 
-export type TaskLayout = "list" | "kanban";
-
 export interface TaskListToolbarProps {
-  readonly scope: TaskListScope;
-  readonly onScopeChange: (scope: TaskListScope) => void;
-  readonly showViewSwitch: boolean;
-  readonly filters: TaskListFilters;
+  readonly view: OpenTaskView;
+  /** Absent for someone who may look at Views but not change them. */
+  readonly viewActions: TaskViewActions | undefined;
   readonly onFiltersChange: (filters: TaskListFilters) => void;
+  readonly onLayoutChange: (layout: TaskViewLayout) => void;
+  readonly workspaceName: string;
+  readonly currentAccountId: string | null;
   readonly statuses: readonly TaskStatusRow[];
   readonly statusCounts?: ReadonlyMap<string, number> | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
-  readonly groupingPreferences: ReturnType<typeof useTaskGrouping>;
-  readonly ordering: TaskOrdering;
-  readonly onOrderingChange: (ordering: TaskOrdering) => void;
+  readonly groupingPreferences: TaskGroupingPreferences;
   readonly isProjectList: boolean;
-  readonly layout: TaskLayout;
-  readonly subTasks: SubTaskDisplayMode;
-  readonly onSubTasksChange: (mode: SubTaskDisplayMode) => void;
-  readonly onLayoutChange: (layout: TaskLayout) => void;
-  readonly labelFilter?: TaskLabelFilterOptions | undefined;
+  readonly labelFilter: TaskLabelFilterOptions;
 }
 
 export function TaskListToolbar({
-  scope,
-  onScopeChange,
-  showViewSwitch,
-  filters,
+  view,
+  viewActions,
   onFiltersChange,
+  onLayoutChange,
+  workspaceName,
+  currentAccountId,
   statuses,
   statusCounts,
   members,
   openCount,
   projects,
   groupingPreferences,
-  ordering,
-  onOrderingChange,
   isProjectList,
-  layout,
-  subTasks,
-  onSubTasksChange,
-  onLayoutChange,
   labelFilter,
 }: TaskListToolbarProps) {
+  const { filters, layout, ordering, subTasks } = view.definition;
   const {
     grouping,
     swimlanes,
@@ -87,193 +77,60 @@ export function TaskListToolbar({
     availableLabelGroups,
     showCompleted,
     showEmptyColumns,
-    saveGrouping,
   } = groupingPreferences;
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const [statusOpen, setStatusOpen] = useState(false);
-  const ownerNames = (filters.ownerIds ?? []).map((id) =>
-    id === null
-      ? "Unassigned"
-      : (members.find((member) => member.accountId === id)?.name ?? "Former member"),
-  );
-  const priorityNames = (filters.priorities ?? []).map(
-    (priority) => TASK_PRIORITY_LABELS[priority],
-  );
-  const activeDueOption = DUE_DATE_OPTIONS.find((item) => item.value === filters.dueDate);
-  const projectName = projects.find((project) => project.id === filters.projectIds?.[0])?.name;
-  const eligibleOwners = members.filter((member) => canBeTaskOwner(member.role));
-
-  const choices: FilterChoice[] = [
-    {
-      name: "Owner",
-      summary: ownerNames.join(", "),
-      clear: () => onFiltersChange({ ...filters, ownerIds: undefined }),
-      items: (
-        <>
-          <DropdownMenuItem
-            onSelect={(event) => {
-              event.preventDefault();
-              onFiltersChange({
-                ...filters,
-                ownerIds: toggleInArray<string | null>(filters.ownerIds, null),
-              });
-            }}
-            selected={filters.ownerIds?.includes(null) ?? false}
-          >
-            <TaskOwnerAvatar name={null} size="xs" withRole={false} />
-            <span className="flex-1">Unassigned</span>
-          </DropdownMenuItem>
-          {eligibleOwners.map((member) => {
-            const selected = filters.ownerIds?.includes(member.accountId) ?? false;
-            return (
-              <DropdownMenuItem
-                key={member.accountId}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  onFiltersChange({
-                    ...filters,
-                    ownerIds: toggleInArray<string | null>(filters.ownerIds, member.accountId),
-                  });
-                }}
-                selected={selected}
-              >
-                <TaskOwnerAvatar name={member.name} size="xs" withRole={false} />
-                <span className="flex-1 truncate">
-                  {member.name}
-                  {member.you ? " (you)" : ""}
-                </span>
-              </DropdownMenuItem>
-            );
-          })}
-        </>
-      ),
-    },
-    {
-      name: "Priority",
-      summary: priorityNames.join(", "),
-      clear: () => onFiltersChange({ ...filters, priorities: undefined }),
-      items: (
-        <>
-          {TASK_PRIORITIES.map((priority: TaskPriority) => {
-            const selected = filters.priorities?.includes(priority) ?? false;
-            return (
-              <DropdownMenuItem
-                key={priority}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  onFiltersChange({
-                    ...filters,
-                    priorities: toggleInArray(filters.priorities, priority),
-                  });
-                }}
-                selected={selected}
-              >
-                <TaskPriorityIcon priority={priority} size="sm" withRole={false} />
-                <span className="flex-1">{TASK_PRIORITY_LABELS[priority]}</span>
-              </DropdownMenuItem>
-            );
-          })}
-        </>
-      ),
-    },
-    {
-      name: "Due date",
-      summary: activeDueOption?.label,
-      clear: () => onFiltersChange({ ...filters, dueDate: undefined }),
-      items: (
-        <>
-          {DUE_DATE_OPTIONS.map((option) => {
-            const selected = filters.dueDate === option.value;
-            return (
-              <DropdownMenuItem
-                key={option.value}
-                onSelect={() => {
-                  onFiltersChange({
-                    ...filters,
-                    dueDate: selected ? undefined : option.value,
-                  });
-                }}
-                selected={selected}
-              >
-                <span className="flex-1">{option.label}</span>
-              </DropdownMenuItem>
-            );
-          })}
-        </>
-      ),
-    },
-  ];
-  if (!isProjectList && projects.length > 0) {
-    choices.push({
-      name: "Project",
-      summary: projectName,
-      clear: () => onFiltersChange({ ...filters, projectIds: undefined }),
-      items: (
-        <TaskProjectOptions
-          projects={projects}
-          projectId={filters.projectIds?.[0] ?? null}
-          onChange={(id) => onFiltersChange({ ...filters, projectIds: id ? [id] : undefined })}
-          emptyLabel="Any Project"
-          keepOpenOnSelect
-        />
-      ),
-    });
-  }
+  const [viewForm, setViewForm] = useState<TaskViewFormTarget | null>(null);
+  // A picker opened from the Filter menu hangs on a chip that may be gone when it closes.
+  const restoreMenuFocus = () => {
+    if (!openedFromMenu.current) return false;
+    openedFromMenu.current = false;
+    menuTrigger.current?.focus();
+    return true;
+  };
+  const choices = taskFilterChoices({
+    filters,
+    onFiltersChange,
+    members,
+    currentAccountId,
+    projects: isProjectList ? undefined : projects,
+  });
   const statusFilter = {
     statuses,
     counts: statusCounts ?? new Map<string, number>(),
-    value: filters.statusIds,
+    value: taskStatusFilterIds(filters, statuses),
     open: statusOpen,
     onOpenChange: setStatusOpen,
     onChange: (statusIds: readonly string[] | undefined) =>
-      onFiltersChange({ ...filters, statusIds }),
-    onClear: () => onFiltersChange({ ...filters, statusIds: undefined }),
+      onFiltersChange({ ...filters, ...taskStatusFilterFrom(statusIds, statuses) }),
+    onClear: () => onFiltersChange({ ...filters, statusIds: undefined, categories: undefined }),
   };
+  // A built-in View says what it shows by its name. Any other filter stands in a second row.
+  const secondRow =
+    view.changed ||
+    statusOpen ||
+    labelFilter.open ||
+    ((isProjectList || view.open.saved !== undefined) && hasActiveTaskFilters(filters));
 
   return (
-    <div className="@container">
+    <div data-slot="task-list-toolbar" className="@container flex-none">
       <header
         data-slot="task-list-header"
-        role="toolbar"
-        aria-label="Filters"
-        className="flex h-12 min-w-0 flex-none items-center gap-1.5 pr-3 pl-4"
+        className="flex h-12 min-w-0 items-center gap-1.5 pr-3 pl-3"
       >
-        {showViewSwitch && (
-          <div role="radiogroup" aria-label="View" className={cn(SEGMENT_GROUP_CLASS, "mr-1.5")}>
-            {(["mine", "all"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={scope === option}
-                onClick={() => onScopeChange(option)}
-                className={segmentClass(scope === option, "px-3")}
-              >
-                {option === "mine" ? "My tasks" : "All tasks"}
-              </button>
-            ))}
-          </div>
+        {isProjectList ? (
+          <span className="flex-1" />
+        ) : (
+          <TaskViewTabs
+            view={view}
+            actions={viewActions}
+            workspaceName={workspaceName}
+            currentAccountId={currentAccountId}
+            form={viewForm}
+            onFormChange={setViewForm}
+          />
         )}
-        <div className="flex min-w-0 items-center gap-1.5">
-          {choices.map((choice) => (
-            <Fragment key={choice.name}>
-              <TaskFilterButton choice={choice} />
-              {choice.name === "Owner" && <TaskStatusFilterButton options={statusFilter} />}
-            </Fragment>
-          ))}
-          {labelFilter && (
-            <TaskLabelFilterButton
-              options={labelFilter}
-              restoreFocus={() => {
-                if (!openedFromMenu.current) return false;
-                openedFromMenu.current = false;
-                menuTrigger.current?.focus();
-                return true;
-              }}
-            />
-          )}
-        </div>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
@@ -289,7 +146,7 @@ export function TaskListToolbar({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            align="start"
+            align="end"
             aria-label="Filter Tasks"
             onCloseAutoFocus={(event) => {
               if (openedFromMenu.current) event.preventDefault();
@@ -306,23 +163,27 @@ export function TaskListToolbar({
                   </DropdownMenuPortal>
                 </DropdownMenuSub>
                 {choice.name === "Owner" && (
-                  <DropdownMenuItem onSelect={() => setStatusOpen(true)}>Status</DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      openedFromMenu.current = true;
+                      setStatusOpen(true);
+                    }}
+                  >
+                    Status
+                  </DropdownMenuItem>
                 )}
               </Fragment>
             ))}
-            {labelFilter && (
-              <DropdownMenuItem
-                onSelect={() => {
-                  openedFromMenu.current = true;
-                  labelFilter.onOpenChange(true);
-                }}
-              >
-                Labels
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem
+              onSelect={() => {
+                openedFromMenu.current = true;
+                labelFilter.onOpenChange(true);
+              }}
+            >
+              Labels
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <span className="flex-1" />
         <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
           {String(openCount)} open
         </span>
@@ -349,13 +210,13 @@ export function TaskListToolbar({
         </div>
         <TaskDisplayMenu
           ordering={ordering}
-          onOrderingChange={onOrderingChange}
+          onOrderingChange={(next) => view.change({ ordering: next })}
           grouping={grouping}
           swimlanes={swimlanes}
-          onSwimlanesChange={(next) => saveGrouping({ swimlanes: next })}
+          onSwimlanesChange={(next) => view.change({ swimlanes: next })}
           layout={layout}
           showEmptyColumns={showEmptyColumns}
-          onShowEmptyColumnsChange={(next) => saveGrouping({ showEmptyColumns: next })}
+          onShowEmptyColumnsChange={(next) => view.change({ showEmptyColumns: next })}
           groups={availableLabelGroups}
           showProject={!isProjectList || layout === "kanban"}
           showCompleted={
@@ -363,12 +224,37 @@ export function TaskListToolbar({
               ? showCompleted
               : undefined
           }
-          onShowCompletedChange={(next) => saveGrouping({ showCompleted: next })}
-          onGroupingChange={(next) => saveGrouping({ grouping: next })}
+          onShowCompletedChange={(next) => view.change({ showCompleted: next })}
+          onGroupingChange={(next) => view.change({ grouping: next })}
           subTasks={subTasks}
-          onSubTasksChange={onSubTasksChange}
+          onSubTasksChange={(next) => view.change({ subTasks: next })}
         />
       </header>
+      {secondRow && (
+        <div
+          role="toolbar"
+          aria-label="Filters"
+          className="flex min-h-9 flex-wrap items-center gap-1.5 px-4 pb-2"
+        >
+          {choices.map((choice) => (
+            <Fragment key={choice.name}>
+              <TaskFilterButton choice={choice} />
+              {choice.name === "Owner" && (
+                <TaskStatusFilterButton options={statusFilter} restoreFocus={restoreMenuFocus} />
+              )}
+            </Fragment>
+          ))}
+          <TaskLabelFilterButton options={labelFilter} restoreFocus={restoreMenuFocus} />
+          <span className="flex-1" />
+          {view.changed && !isProjectList && (
+            <TaskViewSaveControls
+              view={view}
+              actions={viewActions}
+              onSaveAs={() => setViewForm({ kind: "create" })}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

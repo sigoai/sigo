@@ -7,6 +7,7 @@ import {
   documentLink,
   projectLink,
   taskLink,
+  taskViewLink,
   workspaceLabelTasksLink,
   workspacesLink,
 } from "../workspaces/workspaces-links.ts";
@@ -35,6 +36,8 @@ export function paletteLink(ref: ItemRef, taskKey: (taskId: string) => string | 
       return taskLink(ref.workspaceId, taskKey(ref.taskId) ?? ref.taskId);
     case "label":
       return workspaceLabelTasksLink(ref.workspaceId, ref.labelId);
+    case "task-view":
+      return taskViewLink(ref.workspaceId, ref.viewId);
     case "bot":
       return botLink(ref.environmentId, ref.botId);
     case "settings-page": {

@@ -4,9 +4,11 @@ import {
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASK_LABELS_COLLECTION,
+  TASK_VIEWS_COLLECTION,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
+  type TaskViewRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -136,6 +138,7 @@ export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
+  readonly views?: readonly TaskViewRow[];
   readonly role?: WorkspaceRole;
   readonly connectWebSocket?: OpenWorkspaceSyncSessionOptions["connectWebSocket"];
 }): Promise<{
@@ -161,6 +164,7 @@ export async function createSeededSession(options: {
           [TASK_STATUSES_COLLECTION]: options.statuses ?? DEFAULT_TASK_STATUSES,
           [TASKS_COLLECTION]: options.tasks,
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
+          [TASK_VIEWS_COLLECTION]: options.views ?? [],
         },
       }),
       saveSnapshot: async () => undefined,
@@ -169,6 +173,8 @@ export async function createSeededSession(options: {
     },
     outbox: {
       enqueue: async (input) => {
+        // A View change stays pending, which keeps showing it as the person made it.
+        if (input.type.startsWith("taskViews.")) return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"
             ? (input.payload as Record<string, unknown>)

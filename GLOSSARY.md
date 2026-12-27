@@ -439,6 +439,10 @@ _Avoid_: Rank, position, sort order, custom order
 The place of a Sub-task among the other sub-tasks of the same parent, shared by everyone and shown wherever a parent lists its sub-tasks.
 _Avoid_: Sibling order, sort key
 
+**Task view**:
+A named way to look at the Tasks of a Workspace: which ones show, and how they are laid out, grouped, and sorted. Every Workspace has the built-in `All tasks`, `My tasks`, `Active`, and `Backlog`; people add their own. A Task view is private to its creator or shared with the Workspace, and it never changes a Task. What someone changes on one without saving is theirs alone, on that device ([Design Decision 0214](./docs/design/decisions/0214-task-views.md)). UI copy says `View`.
+_Avoid_: Saved filter, board, perspective, smart list
+
 **Kanban column**:
 One value of the Kanban grouping property, such as one status, priority, owner, label, or Project, plus a `No <property>` column where the property can be empty. Moving a Task to another column sets that property; the label column swaps one label for another.
 _Avoid_: Lane, bucket, board column

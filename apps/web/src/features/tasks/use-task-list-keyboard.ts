@@ -1,3 +1,4 @@
+import type { TaskViewLayout } from "@sigo/tasks/contract";
 import { useEffect, useEffectEvent } from "react";
 
 import { taskOccurrence, type VirtualListItem } from "./task-list-items.ts";
@@ -6,7 +7,6 @@ import type {
   ActiveTaskRow,
   TaskListRowState,
 } from "./task-list-row-state.ts";
-import type { TaskLayout } from "./task-list-toolbar.tsx";
 import type { taskManualOrderActions } from "./task-manual-order.ts";
 import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
 import type { useTaskBulkActions } from "./use-task-bulk-actions.ts";
@@ -41,7 +41,7 @@ export function handleTaskSelectionShortcut(
 interface UseTaskListKeyboardOptions {
   readonly canMutate: boolean;
   readonly newTaskOpen: boolean;
-  readonly layout: TaskLayout;
+  readonly layout: TaskViewLayout;
   readonly projectId: string | undefined;
   readonly flatItems: readonly VirtualListItem[];
   readonly getRowOrder: () => TaskListRowOrder;

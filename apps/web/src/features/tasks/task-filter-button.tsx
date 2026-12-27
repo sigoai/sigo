@@ -1,4 +1,4 @@
-import { ChevronDown, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../../ui/index.ts";
@@ -13,14 +13,10 @@ export interface FilterChoice {
 
 export function TaskFilterButton({ choice }: { readonly choice: FilterChoice }) {
   const { name, summary, clear, items } = choice;
-  const label = summary ? `${name} ${summary}` : name;
+  if (!summary) return null;
+  const label = `${name} ${summary}`;
   return (
-    <div
-      className={cn(
-        "min-w-0 items-center",
-        summary ? "flex rounded-capsule bg-fill-selected" : "hidden flex-none @min-[56rem]:flex",
-      )}
-    >
+    <div className="flex min-w-0 items-center rounded-capsule bg-fill-selected">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
@@ -29,18 +25,11 @@ export function TaskFilterButton({ choice }: { readonly choice: FilterChoice }) 
             title={label}
             className={cn(
               FILTER_CHIP_CLASS,
-              "min-w-0 whitespace-nowrap",
-              summary
-                ? "gap-1 bg-transparent pr-1 text-fg"
-                : "bg-fill-regular text-fg-muted hover:bg-fill-hover",
+              "min-w-0 gap-1 bg-transparent pr-1 whitespace-nowrap text-fg",
             )}
           >
-            <span className={summary ? "text-fg-muted" : undefined}>{name}</span>
-            {summary ? (
-              <span className="truncate font-medium">{summary}</span>
-            ) : (
-              <ChevronDown aria-hidden="true" className="size-2.5 flex-none text-fg-subtle" />
-            )}
+            <span className="text-fg-muted">{name}</span>
+            <span className="truncate font-medium">{summary}</span>
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -51,16 +40,14 @@ export function TaskFilterButton({ choice }: { readonly choice: FilterChoice }) 
           {items}
         </DropdownMenuContent>
       </DropdownMenu>
-      {summary && (
-        <button
-          type="button"
-          aria-label={`Clear the ${name} filter`}
-          onClick={clear}
-          className="mr-0.5 grid size-5.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          <X aria-hidden="true" className="size-2.5" />
-        </button>
-      )}
+      <button
+        type="button"
+        aria-label={`Clear the ${name} filter`}
+        onClick={clear}
+        className="mr-0.5 grid size-5.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <X aria-hidden="true" className="size-2.5" />
+      </button>
     </div>
   );
 }

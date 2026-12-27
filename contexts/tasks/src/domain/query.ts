@@ -16,6 +16,7 @@ import {
   addTaskLabelCounts,
   compileTaskLabelFilter,
   normalizeTaskLabelFilter,
+  requiresMissingTaskLabel,
   taskLabelMembership,
   type TaskLabelFilter,
   type TaskLabelFilterOption,
@@ -27,20 +28,24 @@ import {
   type TaskListPresentationRow,
 } from "./task-list-rows.ts";
 import { compareTasksByOrdering, type TaskOrdering } from "./task-ordering.ts";
+import { taskStatusFilterIds } from "./task-status-filter.ts";
 
-// Fast local-replica Task query engine: scope (My tasks / All tasks), filters, category grouping,
+// Fast local-replica Task query engine: filters, category grouping,
 // within-group priority sorting, and identifier/title/description search with match snippets.
 // Designed to stay well under the 50 ms budget over 10,000 Tasks (Decision 0124).
 
-export type TaskListScope = "all" | "mine";
+/** Owner filter value that stands for the person who looks, so one View works for everyone. */
+export const TASK_OWNER_ME = "me";
 
 export type TaskDueDateFilter = "overdue" | "due_soon" | "has_due_date" | "no_due_date";
 
 export interface TaskListFilters {
+  /** Tasks in one of these statuses, or in a status of one of `categories`. */
   readonly statusIds?: readonly string[] | undefined;
   readonly categories?: readonly TaskStatusCategory[] | undefined;
   readonly priorities?: readonly TaskPriority[] | undefined;
   readonly projectIds?: readonly string[] | undefined;
+  /** Account ids, `TASK_OWNER_ME`, or `null` for unassigned Tasks. */
   readonly ownerIds?: readonly (string | null)[] | undefined;
   readonly dueDate?: TaskDueDateFilter | undefined;
   readonly labels?: TaskLabelFilter | undefined;
@@ -76,7 +81,6 @@ export interface QueryTasksOptions {
   readonly tasks: readonly TaskRow[];
   readonly ordering?: TaskOrdering | undefined;
   readonly statuses?: readonly TaskStatusRow[] | undefined;
-  readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
@@ -117,10 +121,11 @@ export function selectTaskRows(
         .map((entry) => entry.id)
     : undefined;
   if (statusIds?.length === 0) return [];
-  const owner = filters.owner === "me" ? accountId : filters.owner;
+  const { owner } = filters;
   return queryTasks({
     tasks,
     statuses,
+    currentAccountId: accountId,
     filters: {
       statusIds,
       priorities: filters.priority ? [filters.priority] : undefined,
@@ -305,16 +310,24 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const unknownStatuses = new Map<string, TaskStatusRow>();
 
   const filters = options.filters;
-  const scope = options.scope ?? "all";
   const currentAccountId = options.currentAccountId ?? null;
-  const statusIdSet = resolveTaskStatusFilterSet(filters?.statusIds, statusById);
-  const categorySet =
-    filters?.categories && filters.categories.length > 0 ? new Set(filters.categories) : null;
+  const statusFilterIds = taskStatusFilterIds(filters, statuses);
+  // A category without any status left matches nothing rather than everything.
+  const statusIdSet =
+    resolveTaskStatusFilterSet(statusFilterIds, statusById) ??
+    (filters?.categories?.length ? new Set<string>() : null);
   const prioritySet =
     filters?.priorities && filters.priorities.length > 0 ? new Set(filters.priorities) : null;
   const projectIdSet = filters?.projectIds?.length ? new Set(filters.projectIds) : null;
   const ownerIdSet =
-    filters?.ownerIds && filters.ownerIds.length > 0 ? new Set(filters.ownerIds) : null;
+    filters?.ownerIds && filters.ownerIds.length > 0
+      ? new Set(
+          // Without an account nobody is "me", which matches no owner.
+          filters.ownerIds.map((id) =>
+            id === TASK_OWNER_ME ? (currentAccountId ?? TASK_OWNER_ME) : id,
+          ),
+        )
+      : null;
   const dueDateFilter = filters?.dueDate;
   const { todayIso, soonEndIso } =
     dueDateFilter !== undefined
@@ -337,10 +350,12 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
       ? normalizeTaskLabelFilter(filters.labels, labelIndex)
       : undefined;
   const matchesLabels =
-    selectedLabels &&
-    selectedLabels.any.length + selectedLabels.all.length + selectedLabels.none.length > 0
-      ? compileTaskLabelFilter(selectedLabels)
-      : undefined;
+    labelIndex && filters?.labels && requiresMissingTaskLabel(filters.labels, labelIndex)
+      ? () => false
+      : selectedLabels &&
+          selectedLabels.any.length + selectedLabels.all.length + selectedLabels.none.length > 0
+        ? compileTaskLabelFilter(selectedLabels)
+        : undefined;
   let totalCount = 0;
   let openCount = 0;
 
@@ -350,9 +365,6 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (!task || task.deletedAt !== null) continue;
     if (options.list?.subTasks === "hidden" && task.parentTaskId !== null) continue;
 
-    if (scope === "mine" && (currentAccountId === null || task.ownerId !== currentAccountId)) {
-      continue;
-    }
     let group = groupById.get(task.statusId);
     if (group === undefined) {
       const resolved = resolveTaskStatus(task.statusId, statusById);
@@ -384,7 +396,6 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     }
 
     const category: TaskStatusCategory = status.category;
-    if (categorySet !== null && !categorySet.has(category)) continue;
 
     const match = hasSearch ? matchTaskSearch(task, normalizedSearch, searchTokens) : null;
     if (hasSearch && match === null) continue;

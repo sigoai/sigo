@@ -50,18 +50,19 @@ export function TaskLabelFilterButton({
   const { value, labels, groups, onClear, open, onOpenChange } = options;
   const labelsById = new Map(labels.map((label) => [label.id, label]));
   const summary: ReactNode[] = [];
+  type SummaryLabel = LabelOption | { readonly name: string; readonly id: string };
   const modeTitles: string[] = [];
   const activeModes = TASK_LABEL_MATCH_MODES.filter((mode) => value[mode].length > 0);
   for (const mode of activeModes) {
     const selected = value[mode].flatMap((id) => {
       const group = id !== null && typeof id !== "string" ? groups.get(id.groupId) : undefined;
-      const label: LabelOption | undefined =
+      const label: SummaryLabel =
         id === null
           ? noLabels
           : typeof id === "string"
-            ? labelsById.get(id)
-            : group && { name: group.name, id };
-      return label ? [label] : [];
+            ? (labelsById.get(id) ?? { name: "Deleted label", id })
+            : { name: group?.name ?? "Deleted label group", id };
+      return [label];
     });
     if (selected.length === 0) continue;
     modeTitles.push(matches[mode] + " " + selected.map(({ name }) => name).join(" "));
@@ -84,17 +85,14 @@ export function TaskLabelFilterButton({
     );
   }
   const active = modeTitles.length > 0;
+  if (!active && !open) return null;
   const title = active ? "Labels " + modeTitles.join(", ") : "Labels";
 
   return (
     <div
       className={cn(
         "min-w-0 items-center",
-        active
-          ? "flex rounded-capsule bg-fill-selected"
-          : open
-            ? "flex flex-none"
-            : "hidden flex-none @min-[56rem]:flex",
+        active ? "flex rounded-capsule bg-fill-selected" : "flex flex-none",
       )}
     >
       <Popover open={open} onOpenChange={onOpenChange}>

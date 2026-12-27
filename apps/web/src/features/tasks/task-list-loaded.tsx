@@ -1,17 +1,9 @@
-import {
-  EMPTY_TASK_LABEL_FILTER,
-  type TaskListFilters,
-  type TaskListScope,
-} from "@sigo/tasks/contract";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ALL_TASKS_VIEW, type TaskListFilters } from "@sigo/tasks/contract";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
-import {
-  useTaskGrouping,
-  useTaskDisplayPreferences,
-  useTaskOrdering,
-} from "./task-display-preferences.ts";
+import { taskGroupingPreferences, useCollapsedTasks } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-first-load.tsx";
@@ -23,13 +15,14 @@ import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { taskViewActions } from "./task-view-actions.ts";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
-import { useTaskListState } from "./use-task-list-state.ts";
+import { useTaskView } from "./use-task-view.ts";
 import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
@@ -38,12 +31,8 @@ export function TaskListLoaded({
   onOpenProject,
   fixedProjectId,
   now: fixedNow,
-  initialScope,
-  linkedLabelId,
-  linkedStatusId,
-  onClearLinkedLabel,
-  onClearLinkedStatus,
 }: TaskListViewProps) {
+  const ctx = useWorkspaceTasksSession();
   const {
     workspace,
     session,
@@ -54,73 +43,61 @@ export function TaskListLoaded({
     toastNotice,
     newTaskOpen,
     openNewTask,
-    taskProjectFilterId,
-    setTaskProjectFilterId,
     updateTask,
     deleteTask,
     undoLast,
     recordWorkspaceUndo,
     dismissToast,
-  } = useWorkspaceTasksSession();
+  } = ctx;
   const syncProblem = useWorkspaceSyncProblem();
 
   const labels = useWorkspaceTaskLabels();
-  const {
-    scope,
-    setScope,
-    filters,
-    setFilters,
-    closedOverrides,
-    setClosedOverrides,
-    layout,
-    setLayout,
-  } = useTaskListState({ linkedLabelId, linkedStatusId, initialScope, canMutate });
-  const labelState = useTaskListLabelFilter({
-    accountId: currentAccountId,
-    workspaceId: workspace.id,
-    projectId: fixedProjectId,
-    linkedLabelId,
-    labels,
-  });
-  const groupingPreferences = useTaskGrouping(
-    currentAccountId,
-    workspace.id,
-    fixedProjectId,
-    labels.groups,
+  const view = useTaskView(fixedProjectId);
+  const { definition } = view;
+  const { layout, ordering, subTasks } = definition;
+  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map(),
   );
-  const { grouping, swimlanes, groupByLabel, showCompleted, saveGrouping } = groupingPreferences;
-  const display = useTaskDisplayPreferences();
-  const { ordering, setOrdering } = useTaskOrdering(currentAccountId, workspace.id);
-  const { projects, projectsById, filterId } = useTaskListProjects(
-    session,
-    linkedLabelId === undefined && linkedStatusId === undefined ? taskProjectFilterId : undefined,
-  );
-  const projectId = fixedProjectId ?? filterId;
+  const labelState = useTaskListLabelFilter(definition.filters.labels, labels);
+  const groupingPreferences = taskGroupingPreferences(definition, labels.groups);
+  const { grouping, swimlanes, groupByLabel, showCompleted } = groupingPreferences;
+  const { collapsedTaskIds, toggleTask } = useCollapsedTasks();
+  const { projects, projectsById } = useTaskListProjects(session);
   const isProjectList = fixedProjectId !== undefined;
   // The filtered collection reads filter identity to retain its projection on row focus.
-  const displayFilters = useMemo(
-    () => ({
-      ...filters,
-      labels: labelState.filter,
-      projectIds: filterId && !fixedProjectId ? [filterId] : undefined,
-    }),
-    [filters, labelState.filter, filterId, fixedProjectId],
+  const filters = useMemo(
+    () =>
+      fixedProjectId === undefined
+        ? definition.filters
+        : { ...definition.filters, projectIds: [fixedProjectId] },
+    [definition.filters, fixedProjectId],
   );
+  const [projectFilterId] = filters.projectIds ?? [];
+  const projectId =
+    projectFilterId && projectsById.has(projectFilterId) ? projectFilterId : undefined;
 
-  function changeFilters({ projectIds, labels: nextLabels, ...next }: TaskListFilters) {
+  // A View brings its own folds: what was opened by hand in another one does not carry over.
+  const [foldsOf, setFoldsOf] = useState(view.open.id);
+  if (foldsOf !== view.open.id) {
+    setFoldsOf(view.open.id);
     setClosedOverrides(new Map());
-    setFilters(next);
-    labelState.save(nextLabels ?? EMPTY_TASK_LABEL_FILTER);
-    onClearLinkedLabel?.();
-    onClearLinkedStatus?.();
-    if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
   }
+  function changeFilters(next: TaskListFilters) {
+    setClosedOverrides(new Map());
+    view.change({ filters: next });
+  }
+  const leaveMissingView = useEffectEvent(() => {
+    ctx.showInfoToast(
+      "That View is not available",
+      "It was deleted, or only its creator can see it.",
+    );
+    void view.select(ALL_TASKS_VIEW.id);
+  });
+  // Another member can delete or hide the open View at any time, also while it is on the screen.
+  useEffect(() => {
+    if (view.missing) leaveMissingView();
+  }, [view.missing]);
   const rowState = useTaskListRowState();
-
-  const effectiveScope: TaskListScope =
-    canMutate && !isProjectList && linkedLabelId === undefined && linkedStatusId === undefined
-      ? scope
-      : "all";
 
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
@@ -130,26 +107,28 @@ export function TaskListLoaded({
   }, [fixedNow]);
   const now = fixedNow ?? clockNow;
   const filtered = useTaskListQuery(session, {
-    scope: effectiveScope,
     ordering,
     groupByLabel,
     layout,
-    display,
+    subTasks,
+    collapsedTaskIds,
     currentAccountId,
     labelState,
-    filters: displayFilters,
-    projectId,
+    filters,
     now,
   });
   const { tasksById, progressByParent, statusById } = filtered;
-  const hasFilters = hasActiveTaskFilters(displayFilters);
+  // A built-in View is named after what it shows; only what someone added to it counts as a filter.
+  const hasFilters =
+    (view.changed || view.open.saved !== undefined) && hasActiveTaskFilters(definition.filters);
   const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
   const closedCount = filtered.totalCount - filtered.openCount;
   const { columns, menuColumns, lanes, rows } = useTaskListProjection({
     filtered,
     preferences: groupingPreferences,
+    filters,
     ordering,
-    presentation: { subTasks: display.subTasks, collapsedTaskIds: display.collapsedTaskIds },
+    presentation: { subTasks, collapsedTaskIds },
     layout,
     labels,
     members,
@@ -226,7 +205,7 @@ export function TaskListLoaded({
   if (tasksById.size === 0 && syncProblem) return <WorkspaceSyncProblem kind={syncProblem} />;
 
   // Empty Workspace (no non-deleted Tasks at all).
-  if (tasksById.size === 0 && !isProjectList && !hasFilters) {
+  if (tasksById.size === 0 && !isProjectList) {
     return (
       <WorkspaceTaskListEmptyView
         onNewTask={canMutate ? () => openNewTask(undefined, projectId) : undefined}
@@ -240,28 +219,18 @@ export function TaskListLoaded({
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col [&:has([data-task-board-dragging])_[data-slot=task-bulk-bar]]:invisible">
       <TaskListToolbar
-        scope={effectiveScope}
-        onScopeChange={(next) => {
-          setClosedOverrides(new Map());
-          setScope(next);
-          if (linkedLabelId !== undefined || linkedStatusId !== undefined)
-            changeFilters(displayFilters);
-        }}
-        showViewSwitch={canMutate && !isProjectList}
-        filters={displayFilters}
+        view={view}
+        viewActions={canMutate ? taskViewActions(ctx, view) : undefined}
         onFiltersChange={changeFilters}
-        projects={projects}
-        groupingPreferences={groupingPreferences}
-        ordering={ordering}
-        onOrderingChange={setOrdering}
-        isProjectList={isProjectList}
-        layout={layout}
-        subTasks={display.subTasks}
-        onSubTasksChange={display.setSubTasks}
         onLayoutChange={(next) => {
           bulk.clearSelection();
-          setLayout(next);
+          view.change({ layout: next });
         }}
+        workspaceName={workspace.name}
+        currentAccountId={currentAccountId}
+        projects={projects}
+        groupingPreferences={groupingPreferences}
+        isProjectList={isProjectList}
         statuses={filtered.statuses}
         statusCounts={filtered.statusCounts}
         members={members}
@@ -274,8 +243,8 @@ export function TaskListLoaded({
           groups: labels.groups,
           groupOptions: labelState.index?.groupOptions,
           counts: filtered.labelCounts,
-          onChange: (value) => changeFilters({ ...displayFilters, labels: value }),
-          onClear: () => changeFilters({ ...displayFilters, labels: undefined }),
+          onChange: (value) => changeFilters({ ...definition.filters, labels: value }),
+          onClear: () => changeFilters({ ...definition.filters, labels: undefined }),
         }}
       />
 
@@ -286,7 +255,7 @@ export function TaskListLoaded({
       )}
       {layout === "kanban" && filtered.totalCount > 0 ? (
         <TaskListKanban
-          viewKey={JSON.stringify([effectiveScope, projectId, displayFilters])}
+          viewKey={JSON.stringify([view.open.id, filters])}
           groupKey={JSON.stringify([grouping, swimlanes])}
           groups={filtered.groups}
           columns={columns}
@@ -309,18 +278,26 @@ export function TaskListLoaded({
           onChangeStatus={rowActions.handleChangeStatus}
           onMoveToEdge={manualOrder.moveToEdge}
           ordering={ordering}
-          onSwitchToManual={() => setOrdering("manual")}
+          onSwitchToManual={() => view.change({ ordering: "manual" })}
           onBoardMove={(positions) =>
             moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo)
           }
         />
       ) : flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
         <TaskListEmptyState
-          isProjectList={isProjectList}
-          hasFilters={hasFilters}
-          scope={effectiveScope}
+          reason={
+            labelState.missing
+              ? "deleted-label"
+              : hasFilters
+                ? "filters"
+                : isProjectList
+                  ? "project"
+                  : view.open.id === "mine"
+                    ? "mine"
+                    : "view"
+          }
           onClearFilters={() => changeFilters({})}
-          onShowAll={() => setScope("all")}
+          onShowAll={() => void view.select(ALL_TASKS_VIEW.id)}
         />
       ) : (
         <TaskListVirtualRows
@@ -333,7 +310,7 @@ export function TaskListLoaded({
             onBoardMove: (positions) =>
               moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo),
             expandClosed: (id) => setClosedOverrides((current) => new Map(current).set(id, true)),
-            onSwitchToManual: () => setOrdering("manual"),
+            onSwitchToManual: () => view.change({ ordering: "manual" }),
           }}
           selection={selection}
           completedFooter={
@@ -341,7 +318,7 @@ export function TaskListLoaded({
               ? {
                   count: closedCount,
                   shown: showCompleted,
-                  toggle: () => saveGrouping({ showCompleted: !showCompleted }),
+                  toggle: () => view.change({ showCompleted: !showCompleted }),
                 }
               : undefined
           }
@@ -371,7 +348,7 @@ export function TaskListLoaded({
             onOpenTask,
             deleteTask,
             moveToEdge: manualOrder.moveListSelection,
-            toggleTask: display.toggleTask,
+            toggleTask,
             ...rowActions,
           }}
         />

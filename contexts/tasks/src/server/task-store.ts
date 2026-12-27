@@ -65,6 +65,13 @@ import {
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
 import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
+import {
+  CREATE_TASK_VIEW_MUTATION,
+  DELETE_TASK_VIEW_MUTATION,
+  RESTORE_TASK_VIEW_MUTATION,
+  TASK_VIEWS_COLLECTION,
+  UPDATE_TASK_VIEW_MUTATION,
+} from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
@@ -125,6 +132,14 @@ import {
   readStoredTask,
   toTaskRow,
 } from "./task-store-schema.ts";
+import {
+  deletePrivateTaskViews,
+  handleCreateTaskView,
+  handleDeleteTaskView,
+  handleRestoreTaskView,
+  handleUpdateTaskView,
+  readTaskViews,
+} from "./task-view-store.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
@@ -197,6 +212,10 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
         [COMMENT_TASK_MUTATION]: handleCommentTask,
+        [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
+        [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
+        [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
+        [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
       }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
     ),
     queries: {
@@ -244,7 +263,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         },
       },
     ],
-    readSnapshot: (tx, workspaceKey) => {
+    readSnapshot: (tx, workspaceKey, accountId) => {
       const statusRows = readTaskStatuses(tx);
       const statuses = statusRows.length > 0 ? statusRows : [...DEFAULT_TASK_STATUSES];
 
@@ -269,6 +288,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       );
 
       return [
+        { collection: TASK_VIEWS_COLLECTION, items: readTaskViews(tx, accountId) },
         { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
         {
@@ -306,6 +326,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         });
       },
       onMemberRemoved: async (ctx, event) => {
+        await ctx.runSystemTransaction((txCtx) => deletePrivateTaskViews(txCtx, event.accountId));
         const affected = ctx.store.all(
           `SELECT ${TASK_SELECT_COLUMNS}
            FROM tasks

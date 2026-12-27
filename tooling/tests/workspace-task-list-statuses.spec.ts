@@ -15,6 +15,7 @@ import {
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -146,7 +147,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     await shot("all");
 
     // The Status filter picks any Started status and Next up; closed groups leave the list.
-    await page.getByRole("button", { name: "Status", exact: true }).click();
+    await openTaskFilter(page, "Status");
     const statusFilter = page.getByRole("dialog", { name: "Filter by status" });
     await statusFilter.getByRole("option", { name: /^Any Started status/ }).click();
     await statusFilter.getByRole("option", { name: "Next up, 1 Tasks" }).click();

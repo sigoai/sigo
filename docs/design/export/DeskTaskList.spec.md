@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:f49356df58645bab`
+- Source hash: `sha256:be9f392fcc4c01cd`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu | "all" |
+| `state` | enum | all / mine / empty / first-load / loading / loadError / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -79,6 +79,12 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-tasks-display / swimlanes, platform=web, width=wide | web | not-started | 0 |
 | state=all / board, platform=desktop, width=small | desktop | not-started | 0 |
 | state=all / board, platform=web, width=small | web | not-started | 0 |
+| state=view / view-changed, platform=desktop, width=wide / narrow | desktop | partial | 0 |
+| state=view-menu / view-new / view-gone / view-label-gone, platform=desktop, width=wide | desktop | partial | 0 |
+| state=view-more, platform=desktop, width=narrow | desktop | partial | 0 |
+| state=view / view-changed, platform=web, width=wide / narrow | web | partial | 0 |
+| state=view-menu / view-new / view-gone / view-label-gone, platform=web, width=wide | web | partial | 0 |
+| state=view-more, platform=web, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -376,6 +382,42 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=all, width=small | light | `DeskTaskList/platform-web__state-all__width-small.light.png` |
 | platform=web, state=board, width=small | dark | `DeskTaskList/platform-web__state-board__width-small.dark.png` |
 | platform=web, state=board, width=small | light | `DeskTaskList/platform-web__state-board__width-small.light.png` |
+| platform=desktop, state=view, width=wide | dark | `DeskTaskList/platform-desktop__state-view__width-wide.dark.png` |
+| platform=desktop, state=view, width=wide | light | `DeskTaskList/platform-desktop__state-view__width-wide.light.png` |
+| platform=desktop, state=view, width=narrow | dark | `DeskTaskList/platform-desktop__state-view__width-narrow.dark.png` |
+| platform=desktop, state=view, width=narrow | light | `DeskTaskList/platform-desktop__state-view__width-narrow.light.png` |
+| platform=desktop, state=view-changed, width=wide | dark | `DeskTaskList/platform-desktop__state-view-changed__width-wide.dark.png` |
+| platform=desktop, state=view-changed, width=wide | light | `DeskTaskList/platform-desktop__state-view-changed__width-wide.light.png` |
+| platform=desktop, state=view-changed, width=narrow | dark | `DeskTaskList/platform-desktop__state-view-changed__width-narrow.dark.png` |
+| platform=desktop, state=view-changed, width=narrow | light | `DeskTaskList/platform-desktop__state-view-changed__width-narrow.light.png` |
+| platform=desktop, state=view-menu, width=wide | dark | `DeskTaskList/platform-desktop__state-view-menu__width-wide.dark.png` |
+| platform=desktop, state=view-menu, width=wide | light | `DeskTaskList/platform-desktop__state-view-menu__width-wide.light.png` |
+| platform=desktop, state=view-new, width=wide | dark | `DeskTaskList/platform-desktop__state-view-new__width-wide.dark.png` |
+| platform=desktop, state=view-new, width=wide | light | `DeskTaskList/platform-desktop__state-view-new__width-wide.light.png` |
+| platform=desktop, state=view-gone, width=wide | dark | `DeskTaskList/platform-desktop__state-view-gone__width-wide.dark.png` |
+| platform=desktop, state=view-gone, width=wide | light | `DeskTaskList/platform-desktop__state-view-gone__width-wide.light.png` |
+| platform=desktop, state=view-label-gone, width=wide | dark | `DeskTaskList/platform-desktop__state-view-label-gone__width-wide.dark.png` |
+| platform=desktop, state=view-label-gone, width=wide | light | `DeskTaskList/platform-desktop__state-view-label-gone__width-wide.light.png` |
+| platform=desktop, state=view-more, width=narrow | dark | `DeskTaskList/platform-desktop__state-view-more__width-narrow.dark.png` |
+| platform=desktop, state=view-more, width=narrow | light | `DeskTaskList/platform-desktop__state-view-more__width-narrow.light.png` |
+| platform=web, state=view, width=wide | dark | `DeskTaskList/platform-web__state-view__width-wide.dark.png` |
+| platform=web, state=view, width=wide | light | `DeskTaskList/platform-web__state-view__width-wide.light.png` |
+| platform=web, state=view, width=narrow | dark | `DeskTaskList/platform-web__state-view__width-narrow.dark.png` |
+| platform=web, state=view, width=narrow | light | `DeskTaskList/platform-web__state-view__width-narrow.light.png` |
+| platform=web, state=view-changed, width=wide | dark | `DeskTaskList/platform-web__state-view-changed__width-wide.dark.png` |
+| platform=web, state=view-changed, width=wide | light | `DeskTaskList/platform-web__state-view-changed__width-wide.light.png` |
+| platform=web, state=view-changed, width=narrow | dark | `DeskTaskList/platform-web__state-view-changed__width-narrow.dark.png` |
+| platform=web, state=view-changed, width=narrow | light | `DeskTaskList/platform-web__state-view-changed__width-narrow.light.png` |
+| platform=web, state=view-menu, width=wide | dark | `DeskTaskList/platform-web__state-view-menu__width-wide.dark.png` |
+| platform=web, state=view-menu, width=wide | light | `DeskTaskList/platform-web__state-view-menu__width-wide.light.png` |
+| platform=web, state=view-new, width=wide | dark | `DeskTaskList/platform-web__state-view-new__width-wide.dark.png` |
+| platform=web, state=view-new, width=wide | light | `DeskTaskList/platform-web__state-view-new__width-wide.light.png` |
+| platform=web, state=view-gone, width=wide | dark | `DeskTaskList/platform-web__state-view-gone__width-wide.dark.png` |
+| platform=web, state=view-gone, width=wide | light | `DeskTaskList/platform-web__state-view-gone__width-wide.light.png` |
+| platform=web, state=view-label-gone, width=wide | dark | `DeskTaskList/platform-web__state-view-label-gone__width-wide.dark.png` |
+| platform=web, state=view-label-gone, width=wide | light | `DeskTaskList/platform-web__state-view-label-gone__width-wide.light.png` |
+| platform=web, state=view-more, width=narrow | dark | `DeskTaskList/platform-web__state-view-more__width-narrow.dark.png` |
+| platform=web, state=view-more, width=narrow | light | `DeskTaskList/platform-web__state-view-more__width-narrow.light.png` |
 
 ## Shared components
 
@@ -411,10 +453,53 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main aria-label=“{{workspaceName}} Tasks”
   - if `{{hasTasks}}`
     - div role=“toolbar” aria-label=“Tasks”
+      - nav aria-label=“Views”
+        - each `{{views}}` as `v`
+          - button aria-current=“{{v.on}}” type=“button”
+            - if `{{v.lock}}`
+              - span role=“img” aria-label=“Only you”
+                - svg
+            - “{{v.name}}”
+          - if `{{v.menu}}`
+            - button aria-label=“Actions for {{v.name}}” aria-expanded=“{{v.expanded}}” type=“button”
+              - svg
+          - if `{{v.actions}}`
+            - div role=“menu” aria-label=“Actions for {{v.name}}”
+              - each `{{v.actions}}` as `m`
+                - if `{{m.line}}`
+                  - div role=“separator”
+                - button role=“menuitem” type=“button” “{{m.name}}”
+      - if `{{more}}`
+        - button aria-expanded=“{{moreOpen}}” type=“button”
+          - “More”
+          - svg
+        - if `{{moreMenu}}`
+          - div role=“menu” aria-label=“More Views”
+            - each `{{moreMenu}}` as `m`
+              - button role=“menuitem” type=“button”
+                - “{{m.name}}”
+                - if `{{m.lock}}`
+                  - span role=“img” aria-label=“Only you”
+                    - svg
       - if `{{canOwn}}`
-        - div role=“radiogroup” aria-label=“View”
-          - each `{{views}}` as `v`
-            - button role=“radio” aria-checked=“{{v.on}}” type=“button” “{{v.name}}”
+        - button aria-label=“New View” aria-expanded=“{{formOpen}}” type=“button” title=“New View”
+          - svg
+        - if `{{form}}`
+          - div role=“dialog” aria-label=“New View”
+            - h2 “New View”
+            - p “Keeps the filters, layout and sorting you see now.”
+            - label
+              - “Name”
+              - “Payout bugs”
+            - div role=“radiogroup” aria-label=“Who sees it”
+              - “Who sees it”
+              - each `{{who}}` as `w`
+                - button role=“radio” aria-checked=“{{w.on}}” type=“button”
+                  - “{{w.name}}”
+                  - if `{{w.check}}`
+                    - svg
+            - button type=“button” “Cancel”
+            - button type=“button” “Create View”
       - button aria-expanded=“{{filterMenuOpen}}” type=“button”
         - svg
         - “Filter”
@@ -425,28 +510,37 @@ Only semantic elements, control flow (if / each) and component references are ke
               - svg
               - “{{m.name}}”
               - svg
-      - each `{{filters}}` as `f`
-        - div role=“group” aria-label=“{{f.aria}}”
-          - button aria-expanded=“{{f.expanded}}” type=“button”
-            - “{{f.label}}”
-            - each `{{f.values}}` as `v`
-              - if `{{v.match}}` “{{v.match}}”
-              - if `{{v.dot}}`
-              - if `{{v.s}}`
-                - svg
-              - “{{v.name}}”
-          - button aria-label=“Clear the {{f.label}} filter” type=“button”
-            - svg
-        - if `{{f.statusOpen}}`
-          - component **StatusPicker**
-        - if `{{f.labelsOpen}}`
-          - component **LabelPicker**
       - “{{openCount}}”
       - div role=“radiogroup” aria-label=“Layout”
         - each `{{layouts}}` as `v`
           - button role=“radio” aria-label=“{{v.name}}” aria-checked=“{{v.on}}” type=“button” title=“{{v.name}}”
             - svg
       - button aria-expanded=“{{displayExpanded}}” type=“button” “Display”
+    - if `{{secondRow}}`
+      - div role=“toolbar” aria-label=“Filters”
+        - each `{{filters}}` as `f`
+          - div role=“group” aria-label=“{{f.aria}}”
+            - button aria-expanded=“{{f.expanded}}” type=“button”
+              - “{{f.label}}”
+              - each `{{f.values}}` as `v`
+                - if `{{v.match}}` “{{v.match}}”
+                - if `{{v.dot}}`
+                - if `{{v.s}}`
+                  - svg
+                - “{{v.name}}”
+            - button aria-label=“Clear the {{f.label}} filter” type=“button”
+              - svg
+          - if `{{f.statusOpen}}`
+            - component **StatusPicker**
+          - if `{{f.labelsOpen}}`
+            - component **LabelPicker**
+        - if `{{changed}}`
+          - button type=“button” “Reset”
+          - if `{{canOwn}}`
+            - button type=“button” “{{saveName}}”
+            - if `{{saveMenu}}`
+              - button aria-label=“More ways to save” type=“button”
+                - svg
   - if `{{isList}}`
     - section aria-label=“Tasks”
       - if `{{onlyFinished}}`
@@ -688,11 +782,25 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Workspaces”
 - “{{workspaceName}} Tasks”
 - “Tasks”
-- “View”
+- “Views”
+- “Only you”
+- “Actions for {{v.name}}”
+- “More”
+- “More Views”
+- “New View”
+- “Keeps the filters, layout and sorting you see now.”
+- “Name”
+- “Payout bugs”
+- “Who sees it”
+- “Cancel”
+- “Create View”
 - “Filter”
-- “Clear the {{f.label}} filter”
 - “Layout”
 - “Display”
+- “Filters”
+- “Clear the {{f.label}} filter”
+- “Reset”
+- “More ways to save”
 - “Select all in {{g.name}}”
 - “Sub-tasks of {{r.title}}”
 - “Select {{r.key}}”
@@ -700,7 +808,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Blocked”
 - “Sub-tasks: {{r.subs}}”
 - “Hand off…”
-- “More”
 - “Needs you”
 - “Kanban”
 - “New Task in {{c.name}}”
@@ -861,6 +968,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Status”
 - “any of”
 - “none of”
+- “Deleted label”
 - “M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M8 5v3l2 1.500”
 - “M8 3a2.600 2.600 0 1 1 0 5.200A2.600 2.600 0 0 1 8 3zM3.200 13.500a4.800 4.800 0 0 1 9.600 0”
 - “Bot”
@@ -888,8 +996,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “one row each”
 - “Hidden”
 - “Created”
+- “All tasks”
+- “My tasks”
+- “Active”
+- “Open bugs”
+- “Checkout launch”
+- “My week”
 - “PAY-38 moved to Accepted”
 - “PAY-41 moved to In progress”
+- “That View is not available”
+- “It was deleted, or only its creator can see it.”
 - “PAY-40 and 5 sub-tasks deleted”
 - “Triage was not added to PAY-41”
 - “Mei deleted that label. Your other changes were saved.”
@@ -902,10 +1018,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No Tasks match”
 - “Nothing in Staging has the label Bug.”
 - “Clear filters”
+- “This View looks for a deleted label”
+- “Pick another label, or clear the filter.”
 - “Design Crit”
 - “Payments”
-- “My tasks”
-- “All tasks”
+- “Edit View…”
+- “Move left”
+- “Move right”
+- “Delete View”
+- “Only me”
+- “Everyone in Payments”
+- “Save as View…”
+- “Save”
 - “List”
 - “Kanban”
 - “M3 2.750h2v10.500H3zM7 2.750h2v7H7zM11 2.750h2v9h-2z”

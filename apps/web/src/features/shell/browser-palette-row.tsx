@@ -1,7 +1,7 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import type { PaletteItem, PaletteItemStatus, PaletteResult } from "@sigo/commands";
 import { TASK_LABEL_COLORS } from "@sigo/tasks/contract";
-import { ChevronRight, FileText, Folder, Hash, Laptop, SquareTerminal } from "lucide-react";
+import { ChevronRight, FileText, Folder, Hash, Laptop, Layers, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -95,6 +95,12 @@ function Lead({ result, bot }: { result: PaletteResult; bot: BotSummary | undefi
       return (
         <GlyphTile>
           <Hash className="size-3.5" />
+        </GlyphTile>
+      );
+    case "task-view":
+      return (
+        <GlyphTile>
+          <Layers className="size-3.5" />
         </GlyphTile>
       );
     case "explainer":
