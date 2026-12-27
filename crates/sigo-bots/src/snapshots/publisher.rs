@@ -586,7 +586,7 @@ impl BotSnapshotPublisher {
         bot_id: &BotId,
     ) -> BotPublished {
         let mut published = BotPublished::default();
-        if self.inner.bots.turns.is_bot_busy(bot_id) {
+        if !self.inner.bots.turns.active_turn_json(bot_id).is_empty() {
             return published;
         }
         let Ok(Some(bot)) = self.inner.bots.core.bot_store.get_bot(bot_id).await else {

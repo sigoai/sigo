@@ -153,9 +153,7 @@ impl store::UserTurnAdmission {
     fn accepted(self) -> Result<store::InsertUserTurnOutcome, TurnCommandError> {
         match self {
             Self::Accepted(outcome) => Ok(*outcome),
-            Self::Busy(turn_id) => Err(TurnCommandError::TurnActive(
-                crate::turn_machine::TurnError::TurnNotSettled { turn_id },
-            )),
+            Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
         }
     }
@@ -281,8 +279,27 @@ pub struct TurnEngine {
     finished: broadcast::Sender<FinishedTurn>,
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
+    /// A CLI gets exclusive access to the Bot's model, including across model changes.
+    model_slots: Arc<Mutex<HashMap<BotId, std::sync::Weak<tokio::sync::RwLock<()>>>>>,
+    /// Serializes the final reply with new messages in its conversation.
+    admissions:
+        Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
+}
+
+fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
+    locks: &Mutex<HashMap<K, std::sync::Weak<L>>>,
+    key: &K,
+) -> Arc<L> {
+    let mut locks = locks.lock_unpoisoned();
+    if let Some(lock) = locks.get(key).and_then(std::sync::Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let lock = Arc::new(L::default());
+    locks.insert(key.clone(), Arc::downgrade(&lock));
+    lock
 }
 
 impl TurnEngine {
@@ -300,6 +317,8 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
             going_on: Arc::default(),
+            admissions: Arc::default(),
+            model_slots: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
@@ -312,7 +331,19 @@ impl TurnEngine {
                 "Reconciled durable Bot turn state on Runtime startup"
             );
         }
+        match engine.core.turn_store.waiting_bots().await {
+            Ok(bots) => {
+                for bot in bots {
+                    engine.start_waiting(&bot).await;
+                }
+            }
+            Err(error) => tracing::error!(%error, "Could not load waiting turns"),
+        }
         engine
+    }
+
+    fn admission(&self, conversation: &sigo_types::id::ConversationId) -> Arc<AsyncMutex<()>> {
+        shared_lock(&self.admissions, conversation)
     }
 
     pub fn turn_store(&self) -> &TurnStore {

@@ -79,10 +79,18 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             }
             uncertain_tool_calls.push(updated);
         }
-        let interrupted = turn.progress.advance(TurnStatus::Interrupted, now_ms);
+        // Outside turns can only read or propose. Replay the same turn with its committed
+        // results and proposals intact. An in-flight call remains uncertain across the restart.
+        let outside = state.conversation_id != sigo_types::id::ConversationId::owner(&state.bot_id);
+        let status = if outside {
+            TurnStatus::Queued
+        } else {
+            TurnStatus::Interrupted
+        };
+        let interrupted = turn.progress.advance(status, now_ms);
 
         // The Request goes to the owner, and the wake-up gets another turn.
-        if turn.origin.kind == JUDGE_TURN_KIND || runs_again(&turn.origin.operation_id) {
+        if outside || turn.origin.kind == JUDGE_TURN_KIND || runs_again(&turn.origin.operation_id) {
             let effect = TurnEffect::InterruptTurn {
                 turn: interrupted,
                 uncertain_tool_calls,

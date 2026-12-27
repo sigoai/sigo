@@ -175,6 +175,7 @@ pub struct TurnMessageRecord {
 /// Persistent Coding plan session cursor in `bot_cli_cursors`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCursorRecord {
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     pub adapter: String,
     pub compaction_epoch: u32,
@@ -200,12 +201,13 @@ pub enum CliCursorResolution {
 #[derive(Debug, Clone)]
 pub enum UserTurnAdmission {
     Accepted(Box<InsertUserTurnOutcome>),
-    Busy(TurnId),
+    Paused(String),
     Unavailable,
 }
 
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnOutcome {
+    pub reset: Option<BotConversationItem>,
     pub replayed: bool,
     pub turn: TurnRecord,
     pub user_item: BotConversationItem,
@@ -225,7 +227,6 @@ pub struct InsertUserTurnInput {
     pub source: crate::MessageSource,
     pub quote: Option<String>,
     pub prompt_text: String,
-    pub steered_turn_id: Option<TurnId>,
     pub tainted: bool,
     pub taint_source: Option<String>,
     pub reply_to_card_id: Option<DecisionCardId>,

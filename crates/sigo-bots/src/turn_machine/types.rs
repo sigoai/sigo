@@ -25,6 +25,7 @@ pub use crate::turns::taint::ToolEffect;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnStatus {
+    Queued,
     Running,
     ParkedDecision,
     Compacting,
@@ -38,6 +39,7 @@ pub enum TurnStatus {
 impl TurnStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Queued => "queued",
             Self::Running => "running",
             Self::ParkedDecision => "parked_decision",
             Self::Compacting => "compacting",
@@ -51,6 +53,7 @@ impl TurnStatus {
 
     pub fn from_str_lossy(raw: &str) -> Self {
         match raw {
+            "queued" => Self::Queued,
             "running" => Self::Running,
             "parked_decision" => Self::ParkedDecision,
             "compacting" => Self::Compacting,

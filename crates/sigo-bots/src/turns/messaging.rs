@@ -2,8 +2,8 @@ use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
 
 use super::{
     BotConversationItem, BotSummary, Duration, InsertUserTurnInput, TurnCommandError, TurnEngine,
-    Value, bot_item_to_json, bot_summary_to_json, scrub_webhook_tokens, short_hex_12,
-    truncate_preview, wrap_untrusted_content,
+    bot_item_to_json, bot_summary_to_json, scrub_webhook_tokens, short_hex_12, truncate_preview,
+    wrap_untrusted_content,
 };
 
 pub(super) struct SentMessage {
@@ -40,26 +40,17 @@ impl TurnEngine {
         let conversation =
             outside.map_or_else(|| ConversationId::owner(&bot_id), |(id, _)| id.clone());
         // Idempotent replay before model-readiness check.
-        if let Some(existing_turn) = self
+        if let Some(outcome) = self
             .core
             .turn_store
-            .get_turn_by_operation_id(&conversation, &op_id)
+            .replay_message(bot.clone(), &conversation, &op_id)
             .await?
-            && let Some(item) = self
-                .core
-                .turn_store
-                .find_user_item_for_turn(&conversation, &existing_turn.id)
-                .await?
         {
-            let steered = serde_json::from_str::<Value>(&item.payload_json)
-                .ok()
-                .and_then(|v| v.get("steered").and_then(Value::as_bool))
-                .unwrap_or(false);
             return Ok(SentMessage {
                 bot,
-                turn_id: existing_turn.id,
-                user_item: item,
-                steered,
+                turn_id: outcome.turn.id,
+                user_item: outcome.user_item,
+                steered: outcome.steered,
             });
         }
 
@@ -114,11 +105,6 @@ impl TurnEngine {
             (tainted, taint_source)
         };
 
-        let steered_turn_id = outside
-            .is_none()
-            .then(|| self.supervisor.steered_turn_id(&bot_id))
-            .flatten();
-
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
             conversation_id: conversation,
@@ -130,13 +116,13 @@ impl TurnEngine {
             source,
             quote,
             prompt_text,
-            steered_turn_id,
             tainted,
             taint_source,
             reply_to_card_id: None,
             reply_to_title: None,
             now_ms,
         };
+        let _admission = self.admission(&input.conversation_id).lock_owned().await;
         let outcome = turn_store
             .insert_user_turn_and_message(input)
             .await?
@@ -151,6 +137,9 @@ impl TurnEngine {
             });
         }
 
+        if let Some(marker) = &outcome.reset {
+            self.emit_reset_marker(marker);
+        }
         // Emit user_message & bots_updated immediately.
         let rev = self.next_revision();
         self.emit_event(
@@ -174,19 +163,18 @@ impl TurnEngine {
                 "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
                 "createdAt": now_ms,
             });
-            self.push_live_activity(&bot_id, steer_entry).await;
+            self.push_live_activity(&bot_id, &outcome.turn.id, steer_entry)
+                .await;
         }
 
-        // Spawn the durable turn execution loop (holding an active lease until completion or park).
-        let engine = self.clone();
-        let turn_for_bg = outcome.turn.clone();
-        let user_item_id = outcome.user_item.id.clone();
-        let _ = self
-            .supervisor
-            .spawn_task(Box::pin(async move {
-                Box::pin(engine.execute_turn_async(turn_for_bg, Some(user_item_id), None)).await;
-            }))
-            .await;
+        if !outcome.steered {
+            if outcome.turn.status == "queued" {
+                self.start_waiting(&bot_id).await;
+            } else {
+                self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
+                    .await;
+            }
+        }
 
         Ok(SentMessage {
             bot: outcome.bot,
@@ -201,9 +189,20 @@ impl TurnEngine {
         bot_id: BotId,
         turn_id: TurnId,
     ) -> Result<StopOutcome, TurnCommandError> {
+        let Some(turn) = self
+            .core
+            .turn_store
+            .get_turn(&turn_id)
+            .await?
+            .filter(|turn| turn.bot_id == bot_id)
+        else {
+            return Ok(StopOutcome::Noop);
+        };
+        let admission = self.admission(&turn.conversation_id).lock_owned().await;
         let active_wait = self.supervisor.cancel_matching(&bot_id, &turn_id).await;
 
         if let Some(done) = active_wait {
+            drop(admission);
             let waited = tokio::time::timeout(Duration::from_secs(10), done.cancelled()).await;
             if waited.is_err() {
                 return Ok(StopOutcome::StillWorking);
@@ -219,7 +218,10 @@ impl TurnEngine {
         // Check if the turn is durably parked waiting for a DecisionCard.
         if let Some(turn) = self.core.turn_store.get_turn(&turn_id).await?
             && turn.bot_id == bot_id
-            && turn.status == "parked_decision"
+            && matches!(
+                turn.status.as_str(),
+                "parked_decision" | "queued" | "running"
+            )
         {
             let now_ms = self.core.now_ms();
             let duration = (now_ms - turn.started_at).max(0);
@@ -268,6 +270,7 @@ impl TurnEngine {
                         "revision": rev,
                         "botId": bot_id,
                         "turnId": turn_id,
+                        "conversationId": turn.conversation_id,
                         "status": "stopped",
                         "bot": bot_summary_to_json(&bot),
                     }),

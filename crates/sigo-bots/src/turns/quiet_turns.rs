@@ -114,15 +114,11 @@ impl TurnEngine {
         };
         match self.insert_wake_turn(&card.bot_id, turn).await {
             Ok(QuietTurnOutcome::Inserted(turn)) => {
-                let engine = self.clone();
-                let _ = self
-                    .supervisor
-                    .spawn_task(Box::pin(async move {
-                        // The card is answerable while the turn that asked still ends.
-                        engine.supervisor.wait_for_active_run(&turn.bot_id).await;
-                        Box::pin(engine.execute_turn_async(*turn, None, None)).await;
-                    }))
-                    .await;
+                if turn.status == "queued" {
+                    self.start_waiting(&turn.bot_id).await;
+                } else {
+                    self.spawn_turn(*turn, None).await;
+                }
             }
             Ok(_) => {}
             Err(error) => {

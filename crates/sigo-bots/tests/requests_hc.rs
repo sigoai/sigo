@@ -1750,3 +1750,37 @@ fn a_report_counts_although_its_terminal_ends_meanwhile() {
         },
     );
 }
+
+#[test]
+fn three_outside_slots_do_not_delay_the_owners_request_judge() {
+    isolated(
+        three_outside_slots_do_not_delay_the_owners_request_judge,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            let db = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
+            for room in ["first", "second", "third"] {
+                db.execute(
+                "INSERT INTO bot_conversations (id, bot_id, kind, access_level) VALUES (?1, ?2, 'outside', 'answer_only')",
+                [room, &office.bot],
+            ).unwrap();
+                db.execute(
+                "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status, tainted, started_at)
+                 VALUES (?1, ?2, ?1, 'op', 'user', 'running', 1, 1)", [room, &office.bot],
+            ).unwrap();
+            }
+            bench.brain_replies(&judges("Where should", json!({ "option": 2 })));
+            let started = office.clock.now();
+            office.desk.shows(question(
+                "q1",
+                "Where should the page live?",
+                &["/old", "/login"],
+            ));
+            assert_eq!(
+                office.desk.typed_once().await,
+                ("q1".to_owned(), option(2), String::new())
+            );
+            assert!(office.clock.now().0 < started.0 + 180_000);
+            office.stop().await;
+        },
+    );
+}

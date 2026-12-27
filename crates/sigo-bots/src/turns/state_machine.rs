@@ -116,6 +116,7 @@ impl TurnEngine {
         let item_id = field("retryItemId").and_then(|id| id.parse().ok());
         let turn_id = field("retryTurnId").and_then(|id| id.parse().ok());
         match self.insert_retry_turn(card, item_id, turn_id).await {
+            Ok(Some((turn, _))) if turn.status == "queued" => self.start_waiting(&bot.id).await,
             Ok(Some((turn, item_id))) => self.spawn_turn(turn, item_id).await,
             Ok(None) => {}
             Err(error) => {
@@ -171,6 +172,27 @@ impl TurnEngine {
         })
     }
 
+    pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> sigo_types::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self.active_turns_token.is_cancelled() {
+                return;
+            }
+            match self
+                .core
+                .turn_store
+                .claim_waiting(bot_id, self.core.now_ms())
+                .await
+            {
+                Ok(turns) => {
+                    for turn in turns {
+                        self.spawn_turn(turn, None).await;
+                    }
+                }
+                Err(error) => tracing::error!(%bot_id, %error, "Could not start waiting turns"),
+            }
+        })
+    }
+
     pub(super) async fn spawn_turn(
         &self,
         turn: TurnRecord,
@@ -212,7 +234,7 @@ impl TurnEngine {
         let retry_item_id = self
             .core
             .turn_store
-            .find_user_item_for_turn(&sigo_types::id::ConversationId::owner(&bot_id), &turn_id)
+            .find_user_item_for_turn(&turn.conversation_id, &turn_id)
             .await
             .ok()
             .flatten()
@@ -411,7 +433,7 @@ impl TurnEngine {
             self.emit_documents_updated(bot_id, &bot, &docs);
         }
         if let Some(receipt) = executed.memory_receipt {
-            self.push_live_activity(bot_id, receipt).await;
+            self.push_live_activity(bot_id, turn_id, receipt).await;
         }
         Ok(())
     }
@@ -438,7 +460,7 @@ impl TurnEngine {
     /// it with only the new tool results.
     async fn save_step_cursor(
         &self,
-        bot_id: &BotId,
+        turn: &TurnRecord,
         target: &ResolvedBrainTarget,
         cli_session_id: Option<CliSessionId>,
         compaction_epoch: u32,
@@ -459,7 +481,8 @@ impl TurnEngine {
                 .core
                 .turn_store
                 .upsert_cli_cursor(CliCursorRecord {
-                    bot_id: bot_id.to_owned(),
+                    bot_id: turn.bot_id.clone(),
+                    conversation_id: turn.conversation_id.clone(),
                     adapter: adapter.clone(),
                     compaction_epoch,
                     cli_session_id: sid,
@@ -478,7 +501,9 @@ impl TurnEngine {
         retry_item_id: Option<ConversationItemId>,
         preapproved_call_id: Option<ToolCallId>,
     ) {
+        let bot = initial_turn.bot_id.clone();
         Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
+        self.start_waiting(&bot).await;
         if let Ok(work) = &self.ports.local_tasks {
             work.attempts.look_again();
         }
@@ -499,6 +524,57 @@ impl TurnEngine {
         Ok(target)
     }
 
+    async fn register_turn(
+        &self,
+        turn: &TurnRecord,
+    ) -> Option<(
+        crate::ConversationKind,
+        tokio_util::sync::CancellationToken,
+        tokio::sync::watch::Sender<bool>,
+        tokio::sync::watch::Receiver<bool>,
+    )> {
+        let _admission = self.admission(&turn.conversation_id).lock_owned().await;
+        let store = &self.core.turn_store;
+        let current = store.get_turn(&turn.id).await.ok().flatten()?;
+        if current.status != "running" {
+            return None;
+        }
+        let token = self.active_turns_token.child_token();
+        let (cancel_tx, cancel_rx) = self
+            .supervisor
+            .register(
+                &turn.bot_id,
+                &turn.conversation_id,
+                &turn.id,
+                turn.started_at,
+                token.is_cancelled(),
+            )
+            .await;
+        self.emit_turn_started(turn);
+        let Ok(Some(kind)) = store.conversation_kind(&turn.conversation_id).await else {
+            self.finish_failed(
+                &turn.bot_id,
+                &turn.id,
+                turn.started_at,
+                None,
+                local_failure("model_error", "Conversation unavailable.".to_owned()),
+            )
+            .await;
+            return None;
+        };
+        Some((kind, token, cancel_tx, cancel_rx))
+    }
+
+    async fn steering_count(&self, turn_id: &TurnId) -> Option<u32> {
+        self.core
+            .turn_store
+            .get_turn(turn_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|turn| turn.steering_count)
+    }
+
     async fn run_turn(
         &self,
         initial_turn: TurnRecord,
@@ -510,30 +586,10 @@ impl TurnEngine {
         let turn_id = initial_turn.id.clone();
         let started_at = initial_turn.started_at;
 
-        // Register active turn with the single-owner TurnSupervisor Actor.
-        let turn_token = self.active_turns_token.child_token();
-        let (cancel_tx, cancel_rx) = self
-            .supervisor
-            .register(
-                &bot_id,
-                &initial_turn.conversation_id,
-                &turn_id,
-                started_at,
-                turn_token.is_cancelled(),
-            )
-            .await;
-        self.emit_turn_started(&initial_turn);
-
         let conversation = &initial_turn.conversation_id;
-        let Ok(Some(kind)) = self.core.turn_store.conversation_kind(conversation).await else {
-            self.finish_failed(
-                &bot_id,
-                &turn_id,
-                started_at,
-                None,
-                local_failure("model_error", "Conversation unavailable.".to_owned()),
-            )
-            .await;
+        let Some((kind, turn_token, cancel_tx, cancel_rx)) =
+            self.register_turn(&initial_turn).await
+        else {
             return;
         };
 
@@ -571,6 +627,7 @@ impl TurnEngine {
                     return;
                 }
             };
+            let steering_count = self.steering_count(&turn_id).await;
             let (system_prompt, messages, epoch) = match self
                 .prepare_turn_prompt(&bot_id, conversation, kind, &turn_id)
                 .await
@@ -615,7 +672,7 @@ impl TurnEngine {
                         mcp_executor,
                     },
                     epoch,
-                    &turn_id,
+                    &initial_turn,
                     &turn_token,
                     &cancel_tx,
                     &cancel_rx,
@@ -631,7 +688,7 @@ impl TurnEngine {
             if *run_parked.lock().await && !stopped_by_user && !rejected_tool {
                 if let ProviderStepOutcome::Completed { cli_session_id, .. } = step_outcome {
                     self.save_step_cursor(
-                        &bot_id,
+                        &initial_turn,
                         &target,
                         cli_session_id,
                         epoch,
@@ -661,7 +718,7 @@ impl TurnEngine {
                         let _ = self
                             .core
                             .turn_store
-                            .delete_cli_cursor(&bot_id, adapter)
+                            .delete_cli_cursor(conversation, adapter)
                             .await;
                     }
                     self.finish_aborted(&bot_id, &turn_id, started_at, partial_text)
@@ -689,6 +746,11 @@ impl TurnEngine {
                         final_reply = text;
                     }
                     if tool_calls.is_empty() {
+                        let _admission = self.admission(conversation).lock_owned().await;
+                        if self.steering_count(&turn_id).await != steering_count {
+                            final_reply.clear();
+                            continue;
+                        }
                         let cursor_update = match (&target, cli_session_id) {
                             (
                                 ResolvedBrainTarget::SubscriptionCli {
@@ -715,7 +777,7 @@ impl TurnEngine {
                     }
 
                     self.save_step_cursor(
-                        &bot_id,
+                        &initial_turn,
                         &target,
                         cli_session_id,
                         epoch,
@@ -866,13 +928,28 @@ impl TurnEngine {
         &self,
         mut request: ProviderInvokeRequest,
         epoch: u32,
-        turn_id: &TurnId,
+        turn: &TurnRecord,
         turn_token: &tokio_util::sync::CancellationToken,
         cancel_tx: &tokio::sync::watch::Sender<bool>,
         cancel_rx: &tokio::sync::watch::Receiver<bool>,
     ) -> ProviderStepOutcome {
+        let turn_id = &turn.id;
+        let conversation = &turn.conversation_id;
         let bot_id = &request.bot_id;
         let target = &request.target;
+        let slots = super::shared_lock(&self.model_slots, bot_id);
+        let reserve = async {
+            match target {
+                ResolvedBrainTarget::SubscriptionCli { .. } => (Some(slots.write().await), None),
+                ResolvedBrainTarget::HttpApi { .. } => (None, Some(slots.read().await)),
+            }
+        };
+        let mut cancelled = cancel_rx.clone();
+        let _slot = tokio::select! {
+            guard = reserve => guard,
+            () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new() },
+            _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
+        };
         let system_prompt = &request.system_prompt;
         let messages = request.messages.clone();
         // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
@@ -882,7 +959,14 @@ impl TurnEngine {
             } => match self
                 .core
                 .turn_store
-                .resolve_cli_cursor(bot_id, adapter, model_id, epoch, system_prompt, &messages)
+                .resolve_cli_cursor(
+                    conversation,
+                    adapter,
+                    model_id,
+                    epoch,
+                    system_prompt,
+                    &messages,
+                )
                 .await
             {
                 Ok(CliCursorResolution::Resume {
@@ -894,7 +978,7 @@ impl TurnEngine {
                     if self
                         .core
                         .turn_store
-                        .delete_cli_cursor(bot_id, adapter)
+                        .delete_cli_cursor(conversation, adapter)
                         .await
                         .is_err()
                     {
@@ -974,7 +1058,7 @@ impl TurnEngine {
                 let _ = self
                     .core
                     .turn_store
-                    .delete_cli_cursor(bot_id, adapter)
+                    .delete_cli_cursor(conversation, adapter)
                     .await;
                 request.mode_delta = false;
                 request.cli_session_id = None;

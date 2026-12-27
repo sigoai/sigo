@@ -99,6 +99,18 @@ impl TurnStore {
                     });
                 }
 
+                if current.kind == "guardrail" && tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_bots WHERE id = ?1 AND status != 'active')
+                      OR EXISTS (SELECT 1 FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting'))",
+                    [bot_id.as_str()], |row| row.get::<_, bool>(0),
+                )? {
+                    return Ok(AnswerCardOutcome::Rejected {
+                        reason: "conflict",
+                        detail: Some("Resume the Bot and wait for its current reply before answering this decision.".to_owned()),
+                        card: Some(current),
+                        bot: query_bot_by_id(&tx, &bot_id)?,
+                    });
+                }
                 let answer_json = serde_json::to_string(&answer)
                     .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
                 let changed = tx.execute(
@@ -341,6 +353,15 @@ impl TurnStore {
                     return Ok(None);
                 }
 
+                if !query_turn_by_id(&tx, &turn_id)?.is_some_and(|turn| {
+                    turn.bot_id == bot_id
+                        && matches!(
+                            turn.status.as_str(),
+                            "running" | "compacting" | "queued" | "parked_decision"
+                        )
+                }) {
+                    return Ok(None);
+                }
                 // If this turn was parked on a pending card, supersede that card.
                 let mut superseded_cards = Vec::new();
                 if let Some(turn) = query_turn_by_id(&tx, &turn_id)?

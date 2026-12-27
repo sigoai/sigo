@@ -2073,3 +2073,122 @@ proptest! {
         })?;
     }
 }
+
+#[tokio::test]
+async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() {
+    for boundary in 0..=3 {
+        let driver = SimDriver::new().await;
+        let owner = driver
+            .turn_store
+            .load_bot_durable_state(&driver.bot_id)
+            .await
+            .unwrap()
+            .unwrap();
+        for (room, turn) in [("one", "turn_one"), ("two", "turn_two")] {
+            driver.inspect.execute(
+                "INSERT INTO bot_conversations (id, bot_id, kind, access_level) VALUES (?1, ?2, 'outside', 'read')",
+                [room, BOT_ID],
+            ).unwrap();
+            driver.inspect.execute(
+                "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status, tainted, started_at)
+                 VALUES (?1, ?2, ?3, 'op', 'user', 'running', 1, ?4)",
+                rusqlite::params![turn, BOT_ID, room, BASE_NOW],
+            ).unwrap();
+            let conversation = room.parse().unwrap();
+            let mut state = driver
+                .turn_store
+                .load_conversation_state(&conversation)
+                .await
+                .unwrap()
+                .unwrap();
+            let events = [
+                TurnEvent::ToolCall {
+                    turn_id: turn.parse().unwrap(),
+                    call_id: "call_0".parse().unwrap(),
+                    tool_name: "bot_read_tasks".into(),
+                    effect: ToolEffect::Read,
+                    args: serde_json::json!({}),
+                    approved_for_call: false,
+                    expires_at: None,
+                },
+                TurnEvent::ToolCallCommitted {
+                    turn_id: turn.parse().unwrap(),
+                    call_id: "call_0".parse().unwrap(),
+                    tool_name: "bot_read_tasks".into(),
+                    result: ToolExecutionResultState {
+                        text: room.into(),
+                        is_error: false,
+                        details: None,
+                    },
+                    tainted_output: true,
+                },
+                TurnEvent::ModelCompleted {
+                    turn_id: turn.parse().unwrap(),
+                    reply_text: room.into(),
+                },
+            ];
+            let end = if room == "one" { boundary } else { 2 };
+            for event in events.into_iter().take(end) {
+                let (next, effects) = step(state, event, driver.clock.now()).unwrap();
+                for effect in effects {
+                    driver.turn_store.apply_turn_effect(&effect).await.unwrap();
+                }
+                state = next;
+            }
+        }
+        driver
+            .turn_store
+            .reconcile_on_startup(BASE_NOW + 1, "Sim Mac")
+            .await
+            .unwrap();
+        for (room, turn) in [("one", "turn_one"), ("two", "turn_two")] {
+            let state = driver
+                .turn_store
+                .load_conversation_state(&room.parse().unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let end = if room == "one" { boundary } else { 2 };
+            assert_eq!(
+                state.turn(&turn.parse().unwrap()).unwrap().progress.status,
+                if end == 3 {
+                    TurnStatus::Done
+                } else {
+                    TurnStatus::Queued
+                }
+            );
+            assert!(state.cards.is_empty());
+            assert_eq!(state.tool_calls.len(), usize::from(end > 0));
+            if end == 1 {
+                assert_eq!(state.tool_calls[0].status, ToolCallStatus::Uncertain);
+            }
+            if end >= 2 {
+                assert_eq!(state.tool_calls[0].result.as_ref().unwrap().text, room);
+            }
+            assert_eq!(
+                state
+                    .items
+                    .iter()
+                    .filter(|item| item.kind == "assistant_message")
+                    .count(),
+                usize::from(end == 3)
+            );
+        }
+        let after = driver
+            .turn_store
+            .load_bot_durable_state(&driver.bot_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.items, owner.items);
+        assert_eq!(after.cards, owner.cards);
+        assert_eq!(after.cli_cursors, owner.cli_cursors);
+        assert!(!after.context_tainted());
+        let again = driver
+            .turn_store
+            .reconcile_on_startup(BASE_NOW + 2, "Sim Mac")
+            .await
+            .unwrap();
+        assert!(again.interrupted_turns.is_empty() && again.uncertain_tools.is_empty());
+    }
+}

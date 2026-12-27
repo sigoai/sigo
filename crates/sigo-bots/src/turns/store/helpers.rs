@@ -94,6 +94,28 @@ pub(crate) fn append_conversation_item_tx(
     preview: Option<&str>,
     mark_read: bool,
 ) -> Result<(BotConversationItem, BotSummary), StoreError> {
+    let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
+        .map_err(std::io::Error::other)?;
+    append_item_with_id_tx(
+        conn, bot_id, kind, turn_id, payload, created_at, preview, mark_read, &item_id,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the caller supplies the stable ID for a message operation"
+)]
+pub(super) fn append_item_with_id_tx(
+    conn: &Connection,
+    bot_id: &BotId,
+    kind: &str,
+    turn_id: Option<&TurnId>,
+    payload: &Value,
+    created_at: i64,
+    preview: Option<&str>,
+    mark_read: bool,
+    item_id: &ConversationItemId,
+) -> Result<(BotConversationItem, BotSummary), StoreError> {
     let conversation = match turn_id {
         Some(turn) => turn_conversation(conn, bot_id, turn)?,
         None => ConversationId::owner(bot_id),
@@ -103,8 +125,6 @@ pub(crate) fn append_conversation_item_tx(
         params![conversation.as_str()],
         |r| r.get(0),
     )?;
-    let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
-        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
 

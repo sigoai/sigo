@@ -4,6 +4,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "connector_drivers/concurrency.rs"]
+mod concurrency;
 
 use std::collections::VecDeque;
 use std::fs;
@@ -152,6 +154,7 @@ impl Drop for Root {
 
 struct Bench {
     state: Arc<BotsServiceState>,
+    clock: Arc<sigo_types::time::FakeClock>,
     connectors: Arc<FakeConnectors>,
     bot_id: String,
     turn_id: String,
@@ -162,6 +165,7 @@ impl Bench {
         let state_dir = root.join("state");
         let connectors = Arc::new(FakeConnectors::default());
         let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(&connectors);
+        let clock = clock();
         let config = Config::new(
             &state_dir,
             "env-drivers".parse().unwrap(),
@@ -173,7 +177,7 @@ impl Bench {
             TaskTracker::new(),
             Arc::new(common::SavedSocket(None)),
         )
-        .with_clock(clock())
+        .with_clock(clock.clone())
         .with_model_access(brain)
         .with_connectors(port);
         let state = Arc::new(BotsServiceState::open(config).await.unwrap());
@@ -192,6 +196,7 @@ impl Bench {
         let bot_id = created.bot.unwrap().id;
         Self {
             state,
+            clock,
             connectors,
             bot_id,
             turn_id: String::new(),
@@ -286,6 +291,15 @@ async fn model_endpoint_with_stream(
     answers: Vec<(u16, Value)>,
     unfinished: Option<Value>,
 ) -> (String, Arc<Mutex<Vec<Value>>>) {
+    model_endpoint_gated(answers, unfinished, None).await
+}
+
+async fn model_endpoint_gated(
+    answers: Vec<(u16, Value)>,
+    unfinished: Option<Value>,
+    first_reply: Option<Arc<Notify>>,
+) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let mut first_reply = first_reply;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -308,15 +322,20 @@ async fn model_endpoint_with_stream(
                 }
             };
             kept.lock().unwrap().push(body);
+            if let Some(release) = first_reply.take() {
+                release.notified().await;
+            }
             let Some((status, answer)) = answers.pop_front() else {
-                let delta = unfinished.unwrap();
+                let delta = unfinished.as_ref().unwrap();
                 let event = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {delta}\n\n"
                 );
                 stream.write_all(event.as_bytes()).await.unwrap();
                 // Hold the stream open until the client cancels the request.
-                stream.read_to_end(&mut Vec::new()).await.unwrap();
-                break;
+                tokio::spawn(async move {
+                    let _ = stream.read_to_end(&mut Vec::new()).await;
+                });
+                continue;
             };
             let answer = answer.to_string();
             let head = format!(
@@ -1285,23 +1304,29 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         .open_outside(&bot, "Other", "Source", OutsideAccess::Read)
         .await
         .unwrap();
-    assert!(
-        port.send_outside(&bot, &other, "op".parse().unwrap(), "Jo", "Another turn")
-            .await
-            .is_err()
-    );
-    assert!(
-        port.send(
+    let other_turn = port
+        .send_outside(&bot, &other, "op".parse().unwrap(), "Jo", "Another turn")
+        .await
+        .unwrap();
+    let owner_turn = port
+        .send(
             bot.clone(),
             "op".parse().unwrap(),
             "Direct",
             "Another turn",
-            None
+            None,
         )
         .await
-        .is_err()
-    );
-    assert_eq!(bench.bot().await.active_turn_json, "");
+        .unwrap();
+    eventually("owner active", async || {
+        bench
+            .bot()
+            .await
+            .active_turn_json
+            .contains(owner_turn.as_str())
+            .then_some(())
+    })
+    .await;
     assert!(
         read()
             .await
@@ -1343,6 +1368,28 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
             .iter()
             .any(|item| item.kind == "system_notice")
     );
-    assert_eq!(bench.bot().await.items, owner_items);
+    assert_eq!(bench.bot().await.items.len(), owner_items.len() + 1);
+    assert!(
+        bench
+            .bot()
+            .await
+            .active_turn_json
+            .contains(owner_turn.as_str())
+    );
+    for (conversation, id) in [
+        (other.to_string(), other_turn),
+        (bench.bot_id.clone(), owner_turn),
+    ] {
+        bench
+            .state
+            .turns
+            .stop_turn(StopBotTurnRequest {
+                bot_id: bench.bot_id.clone(),
+                conversation_id: conversation,
+                turn_id: id.to_string(),
+            })
+            .await
+            .unwrap();
+    }
     bench.state.shutdown();
 }

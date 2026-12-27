@@ -255,7 +255,6 @@ impl Computer {
                 source: crate::MessageSource::TrustedDevice,
                 quote: None,
                 prompt_text: text.to_owned(),
-                steered_turn_id: None,
                 tainted,
                 taint_source: None,
                 reply_to_card_id: None,
@@ -1065,10 +1064,13 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         cleaned["core"]["outsideConversations"][0]["context"]["summary"],
         ""
     );
-    assert_eq!(
-        cleaned["core"]["outsideConversations"][0]["items"],
-        outside["items"]
-    );
+    let items = cleaned["core"]["outsideConversations"][0]["items"]
+        .as_array()
+        .unwrap();
+    assert_eq!(&items[..1], outside["items"].as_array().unwrap());
+    assert_eq!(items[1]["kind"], "system_notice");
+    assert_eq!(items[1]["code"], "context_reset");
+    assert_eq!(items[1]["conversationId"], "group_1");
 }
 
 /// Gives `bot` the Task `t1`, whose agent runs and has a question open.

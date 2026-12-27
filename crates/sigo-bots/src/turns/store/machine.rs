@@ -311,10 +311,14 @@ fn insert_item_tx(
     item: &ConversationItemState,
     mark_read: bool,
 ) -> Result<(), StoreError> {
+    let conversation = match &item.turn_id {
+        Some(turn) => super::turn_conversation(conn, &item.bot_id, turn)?,
+        None => ConversationId::owner(&item.bot_id),
+    };
     let payload_json = json_string(&item.payload)?;
     conn.execute(
         "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             item.bot_id.as_str(),
             item.seq,
@@ -323,6 +327,7 @@ fn insert_item_tx(
             item.turn_id.as_ref().map(TurnId::as_str),
             payload_json,
             item.created_at,
+            conversation.as_str(),
         ],
     )?;
     let mark_read = mark_read || item.kind == "user_message";
@@ -336,7 +341,7 @@ fn insert_item_tx(
     super::update_conversation_activity(
         conn,
         &item.bot_id,
-        &ConversationId::owner(&item.bot_id),
+        &conversation,
         item.seq,
         preview.as_deref(),
         mark_read,
@@ -408,7 +413,7 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
              tainted = CASE WHEN bot_turns.tainted != 0 THEN 1 WHEN ?2 != 0 THEN 1 ELSE 0 END,
              taint_source = COALESCE(?3, taint_source),
              finished_at = ?4,
-             steering_count = ?5,
+             steering_count = MAX(steering_count, ?5),
              parked_card_id = ?6,
              parked_call_id = ?7,
              updated_at = ?8

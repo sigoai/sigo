@@ -107,6 +107,16 @@ impl BotsServiceState {
                 source,
             })
         })?;
+        if let Some(marker) = self
+            .core
+            .turn_store
+            .expire_idle_outside(&bot_id, &conversation_id, self.core.now_ms())
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?
+        {
+            self.turns.emit_reset_marker(&marker);
+        }
         let (items, compacted_through_seq) = self
             .core
             .bot_store

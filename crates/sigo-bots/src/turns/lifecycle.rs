@@ -37,6 +37,13 @@ impl IntoDomainError for TurnSnapshotError {
 }
 
 impl TurnEngine {
+    pub(crate) fn emit_reset_marker(&self, marker: &crate::records::BotConversationItem) {
+        let rev = self.next_revision();
+        self.emit_event("conversation_item", rev, Some(&marker.bot_id), &serde_json::json!({
+            "kind": "conversation_item", "revision": rev, "botId": marker.bot_id, "item": bot_item_to_json(marker),
+        }));
+    }
+
     pub(super) async fn reset_context(
         &self,
         bot_id: &BotId,
@@ -477,8 +484,10 @@ impl TurnEngine {
         })
     }
 
-    pub(super) async fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
-        self.supervisor.push_live_activity(bot_id, entry).await;
+    pub(super) async fn push_live_activity(&self, bot_id: &BotId, turn_id: &TurnId, entry: Value) {
+        self.supervisor
+            .push_live_activity(bot_id, turn_id, entry)
+            .await;
     }
 
     pub(super) async fn apply_provider_stream_event(
@@ -494,7 +503,9 @@ impl TurnEngine {
 
     pub(super) async fn release_active_turn_for_park(&self, bot_id: &BotId, turn_id: &TurnId) {
         let done = self.supervisor.take_parked(bot_id, turn_id).await;
-        if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await {
+        if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await
+            && let Ok(Some(turn)) = self.core.turn_store.get_turn(turn_id).await
+        {
             let rev = self.next_revision();
             self.emit_event(
                 "turn_finished",
@@ -505,6 +516,7 @@ impl TurnEngine {
                     "revision": rev,
                     "botId": bot_id,
                     "turnId": turn_id,
+                    "conversationId": turn.conversation_id,
                     "status": "stopped",
                     "bot": bot_summary_to_json(&bot),
                 }),
@@ -558,15 +570,14 @@ impl TurnEngine {
                 cli_session_id,
                 compaction_epoch,
             }) = cli_session
-                && conversation_id == ConversationId::owner(bot_id)
+                && let Ok(Some(kind)) = self
+                    .core
+                    .turn_store
+                    .conversation_kind(&conversation_id)
+                    .await
                 && let Some(last) = items.last()
                 && let Ok((post_system_prompt, post_history, post_epoch)) = self
-                    .build_completed_history_prompt(
-                        bot_id,
-                        &last.conversation_id,
-                        crate::ConversationKind::Owner,
-                        last.seq,
-                    )
+                    .build_completed_history_prompt(bot_id, &last.conversation_id, kind, last.seq)
                     .await
                 && post_epoch == compaction_epoch
                 && !post_history.is_empty()
@@ -581,6 +592,7 @@ impl TurnEngine {
                     .core
                     .turn_store
                     .upsert_cli_cursor(CliCursorRecord {
+                        conversation_id: conversation_id.clone(),
                         bot_id: bot_id.to_owned(),
                         adapter: adapter.to_owned(),
                         compaction_epoch: post_epoch,

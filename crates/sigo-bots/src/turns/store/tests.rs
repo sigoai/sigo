@@ -68,6 +68,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         );
         turn_store
             .upsert_cli_cursor(CliCursorRecord {
+                conversation_id: "bot_1".parse().unwrap(),
                 bot_id: "bot_1".parse().unwrap(),
                 adapter: "claude-agent-sdk".to_owned(),
                 compaction_epoch: 0,
@@ -138,6 +139,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     );
     turn_store
         .upsert_cli_cursor(CliCursorRecord {
+            conversation_id: "bot_1".parse().unwrap(),
             bot_id: "bot_1".parse().unwrap(),
             adapter: "claude-agent-sdk".to_owned(),
             compaction_epoch: 0,
@@ -172,6 +174,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     );
     turn_store
         .upsert_cli_cursor(CliCursorRecord {
+            conversation_id: "bot_1".parse().unwrap(),
             bot_id: "bot_1".parse().unwrap(),
             adapter: "codex-app-server".to_owned(),
             compaction_epoch: 0,
@@ -213,7 +216,6 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
             source: crate::MessageSource::TrustedDevice,
             quote: None,
             prompt_text: "Look at this".to_owned(),
-            steered_turn_id: None,
             tainted,
             taint_source: None,
             reply_to_card_id: None,
@@ -463,4 +465,77 @@ async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
 
     bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn session_cursors_survive_another_conversations_reset() {
+    let dir = std::env::temp_dir().join(format!("sigo-cursor-test-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bot_store, "bot_1").await;
+    let store = TurnStore::new(bot_store.sqlite().clone());
+    let bot = "bot_1".parse().unwrap();
+    let group = "group".parse().unwrap();
+    let owner = sigo_types::id::ConversationId::owner(&bot);
+    store
+        .open_outside(
+            &bot,
+            &group,
+            "Group".into(),
+            "Source".into(),
+            crate::OutsideAccess::AnswerOnly,
+            1_000,
+        )
+        .await
+        .unwrap();
+    for (conversation, session) in [(&owner, "one"), (&group, "two")] {
+        store
+            .upsert_cli_cursor(CliCursorRecord {
+                conversation_id: conversation.clone(),
+                bot_id: bot.clone(),
+                adapter: "codex".into(),
+                compaction_epoch: 0,
+                cli_session_id: session.parse().unwrap(),
+                synced_message_count: 1,
+                prefix_hash: "hash".into(),
+                updated_at: 2_000,
+            })
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        store
+            .get_cli_cursor(&group, "codex", 0)
+            .await
+            .unwrap()
+            .unwrap()
+            .cli_session_id
+            .as_str(),
+        "two"
+    );
+    store
+        .start_clean_context(&bot, &group, 3_000)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(
+        store
+            .get_cli_cursor(&group, "codex", 0)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store
+            .get_cli_cursor(&owner, "codex", 0)
+            .await
+            .unwrap()
+            .unwrap()
+            .cli_session_id
+            .as_str(),
+        "one"
+    );
+    bot_store.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
 }

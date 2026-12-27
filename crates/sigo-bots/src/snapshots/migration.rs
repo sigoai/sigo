@@ -453,18 +453,30 @@ pub(super) async fn export_bot_migration(
     let work = bots.local_tasks()?;
     let mut waiting = work.under_way(&bot_id).await?;
     let mut interrupted_task_ids = Vec::new();
-    if !waiting.active.is_empty() || bots.turns.is_bot_busy(&bot_id) {
+    let turns = bots.turns.turn_store();
+    if !waiting.active.is_empty()
+        || bots.turns.is_bot_busy(&bot_id)
+        || turns.has_unfinished_turns(&bot_id).await?
+    {
         match req.mode {
             ActiveTaskMode::CheckOnly => return Ok(ExportResult::ActiveTasks(waiting)),
             ActiveTaskMode::Wait => {
                 bots.turns.wait_for_turn_idle(&bot_id).await;
                 waiting = work.under_way(&bot_id).await?;
-                if !waiting.active.is_empty() {
+                if !waiting.active.is_empty() || turns.has_unfinished_turns(&bot_id).await? {
                     return Ok(ExportResult::ActiveTasks(waiting));
                 }
             }
             ActiveTaskMode::Interrupt => {
+                for turn in turns.waiting_turns(&bot_id).await? {
+                    turns
+                        .settle_turn_aborted(&bot_id, &turn, "", &[], 0, bots.core.now_ms())
+                        .await?;
+                }
                 bots.turns.cancel_active_turn_for_migration(&bot_id).await;
+                if turns.has_unfinished_turns(&bot_id).await? {
+                    return Ok(ExportResult::ActiveTasks(waiting));
+                }
                 interrupted_task_ids = work.interrupt(&bot_id).await?;
                 waiting = work.under_way(&bot_id).await?;
             }
