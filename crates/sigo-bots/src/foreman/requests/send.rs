@@ -228,10 +228,13 @@ async fn answer(
             Pressed::Gone
         }
     };
+    let Some(chat_id) = &record.chat_id else {
+        return Pressed::Gone;
+    };
     let Ok(status) = terminals.look(terminal.clone()).await else {
         return Pressed::NotYet;
     };
-    let request = match look(&status, &record.chat_id) {
+    let request = match look(&status, chat_id) {
         Look::Asks(request) => request,
         // A crash came between the key press and the note of it.
         Look::Answered(device) => return by_bot(device),
@@ -246,7 +249,7 @@ async fn answer(
         return Pressed::Failed;
     };
     let refused = match terminals
-        .answer(terminal.clone(), record.chat_id.clone(), answers)
+        .answer(terminal.clone(), chat_id.clone(), answers)
         .await
     {
         Ok(()) => return Pressed::Sent,
@@ -268,7 +271,7 @@ async fn answer(
         // Another look tells later whether it arrived.
         return Pressed::NotYet;
     };
-    match look(&status, &record.chat_id) {
+    match look(&status, chat_id) {
         Look::Asks(_) => Pressed::Failed,
         Look::Answered(device) => by_bot(device),
         Look::Unknown => Pressed::NotYet,
@@ -294,7 +297,7 @@ fn answers(asked: &Asked, press: &Press<'_>) -> Option<Vec<RequestAnswer>> {
     let one = |options: &[usize], text: &str, at: usize| {
         let question = asked.questions.get(at)?;
         Some(RequestAnswer {
-            question: question.id.clone(),
+            question: question.id.clone()?,
             options: options.to_vec(),
             text: text.to_owned(),
         })

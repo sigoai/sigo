@@ -156,7 +156,8 @@ impl Attempts {
         Ok(())
     }
 
-    /// Where the terminal that was started for `attempt` works.
+    /// Where the terminal that was started for `attempt` works. `None` also for work from before
+    /// Local Tasks whose folder was not recorded.
     pub(crate) fn launch_directory(
         conn: &Connection,
         attempt: &AttemptId,
@@ -168,7 +169,7 @@ impl Attempts {
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(directory.map(Into::into))
+        Ok(directory.filter(|it| !it.is_empty()).map(Into::into))
     }
 
     /// The start of the work in the terminal that was started for `attempt`.

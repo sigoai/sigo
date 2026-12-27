@@ -23,6 +23,7 @@ use crate::attempts::{AttemptExecutor, EffectOutcome, PendingEffect};
 use crate::bots_service::BotsServiceState;
 use crate::config::{ActivityLease, ActivityPort, Config, SavedCoreSelectionPort};
 use crate::evidence::Changes;
+use crate::foreman::Records;
 use crate::live_preview::LivePreview;
 use crate::local_tasks::LocalTaskWork;
 use crate::store::{BOTS_MIGRATIONS, BotStore, BotsStore};
@@ -295,6 +296,23 @@ async fn answers_of_the_bot_stay_with_the_attempt_that_asked() {
     );
     let lost = &tasks_of(&work, "bot_nova").await["task_no_runs"];
     assert_eq!(lost.agent_requests[0].attempt_id, "task_no_runs-earlier");
+
+    // No terminal shows these any more, so there is no ID that an answer could be sent to.
+    let task = "task_done".parse().unwrap();
+    store
+        .sqlite()
+        .read(|conn| {
+            let records = Records { conn, task: &task }.all().unwrap();
+            assert_eq!(records.len(), 3);
+            for record in records {
+                assert_eq!(record.chat_id, None);
+                assert_eq!(record.asked.questions[0].id, None);
+                let stored = serde_json::to_value(&record.asked).unwrap();
+                assert_eq!(stored["questions"][0]["id"], "");
+            }
+            Ok(())
+        })
+        .unwrap();
     store.close().await;
 }
 
