@@ -11,6 +11,9 @@ import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { ConnectorsSection } from "../connectors/connectors-section.tsx";
+import { environmentKey } from "../environment/environment-api.ts";
+import { useComputerClient, useEnvironmentContext } from "../environment/environment-context.ts";
+import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
@@ -18,6 +21,7 @@ import { BotHomePanel, type BotHomeLocalTasks } from "./bot-home-panel.tsx";
 import type { BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
+import { ChatAppsSection } from "./chat-apps-section.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
 import type { useLivePreview } from "./use-live-preview.ts";
 
@@ -117,14 +121,22 @@ export function BotChatHome({
         }
         connectorsSlot={
           (canReadLive || offlineComputer !== undefined) && (
-            <ConnectorsSection
-              environmentId={environmentId}
-              bot={bot}
-              offlineComputer={offlineComputer}
-              onTryAgain={onTryAgain}
-              request={view.tab === "settings" ? view.connectors : undefined}
-              onRequestDone={() => onViewChange({ tab: "settings" })}
-            />
+            <>
+              <ConnectorsSection
+                environmentId={environmentId}
+                bot={bot}
+                offlineComputer={offlineComputer}
+                onTryAgain={onTryAgain}
+                request={view.tab === "settings" ? view.connectors : undefined}
+                onRequestDone={() => onViewChange({ tab: "settings" })}
+              />
+              <BotChatApps
+                environmentId={environmentId}
+                bot={bot}
+                offlineComputer={offlineComputer}
+                onTryAgain={onTryAgain}
+              />
+            </>
           )
         }
       />
@@ -140,6 +152,29 @@ export function BotChatHome({
         />
       )}
     </>
+  );
+}
+
+function BotChatApps({
+  environmentId,
+  bot,
+  offlineComputer,
+  onTryAgain,
+}: Pick<BotChatHomeProps, "environmentId" | "bot" | "offlineComputer" | "onTryAgain">) {
+  const client = useComputerClient(environmentId);
+  const { host } = useEnvironmentContext();
+  const { projection } = useEnvironmentTopology(client, host, true);
+  const key = environmentKey(client.target);
+  return (
+    <ChatAppsSection
+      key={key}
+      environmentKey={key}
+      rpc={client.rpc}
+      bot={bot}
+      computerName={offlineComputer ?? (projection?.directory.name || "this computer")}
+      offline={offlineComputer !== undefined}
+      onTryAgain={onTryAgain}
+    />
   );
 }
 

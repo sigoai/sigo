@@ -165,6 +165,9 @@ importers:
       '@sigo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
+      '@sigo/chat-apps':
+        specifier: workspace:*
+        version: link:../../contexts/chat-apps
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments
@@ -621,6 +624,9 @@ importers:
       '@sigo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
+      '@sigo/chat-apps':
+        specifier: workspace:*
+        version: link:../../contexts/chat-apps
       '@sigo/cloud-environments':
         specifier: workspace:*
         version: link:../../contexts/cloud-environments

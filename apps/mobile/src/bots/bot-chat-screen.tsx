@@ -32,7 +32,7 @@ import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useOutsidePage } from "./bot-outside-conversation.tsx";
-import { ConnectorsRow } from "./connectors/connectors-sheet.tsx";
+import { BotServices } from "./chat-apps-row.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
@@ -351,11 +351,12 @@ export function BotChatScreen({
             ? {
                 modelSettings,
                 connectors: (
-                  <ConnectorsRow
+                  <BotServices
                     {...target}
                     bot={bot}
                     computerName={environmentName}
                     online={online}
+                    onTryAgain={conv.retry}
                   />
                 ),
                 bot,
