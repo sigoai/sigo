@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
+import { DEFAULT_PROTO_PROTOCOL_VERSIONS } from "./proto-backend/index.ts";
 import {
   resolveSigoBin,
   setupTwoComputers,
@@ -67,7 +68,7 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
         menu: ["Try again", "Update Sigo on vps-tokyo (off)"],
       },
       {
-        version: "5",
+        version: String(DEFAULT_PROTO_PROTOCOL_VERSIONS[0]! + 1),
         label: "Update Sigo",
         refusal: "update_app",
         menu: [

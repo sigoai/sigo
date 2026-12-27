@@ -18,12 +18,15 @@ async fn main() {
             .exec();
         panic!("Could not run the Bot Runtime of sigo: {error}");
     }
-    let version = std::env::var("SIGO_FIXTURE_PROTOCOL_VERSION").unwrap();
-    // This build speaks 4, so 3 is an older computer and 5 is a newer one.
-    let (protocol_versions, app_version): (&'static [u32], _) = match version.as_str() {
-        "3" => (&[3], "0.0.1"),
-        "5" => (&[5], "99.0.0"),
-        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 3 or 5, not {other}"),
+    const NEWER: u32 = sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0] + 1;
+    let version: u32 = std::env::var("SIGO_FIXTURE_PROTOCOL_VERSION")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (protocol_versions, app_version): (&'static [u32], _) = match version {
+        3 => (&[3], "0.0.1"),
+        NEWER => (&[NEWER], "99.0.0"),
+        other => panic!("SIGO_FIXTURE_PROTOCOL_VERSION must be 3 or {NEWER}, not {other}"),
     };
     let state = PathBuf::from(std::env::var_os("SIGO_STATE_DIR").unwrap());
     let socket = PathBuf::from(std::env::var_os("HC_SOCKET").unwrap());

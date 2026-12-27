@@ -7,14 +7,14 @@ import { createBot } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
-import { clickView, expectViewVisible } from "./desktop-native-ui.ts";
+import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
 import {
   resolveSigoBin,
   setupTwoComputers,
   type TwoComputersEnv,
 } from "./two-computers-fixture.ts";
 
-// The Bots of the whole account in the sidebar (decision 0051), over a real Relay and the Bot store of
+// The Bots of the whole account in the sidebar (decisions 0051 and 0212), over a real Relay and the Bot store of
 // each Host daemon.
 
 test.describe("native NSH desktop Bots of other computers @desktop-native", () => {
@@ -59,6 +59,10 @@ test.describe("native NSH desktop Bots of other computers @desktop-native", () =
         .parse(await client.call("test.window.elementLabel", { testId: row(botId) })).label;
 
     await signInNativeDesktop(desktop, site.service, fixture.github);
+    // The sidebar starts with this computer alone.
+    await expectViewVisible(client, "sidebar-computer-filter");
+    await openMenuFrom(client, "sidebar-computer-filter");
+    await chooseMenuItem(client, "All computers");
     await expect.poll(() => rowLabel(nova.id), { timeout: 30_000 }).toBe("Nova");
 
     await test.step("a new Bot there shows without a restart", async () => {
@@ -84,6 +88,17 @@ test.describe("native NSH desktop Bots of other computers @desktop-native", () =
     });
 
     await test.step("it leaves with its computer", async () => {
+      // Only a remote computer that is offline can be removed.
+      await fixture!.stopRemoteDaemon();
+      await expect
+        .poll(
+          async () => {
+            const { computers: listed } = await computers.refresh();
+            return listed.find(({ environmentId }) => environmentId === remoteEnvId)?.canRemove;
+          },
+          { timeout: 45_000 },
+        )
+        .toBe(true);
       await computers.requestRemove(remoteEnvId);
       await computers.confirmRemove(remoteEnvId);
       await expect.poll(() => rowLabel(nova.id).catch(() => null), { timeout: 20_000 }).toBe(null);
