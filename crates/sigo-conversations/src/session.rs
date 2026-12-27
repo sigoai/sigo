@@ -725,6 +725,7 @@ impl Session {
         by: Typist<'_>,
     ) -> Result<(), ChatRefusal> {
         self.refresh().await;
+        self.sees_a_screen(by)?;
         let (host, terminal, adapter) = self.seat()?;
         self.may_type_here(by)?;
         let seat = seat(&host, &terminal, adapter);
@@ -733,41 +734,16 @@ impl Session {
             return Err(unknown_text());
         }
         let message = adapter.keys.ready_to_send(message);
-        let shown = seat
-            .until(DRAWN_WITHIN, |_, look| {
-                (!matches!(look, Look::Unknown { .. })).then(|| look.clone())
-            })
-            .await?;
-        let field = shown.is_some();
-        match shown {
-            Some(Look::Ready { draft: None, .. }) => {}
-            Some(Look::Ready {
-                draft: Some(draft), ..
-            }) => {
-                if !by.replaces_draft() && self.handed_back.as_ref() != Some(&draft) {
-                    self.waits_for_field = true;
-                    return Err(ChatRefusal {
-                        draft,
-                        ..refuse(
-                            ChatRefusalCode::Draft,
-                            "The terminal has text that was not sent.",
-                        )
-                    });
-                }
-                clear_draft(&seat).await?;
+        let field = match by {
+            Typist::Bot { .. } => {
+                let sees = typist::sees_empty_field(&seat).await;
+                self.waits_for_field =
+                    matches!(&sees, Err(why) if why.code == ChatRefusalCode::Draft);
+                sees?;
+                true
             }
-            None if !self.facts.blocked() => {
-                // No field shows. The agent may have exited meanwhile, and its shell would run the
-                // message.
-                self.refresh().await;
-                let (_, _, now) = self.seat()?;
-                self.may_type_here(by)?;
-                if !std::ptr::eq(now, adapter) || self.facts.blocked() {
-                    return Err(waits());
-                }
-            }
-            _ => return Err(waits()),
-        }
+            Typist::Person { replace_draft } => self.makes_room(&seat, replace_draft).await?,
+        };
         self.handed_back = None;
         let at = now_ms();
         let started = if field && message.starts_with('/') {
@@ -792,6 +768,50 @@ impl Session {
         Ok(())
     }
 
+    /// Has the message field ready for a message of a person. Says whether it shows: a person sees the terminal and may
+    /// send also when Sigo cannot read it.
+    async fn makes_room(
+        &mut self,
+        seat: &Seat<'_>,
+        replace_draft: bool,
+    ) -> Result<bool, ChatRefusal> {
+        let shown = seat
+            .until(DRAWN_WITHIN, |_, look| {
+                (!matches!(look, Look::Unknown { .. })).then(|| look.clone())
+            })
+            .await?;
+        let field = shown.is_some();
+        match shown {
+            Some(Look::Ready { draft: None, .. }) => {}
+            Some(Look::Ready {
+                draft: Some(draft), ..
+            }) => {
+                if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
+                    self.waits_for_field = true;
+                    return Err(ChatRefusal {
+                        draft,
+                        ..refuse(
+                            ChatRefusalCode::Draft,
+                            "The terminal has text that was not sent.",
+                        )
+                    });
+                }
+                clear_draft(seat).await?;
+            }
+            None if !self.facts.blocked() => {
+                // No field shows. The agent may have exited meanwhile, and its shell would run the
+                // message.
+                self.refresh().await;
+                let (_, _, now) = self.seat()?;
+                if !std::ptr::eq(now, seat.adapter) || self.facts.blocked() {
+                    return Err(waits());
+                }
+            }
+            _ => return Err(waits()),
+        }
+        Ok(field)
+    }
+
     /// Without leave to replace a draft it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
@@ -801,6 +821,7 @@ impl Session {
         by: Typist<'_>,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
+        self.sees_a_screen(by)?;
         let (host, terminal, adapter) = self.seat()?;
         self.may_type_here(by)?;
         let request = self
@@ -823,16 +844,8 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
-                if !by.replaces_draft()
-                    && let Some(draft) = seat.words_typed(&asked.questions).await?
-                {
-                    return Err(ChatRefusal {
-                        draft,
-                        ..refuse(
-                            ChatRefusalCode::Draft,
-                            "Somebody types an answer in the terminal.",
-                        )
-                    });
+                if !by.replaces_draft() {
+                    typist::sees_no_own_words(&seat, &asked.questions).await?;
                 }
                 seat.answer_questions(&asked.questions, &replies).await
             }

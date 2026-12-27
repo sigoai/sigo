@@ -12,17 +12,17 @@ use std::time::Duration;
 use common::{open_state_with_terminals, start_rpc};
 use serde_json::{Value, json};
 use sigo_bots::{
-    AgentLimits, AgentPhase, AgentRecord, AgentStatus, AgentTerminal, AnsweredRequest,
-    AttemptTerminal, AttemptTerminalsPort, BotsServiceState, BotsTerminal, LendObstacle,
-    LimitWindow, Patience, PermissionMode, RequestAnswer, RequestOption, RequestQuestion,
-    ShownRequest, ShownRequestKind, TerminalCallError, TerminalFacts,
+    AgentLimits, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
+    AnsweredRequest, AttemptTerminal, AttemptTerminalsPort, BotsServiceState, BotsTerminal,
+    LendObstacle, LimitWindow, Patience, PermissionMode, RefusalCode, RequestAnswer, RequestOption,
+    RequestQuestion, ShownRequest, ShownRequestKind, TerminalCallError, TerminalFacts,
 };
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CannotLendReason, CheckLendableRequest, CheckLendableResponse,
     CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, LendProposal,
     LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
-    ListLocalTasksResponse, LocalTask, LocalTaskState, ReportAttemptRequest,
+    ListLocalTasksResponse, LocalTask, LocalTaskState, MessageWaitReason, ReportAttemptRequest,
     RequirementsGiving as Giving, SendBotMessageRequest, TakeBackTerminalRequest, TaskAttemptState,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
@@ -46,6 +46,8 @@ struct Desk {
     named: Mutex<Vec<BotsTerminal>>,
     /// The reason that the Host daemon has against a loan.
     obstacle: Mutex<Option<LendObstacle>>,
+    /// Nobody can tell what the message field holds.
+    hides_field: watch::Sender<bool>,
     ended: watch::Sender<bool>,
     /// Its core or the Host daemon is away.
     away: watch::Sender<bool>,
@@ -70,6 +72,7 @@ impl Desk {
             pressed: Mutex::default(),
             named: Mutex::default(),
             obstacle: Mutex::default(),
+            hides_field: watch::Sender::new(false),
             ended: watch::Sender::new(false),
             away: watch::Sender::new(false),
             dies: Mutex::default(),
@@ -239,6 +242,12 @@ impl AttemptTerminalsPort for Desk {
         Box::pin(async move {
             self.may_die(Dies::BeforeTyping).await;
             self.reach(terminal)?;
+            if *self.hides_field.borrow() {
+                return Err(TerminalCallError::Refused(AgentRefusal {
+                    code: RefusalCode::FieldNotReadable,
+                    text: String::new(),
+                }));
+            }
             self.said.lock().unwrap().push(text);
             // An agent that gets a message takes it up.
             self.works();
@@ -522,12 +531,17 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
             // It is not interrupted, and words that somebody typed there stay.
             settle().await;
             office.desk.waits(true);
-            office.giving(&lent.id, Giving::WaitsForField).await;
+            let task = office.giving(&lent.id, Giving::WaitsForField).await;
+            assert_eq!(
+                task.attempts[0].message_waits(),
+                MessageWaitReason::UnsentText
+            );
             settle().await;
             assert_eq!(office.desk.sent(), [""; 0]);
 
             office.desk.waits(false);
             let task = office.giving(&lent.id, Giving::Given).await;
+            assert_eq!(task.attempts[0].message_waits, None);
             assert!(task.lent.unwrap().given_at.is_some());
             let sent = office.desk.sent();
             let [text] = sent.as_slice() else {
@@ -551,6 +565,40 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
                         && it.conversation == Some(CONVERSATION.parse().unwrap())),
                 "{named:?}"
             );
+            office.stop().await;
+        },
+    );
+}
+
+/// Without a word the owner would wait for an agent that Sigo never tells anything.
+#[test]
+fn a_lent_terminal_that_cannot_be_read_is_not_waited_for_in_silence() {
+    isolated(
+        a_lent_terminal_that_cannot_be_read_is_not_waited_for_in_silence,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.hides_field.send_replace(true);
+            office.desk.phase(AgentPhase::Unavailable {
+                no_agent: false,
+                text: "Sigo cannot read this terminal's whole screen.".to_owned(),
+            });
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            let task = office.giving(&lent.id, Giving::WaitsForAgent).await;
+            settle().await;
+            assert_eq!(task.attempts[0].message_waits, None);
+            office.clock.advance(Duration::from_mins(2));
+            eventually("the reason", async || {
+                let attempt = office.task(&lent.id).await.attempts.pop()?;
+                (attempt.message_waits() == MessageWaitReason::FieldNotReadable).then_some(())
+            })
+            .await;
+            assert_eq!(office.desk.sent(), [""; 0]);
+
+            office.desk.hides_field.send_replace(false);
+            office.desk.waits(false);
+            let task = office.giving(&lent.id, Giving::Given).await;
+            assert_eq!(task.attempts[0].message_waits, None);
             office.stop().await;
         },
     );

@@ -136,6 +136,8 @@ pub enum RefusalCode {
     NotSent,
     /// It was pressed, but the agent did not react as expected.
     NotConfirmed,
+    /// Sigo cannot see whether somebody types there. Nothing was pressed.
+    FieldNotReadable,
     Unspecified,
 }
 

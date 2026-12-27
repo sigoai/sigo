@@ -190,7 +190,11 @@ impl Rows<'_> {
     }
 
     /// Parses an enum without payload, stored as its bare name.
-    fn word<T: DeserializeOwned>(&self, column: &str, text: String) -> Result<T, AttemptsError> {
+    pub(super) fn word<T: DeserializeOwned>(
+        &self,
+        column: &str,
+        text: String,
+    ) -> Result<T, AttemptsError> {
         serde_json::from_value(text.into())
             .map_err(|error| self.unreadable(&format!("{column}: {error}")))
     }

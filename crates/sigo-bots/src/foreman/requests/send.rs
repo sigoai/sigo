@@ -291,7 +291,9 @@ const fn waits(refusal: &AgentRefusal) -> Option<Pressed> {
     match refusal.code {
         RefusalCode::Stale => Some(Pressed::Gone),
         // A person is typing, or something else types for one.
-        RefusalCode::Draft | RefusalCode::Busy => Some(Pressed::NotYet),
+        RefusalCode::Draft | RefusalCode::Busy | RefusalCode::FieldNotReadable => {
+            Some(Pressed::NotYet)
+        }
         RefusalCode::Forbidden => Some(Pressed::Failed),
         RefusalCode::NotSent | RefusalCode::NotConfirmed | RefusalCode::Unspecified => None,
     }

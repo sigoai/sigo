@@ -9,10 +9,10 @@ use sigo_protocol::bots::v1::{
     ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview,
     DeliveryReviewState, EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason,
     LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest, ReviewAnswer,
-    TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
-    checklist_check::Basis as ShownBasis, delivery_evidence::Changes as ShownChanges,
-    open_task_decision::Decision,
+    MessageWaitReason, OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest,
+    ReviewAnswer, TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
+    TaskDeliveryRevision, checklist_check::Basis as ShownBasis,
+    delivery_evidence::Changes as ShownChanges, open_task_decision::Decision,
 };
 use sigo_rpc::Trailer;
 use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle};
@@ -29,7 +29,7 @@ use crate::attempt_machine::{
     EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber,
     TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
-use crate::attempts::{AttemptRecord, Attempts, AttemptsError, ResultBranch};
+use crate::attempts::{AttemptRecord, Attempts, AttemptsError, MessageWait, ResultBranch};
 use crate::bots_service::BotsServiceState;
 use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
 use crate::live_preview::{PreviewState, preview_in};
@@ -269,9 +269,12 @@ impl LocalTaskWork {
                 .iter()
                 .zip(&records)
                 .map(|(attempt, record)| {
-                    show_attempt(conn, &work, attempt, record, requirements.title.as_str())
+                    Ok(TaskAttempt {
+                        message_waits: message_waits(conn, id, attempt)?,
+                        ..show_attempt(conn, &work, attempt, record, requirements.title.as_str())?
+                    })
                 })
-                .collect::<Result<_, _>>()?,
+                .collect::<Result<_, AttemptsError>>()?,
             revisions: work
                 .revisions
                 .iter()
@@ -368,6 +371,18 @@ pub(crate) fn read_report(
     Ok((outcome, summary.to_owned()))
 }
 
+fn message_waits(
+    conn: &Connection,
+    task: &TaskId,
+    attempt: &Attempt,
+) -> Result<Option<i32>, AttemptsError> {
+    let wait = Attempts::message_wait_in(conn, task, &attempt.id, &attempt.terminal)?;
+    Ok(wait.map(|wait| match wait {
+        MessageWait::UnsentText => MessageWaitReason::UnsentText.into(),
+        MessageWait::FieldNotReadable => MessageWaitReason::FieldNotReadable.into(),
+    }))
+}
+
 fn show_attempt(
     conn: &Connection,
     work: &TaskWork,
@@ -413,6 +428,7 @@ fn show_attempt(
             }),
     };
     Ok(TaskAttempt {
+        message_waits: None,
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),

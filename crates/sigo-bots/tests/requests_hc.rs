@@ -23,7 +23,7 @@ use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptReportOutcome,
     AttemptRequest, BotAvatar, BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest,
     DecideAgentGuardrailRequest, GetBotRequest, ListLocalTasksRequest, LocalTask,
-    LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, ReportAttemptRequest,
+    LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, MessageWaitReason, ReportAttemptRequest,
     SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
 };
 use sigo_rpc::RpcCallOptions;
@@ -40,6 +40,8 @@ struct Desk {
     sent: Mutex<Vec<String>>,
     /// What the next calls that type end with, instead of success.
     refusals: Mutex<VecDeque<TerminalCallError>>,
+    /// Why no message can be typed, as long as it is so.
+    field: Mutex<Option<RefusalCode>>,
     /// Where Sigo dies in the next call that types.
     dies: Mutex<Option<Dies>>,
     /// While this is so, reading the conversation takes for ever.
@@ -60,6 +62,7 @@ impl Desk {
             answers: Mutex::default(),
             sent: Mutex::default(),
             refusals: Mutex::default(),
+            field: Mutex::default(),
             dies: Mutex::default(),
             reads_slowly: watch::Sender::default(),
         })
@@ -188,6 +191,10 @@ impl AttemptTerminalsPort for Desk {
         Box::pin(async move {
             if let Some(error) = self.refusals.lock().unwrap().pop_front() {
                 return Err(error);
+            }
+            if let Some(code) = *self.field.lock().unwrap() {
+                let text = String::new();
+                return Err(TerminalCallError::Refused(AgentRefusal { code, text }));
             }
             self.may_die(Dies::BeforeTyping).await;
             self.sent.lock().unwrap().push(text);
@@ -512,6 +519,51 @@ fn the_bot_answers_and_the_owner_corrects_it() {
         assert_eq!(shown.state(), AgentRequestState::Corrected);
         assert_eq!(shown.correction, "Use /sign-in.");
         settle().await;
+        assert_eq!(office.desk.sent.lock().unwrap().len(), 1);
+        office.stop().await;
+    });
+}
+
+/// The owner sees why the agent does not hear from Sigo, and where. A Bot terminal says it as well.
+#[test]
+fn a_message_that_waits_for_the_owner_says_why() {
+    isolated(a_message_that_waits_for_the_owner_says_why, async |bench| {
+        let (office, _agent) = Office::at_work(&bench).await;
+        bench.brain_replies(&judges("Where should", json!({ "option": 2 })));
+        let asks = question("q1", "Where should the page live?", &["/old", "/login"]);
+        office.desk.shows(asks);
+        let answered = office.request(AgentRequestState::Answered).await;
+        let waits = async |reason: Option<MessageWaitReason>| {
+            eventually(&format!("the message to wait for {reason:?}"), async || {
+                let attempt = office.task().await.attempts.pop().unwrap();
+                (attempt.message_waits == reason.map(Into::into)).then_some(attempt)
+            })
+            .await
+        };
+
+        *office.desk.field.lock().unwrap() = Some(RefusalCode::Draft);
+        let correct = CorrectAgentAnswerRequest {
+            task_id: office.task().await.id,
+            request_id: answered.id,
+            text: "Use /sign-in.".to_owned(),
+            operation_id: "correct".to_owned(),
+        };
+        let corrected = office.client.correct_agent_answer(&correct, options());
+        corrected.await.unwrap();
+        let shown = waits(Some(MessageWaitReason::UnsentText)).await;
+        assert!(shown.bot_terminal.is_some(), "{shown:?}");
+
+        // A field that cannot be read for a moment is nothing for the owner.
+        *office.desk.field.lock().unwrap() = Some(RefusalCode::FieldNotReadable);
+        waits(None).await;
+        settle().await;
+        waits(None).await;
+        office.clock.advance(Duration::from_mins(2));
+        waits(Some(MessageWaitReason::FieldNotReadable)).await;
+        assert_eq!(*office.desk.sent.lock().unwrap(), [""; 0]);
+
+        *office.desk.field.lock().unwrap() = None;
+        waits(None).await;
         assert_eq!(office.desk.sent.lock().unwrap().len(), 1);
         office.stop().await;
     });

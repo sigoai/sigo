@@ -93,6 +93,8 @@ struct State {
     exits_after: Option<u32>,
     /// The core gives no whole screen.
     unpainted: bool,
+    /// What the next looks show instead, while the agent draws itself again.
+    redraws: Vec<String>,
 }
 
 struct Claude {
@@ -128,6 +130,7 @@ impl Claude {
                 unnamed: false,
                 exits_after: None,
                 unpainted: false,
+                redraws: Vec::new(),
             }),
             told: Mutex::default(),
         })
@@ -519,6 +522,10 @@ impl TerminalPort for Claude {
         let mut state = self.state();
         if state.unpainted {
             return Box::pin(std::future::ready(None));
+        }
+        if !state.redraws.is_empty() {
+            let shown = state.redraws.remove(0).replace('\n', "\r\n");
+            return Box::pin(std::future::ready(Some(shown)));
         }
         let screen = match &mut state.exits_after {
             Some(0) => "$ ".to_owned(),
@@ -1024,6 +1031,91 @@ async fn another_conversation_in_a_lent_terminal_is_no_agent_for_its_bot() {
     assert_eq!(known.status_in(None), known.status);
     view.send_only_to(SESSION, "Go on").await.unwrap();
     assert_eq!(claude.state().got, ["Go on"]);
+}
+
+async fn open_at_rest(claude: &Arc<Claude>) -> View {
+    claude.writes("u1", "user", r#""Go""#);
+    claude.reports(AgentStatusState::Idle);
+    let mut view = open(claude);
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
+        .await;
+    view
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_types_nothing_while_the_message_field_cannot_be_read() {
+    let claude = Claude::new();
+    let view = open_at_rest(&claude).await;
+    claude.state().draft = "half a sentence".to_owned();
+    // The upper part of a large screen, where the field is not.
+    claude.state().frozen = Some("\u{23fa} Done.\n\n  All tests pass.".to_owned());
+    let refused = view.send_only_to(SESSION, "Go on").await;
+    assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    claude.state().frozen = None;
+    let refused = view.send_only_to(SESSION, "Go on").await;
+    assert_eq!(refused, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+    assert_eq!(claude.state().draft, "half a sentence");
+
+    claude.state().draft.clear();
+    view.send_only_to(SESSION, "Go on").await.unwrap();
+    assert_eq!(claude.state().got, ["Go on"]);
+}
+
+/// Chat keeps the last whole screen through one miss. A Bot must not type because of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_type_because_of_a_look_from_before() {
+    let claude = Claude::new();
+    let view = open_at_rest(&claude).await;
+    // The field was empty in the last whole look.
+    claude.state().draft = "half a sentence".to_owned();
+    claude.state().unpainted = true;
+    for _ in 0..2 {
+        let refused = view.send_only_to(SESSION, "Go on").await;
+        assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    }
+    assert_eq!(claude.state().got, [""; 0]);
+    assert_eq!(claude.state().pressed, [""; 0]);
+}
+
+/// Another size has the agent draw everything again, and its field can come before the text in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_type_into_a_field_that_only_looks_empty() {
+    let claude = Claude::new();
+    let view = open_at_rest(&claude).await;
+    claude.state().draft = "half a sentence".to_owned();
+    claude.state().redraws = vec![field(""), String::new(), field(""), field("")];
+    let refused = view.send_only_to(SESSION, "Go on").await;
+    assert_eq!(refused, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().got, [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_answers_no_question_that_it_cannot_see() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.asks(&[SIZE]);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    let answer = async |view: &View| {
+        let answers: &[(&[&str], &str)] = &[(&["2"], "")];
+        view.answer_as("Iris", &request, answers, false).await
+    };
+    // The agent's record has the question also while the screen shows none of it.
+    claude.state().frozen = Some("\u{23fa} One moment.".to_owned());
+    let refused = answer(&view).await;
+    assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    // The row where somebody can have typed is not on the screen.
+    claude.state().frozen = None;
+    claude.state().fits = 2;
+    let refused = answer(&view).await;
+    assert_eq!(refused, Err(ChatRefusalCode::FieldNotReadable));
+    assert_eq!(claude.state().pressed, [""; 0]);
+
+    claude.state().fits = 9;
+    assert_eq!(answer(&view).await, Ok(()));
+    assert_eq!(claude.state().got, ["Medium"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

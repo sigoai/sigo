@@ -60,7 +60,12 @@ export interface TaskAttempt {
   readonly endedAt?: number;
   /** Set when the state is `waiting_for_limit`. */
   readonly limitResetsAt?: number;
+  /** Set while a message of Sigo waits for the person, in `lentTerminal` or else `botTerminal`. */
+  readonly messageWaits?: MessageWaitReason;
 }
+
+/** The message field holds a person's text, or Sigo cannot tell what it holds. */
+export type MessageWaitReason = "unsent_text" | "field_not_readable";
 
 export interface TaskDeliveryRevision {
   /** Shown as r1, r2 and so on. */

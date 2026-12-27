@@ -483,6 +483,68 @@ fn a_bot_watches_answers_and_writes_to_its_agent() {
     );
 }
 
+/// The owner writes in a small window and closes it. The terminal is large again, so the agent draws
+/// itself new and the core sends its screen in several pieces.
+#[test]
+fn text_of_the_owner_stays_alone_while_the_terminal_changes_its_size() {
+    isolated(
+        text_of_the_owner_stays_alone_while_the_terminal_changes_its_size,
+        async |bench| {
+            let (daemon, local) = as_runtime(&bench).await;
+            let steps = [Step::FillScreen, Step::Stop, Step::Quiet];
+            let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            let runtime = connect(&bench.root().join("stand-in")).await;
+            let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
+            let attempt = Attempt {
+                service: &service,
+                terminal,
+            };
+            agent.event("stopped").await;
+            let address = bench.terminals()[0]["address"].as_str().unwrap().to_owned();
+            let columns = async |wanted: u64| {
+                eventually("the new size", async || {
+                    let shown = bench.terminal(&address);
+                    (shown["cols"].as_u64() == Some(wanted)).then_some(())
+                })
+                .await;
+            };
+
+            let small = bench.attach(&address, 60, 16);
+            columns(60).await;
+            bench.hc(&["keys", &address, "W", "a", "i", "t"]);
+            eventually("the text to be seen", async || {
+                (attempt.send("Add a test.").await == Some(ChatRefusalCode::Draft)).then_some(())
+            })
+            .await;
+            drop(small);
+            let _large = bench.attach(&address, 200, 100);
+            let mut last = None;
+            for _ in 0..30 {
+                last = attempt.send("Add a test.").await;
+                assert!(
+                    matches!(
+                        last,
+                        Some(ChatRefusalCode::Draft | ChatRefusalCode::FieldNotReadable)
+                    ),
+                    "{last:?}"
+                );
+            }
+            columns(200).await;
+            assert_eq!(last, Some(ChatRefusalCode::Draft));
+
+            bench.hc(&["keys", &address, "ctrl+u"]);
+            eventually("the message to be sent", async || {
+                (attempt.send("Add a test.").await.is_none()).then_some(())
+            })
+            .await;
+            assert_eq!(agent.event("message").await["text"], "Add a test.");
+            runtime.close();
+            local.close();
+            daemon.stop();
+        },
+    );
+}
+
 #[test]
 fn only_the_runtime_reaches_the_terminals_of_attempts() {
     isolated(
