@@ -67,6 +67,16 @@ export function deleteTaskCommentOptimistically(
               patch: { body: null, deletedAt: Date.now() },
             }
           : drop(TASK_COMMENTS_COLLECTION, id),
+        ...(thread.resolution?.conclusionId === id
+          ? [
+              {
+                collection: TASK_COMMENT_THREADS_COLLECTION,
+                op: "patch" as const,
+                id: thread.id,
+                patch: { resolution: { ...thread.resolution, conclusionId: null } },
+              },
+            ]
+          : []),
       ]
     : [
         ...thread.comments.map((said) => drop(TASK_COMMENTS_COLLECTION, said.id)),
@@ -81,7 +91,12 @@ export function restoreTaskCommentOptimistically(
   before: TaskCommentThreadView,
   comment: TaskComment,
 ): TaskCommentChange {
-  const { id, taskId, resolution } = before;
+  const { id, taskId } = before;
+  // Its deletion took the conclusion from the thread.
+  const resolution =
+    before.resolution?.conclusionId === comment.id
+      ? { ...before.resolution, conclusionId: null }
+      : before.resolution;
   const thread: TaskCommentThread = { id, taskId, resolution };
   const first = before.comments[0];
   const back: TaskComment[] = [];

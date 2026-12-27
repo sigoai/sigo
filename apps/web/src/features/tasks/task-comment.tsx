@@ -1,4 +1,5 @@
 import type { TaskComment } from "@sigo/tasks/contract";
+import { Check } from "lucide-react";
 import { useRef } from "react";
 import { flushSync } from "react-dom";
 
@@ -38,6 +39,7 @@ export function TaskCommentArticle({
   drafts,
   editing,
   canSave,
+  settledBy,
 }: {
   readonly comment: TaskComment;
   readonly author: { readonly name: string; readonly former: boolean };
@@ -50,6 +52,8 @@ export function TaskCommentArticle({
   readonly drafts: TaskCommentDraftStore;
   readonly editing: TaskCommentEditing;
   readonly canSave: boolean;
+  /** It is the conclusion of its thread, which this person resolved. */
+  readonly settledBy?: string | undefined;
 }) {
   const article = useRef<HTMLElement>(null);
   const { body, via, createdAt, editedAt } = comment;
@@ -111,6 +115,15 @@ export function TaskCommentArticle({
             </span>
           )}
           {author.former && <span className="flex-none text-fg-subtle">Former member</span>}
+          {settledBy !== undefined && (
+            <span
+              title={`Resolved by ${settledBy}`}
+              className="flex flex-none items-center gap-1.25 text-label text-fg-muted"
+            >
+              <Check aria-hidden="true" className="size-3" strokeWidth={2.7} />
+              Conclusion
+            </span>
+          )}
           <span className="flex-1" />
           {!edit && <TaskCommentMenu author={author.name} actions={actions} />}
           {editedAt !== null && (

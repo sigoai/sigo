@@ -21,6 +21,7 @@ import {
   EDIT_TASK_COMMENT_MUTATION,
   POST_TASK_COMMENT_MUTATION,
   RESTORE_TASK_COMMENT_MUTATION,
+  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
   TASK_COMMENTS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
   changeTaskCommentResultSchema,
@@ -29,6 +30,8 @@ import {
   postTaskCommentInputSchema,
   postTaskCommentResultSchema,
   taskCommentIdInputSchema,
+  setTaskCommentThreadResolutionInputSchema,
+  setTaskCommentThreadResolutionResultSchema,
   taskCommentSchema,
   taskCommentThreadSchema,
 } from "./task-comments.ts";
@@ -233,6 +236,12 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       input: taskCommentIdInputSchema,
       attribution,
       result: changeTaskCommentResultSchema,
+    },
+    [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: {
+      minimumRole: "guest",
+      input: setTaskCommentThreadResolutionInputSchema,
+      attribution,
+      result: setTaskCommentThreadResolutionResultSchema,
     },
     [CREATE_TASK_LABEL_MUTATION]: {
       input: createTaskLabelInputSchema,

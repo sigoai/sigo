@@ -11,6 +11,7 @@ export const POST_TASK_COMMENT_MUTATION = "tasks.postComment";
 export const EDIT_TASK_COMMENT_MUTATION = "tasks.editComment";
 export const DELETE_TASK_COMMENT_MUTATION = "tasks.deleteComment";
 export const RESTORE_TASK_COMMENT_MUTATION = "tasks.restoreComment";
+export const SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION = "tasks.setCommentThreadResolution";
 
 /** The longest comment the Service keeps, in UTF-16 code units of its Markdown. */
 export const MAX_TASK_COMMENT_LENGTH = 65_536;
@@ -71,6 +72,31 @@ export const taskCommentThreadSchema: z.ZodObject<{
   resolution: taskCommentThreadResolutionSchema.nullable(),
 });
 export type TaskCommentThread = z.infer<typeof taskCommentThreadSchema>;
+
+/** Resolves a thread, with one of its replies as the conclusion or without one, or opens it again. */
+export const setTaskCommentThreadResolutionInputSchema: z.ZodObject<
+  {
+    threadId: z.ZodString;
+    resolution: z.ZodNullable<
+      z.ZodObject<{ conclusionId: z.ZodNullable<z.ZodString> }, z.core.$strict>
+    >;
+  },
+  z.core.$strict
+> = z.strictObject({
+  threadId: taskCommentIdSchema,
+  /** Null opens the thread. */
+  resolution: z.strictObject({ conclusionId: taskCommentIdSchema.nullable() }).nullable(),
+});
+export type SetTaskCommentThreadResolutionInput = z.infer<
+  typeof setTaskCommentThreadResolutionInputSchema
+>;
+
+export const setTaskCommentThreadResolutionResultSchema: z.ZodObject<{
+  thread: typeof taskCommentThreadSchema;
+}> = z.object({ thread: taskCommentThreadSchema });
+export type SetTaskCommentThreadResolutionResult = z.infer<
+  typeof setTaskCommentThreadResolutionResultSchema
+>;
 
 export const taskCommentSchema: z.ZodObject<{
   id: z.ZodString;

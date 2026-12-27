@@ -1,6 +1,8 @@
 import {
   deleteTaskCommentOptimistically,
   restoreTaskCommentOptimistically,
+  setTaskCommentThreadResolutionOptimistically,
+  taskCommentThreadsCollectionDescriptor,
   type TaskDiscussionThread,
 } from "@sigo/tasks/client";
 import type { TaskComment } from "@sigo/tasks/contract";
@@ -8,6 +10,7 @@ import type { TaskComment } from "@sigo/tasks/contract";
 import type { TaskCommentActions } from "./task-comment-menu.tsx";
 import { copyTextToClipboard } from "./task-detail-helpers.ts";
 import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
+import { useTaskThreadResolution } from "./use-task-thread-resolution.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 /** What the reader may do with one comment of a thread. A deleted comment has no menu. */
@@ -17,15 +20,32 @@ export type TaskCommentActionsFor = (
 ) => TaskCommentActions;
 
 /** The menu of every comment of a Task, in the order of the TaskActivity board. */
-export function useTaskCommentActions(editing: TaskCommentEditing): TaskCommentActionsFor {
-  const { session, currentAccountId, role, syncStatus, showInfoToast, recordWorkspaceUndo } =
+export function useTaskCommentActions(
+  editing: TaskCommentEditing,
+  canPost: boolean,
+): TaskCommentActionsFor {
+  const { session, members, currentAccountId, role, showInfoToast, recordWorkspaceUndo } =
     useWorkspaceTasksSession();
-  const canChange = syncStatus !== "upgrade-required";
+  const resolutionActions = useTaskThreadResolution(canPost);
 
   async function copyText(body: string) {
     // The browser may refuse the clipboard, for example without focus.
     const copied = await copyTextToClipboard(body).catch(() => false);
     showInfoToast(copied ? "Text copied" : "Could not copy the text");
+  }
+
+  /** The conclusion that comes back settles its thread as before, unless it was settled otherwise since. */
+  function concludeAgain({ id, resolution: before }: TaskDiscussionThread, conclusionId: string) {
+    if (before?.conclusionId !== conclusionId || currentAccountId === null) return;
+    const now = session.getCollection(taskCommentThreadsCollectionDescriptor).get(id)?.resolution;
+    if (!now || now.conclusionId !== null) return;
+    const settled = setTaskCommentThreadResolutionOptimistically(session, {
+      threadId: id,
+      resolution: { conclusionId },
+      actorId: currentAccountId,
+      actorName: members.find(({ accountId }) => accountId === currentAccountId)?.name ?? null,
+    });
+    void settled.confirmed.catch(() => undefined);
   }
 
   function remove(comment: TaskComment, thread: TaskDiscussionThread) {
@@ -35,6 +55,7 @@ export function useTaskCommentActions(editing: TaskCommentEditing): TaskCommentA
     recordWorkspaceUndo(deleted.mutationId, "Comment deleted", () => {
       const restored = restoreTaskCommentOptimistically(session, thread, comment);
       void restored.confirmed.catch(() => undefined);
+      concludeAgain(thread, comment.id);
     });
   }
 
@@ -44,12 +65,11 @@ export function useTaskCommentActions(editing: TaskCommentEditing): TaskCommentA
     const isMine = comment.authorId === currentAccountId;
     return [
       [
-        ...(canChange && isMine
-          ? [{ label: "Edit", onSelect: () => editing.open(comment.id) }]
-          : []),
+        ...(canPost && isMine ? [{ label: "Edit", onSelect: () => editing.open(comment.id) }] : []),
         { label: "Copy text", onSelect: () => void copyText(body) },
       ],
-      canChange && (isMine || role === "owner")
+      resolutionActions(comment, thread),
+      canPost && (isMine || role === "owner")
         ? [{ label: "Delete", onSelect: () => remove(comment, thread) }]
         : [],
     ];

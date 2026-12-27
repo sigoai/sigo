@@ -8,6 +8,7 @@ import {
   TASK_LABELS_COLLECTION,
   TASK_VIEWS_COLLECTION,
   type TaskComment,
+  type TaskCommentThread,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
@@ -158,6 +159,8 @@ export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   /** Said about the first Task. */
   readonly comments?: readonly TaskComment[];
+  /** How threads were resolved, by their id. The others are open. */
+  readonly resolutions?: Readonly<Record<string, TaskCommentThread["resolution"]>>;
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
@@ -189,7 +192,11 @@ export async function createSeededSession(options: {
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
           [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
             .filter(({ id, threadId }) => id === threadId)
-            .map(({ id }) => ({ id, taskId: options.tasks[0]?.id, resolution: null })),
+            .map(({ id }) => ({
+              id,
+              taskId: options.tasks[0]?.id,
+              resolution: options.resolutions?.[id] ?? null,
+            })),
           [TASK_COMMENTS_COLLECTION]: options.comments ?? [],
         },
       }),

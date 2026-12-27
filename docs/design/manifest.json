@@ -9858,6 +9858,28 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "resolved|conclusion"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-resolved",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|conclusion"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "hover"
       },
       "platform": "desktop",
@@ -9920,14 +9942,6 @@
           "what": "The menu has no `Copy link`.",
           "reason": "Links to a comment have a ticket of their own.",
           "ticket": "SIGO-1377"
-        },
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The menu has no `Resolve with this reply`.",
-          "reason": "Resolving a thread has a ticket of its own.",
-          "ticket": "SIGO-1376"
         }
       ]
     },
@@ -9993,7 +10007,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|reacting|attachments|long|resolved|conclusion|unread|linked"
+        "state": "mentioning|reacting|attachments|long|unread|linked"
       },
       "platform": "desktop",
       "target": {
@@ -10124,6 +10138,28 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "resolved|conclusion"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-resolved",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|conclusion"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "hover"
       },
       "platform": "web",
@@ -10186,14 +10222,6 @@
           "what": "The menu has no `Copy link`.",
           "reason": "Links to a comment have a ticket of their own.",
           "ticket": "SIGO-1377"
-        },
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The menu has no `Resolve with this reply`.",
-          "reason": "Resolving a thread has a ticket of its own.",
-          "ticket": "SIGO-1376"
         }
       ]
     },
@@ -10259,7 +10287,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|reacting|attachments|long|resolved|conclusion|unread|linked"
+        "state": "mentioning|reacting|attachments|long|unread|linked"
       },
       "platform": "web",
       "target": {

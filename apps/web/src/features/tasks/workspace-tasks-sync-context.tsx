@@ -175,11 +175,8 @@ function ActiveWorkspaceTasksSyncProvider({
   }, [session]);
 
   const role: WorkspaceRole = activeState.role ?? workspace?.role ?? "guest";
-  const canMutate =
-    workspace !== undefined &&
-    activeState.syncStatus !== "upgrade-required" &&
-    canMutateTasks(role);
   const canUndo = workspace !== undefined && activeState.syncStatus !== "upgrade-required";
+  const canMutate = canUndo && canMutateTasks(role);
   const workspaceKey = activeState.workspaceKey || workspace?.key || "";
   const activeCollabPending =
     collabPendingState.workspaceId === workspaceId
@@ -234,7 +231,6 @@ function ActiveWorkspaceTasksSyncProvider({
 
   // Per-window `Cmd+Z` / `Ctrl+Z` undoes the last Task change when focus is outside editable inputs / Yjs editors.
   useEffect(() => {
-    // Guests have changes of their own to undo: their comments.
     if (!canUndo || !session || typeof window === "undefined") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTaskComposingKey(event) || event.defaultPrevented) return;

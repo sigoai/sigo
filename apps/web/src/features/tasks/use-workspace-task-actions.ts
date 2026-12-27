@@ -33,6 +33,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly session: WorkspaceSyncSession | null;
   readonly workspaceKey: string;
   readonly canMutate: boolean;
+  /** Guests undo too: they comment and resolve threads. */
   readonly canUndo: boolean;
   readonly currentAccountId: string | null;
   readonly service: URL | undefined;

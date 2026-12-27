@@ -343,3 +343,59 @@ it("keeps nothing of a discussion once its Task is purged", async () => {
   expect(f.store.all("SELECT * FROM task_comment_threads")).toEqual([]);
   expect(everythingKept(f)).not.toMatch(/Why now|They asked/);
 });
+
+const settle = (conclusionId: string | null) => ({ threadId: "why", resolution: { conclusionId } });
+const byAda = { resolvedBy: "ada", resolvedByName: "ADA", resolvedAt: 1_001 };
+
+it("keeps a thread resolved without a conclusion when the conclusion is deleted", async () => {
+  const f = await openDiscussion();
+  await f.send("ada", "setCommentThreadResolution", settle("because"));
+  const before = await f.seq();
+  await f.send("bea", "deleteComment", { id: "because" });
+  const resolution = { ...byAda, conclusionId: null };
+  expect(await f.news(before)).toMatchObject([
+    { op: "upsert", entityId: "why", payload: { resolution } },
+    { op: "delete", entityId: "because" },
+  ]);
+  expect(await f.threads()).toMatchObject([{ id: "why", resolution }]);
+  await f.send("bea", "restoreComment", { id: "because" });
+  expect(await f.threads()).toMatchObject([{ resolution }]);
+});
+
+it("does not settle or open a thread in which nobody says anything any more", async () => {
+  const f = await openDiscussion();
+  await f.send("ada", "deleteComment", { id: "because" });
+  await f.send("ada", "deleteComment", { id: "why" });
+  const before = await f.seq();
+  for (const input of [settle(null), { threadId: "why", resolution: null }]) {
+    await expect(f.send("ada", "setCommentThreadResolution", input)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  }
+  expect(await f.news(before)).toEqual([]);
+});
+
+it("brings a resolved thread back open with a late reply", async () => {
+  const f = await openDiscussion();
+  await f.send("ada", "setCommentThreadResolution", settle("because"));
+  await f.send("ada", "deleteComment", { id: "because" });
+  await f.send("ada", "deleteComment", { id: "why" });
+  const before = await f.seq();
+  await f.send("gus", "postComment", { id: "late", threadId: "why", body: "On the train" });
+  expect(await f.news(before)).toMatchObject([
+    { op: "upsert", entityId: "why", payload: { taskId: "task", resolution: null } },
+    { op: "upsert", entityId: "why", payload: { body: null } },
+    { op: "upsert", entityId: "late", payload: { body: "On the train" } },
+  ]);
+  expect(await f.threads()).toMatchObject([{ id: "why", resolution: null }]);
+});
+
+it("brings a resolved thread back as it was with a restored comment", async () => {
+  const f = await openDiscussion();
+  await f.send("ada", "setCommentThreadResolution", settle(null));
+  await f.send("ada", "deleteComment", { id: "because" });
+  await f.send("ada", "deleteComment", { id: "why" });
+  expect(await f.threads()).toEqual([]);
+  await f.send("ada", "restoreComment", { id: "why" });
+  expect(await f.threads()).toMatchObject([{ resolution: { ...byAda, conclusionId: null } }]);
+});

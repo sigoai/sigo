@@ -126,9 +126,13 @@ export function handlePostTaskComment(
       thread.taskId,
     );
     emitThread(ctx, thread);
-  } else if (!hasLiveComment(ctx.tx, thread.id)) {
+  } else {
+    const wasGone = !hasLiveComment(ctx.tx, thread.id);
+    // Whoever replies has something left to say, so nobody misses it in a fold.
+    if (thread.resolution !== null) writeThreadResolution(ctx, thread, null);
+    else if (wasGone) emitThread(ctx, thread);
     // Nobody loses a reply to someone else's delete: the thread comes back around it.
-    emitReturningThread(ctx, thread);
+    if (wasGone) emitFirstComment(ctx, thread.id);
   }
 
   const comment = {
@@ -175,13 +179,9 @@ export function emitComment(ctx: WorkspaceMutationContext, comment: TaskComment)
   });
 }
 
-/** Puts a thread that left every replica back, with the place of its deleted first comment. */
-export function emitReturningThread(
-  ctx: WorkspaceMutationContext,
-  thread: TaskCommentThread,
-): void {
-  emitThread(ctx, thread);
-  const first = readTaskComment(ctx.tx, thread.id);
+/** Brings the place of a deleted first comment back with its thread, which had left every replica. */
+export function emitFirstComment(ctx: WorkspaceMutationContext, threadId: string): void {
+  const first = readTaskComment(ctx.tx, threadId);
   if (first) emitComment(ctx, first);
 }
 
@@ -194,6 +194,26 @@ export function hasLiveComment(tx: SqliteExecutor, threadId: string): boolean {
 export function readTaskComment(tx: SqliteExecutor, id: string): TaskComment | undefined {
   const raw = tx.get(`SELECT ${COMMENT_COLUMNS} FROM task_comments WHERE id = ?`, id);
   return raw && parseComment(raw);
+}
+
+/** Settles or opens a thread, and tells every replica. */
+export function writeThreadResolution(
+  ctx: WorkspaceMutationContext,
+  before: TaskCommentThread,
+  resolution: TaskCommentThread["resolution"],
+): TaskCommentThread {
+  const thread = { ...before, resolution };
+  ctx.tx.run(
+    `UPDATE task_comment_threads
+     SET resolved_by = ?, resolved_by_name = ?, resolved_at = ?, conclusion_id = ? WHERE id = ?`,
+    resolution?.resolvedBy ?? null,
+    resolution?.resolvedByName ?? null,
+    resolution?.resolvedAt ?? null,
+    resolution?.conclusionId ?? null,
+    thread.id,
+  );
+  emitThread(ctx, thread);
+  return thread;
 }
 
 export function requireThread(tx: SqliteExecutor, id: string): TaskCommentThread {

@@ -130,12 +130,13 @@ const REPLY_ID = `${ME}-${12 * MINUTE}`;
 const TALK = talk();
 const EDITED = talkWithEdit();
 const DELETED = talkWithDeletions();
-/** The menu of a reply on the board. `Copy link` and the resolution come with their own tickets. */
+/** The menu of a reply on the board. `Copy link` comes with its own ticket. */
 const ACTIONS: TaskCommentActionsFor = () => [
   [
     { label: "Edit", onSelect: noop },
     { label: "Copy text", onSelect: noop },
   ],
+  [{ label: "Resolve with this reply", onSelect: noop }],
   [{ label: "Delete", onSelect: noop }],
 ];
 
@@ -147,6 +148,19 @@ function editingOf(id?: string): TaskCommentEditing {
     save: noop,
   };
 }
+const SETTLED = { resolvedBy: "Leen", resolvedByName: "Leen", resolvedAt: NOW - DAY };
+/** Mei's thread, settled: with `answer` as its conclusion, or without one. */
+function settled(replies: TaskComment[], answer: TaskComment | null): TaskDiscussionThread[] {
+  const mei = TALK[0]?.comments[0];
+  const open = thread([...(mei ? [mei] : []), ...replies]);
+  const resolution = { ...SETTLED, conclusionId: answer?.id ?? null };
+  return [{ ...open, resolution }, ...TALK.slice(1)];
+}
+const CONFIRMED = said("Leen", "Confirmed on 17.2 as well. 17.1 is fine.", DAY + 2 * HOUR);
+const ASKED = said("Mei", "Do we leave 17.1 as it is?", DAY + HOUR);
+const ANSWER = said("Leen", "Safari 17.0 and 17.2 fail, 17.1 works. We fix all of 17.", DAY);
+const RESOLVED = settled([CONFIRMED, ASKED, ANSWER], null);
+const CONCLUDED = settled([CONFIRMED, ASKED, ANSWER], ANSWER);
 const WAITING = talk([REPLY_ID]);
 
 /** Drafts that end with the page. */
@@ -275,6 +289,19 @@ export const taskActivityEntries = {
         </GalleryState>
         <GalleryState title="A reply that waits for the connection" code="state=offline">
           <Activity threads={WAITING} offline />
+        </GalleryState>
+      </>
+    ),
+  },
+  "task-activity-resolved": {
+    covers: [],
+    render: () => (
+      <>
+        <GalleryState title="A resolved thread is one line" code="state=resolved">
+          <Activity threads={RESOLVED} />
+        </GalleryState>
+        <GalleryState title="A thread with a conclusion" code="state=conclusion">
+          <Activity threads={CONCLUDED} />
         </GalleryState>
       </>
     ),

@@ -19,11 +19,13 @@ import {
 import { TASK_RESTORE_WINDOW_MS } from "../domain/permissions.ts";
 import {
   emitComment,
-  emitReturningThread,
+  emitFirstComment,
+  emitThread,
   hasLiveComment,
   readTaskComment,
   requireLiveTask,
   requireThread,
+  writeThreadResolution,
 } from "./task-comment-store.ts";
 
 // Editing, deleting and restoring comments (ADR-0112). A deleted text leaves every replica and the
@@ -83,6 +85,10 @@ export function handleDeleteTaskComment(
   scheduleForgetting(ctx);
 
   const { threadId } = comment;
+  const thread = requireThread(ctx.tx, threadId);
+  // The thread stays resolved, only without its conclusion.
+  if (thread.resolution?.conclusionId === id)
+    writeThreadResolution(ctx, thread, { ...thread.resolution, conclusionId: null });
   const drop = (collection: string, entityId: string) =>
     ctx.emitChange({ collection, op: "delete", entityId, payload: null });
   const opensThread = id === threadId;
@@ -124,7 +130,10 @@ export function handleRestoreTaskComment(
   scheduleForgetting(ctx);
 
   const comment = requireComment(ctx.tx, id);
-  if (threadWasGone) emitReturningThread(ctx, thread);
+  if (threadWasGone) {
+    emitThread(ctx, thread);
+    emitFirstComment(ctx, thread.id);
+  }
   if (!threadWasGone || id !== thread.id) emitComment(ctx, comment);
   return { comment };
 }

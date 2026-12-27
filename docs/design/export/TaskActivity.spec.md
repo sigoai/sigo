@@ -30,20 +30,22 @@ Manifest records (`docs/design/manifest.json`):
 | state=writing | desktop | partial | 2 |
 | state=replying | desktop | partial | 2 |
 | state=refused | desktop | partial | 2 |
+| state=resolved / conclusion | desktop | partial | 1 |
 | state=hover | desktop | partial | 2 |
-| state=menu | desktop | partial | 4 |
+| state=menu | desktop | partial | 3 |
 | state=editing | desktop | partial | 2 |
 | state=deleted | desktop | partial | 2 |
-| state=mentioning / reacting / attachments / long / resolved / conclusion / unread / linked | desktop | not-started | 0 |
+| state=mentioning / reacting / attachments / long / unread / linked | desktop | not-started | 0 |
 | state=open / empty / offline | web | partial | 2 |
 | state=writing | web | partial | 2 |
 | state=replying | web | partial | 2 |
 | state=refused | web | partial | 2 |
+| state=resolved / conclusion | web | partial | 1 |
 | state=hover | web | partial | 2 |
-| state=menu | web | partial | 4 |
+| state=menu | web | partial | 3 |
 | state=editing | web | partial | 2 |
 | state=deleted | web | partial | 2 |
-| state=mentioning / reacting / attachments / long / resolved / conclusion / unread / linked | web | not-started | 0 |
+| state=mentioning / reacting / attachments / long / unread / linked | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -61,6 +63,10 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=replying | light | `TaskActivity/state-replying.light.png` |
 | state=refused | dark | `TaskActivity/state-refused.dark.png` |
 | state=refused | light | `TaskActivity/state-refused.light.png` |
+| state=resolved | dark | `TaskActivity/state-resolved.dark.png` |
+| state=resolved | light | `TaskActivity/state-resolved.light.png` |
+| state=conclusion | dark | `TaskActivity/state-conclusion.dark.png` |
+| state=conclusion | light | `TaskActivity/state-conclusion.light.png` |
 | state=hover | dark | `TaskActivity/state-hover.dark.png` |
 | state=hover | light | `TaskActivity/state-hover.light.png` |
 | state=menu | dark | `TaskActivity/state-menu.dark.png` |
@@ -77,10 +83,6 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=attachments | light | `TaskActivity/state-attachments.light.png` |
 | state=long | dark | `TaskActivity/state-long.dark.png` |
 | state=long | light | `TaskActivity/state-long.light.png` |
-| state=resolved | dark | `TaskActivity/state-resolved.dark.png` |
-| state=resolved | light | `TaskActivity/state-resolved.light.png` |
-| state=conclusion | dark | `TaskActivity/state-conclusion.dark.png` |
-| state=conclusion | light | `TaskActivity/state-conclusion.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |
 | state=unread | light | `TaskActivity/state-unread.light.png` |
 | state=linked | dark | `TaskActivity/state-linked.dark.png` |
