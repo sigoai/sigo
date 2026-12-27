@@ -106,12 +106,7 @@ const FAILURES_SHOWN: u32 = 2;
 fn can_change_bot_inbox(kind: &str) -> bool {
     matches!(
         kind,
-        "snapshot"
-            | "bots_updated"
-            | "task_updated"
-            | "turn_finished"
-            | "decision_card_updated"
-            | "bot_deleted"
+        "snapshot" | "bots_updated" | "turn_finished" | "decision_card_updated" | "bot_deleted"
     )
 }
 

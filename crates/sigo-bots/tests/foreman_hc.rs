@@ -341,8 +341,9 @@ fn a_wake_up_starts_one_turn_also_after_a_crash() {
                         .query_row("SELECT id FROM bot_attempts", [], |row| row.get(0))
                         .unwrap();
                     let effect = json!({ "wake_bot": { "attempt_ended": attempt } });
+                    // It is still there when the store closed before the turn was noted as over.
                     db.execute(
-                        "INSERT INTO bot_attempt_effects (id, task_id, effect, created_at)
+                        "INSERT OR IGNORE INTO bot_attempt_effects (id, task_id, effect, created_at)
                          VALUES (?1, ?2, ?3, 0)",
                         rusqlite::params![id, task, effect.to_string()],
                     )

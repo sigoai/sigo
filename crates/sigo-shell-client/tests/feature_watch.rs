@@ -338,7 +338,7 @@ async fn the_bot_inbox_of_an_older_host_daemon_is_read_after_events_that_can_cha
         snapshot(None),
         event("heartbeat"),
         event("part_delta"),
-        event("task_updated"),
+        event("decision_card_updated"),
     ]
     .into();
     watch(

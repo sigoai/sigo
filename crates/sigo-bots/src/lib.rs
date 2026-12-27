@@ -1,7 +1,7 @@
 //! Bot execution aggregate crate (ADR-0082 Layer 3).
 //!
-//! Owns the durable Turn engine, Tasks/Run supervision, Proofs/git diff, Bots service,
-//! and encrypted Snapshots. The public facade exposes only service handles, [`Config`],
+//! Owns the durable Turn engine, the Attempts at Local Tasks with their evidence,
+//! the Bots service, and encrypted Snapshots. The public facade exposes only service handles, [`Config`],
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 

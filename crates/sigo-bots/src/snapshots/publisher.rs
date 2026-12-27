@@ -341,10 +341,8 @@ impl BotSnapshotPublisher {
                             env.kind.as_str(),
                             "turn_finished"
                                 | "bots_updated"
-                                | "task_updated"
                                 | "decision_card_updated"
                                 | "documents_updated"
-                                | "proof_updated"
                                 | "bot_deleted"
                         ),
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,

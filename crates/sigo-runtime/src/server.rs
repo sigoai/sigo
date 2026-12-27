@@ -321,7 +321,6 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                     Ok(env) => matches!(
                         env.kind.as_str(),
                         "decision_card_updated"
-                            | "task_updated"
                             | "bots_updated"
                             | "bot_deleted"
                             | "turn_finished"
