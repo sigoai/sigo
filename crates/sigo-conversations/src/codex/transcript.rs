@@ -754,8 +754,9 @@ fn unwrap_question_reply(text: &str) -> Option<String> {
     Some(answers.join("\n"))
 }
 
-/// Extracts touched files from Codex's `*** Begin Patch` text (decision 0141).
-pub(crate) fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<PermissionFile> {
+/// Extracts touched files from Codex's `*** Begin Patch` text (decision 0141), and whether something
+/// was left out.
+fn codex_patch_files(patch: &str, cwd: Option<&str>) -> (Vec<PermissionFile>, bool) {
     let shown = |path: &str| -> String {
         let rel = if let Some(c) = cwd
             && let Some(rest) = path.strip_prefix(c).and_then(|r| r.strip_prefix('/'))
@@ -768,6 +769,7 @@ pub(crate) fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<Permissio
     };
     let mut files: Vec<PermissionFile> = Vec::new();
     let mut budget = TOOL_OUTPUT_MAX_LINES;
+    let mut cut = false;
     for line in patch.split('\n') {
         if let Some(rest) = line.strip_prefix("*** Add File: ") {
             files.push(PermissionFile {
@@ -801,13 +803,20 @@ pub(crate) fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<Permissio
             if !trimmed.is_empty() {
                 file.move_to = Some(shown(trimmed));
             }
-        } else if budget > 0 && (line.starts_with(['+', '-', ' ']) || line.starts_with("@@")) {
-            file.lines.push(truncate_chars(line, TOOL_OUTPUT_MAX_CHARS));
+        } else if line.starts_with(['+', '-', ' ']) || line.starts_with("@@") {
+            if budget == 0 {
+                cut = true;
+                continue;
+            }
+            let short = truncate_chars(line, TOOL_OUTPUT_MAX_CHARS);
+            cut |= short.len() < line.len();
+            file.lines.push(short);
             budget -= 1;
         }
     }
+    cut |= files.len() > PERMISSION_MAX_FILES;
     files.truncate(PERMISSION_MAX_FILES);
-    files
+    (files, cut)
 }
 
 /// What a Codex `PermissionRequest` hook report asks for.
@@ -842,10 +851,11 @@ pub(crate) fn codex_permission_entry(
         ..Default::default()
     };
     if tool == "apply_patch" {
-        let files = codex_patch_files(command?, cwd);
+        let (files, cut) = codex_patch_files(command?, cwd);
         return (!files.is_empty()).then(|| PermissionEntry {
             question: "Make these edits?".to_owned(),
             files,
+            cut,
             ..entry
         });
     }
