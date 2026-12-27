@@ -949,7 +949,16 @@ message AttemptRequest {
   bool agent_not_signed_in = 18;
 }
 
+// Display metadata from the Outside conversation that proposed the Task.
+message OutsideOrigin {
+  string conversation_id = 1;
+  string speaker = 2;
+  string title = 3;
+  string source_label = 4;
+}
+
 message LocalTask {
+  optional OutsideOrigin outside_origin = 21;
   string id = 1;
   string bot_id = 2;
   string title = 3;
