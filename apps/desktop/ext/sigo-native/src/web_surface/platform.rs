@@ -3,8 +3,32 @@
 use super::WebSurfaceController;
 use crate::appkit::ports::{WebConfiguration, WebSession};
 use sigo_types::id::AccountId;
-use sigo_web_surface_client::WebHostFailure;
+use sigo_web_surface_client::{WebHostEvent, WebHostFailure};
 use std::time::Duration;
+
+impl WebSurfaceController {
+    /// Tracks whether a `WKWebView` exists for the automation endpoint.
+    pub(crate) fn set_native_mounted(&self, mounted: bool) {
+        let _ = self.store.with_hooks_mut(|hooks| {
+            hooks.web_surface_mounted = mounted;
+        });
+    }
+
+    /// Reports that the window's Web surface host view is gone.
+    pub(crate) fn on_host_unmounted(&self) {
+        self.set_native_mounted(false);
+        self.apply_host_event(None, WebHostEvent::Unmounted);
+    }
+
+    pub(crate) fn on_load_failed(&self, generation: u64, reason: WebHostFailure) {
+        self.apply_host_event(Some(generation), WebHostEvent::LoadFailed(reason));
+    }
+
+    pub(crate) fn on_content_process_terminated(&self, generation: u64) {
+        let at = std::time::Instant::now();
+        self.apply_host_event(Some(generation), WebHostEvent::ProcessCrashed { at });
+    }
+}
 
 impl WebSession for WebSurfaceController {
     fn configuration(&self) -> Result<WebConfiguration, WebHostFailure> {
@@ -29,7 +53,7 @@ impl WebSession for WebSurfaceController {
     }
 
     fn current(&self, generation: u64) -> bool {
-        self.is_current_host(generation)
+        self.surface.snapshot().host_generation == generation
     }
 
     fn mounted(&self, mounted: bool) {

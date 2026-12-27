@@ -12,7 +12,7 @@ use sigo_protocol::bots::v1::{
     MessageWaitReason, OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest,
     ReviewAnswer, TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
     TaskDeliveryRevision, checklist_check::Basis as ShownBasis,
-    delivery_evidence::Changes as ShownChanges, open_task_decision::Decision,
+    delivery_evidence::Changes as ShownChanges, local_task::Branch, open_task_decision::Decision,
 };
 use sigo_rpc::Trailer;
 use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle};
@@ -235,11 +235,10 @@ impl LocalTaskWork {
         let task = self.tasks.read(conn, id).map_err(of_task)?;
         let (work, records) = self.attempts.read_in(conn, id)?;
         let requirements = &task.requirements;
-        let (result_branch, result_branch_problem) = match Attempts::result_branch_in(conn, id)? {
-            Some(ResultBranch::Made(branch)) => (Some(branch), None),
-            Some(ResultBranch::Missing(problem)) => (None, Some(problem)),
-            None => (None, None),
-        };
+        let branch = Attempts::result_branch_in(conn, id)?.map(|branch| match branch {
+            ResultBranch::Made(branch) => Branch::ResultBranch(branch),
+            ResultBranch::Missing(problem) => Branch::ResultBranchProblem(problem),
+        });
         Ok(LocalTask {
             id: id.to_string(),
             bot_id: Attempts::bot_of(conn, id)?.to_string(),
@@ -332,8 +331,7 @@ impl LocalTaskWork {
             result_directory: Attempts::result_directory_in(conn, id)?
                 .filter(|(_, directory)| directory.is_dir())
                 .map(|(_, directory)| directory.to_string_lossy().into_owned()),
-            result_branch,
-            result_branch_problem,
+            branch,
             kept_worktrees: Attempts::kept_worktrees_in(conn, id)?
                 .into_iter()
                 .map(|kept| KeptWorktree {

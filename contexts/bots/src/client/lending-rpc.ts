@@ -1,14 +1,13 @@
 import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import type {
-  LendProposal,
   LendTerminalRequest,
   LentTerminal,
   TakeBackTerminalRequest,
   TerminalLendable,
 } from "../contract/lending.ts";
 import type { LocalTask } from "../contract/local-tasks.ts";
-import { decodeLendable, decodeProposal } from "./lending-codec.ts";
+import { decodeLendable } from "./lending-codec.ts";
 import { decodeLocalTask } from "./local-task-codec.ts";
 
 /** Says whether a terminal can be lent, and to which Bots. It changes nothing. */
@@ -50,16 +49,6 @@ export async function takeBackTerminal(
     { terminal: { ...request.terminal }, operationId: request.operationId },
     signal && { signal },
   );
-}
-
-/** The terminals that a Bot offers to look after, and the offers that led to a Task. */
-export async function listLendProposals(
-  rpc: DaemonRpcClient,
-  botId: string,
-  signal?: AbortSignal,
-): Promise<LendProposal[]> {
-  const reply = await rpc.unary(BotsService.method.listLocalTasks, { botId }, signal && { signal });
-  return reply.lendProposals.map(decodeProposal).filter((proposal) => proposal !== undefined);
 }
 
 export async function dismissLendProposal(

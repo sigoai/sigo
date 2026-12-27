@@ -156,6 +156,7 @@ export const lendingGalleryEntries: readonly GalleryEntry[] = [
         render: () => renderSheet({ progress: "checking", lendable: undefined }),
       },
       { label: "state=unconfirmed", render: () => renderSheet({ progress: "unconfirmed" }) },
+      { label: "state=refused", render: () => renderSheet({ progress: "refused" }) },
       { label: "state=offline", render: () => renderSheet({ offline: true }) },
       { label: "state=noConversation", render: () => refused("noConversation") },
       { label: "state=noBot", render: () => refused("noBotHere") },

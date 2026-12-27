@@ -13,6 +13,7 @@ use sigo_protocol::chat::v1 as wire;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::chat::v1::{ChatStatus as WireStatus, ChatUnavailableReason};
 use sigo_protocol::runtime::v1 as runtime;
+use sigo_protocol::runtime::v1::attempt_terminal::Place;
 use sigo_protocol::runtime::v1::read_attempt_record_response::Result as RecordResult;
 use sigo_protocol::runtime::v1::{
     AgentTerminal, AnswerAttemptRequest, AnswerAttemptResponse, AttemptTerminal,
@@ -75,35 +76,31 @@ impl AttemptTerminals {
         terminal: Option<AttemptTerminal>,
     ) -> Result<Found, Trailer> {
         self.check_runtime(caller)?;
+        let AttemptTerminal {
+            bot_id,
+            bot_name,
+            place,
+        } = terminal.ok_or_else(nameless)?;
+        let bot = WorkbenchSession::Bot(bot_name);
         // One names its terminal by the address, the other by the labels, and neither stands in for
         // the other: a label on a Lent terminal or an address of a Bot terminal proves nothing.
-        if let Some(AttemptTerminal {
-            lent: Some(lent),
-            bot_name,
-            conversation_id,
-            ..
-        }) = terminal
-        {
-            // Without its conversation nothing tells the lent agent from the next one there.
-            let only: CliSessionId = conversation_id.parse().map_err(|_| gone())?;
-            return Ok(Found {
-                terminal: self.find_lent(lent).await?,
-                bot: WorkbenchSession::Bot(bot_name),
-                only: Some(only),
-            });
-        }
-        let wanted = terminal
-            .filter(|it| !it.bot_id.is_empty() && !it.attempt_id.is_empty())
-            .ok_or_else(|| {
-                Trailer::error(
-                    StatusCode::InvalidArgument,
-                    codes::INVALID_ARGUMENT,
-                    "Name the Bot and the Attempt.",
-                )
-            })?;
+        let attempt_id = match place {
+            Some(Place::Lent(lent)) => {
+                // Without its conversation nothing tells the lent agent from the next one there.
+                let only: CliSessionId = lent.conversation_id.parse().map_err(|_| gone())?;
+                let terminal = lent.terminal.ok_or_else(nameless)?;
+                return Ok(Found {
+                    terminal: self.find_lent(terminal).await?,
+                    bot,
+                    only: Some(only),
+                });
+            }
+            Some(Place::AttemptId(id)) if !id.is_empty() && !bot_id.is_empty() => id,
+            _ => return Err(nameless()),
+        };
         let labels = BTreeMap::from([
-            (SIGO_BOT_LABEL.to_owned(), wanted.bot_id),
-            (SIGO_BOT_ATTEMPT_LABEL.to_owned(), wanted.attempt_id),
+            (SIGO_BOT_LABEL.to_owned(), bot_id),
+            (SIGO_BOT_ATTEMPT_LABEL.to_owned(), attempt_id),
         ]);
         let mut unknown = false;
         for (core_id, session) in self.port.cores().await {
@@ -129,7 +126,7 @@ impl AttemptTerminals {
                 };
                 return Ok(Found {
                     terminal,
-                    bot: WorkbenchSession::Bot(wanted.bot_name),
+                    bot,
                     only: None,
                 });
             }
@@ -206,6 +203,14 @@ impl AttemptTerminals {
                 .map_or_else(String::new, CliSessionId::into_inner),
         }
     }
+}
+
+fn nameless() -> Trailer {
+    Trailer::error(
+        StatusCode::InvalidArgument,
+        codes::INVALID_ARGUMENT,
+        "Name the Bot and the Attempt, or the Lent terminal.",
+    )
 }
 
 fn cannot_lend(why: NotLendable) -> CannotLendReason {

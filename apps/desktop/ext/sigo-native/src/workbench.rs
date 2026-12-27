@@ -26,7 +26,7 @@ use sigo_types::id::{CoreId, PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use tokio::sync::watch;
 
 impl From<WorkbenchError> for ShellError {
@@ -64,7 +64,7 @@ pub struct PaneRenderMetrics {
     cursor_line: watch::Sender<Option<CursorLine>>,
     /// `None` until the render thread measured the surface.
     #[cfg(target_os = "macos")]
-    viewport: Mutex<Option<PaneViewport>>,
+    viewport: std::sync::Mutex<Option<PaneViewport>>,
 }
 
 #[cfg(target_os = "macos")]

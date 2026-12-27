@@ -17,7 +17,8 @@ use sigo_protocol::model_access::v1::{
     DetectCliAgentsRequest, DetectCliAgentsResponse, model_access_service::methods as model_methods,
 };
 use sigo_protocol::runtime::v1::{
-    AttemptTerminal, AttemptTerminalServiceClient, ExamineTerminalRequest,
+    AttemptTerminal, AttemptTerminalServiceClient, ExamineTerminalRequest, LentAgent,
+    attempt_terminal::Place,
 };
 use sigo_rpc::{RpcCallOptions, StatusCode};
 
@@ -121,8 +122,10 @@ fn a_bot_writes_to_the_lent_conversation_and_to_nothing_else_there() {
                 service: &service,
                 terminal: AttemptTerminal {
                     bot_name: "Iris".to_owned(),
-                    lent: Some(lent.clone()),
-                    conversation_id: conversation_id.to_owned(),
+                    place: Some(Place::Lent(LentAgent {
+                        terminal: Some(lent.clone()),
+                        conversation_id: conversation_id.to_owned(),
+                    })),
                     ..AttemptTerminal::default()
                 },
             };

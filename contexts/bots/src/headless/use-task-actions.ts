@@ -3,13 +3,19 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { cancelLocalTask, editLocalTask } from "../client.ts";
-import { withChecklist, type LocalTask, type TaskWordsView } from "../contract.ts";
+import {
+  withChecklist,
+  type LocalTask,
+  type LocalTaskList,
+  type TaskWordsView,
+} from "../contract.ts";
 import { botMutationPolicy, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
 import { useClickId } from "./use-click-id.ts";
 
 const TASK_TIMEOUT_MS = 25_000;
+const NOTHING_LISTED: LocalTaskList = { tasks: [], proposals: [] };
 
 /** What a person wrote in the fields of a Task. */
 export interface TaskWords {
@@ -53,11 +59,12 @@ export function useTaskActions(
   };
   const show = (task: LocalTask) => {
     if (!current()) return;
-    client.setQueryData<readonly LocalTask[]>(tasksKey, (shown = []) =>
-      shown.some(({ id }) => id === task.id)
-        ? shown.map((other) => (other.id === task.id ? task : other))
-        : [task, ...shown],
-    );
+    client.setQueryData<LocalTaskList>(tasksKey, ({ tasks, proposals } = NOTHING_LISTED) => ({
+      proposals,
+      tasks: tasks.some(({ id }) => id === task.id)
+        ? tasks.map((other) => (other.id === task.id ? task : other))
+        : [task, ...tasks],
+    }));
   };
   const cancel = useMutation({
     ...botMutationPolicy,

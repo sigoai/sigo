@@ -2,7 +2,6 @@
 //! parse is an error: acting on a guessed state could stop a terminal or accept a result.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
 
 use rusqlite::{Connection, ErrorCode, OptionalExtension, ffi, params};
 use serde::Serialize;
@@ -178,25 +177,29 @@ pub(super) struct Rows<'a> {
 }
 
 impl Rows<'_> {
-    fn unreadable(&self, detail: &dyn Display) -> AttemptsError {
-        AttemptsError::Unreadable {
-            task: self.task.clone(),
-            detail: detail.to_string(),
-        }
+    fn unreadable(
+        &self,
+        what: &'static str,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> AttemptsError {
+        AttemptsError::unreadable(self.task, what, source)
     }
 
-    fn json<T: DeserializeOwned>(&self, column: &str, text: &str) -> Result<T, AttemptsError> {
-        serde_json::from_str(text).map_err(|error| self.unreadable(&format!("{column}: {error}")))
+    fn json<T: DeserializeOwned>(
+        &self,
+        column: &'static str,
+        text: &str,
+    ) -> Result<T, AttemptsError> {
+        serde_json::from_str(text).map_err(|error| self.unreadable(column, error))
     }
 
     /// Parses an enum without payload, stored as its bare name.
     pub(super) fn word<T: DeserializeOwned>(
         &self,
-        column: &str,
+        column: &'static str,
         text: String,
     ) -> Result<T, AttemptsError> {
-        serde_json::from_value(text.into())
-            .map_err(|error| self.unreadable(&format!("{column}: {error}")))
+        serde_json::from_value(text.into()).map_err(|error| self.unreadable(column, error))
     }
 
     /// Reads all rows of a query whose only parameter is the Task.
@@ -220,7 +223,7 @@ impl Rows<'_> {
             )
             .optional()?
             .ok_or(AttemptsError::NotFound)?;
-        BotId::try_from(bot).map_err(|error| self.unreadable(&error))
+        BotId::try_from(bot).map_err(|error| self.unreadable("bot_id", error))
     }
 
     /// Reads the work on a Task whose decision is `outcome`, with what only the store knows of
@@ -250,7 +253,7 @@ impl Rows<'_> {
                 }
                 ("ended", Some(ending), None) => AttemptStatus::Ended(ending),
                 (status, ending, _) => {
-                    return Err(self.unreadable(&format!("status {status:?} with {ending:?}")));
+                    return Err(self.unreadable("status", format!("{status:?} with {ending:?}")));
                 }
             };
             if let Some(status) = row.failure_question {

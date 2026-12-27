@@ -20,7 +20,7 @@ use sigo_protocol::bots::v1::{
     DiscardKeptWorktreeRequest, GetBotRequest, GetBotResponse, KeptWorktree, ListLocalTasksRequest,
     LocalTask, LocalTaskState, OpenFollowUpTaskRequest, ReportAttemptRequest,
     SendBotMessageRequest, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
-    UpdateBotRequest, delivery_evidence::Changes,
+    UpdateBotRequest, delivery_evidence::Changes, local_task::Branch,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
@@ -1043,13 +1043,14 @@ fn a_follow_up_goes_on_in_the_worktree_and_shows_what_was_left() {
             .await;
             let done = office.tasks().await;
             let done = done.iter().find(|task| task.id == opened.id).unwrap();
-            assert_eq!(done.result_branch(), "sigo/finish-the-login-page");
+            let branch = "sigo/finish-the-login-page".to_owned();
+            assert_eq!(done.branch, Some(Branch::ResultBranch(branch.clone())));
             assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
             // It goes on from the start of the repository, with everything of both Tasks.
             let files = git(
                 &bench.root().join("repos/app"),
-                &["ls-tree", "--name-only", done.result_branch()],
+                &["ls-tree", "--name-only", &branch],
             );
             assert_eq!(files, "README.md\nlast.txt\nlater.txt\nlogin.txt");
             office.stop().await;
@@ -1064,8 +1065,8 @@ fn an_accepted_result_is_put_on_a_branch_as_it_was_accepted() {
         async |bench| {
             let office = Office::new(&bench).await;
             let (task, kept) = accepted_with_leftovers(&bench, &office).await;
-            assert_eq!(task.result_branch(), "sigo/fix-the-login-page");
-            assert_eq!(task.result_branch_problem, None);
+            let branch = "sigo/fix-the-login-page".to_owned();
+            assert_eq!(task.branch, Some(Branch::ResultBranch(branch)));
             assert!(Path::new(&kept.directory).join("later.txt").exists());
 
             let repository = bench.root().join("repos/app");
@@ -1111,8 +1112,9 @@ fn a_result_that_gets_no_branch_stays_and_cannot_be_discarded() {
             let task = office
                 .task("the notice", |task| !task.kept_worktrees.is_empty())
                 .await;
-            assert_eq!(task.result_branch, None);
-            let problem = task.result_branch_problem();
+            let Some(Branch::ResultBranchProblem(problem)) = &task.branch else {
+                panic!("{task:?}");
+            };
             assert!(problem.contains("fix-the-login-page.lock"), "{problem}");
             let command = problem.split('`').nth(1).unwrap();
             assert!(command.starts_with("git branch "), "{problem}");
@@ -1170,7 +1172,7 @@ fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
             assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
             // The agent's own branch has it, so there is no second one.
-            assert_eq!(done.result_branch, None);
+            assert_eq!(done.branch, None);
             let branches = git(
                 &bench.root().join("repos/app"),
                 &["branch", "--list", "sigo/*"],
@@ -1214,8 +1216,7 @@ fn a_directory_the_owner_named_is_never_deleted() {
             assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
             let done = office.tasks().await.remove(0);
             assert_eq!(done.kept_worktrees, []);
-            assert_eq!(done.result_branch, None);
-            assert_eq!(done.result_branch_problem, None);
+            assert_eq!(done.branch, None);
             assert_eq!(git(&place, &["branch", "--list", "sigo/*"]), "");
 
             // Also with a notice for it, which Sigo never writes.

@@ -385,7 +385,15 @@ impl Ledger {
             .attempts
             .last()
             .and_then(|attempt| self.ends.get(&attempt.id));
-        let last_failed = matches!(last_end, Some(End::GaveUp { .. } | End::Lost(_)));
+        let last_failed = match last_end {
+            Some(End::GaveUp { .. } | End::Lost(_)) => true,
+            // The Bot stopped it itself. A loan ends as the owner wants.
+            Some(End::Canceled) => before
+                .attempts
+                .last()
+                .is_some_and(|attempt| matches!(attempt.terminal, AttemptTerminal::Bot(_))),
+            Some(End::Delivered(_)) | None => false,
+        };
         match input {
             Input::Bot(Bot::Dispatch { .. }) => {
                 assert!(!last_failed, "a dispatch went around the restart limit");

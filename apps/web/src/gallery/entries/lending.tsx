@@ -59,6 +59,7 @@ const DIALOGS = {
   botNotReady: { ...input, lendable: { ...lendable, bots: [{ ...PR, modelReady: false }] } },
   lending: { ...input, lendable, progress: "lending" },
   notConfirmed: { ...input, lendable, progress: "unconfirmed" },
+  refused: { ...input, lendable, progress: "refused" },
   offline: { ...input, lendable, offline: true },
   noConversation: cannot("noConversation"),
   conversationUnknown: cannot("conversationUnknown", { agentName: "Codex" }),

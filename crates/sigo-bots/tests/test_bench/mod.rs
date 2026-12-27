@@ -46,6 +46,8 @@ const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// Below the time after which nextest ends a test, so that the bench can say what happened.
 const BODY_LIMIT: Duration = Duration::from_secs(100);
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
+/// For a process that was told to end.
+const GONE_WITHIN: Duration = Duration::from_secs(5);
 
 /// Ends everything that belongs to the bench when its standard input closes, which also happens when the test is
 /// killed. The programs of terminals end with their core.
@@ -253,12 +255,20 @@ impl Drop for House {
     fn drop(&mut self) {
         drop(self.reaper.stdin.take());
         let _ = self.reaper.wait();
-        let left = processes()
-            .into_iter()
-            .filter(|(pid, command)| {
-                *pid == self.core_pid || command.contains(self.root.to_str().unwrap())
-            })
-            .collect::<Vec<_>>();
+        // The reaper has told them all to end by now. A core that stops is still listed for a moment.
+        let deadline = Instant::now() + GONE_WITHIN;
+        let left = loop {
+            let left = processes()
+                .into_iter()
+                .filter(|(pid, command)| {
+                    *pid == self.core_pid || command.contains(self.root.to_str().unwrap())
+                })
+                .collect::<Vec<_>>();
+            if left.is_empty() || Instant::now() > deadline {
+                break left;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
         if !std::thread::panicking() {
             assert!(left.is_empty(), "the bench left processes: {left:?}");
             assert!(!self.root.exists(), "{} is left", self.root.display());

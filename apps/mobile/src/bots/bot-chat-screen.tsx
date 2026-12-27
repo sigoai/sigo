@@ -9,7 +9,7 @@ import {
   localTaskHome,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
-import type { LivePreviewTarget, ReviewChangesRef } from "@sigo/bots/headless";
+import { unreadTasks, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +30,6 @@ import { BotChatNameCapsule } from "./bot-chat-name-capsule.tsx";
 import { BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
 import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
-import { unreadTasks } from "./bot-home-tab-content.tsx";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";

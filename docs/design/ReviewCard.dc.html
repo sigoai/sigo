@@ -70,6 +70,8 @@ body{margin:0}
             <span style="{{s.checkBody}}">
               <span style="{{c.style}}">{{c.text}}</span>
               <span style="{{s.how}}">{{c.how}}</span>
+              <!-- Only the start of a long command stands in the card; what several items rest on is there in full once -->
+              <sc-if value="{{c.whole}}" hint-placeholder-val="{{ false }}"><pre style="{{s.whole}}">{{c.whole}}</pre></sc-if>
               <sc-if value="{{c.below}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">{{c.below}}</button></sc-if>
             </span>
             <span style="{{c.resultStyle}}">{{c.result}}</span>
@@ -143,7 +145,7 @@ body{margin:0}
     </header>
     <p style="{{s.diffAbout}}">Everything that changed since the work started: committed, not committed, and new files.</p>
     <sc-if value="{{diff.bones}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="Loading the changes" style="padding: 6px 0 4px"><sc-for list="{{diff.bones}}" as="b" hint-placeholder-count="7"><span style="{{b}}"></span></sc-for></div></sc-if>
-    <sc-if value="{{diff.failed}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">The changes could not be read. The Cloud computer did not reply.</p><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 12px">Try again</button></sc-if>
+    <sc-if value="{{diff.failed}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">The changes could not be read. The computer sent no list of files.</p><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 12px">Close</button></sc-if>
     <sc-if value="{{diff.desk}}" hint-placeholder-val="{{ true }}"><div style="margin: 0 -22px"><dc-import name="DiffLines" theme="{{theme}}" lines="{{diff.desk}}" hint-size="100%,600px"></dc-import></div></sc-if>
     <sc-if value="{{diff.phone}}" hint-placeholder-val="{{ false }}">
       <sc-for list="{{diff.phone}}" as="f" hint-placeholder-count="3">
@@ -166,7 +168,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","offlineNotSent","superseded","resolved","resolvedOnBranch","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","offlineNotSent","superseded","resolved","resolvedOnBranch","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","secondRound","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -230,6 +232,7 @@ class Component extends DCLogic {
       check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 8 : 6) + 'px 0; ' + z.body,
       checkMark: 'flex: none; margin-top: ' + (phone ? 2 : 1) + 'px;', checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
       how: z.mid + ' color: var(--fg-muted); overflow-wrap: anywhere;',
+      whole: 'margin: 8px 0 0; padding: 10px 12px; border-radius: var(--radius-row, 10px); background: var(--fill-faint); color: var(--fg); font-family: ' + mono + '; font-size: ' + (phone ? 13 : 12) + 'px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere;',
       more: 'align-self: flex-start; min-height: ' + (phone ? tap : 32) + 'px; display: flex; align-items: center; gap: 6px; margin-left: ' + (phone ? 30 : 20) + 'px; padding: 0 8px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; ' + z.body,
       lentNote: 'margin: 4px 0 0; ' + z.mid + ' color: var(--fg-muted);',
       none: 'margin: 16px 0 0; ' + z.body + ' color: var(--fg-muted);',
@@ -266,15 +269,18 @@ class Component extends DCLogic {
 
     // Words shared with the phone (rules/sample-data.md). A Local Task has no number, so its name stands alone (ADR-0103)
     const title = 'Fix Safari pay click';
-    const item = (result, text, how, below) => ({ met: result === 'Met', unverified: result === 'Not verified', notMet: result === 'Not met', result, text, how, below: below ?? '',
+    const item = (result, text, how, below, whole) => ({ whole: whole ?? '', met: result === 'Met', unverified: result === 'Not verified', notMet: result === 'Not met', result, text, how, below: below ?? '',
       style: result === 'Met' ? '' : 'font-weight: ' + strong + ';', resultStyle: 'flex: none; ' + z.small + ' margin-top: 2px; ' + (result === 'Met' ? 'color: ' + quietText + ';' : 'font-weight: ' + strong + '; color: var(--fg);') });
     const failed = item('Not met', 'The label fits in German on a narrow phone', 'pnpm test pay-label: 1 of 6 failed');
     const unproven = item('Not verified', 'VoiceOver reads the button label and the price', pictures ? 'No check covers this. Turn on VoiceOver in the preview.' : 'No check covers this. Try it yourself, or request changes.', pictures ? 'Open preview' : '');
     const good = [item('Met', 'The pay window opens within 300 ms in Safari 17', 'pnpm test pay-safari: 14 passed'), item('Met', 'Chrome and Firefox behave as before', 'pnpm test:e2e checkout: 38 passed')];
-    const checks = { met: [item('Met', 'VoiceOver reads the button label and the price', 'pnpm test pay-label: 6 passed'), ...good], unverified: [unproven, ...good], notMet: [failed, unproven, ...good],
+    // After Request changes: what r1 proved is named, and it is not met before somebody checked it again
+    const long = "cat > pay-safari.spec.ts <<'E'";
+    const secondRound = [item('Not verified', 'VoiceOver reads the button label and the price', 'Verified in r1, not repeated'), item('Met', 'The pay window opens within 300 ms in Safari 17', long + '…: 14 passed', 'Hide the command', long + "\ntest('opens within 300 ms', payWindowOpens);\nE\npnpm test pay-safari"), item('Met', 'Chrome and Firefox behave as before', 'The same command as for “The pay window opens within 300 ms in Safari 17”: 14 passed')];
+    const checks = { secondRound, met: [item('Met', 'VoiceOver reads the button label and the price', 'pnpm test pay-label: 6 passed'), ...good], unverified: [unproven, ...good], notMet: [failed, unproven, ...good],
       many: [failed, unproven, item('Not verified', 'The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark', 'No check covers this. Try it yourself, or request changes.'), item('Not verified', 'Yen amounts have no decimals', 'No check covers this. Try it yourself, or request changes.')], none: null }[list];
-    const mark = { met: '', none: '', unverified: '1 of 3 not verified', notMet: '1 not met, 1 not verified', many: '1 not met, 3 not verified' }[list];
-    const short = { met: '', none: ' without a checklist', unverified: ' with 1 item not verified', notMet: ' with 1 item not met and 1 not verified', many: ' with 1 item not met and 3 not verified' }[list];
+    const mark = { met: '', none: '', secondRound: '1 of 3 not verified', unverified: '1 of 3 not verified', notMet: '1 not met, 1 not verified', many: '1 not met, 3 not verified' }[list];
+    const short = { secondRound: ' with 1 item not verified', met: '', none: ' without a checklist', unverified: ' with 1 item not verified', notMet: ' with 1 item not met and 1 not verified', many: ' with 1 item not met and 3 not verified' }[list];
 
     const when = this.props.when ?? '2m';
     const revision = 'r' + (this.props.revision ?? 1);

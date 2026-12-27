@@ -1,6 +1,11 @@
 import { useState } from "react";
 
-import { answerKey, type LocalTaskAnswer, type LocalTaskCard } from "./local-task-cards.ts";
+import {
+  answerKey,
+  newerResult,
+  type LocalTaskAnswer,
+  type LocalTaskCard,
+} from "./local-task-cards.ts";
 import type { GivenAnswer, LocalTaskCards } from "./use-local-task-cards.ts";
 
 export interface OneLocalTask {
@@ -46,16 +51,7 @@ export function useOneLocalTask(
   const card = shown ?? ofTask.find((other) => other.open && (answered?.(other) ?? true));
   if (card && card.key !== shownKey) setShownKey(card.key);
 
-  let showNewer: (() => void) | undefined;
-  if (card?.kind === "review" && card.view.review.state === "superseded") {
-    const { by } = card.view.review;
-    const newer = ofTask.find((other) => other.kind === "review" && other.view.revision === by);
-    if (newer)
-      showNewer = () => {
-        setGiven(undefined);
-        setShownKey(newer.key);
-      };
-  }
+  const newer = newerResult(ofTask, card);
   return {
     card,
     // Changes that were discarded leave no card behind.
@@ -66,6 +62,11 @@ export function useOneLocalTask(
       const press = answer(on, value);
       setGiven(press && { press, card: on, answer: value });
     },
-    showNewer,
+    showNewer:
+      newer &&
+      (() => {
+        setGiven(undefined);
+        setShownKey(newer.key);
+      }),
   };
 }

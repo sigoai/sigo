@@ -185,17 +185,18 @@ impl LoanRow {
     fn parse(self) -> Result<Loan, AttemptsError> {
         let task =
             TaskId::try_from(self.task).map_err(|error| AttemptsError::Task(error.into()))?;
-        let unreadable = |detail: String| AttemptsError::Unreadable {
-            task: task.clone(),
-            detail,
-        };
         let terminal: AttemptTerminal = serde_json::from_str(&self.terminal)
-            .map_err(|error| unreadable(format!("terminal: {error}")))?;
+            .map_err(|error| AttemptsError::unreadable(&task, "terminal", error))?;
         let AttemptTerminal::Lent(terminal) = terminal else {
-            return Err(unreadable("a loan of a Bot terminal".to_owned()));
+            return Err(AttemptsError::unreadable(
+                &task,
+                "terminal",
+                "a loan of a Bot terminal",
+            ));
         };
         Ok(Loan {
-            bot: BotId::try_from(self.bot).map_err(|error| unreadable(error.to_string()))?,
+            bot: BotId::try_from(self.bot)
+                .map_err(|error| AttemptsError::unreadable(&task, "bot_id", error))?,
             terminal,
             title: self.title,
             directory: self.directory.into(),
@@ -203,15 +204,25 @@ impl LoanRow {
             lent_at_ms: self.lent_at,
             drafted: self.drafted,
             agent: serde_json::from_value(self.agent.into())
-                .map_err(|error| unreadable(format!("agent: {error}")))?,
+                .map_err(|error| AttemptsError::unreadable(&task, "agent", error))?,
             given: self
                 .given_version
                 .map(|version| (RequirementsVersion(version), self.given_at.unwrap_or(0))),
             ended_at_ms: self.ended_at,
-            conversation: self.conversation.and_then(|id| id.parse().ok()),
+            conversation: read_conversation(&task, self.conversation)?,
             task,
         })
     }
+}
+
+/// The stored conversation of a loan. Only a loan from before Sigo kept it has none.
+pub(super) fn read_conversation(
+    task: &TaskId,
+    id: Option<String>,
+) -> Result<Option<CliSessionId>, AttemptsError> {
+    id.map(CliSessionId::try_from)
+        .transpose()
+        .map_err(|error| AttemptsError::unreadable(task, "conversation_id", error))
 }
 
 fn stored(terminal: &LentTerminal) -> Result<String, AttemptsError> {
@@ -305,7 +316,7 @@ impl Attempts {
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(id.flatten().and_then(|id| id.parse().ok()))
+        read_conversation(task, id.flatten())
     }
 
     /// Every loan that has not ended, oldest first.
@@ -564,4 +575,125 @@ fn began_loan<'a>(work: &'a TaskWork, attempt: &AttemptId) -> Option<&'a Attempt
         .take(place + 1)
         .rev()
         .find(|it| it.origin == AttemptOrigin::Lent && it.terminal == *terminal)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use sigo_tasks::{LocalTasks, NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
+    use sigo_types::id::TerminalRef;
+    use sigo_types::time::SystemClock;
+
+    use super::*;
+    use crate::BotsStore;
+    use crate::attempt_machine::{AttemptInput, EventId, OwnerCommand};
+
+    fn terminal(task: &TaskId) -> LentTerminal {
+        LentTerminal(TerminalRef {
+            core_id: "main".parse().unwrap(),
+            terminal_id: task.as_str().parse().unwrap(),
+        })
+    }
+
+    /// Lends a terminal for a new Task `id`.
+    async fn lend(attempts: &Attempts, tasks: LocalTasks, id: &str) -> TaskId {
+        let (bot, task): (BotId, TaskId) = ("bot_a".parse().unwrap(), id.parse().unwrap());
+        let new = NewLocalTask {
+            id: task.clone(),
+            title: TaskTitle::try_from("Fix it").unwrap(),
+            description: TaskDescription::default(),
+            created_by: TaskAuthor::Bot(bot.clone()),
+        };
+        attempts
+            .take_on(&bot, &task, move |conn, now| {
+                Ok(tasks.create(conn, &new, now)?)
+            })
+            .await
+            .unwrap();
+        let command = OwnerCommand::Lend {
+            attempt: AttemptId::new(format!("attempt-{id}")),
+            terminal: terminal(&task),
+            lendable: Ok(()),
+            needs_draft: false,
+        };
+        let input = AttemptInput::Owner(command);
+        let event = EventId::new("lend");
+        attempts.apply(&task, event, input).await.unwrap();
+        let loan = NewLoan {
+            task: task.clone(),
+            terminal: terminal(&task),
+            title: "claude".to_owned(),
+            directory: "/repo".into(),
+            lent_on: String::new(),
+            drafted: true,
+            conversation: Some("conversation-1".parse().unwrap()),
+        };
+        attempts
+            .transaction(move |_, tx, now| Attempts::begin_loan(tx, &loan, now))
+            .await
+            .unwrap();
+        task
+    }
+
+    /// Without a conversation a loan is one from before Sigo kept it, which a damaged one is not.
+    #[tokio::test]
+    async fn a_damaged_conversation_is_an_error_for_its_own_task_alone() {
+        let dir = std::env::temp_dir().join(format!("sigo-loans-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let store = BotsStore::open_in_state_dir(&dir).await.unwrap();
+        let tasks = LocalTasks::open(store.sqlite()).await.unwrap();
+        let sqlite = store.sqlite().clone();
+        sqlite
+            .write(|conn| {
+                conn.execute_batch(
+                    "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                        avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                        updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                        soul_updated_by, memory_updated_at, memory_updated_by)
+                     VALUES ('bot_a', 'env', 'Ada', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                        1, 1, 1, '', 1, 'user', 1, 'user')",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let attempts = Attempts::new(sqlite.clone(), Arc::new(tasks), Arc::new(SystemClock));
+        let damaged = lend(&attempts, tasks, "t1").await;
+        let sound = lend(&attempts, tasks, "t2").await;
+        assert_eq!(attempts.running().await.unwrap().len(), 2);
+        sqlite
+            .write(|conn| {
+                conn.execute_batch(
+                    "UPDATE bot_terminal_loans SET conversation_id = '' WHERE task_id = 't1'",
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let task = damaged.clone();
+        let read = attempts.snapshot(move |_, conn| {
+            let at = AttemptTerminal::Lent(terminal(&task));
+            Ok((
+                Attempts::loan_for(conn, &task),
+                Attempts::lent_conversation(conn, &task, &at),
+            ))
+        });
+        let (loan, conversation) = read.await.unwrap();
+        for error in [loan.unwrap_err(), conversation.unwrap_err()] {
+            assert!(
+                matches!(&error, AttemptsError::Unreadable { task, what: "conversation_id", .. }
+                    if *task == damaged),
+                "{error:?}"
+            );
+        }
+        let running = attempts.running().await.unwrap();
+        assert_eq!(running.len(), 1, "{running:?}");
+        assert_eq!(running[0].task, sound);
+        assert_eq!(
+            running[0].conversation,
+            Some("conversation-1".parse().unwrap())
+        );
+        store.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
