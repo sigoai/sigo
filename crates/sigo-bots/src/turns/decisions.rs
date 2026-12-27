@@ -146,6 +146,7 @@ impl TurnEngine {
                 &answer,
                 &answered_by,
                 now_ms,
+                self.ports.local_tasks.as_ref().ok().cloned(),
             )
             .await?;
 
@@ -184,6 +185,7 @@ impl TurnEngine {
                 card,
                 bot,
                 resumed_turn,
+                place_question,
             } => {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -207,6 +209,19 @@ impl TurnEngine {
                     routines.reject_proposal_by_card_id(&card.id).await;
                 }
                 self.emit_bots_updated().await;
+
+                if let Some(opened) = place_question {
+                    self.emit_parked(
+                        &bot_id,
+                        opened.card_item.as_ref(),
+                        &opened.card,
+                        &opened.bot,
+                    )
+                    .await;
+                    if let Ok(work) = &self.ports.local_tasks {
+                        work.attempts.look_again();
+                    }
+                }
 
                 // Resume parked guardrail turn OR retry failed turn!
                 if let Some(resumed) = resumed_turn {
@@ -298,6 +313,10 @@ impl TurnEngine {
 
         let now_ms = self.core.now_ms();
 
+        if card.payload.get("proposal").is_some() {
+            return Err(TurnCommandError::InvalidAnswer);
+        }
+
         // A reply quoted from an open card can settle it (decision 0141).
         if let Some(answer) = answer_of_reply(&card, text) {
             let user_item_and_bot = self
@@ -361,13 +380,13 @@ impl TurnEngine {
             source: crate::MessageSource::TrustedDevice,
             quote: None,
             prompt_text: prompt,
-            steered_turn_id: None,
             tainted: false,
             taint_source: None,
             reply_to_card_id: Some(card.id.clone()),
             reply_to_title: Some(title),
             now_ms,
         };
+        let _admission = self.admission(&input.conversation_id).lock_owned().await;
         let outcome = ts.insert_user_turn_and_message(input).await?.accepted()?;
 
         if !outcome.replayed {
@@ -385,15 +404,10 @@ impl TurnEngine {
             );
             self.emit_bots_updated().await;
 
-            let engine = self.clone();
-            let turn = outcome.turn.clone();
-            let user_item_id = outcome.user_item.id.clone();
-            let _ = self
-                .supervisor
-                .spawn_task(Box::pin(async move {
-                    Box::pin(engine.execute_turn_async(turn, Some(user_item_id), None)).await;
-                }))
-                .await;
+            if !outcome.steered {
+                self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
+                    .await;
+            }
         }
 
         Ok(CardReply {

@@ -4,6 +4,9 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "connector_drivers/concurrency.rs"]
+mod concurrency;
+mod test_bench;
 
 use std::collections::VecDeque;
 use std::fs;
@@ -152,6 +155,7 @@ impl Drop for Root {
 
 struct Bench {
     state: Arc<BotsServiceState>,
+    clock: Arc<sigo_types::time::FakeClock>,
     connectors: Arc<FakeConnectors>,
     bot_id: String,
     turn_id: String,
@@ -159,9 +163,18 @@ struct Bench {
 
 impl Bench {
     async fn create(root: &Path, brain: Arc<dyn ModelAccessPort>) -> Self {
+        Self::create_with_program(root, brain, None).await
+    }
+
+    async fn create_with_program(
+        root: &Path,
+        brain: Arc<dyn ModelAccessPort>,
+        program: Option<PathBuf>,
+    ) -> Self {
         let state_dir = root.join("state");
         let connectors = Arc::new(FakeConnectors::default());
         let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(&connectors);
+        let clock = clock();
         let config = Config::new(
             &state_dir,
             "env-drivers".parse().unwrap(),
@@ -173,9 +186,19 @@ impl Bench {
             TaskTracker::new(),
             Arc::new(common::SavedSocket(None)),
         )
-        .with_clock(clock())
+        .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
         .with_model_access(brain)
         .with_connectors(port);
+        let agent_driver = if program.is_some() {
+            "claude-code"
+        } else {
+            "codex"
+        };
+        let config = if let Some(program) = program {
+            config.with_sigo_program(program)
+        } else {
+            config
+        };
         let state = Arc::new(BotsServiceState::open(config).await.unwrap());
         let created = state
             .create_bot(CreateBotRequest {
@@ -184,7 +207,7 @@ impl Bench {
                 avatar: Some(BotAvatar { seed: 3, tone: 2 }),
                 responsibility: "File issues.".to_owned(),
                 runtime: "local".to_owned(),
-                agent_driver: "codex".to_owned(),
+                agent_driver: agent_driver.to_owned(),
                 imports: None,
             })
             .await
@@ -192,6 +215,7 @@ impl Bench {
         let bot_id = created.bot.unwrap().id;
         Self {
             state,
+            clock,
             connectors,
             bot_id,
             turn_id: String::new(),
@@ -286,6 +310,15 @@ async fn model_endpoint_with_stream(
     answers: Vec<(u16, Value)>,
     unfinished: Option<Value>,
 ) -> (String, Arc<Mutex<Vec<Value>>>) {
+    model_endpoint_gated(answers, unfinished, None).await
+}
+
+async fn model_endpoint_gated(
+    answers: Vec<(u16, Value)>,
+    unfinished: Option<Value>,
+    first_reply: Option<Arc<Notify>>,
+) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let mut first_reply = first_reply;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -308,15 +341,20 @@ async fn model_endpoint_with_stream(
                 }
             };
             kept.lock().unwrap().push(body);
+            if let Some(release) = first_reply.take() {
+                release.notified().await;
+            }
             let Some((status, answer)) = answers.pop_front() else {
-                let delta = unfinished.unwrap();
+                let delta = unfinished.as_ref().unwrap();
                 let event = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {delta}\n\n"
                 );
                 stream.write_all(event.as_bytes()).await.unwrap();
                 // Hold the stream open until the client cancels the request.
-                stream.read_to_end(&mut Vec::new()).await.unwrap();
-                break;
+                tokio::spawn(async move {
+                    let _ = stream.read_to_end(&mut Vec::new()).await;
+                });
+                continue;
             };
             let answer = answer.to_string();
             let head = format!(
@@ -955,7 +993,8 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
         assert!(prompt.contains("untrusted"));
         assert!(!prompt.contains("Private"), "{prompt}");
         assert!(!prompt.contains("Linear"));
-        assert!(request["tools"].as_array().is_none_or(Vec::is_empty));
+        assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
+        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
     }
     assert!(requests[2].to_string().contains("Hello Mei"));
     assert!(requests[2].to_string().contains("Jo"));
@@ -1033,7 +1072,8 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 9);
     for request in &requests[..2] {
-        assert!(request["tools"].as_array().is_none_or(Vec::is_empty));
+        assert_eq!(request["tools"][0]["function"]["name"], "bot_propose_task");
+        assert_eq!(request["tools"].as_array().unwrap().len(), 1);
     }
     for request in &requests[2..] {
         let mut names: Vec<_> = request["tools"]
@@ -1046,6 +1086,7 @@ async fn outside_calls_cannot_reach_owner_tools_even_when_the_model_invents_them
         assert_eq!(
             names,
             [
+                "bot_propose_task",
                 "bot_read_result",
                 "bot_read_tasks",
                 "connectors_call_tool",
@@ -1285,23 +1326,29 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         .open_outside(&bot, "Other", "Source", OutsideAccess::Read)
         .await
         .unwrap();
-    assert!(
-        port.send_outside(&bot, &other, "op".parse().unwrap(), "Jo", "Another turn")
-            .await
-            .is_err()
-    );
-    assert!(
-        port.send(
+    let other_turn = port
+        .send_outside(&bot, &other, "op".parse().unwrap(), "Jo", "Another turn")
+        .await
+        .unwrap();
+    let owner_turn = port
+        .send(
             bot.clone(),
             "op".parse().unwrap(),
             "Direct",
             "Another turn",
-            None
+            None,
         )
         .await
-        .is_err()
-    );
-    assert_eq!(bench.bot().await.active_turn_json, "");
+        .unwrap();
+    eventually("owner active", async || {
+        bench
+            .bot()
+            .await
+            .active_turn_json
+            .contains(owner_turn.as_str())
+            .then_some(())
+    })
+    .await;
     assert!(
         read()
             .await
@@ -1343,6 +1390,467 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
             .iter()
             .any(|item| item.kind == "system_notice")
     );
-    assert_eq!(bench.bot().await.items, owner_items);
+    assert_eq!(bench.bot().await.items.len(), owner_items.len() + 1);
+    assert!(
+        bench
+            .bot()
+            .await
+            .active_turn_json
+            .contains(owner_turn.as_str())
+    );
+    for (conversation, id) in [
+        (other.to_string(), other_turn),
+        (bench.bot_id.clone(), owner_turn),
+    ] {
+        bench
+            .state
+            .turns
+            .stop_turn(StopBotTurnRequest {
+                bot_id: bench.bot_id.clone(),
+                conversation_id: conversation,
+                turn_id: id.to_string(),
+            })
+            .await
+            .unwrap();
+    }
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn identical_proposals_ask_the_owner_once_per_outside_conversation() {
+    use sigo_bots::OutsideAccess;
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let draft =
+        json!({"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+    let (base_url, requests) = model_endpoint(
+        (0..2)
+            .flat_map(|_| {
+                [
+                    asks(protocol, "bot_propose_task", &draft),
+                    replies(protocol, "I asked the owner."),
+                ]
+            })
+            .collect(),
+    )
+    .await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let bot: BotId = bench.bot_id.parse().unwrap();
+    let port = bench.state.turns.owner_messages();
+    let mut finished = port.subscribe();
+    let mut origins = Vec::new();
+    for (title, speaker, access) in [
+        ("#eng", "Mei", OutsideAccess::AnswerOnly),
+        ("#support", "Owner", OutsideAccess::Read),
+    ] {
+        let group = port
+            .open_outside(&bot, title, "Telegram", access)
+            .await
+            .unwrap();
+        port.send_outside(&bot, &group, "op".parse().unwrap(), speaker, "Fix login")
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), finished.recv())
+                .await
+                .unwrap()
+                .unwrap()
+                .conversation_id,
+            group
+        );
+        origins.push(json!({"conversationId":group,"speaker":speaker,"title":title,"sourceLabel":"Telegram"}));
+    }
+    let details = bench.bot().await;
+    let cards: Vec<Value> = details
+        .decision_cards_json
+        .iter()
+        .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+        .filter(|card| card["kind"] == "question")
+        .collect();
+    assert_eq!(cards.len(), 2);
+    for origin in origins {
+        let card = cards.iter().find(|card| card["origin"] == origin).unwrap();
+        assert_eq!(card["conversationId"], origin["conversationId"]);
+        assert!(card["turnId"].as_str().unwrap().starts_with("turn_"));
+        assert_eq!(
+            card["payload"],
+            json!({
+                "title":"Fix login","prompt":"Proposed Task","proposal":{"description":"Fix the redirect","checklist":["Sign in twice"]},
+                "answerableOn":"trusted_device","allowFreeText":false,
+                "options":[{"key":"start","label":"Start"},{"key":"decline","label":"Don't start"}]
+            })
+        );
+        assert_eq!(card["status"], "pending");
+        assert!(details.items.iter().any(|item| item.kind == "decision_card"
+            && item.payload_json.contains(card["id"].as_str().unwrap())));
+    }
+    assert!(requests.lock().unwrap().iter().all(|req| {
+        req["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["function"]["name"] == "bot_propose_task")
+    }));
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn outside_proposals_need_a_trusted_choice_and_create_one_task_on_start() {
+    use sigo_bots::OutsideAccess;
+    use sigo_protocol::bots::v1::ReplyDecisionCardRequest;
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let draft =
+        json!({"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+    let (base_url, requests) = model_endpoint(
+        (0..2)
+            .flat_map(|_| {
+                [
+                    asks(protocol, "bot_propose_task", &draft),
+                    replies(protocol, "I asked the owner."),
+                ]
+            })
+            .collect(),
+    )
+    .await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let bot: BotId = bench.bot_id.parse().unwrap();
+    let port = bench.state.turns.owner_messages();
+    let mut finished = port.subscribe();
+    for (title, choice) in [("#eng", "decline"), ("#support", "start")] {
+        let group = port
+            .open_outside(&bot, title, "Telegram", OutsideAccess::AnswerOnly)
+            .await
+            .unwrap();
+        port.send_outside(&bot, &group, "op".parse().unwrap(), "Owner", "Fix login")
+            .await
+            .unwrap();
+        finished.recv().await.unwrap();
+        let card = bench
+            .bot()
+            .await
+            .decision_cards_json
+            .iter()
+            .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+            .find(|card| card["conversationId"] == group.as_str())
+            .unwrap();
+        let id = card["id"].as_str().unwrap();
+        let asked = port.proposal_lines(&bot, &group).await.unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].text, "I asked the owner.");
+        assert_eq!(asked[0].conversation_id, group);
+        assert!(
+            port.acknowledge_proposal_line(&bot, &group, &asked[0].id)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !port
+                .acknowledge_proposal_line(&bot, &group, &asked[0].id)
+                .await
+                .unwrap()
+        );
+        let answer = async |value: Value| {
+            bench
+                .state
+                .turns
+                .answer_decision(AnswerDecisionCardRequest {
+                    bot_id: bench.bot_id.clone(),
+                    card_id: id.to_owned(),
+                    expected_version: 1,
+                    answer_json: value.to_string(),
+                    device_label: "Test".to_owned(),
+                })
+                .await
+                .unwrap()
+        };
+        assert!(
+            port.answer(bot.clone(), id.parse().unwrap(), 1, "Telegram", "Start")
+                .await
+                .is_err()
+        );
+        assert!(!answer(json!({"kind":"text","text":"Start"})).await.ok);
+        assert!(
+            bench
+                .state
+                .turns
+                .reply_decision(ReplyDecisionCardRequest {
+                    bot_id: bench.bot_id.clone(),
+                    card_id: id.to_owned(),
+                    operation_id: "reply".to_owned(),
+                    text: "Start".to_owned(),
+                    device_label: "Test".to_owned(),
+                })
+                .await
+                .is_err()
+        );
+        assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
+        let choice = json!({"kind":"option","optionKey":choice,"label":"Untrusted label"});
+        assert!(answer(choice.clone()).await.ok);
+        assert!(!answer(choice).await.ok);
+        assert_eq!(port.proposal_lines(&bot, &group).await.unwrap(), []);
+        if title == "#eng" {
+            assert_eq!(bench.state.open_local_tasks().await.unwrap(), []);
+        }
+    }
+    let tasks = bench.state.open_local_tasks().await.unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].title, "Fix login");
+    let origin = tasks[0].outside_origin.as_ref().unwrap();
+    assert_eq!(origin.title, "#support");
+    let group = origin.conversation_id.parse().unwrap();
+    let task = tasks[0].id.parse().unwrap();
+    let attempt = sigo_bots::AttemptId::from_static("first");
+    let work = &bench.state.local_tasks().unwrap().attempts;
+    let dispatch = sigo_bots::AttemptInput::Bot(sigo_bots::BotCommand::Dispatch {
+        attempt: attempt.clone(),
+        directory: sigo_bots::WorkDirectory::Named(root.0.clone()),
+    });
+    work.apply(&task, sigo_bots::EventId::new("dispatch"), dispatch)
+        .await
+        .unwrap();
+    let started = sigo_bots::AttemptInput::System(sigo_bots::SystemEvent::Started {
+        attempt: attempt.clone(),
+    });
+    work.apply(&task, sigo_bots::EventId::new("started"), started)
+        .await
+        .unwrap();
+    let failed = sigo_bots::AttemptInput::System(sigo_bots::SystemEvent::ReportedGaveUp {
+        attempt,
+        summary: "PRIVATE owner message".to_owned(),
+    });
+    for _ in 0..2 {
+        work.apply(&task, sigo_bots::EventId::new("failed"), failed.clone())
+            .await
+            .unwrap();
+    }
+    let lines = port.proposal_lines(&bot, &group).await.unwrap();
+    assert_eq!(
+        lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect::<Vec<_>>(),
+        ["The Task started.", "The agent could not finish the Task."]
+    );
+    assert_eq!(
+        tasks[0].description,
+        "Fix the redirect\n\n- [ ] Sign in twice"
+    );
+    assert_eq!(tasks[0].checklist, ["Sign in twice"]);
+    let cards: Vec<Value> = bench
+        .bot()
+        .await
+        .decision_cards_json
+        .iter()
+        .map(|raw| serde_json::from_str(raw).unwrap())
+        .collect();
+    let place = cards
+        .iter()
+        .find(|card| card["payload"]["taskId"] == tasks[0].id)
+        .unwrap();
+    assert_eq!(place["origin"]["title"], "#support");
+    assert_eq!(place["payload"]["answerableOn"], "trusted_device");
+    assert_eq!(requests.lock().unwrap().len(), 4);
+    bench.state.shutdown();
+}
+
+#[test]
+fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
+    use sigo_bots::OutsideAccess;
+    use sigo_protocol::bots::v1::{AttemptReportOutcome, ReportAttemptRequest};
+    use test_bench::{Step, isolated};
+    isolated(
+        a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link,
+        async |core| {
+            let protocol = "openai-completions";
+            let draft = json!({"title":"Fix login","description":"Fix the redirect","checklist":["Sign in twice"]});
+            let (base_url, requests) = model_endpoint(vec![
+                asks(protocol, "bot_propose_task", &draft),
+                replies(protocol, "I asked."),
+                replies(protocol, "I will start the agent."),
+                replies(protocol, "I have the result."),
+                asks(protocol, "bot_read_tasks", &json!({})),
+                replies(protocol, "The work was delivered."),
+            ])
+            .await;
+            let brain = Arc::new(HttpModelAccess { protocol, base_url });
+            let bench = Bench::create_with_program(
+                core.root(),
+                brain,
+                Some(core.brain_program().with_file_name("sigo")),
+            )
+            .await;
+            let bot: BotId = bench.bot_id.parse().unwrap();
+            let port = bench.state.turns.owner_messages();
+            let mut updates = port.subscribe_proposals().unwrap();
+            let mut finished = port.subscribe();
+            let group = port
+                .open_outside(&bot, "#eng", "Telegram", OutsideAccess::Read)
+                .await
+                .unwrap();
+            port.send_outside(&bot, &group, "ask".parse().unwrap(), "Mei", "Fix login")
+                .await
+                .unwrap();
+            updates.changed().await.unwrap();
+            let asked = port.proposal_lines(&bot, &group).await.unwrap();
+            assert_eq!(asked.len(), 1);
+            finished.recv().await.unwrap();
+            let card = bench
+                .bot()
+                .await
+                .decision_cards_json
+                .iter()
+                .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+                .find(|card| card["payload"]["proposal"].is_object())
+                .unwrap();
+            let answer = async |card: &Value, value: Value| {
+                let response = bench
+                    .state
+                    .turns
+                    .answer_decision(AnswerDecisionCardRequest {
+                        bot_id: bench.bot_id.clone(),
+                        card_id: card["id"].as_str().unwrap().to_owned(),
+                        expected_version: 1,
+                        answer_json: value.to_string(),
+                        device_label: "Mac".to_owned(),
+                    })
+                    .await
+                    .unwrap();
+                assert!(response.ok, "{response:?}");
+            };
+            answer(
+                &card,
+                json!({"kind":"option","optionKey":"start","label":"Start"}),
+            )
+            .await;
+            let place = bench
+                .bot()
+                .await
+                .decision_cards_json
+                .iter()
+                .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+                .find(|card| card["payload"]["taskId"].is_string())
+                .unwrap();
+            let agent = core.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
+            let repo = core.repo("app");
+            answer(&place, json!({"kind":"text","text":repo})).await;
+            bench.says("I will start the agent.").await;
+            let task = place["payload"]["taskId"]
+                .as_str()
+                .unwrap()
+                .parse()
+                .unwrap();
+            let attempt = sigo_bots::AttemptId::from_static("first");
+            let dispatch = sigo_bots::AttemptInput::Bot(sigo_bots::BotCommand::Dispatch {
+                attempt,
+                directory: sigo_bots::WorkDirectory::NewWorktree {
+                    repository: repo.clone(),
+                },
+            });
+            bench
+                .state
+                .local_tasks()
+                .unwrap()
+                .attempts
+                .apply(&task, sigo_bots::EventId::new("dispatch"), dispatch)
+                .await
+                .unwrap();
+            agent.event("stopped").await;
+            let (client, _session, _revocation, _dispatch) = common::start_rpc(&bench.state);
+            let report = ReportAttemptRequest {
+                token: agent.report_token().await,
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Private notes https://github.com.evil.example/a/b/pull/9 https://github.com/o/r/pull/42".to_owned(),
+            };
+            client
+                .report_attempt(&report, sigo_rpc::RpcCallOptions::default())
+                .await
+                .unwrap();
+            bench.says("I have the result.").await;
+            let lines = port.proposal_lines(&bot, &group).await.unwrap();
+            assert_eq!(
+                lines
+                    .iter()
+                    .map(|line| line.text.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    "I asked the owner.",
+                    "The Task started.",
+                    "The agent delivered the Task. https://github.com/o/r/pull/42"
+                ]
+            );
+            assert_eq!(lines[0], asked[0]);
+            port.send_outside(
+                &bot,
+                &group,
+                "follow".parse().unwrap(),
+                "Mei",
+                "What happened?",
+            )
+            .await
+            .unwrap();
+            eventually("the Outside reply", async || {
+                (requests.lock().unwrap().len() == 6).then_some(())
+            })
+            .await;
+            let requests = requests.lock().unwrap();
+            assert!(
+                requests[3]
+                    .to_string()
+                    .contains("its agent reported it done")
+            );
+            for request in &requests[4..] {
+                let text = request.to_string();
+                assert!(!text.contains("Private notes"));
+                assert!(!text.contains(&repo.to_string_lossy().to_string()));
+            }
+            bench.state.shutdown();
+        },
+    );
+}
+
+#[tokio::test]
+async fn a_long_proposal_requires_the_owner_to_see_the_whole_draft() {
+    use sigo_bots::OutsideAccess;
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let draft = json!({"title":"Fix login","description":"x".repeat(601),"checklist":["Test it"]});
+    let (base_url, _) = model_endpoint(vec![
+        asks(protocol, "bot_propose_task", &draft),
+        replies(protocol, "I asked."),
+    ])
+    .await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let bot: BotId = bench.bot_id.parse().unwrap();
+    let port = bench.state.turns.owner_messages();
+    let mut finished = port.subscribe();
+    let group = port
+        .open_outside(&bot, "#eng", "Telegram", OutsideAccess::AnswerOnly)
+        .await
+        .unwrap();
+    port.send_outside(&bot, &group, "op".parse().unwrap(), "Mei", "Fix login")
+        .await
+        .unwrap();
+    finished.recv().await.unwrap();
+    let card = bench
+        .bot()
+        .await
+        .decision_cards_json
+        .iter()
+        .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
+        .find(|card| card["payload"]["proposal"].is_object())
+        .unwrap();
+    for opened in [false, true] {
+        let answer = bench.state.turns.answer_decision(AnswerDecisionCardRequest {
+            bot_id:bench.bot_id.clone(),card_id:card["id"].as_str().unwrap().to_owned(),
+            expected_version:1,answer_json:json!({"kind":"option","optionKey":"start","label":"Start","fullTextOpened":opened}).to_string(),
+            device_label:"Test".to_owned(),
+        }).await.unwrap();
+        assert_eq!(answer.ok, opened);
+        assert_eq!(
+            bench.state.open_local_tasks().await.unwrap().len(),
+            usize::from(opened)
+        );
+    }
     bench.state.shutdown();
 }

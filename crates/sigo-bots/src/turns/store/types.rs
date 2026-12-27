@@ -128,10 +128,24 @@ pub struct ToolIdempotencyRecord {
     pub updated_at: i64,
 }
 
+/// Display metadata from the conversation and the user item that opened the turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionOrigin {
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub speaker: String,
+    pub title: String,
+    pub source_label: String,
+}
+
 /// Durable row in `bot_decision_cards` serialized directly to the contract `BotDecisionCardView`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionCardView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<DecisionOrigin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<TurnId>,
     pub id: DecisionCardId,
     pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
@@ -175,6 +189,7 @@ pub struct TurnMessageRecord {
 /// Persistent Coding plan session cursor in `bot_cli_cursors`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCursorRecord {
+    pub conversation_id: sigo_types::id::ConversationId,
     pub bot_id: BotId,
     pub adapter: String,
     pub compaction_epoch: u32,
@@ -200,12 +215,13 @@ pub enum CliCursorResolution {
 #[derive(Debug, Clone)]
 pub enum UserTurnAdmission {
     Accepted(Box<InsertUserTurnOutcome>),
-    Busy(TurnId),
+    Paused(String),
     Unavailable,
 }
 
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnOutcome {
+    pub reset: Option<BotConversationItem>,
     pub replayed: bool,
     pub turn: TurnRecord,
     pub user_item: BotConversationItem,
@@ -225,7 +241,6 @@ pub struct InsertUserTurnInput {
     pub source: crate::MessageSource,
     pub quote: Option<String>,
     pub prompt_text: String,
-    pub steered_turn_id: Option<TurnId>,
     pub tainted: bool,
     pub taint_source: Option<String>,
     pub reply_to_card_id: Option<DecisionCardId>,
@@ -274,6 +289,7 @@ pub enum AnswerCardOutcome {
         card: DecisionCardView,
         bot: BotSummary,
         resumed_turn: Option<Box<ResumedParkedTurn>>,
+        place_question: Option<Box<OpenDecisionCardOutcome>>,
     },
     Rejected {
         reason: &'static str,
@@ -301,6 +317,7 @@ pub struct StartupRecoveryReport {
     pub expired_cards: Vec<DecisionCardId>,
 }
 
+#[derive(Debug, Clone)]
 pub struct OpenDecisionCardOutcome {
     pub created: bool,
     pub card: DecisionCardView,

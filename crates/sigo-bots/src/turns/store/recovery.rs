@@ -66,12 +66,12 @@ impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
     ///
     /// Decisions come from the pure [`crate::turn_machine::reconcile_on_startup`] state machine;
-    /// this method only loads each owner conversation's durable state and applies the resulting atomic effects
+    /// this method only loads each conversation's durable state and applies the resulting atomic effects
     /// in one SQLite transaction:
     /// 1. Expires overdue `pending` DecisionCards (and fails their parked turns).
-    /// 2. Transitions every `running` / `compacting` turn to `interrupted`, marks every
+    /// 2. Interrupts active owner turns and requeues active Outside turns, marks every
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
-    ///    `Error` DecisionCard naming any uncertain external actions.
+    ///    `Error` DecisionCard for interrupted owner messages naming any uncertain external actions.
     /// 3. Preserves every `parked_decision` turn and its non-expired `pending` DecisionCard intact.
     pub async fn reconcile_on_startup(
         &self,
@@ -88,7 +88,7 @@ impl TurnStore {
                 let conversation_ids: Vec<ConversationId> = {
                     let mut stmt = tx.prepare(
                         "SELECT c.id FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
-                            WHERE c.kind = 'owner' ORDER BY b.created_at ASC, c.id ASC",
+                            ORDER BY b.created_at ASC, c.id ASC",
                     )?;
                     let rows = stmt.query_map([], |row| row_id(row, 0))?;
                     let mut ids = Vec::new();
@@ -104,6 +104,7 @@ impl TurnStore {
                     else {
                         continue;
                     };
+                    let bot_id = state.bot_id.clone();
                     let effects = reconcile_machine(state, UnixMs(now_ms));
                     for effect in effects {
                         match &effect {
@@ -126,12 +127,15 @@ impl TurnStore {
                         }
                         apply_effect_tx(&tx, &effect)?;
                     }
+                    if conversation_id != ConversationId::owner(&bot_id) {
+                        super::outside::expire_idle_tx(&tx, &bot_id, &conversation_id, now_ms)?;
+                    }
                 }
 
                 let preserved_parked: Vec<sigo_types::id::TurnId> = {
                     let mut stmt = tx.prepare(
                         "SELECT id FROM bot_turns
-                     WHERE conversation_id = bot_id AND status = 'parked_decision'
+                     WHERE status = 'parked_decision'
                      ORDER BY started_at ASC",
                     )?;
                     let rows = stmt.query_map(params![], |row| row_id(row, 0))?;

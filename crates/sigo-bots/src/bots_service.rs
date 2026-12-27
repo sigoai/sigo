@@ -443,6 +443,9 @@ impl BotsServiceState {
             work.attempts.look_again();
         }
         self.turns.go_on_later(bot_id).await;
+        if action == "resume" {
+            self.turns.start_waiting(bot_id).await;
+        }
         Ok(bot)
     }
 

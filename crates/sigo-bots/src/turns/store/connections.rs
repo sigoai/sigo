@@ -200,6 +200,14 @@ impl TurnStore {
                         }
                     }
                 }
+                if conversation_id != ConversationId::owner(&bot_id) {
+                    items.push(super::outside::reset_marker(
+                        &tx,
+                        &bot_id,
+                        &conversation_id,
+                        now_ms,
+                    )?);
+                }
                 let started = CleanStart {
                     checkpoint: load_mirror(&tx, &conversation_id)?
                         .ok_or_else(|| missing("no checkpoint after a clean start"))?,
