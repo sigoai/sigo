@@ -23,8 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=list / expired / changed / nothingOn / empty / long / loading / failed / offline / noConnection / turningOn / turnedOn / switched / turnOnFailed / turnedOff / manage / manageReadOnly / manageExpired / notSaved / review / reviewed / signIn / waiting / reconnected / cancelled / signInFailed / code / codeOpened / codeExpired / token | ios | not-started | 0 |
-| platform=android, state=list / expired / turnedOn / offline / manage / review / signIn / code | android | not-started | 0 |
+| platform=ios, state=list / expired / changed / nothingOn / empty / long / loading / failed / offline / noConnection / turningOn / turnedOn / switched / turnOnFailed / turnedOff / manage / manageReadOnly / manageExpired / notSaved / review / reviewed / waiting / reconnected / cancelled / signInFailed / code / codeExpired / token | ios | partial | 4 |
+| platform=ios, state=signIn / codeOpened | ios | partial | 3 |
+| platform=android, state=list / expired / turnedOn / offline / manage / review / code | android | partial | 3 |
+| platform=android, state=signIn | android | partial | 3 |
 
 State screenshots (run `pnpm design:render IOSConnectors` into `docs/design/export/IOSConnectors/`, 2×, not committed):
 
@@ -72,8 +74,6 @@ State screenshots (run `pnpm design:render IOSConnectors` into `docs/design/expo
 | platform=ios, state=review | light | `IOSConnectors/platform-ios__state-review.light.png` |
 | platform=ios, state=reviewed | dark | `IOSConnectors/platform-ios__state-reviewed.dark.png` |
 | platform=ios, state=reviewed | light | `IOSConnectors/platform-ios__state-reviewed.light.png` |
-| platform=ios, state=signIn | dark | `IOSConnectors/platform-ios__state-signIn.dark.png` |
-| platform=ios, state=signIn | light | `IOSConnectors/platform-ios__state-signIn.light.png` |
 | platform=ios, state=waiting | dark | `IOSConnectors/platform-ios__state-waiting.dark.png` |
 | platform=ios, state=waiting | light | `IOSConnectors/platform-ios__state-waiting.light.png` |
 | platform=ios, state=reconnected | dark | `IOSConnectors/platform-ios__state-reconnected.dark.png` |
@@ -84,12 +84,14 @@ State screenshots (run `pnpm design:render IOSConnectors` into `docs/design/expo
 | platform=ios, state=signInFailed | light | `IOSConnectors/platform-ios__state-signInFailed.light.png` |
 | platform=ios, state=code | dark | `IOSConnectors/platform-ios__state-code.dark.png` |
 | platform=ios, state=code | light | `IOSConnectors/platform-ios__state-code.light.png` |
-| platform=ios, state=codeOpened | dark | `IOSConnectors/platform-ios__state-codeOpened.dark.png` |
-| platform=ios, state=codeOpened | light | `IOSConnectors/platform-ios__state-codeOpened.light.png` |
 | platform=ios, state=codeExpired | dark | `IOSConnectors/platform-ios__state-codeExpired.dark.png` |
 | platform=ios, state=codeExpired | light | `IOSConnectors/platform-ios__state-codeExpired.light.png` |
 | platform=ios, state=token | dark | `IOSConnectors/platform-ios__state-token.dark.png` |
 | platform=ios, state=token | light | `IOSConnectors/platform-ios__state-token.light.png` |
+| platform=ios, state=signIn | dark | `IOSConnectors/platform-ios__state-signIn.dark.png` |
+| platform=ios, state=signIn | light | `IOSConnectors/platform-ios__state-signIn.light.png` |
+| platform=ios, state=codeOpened | dark | `IOSConnectors/platform-ios__state-codeOpened.dark.png` |
+| platform=ios, state=codeOpened | light | `IOSConnectors/platform-ios__state-codeOpened.light.png` |
 | platform=android, state=list | dark | `IOSConnectors/platform-android__state-list.dark.png` |
 | platform=android, state=list | light | `IOSConnectors/platform-android__state-list.light.png` |
 | platform=android, state=expired | dark | `IOSConnectors/platform-android__state-expired.dark.png` |
@@ -102,10 +104,10 @@ State screenshots (run `pnpm design:render IOSConnectors` into `docs/design/expo
 | platform=android, state=manage | light | `IOSConnectors/platform-android__state-manage.light.png` |
 | platform=android, state=review | dark | `IOSConnectors/platform-android__state-review.dark.png` |
 | platform=android, state=review | light | `IOSConnectors/platform-android__state-review.light.png` |
-| platform=android, state=signIn | dark | `IOSConnectors/platform-android__state-signIn.dark.png` |
-| platform=android, state=signIn | light | `IOSConnectors/platform-android__state-signIn.light.png` |
 | platform=android, state=code | dark | `IOSConnectors/platform-android__state-code.dark.png` |
 | platform=android, state=code | light | `IOSConnectors/platform-android__state-code.light.png` |
+| platform=android, state=signIn | dark | `IOSConnectors/platform-android__state-signIn.dark.png` |
+| platform=android, state=signIn | light | `IOSConnectors/platform-android__state-signIn.light.png` |
 
 ## Shared components
 

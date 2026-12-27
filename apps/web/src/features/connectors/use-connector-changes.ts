@@ -1,9 +1,5 @@
 import type { ConnectionGrantLevel } from "@sigo/connectors/contract";
-import {
-  connectorKeyOf,
-  type BotConnectionRow,
-  type ConnectionRow,
-} from "@sigo/connectors/headless";
+import { otherInUse, type BotConnectionRow, type ConnectionRow } from "@sigo/connectors/headless";
 import { useState } from "react";
 
 import type { ConnectorsApi } from "./connectors-api.ts";
@@ -71,12 +67,7 @@ export function useConnectorChanges(
   }
 
   function turnOn(row: BotConnectionRow) {
-    const other = rows.find(
-      (item) =>
-        item.level !== "off" &&
-        item.connection.id !== row.connection.id &&
-        connectorKeyOf(item.connection) === connectorKeyOf(row.connection),
-    );
+    const other = otherInUse(rows, row.connection);
     apply(row.connection.id, "write", other && { kind: "replaced", other });
     light(row.connection.id, `${row.name} is on. ${botName} can read and write.`);
   }

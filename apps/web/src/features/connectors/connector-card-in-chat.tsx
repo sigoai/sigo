@@ -3,15 +3,13 @@ import {
   connectorCardText,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
-import { listConnectionRows } from "@sigo/connectors/headless";
+import { atStart, listConnectionRows, type SignInProblem } from "@sigo/connectors/headless";
 import { useState } from "react";
 
 import { ConnectorCard, type ConnectorCardState } from "../../ui/index.ts";
 import { useBotConnectors } from "./connectors-api.ts";
 import { ConnectorDialog } from "./dialog/connector-dialog.tsx";
-import { atStart } from "./dialog/sign-in-target.ts";
 import { useConnectorDialog, type ConnectorDialogFlow } from "./dialog/use-connector-dialog.ts";
-import type { SignInProblem } from "./use-browser-sign-in.ts";
 import { useComputerFacts } from "./use-computer-facts.ts";
 
 const ACTIONS = { reconnect: "Reconnect", connect: "Connect", turn_on: "Turn on" } as const;
@@ -131,7 +129,5 @@ function browserState(
 }
 
 function notSignedIn(problem: SignInProblem): string {
-  return problem.kind === "explained" || problem.kind === "unsupported"
-    ? problem.text
-    : "Not signed in. Nothing was changed.";
+  return "text" in problem ? problem.text : "Not signed in. Nothing was changed.";
 }

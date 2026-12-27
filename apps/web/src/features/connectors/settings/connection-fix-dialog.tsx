@@ -1,4 +1,5 @@
 import {
+  atStart,
   CONNECTION_STATE_COPY,
   connectionStateOf,
   listConnectionRows,
@@ -8,7 +9,6 @@ import { useEffect, useEffectEvent } from "react";
 import { Dialog, DialogContent } from "../../../ui/index.ts";
 import { useBotConnectors } from "../connectors-api.ts";
 import { ConnectorDialog } from "../dialog/connector-dialog.tsx";
-import { atStart } from "../dialog/sign-in-target.ts";
 import { StepFrame } from "../dialog/step-frame.tsx";
 import { useConnectorDialog } from "../dialog/use-connector-dialog.ts";
 import { useComputerFacts } from "../use-computer-facts.ts";

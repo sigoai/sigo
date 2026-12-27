@@ -1,4 +1,5 @@
 import {
+  atStart,
   connectionStateOf,
   filterCatalog,
   type BotConnectionRow,
@@ -10,7 +11,7 @@ import { useState, type ReactNode } from "react";
 
 import { cn, ConnectorMark } from "../../../ui/index.ts";
 import { Choices } from "./choices.tsx";
-import { atStart, whoUses, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
+import { whoUses, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
 import {
   SMALL_BUTTON,
   SMALL_BUTTON_TONE,

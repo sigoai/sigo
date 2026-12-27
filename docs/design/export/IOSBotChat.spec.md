@@ -31,8 +31,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=question / note / notSent / working / typing / modelError / interrupted / first / menu | ios | not-started | 0 |
 | platform=ios, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | ios | partial | 1 |
 | platform=ios, state=freshDone | ios | partial | 0 |
-| platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | not-started | 0 |
-| platform=android, state=reconnect / turnOn / connect | android | not-started | 0 |
+| platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | partial | 0 |
+| platform=android, state=reconnect / turnOn / connect | android | partial | 0 |
 | platform=android, state=guardrail / question | android | not-started | 0 |
 | platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | ios | not-started | 0 |
 | platform=ios, state=waits | ios | partial | 0 |

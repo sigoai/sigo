@@ -1,11 +1,15 @@
-import type { DeviceSignInPhase } from "@sigo/connectors/headless";
+import {
+  reviewChange,
+  reviewTool,
+  type BrowserSignInPhase,
+  type DeviceSignInPhase,
+} from "@sigo/connectors/headless";
 import type { ReactNode } from "react";
 
 import { BrowserStep } from "../../features/connectors/dialog/browser-step.tsx";
 import { CatalogStep } from "../../features/connectors/dialog/catalog-step.tsx";
 import { DeviceCodeStep } from "../../features/connectors/dialog/device-code-step.tsx";
 import { ReviewChangeStep, ReviewStep } from "../../features/connectors/dialog/review-step.tsx";
-import { reviewChange, reviewTool } from "../../features/connectors/dialog/server-tools.ts";
 import type { SignInTarget } from "../../features/connectors/dialog/sign-in-target.ts";
 import { InDialog } from "../../features/connectors/dialog/step-frame.tsx";
 import { TokenStep } from "../../features/connectors/dialog/token-step.tsx";
@@ -16,7 +20,6 @@ import {
   type ServerDraft,
   type ServerTrouble,
 } from "../../features/connectors/dialog/url-step.tsx";
-import type { BrowserSignInPhase } from "../../features/connectors/use-browser-sign-in.ts";
 import { cn } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import {
