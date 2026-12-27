@@ -326,24 +326,14 @@ export function createIndexedDbSyncStorage(
       const { change } = input;
       const pk = rowPrimaryKey(change.collection, change.entityId);
 
-      if (payload === null) {
-        // Persist an explicit delete tombstone so deletions override items in the bulk snapshot.
-        await rowsStore.put({
-          pk,
-          collection: change.collection,
-          id: change.entityId,
-          op: "delete",
-          item: null,
-        });
-      } else {
-        await rowsStore.put({
-          pk,
-          collection: change.collection,
-          id: change.entityId,
-          op: "upsert",
-          item: payload.data,
-        });
-      }
+      // An explicit delete tombstone lets a deletion override the item in the bulk snapshot.
+      await rowsStore.put({
+        pk,
+        collection: change.collection,
+        id: change.entityId,
+        op: payload === null ? "delete" : "upsert",
+        item: payload === null ? null : payload.data,
+      });
 
       const existingRaw: unknown = await metaStore.get(META_STATE_KEY);
       const existing = parseMetaState(existingRaw);
@@ -351,8 +341,8 @@ export function createIndexedDbSyncStorage(
         key: META_STATE_KEY,
         ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
         seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
-        ...(existing.success && existing.data.role !== undefined && { role: existing.data.role }),
-        ...(existing.success && existing.data.deferred && { deferred: existing.data.deferred }),
+        ...(existing.data?.role !== undefined && { role: existing.data.role }),
+        ...(existing.data?.deferred && { deferred: existing.data.deferred }),
         updatedAt: now(),
       });
       await tx.done;
@@ -370,7 +360,7 @@ export function createIndexedDbSyncStorage(
         ...writeScopeFields(input.scopeKey),
         seq: existing.success ? existing.data.seq : 0,
         ...(nextRole !== undefined && { role: nextRole }),
-        ...(existing.success && existing.data.deferred && { deferred: existing.data.deferred }),
+        ...(existing.data?.deferred && { deferred: existing.data.deferred }),
         updatedAt: now(),
       });
       await tx.done;
