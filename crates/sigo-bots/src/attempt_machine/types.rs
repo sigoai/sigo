@@ -6,12 +6,14 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 pub use sigo_tasks::{RevisionNumber, TaskOutcome};
-use sigo_types::id::TerminalRef;
+pub use sigo_types::id::AttemptId;
+use sigo_types::id::{ChatRequestId, IdError, TerminalRef};
 use thiserror::Error;
 
 /// Times the Bot may send work back before a person sees it.
 pub const MAX_SEND_BACKS: usize = 2;
 
+/// IDs that only Sigo makes up and that no caller sends.
 macro_rules! text_ids {
     ($($(#[$doc:meta])* $name:ident;)+) => {$(
         $(#[$doc])*
@@ -35,12 +37,64 @@ macro_rules! text_ids {
 text_ids! {
     /// The ID an input carries from its source, so a repeated one does nothing.
     EventId;
-    /// An **Attempt**.
-    AttemptId;
-    /// A **Request** from an agent.
-    RequestId;
     /// The **Delivery evidence** Sigo captured at the end of an Attempt.
     EvidenceId;
+}
+
+/// A **Request** from an agent. Named after the request in the terminal, and by its time too when
+/// the agent asked the same before.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct RequestId(String);
+
+impl RequestId {
+    /// The longest `ChatRequestId` with a time.
+    const MAX_BYTES: usize = 1_088;
+
+    pub(crate) fn first(chat: &ChatRequestId) -> Self {
+        Self(chat.as_str().to_owned())
+    }
+
+    pub(crate) fn again(chat: &ChatRequestId, now_ms: i64) -> Self {
+        Self(format!("{chat}@{now_ms}"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<&str> for RequestId {
+    type Error = IdError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let id_type = "RequestId";
+        if value.is_empty() {
+            return Err(IdError::Empty { id_type });
+        }
+        if value.len() > Self::MAX_BYTES {
+            let max_bytes = Self::MAX_BYTES;
+            return Err(IdError::TooLong { id_type, max_bytes });
+        }
+        if value.contains(char::is_control) {
+            return Err(IdError::InvalidFormat { id_type });
+        }
+        Ok(Self(value.to_owned()))
+    }
+}
+
+impl TryFrom<String> for RequestId {
+    type Error = IdError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::try_from(value.as_str())
+    }
+}
+
+impl From<RequestId> for String {
+    fn from(value: RequestId) -> Self {
+        value.0
+    }
 }
 
 /// What the agent must change. Never blank.
@@ -657,4 +711,19 @@ pub enum AttemptRefused {
     NothingToCorrect,
     #[error("This request has no answer on its way.")]
     NothingSent,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_named_after_the_longest_chat_request_and_its_time() {
+        let chat = ChatRequestId::try_from("q".repeat(1_024)).unwrap();
+        let again = RequestId::again(&chat, i64::MAX);
+        assert_eq!(RequestId::try_from(again.as_str()), Ok(again));
+        for id in ["", "q\n1", &"q".repeat(1_089)] {
+            RequestId::try_from(id).unwrap_err();
+        }
+    }
 }

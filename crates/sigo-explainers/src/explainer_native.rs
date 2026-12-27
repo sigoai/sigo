@@ -302,7 +302,9 @@ fn link_unavailable() -> DomainError {
 
 fn check_caller_context(context: &AgentContext) -> Result<(), DomainError> {
     match context {
-        AgentContext::Unknown => Err(OperationAdmissionError::CallerIdentityUnavailable.into()),
+        AgentContext::Unknown | AgentContext::NoCore => {
+            Err(OperationAdmissionError::CallerIdentityUnavailable.into())
+        }
         AgentContext::Bot => Err(DomainError::new(
             ErrorKind::PermissionDenied,
             codes::PERMISSION_DENIED,

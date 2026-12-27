@@ -35,7 +35,8 @@ impl RunningRow {
         Ok(RunningAttempt {
             bot: BotId::try_from(self.bot)
                 .map_err(|error| AttemptsError::unreadable(&task, "bot_id", error))?,
-            attempt: AttemptId::new(self.attempt),
+            attempt: AttemptId::try_from(self.attempt)
+                .map_err(|error| AttemptsError::unreadable(&task, "attempt", error))?,
             terminal: serde_json::from_str(&self.terminal)
                 .map_err(|error| AttemptsError::unreadable(&task, "terminal", error))?,
             conversation: read_conversation(&task, self.conversation)?,

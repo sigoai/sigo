@@ -367,7 +367,7 @@ mod tests {
     impl SavedCoreSelectionPort for Outside {
         fn saved_core_socket(
             &self,
-        ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<std::path::PathBuf>>> {
+        ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
             Box::pin(std::future::ready(Ok(None)))
         }
     }
@@ -579,7 +579,7 @@ mod tests {
             .await
             .unwrap();
         let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
-            attempt: AttemptId::new("a1"),
+            attempt: AttemptId::from_static("a1"),
             directory: WorkDirectory::Named("/repo".into()),
         });
         work.attempts

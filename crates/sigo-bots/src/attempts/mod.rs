@@ -57,11 +57,25 @@ use self::rows::Rows;
 pub(crate) use self::rows::{CREATE_ATTEMPTS, LIMIT_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
 pub(crate) use self::worktree::check_directory;
+use uuid::Uuid;
+
 use crate::attempt_machine::{
     AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, BotWake, EventId,
-    RequestId, RequestStatus, SystemEvent, TaskWork, TerminalHold, WorkDirectory, step_attempt,
+    RequestId, RequestStatus, SystemEvent, TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
+    step_attempt,
 };
 use crate::store::sync_bot_task_counts_tx;
+
+#[expect(
+    clippy::expect_used,
+    reason = "a UUID is a valid opaque Attempt identifier"
+)]
+pub(crate) fn new_attempt_id() -> AttemptId {
+    Uuid::new_v4()
+        .to_string()
+        .parse()
+        .expect("a UUID names an Attempt")
+}
 
 /// Why an input was not applied. Nothing changed.
 #[derive(Debug, Error)]
@@ -385,12 +399,23 @@ impl Attempts {
         parse_tasks(ids)
     }
 
-    pub(crate) fn open_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
+    /// Every Task that a Bot has worked on, also the closed ones.
+    pub(crate) fn all_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
         let ids: Vec<String> = conn
             .prepare_cached("SELECT task_id FROM bot_task_work ORDER BY created_at, task_id")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         parse_tasks(ids)
+    }
+
+    pub(crate) fn open_tasks(&self, conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
+        let mut open = Vec::new();
+        for task in Self::all_tasks(conn)? {
+            if self.tasks.decision(conn, &task)? == TaskOutcome::Open {
+                open.push(task);
+            }
+        }
+        Ok(open)
     }
 
     pub(crate) fn bot_of(conn: &Connection, task: &TaskId) -> Result<BotId, AttemptsError> {
@@ -546,15 +571,12 @@ impl Attempts {
         attempt: &AttemptId,
     ) -> Result<bool, AttemptsError> {
         let pending = Rows { conn, task }.effects()?;
-        Ok(pending.iter().any(|(_, effect)| match effect {
-            AttemptEffect::GiveRequirements { attempt: told }
-            | AttemptEffect::SendFeedback { attempt: told, .. }
-            | AttemptEffect::Nudge { attempt: told }
-            | AttemptEffect::Continue { attempt: told, .. }
-            | AttemptEffect::SendReply { attempt: told, .. }
-            | AttemptEffect::SendGuardrailDecision { attempt: told, .. }
-            | AttemptEffect::SendCorrection { attempt: told, .. } => told == attempt,
-            _ => false,
+        Ok(pending.iter().any(|(_, effect)| {
+            let types = !matches!(
+                effect,
+                AttemptEffect::StartTerminal { .. } | AttemptEffect::AllowReport { .. }
+            );
+            types && effect.attempt() == Some(attempt)
         }))
     }
 
@@ -764,32 +786,18 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
     let has_status = |id: &RequestId, status: RequestStatus| {
         work.request(id).is_some_and(|it| it.status == status)
     };
-    let (attempt, needed) = match effect {
-        AttemptEffect::StartTerminal { terminal, .. } => (terminal.label(), true),
-        AttemptEffect::GiveRequirements { attempt }
-        | AttemptEffect::SendFeedback { attempt, .. }
-        | AttemptEffect::Nudge { attempt }
-        | AttemptEffect::Continue { attempt, .. }
-        | AttemptEffect::AllowReport { attempt, .. }
-        | AttemptEffect::SendCorrection { attempt, .. }
-        | AttemptEffect::WakeBot(BotWake::Lent(attempt)) => (attempt, true),
-        AttemptEffect::SendReply {
-            attempt, request, ..
-        }
-        | AttemptEffect::SendGuardrailDecision {
-            attempt, request, ..
-        } => (attempt, has_status(request, RequestStatus::Sending)),
+    let has_ended = |id: &AttemptId| work.attempt(id).is_none_or(|it| !it.is_unfinished());
+    match effect {
         AttemptEffect::WakeBot(BotWake::Asked(request)) => {
-            return !has_status(request, RequestStatus::Open);
+            !has_status(request, RequestStatus::Open)
         }
-        AttemptEffect::KeepResult { .. }
-        | AttemptEffect::StopTerminal(_)
-        | AttemptEffect::ReturnTerminal(_)
-        | AttemptEffect::WakeBot(_)
-        | AttemptEffect::AskOwner(_) => return false,
-    };
-    !needed
-        || work
-            .attempt(attempt)
-            .is_none_or(|attempt| !attempt.is_unfinished())
+        AttemptEffect::WakeBot(BotWake::Lent(attempt)) => has_ended(attempt),
+        AttemptEffect::SendReply { request, .. }
+        | AttemptEffect::SendGuardrailDecision { request, .. }
+            if !has_status(request, RequestStatus::Sending) =>
+        {
+            true
+        }
+        _ => effect.attempt().is_some_and(has_ended),
+    }
 }

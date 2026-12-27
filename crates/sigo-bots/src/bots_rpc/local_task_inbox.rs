@@ -14,7 +14,7 @@ impl LocalTaskWork {
         let tasks = self.tasks;
         let read = self.attempts.snapshot(move |attempts, conn| {
             let mut entries = Vec::new();
-            for id in Attempts::open_tasks(conn)? {
+            for id in Attempts::all_tasks(conn)? {
                 let (work, records) = attempts.read_in(conn, &id)?;
                 let Some((waits_for, since)) = waits_for(conn, &id, &work, &records)? else {
                     continue;

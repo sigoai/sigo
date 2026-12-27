@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_git::{SnapshotError, TreeState, is_on_a_branch, put_on_a_branch};
+use sigo_tasks::TaskTitle;
 use sigo_types::id::TaskId;
 
-use super::cleanup::was_made_by_sigo;
+use super::cleanup::is_sigos;
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{AttemptId, AttemptTerminal, TaskOutcome, WorkDirectory};
 use crate::evidence::{Baseline, Changes, Snapshot};
@@ -78,6 +79,22 @@ pub(super) async fn has_a_branch(saved: &Snapshot) -> Result<bool, SnapshotError
     is_on_a_branch(&saved.repository, saved.state(), TIMEOUT).await
 }
 
+/// The accepted result of `task` and the title that names its branch.
+async fn accepted_and_title(
+    attempts: &Attempts,
+    task: &TaskId,
+) -> Result<(Option<AcceptedResult>, TaskTitle), AttemptsError> {
+    let id = task.clone();
+    attempts
+        .snapshot(move |this, conn| {
+            Ok((
+                accepted_result(this, conn, &id)?,
+                this.requirements_in(conn, &id)?.title,
+            ))
+        })
+        .await
+}
+
 /// Puts the accepted result of `task` on a branch when it needs one. It may be called again after a
 /// crash. A problem with Git is written down for the owner.
 pub(super) async fn keep_result(
@@ -85,19 +102,11 @@ pub(super) async fn keep_result(
     state_dir: &Path,
     task: &TaskId,
 ) -> Result<(), AttemptsError> {
-    let id = task.clone();
-    let (accepted, title) = attempts
-        .snapshot(move |this, conn| {
-            Ok((
-                accepted_result(this, conn, &id)?,
-                this.requirements_in(conn, &id)?.title,
-            ))
-        })
-        .await?;
+    let (accepted, title) = accepted_and_title(attempts, task).await?;
     let Some(accepted) = accepted else {
         return Ok(());
     };
-    if accepted.is_unchanged || !was_made_by_sigo(state_dir, &accepted.directory) {
+    if accepted.is_unchanged || !is_sigos(state_dir, &accepted.directory).await {
         return Ok(());
     }
     let name = branch_name(title.as_str(), task);
@@ -150,15 +159,7 @@ pub(super) async fn needs_a_branch(
     task: &TaskId,
     directory: &Path,
 ) -> Result<Option<String>, AttemptsError> {
-    let id = task.clone();
-    let (accepted, title) = attempts
-        .snapshot(move |this, conn| {
-            Ok((
-                accepted_result(this, conn, &id)?,
-                this.requirements_in(conn, &id)?.title,
-            ))
-        })
-        .await?;
+    let (accepted, title) = accepted_and_title(attempts, task).await?;
     let Some(accepted) = accepted.filter(|it| it.directory == directory && !it.is_unchanged) else {
         return Ok(None);
     };

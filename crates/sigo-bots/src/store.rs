@@ -841,7 +841,7 @@ mod tests {
         old.close_async().await;
 
         let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
-        let attempt = crate::AttemptId::new("a1");
+        let attempt = crate::AttemptId::from_static("a1");
         let evidence = upgraded
             .sqlite()
             .read_async(move |conn| {

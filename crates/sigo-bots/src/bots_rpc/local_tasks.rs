@@ -19,17 +19,18 @@ use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle}
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
 use sigo_types::report_command::ReportOutcome;
-use uuid::Uuid;
 
 use super::agent_requests::show_requests;
 use super::lending::{proposals_in, show_loan};
 use super::{invalid_request, trailer};
 use crate::attempt_machine::{
     Attempt, AttemptEnd, AttemptId, AttemptInput, AttemptOrigin, AttemptStatus, AttemptTerminal,
-    EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, ReviewStatus, RevisionNumber,
-    TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
+    EventId, Feedback, LossReason, OwnerCommand, OwnerDecision, RequestId, ReviewStatus,
+    RevisionNumber, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
 };
-use crate::attempts::{AttemptRecord, Attempts, AttemptsError, MessageWait, ResultBranch};
+use crate::attempts::{
+    AttemptRecord, Attempts, AttemptsError, MessageWait, ResultBranch, new_attempt_id,
+};
 use crate::bots_service::BotsServiceState;
 use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Finding, ItemCheck};
 use crate::live_preview::{PreviewState, preview_in};
@@ -75,18 +76,9 @@ impl LocalTaskWork {
     /// The open Local Tasks of every Bot.
     pub(crate) async fn open_tasks(&self) -> Result<Vec<LocalTask>, AttemptsError> {
         let work = self.clone();
-        let read = self.attempts.snapshot(move |_, conn| {
-            let mut open = Attempts::open_tasks(conn)?
-                .iter()
-                .map(|task| work.show(conn, task))
-                .collect::<Result<Vec<_>, _>>()?;
-            open.retain(|task| {
-                !matches!(
-                    task.state(),
-                    LocalTaskState::Done | LocalTaskState::Canceled
-                )
-            });
-            Ok(open)
+        let read = self.attempts.snapshot(move |attempts, conn| {
+            let open = attempts.open_tasks(conn)?;
+            open.iter().map(|task| work.show(conn, task)).collect()
         });
         read.await
     }
@@ -137,7 +129,7 @@ impl LocalTaskWork {
         let revision = RevisionNumber(request.revision);
         let command = OwnerCommand::RequestChanges {
             revision,
-            attempt: AttemptId::new(Uuid::new_v4().to_string()),
+            attempt: new_attempt_id(),
             feedback: Feedback::try_from(request.feedback)
                 .map_err(|error| invalid_request(error.to_string()))?,
         };
@@ -168,7 +160,7 @@ impl LocalTaskWork {
         request: AnswerTaskFailureRequest,
     ) -> Result<LocalTask, Trailer> {
         let task = task_id(request.task_id)?;
-        let failed = AttemptId::new(request.attempt_id);
+        let failed = attempt_id(&request.attempt_id)?;
         let text = request.text.trim();
         let command = if request.restart {
             if !text.is_empty() {
@@ -179,7 +171,7 @@ impl LocalTaskWork {
             OwnerCommand::RestartFailed {
                 directory: self.place_of(&task, &failed).await?,
                 failed,
-                attempt: AttemptId::new(Uuid::new_v4().to_string()),
+                attempt: new_attempt_id(),
             }
         } else if text.is_empty() || text.chars().count() > MAX_FEEDBACK_CHARS {
             return Err(invalid_request(format!(
@@ -569,6 +561,15 @@ fn show_check(check: &ItemCheck, commands: &Commands) -> ChecklistCheck {
 
 pub(crate) fn task_id(id: String) -> Result<TaskId, Trailer> {
     TaskId::try_from(id).map_err(|_| invalid_request("The Task ID is not valid."))
+}
+
+pub(crate) fn attempt_id(id: &str) -> Result<AttemptId, Trailer> {
+    id.parse()
+        .map_err(|_| invalid_request("The Attempt ID is not valid."))
+}
+
+pub(crate) fn request_id(id: &str) -> Result<RequestId, Trailer> {
+    RequestId::try_from(id).map_err(|_| invalid_request("The Request ID is not valid."))
 }
 
 pub(crate) fn unusable_text(error: TaskTextError) -> Trailer {
