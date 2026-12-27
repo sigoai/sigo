@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, split } from "nsh";
 
 import { Button, Tooltip } from "../ui/index.ts";
 
@@ -11,11 +11,12 @@ export function ChangeCounts(props: {
   readonly tooltip?: string;
   readonly testID?: string;
 }) {
+  const [passed] = split(props, ["testID"]);
   return (
     <View
       accessibilityLabel={`${says(props.added)} lines added, ${says(props.removed)} removed`}
       class="shrink-0 flex-row items-center gap-1.5"
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       {...(props.tooltip !== undefined && { tooltip: <Tooltip>{props.tooltip}</Tooltip> })}
     >
       {props.added > 0 ? (

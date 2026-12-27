@@ -363,6 +363,17 @@ impl WorkbenchProjection {
             .pane_chromes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Only the Space in front is projected. A pane of another one may still be mounted, and must
+        // not go on saying that it is seen and has the keyboard.
+        for (pane_id, slot) in pane_slots.iter() {
+            if !pane_slices.contains_key(pane_id) {
+                slot.publish(PaneChromeSlice {
+                    visible: false,
+                    focused: false,
+                    ..slot.current()
+                });
+            }
+        }
         for (pane_id, slice) in pane_slices {
             if let Some(slot) = pane_slots.get(&pane_id) {
                 slot.publish(slice);

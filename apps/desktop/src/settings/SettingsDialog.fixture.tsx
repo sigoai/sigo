@@ -190,8 +190,6 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   diagnosticLastOwner: "",
   diagnosticLastAction: "",
   menuGeneration: 1,
-  menuTargetSpaceId: "",
-  menuTargetPaneId: "",
   menuItems: [],
   keymapRevision: 1,
   registeredBindings: [],

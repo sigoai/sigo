@@ -66,8 +66,6 @@ test("native application menu and Command palette expose New terminal…", () =>
   const menuItems = buildDesktopMenuItems(effective, {
     ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    activeSpaceId: "sp-1",
-    menuGeneration: 1,
   });
   const menuNewTerminal = menuItems.find((item) => item.id === "new-terminal");
   expect(menuNewTerminal?.title).toBe("New terminal…");
@@ -79,8 +77,6 @@ test("native application menu and Command palette expose New terminal…", () =>
   const disabledMenu = buildDesktopMenuItems(effective, {
     ...context(makeFixtureLayoutSnapshot("dark", false, false)),
     paletteOpen: false,
-    activeSpaceId: "",
-    menuGeneration: 2,
   });
   expect(disabledMenu.find((item) => item.id === "new-terminal")?.enabled).toBe(false);
   expect(disabledMenu.find((item) => item.id === "split-right")?.enabled).toBe(false);
@@ -96,8 +92,6 @@ test("native View menu Scratch item follows open state, availability, and hidden
   const base = {
     ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    activeSpaceId: "sp-1",
-    menuGeneration: 1,
   };
   const hidden = buildDesktopMenuItems(effective, {
     ...base,
@@ -194,8 +188,6 @@ test("every Command has a menu item and a palette row", () => {
   const menu = buildDesktopMenuItems(effective, {
     ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    activeSpaceId: "sp-1",
-    menuGeneration: 1,
   }).map(({ id }) => id);
   const palette = buildRustCommandInputs(context(), effective, false).map(
     ({ targetId }) => targetId,
@@ -212,8 +204,6 @@ test("Commands that only the Web runs have no menu item, palette row or key sett
   const menu = buildDesktopMenuItems(effective, {
     ...context(makeFixtureLayoutSnapshot("dark", false, true)),
     paletteOpen: false,
-    activeSpaceId: "sp-1",
-    menuGeneration: 1,
   }).map(({ id }) => id);
   const palette = buildRustCommandInputs(context(), effective, false).map(
     ({ targetId }) => targetId,
@@ -237,8 +227,6 @@ test("Open ready Explainer has its key and says why it is off without a ready Ex
       ...context(layout),
       paletteOpen: false,
       explainerReady,
-      activeSpaceId: "sp-1",
-      menuGeneration: 1,
     }).find(({ id }) => id === "open-ready-explainer");
   const paletteReason = (explainerReady: boolean) =>
     buildRustCommandInputs({ ...context(layout), explainerReady }, effective, false).find(
@@ -356,8 +344,6 @@ test("the right panel command names what is beside the page in front", () => {
     const menu = buildDesktopMenuItems(effective, {
       ...now,
       paletteOpen: false,
-      activeSpaceId: shown.activeSpaceId,
-      menuGeneration: 1,
     });
     const palette = buildRustCommandInputs(now, effective, false);
     return (["toggle-right-panel", "toggle-files"] as const).map((action) => {
@@ -417,8 +403,6 @@ test("the menu bar and the palette agree on which Commands can run", () => {
       ...context(layout),
       paletteOpen: false,
       scratchFocused,
-      activeSpaceId: layout.activeSpaceId,
-      menuGeneration: 1,
     })
       .filter((item) => item.enabled)
       .map((item) => item.id);

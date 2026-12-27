@@ -699,8 +699,6 @@ mod tests {
                         label: String::from("⌘B"),
                     }],
                     terminal_pass_chords: Vec::new(),
-                    target_space_id: OptionalJsId::default(),
-                    target_pane_id: OptionalJsId::default(),
                 })
                 .await
                 .unwrap_err();
@@ -720,8 +718,6 @@ mod tests {
                     label: String::from("⌘B"),
                 }],
                 terminal_pass_chords: Vec::new(),
-                target_space_id: OptionalJsId::default(),
-                target_pane_id: OptionalJsId::default(),
             })
             .await
             .unwrap();
@@ -740,8 +736,6 @@ mod tests {
                         label: String::new(),
                     }],
                     terminal_pass_chords: Vec::new(),
-                    target_space_id: OptionalJsId::default(),
-                    target_pane_id: OptionalJsId::default(),
                 })
                 .await
                 .unwrap_err();
@@ -770,57 +764,59 @@ mod tests {
                     enabled: true,
                     status_dot: false,
                     generation: 0,
-                    target_space_id: SpaceId::from_static("sp-old").into(),
                 }],
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: SpaceId::from_static("sp-old").into(),
-                target_pane_id: PaneId::from_static("p-1").into(),
             })
             .await
             .unwrap();
         let old_gen = synced.menu_generation;
 
-        // Moving target Space bumps menu generation.
-        let _ = controller
+        // A handle of a menu that changed since, then one of a Space that is not in front.
+        let mut renamed = synced.menu_items;
+        for item in &mut renamed {
+            item.title = String::from("New terminal in Space");
+        }
+        let current_gen = controller
             .sync_runtime_bindings(RuntimeSyncPayload {
-                menu_items: synced.menu_items,
+                menu_items: renamed,
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: SpaceId::from_static("sp-new").into(),
-                target_pane_id: PaneId::from_static("p-1").into(),
             })
             .await
-            .unwrap();
+            .unwrap()
+            .menu_generation;
+        assert!(current_gen > old_gen);
 
-        let stale = controller
-            .invoke_menu_item(
-                &"new-terminal".parse().unwrap(),
-                Some(old_gen),
-                Some(&SpaceId::from_static("sp-old")),
-                &layout,
-                &workbench,
-            )
-            .await
-            .unwrap();
-        assert_eq!(stale.outcome, "stale");
-        assert_eq!(
-            serde_json::to_value(&stale).unwrap(),
-            serde_json::json!({
-                "itemId": "new-terminal",
-                "outcome": "stale",
-                "executed": false,
-                "menuGeneration": controller.snapshot().menu_generation,
-                "targetSpaceId": "sp-new"
-            })
-        );
-        assert!(!stale.executed);
+        let elsewhere = SpaceId::from_static("sp-old");
+        for (generation, space) in [(old_gen, None), (current_gen, Some(&elsewhere))] {
+            let stale = controller
+                .invoke_menu_item(
+                    &"new-terminal".parse().unwrap(),
+                    Some(generation),
+                    space,
+                    &layout,
+                    &workbench,
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(&stale).unwrap(),
+                serde_json::json!({
+                    "itemId": "new-terminal",
+                    "outcome": "stale",
+                    "executed": false,
+                    "menuGeneration": current_gen,
+                    "targetSpaceId": ""
+                })
+            );
+        }
         assert_eq!(controller.snapshot().command_dispatch_count, 0);
         assert_eq!(controller.snapshot().last_command_outcome, "stale");
         let result = controller
             .invoke_menu_item(
                 &"settings".parse().unwrap(),
-                Some(stale.menu_generation),
+                Some(current_gen),
                 None,
                 &layout,
                 &workbench,
@@ -898,12 +894,9 @@ mod tests {
                     enabled: true,
                     status_dot: false,
                     generation: 0,
-                    target_space_id: OptionalJsId::default(),
                 }],
                 registered_bindings: Vec::new(),
                 terminal_pass_chords: Vec::new(),
-                target_space_id: OptionalJsId::default(),
-                target_pane_id: OptionalJsId::default(),
             })
             .await
             .unwrap();

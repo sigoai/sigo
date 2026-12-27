@@ -19,12 +19,12 @@ use tokio::time::Instant;
 use super::bot_terminals::{Launch, Unknown, find_terminals, runs};
 use super::chat_hook::prepare_chat_hook;
 use super::cleanup::clean_up;
+use super::earlier_work::{self, Place};
 use super::report::ReportToken;
 use super::result_branch::keep_result;
+use super::rows::json;
 use super::worktree::DirectoryError;
-use super::{
-    AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, requirements, worktree,
-};
+use super::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, requirements};
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotTerminal, SystemEvent, WorkDirectory};
 use crate::core_sessions::{CORE_RPC_TIMEOUT, CoreSessions};
 use crate::evidence::{Baseline, snapshot};
@@ -160,19 +160,34 @@ impl AttemptLauncher {
                     .to_owned(),
             )
         })?;
-        let directory = match earlier
-            .map(|launch| launch.directory)
-            .filter(|it| it.is_dir())
-        {
-            Some(directory) => directory,
-            None => worktree::prepare(&self.state_dir, attempt, directory)
-                .await
-                .map_err(|why| NotStarted::NoDirectory(why.to_string()))?,
-        };
-        let baseline = self
-            .baseline(&effect.task, attempt, &directory)
+        let Place {
+            directory,
+            earlier: earlier_work,
+            baseline,
+        } = match earlier.filter(|launch| launch.directory.is_dir()) {
+            Some(launch) => Place {
+                directory: launch.directory,
+                earlier: launch.earlier,
+                baseline: None,
+            },
+            None => earlier_work::prepare(
+                &self.attempts,
+                &self.state_dir,
+                &effect.task,
+                attempt,
+                directory,
+            )
             .await
-            .map_err(wait_for)?;
+            .map_err(wait_for)?
+            .map_err(|why| NotStarted::NoDirectory(why.to_string()))?,
+        };
+        let baseline = match baseline {
+            Some(known) => known,
+            None => self
+                .baseline(&effect.task, attempt, &directory)
+                .await
+                .map_err(wait_for)?,
+        };
         let token = ReportToken::new();
         let report = ReportCommand {
             program: utf8(&self.sigo_program)?,
@@ -182,10 +197,15 @@ impl AttemptLauncher {
         let cwd = utf8(&directory)?;
         let command = agent.command(
             &self.state_dir,
-            &requirements::text(&task, &feedback, &report),
+            &requirements::text(&task, earlier_work.as_ref(), &feedback, &report),
         );
         let core_id = core.core_id().clone();
-        self.store_launch(attempt, Launch { core_id, directory }, baseline, token)
+        let launch = Launch {
+            core_id,
+            directory,
+            earlier: earlier_work,
+        };
+        self.store_launch(attempt, launch, baseline, token)
             .await
             .map_err(wait_for)?;
 
@@ -357,14 +377,16 @@ impl AttemptLauncher {
         self.attempts
             .store(move |_, tx, _| {
                 tx.execute(
-                    "INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
-                     VALUES (?1, ?2, ?3)
+                    "INSERT INTO bot_attempt_launches (attempt_id, core_id, directory, earlier_work)
+                     VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT (attempt_id) DO UPDATE
-                        SET core_id = excluded.core_id, directory = excluded.directory",
+                        SET core_id = excluded.core_id, directory = excluded.directory,
+                            earlier_work = excluded.earlier_work",
                     params![
                         attempt.as_str(),
                         launch.core_id.as_str(),
-                        launch.directory.to_string_lossy()
+                        launch.directory.to_string_lossy(),
+                        launch.earlier.as_ref().map(json).transpose()?
                     ],
                 )?;
                 Attempts::set_baseline(tx, &attempt, &baseline)?;

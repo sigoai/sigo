@@ -1,4 +1,4 @@
-import { type JSX, signal, Text, type TextProps, View } from "nsh";
+import { type JSX, signal, Text, type TextProps, View, split } from "nsh";
 import type { Placement } from "nsh/base";
 
 import { Tooltip } from "./Overlays.tsx";
@@ -32,13 +32,13 @@ function measure(props: Pick<CutTextProps, "hovered" | "onCut">) {
  * while the pointer is there the name is laid out once more, unseen and with all the room it wants.
  */
 export function CutText(props: CutTextProps): JSX.Element {
+  const [passed] = split(props, ["style", "testID"]);
   const measured = measure(props);
   return (
     <>
       <Text
         class={props.class}
-        {...(props.style !== undefined && { style: props.style })}
-        {...(props.testID !== undefined && { testID: props.testID })}
+        {...passed}
         onLayout={({ bounds }) => measured({ room: bounds.size.width })}
       >
         {props.text}
@@ -72,14 +72,11 @@ export function CutTooltip(props: {
   readonly text: string;
   readonly placement?: Placement;
 }): JSX.Element {
+  const [passed] = split(props, ["placement"]);
   // The pointer can ask before the name was measured, so what it asked is kept.
   const asked = signal(false);
   return (
-    <Tooltip
-      open={asked() && props.cut}
-      {...(props.placement !== undefined && { placement: props.placement })}
-      onOpenChange={({ open }) => asked.set(open)}
-    >
+    <Tooltip open={asked() && props.cut} {...passed} onOpenChange={({ open }) => asked.set(open)}>
       {props.text}
     </Tooltip>
   );

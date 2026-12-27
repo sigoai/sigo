@@ -652,7 +652,7 @@ mod tests {
             service,
             DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
         );
-        let updater = UpdaterStore::new(
+        let updater = crate::updater::start(
             crate::updater::UpdaterConfig {
                 current_version: String::from("0.1.0"),
                 feed_url: String::from("https://updates.sigo.sh/nsh/stable/latest.json"),

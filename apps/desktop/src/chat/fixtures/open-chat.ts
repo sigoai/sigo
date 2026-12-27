@@ -6,11 +6,6 @@ import type { ChatCommands } from "../chat-state.ts";
 import type { ChatPaneFixture } from "../ChatPane.fixture.tsx";
 import { detail, PHASE, reply, status, view, you } from "./chat-samples.ts";
 
-/** The name that the native client gives a code of the Host. */
-function label(values: Record<string, number>, code: number): string {
-  return Object.keys(values).find((name) => values[name] === code) ?? "unspecified";
-}
-
 export const FIELD = "id:chat-composer-input";
 export const SEND = "id:chat-composer-send";
 /** 9 December 2026, 9:00 where the test runs. */
@@ -20,6 +15,11 @@ export const IDLE = view(status(PHASE.idle()));
 
 type Says = ChatPaneFixture["says"][number];
 type Reply = (...args: unknown[]) => unknown;
+
+/** The name that the wire code of a command has. */
+function label(values: Record<string, number>, code: number): string {
+  return Object.keys(values).find((name) => values[name] === code) ?? "unspecified";
+}
 
 /** Opens a Chat pane over a computer that the test plays: what it says, and what it answers. */
 export async function openChat(

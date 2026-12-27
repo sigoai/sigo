@@ -27,7 +27,7 @@ pub(super) fn project_computer_spaces(
 ) -> ProjectedSpaces {
     let mut projected = ProjectedSpaces::default();
     for layout in record.target_layouts(state.active_scene.as_ref()) {
-        project_target_spaces(record, &layout, state, &mut projected);
+        project_target_spaces(record, &layout, &mut projected);
     }
     projected
 }
@@ -35,7 +35,6 @@ pub(super) fn project_computer_spaces(
 fn project_target_spaces(
     record: &ComputerRecord,
     layout: &TargetLayout,
-    state: &ProjectionState,
     projected: &mut ProjectedSpaces,
 ) {
     let grouped = group_spaces_by_worktree(
@@ -48,10 +47,6 @@ fn project_target_spaces(
         layout.spaces.iter().map(|s| (&s.id, s)).collect();
     let terminal_lookup = record.terminal_lookup(&layout.core_id);
     let machine = record.machine_of_core(&layout.core_id);
-    let in_front = state.active_scene.as_ref().is_some_and(|active| {
-        active.environment_id == record.meta.environment_id
-            && active.scene.core_id == layout.core_id
-    });
 
     for entry in grouped {
         let space_model = space_by_id.get(&entry.space_id).copied();
@@ -116,7 +111,6 @@ fn project_target_spaces(
             linked,
             highest_agent_state: highest_agent,
             tab_count,
-            active: in_front && Some(&entry.space_id) == state.active_space_id.as_ref(),
             folder,
             checkout_path,
             is_remote_machine: machine.is_some(),

@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { split, View } from "nsh";
 
 export type DesktopStatusTone = "attention" | "active" | "done";
 
@@ -42,5 +42,6 @@ export function StatusBadgeDot(props: StatusBadgeDotProps) {
     return props.class ? `${withRing} ${props.class}` : withRing;
   };
 
-  return <View class={classes()} {...(props.testID !== undefined && { testID: props.testID })} />;
+  const [passed] = split(props, ["testID"]);
+  return <View class={classes()} {...passed} />;
 }

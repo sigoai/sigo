@@ -349,10 +349,13 @@ async fn delete(directory: &Path, seen: &Seen) -> Result<(), NotDeleted> {
     let (Baseline::Taken(now), Some(path)) = (&seen.now, directory.to_str()) else {
         return Err(NotDeleted::Unseen);
     };
+    let Some(repository) = now.repository.to_str() else {
+        return Err(NotDeleted::Unseen);
+    };
     let outcome = run_worktree_git(
         &["remove", "--force", path],
         &now.repository,
-        None,
+        Some(repository),
         REMOVE_TIMEOUT,
     )
     .await;
@@ -512,6 +515,22 @@ mod tests {
         // A tag is no branch, and neither is another branch without the commit.
         git(&place.worktree, &["tag", "fixed"]);
         assert_eq!(place.accepted(|_| ()).await, Fate::HoldsResult);
+    }
+
+    /// Git 2.55 treats every `.git` folder like the bare repository here.
+    #[tokio::test]
+    async fn a_worktree_of_a_bare_repository_is_deleted() {
+        let place = Place::new().await;
+        let (bare, linked) = (place.root.join("bare.git"), place.root.join("linked"));
+        let path = linked.to_str().unwrap();
+        git(
+            &place.repo,
+            &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+        );
+        git(&bare, &["worktree", "add", "-q", "--detach", path]);
+        let seen = look(&place.state, &AttemptId::new("a1"), &linked).await;
+        delete(&linked, &seen).await.unwrap();
+        assert!(!linked.exists());
     }
 
     #[tokio::test]

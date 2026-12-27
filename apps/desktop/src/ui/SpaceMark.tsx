@@ -1,4 +1,4 @@
-import { Canvas, token } from "nsh";
+import { Canvas, token, split } from "nsh";
 
 import { type LightStep, movesWhile, useLight } from "./dot-motion.ts";
 import { spaceMarkDots, type SpaceShape } from "./dot-shapes.ts";
@@ -24,13 +24,14 @@ export function SpaceMark(props: {
   readonly working?: boolean;
   readonly testID?: string;
 }) {
+  const [passed] = split(props, ["testID"]);
   const moving = movesWhile(() => Boolean(props.working));
   const light = useLight(moving);
   return (
     <Canvas
       class="w-[17px] h-[17px] shrink-0"
       accessibilityElementsHidden
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       draw={(cx) => {
         cx.fillStyle = token(props.icon.color);
         const live = moving();

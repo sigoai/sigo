@@ -382,7 +382,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             model_id: "gpt-5-codex",
             trace_prefix: "codex",
             expected_sid: "codex_thread_888",
-            expected_resume_arg: "exec resume --json --skip-git-repo-check codex_thread_888 -",
+            expected_resume_arg: "codex_thread_888 -",
             expected_reply1: "Codex reply 1",
             expected_reply2: "Codex reply 2",
         },

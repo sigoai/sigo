@@ -18,16 +18,22 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 .behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
 </style>
 </helmet>
-<!-- Sigo updates itself while nobody uses it. The next time you look, one notice says so, once, and leaves by itself after ten seconds (rule M8) -->
+<!-- Sigo updates itself while nobody uses it. The next time you look, one notice says so, once, and leaves by itself after ten seconds (rule M8). A version that waits for you is said once the same way (decision 0213). required and requiredBusy stay: this version may not go on -->
 <div class="{{themeClass}} page">
   <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" toast="{{toast}}" hint-size="100%,900px"></dc-import></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["updated","ready","available","required","requiredBusy"],"default":"updated"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', toast: { text: 'Sigo is updated to 0.2.0', detail: 'Your agents kept running', action: 'Release notes', kbd: '' } };
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', toast: {
+      updated: { text: 'Sigo is updated to 0.2.0', detail: 'Your agents kept running', action: 'Release notes', kbd: '' },
+      ready: { text: 'Sigo 0.2.0 is ready', detail: 'Your agents keep running', action: 'Restart', kbd: '' },
+      available: { text: 'Sigo 0.2.0 is available', action: 'Download', kbd: '' },
+      required: { text: 'This version of Sigo is too old', detail: 'Your agents keep running', action: 'Update', kbd: '' },
+      requiredBusy: { text: 'Updating Sigo', detail: 'Your agents keep running', busy: true, kbd: '' }
+    }[this.props.state ?? 'updated'] };
   }
 }
 </script>

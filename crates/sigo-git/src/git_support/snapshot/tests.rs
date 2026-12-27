@@ -469,3 +469,33 @@ async fn only_a_plain_name_below_the_private_refs_is_taken() {
     }
     assert_eq!(repo.observed(), before);
 }
+
+#[tokio::test]
+async fn a_snapshot_can_be_made_a_worktree_again() {
+    let repo = Repo::busy();
+    let taken = repo.snapshot("a").await;
+    let before = repo.observed();
+    let path = repo.base.join("again");
+    let head = taken.head.as_deref().unwrap();
+    let made = crate::git_support::restore_worktree(
+        &repo.root,
+        path.to_str().unwrap(),
+        &taken.commit,
+        head,
+        Duration::from_secs(30),
+    );
+    assert!(matches!(made.await, GitRunOutcome::Success { .. }));
+
+    let scratch = repo.base.join("scratch");
+    let limits = SnapshotLimits::default();
+    let again = snapshot_worktree(&path, "b", &scratch, limits, Duration::from_secs(30));
+    let again = again.await.unwrap();
+    assert_eq!((again.tree, again.head), (taken.tree, taken.head));
+    assert!(path.join("new folder/untracked \u{4fee}").exists());
+    // Nothing of the owner's own checkout moved.
+    let after = repo.observed();
+    assert_eq!(
+        (after.files, after.status, after.staged),
+        (before.files, before.status, before.staged)
+    );
+}

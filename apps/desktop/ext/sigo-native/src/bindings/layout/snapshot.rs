@@ -5,6 +5,7 @@ use crate::bindings::labels::{
 };
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
+use sigo_layout_client::SolvedPaneRect;
 use sigo_types::id::{
     CoreId, EnvironmentId, OperationId, PaneId, SpaceId, SplitId, TabId, TerminalId,
 };
@@ -257,6 +258,30 @@ pub struct StagePaneRectVm {
     pub height: f64,
     pub visible: bool,
     pub zoomed: bool,
+    /// Its tab has no other pane.
+    pub alone: bool,
+}
+
+impl StagePaneRectVm {
+    pub(crate) fn new(pane: &SolvedPaneRect, alone: bool) -> Self {
+        Self {
+            pane_id: pane.pane_id.clone().into(),
+            x: pane.rect.x,
+            y: pane.rect.y,
+            width: pane.rect.width,
+            height: pane.rect.height,
+            visible: pane.visible,
+            zoomed: pane.zoomed,
+            alone,
+        }
+    }
+
+    pub(crate) fn hidden(self) -> Self {
+        Self {
+            visible: false,
+            ..self
+        }
+    }
 }
 
 /// Solved flat-stage rectangle for one split divider handle (`sigo-layout-machine`, SIGO-1117).
@@ -319,6 +344,9 @@ pub struct LayoutShellSnapshot {
     /// Flat Rust-solved pane rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_panes: Vec<StagePaneRectVm>,
+    /// Hidden panes of tabs that were in front before, which stay mounted to come back at once.
+    #[serde(default)]
+    pub kept_panes: Vec<StagePaneRectVm>,
     /// Flat Rust-solved divider rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_dividers: Vec<StageDividerRectVm>,

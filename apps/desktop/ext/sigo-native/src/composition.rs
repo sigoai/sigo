@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
 
 mod actions;
 mod navigation;
@@ -50,16 +51,28 @@ pub(crate) struct CompositionRoot {
 #[derive(Clone, Default)]
 struct Application(Option<Result<Arc<CompositionRoot>, Arc<ShellError>>>);
 
+thread_local! {
+    /// The application of the engine on this thread. NSH calls a function that takes no `ModuleCx`
+    /// at once, outside the reactive runtime, where the global that owns the application is out of
+    /// reach.
+    static RUNNING: RefCell<Weak<CompositionRoot>> = const { RefCell::new(Weak::new()) };
+}
+
 pub(crate) fn root() -> Result<Arc<CompositionRoot>, ShellError> {
-    let slot = nsh_core::element::try_global::<Application>().ok_or_else(|| {
-        ShellError::RuntimeInit(String::from("Open the Desktop workbench to start Sigo."))
-    })?;
+    let Some(slot) = nsh_core::element::try_global::<Application>() else {
+        return RUNNING
+            .with(|running| running.borrow().upgrade())
+            .ok_or_else(|| {
+                ShellError::RuntimeInit(String::from("Open the Desktop workbench to start Sigo."))
+            });
+    };
     if let Some(entry) = slot.get().0 {
         return entry.map_err(|error| ShellError::RuntimeInit(error.to_string()));
     }
     let entry = build_application().map_err(Arc::new);
     slot.set(Application(Some(entry.clone())));
     let active = entry.map_err(|error| ShellError::RuntimeInit(error.to_string()))?;
+    RUNNING.with(|running| *running.borrow_mut() = Arc::downgrade(&active));
     start_lifecycle(&active);
     Ok(active)
 }
@@ -104,7 +117,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         runtime.spawner(),
     );
     layout.start_auto_attach();
-    let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone(), &runtime);
+    let updater = crate::updater::start(UpdaterConfig::from_env(), store.clone(), &runtime);
     let computer = ComputerController::from_env(
         &runtime,
         workbench.clone(),

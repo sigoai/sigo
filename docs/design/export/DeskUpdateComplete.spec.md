@@ -3,7 +3,7 @@
 # Desktop · Update complete (DeskUpdateComplete)
 
 - Source: [DeskUpdateComplete.dc.html](../DeskUpdateComplete.dc.html)
-- Source hash: `sha256:762f2b1142c804a8`
+- Source hash: `sha256:0a64464666630e8e`
 - Page title: Desktop · After an update
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,19 +16,28 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `state` | enum | updated / ready / available / required / requiredBusy | "updated" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 1 |
+| state=updated / ready / available / required / requiredBusy | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskUpdateComplete` into `docs/design/export/DeskUpdateComplete/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `DeskUpdateComplete/default.dark.png` |
-| default | light | `DeskUpdateComplete/default.light.png` |
+| state=updated | dark | `DeskUpdateComplete/state-updated.dark.png` |
+| state=updated | light | `DeskUpdateComplete/state-updated.light.png` |
+| state=ready | dark | `DeskUpdateComplete/state-ready.dark.png` |
+| state=ready | light | `DeskUpdateComplete/state-ready.light.png` |
+| state=available | dark | `DeskUpdateComplete/state-available.dark.png` |
+| state=available | light | `DeskUpdateComplete/state-available.light.png` |
+| state=required | dark | `DeskUpdateComplete/state-required.dark.png` |
+| state=required | light | `DeskUpdateComplete/state-required.light.png` |
+| state=requiredBusy | dark | `DeskUpdateComplete/state-requiredBusy.dark.png` |
+| state=requiredBusy | light | `DeskUpdateComplete/state-requiredBusy.light.png` |
 
 ## Shared components
 
@@ -55,3 +64,11 @@ The template has no copy.
 - “Sigo is updated to 0.2.0”
 - “Your agents kept running”
 - “Release notes”
+- “Sigo 0.2.0 is ready”
+- “Your agents keep running”
+- “Restart”
+- “Sigo 0.2.0 is available”
+- “Download”
+- “This version of Sigo is too old”
+- “Update”
+- “Updating Sigo”

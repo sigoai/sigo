@@ -94,7 +94,7 @@ export function FilesRail(props: FilesRailProps) {
       return;
     }
     void SigoFiles.setRailOpen(true, props.slice().spaceId).catch(() => {
-      // The rail keeps showing why it could not be read.
+      // The rail keeps its error and the Retry button.
     });
   };
 

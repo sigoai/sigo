@@ -28,7 +28,8 @@ import {
   StateMark,
   Tooltip,
 } from "../ui/index.ts";
-import { canDelete, rowKeyAction, type SidebarRow } from "./sidebar-row.ts";
+import { opensOnPressDown } from "./sidebar-open-row.ts";
+import { canDelete, rowKeyAction, type SidebarRow, withoutState } from "./sidebar-row.ts";
 
 /** The row a command elsewhere is about: it scrolls into view, and may take the keyboard. */
 export interface RevealedRow {
@@ -38,6 +39,8 @@ export interface RevealedRow {
 
 export interface SidebarTreeRowProps {
   readonly row: Accessor<SidebarRow>;
+  /** It is what the work area shows. */
+  readonly front: Accessor<boolean>;
   readonly renaming: Accessor<boolean>;
   /** One of the selected agents; `null` while none is. */
   readonly picked: Accessor<boolean | null>;
@@ -61,11 +64,11 @@ const LEVEL_INSET = [9, 9, 34, 34] as const;
 const isComputer = (row: SidebarRow) =>
   row.target.kind === "computer" || row.target.kind === "machine";
 
-function nameClass(row: SidebarRow): string {
-  const { selected, unread } = row;
+function nameClass(row: SidebarRow, front: boolean): string {
+  const { unread } = row;
   let tone = "text-fg";
-  if (row.off || isComputer(row)) tone = selected ? "text-fg-muted" : "text-fg-subtle";
-  else if (!unread && (row.lead !== "" || (row.quiet && !selected))) tone = "text-fg-muted";
+  if (row.off || isComputer(row)) tone = front ? "text-fg-muted" : "text-fg-subtle";
+  else if (!unread && (row.lead !== "" || (row.quiet && !front))) tone = "text-fg-muted";
   const size = isComputer(row) ? "text-(--text-caption)" : "text-(--text-body)";
   return `flex-1 min-w-0 ${size} ${tone} ${unread ? "font-medium" : ""} select-none truncate`;
 }
@@ -76,6 +79,10 @@ const NO_ICON: SpaceIcon = { color: "label-gray", shape: "center" };
 function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
   const spaceIcon = computed<SpaceIcon | null>(() => props.row().space?.icon ?? null);
   const hasDots = computed(() => spaceIcon() !== null);
+  // One by one, so that a row whose time or state changed keeps its mark.
+  const bot = computed(() => props.row().bot);
+  const icon = computed(() => props.row().icon);
+  const program = computed(() => props.row().program);
   return (
     <View class="w-4 h-[18px] shrink-0 items-center justify-center">
       {() => {
@@ -88,12 +95,13 @@ function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
             />
           );
         }
-        const { bot, icon, program } = props.row();
-        if (bot) return <BotMark seed={bot.seed} tone={bot.tone} />;
-        if (icon) {
-          return <Icon name={icon} size={isComputer(props.row()) ? "sm" : "md"} tone="subtle" />;
+        const disc = bot();
+        if (disc) return <BotMark seed={disc.seed} tone={disc.tone} />;
+        const name = icon();
+        if (name) {
+          return <Icon name={name} size={isComputer(props.row()) ? "sm" : "md"} tone="subtle" />;
         }
-        return <AgentMark agent={program} size="md" fallback="agent" />;
+        return <AgentMark agent={program()} size="md" fallback="agent" />;
       }}
     </View>
   );
@@ -133,41 +141,37 @@ function RenameField(props: {
 }
 
 /** What a row says at its right end: words, then what it hides or what the agent does. */
-function RowEnd(props: { readonly row: Accessor<SidebarRow> }) {
+function RowEnd(props: { readonly row: Accessor<SidebarRow>; readonly front: Accessor<boolean> }) {
   const row = props.row;
   const state = computed(() => row().state);
-  const tail = computed(() => row().tail);
-  const lender = computed(() => row().lender);
   return (
     <>
-      {() =>
-        lender() ? (
-          <BotMark size="sm" seed={lender()?.seed ?? 0} tone={lender()?.tone ?? null} />
-        ) : null
-      }
-      {() =>
-        row().extra ? (
+      <If when={row().lender}>
+        {(lender) => <BotMark size="sm" seed={lender().seed} tone={lender().tone} />}
+      </If>
+      <If when={row().extra}>
+        {(extra) => (
           <Text
             testID={`sidebar-extra-${row().key}`}
-            class={`shrink-0 max-w-[120px] text-(--text-label) ${row().selected ? "text-fg-muted" : "text-fg-subtle"} select-none truncate`}
+            class={`shrink-0 max-w-[120px] text-(--text-label) ${props.front() ? "text-fg-muted" : "text-fg-subtle"} select-none truncate`}
           >
-            {() => row().extra}
+            {extra()}
           </Text>
-        ) : null
-      }
-      {() =>
-        tail() ? (
+        )}
+      </If>
+      <If when={row().tail}>
+        {(tail) => (
           <FoldTail
             testID={`sidebar-tail-${row().key}`}
-            needs={tail()?.needs ?? 0}
-            working={tail()?.working ?? 0}
+            needs={tail().needs}
+            working={tail().working}
           />
-        ) : null
-      }
+        )}
+      </If>
       {() => {
         const mark = state();
         if (!mark) return null;
-        const testID = `sidebar-mark-${row().key}`;
+        const testID = `sidebar-mark-${untracked(row).key}`;
         // The label of the row says the state.
         return mark === "snoozed" ? (
           <Icon testID={testID} name="clock" size="sm" tone="subtle" class="-mr-px" />
@@ -207,7 +211,11 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const leadCut = signal(false);
   const nameCut = signal(false);
   const view = signal<ViewRef | null>(null);
-  const row = props.row;
+  /** The press that is held already opened the row. */
+  const opened = signal(false);
+  const row = computed(() =>
+    props.front() && props.row().target.kind === "space" ? withoutState(props.row()) : props.row(),
+  );
   effect(() => {
     const target = props.revealed();
     const node = view();
@@ -217,7 +225,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
     untracked(() => props.revealed.set(null));
   });
   // While several are selected, the one in front looks like the others.
-  const selected = computed(() => props.picked() ?? row().selected);
+  const selected = computed(() => props.picked() ?? props.front());
   const level = computed(() => row().level);
   const computer = computed(() => isComputer(row()));
   const lead = computed(() => row().lead);
@@ -230,6 +238,8 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
     return target.kind === "agent" && canDelete(target.agent);
   });
   const showRetry = computed(() => row().retryLabel !== "" && !props.renaming() && hovered());
+  /** A button is where the end of the row was. */
+  const covered = computed(() => (showAdd() && !computer()) || showDelete() || showRetry());
 
   return (
     <View
@@ -255,8 +265,15 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
-      onPress={(event) => {
-        if (!props.renaming() && props.onOpen(row(), event.modifiers)) view()?.focus();
+      onPressDown={({ modifiers, clickCount }) => {
+        const several = modifiers.platform || modifiers.shift;
+        opened.set(clickCount === 1 && !several && !props.renaming() && opensOnPressDown(row()));
+        if (opened()) props.onOpen(row(), modifiers);
+      }}
+      onPress={({ modifiers, clickCount }) => {
+        // Assistive technology presses without a button that goes down.
+        if (opened() && clickCount > 0) return;
+        if (!props.renaming() && props.onOpen(row(), modifiers)) view()?.focus();
       }}
       onKeyDown={(event) => {
         if (props.renaming()) return;
@@ -292,16 +309,14 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
             <CutText
               testID={`sidebar-name-${row().key}`}
               text={row().name}
-              class={nameClass(row())}
+              class={nameClass(row(), props.front())}
               hovered={hovered()}
               onCut={(cut) => nameCut.set(cut)}
             />
           </View>
         )
       }
-      {() =>
-        (showAdd() && !computer()) || showDelete() || showRetry() ? null : <RowEnd row={row} />
-      }
+      {() => (covered() ? null : <RowEnd row={row} front={props.front} />)}
       {() =>
         showDelete() ? (
           <View class="-mr-1.5">
@@ -351,11 +366,9 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </View>
         ) : null
       }
-      {() =>
-        row().expanded === null ? null : (
-          <Icon name={row().expanded ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
-        )
-      }
+      <If when={row().expanded !== null}>
+        <Icon name={row().expanded ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
+      </If>
     </View>
   );
 }

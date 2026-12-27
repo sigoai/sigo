@@ -22,10 +22,11 @@ use tokio::sync::{mpsc, watch};
 
 use self::antigravity::build_antigravity_args;
 use self::claude::{
-    ClaudeStreamDecoder, MAX_CLAUDE_EVENT_BYTES, build_claude_args, extract_claude_assistant_text,
+    ClaudeStreamDecoder, MAX_CLAUDE_EVENT_BYTES, build_claude_args, denied_at_start, denied_calls,
+    extract_claude_assistant_text,
 };
 use self::codex::build_codex_args;
-use self::mcp_bridge::CliMcpBridge;
+use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME, MCP_TOKEN_ENV};
 use crate::turns::provider::{
     BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
     ProviderStreamEvent,
@@ -135,7 +136,7 @@ pub(crate) fn build_cli_args(
     effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&CliSessionId>,
-    mcp_config_path: Option<&Path>,
+    mcp_bridge: Option<&CliMcpBridge>,
     prompt: &str,
 ) -> Vec<String> {
     match adapter {
@@ -144,9 +145,15 @@ pub(crate) fn build_cli_args(
             effort,
             mode_delta,
             cli_session_id,
-            mcp_config_path,
+            mcp_bridge.map(|bridge| bridge.config_path.as_path()),
         ),
-        "codex-app-server" => build_codex_args(model_id, effort, mode_delta, cli_session_id),
+        "codex-app-server" => build_codex_args(
+            model_id,
+            effort,
+            mode_delta,
+            cli_session_id,
+            mcp_bridge.map(|bridge| bridge.url.as_str()),
+        ),
         _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, prompt),
     }
 }
@@ -374,6 +381,11 @@ impl CliOutput {
         event_tx: &mpsc::Sender<ProviderStreamEvent>,
     ) -> bool {
         let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        if is_claude && ev_type == "system" {
+            let denied = denied_at_start(obj, allowed_tool_names);
+            self.refuse_denied(&denied);
+            return denied.is_empty();
+        }
         if matches!(ev_type, "system" | "thread.started" | "turn.started") {
             return true;
         }
@@ -519,6 +531,7 @@ impl CliOutput {
                 self.terminal_error = Some((code, msg, quota, resets_at));
             }
             "result" => {
+                let denied = denied_calls(obj);
                 if obj.get("is_error").and_then(Value::as_bool) == Some(true) {
                     let msg = obj
                         .get("result")
@@ -536,6 +549,8 @@ impl CliOutput {
                         .unwrap_or_else(|| "CLI provider error".to_owned());
                     let (code, quota) = classify_error_code(&msg);
                     self.terminal_error = Some((code, msg, quota, parse_resets_at(obj)));
+                } else if !denied.is_empty() {
+                    self.refuse_denied(&denied);
                 } else {
                     if self.accumulated_text.is_empty()
                         && let Some(res_text) = obj.get("result").and_then(Value::as_str)
@@ -566,6 +581,21 @@ impl CliOutput {
             _ => {}
         }
         true
+    }
+}
+
+impl CliOutput {
+    /// A Bot without its tools would only say that it cannot do anything.
+    fn refuse_denied(&mut self, denied: &[String]) {
+        if !denied.is_empty() {
+            let message = format!(
+                "Claude Code's settings do not let this Bot use {}. Remove the deny rule, hook or \
+                 permission mode that blocks the MCP server \"{MCP_SERVER_NAME}\", then try \
+                 again.",
+                denied.join(", ")
+            );
+            self.terminal_error = Some(("model_error", message, false, None));
+        }
     }
 }
 
@@ -605,7 +635,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         effort,
         req.mode_delta,
         req.cli_session_id.as_ref(),
-        mcp_bridge.as_ref().map(|b| b.config_path.as_path()),
+        mcp_bridge.as_ref(),
         &prompt,
     );
 
@@ -955,7 +985,7 @@ fn provider_command(
     if let Some(bridge) = mcp_bridge {
         env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
         env.insert(
-            "SIGO_MCP_TOKEN".to_owned(),
+            MCP_TOKEN_ENV.to_owned(),
             bridge.token.expose_secret().to_owned(),
         );
         env.insert(

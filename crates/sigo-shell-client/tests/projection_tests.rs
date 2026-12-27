@@ -395,13 +395,23 @@ fn core_layout(core_id: &str, space_ids: &[&str]) -> CoreLayout {
 
 /// Each listed Space as `core/space`, with `*` on the one in front and `-` on one that is offline.
 fn listed_spaces(projection: &WorkbenchProjection) -> Vec<String> {
-    projection
-        .sidebar_spaces()
+    let slice = projection.sidebar_spaces();
+    let in_front = (
+        slice.active_environment_id.as_ref(),
+        slice.active_core_id.as_ref(),
+        slice.active_space_id.as_ref(),
+    );
+    slice
         .computers
         .iter()
         .flat_map(|computer| &computer.spaces)
         .map(|space| {
-            let front = if space.active { "*" } else { "" };
+            let this = (
+                Some(&space.environment_id),
+                Some(&space.core_id),
+                Some(&space.space_id),
+            );
+            let front = if this == in_front { "*" } else { "" };
             let offline = if space.online { "" } else { "-" };
             format!("{}/{}{front}{offline}", space.core_id, space.space_id)
         })
@@ -2450,4 +2460,44 @@ async fn an_inbox_stream_that_opens_again_ends_the_offline_state_of_its_loss() {
         .await
         .expect("the reopened stream ends cleanly");
     assert_eq!(projection.sidebar_spaces().computers, before.computers);
+}
+
+#[test]
+fn panes_of_the_space_left_behind_are_neither_seen_nor_focused() {
+    let projection = WorkbenchProjection::new();
+    let env = "env-1".parse().unwrap();
+    let space = |id: &str, pane: &str, terminal: &str| SpaceModel {
+        id: id.parse().unwrap(),
+        name: None,
+        folder: None,
+        tabs: vec![tab(
+            &format!("tab-{id}"),
+            None,
+            vec![terminal_pane(pane, terminal)],
+        )],
+    };
+    let mut scene = empty_layout_scene(
+        "core-1",
+        vec![
+            space("sp-1", "pane-1", "term-1"),
+            space("sp-2", "pane-2", "term-2"),
+        ],
+    );
+    scene.visible_pane_ids = vec!["pane-1".parse().unwrap()];
+    projection.set_active_scene(&env, scene.clone());
+    let shown = |pane: &str| {
+        let chrome = projection.pane_chrome(&pane.parse().unwrap());
+        (chrome.visible, chrome.focused)
+    };
+    assert_eq!(shown("pane-1"), (true, true));
+
+    scene.active_space_id = Some("sp-2".parse().unwrap());
+    scene.active_tab_id = Some("tab-sp-2".parse().unwrap());
+    scene.focused_pane_id = Some("pane-2".parse().unwrap());
+    scene.visible_pane_ids = vec!["pane-2".parse().unwrap()];
+    projection.set_active_scene(&env, scene);
+    assert_eq!(shown("pane-1"), (false, false));
+    assert_eq!(shown("pane-2"), (true, true));
+    let left = projection.pane_chrome(&"pane-1".parse().unwrap());
+    assert_eq!(left.terminal_id, Some("term-1".parse().unwrap()));
 }

@@ -45,9 +45,9 @@ function startFailed(service: Extract<HostService, { kind: "startFailed" }>): Se
 
 function updateDesktopAction(updater: UpdaterSnapshot | undefined) {
   if (!updater || updater.disabled) return {};
-  const ready = updater.state === "readyToRestart";
+  const ready = updater.state.kind === "ready";
   return {
-    actionLabel: "Update Sigo",
+    actionLabel: ready ? "Restart Sigo" : "Update Sigo",
     action: ready ? ("restartDesktop" as const) : ("updateDesktop" as const),
   };
 }

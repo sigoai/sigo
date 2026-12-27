@@ -2,7 +2,6 @@ import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
-  type PaneChromeSliceVm,
   type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoShell,
@@ -23,12 +22,11 @@ import {
   ToastViewport,
 } from "../../ui/index.ts";
 import {
-  makeFixtureLivePane,
   advanceFixtureResize,
-  makeFixtureAgentPane,
-  makeFixtureRemotePane,
+  makeFixtureFirstSlice,
+  makeFixtureLivePane,
+  makeFixtureSecondSlice,
   makeFixtureSurroundings,
-  mapBootToFixtureSlice,
   readPaneFixtureBoot,
 } from "./pane-chrome-fixture-data.ts";
 import { type PaneTransferNotice } from "./pane-chrome-model.ts";
@@ -65,12 +63,10 @@ export const FIXTURE_STATES = [
 ] as const;
 
 const boot = await readPaneFixtureBoot();
-const around = makeFixtureSurroundings(boot.interactive);
+const around = makeFixtureSurroundings(boot);
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
-const sliceP1 = signal<PaneChromeSliceVm>(
-  boot.interactive ? makeFixtureAgentPane() : mapBootToFixtureSlice(boot),
-);
-const sliceP2 = signal<PaneChromeSliceVm>(makeFixtureRemotePane());
+const sliceP1 = signal(makeFixtureFirstSlice(boot));
+const sliceP2 = signal(makeFixtureSecondSlice());
 const livePanes = signal<PaneSummarySnapshot[]>([
   makeFixtureLivePane({ paneId: "p1", terminalId: "t1" }),
   makeFixtureLivePane({ paneId: "p2", terminalId: "t3", focused: false, isRemoteMachine: true }),
@@ -113,20 +109,30 @@ mount(() => (
                 sliceP2.set({ ...sliceP2(), focused: true });
               }}
             />
-            {(["Needs you", "In progress"] as const).map((agentState) => (
-              <Button
-                testID={`btn-p1-${agentState.toLowerCase().replace(" ", "-")}`}
-                size="sm"
-                label={`P1 ${agentState}`}
-                onPress={() =>
-                  sliceP1.set({
-                    ...sliceP1(),
-                    program: { ...sliceP1().program, agentState },
-                    exited: false,
-                  })
-                }
-              />
-            ))}
+            <Button
+              testID="btn-p1-needs-you"
+              size="sm"
+              label="P1 Needs you"
+              onPress={() =>
+                sliceP1.set({
+                  ...sliceP1(),
+                  program: { ...sliceP1().program, agentState: "Needs you" },
+                  exited: false,
+                })
+              }
+            />
+            <Button
+              testID="btn-p1-in-progress"
+              size="sm"
+              label="P1 In progress"
+              onPress={() =>
+                sliceP1.set({
+                  ...sliceP1(),
+                  program: { ...sliceP1().program, agentState: "In progress" },
+                  exited: false,
+                })
+              }
+            />
             <Button
               testID="btn-p1-exited"
               size="sm"

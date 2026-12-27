@@ -7,7 +7,7 @@ import type {
   SidebarSpacesSliceVm,
 } from "sigo-native";
 
-import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
+import { spaceRefKey } from "../shell/space-ref.ts";
 import { menuLabel } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import { isListed } from "./sidebar-filter.ts";
@@ -17,7 +17,6 @@ import {
   computerKey,
   machineKey,
   PLAIN_ROW,
-  type SidebarCurrent,
   type SidebarRow,
   spaceKey,
   tailOf,
@@ -31,10 +30,12 @@ import {
   resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
 
+/** What the lists of the sidebar read of the Spaces: all but the Space in front. */
+export type SidebarListing = Omit<SidebarSpacesSliceVm, "activeSpaceId">;
+
 export interface SidebarPlacesInput {
-  readonly spaces: SidebarSpacesSliceVm;
+  readonly spaces: SidebarListing;
   readonly agents: readonly SidebarAgent[];
-  readonly current: SidebarCurrent;
   /** The computers that a person opened or folded. */
   readonly computerFolds: readonly ComputerFoldVm[];
   readonly machineFolds: readonly MachineFoldVm[];
@@ -165,21 +166,14 @@ function spaceRow(
   computer: ComputerGroupSliceVm,
   space: SidebarSpaceSliceVm,
   index: number | null,
-  { spaces, agents, current, icons }: SidebarPlacesInput,
+  { agents, icons }: SidebarPlacesInput,
 ): SidebarRow {
   const { displayName: name } = space;
   const off = !space.online || resolveComputerStatusInfo(computer).offlineVisual;
-  const isThis = (other: SpaceRef) => spaceRefKey(other) === spaceRefKey(space);
-  const selected =
-    current.work &&
-    isThis({
-      environmentId: spaces.activeEnvironmentId,
-      coreId: spaces.activeCoreId,
-      spaceId: spaces.activeSpaceId,
-    });
-  const inside = agents.filter(({ place }) => place.space !== null && isThis(place.space));
-  // The Space in front has its tabs above, which say it (rule M4).
-  const hidden = selected ? null : tailOf(inside);
+  const ref = spaceRefKey(space);
+  const hidden = tailOf(
+    agents.filter(({ place }) => place.space !== null && spaceRefKey(place.space) === ref),
+  );
   const working = hidden !== null && hidden.working > 0;
   const branch = space.branch?.trim() ?? "";
   const behind = space.behind ? `↓${space.behind}` : "";
@@ -192,7 +186,6 @@ function spaceRow(
     name,
     icon: index === null ? "git-branch" : null,
     space: index === null ? null : { icon: spaceIconOf(icons, key, index), working },
-    selected,
     off,
     quiet: index === null,
     // A worktree has no dots that could move, so it shows the mark of an agent instead.

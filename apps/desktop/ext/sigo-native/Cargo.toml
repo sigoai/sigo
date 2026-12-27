@@ -29,6 +29,7 @@ test-support = []
 base64 = { workspace = true }
 log = { workspace = true }
 nsh-core = { workspace = true }
+nsh-updater = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

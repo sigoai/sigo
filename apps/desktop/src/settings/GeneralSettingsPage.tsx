@@ -1,10 +1,5 @@
 import { type Accessor, type NotificationPermission, signal, untracked, View } from "nsh";
-import {
-  type ComputerSnapshot,
-  SigoComputer,
-  SigoUpdater,
-  type UpdaterSnapshot,
-} from "sigo-native";
+import { type ComputerSnapshot, SigoComputer, type UpdaterSnapshot } from "sigo-native";
 
 import { ComputerServiceCard } from "../computer/index.ts";
 import {
@@ -17,7 +12,8 @@ import {
   SettingsSection,
   SettingsSwitch,
 } from "../ui/index.ts";
-import { UpdateStatusRow } from "../updater/UpdatePrompts.tsx";
+import { setDownloadsByItself } from "../updater/update-actions.ts";
+import { UpdateStatusRow } from "../updater/UpdateStatusRow.tsx";
 import { asksBeforeClosing, setAsksBeforeClosing } from "../workbench/chrome/closing-settings.ts";
 import { NotificationSettingsSection } from "./NotificationSettingsSection.tsx";
 
@@ -56,7 +52,7 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
             onChange={setAsksBeforeClosing}
           />
         </SettingsRow>
-        {() => (props.updaterSnapshot ? <UpdateStatusRow snap={props.updaterSnapshot()} /> : null)}
+        {props.updaterSnapshot ? <UpdateStatusRow updater={props.updaterSnapshot} /> : null}
         <AdvancedRows {...props} />
       </SettingsSection>
     </View>
@@ -79,7 +75,7 @@ function AdvancedRows(props: GeneralSettingsPageProps) {
               testID="desktop-updater-auto-toggle"
               checked={props.updaterSnapshot().autoCheck}
               accessibilityLabel="Download updates automatically"
-              onChange={(enabled) => void SigoUpdater.setAutoCheckPreference(enabled)}
+              onChange={setDownloadsByItself}
             />
           </SettingsRow>
         ) : null

@@ -229,7 +229,6 @@ pub struct SidebarSpaceSlice {
     /// from `InboxService` (`Needs you` > `Error` > `Done` > `In progress` > `Idle`).
     pub highest_agent_state: Option<String>,
     pub tab_count: u32,
-    pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
     /// Its layout belongs to a Remote machine, so `folder` is not on the disk of the Computer.
