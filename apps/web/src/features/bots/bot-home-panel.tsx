@@ -6,7 +6,7 @@ import {
   type BotModelReadiness,
   type BotSummary,
 } from "@sigo/bots/contract";
-import { resultChanges, type ReviewChangesRef } from "@sigo/bots/headless";
+import { resultChanges, unreadTasks, type ReviewChangesRef } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import {
   use,
@@ -57,15 +57,6 @@ export type BotHomeLocalTasks = Pick<
   BotLocalTasks,
   "cards" | "failed" | "place" | "retry" | "target" | "tasks"
 >;
-
-/** Why the Tasks are not known here. They stay on the computer of the Bot (ADR-0104). */
-function unreadTasks({ failed, place, retry, tasks }: BotHomeLocalTasks) {
-  if (tasks) return undefined;
-  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
-  return place.live
-    ? { text: "Reading the Tasks\u2026" }
-    : { text: `They are on ${place.computer}. Connect it to see them.` };
-}
 
 /** Several Bot pages can be mounted in a Desktop window, so the ids start with one of the page. */
 const tabId = (page: string, tab: BotHomeTab) => `${page}-tab-${tab}`;
@@ -316,7 +307,7 @@ export function BotHomePanel({
               <BotHomeTasksTab
                 botName={bot.name}
                 home={home}
-                unread={unreadTasks(tasks)}
+                unread={unreadTasks(tasks, !tasks.place.live, tasks.place.computer)}
                 openTask={openTask}
                 openDetails={setDetailsOf}
                 onWrite={() => {

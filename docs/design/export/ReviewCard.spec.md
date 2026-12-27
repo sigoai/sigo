@@ -36,28 +36,28 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, place=chat, state=open, checks=met / notMet / many / secondRound / none | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, repository=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, lent=true / false | desktop | partial | 0 |
-| platform=desk, place=chat, state=open, pictures=true / false | desktop | partial | 0 |
+| platform=desk, place=chat, state=open, pictures=true / false | desktop | partial | 1 |
 | platform=desk, place=chat, state=note / sending / notSent / offlineNotSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | desktop | partial | 0 |
 | platform=desk, place=chat, state=loading | desktop | partial | 0 |
-| platform=desk, place=chat, state=changes / changesLoading / changesFailed | desktop | partial | 0 |
+| platform=desk, place=chat, state=changes / changesLoading / changesFailed | desktop | partial | 1 |
 | platform=desk, place=chat, state=leftover / discard | desktop | partial | 0 |
 | platform=desk, place=chat / needsYou, state=open, focused=true / false | desktop | partial | 0 |
 | platform=ios, place=chat / home, state=open / offline / superseded, checks=unverified | ios | partial | 0 |
 | platform=ios, place=chat, state=open, checks=met / notMet / many / secondRound / none | ios | partial | 0 |
 | platform=ios, place=chat, state=open, repository=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, lent=true / false | ios | partial | 0 |
-| platform=ios, place=chat, state=open, pictures=true / false | ios | partial | 0 |
+| platform=ios, place=chat, state=open, pictures=true / false | ios | partial | 1 |
 | platform=ios, place=chat, state=note / sending / notSent / offlineNotSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | ios | partial | 0 |
-| platform=ios, place=chat, state=changes / changesLoading / changesFailed | ios | partial | 0 |
+| platform=ios, place=chat, state=changes / changesLoading / changesFailed | ios | partial | 1 |
 | platform=ios, place=chat, state=leftover / discard | ios | partial | 0 |
 | platform=ios, place=chat, state=loading | ios | partial | 0 |
 | platform=android, place=chat / home, state=open / offline / superseded, checks=unverified | android | partial | 0 |
 | platform=android, place=chat, state=open, checks=met / notMet / many / secondRound / none | android | partial | 0 |
 | platform=android, place=chat, state=open, repository=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, lent=true / false | android | partial | 0 |
-| platform=android, place=chat, state=open, pictures=true / false | android | partial | 0 |
+| platform=android, place=chat, state=open, pictures=true / false | android | partial | 1 |
 | platform=android, place=chat, state=note / sending / notSent / offlineNotSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | android | partial | 0 |
-| platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 0 |
+| platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 1 |
 | platform=android, place=chat, state=leftover / discard | android | partial | 0 |
 | platform=android, place=chat, state=loading | android | partial | 0 |
 

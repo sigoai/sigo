@@ -5540,7 +5540,16 @@
         "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
       },
       "fixture": "gallery:review-card",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pictures": "true"
+          },
+          "what": "The pictures show in the Gallery only",
+          "reason": "A computer sends no pictures of a result yet; the card is ready for them and complete without them"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5582,7 +5591,16 @@
         "component": "apps/web/src/ui/review-changes.tsx#ReviewChanges"
       },
       "fixture": "gallery:review-changes",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "changesLoading"
+          },
+          "what": "The bones of the whole diff show in the Gallery only",
+          "reason": "The list of files comes with the Task, so the diff opens at once and each file says that it is being read"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5686,7 +5704,16 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
       },
       "fixture": "mobile-gallery:ReviewCard",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pictures": "true"
+          },
+          "what": "The pictures show in the Gallery only",
+          "reason": "A computer sends no pictures of a result yet; the card is ready for them and complete without them"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5714,7 +5741,16 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewChanges.tsx#ReviewChanges"
       },
       "fixture": "mobile-gallery:ReviewChanges",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "changesLoading"
+          },
+          "what": "The bones of the whole diff show in the Gallery only",
+          "reason": "The list of files comes with the Task, so the diff opens at once and each file says that it is being read"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5817,7 +5853,16 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
       },
       "fixture": "mobile-gallery:ReviewCard",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "pictures": "true"
+          },
+          "what": "The pictures show in the Gallery only",
+          "reason": "A computer sends no pictures of a result yet; the card is ready for them and complete without them"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -5845,7 +5890,16 @@
         "component": "apps/mobile/src/ui/patterns/review-card/ReviewChanges.tsx#ReviewChanges"
       },
       "fixture": "mobile-gallery:ReviewChanges",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "changesLoading"
+          },
+          "what": "The bones of the whole diff show in the Gallery only",
+          "reason": "The list of files comes with the Task, so the diff opens at once and each file says that it is being read"
+        }
+      ]
     },
     {
       "board": "ReviewCard",
@@ -6118,7 +6172,16 @@
         "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review"
+          },
+          "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
+          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -6173,7 +6236,16 @@
         "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
       },
       "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered from Needs you and settle in the conversation",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review"
+          },
+          "what": "In the place of the card, one sentence with Close: “Nothing is left to decide here.”, or “Could not read this Task from <computer>.” with Try again",
+          "reason": "The row was answered elsewhere before its card was read, or the read failed; the phone's board PhoneHome draws the same as nothingLeft"
+        }
+      ]
     },
     {
       "board": "DeskBotMaterials",
@@ -12568,6 +12640,13 @@
           },
           "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
           "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
+        },
+        {
+          "state": {
+            "state": "nothingLeft"
+          },
+          "what": "The same card also says “Could not read this Task.” with Try again",
+          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
         }
       ]
     },
@@ -12612,6 +12691,13 @@
           },
           "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
           "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
+        },
+        {
+          "state": {
+            "state": "nothingLeft"
+          },
+          "what": "The same card also says “Could not read this Task.” with Try again",
+          "reason": "A failed read has to show and has the place, look and one button of nothingLeft"
         }
       ]
     },

@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=review / reviewOffline / superseded / changes / failure | desktop | partial | 0 |
-| platform=web, state=review / reviewOffline / superseded / changes / failure | web | partial | 0 |
+| platform=desktop, state=review / reviewOffline / superseded / changes / failure | desktop | partial | 1 |
+| platform=web, state=review / reviewOffline / superseded / changes / failure | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskNeedsYou` into `docs/design/export/DeskNeedsYou/`, 2×, not committed):
 
