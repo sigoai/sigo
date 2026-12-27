@@ -22,7 +22,7 @@ import type { useLivePreview } from "./use-live-preview.ts";
 interface BotChatHomeProps {
   readonly view: BotHomeView;
   readonly onViewChange: (view: BotHomeView) => void;
-  readonly onWrite: () => void;
+  readonly onWrite: (draft?: string) => void;
   readonly environmentId: string;
   readonly bot: BotSummary;
   readonly tasks: BotHomeLocalTasks;

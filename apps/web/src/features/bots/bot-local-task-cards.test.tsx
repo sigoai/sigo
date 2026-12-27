@@ -684,7 +684,7 @@ test("the answers of the Bot are listed, and each can be corrected", async () =>
   ]);
 });
 
-test("a Task says when its agent waits for a place, for its limit or for herdr-core", async () => {
+test("a Task says when its agent waits for a place, for its limit or for its terminal", async () => {
   const [first] = working.attempts;
   const computer = showCards({
     ...working,
@@ -711,7 +711,7 @@ test("a Task says when its agent waits for a place, for its limit or for herdr-c
   await computer.change({ ...working, coreUnreachable: true });
   await waitFor(() =>
     expect(screen.getByRole("listitem")).toHaveTextContent(
-      "No connection to herdr-core \u00b7 Goes on by itself when herdr-core runs again",
+      "Its terminal cannot be reached \u00b7 Goes on by itself when it can",
     ),
   );
   await computer.change(working);

@@ -57,7 +57,7 @@ export function BotLocalTaskCards({
           </Button>
         </p>
       )}
-      <BotAttemptWaits waits={waits} />
+      <BotAttemptWaits waits={waits} hasTerminal={hasTerminal} onOpenTerminal={onOpenTerminal} />
       {cards.map((card) => {
         const preview = card.kind === "review" ? card.preview : undefined;
         return (

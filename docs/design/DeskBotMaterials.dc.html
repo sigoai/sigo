@@ -49,6 +49,7 @@ body{margin:0}
             <sc-if value="{{r.menu}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></sc-if>
             <sc-if value="{{r.opens}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.glyph}}"><path d="m9 6 6 6-6 6"></path></svg></sc-if>
             <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
+            <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" aria-label="Details of {{r.name}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button></sc-if>
             <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if>
             <sc-if value="{{r.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.button}}">{{r.button}}</button></sc-if>
             <sc-if value="{{r.toggle}}" hint-placeholder-val="{{ false }}"><button type="button" role="switch" aria-checked="{{r.toggle.on}}" aria-label="{{r.name}}" style="{{r.toggle.track}}"><span style="{{r.toggle.thumb}}"></span></button></sc-if>
@@ -120,6 +121,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     // tasks, list (Materials) and settings are the three pages; tasksEmpty and listNew are a Bot that has just been made; settingsFix: its model cannot answer.
     // rules, memory, skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Materials
+    // A press on a Task that needs you shows its card in the conversation, and Details its words with Edit and Cancel Task…; any other open Task opens its words at once (BotLendCard state=handed|asks|nobody)
     const view = this.props.view ?? 'tasks';
     const bare = !!this.props.bare;
     const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') && view !== 'settingsLimits' ? 'Settings' : '';
@@ -134,7 +136,7 @@ class Component extends DCLogic {
     const pages = {
       tasks: [
         section('Needs you', [row('Add an index to the orders table', { sub: 'to review · 9m', needs: true })]),
-        section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'waits for this computer', runs: true })]),
+        section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'queued', runs: true })]),
         section('Nobody working', [row('Remove the old payment code')]),
         section('Done', [row('Fix Safari pay click', { sub: 'accepted · 20m' }), row('Show all 12', { opens: true })])
       ],

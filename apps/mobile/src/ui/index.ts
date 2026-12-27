@@ -182,6 +182,7 @@ export {
   LendTaskCard,
   type LendTaskCardProps,
 } from "./patterns/bot-lend-card/BotLendCard.tsx";
+export { TaskDetailsCard } from "./patterns/bot-lend-card/TaskDetailsCard.tsx";
 export { LendSheet, type LendSheetProps } from "./patterns/lend-sheet/LendSheet.tsx";
 export type { DecisionCardPlace } from "./patterns/review-card/cardParts.tsx";
 export {
