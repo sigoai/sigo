@@ -94,8 +94,12 @@ test("writes a Task comment with native keys and an input method @desktop-native
             `${COMMENTS}.map((item) => item.querySelector(".sigo-rich-text").textContent)`,
           ),
         );
-    const draft = () => client.webviewEval(`${EDITOR}?.innerText.replace(/\\n+/g, "|")`);
-    await expect.poll(texts, { timeout: 30_000 }).toEqual(["Only Safari 17 is affected."]);
+    const draft = () =>
+      client.webviewEval(`[...${EDITOR}.children].map((line) => line.textContent).join("|")`);
+    // Until the Web page is mounted, reading it is an error.
+    await expect(async () => {
+      expect(await texts()).toEqual(["Only Safari 17 is affected."]);
+    }).toPass({ timeout: 30_000 });
     expect(await client.webviewEval(`${COMMENTS}[0].textContent`)).toContain("via Codex");
 
     const place = z.object({ x: z.number(), y: z.number() }).parse(
@@ -134,7 +138,8 @@ test("writes a Task comment with native keys and an input method @desktop-native
     await expect.poll(draft).toBe("测试|第二行");
     expect(await texts()).toHaveLength(1);
 
-    // Command-Return posts, and nothing else on the page or in the shell gets the key.
+    // Command-Return posts, also right after the input method is done, when WebKit reports a Return of
+    // its own. Nothing else on the page or in the shell gets the key.
     await client.webviewEval("window.keys.length = 0");
     await press(true);
     await expect.poll(texts).toEqual(["Only Safari 17 is affected.", "测试第二行"]);

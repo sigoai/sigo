@@ -4,7 +4,15 @@ import type { Editor } from "@tiptap/core";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 
 import { Button, cn } from "../../ui/index.ts";
 import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
@@ -73,15 +81,21 @@ export function CommentComposer({
     onSubmit(markdown);
   }
 
+  /**
+   * Posts with Cmd+Enter. The key belongs to the field while it has the focus, also when there is nothing to
+   * send (rule A7). It is taken before the editor sees it: in WebKit the editor drops every Enter that
+   * comes right after an input method is done, and people post what they have just composed.
+   */
+  function onPostKey(event: ReactKeyboardEvent) {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    if (isTaskComposingKey(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) submit();
+  }
+
   function onKeyDown(event: KeyboardEvent): boolean {
     if (isTaskComposingKey(event)) return false;
-    // The key belongs to the field while it has the focus, also when there is nothing to send (rule A7).
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) submit();
-      return true;
-    }
     if (slash.handleKeyDown(event)) {
       event.stopPropagation();
       return true;
@@ -159,6 +173,7 @@ export function CommentComposer({
       ref={container}
       data-slot="comment-composer"
       className="relative"
+      onKeyDownCapture={onPostKey}
       onFocus={() => setFocused(true)}
       onBlur={onBlur}
     >
