@@ -36,14 +36,7 @@ pub(super) fn text(
     } else {
         "check your work against every `- [ ]` item above"
     };
-    let feedback = if earlier_feedback.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "\n\nAn earlier agent worked on this task and was asked to change this:\n\n{}",
-            earlier_feedback.join("\n\n")
-        )
-    };
+    let feedback = earlier(earlier_feedback);
     format!(
         "Task: {title}
 
@@ -61,13 +54,29 @@ open.
     )
 }
 
+/// What agents that are not told any more were asked to change.
+fn earlier(feedback: &[String]) -> String {
+    if feedback.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nAn earlier agent worked on this task and was asked to change this:\n\n{}",
+        feedback.join("\n\n")
+    )
+}
+
 /// Tells an agent that a person started what its Bot takes the work to be. It has worked already, and
 /// may be finished.
-pub(crate) fn lent_text(task: &TaskRequirements, report: &ReportCommand) -> String {
+pub(crate) fn lent_text(
+    task: &TaskRequirements,
+    earlier_feedback: &[String],
+    report: &ReportCommand,
+) -> String {
     let words = typed(&format!(
-        "Task: {}\n\n{}",
+        "Task: {}\n\n{}{}",
         task.title.as_str(),
-        task.description.as_str()
+        task.description.as_str(),
+        earlier(earlier_feedback)
     ));
     let check = if task.description.checklist().is_empty() {
         "check your work against the task above"

@@ -21,10 +21,19 @@ use sigo_protocol::runtime::v1::{
 use sigo_rpc::{LocalOwnerCall, ResponseSink, RpcAuthorizer, StatusCode, Trailer};
 use sigo_runtime_supervisor::RuntimeSupervisor;
 use sigo_types::error::codes;
-use sigo_types::id::{IdError, WorkbenchSession};
+use sigo_types::id::{CliSessionId, IdError, WorkbenchSession};
 use sigo_types::peer::PeerOrigin;
 
 use crate::conversations_port::ConversationsPort;
+
+/// The live terminal of an Attempt.
+struct Found {
+    terminal: ChatTerminal,
+    /// Who types there.
+    bot: WorkbenchSession,
+    /// The conversation that was lent. A Bot terminal has only the agent that the Bot started.
+    only: Option<CliSessionId>,
+}
 
 pub(crate) struct AttemptTerminals {
     chats: Chats,
@@ -60,22 +69,28 @@ impl AttemptTerminals {
         ))
     }
 
-    /// The live terminal of the Attempt, and who types there.
     async fn find(
         &self,
         caller: &impl LocalOwnerCall,
         terminal: Option<AttemptTerminal>,
-    ) -> Result<(ChatTerminal, WorkbenchSession), Trailer> {
+    ) -> Result<Found, Trailer> {
         self.check_runtime(caller)?;
         // One names its terminal by the address, the other by the labels, and neither stands in for
         // the other: a label on a Lent terminal or an address of a Bot terminal proves nothing.
         if let Some(AttemptTerminal {
             lent: Some(lent),
             bot_name,
+            conversation_id,
             ..
         }) = terminal
         {
-            return Ok((self.find_lent(lent).await?, WorkbenchSession::Bot(bot_name)));
+            // Without its conversation nothing tells the lent agent from the next one there.
+            let only: CliSessionId = conversation_id.parse().map_err(|_| gone())?;
+            return Ok(Found {
+                terminal: self.find_lent(lent).await?,
+                bot: WorkbenchSession::Bot(bot_name),
+                only: Some(only),
+            });
         }
         let wanted = terminal
             .filter(|it| !it.bot_id.is_empty() && !it.attempt_id.is_empty())
@@ -112,7 +127,11 @@ impl AttemptTerminals {
                     core_id,
                     terminal_id: live.address.parse().map_err(invalid)?,
                 };
-                return Ok((terminal, WorkbenchSession::Bot(wanted.bot_name)));
+                return Ok(Found {
+                    terminal,
+                    bot: WorkbenchSession::Bot(wanted.bot_name),
+                    only: None,
+                });
             }
         }
         if unknown {
@@ -165,6 +184,9 @@ impl AttemptTerminals {
             directory,
             machine_name: self.port.machine_of(terminal).await.unwrap_or_default(),
             permission_mode: permission_mode(examined.mode).into(),
+            conversation_id: examined
+                .conversation
+                .map_or_else(String::new, CliSessionId::into_inner),
         }
     }
 }
@@ -234,8 +256,8 @@ where
         request: WatchAttemptRequest,
         responses: ResponseSink<WatchAttemptResponse>,
     ) -> Result<(), Trailer> {
-        let (terminal, _) = self.find(&caller, request.terminal).await?;
-        let mut watch = self.chats.watch_status(&terminal);
+        let found = self.find(&caller, request.terminal).await?;
+        let mut watch = self.chats.watch_status(&found.terminal, found.only);
         loop {
             let status = tokio::select! {
                 () = caller.rpc_context().cancelled() => return Ok(()),
@@ -254,8 +276,9 @@ where
         caller: A::LocalOwnerCtx,
         request: LookAtAttemptRequest,
     ) -> Result<LookAtAttemptResponse, Trailer> {
-        let (terminal, _) = self.find(&caller, request.terminal).await?;
-        let status = Some(of_live(self.chats.status(&terminal).await)?);
+        let found = self.find(&caller, request.terminal).await?;
+        let status = self.chats.status(&found.terminal, found.only.as_ref());
+        let status = Some(of_live(status.await)?);
         Ok(LookAtAttemptResponse { status })
     }
 
@@ -264,8 +287,11 @@ where
         caller: A::LocalOwnerCtx,
         request: ReadAttemptRecordRequest,
     ) -> Result<ReadAttemptRecordResponse, Trailer> {
-        let (terminal, _) = self.find(&caller, request.terminal).await?;
-        let result = match self.chats.record(&terminal, request.since).await {
+        let found = self.find(&caller, request.terminal).await?;
+        let record = self
+            .chats
+            .record(&found.terminal, found.only.as_ref(), request.since);
+        let result = match record.await {
             Ok(record) => RecordResult::Record(record),
             Err(why) => RecordResult::Unreadable(why.0),
         };
@@ -279,11 +305,17 @@ where
         caller: A::LocalOwnerCtx,
         request: SendToAttemptRequest,
     ) -> Result<SendToAttemptResponse, Trailer> {
-        let (terminal, bot) = self.find(&caller, request.terminal).await?;
+        let found = self.find(&caller, request.terminal).await?;
         let send_id = request.send_id.parse();
         let sent = self
             .chats
-            .send_for_bot(&bot, &terminal, send_id, &request.text)
+            .send_for_bot(
+                &found.bot,
+                &found.terminal,
+                found.only.as_ref(),
+                send_id,
+                &request.text,
+            )
             .await;
         Ok(SendToAttemptResponse {
             refusal: sent.err(),
@@ -295,11 +327,17 @@ where
         caller: A::LocalOwnerCtx,
         request: AnswerAttemptRequest,
     ) -> Result<AnswerAttemptResponse, Trailer> {
-        let (terminal, bot) = self.find(&caller, request.terminal).await?;
+        let found = self.find(&caller, request.terminal).await?;
         let request_id = request.request_id.parse();
         let answered = self
             .chats
-            .answer_for_bot(&bot, &terminal, request_id, request.answers)
+            .answer_for_bot(
+                &found.bot,
+                &found.terminal,
+                found.only.as_ref(),
+                request_id,
+                request.answers,
+            )
             .await;
         Ok(AnswerAttemptResponse {
             refusal: answered.err(),

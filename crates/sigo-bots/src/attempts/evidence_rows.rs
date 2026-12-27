@@ -10,7 +10,7 @@ use sigo_types::id::TaskId;
 
 use super::rows::json;
 use super::{Attempts, AttemptsError};
-use crate::attempt_machine::{AttemptId, EvidenceId, RevisionNumber};
+use crate::attempt_machine::{Attempt, AttemptId, EvidenceId, RevisionNumber};
 use crate::evidence::{Baseline, CapturedChanges, Changes, Evidence, ItemCheck};
 
 /// Migration 7 of the `bots` namespace.
@@ -230,6 +230,17 @@ impl Attempts {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// What `attempts` were asked to change, in their order.
+    pub(crate) fn feedback_of<'a>(
+        conn: &Connection,
+        attempts: impl IntoIterator<Item = &'a Attempt>,
+    ) -> Result<Vec<String>, AttemptsError> {
+        attempts
+            .into_iter()
+            .filter_map(|it| Self::feedback_in(conn, &it.id).transpose())
+            .collect()
     }
 
     /// The Worktrees of `task` that wait for the owner.

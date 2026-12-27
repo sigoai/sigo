@@ -3,20 +3,26 @@
 
 use sigo_protocol::chat::v1 as wire;
 use sigo_protocol::runtime::v1 as runtime;
-use sigo_types::id::{ChatRequestId, ChatSendId, IdError, WorkbenchSession};
+use sigo_types::id::{ChatRequestId, ChatSendId, CliSessionId, IdError, WorkbenchSession};
 
 use crate::ChatTerminal;
 use crate::chat::{ChatQuestionAnswer, ChatStatus};
 use crate::chats::{Chats, View};
 use crate::record::{AttemptCommand, AttemptRecord, CommandOutcome, NoRecord};
+use crate::session::Typist;
 
 impl Chats {
-    /// Looks at the terminal now.
-    pub async fn status(&self, terminal: &ChatTerminal) -> wire::ChatStatus {
+    /// Looks at the terminal now. With `only`, as in every call here, another conversation in the
+    /// terminal counts as no agent.
+    pub async fn status(
+        &self,
+        terminal: &ChatTerminal,
+        only: Option<&CliSessionId>,
+    ) -> wire::ChatStatus {
         self.lease(terminal)
             .with(async |session| {
                 session.refresh().await;
-                session.snapshot().status
+                session.snapshot().status_in(only)
             })
             .await
             .into()
@@ -26,17 +32,19 @@ impl Chats {
     pub async fn record(
         &self,
         terminal: &ChatTerminal,
+        only: Option<&CliSessionId>,
         since: i64,
     ) -> Result<runtime::AttemptRecord, NoRecord> {
         self.lease(terminal)
-            .with(async |session| session.record(since).await)
+            .with(async |session| session.record(since, only).await)
             .await
             .map(Into::into)
     }
 
-    pub fn watch_status(&self, terminal: &ChatTerminal) -> StatusWatch {
+    pub fn watch_status(&self, terminal: &ChatTerminal, only: Option<CliSessionId>) -> StatusWatch {
         StatusWatch {
             view: self.view(terminal, 0),
+            only,
             last: None,
         }
     }
@@ -46,10 +54,11 @@ impl Chats {
         &self,
         bot: &WorkbenchSession,
         terminal: &ChatTerminal,
+        only: Option<&CliSessionId>,
         send_id: Result<ChatSendId, IdError>,
         text: &str,
     ) -> Result<(), wire::ChatRefusal> {
-        self.send_message(bot, terminal, send_id, text, &[], false)
+        self.send_message(bot, terminal, send_id, text, &[], Typist::Bot { only })
             .await
             .map_err(Into::into)
     }
@@ -59,6 +68,7 @@ impl Chats {
         &self,
         bot: &WorkbenchSession,
         terminal: &ChatTerminal,
+        only: Option<&CliSessionId>,
         request_id: Result<ChatRequestId, IdError>,
         answers: Vec<wire::ChatQuestionAnswer>,
     ) -> Result<(), wire::ChatRefusal> {
@@ -66,7 +76,7 @@ impl Chats {
             .into_iter()
             .map(ChatQuestionAnswer::try_from)
             .collect();
-        self.answer_request(bot, terminal, request_id, answers, false)
+        self.answer_request(bot, terminal, request_id, answers, Typist::Bot { only })
             .await
             .map_err(Into::into)
     }
@@ -75,6 +85,7 @@ impl Chats {
 /// What the agent in a terminal does, as it changes.
 pub struct StatusWatch {
     view: View,
+    only: Option<CliSessionId>,
     last: Option<ChatStatus>,
 }
 
@@ -83,11 +94,12 @@ impl StatusWatch {
     pub async fn next(&mut self) -> Option<wire::ChatStatus> {
         loop {
             let now = self.view.shown.borrow_and_update().clone();
+            let now = now.map(|now| now.status_in(self.only.as_ref()));
             if let Some(now) = now
-                && self.last.as_ref() != Some(&now.status)
+                && self.last.as_ref() != Some(&now)
             {
-                self.last = Some(now.status.clone());
-                return Some(now.status.clone().into());
+                self.last = Some(now.clone());
+                return Some(now.into());
             }
             self.view.shown.changed().await.ok()?;
         }

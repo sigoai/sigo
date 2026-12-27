@@ -323,14 +323,9 @@ impl AttemptLauncher {
             .attempts
             .snapshot(move |this, conn| {
                 let (work, _) = this.read_in(conn, &task)?;
-                let earlier = work
-                    .attempts
-                    .iter()
-                    .map(|it| Attempts::feedback_in(conn, &it.id));
-                earlier.collect::<Result<Vec<_>, _>>()
+                Attempts::feedback_of(conn, &work.attempts)
             })
             .await?;
-        let feedback = feedback.into_iter().flatten().collect();
         Ok((requirements, feedback, bot.agent_driver))
     }
 

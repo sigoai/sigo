@@ -149,6 +149,7 @@ impl LocalTaskWork {
                     directory: lend.seen.directory.into(),
                     lent_on: lend.lent_on,
                     drafted: !needs_draft,
+                    conversation: lend.seen.conversation,
                 },
                 now_ms,
             )?;

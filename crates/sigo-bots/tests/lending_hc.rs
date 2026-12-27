@@ -32,6 +32,9 @@ use sigo_types::time::{Clock, FakeClock};
 use test_bench::{CoreAway, Reply, TestBench, eventually, isolated, token_in};
 use tokio::sync::{mpsc, watch};
 
+/// The conversation in the terminal `term`.
+const CONVERSATION: &str = "conversation-1";
+
 /// The terminals of the owner. Only the one with the ID `term` has a conversation that a test plays.
 struct Desk {
     status: watch::Sender<AgentStatus>,
@@ -170,6 +173,7 @@ impl Desk {
             directory: String::new(),
             machine_name: String::new(),
             permission_mode: PermissionMode::DoesNotAsk,
+            conversation: Some(CONVERSATION.parse().unwrap()),
         }
     }
 }
@@ -537,13 +541,14 @@ fn the_agent_gets_its_task_at_the_next_empty_field() {
             ] {
                 assert!(text.contains(part), "{text}");
             }
-            // Every call named the terminal by its address, never by a label.
+            // Every call named the terminal by its address, never by a label, and what was lent there.
             let named = office.desk.named.lock().unwrap().clone();
             assert_ne!(named.len(), 0, "no call reached the terminal");
             assert!(
                 named
                     .iter()
-                    .all(|it| matches!(&it.terminal, AttemptTerminal::Lent(lent) if lent.0 == address("term"))),
+                    .all(|it| matches!(&it.terminal, AttemptTerminal::Lent(lent) if lent.0 == address("term"))
+                        && it.conversation == Some(CONVERSATION.parse().unwrap())),
                 "{named:?}"
             );
             office.stop().await;
