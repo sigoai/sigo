@@ -2,6 +2,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
+import type { z } from "zod";
+
 import {
   paneMetricsSchema,
   prepareQuietLoad,
@@ -10,6 +12,7 @@ import {
   startScenarioApp,
   waitForCondition,
   windowPlacementSchema,
+  type ScenarioAppSession,
   type ScenarioContext,
 } from "./idle-harness.ts";
 import { sampleSteadyWindow } from "./idle-metrics.ts";
@@ -207,6 +210,32 @@ export async function runDesktopClosedMobileConnected(
   }
 }
 
+/** How long a pane must stay hidden before its hidden window may start. */
+const HIDDEN_HOLD_MS = 2_000;
+
+/**
+ * Hides a pane and returns its metrics once it stays hidden. The layout owns visibility and applies
+ * its state late during startup, which shows a pane again that was hidden before.
+ */
+async function hidePaneForGood(
+  client: ScenarioAppSession["client"],
+  paneId: string,
+): Promise<z.infer<typeof paneMetricsSchema>> {
+  const readMetrics = async () =>
+    paneMetricsSchema.parse(await client.call("pane.metrics", { paneId }));
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await client.dispatchIntent({ type: "setPaneVisibility", paneId, visible: false });
+    const holdUntil = performance.now() + HIDDEN_HOLD_MS;
+    let metrics = await readMetrics();
+    while (!metrics.visible && performance.now() < holdUntil) {
+      await sleepMs(100);
+      metrics = await readMetrics();
+    }
+    if (!metrics.visible) return metrics;
+  }
+  throw new Error(`${paneId} does not stay hidden.`);
+}
+
 export async function runHiddenRestoredPane(
   ctx: ScenarioContext,
   outDir: string,
@@ -218,15 +247,7 @@ export async function runHiddenRestoredPane(
   try {
     const marker = "HIDDEN_STATE_42";
     const hiddenStartedAt = performance.now();
-    await session.client.dispatchIntent({
-      type: "setPaneVisibility",
-      paneId: "pane-0",
-      visible: false,
-    });
-    await sleepMs(200);
-    const hiddenBefore = paneMetricsSchema.parse(
-      await session.client.call("pane.metrics", { paneId: "pane-0" }),
-    );
+    const hiddenBefore = await hidePaneForGood(session.client, "pane-0");
     await session.client.dispatchIntent({
       type: "sendPaneInput",
       paneId: "pane-0",
@@ -253,6 +274,8 @@ export async function runHiddenRestoredPane(
     const beforeRestore = paneMetricsSchema.parse(
       await session.client.call("pane.metrics", { paneId: "pane-0" }),
     );
+    if (beforeRestore.visible)
+      throw new Error("The pane was shown again during the hidden window; the run proves nothing.");
     const hiddenTotalDelta = Math.max(0, beforeRestore.renderCount - hiddenBefore.renderCount);
     await session.client.dispatchIntent({
       type: "setPaneVisibility",
