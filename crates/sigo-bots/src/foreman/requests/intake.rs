@@ -201,9 +201,11 @@ impl RequestIntake {
         let sorted = match shown {
             Shown::Request { asked, .. } => {
                 let asked = asked.clone();
-                // It looks into the repository of the agent.
-                let sort = move || sort(&asked, &rules, directory.as_deref());
-                tokio::task::spawn_blocking(sort).await.ok()
+                // It looks into the repository of the agent, so it runs where files may be read.
+                let sort = move |_: &Attempts, _: &rusqlite::Connection| {
+                    Ok(sort(&asked, &rules, directory.as_deref()))
+                };
+                Some(self.attempts.snapshot(sort).await?)
             }
             Shown::Nothing | Shown::Unknown => None,
         };
