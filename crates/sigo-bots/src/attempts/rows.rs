@@ -240,7 +240,8 @@ impl Rows<'_> {
         };
         let mut records = Vec::new();
         for row in self.attempts()? {
-            let id = AttemptId::new(row.id);
+            let id =
+                AttemptId::try_from(row.id).map_err(|error| self.unreadable("attempt", error))?;
             let ending = row
                 .ending
                 .map(|ending| self.json::<AttemptEnd>("ending", &ending))
@@ -342,8 +343,9 @@ impl Rows<'_> {
         .into_iter()
         .map(|(id, attempt, asked_of, status)| {
             Ok(AgentRequest {
-                id: RequestId::new(id),
-                attempt: AttemptId::new(attempt),
+                id: RequestId::try_from(id).map_err(|error| self.unreadable("request", error))?,
+                attempt: AttemptId::try_from(attempt)
+                    .map_err(|error| self.unreadable("attempt", error))?,
                 asked_of: self.word("asked_of", asked_of)?,
                 status: self.word("status", status)?,
             })
@@ -367,7 +369,8 @@ impl Rows<'_> {
         .map(|(number, attempt, review)| {
             Ok(DeliveryRevision {
                 number: RevisionNumber(number),
-                attempt: AttemptId::new(attempt),
+                attempt: AttemptId::try_from(attempt)
+                    .map_err(|error| self.unreadable("attempt", error))?,
                 review: self.json("review", &review)?,
             })
         })

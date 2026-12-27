@@ -163,10 +163,14 @@ impl Walk {
     }
 
     fn input(&mut self, (op, target, detail): Step) -> Option<Input> {
-        let attempt =
-            || pick(&self.work.attempts, target).map_or(AttemptId::new("none"), |a| a.id.clone());
-        let request =
-            || pick(&self.work.requests, target).map_or(RequestId::new("none"), |r| r.id.clone());
+        let attempt = || {
+            pick(&self.work.attempts, target)
+                .map_or(AttemptId::from_static("none"), |a| a.id.clone())
+        };
+        let request = || {
+            pick(&self.work.requests, target)
+                .map_or(RequestId::try_from("none").unwrap(), |r| r.id.clone())
+        };
         let revision =
             || pick(&self.work.revisions, target).map_or(RevisionNumber(0), |r| r.number);
         let old = attempt();
@@ -175,7 +179,7 @@ impl Walk {
             if detail.is_multiple_of(16) {
                 old.clone()
             } else {
-                AttemptId::new(walk.fresh("a"))
+                AttemptId::try_from(walk.fresh("a")).unwrap()
             }
         };
         let reply = AgentReply::Option(usize::from(detail % 3));
@@ -284,7 +288,7 @@ impl Walk {
                 request: if detail.is_multiple_of(16) {
                     request()
                 } else {
-                    RequestId::new(self.fresh("q"))
+                    RequestId::try_from(self.fresh("q")).unwrap()
                 },
                 class: match detail % 7 {
                     0 => RequestClass::ReportCommand,

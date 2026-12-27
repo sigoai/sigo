@@ -403,7 +403,8 @@ impl Attempts {
             return Ok(());
         };
         let give = AttemptEffect::GiveRequirements {
-            attempt: AttemptId::new(attempt),
+            attempt: AttemptId::try_from(attempt)
+                .map_err(|error| AttemptsError::unreadable(task, "attempt", error))?,
         };
         let rows = Rows { conn, task };
         if rows.effects()?.iter().all(|(_, pending)| *pending != give) {
@@ -612,7 +613,7 @@ mod tests {
             .await
             .unwrap();
         let command = OwnerCommand::Lend {
-            attempt: AttemptId::new(format!("attempt-{id}")),
+            attempt: AttemptId::try_from(format!("attempt-{id}")).unwrap(),
             terminal: terminal(&task),
             lendable: Ok(()),
             needs_draft: false,

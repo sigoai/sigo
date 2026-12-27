@@ -1,9 +1,9 @@
 //! The directory a dispatched agent works in. There is no fallback: a directory that cannot be used
 //! is a failed start that says what to do, and nothing in the owner's checkout changes.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{fs, io};
 
 use sigo_git::{GitRunOutcome, restore_worktree, run_readonly_git_full, run_worktree_git};
 use thiserror::Error;
@@ -80,9 +80,9 @@ pub(super) async fn prepare(
     directory: &WorkDirectory,
 ) -> Result<PathBuf, DirectoryError> {
     match directory {
-        WorkDirectory::Named(path) => usable(path),
+        WorkDirectory::Named(path) => usable(path).await,
         WorkDirectory::NewWorktree { repository } => {
-            add_worktree(state_dir, attempt, &usable(repository)?, None).await
+            add_worktree(state_dir, attempt, &usable(repository).await?, None).await
         }
     }
 }
@@ -97,7 +97,7 @@ pub(super) async fn restore(
     head: &str,
 ) -> Result<PathBuf, DirectoryError> {
     let saved = Some((commit, head));
-    add_worktree(state_dir, attempt, &usable(repository)?, saved).await
+    add_worktree(state_dir, attempt, &usable(repository).await?, saved).await
 }
 
 /// Where the repository of `directory` keeps its objects. All of its Worktrees share it.
@@ -107,26 +107,28 @@ pub(super) async fn common_dir(directory: &Path) -> Option<PathBuf> {
 }
 
 /// Says what is wrong with a directory before an Attempt is spent on it. [`prepare`] checks again.
-pub(crate) fn check_directory(directory: &WorkDirectory) -> Result<(), DirectoryError> {
+pub(crate) async fn check_directory(directory: &WorkDirectory) -> Result<(), DirectoryError> {
     let (WorkDirectory::Named(path) | WorkDirectory::NewWorktree { repository: path }) = directory;
-    usable(path).map(|_| ())
+    usable(path).await.map(|_| ())
 }
 
 /// The real path of a directory the owner chose.
-fn usable(path: &Path) -> Result<PathBuf, DirectoryError> {
+async fn usable(path: &Path) -> Result<PathBuf, DirectoryError> {
     if !path.is_absolute() {
         return Err(DirectoryError::NotAbsolute(path.to_owned()));
     }
-    let real = fs::canonicalize(path)
-        .ok()
-        .filter(|real| real.is_dir())
-        .ok_or_else(|| DirectoryError::Missing(path.to_owned()))?;
-    not_home(real)
+    let missing = |_| DirectoryError::Missing(path.to_owned());
+    let real = tokio::fs::canonicalize(path).await.map_err(missing)?;
+    if !tokio::fs::metadata(&real).await.map_err(missing)?.is_dir() {
+        return Err(DirectoryError::Missing(path.to_owned()));
+    }
+    not_home(real).await
 }
 
-fn not_home(directory: PathBuf) -> Result<PathBuf, DirectoryError> {
-    let home = std::env::var_os("HOME").and_then(|home| fs::canonicalize(home).ok());
-    if home.as_ref() == Some(&directory) {
+async fn not_home(directory: PathBuf) -> Result<PathBuf, DirectoryError> {
+    if let Some(home) = std::env::var_os("HOME")
+        && tokio::fs::canonicalize(home).await.ok().as_ref() == Some(&directory)
+    {
         return Err(DirectoryError::Home);
     }
     Ok(directory)
@@ -141,14 +143,17 @@ async fn add_worktree(
     let root = rev_parse(repository, "--show-toplevel")
         .await
         .ok_or_else(|| DirectoryError::NotARepository(repository.to_owned()))?;
-    let root = not_home(PathBuf::from(root))?;
+    let root = not_home(PathBuf::from(root)).await?;
     if rev_parse(&root, "HEAD").await.is_none() {
         return Err(DirectoryError::NoCommits(root));
     }
-    let folder = new_folder(state_dir, attempt).map_err(|source| DirectoryError::NoFolder {
-        state_dir: state_dir.to_owned(),
-        source,
-    })?;
+    let folder =
+        new_folder(state_dir, attempt)
+            .await
+            .map_err(|source| DirectoryError::NoFolder {
+                state_dir: state_dir.to_owned(),
+                source,
+            })?;
     // The last part names the project wherever the terminal is shown.
     let worktree = folder.join(root.file_name().unwrap_or("worktree".as_ref()));
     let Some(path) = worktree.to_str() else {
@@ -169,7 +174,7 @@ async fn add_worktree(
     };
     // What a stopped `git worktree add` leaves is in this new folder and in Git's own list.
     run_worktree_git(&["remove", "--force", path], &root, None, GIT_READ_TIMEOUT).await;
-    if let Err(error) = fs::remove_dir_all(&folder) {
+    if let Err(error) = tokio::fs::remove_dir_all(&folder).await {
         tracing::warn!(%error, folder = %folder.display(), "A failed Worktree is left");
     }
     Err(DirectoryError::Git {
@@ -179,11 +184,13 @@ async fn add_worktree(
 }
 
 /// A folder that did not exist before. An earlier one of the same Attempt is left alone.
-fn new_folder(state_dir: &Path, attempt: &AttemptId) -> io::Result<PathBuf> {
+async fn new_folder(state_dir: &Path, attempt: &AttemptId) -> io::Result<PathBuf> {
     let parent = state_dir.join(WORKTREES_FOLDER);
-    sigo_store::ensure_private_dir(&parent).map_err(io::Error::other)?;
+    sigo_store::ensure_private_dir_async(&parent)
+        .await
+        .map_err(io::Error::other)?;
     // One path for one place, however the state directory was named.
-    let parent = fs::canonicalize(parent)?;
+    let parent = tokio::fs::canonicalize(parent).await?;
     let name = sanitize_path_segment(attempt.as_str());
     let mut number = 1;
     loop {
@@ -192,7 +199,7 @@ fn new_folder(state_dir: &Path, attempt: &AttemptId) -> io::Result<PathBuf> {
         } else {
             parent.join(format!("{name}-{number}"))
         };
-        match fs::create_dir(&folder) {
+        match tokio::fs::create_dir(&folder).await {
             Ok(()) => return Ok(folder),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
             Err(error) => return Err(error),

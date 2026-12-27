@@ -448,7 +448,7 @@ impl OperationApprovals {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
         match context {
-            AgentContext::Unknown | AgentContext::Bot => {
+            AgentContext::Unknown | AgentContext::NoCore | AgentContext::Bot => {
                 Err(OperationAdmissionError::CallerIdentityUnavailable)
             }
             AgentContext::Ordinary => Ok(immediate().await),

@@ -315,7 +315,8 @@ impl DaemonRouter {
             return Ok(());
         }
         match self.operation_approvals.classify(peer.clone()).await {
-            AgentContext::Ordinary => Ok(()),
+            // The owner talks to a Bot also while no core runs.
+            AgentContext::Ordinary | AgentContext::NoCore => Ok(()),
             AgentContext::Agent(_) | AgentContext::Bot => Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 sigo_types::error::codes::PERMISSION_DENIED,

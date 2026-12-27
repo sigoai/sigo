@@ -81,7 +81,7 @@ fn toml_string(text: &str) -> String {
 }
 
 /// Prepares Claude Code or Codex Chat hook CLI args + label under `<state_dir>/codex-chat`.
-pub(crate) fn prepare_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<ChatHook> {
+pub(crate) async fn prepare_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<ChatHook> {
     let reports = state_dir.join("codex-chat");
     let token = Uuid::new_v4().to_string();
     let (args, label_key) = match agent_driver {
@@ -152,13 +152,12 @@ pub(crate) fn prepare_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<
         _ => return None,
     };
 
-    if fs::create_dir_all(&reports).is_err() {
-        return None;
-    }
+    tokio::fs::create_dir_all(&reports).await.ok()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&reports, fs::Permissions::from_mode(0o700));
+        let private = fs::Permissions::from_mode(0o700);
+        let _ = tokio::fs::set_permissions(&reports, private).await;
     }
 
     Some(ChatHook {
@@ -172,24 +171,24 @@ pub(crate) fn prepare_chat_hook(agent_driver: &str, state_dir: &Path) -> Option<
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_hook_is_prepared_for_claude_and_codex() {
+    #[tokio::test]
+    async fn a_hook_is_prepared_for_claude_and_codex() {
         let dir = std::env::temp_dir().join(format!("sigo-chat-hook-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
 
-        let claude = prepare_chat_hook("claude-code", &dir).unwrap();
+        let claude = prepare_chat_hook("claude-code", &dir).await.unwrap();
         assert_eq!(claude.label_key, CLAUDE_CHAT_LABEL);
         assert!(is_valid_uuid_token(&claude.label_value));
         assert_eq!(claude.args[0], "--settings");
         assert!(claude.args[1].contains("PermissionRequest"));
 
-        let codex = prepare_chat_hook("codex", &dir).unwrap();
+        let codex = prepare_chat_hook("codex", &dir).await.unwrap();
         assert_eq!(codex.label_key, CODEX_CHAT_LABEL);
         assert!(is_valid_uuid_token(&codex.label_value));
         assert_eq!(codex.args.len(), 6);
         assert!(codex.args[5].contains("trusted_hash=\"sha256:"));
 
-        assert!(prepare_chat_hook("opencode", &dir).is_none());
+        assert!(prepare_chat_hook("opencode", &dir).await.is_none());
         let _ = fs::remove_dir_all(&dir);
     }
 }
