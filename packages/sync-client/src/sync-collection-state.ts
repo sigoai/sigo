@@ -244,6 +244,8 @@ export function createInternalCollection(
   }
 
   function upsertSyncedBatch(items: readonly unknown[]): string[] {
+    // A snapshot from the Service replaces whatever is still being read from this device.
+    changedSinceReload = null;
     const touchedIds: string[] = [];
     let invalid: SyncRowError | undefined;
     for (let i = 0; i < items.length; i += 1) {
@@ -287,7 +289,6 @@ export function createInternalCollection(
       },
       finish() {
         if (changedSinceReload !== changed) return;
-        changedSinceReload = null;
         for (const id of changed) stored.add(id);
         pruneSyncedExcept(stored);
       },
@@ -295,6 +296,7 @@ export function createInternalCollection(
   }
 
   function pruneSyncedExcept(keepIds: ReadonlySet<string>): void {
+    changedSinceReload = null;
     const removed: string[] = [];
     for (const id of syncedRows.keys()) {
       if (!keepIds.has(id)) {

@@ -7,6 +7,7 @@ import {
   WORKSPACE_CHANGE_LOG_RETENTION_MS,
   WORKSPACE_MUTATION_RETENTION_MS,
   type WorkspaceMutateOutput,
+  type WorkspacePullInput,
   type WorkspacePullOutput,
 } from "../sync-contract.ts";
 import {
@@ -63,6 +64,7 @@ export {
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
   type WorkspaceRosterMemberInfo,
+  type WorkspaceSnapshotReader,
   type WorkspaceStoreKernelOptions,
   type WorkspaceSystemTxContext,
 } from "./workspace-store-kernel-types.ts";
@@ -375,12 +377,9 @@ export class WorkspaceStoreKernel {
   }
 
   /**
-   * Returns deltas since `sinceSeq`, or a full snapshot when `sinceSeq === 0` or older than the retained window.
+   * Returns deltas since `sinceSeq`, or a snapshot when `sinceSeq === 0` or older than the retained window.
    */
-  pull(input: {
-    readonly accountId: string;
-    readonly sinceSeq: number;
-  }): Promise<WorkspacePullOutput> {
+  pull(input: WorkspacePullInput & { readonly accountId: string }): Promise<WorkspacePullOutput> {
     return pullWorkspaceChanges(this.runtime, input);
   }
 

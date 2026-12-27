@@ -20,7 +20,6 @@ import {
   readRecordedMutation,
   readSeq,
   replayChanges,
-  sortSnapshotCollections,
   type SyncChangeInput,
   type SyncChangeRecord,
   type SyncMutationResult,
@@ -158,7 +157,7 @@ export class SyncStore {
           changes: changes.map((change) => syncChangeFor(change, input.accountId)),
         };
       }
-      const collections = sortSnapshotCollections(input.readSnapshot(tx, access));
+      const collections = [...input.readSnapshot(tx, access)];
       const { checkOutgoing } = this.options;
       if (checkOutgoing) {
         for (const { collection, items } of collections)

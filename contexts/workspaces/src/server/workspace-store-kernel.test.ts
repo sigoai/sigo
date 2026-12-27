@@ -2,6 +2,7 @@ import {
   listSchemaObjects,
   openNodeSqliteStore,
   type NamespaceMigrationSet,
+  type SqliteExecutor,
 } from "@sigo/sqlite-store";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -551,6 +552,10 @@ describe("WorkspaceStoreKernel", () => {
       let currentTime = 1_700_000_000_000;
       let scheduledAlarm: number | null = null;
 
+      const readItems = (tx: SqliteExecutor, closed: 0 | 1) =>
+        tx
+          .all("SELECT id, number, title FROM ph_items WHERE closed = ? ORDER BY number", closed)
+          .map((row) => ({ ...row, closed: closed === 1 }));
       const phasedModule: WorkspaceContentModule = {
         name: "phased",
         migrations: {
@@ -599,30 +604,8 @@ describe("WorkspaceStoreKernel", () => {
             return { item };
           },
         },
-        // Intentionally return closed before open to verify the kernel & router sort open strictly first.
-        readSnapshot: (tx) => {
-          const rows = tx.all("SELECT id, number, title, closed FROM ph_items ORDER BY number ASC");
-          const closedItems = rows
-            .filter((row) => row["closed"] === 1)
-            .map((row) => ({
-              id: row["id"],
-              number: row["number"],
-              title: row["title"],
-              closed: true,
-            }));
-          const openItems = rows
-            .filter((row) => row["closed"] === 0)
-            .map((row) => ({
-              id: row["id"],
-              number: row["number"],
-              title: row["title"],
-              closed: false,
-            }));
-          return [
-            { collection: "phased_closed", deferred: true, items: closedItems },
-            { collection: "phased", items: openItems },
-          ];
-        },
+        readSnapshot: (tx) => [{ collection: "phased", items: readItems(tx, 0) }],
+        readDeferredSnapshot: (tx) => [{ collection: "phased_closed", items: readItems(tx, 1) }],
       };
 
       const kernel = new WorkspaceStoreKernel({
@@ -721,11 +704,20 @@ describe("WorkspaceStoreKernel", () => {
         { type: "snapshot_start", totalCount: 2 },
         { type: "snapshot_chunk", collection: "phased", items: [{ id: "o-1" }] },
         { type: "snapshot_chunk", collection: "phased", items: [{ id: "o-2" }] },
-        { type: "snapshot_deferred", collections: ["phased_closed"] },
+        { type: "snapshot_deferred", collections: ["phased_closed"], totalCount: 1 },
         { type: "snapshot_chunk", collection: "phased_closed", items: [{ id: "c-1" }] },
         { type: "snapshot_end" },
         { type: "caught_up" },
       ]);
+      const firstView = await kernel.pull({
+        accountId: "owner-1",
+        sinceSeq: 1,
+        withoutDeferred: true,
+      });
+      expect(firstView).toMatchObject({ mode: "snapshot", seq: 3 });
+      expect(
+        firstView.mode === "snapshot" && firstView.collections.map(({ collection }) => collection),
+      ).toEqual(["phased"]);
     } finally {
       store.close();
     }

@@ -208,12 +208,9 @@ it("takes the discussion off every replica when its Task is purged", async () =>
   expect(await f.rows("task_comment_threads")).toEqual([]);
   const delta = await f.kernel.pull({ accountId: "gus", sinceSeq: seq });
   expect(
-    delta.mode === "delta" && delta.changes.map(({ op, entityId }) => [op, entityId]).sort(),
-  ).toEqual([
-    ["delete", "because"],
-    ["delete", "why"],
-    ["delete", "why"],
-  ]);
+    delta.mode === "delta" &&
+      delta.changes.map(({ op, entityId }) => `${op} ${entityId}`).toSorted(),
+  ).toEqual(["delete because", "delete why", "delete why"]);
 });
 
 it("turns each old comment into a thread of one, with its text, author and time", async () => {

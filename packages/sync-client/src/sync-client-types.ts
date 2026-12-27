@@ -13,7 +13,7 @@ import type {
   SyncCollectionEntry,
 } from "./sync-collections.ts";
 import type {
-  SyncDeferredRows,
+  SyncDeferredStorage,
   SyncIdbFactory,
   SyncPersistedState,
   SyncReplicaOptions,
@@ -65,10 +65,8 @@ export interface SyncProgress {
 }
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
-export interface SyncStoragePort {
+export interface SyncStoragePort extends SyncDeferredStorage {
   loadInitialState(): Promise<SyncPersistedState | null>;
-  /** Reads the rows of the collections that `loadInitialState` named as deferred, in parts. */
-  readDeferred(): AsyncIterable<SyncDeferredRows>;
   /** Replaces the replica. Deferred collections are missing from it until `finishDeferred`. */
   saveSnapshot(input: {
     readonly seq: number;
@@ -76,8 +74,6 @@ export interface SyncStoragePort {
     readonly role?: SyncRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
-  saveDeferredChunk(input: SyncDeferredRows): Promise<void>;
-  finishDeferred(collections: readonly string[]): Promise<void>;
   saveDelta(input: { readonly seq: number; readonly change: SyncChangeRecord }): Promise<void>;
   clear(): Promise<void>;
 }

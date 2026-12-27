@@ -4,6 +4,7 @@ import { HibernationEventIterator } from "@orpc/server/hibernation";
 import {
   workspaceSyncContract,
   type WorkspacePullOutput,
+  type WorkspaceSnapshotCollection,
   type WorkspaceSyncContract,
   type WorkspaceSyncErrorMap,
   type WorkspaceSyncEvent,
@@ -51,8 +52,11 @@ function mapStoreError(
   throw error;
 }
 
-/** Rows up to this many characters share one frame, so long bodies stay far below the socket limit. */
-const CHUNK_TEXT_LIMIT = 512 * 1_024;
+/**
+ * Rows up to this many characters share one frame. Long bodies stay far below the socket limit, and
+ * a client that reads a frame never blocks its page for long.
+ */
+const CHUNK_TEXT_LIMIT = 128 * 1_024;
 
 /** Counts the text of a row without serializing it a second time. */
 function rowTextLength(row: unknown): number {
@@ -60,6 +64,10 @@ function rowTextLength(row: unknown): number {
   let length = 0;
   for (const value of Object.values(row)) if (typeof value === "string") length += value.length;
   return length;
+}
+
+function countRows(collections: WorkspaceSnapshotCollection[]): number {
+  return collections.reduce((sum, { items }) => sum + items.length, 0);
 }
 
 function* chunkRows(rows: readonly unknown[], chunkSize: number): Generator<unknown[]> {
@@ -87,7 +95,7 @@ export function buildInitialSyncEvents(
   if (initial.mode === "snapshot") {
     const primary = initial.collections.filter(({ deferred }) => !deferred);
     const deferred = initial.collections.filter((collection) => collection.deferred);
-    const pushChunks = (collections: typeof initial.collections) => {
+    const pushChunks = (collections: WorkspaceSnapshotCollection[]) => {
       for (const { collection, items } of collections)
         for (const chunk of chunkRows(items, chunkSize))
           events.push({ type: "snapshot_chunk", collection, items: chunk });
@@ -96,13 +104,14 @@ export function buildInitialSyncEvents(
       type: "snapshot_start",
       seq: initial.seq,
       workspaceKey: initial.workspaceKey,
-      totalCount: primary.reduce((sum, { items }) => sum + items.length, 0),
+      totalCount: countRows(primary),
     });
     pushChunks(primary);
     if (deferred.length > 0) {
       events.push({
         type: "snapshot_deferred",
         collections: deferred.map(({ collection }) => collection),
+        totalCount: countRows(deferred),
       });
       pushChunks(deferred);
     }
@@ -169,7 +178,7 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
       try {
         return await context.kernel.pull({
           accountId: context.accountId,
-          sinceSeq: input.sinceSeq,
+          ...input,
         });
       } catch (error) {
         mapStoreError(error, errors);

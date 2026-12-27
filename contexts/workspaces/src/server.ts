@@ -100,6 +100,7 @@ export {
   type WorkspaceMutationMinimumRole,
   type WorkspaceQueryContext,
   type WorkspaceQueryHandler,
+  type WorkspaceSnapshotReader,
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
   type WorkspaceRosterMemberInfo,

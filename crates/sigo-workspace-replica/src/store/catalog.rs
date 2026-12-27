@@ -6,6 +6,7 @@ use sigo_service_client::Workspace;
 use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 
+use super::helpers::read_whole_checkpoint;
 use super::helpers::remove_workspace_tx;
 use super::outbox::is_receipt_revoked;
 use crate::model::CatalogSnapshot;
@@ -186,15 +187,7 @@ impl WorkspaceReplicaStore {
                 if is_receipt_revoked(conn, &scope_id, receipt_id.as_ref())? {
                     return Ok(None);
                 }
-                let seq: Option<i64> = conn
-                    .query_row(
-                        "SELECT seq FROM replica_sync
-                     WHERE scope_id = ?1 AND workspace_id = ?2 AND needs_content_snapshot = 0",
-                        params![scope_id, workspace_id.as_str()],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(seq)
+                read_whole_checkpoint(conn, &scope_id, &workspace_id)
             })
             .await
     }

@@ -1532,6 +1532,11 @@
           "minItems": 1,
           "type": "array"
         },
+        "totalCount": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
         "type": {
           "const": "snapshot_deferred",
           "type": "string"
@@ -1539,7 +1544,8 @@
       },
       "required": [
         "type",
-        "collections"
+        "collections",
+        "totalCount"
       ],
       "type": "object"
     },
@@ -13237,6 +13243,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "withoutDeferred": {
+            "const": true,
+            "type": "boolean"
           }
         },
         "required": [

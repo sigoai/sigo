@@ -260,6 +260,12 @@ export interface WorkspaceEntityBodyAdapter {
   ): void;
 }
 
+export type WorkspaceSnapshotReader = (
+  tx: SqliteExecutor,
+  workspaceKey: string,
+  accountId: string,
+) => readonly Pick<WorkspaceSnapshotCollection, "collection" | "items">[];
+
 export interface WorkspaceContentModule {
   readonly name: string;
   /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
@@ -269,13 +275,10 @@ export interface WorkspaceContentModule {
   readonly mutations?:
     | Readonly<Record<string, WorkspaceMutationHandler | WorkspaceMutationDeclaration>>
     | undefined;
-  readonly readSnapshot?:
-    | ((
-        tx: SqliteExecutor,
-        workspaceKey: string,
-        accountId: string,
-      ) => readonly WorkspaceSnapshotCollection[])
-    | undefined;
+  /** The collections that the first view of a Workspace needs. */
+  readonly readSnapshot?: WorkspaceSnapshotReader | undefined;
+  /** Collections that may arrive after it, such as comments. They are sent last (ADR-0112). */
+  readonly readDeferredSnapshot?: WorkspaceSnapshotReader | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
   readonly onBodySettled?:

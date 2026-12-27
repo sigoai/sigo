@@ -2,6 +2,7 @@ import type { IDBPDatabase } from "idb";
 import { z } from "zod";
 
 import type { SyncChangeRecord, SyncRole } from "./protocol.ts";
+import { createDeferredStorage, type SyncDeferredStorage } from "./sync-idb-deferred.ts";
 import {
   deleteWithFactory,
   openWithFactory,
@@ -11,7 +12,6 @@ import {
 import { adoptSupersededOutboxes, type SyncSupersededReplicas } from "./sync-idb-import.ts";
 import { createOutboxStorage, type SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 import {
-  META_DEFERRED_PREFIX,
   META_LEADER_KEY,
   META_SNAPSHOT_KEY,
   META_STATE_KEY,
@@ -23,7 +23,6 @@ import {
   isPlainRecord,
   recordSchema,
   rowPrimaryKey,
-  storedDeferredChunkSchema,
   storedLeaderLeaseSchema,
   storedMetaStateSchema,
   storedRowRecordSchema,
@@ -41,6 +40,7 @@ export {
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
 
+export type { SyncDeferredRows, SyncDeferredStorage } from "./sync-idb-deferred.ts";
 export type { SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 
 export interface SyncPersistedState {
@@ -56,19 +56,10 @@ export interface SyncPersistedState {
   readonly invalidRows?: readonly SyncRowError[] | undefined;
 }
 
-/** Some rows of one deferred collection. */
-export interface SyncDeferredRows {
-  readonly collection: string;
-  readonly items: readonly unknown[];
-}
-
-export interface SyncIndexedDbStore {
+export interface SyncIndexedDbStore extends SyncDeferredStorage {
   readonly dbName: string;
   readonly outboxStorage: SyncOutboxStorageAdapter;
   loadInitialState(): Promise<SyncPersistedState | null>;
-  readDeferred(): AsyncIterable<SyncDeferredRows>;
-  saveDeferredChunk(input: SyncDeferredRows): Promise<void>;
-  finishDeferred(collections: readonly string[]): Promise<void>;
   saveSnapshot(input: {
     readonly seq: number;
     readonly scopeKey: string;
@@ -111,10 +102,6 @@ function invalidRecord(collection: string | null, id: string | null, raw: unknow
   return new SyncRowError(collection, id, error ?? new z.ZodError([]));
 }
 
-function deferredChunkKey(index: number): string {
-  return `${META_DEFERRED_PREFIX}${String(index)}`;
-}
-
 function readSnapshotNames(rawSnapshot: unknown): string[] {
   const collections: unknown = isPlainRecord(rawSnapshot) ? rawSnapshot["collections"] : undefined;
   return isPlainRecord(collections) ? Object.keys(collections) : [];
@@ -146,7 +133,6 @@ export function createIndexedDbSyncStorage(
 
   let dbPromise: Promise<IDBPDatabase> | null = null;
   let invalidated = false;
-  let deferredChunks = 0;
 
   function invalidateHandle(): void {
     // An external deletion may be sign-out. Pending writes must never recreate the old database.
@@ -190,7 +176,10 @@ export function createIndexedDbSyncStorage(
     }
   }
 
+  const { clearDeferred, ...deferredStorage } = createDeferredStorage(getDb);
+
   return {
+    ...deferredStorage,
     dbName,
     outboxStorage: createOutboxStorage(getDb),
     async loadInitialState(): Promise<SyncPersistedState | null> {
@@ -306,63 +295,6 @@ export function createIndexedDbSyncStorage(
       };
     },
 
-    async *readDeferred(): AsyncGenerator<SyncDeferredRows> {
-      const db = await getDb();
-      const { deferred } = parseMetaState(await db.get(META_STORE, META_STATE_KEY)).data ?? {};
-      if (!deferred) return;
-      const changed = new Set<string>();
-      const changes: { collection: string; items: unknown[] }[] = [];
-      for (const collection of deferred.collections) {
-        const items: unknown[] = [];
-        const rows: unknown[] = await db.getAllFromIndex(
-          ROWS_STORE,
-          BY_COLLECTION_INDEX,
-          collection,
-        );
-        for (const raw of rows) {
-          const row = storedRowRecordSchema.safeParse(raw);
-          if (!row.success) throw new SyncRowError(collection, readRowId(raw), row.error);
-          changed.add(row.data.pk);
-          if (row.data.op !== "delete" && row.data.item !== null) items.push(row.data.item);
-        }
-        changes.push({ collection, items });
-      }
-      // One record at a time, so the page can paint and answer between them.
-      for (let index = 0; index < deferred.chunks; index += 1) {
-        const raw: unknown = await db.get(META_STORE, deferredChunkKey(index));
-        const chunk = storedDeferredChunkSchema.safeParse(raw);
-        if (!chunk.success) throw new SyncRowError(null, null, chunk.error);
-        const { collection, items } = chunk.data;
-        yield {
-          collection,
-          items: items.filter(
-            (item) => !changed.has(rowPrimaryKey(collection, readRowId(item) ?? "")),
-          ),
-        };
-      }
-      yield* changes;
-    },
-
-    async saveDeferredChunk({ collection, items }): Promise<void> {
-      const db = await getDb();
-      const key = deferredChunkKey(deferredChunks);
-      deferredChunks += 1;
-      await db.put(META_STORE, { key, collection, items });
-    },
-
-    async finishDeferred(collections): Promise<void> {
-      const db = await getDb();
-      const tx = db.transaction(META_STORE, "readwrite");
-      const existing: unknown = await tx.store.get(META_STATE_KEY);
-      if (isPlainRecord(existing)) {
-        await tx.store.put({
-          ...existing,
-          deferred: { collections: [...collections], chunks: deferredChunks },
-        });
-      }
-      await tx.done;
-    },
-
     async saveSnapshot(input): Promise<void> {
       const db = await getDb();
       const tx = db.transaction([META_STORE, ROWS_STORE], "readwrite");
@@ -372,10 +304,6 @@ export function createIndexedDbSyncStorage(
       const existing = parseMetaState(existingRaw);
       const nextRole =
         input.role !== undefined ? input.role : existing.success ? existing.data.role : null;
-      const deferredKeys = (await metaStore.getAllKeys()).filter(
-        (key) => typeof key === "string" && key.startsWith(META_DEFERRED_PREFIX),
-      );
-      deferredChunks = 0;
 
       // Clear incremental deltas and store the snapshot as a single bulk record for fast 10k-row persistence & hydration.
       const snapshotPayload: Record<string, Record<string, unknown>[]> = {};
@@ -384,7 +312,7 @@ export function createIndexedDbSyncStorage(
       }
       await Promise.all([
         rowsStore.clear(),
-        ...deferredKeys.map((key) => metaStore.delete(key)),
+        clearDeferred(metaStore),
         metaStore.put({
           key: META_SNAPSHOT_KEY,
           collections: snapshotPayload,

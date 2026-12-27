@@ -25,6 +25,7 @@ const seedTasksInputSchema = z.object({
   nested: z.boolean().optional(),
   labels: z.boolean().optional(),
   extraLabels: z.number().int().min(0).max(498).optional(),
+  comments: z.number().int().min(0).max(100_000).optional(),
 });
 
 const STATUS_CYCLE = [
@@ -46,6 +47,63 @@ function bulkTaskId(number: number) {
   return `01930000-0000-7000-8000-${String(number).padStart(12, "0")}`;
 }
 
+const COMMENT_WORDS =
+  "the payment export failed again after settlement because `refund_id` was missing so we retry once and log it before release".split(
+    " ",
+  );
+
+/** Text of about 500 characters that differs from comment to comment, so nothing compresses it away. */
+function bulkCommentBody(index: number): string {
+  let body = `Comment ${String(index)}:`;
+  let seed = index * 7_919 + 17;
+  const length = 200 + (seed % 600);
+  while (body.length < length) {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    body += ` ${COMMENT_WORDS[seed % COMMENT_WORDS.length] ?? ""}`;
+  }
+  return body;
+}
+
+/** Threads of one to four comments spread over all Tasks, 2.5 comments each on average. */
+function seedBulkComments(
+  sql: DurableObjectStorage["sql"],
+  input: {
+    readonly comments: number;
+    readonly tasks: number;
+    readonly authorIds: readonly string[];
+    readonly now: number;
+  },
+): void {
+  let threadId = "";
+  let repliesLeft = 0;
+  let threads = 0;
+  for (let index = 1; index <= input.comments; index += 1) {
+    const id = `01940000-0000-7000-8000-${String(index).padStart(12, "0")}`;
+    if (repliesLeft === 0) {
+      threadId = id;
+      repliesLeft = threads % 4;
+      threads += 1;
+      sql.exec(
+        "INSERT INTO task_comment_threads (id, task_id) VALUES (?, ?)",
+        id,
+        bulkTaskId((threads % input.tasks) + 1),
+      );
+    } else {
+      repliesLeft -= 1;
+    }
+    sql.exec(
+      `INSERT INTO task_comments (id, thread_id, body, author_id, author_name, via, created_at)
+       VALUES (?, ?, ?, ?, 'Benchmark member', ?, ?)`,
+      id,
+      threadId,
+      bulkCommentBody(index),
+      input.authorIds[index % input.authorIds.length] ?? "test-owner",
+      index % 5 === 0 ? "Codex" : null,
+      input.now - (input.comments - index) * 1_000,
+    );
+  }
+}
+
 export class WorkspaceStore extends BaseServerWorkspaceStore {
   async seedBulkTasksForTest(input: {
     readonly workspaceId: string;
@@ -55,6 +113,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     readonly nested?: boolean | undefined;
     readonly labels?: boolean | undefined;
     readonly extraLabels?: number | undefined;
+    readonly comments?: number | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -173,6 +232,13 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           );
         }
       }
+
+      seedBulkComments(sql, {
+        comments: input.comments ?? 0,
+        tasks: input.count,
+        authorIds: input.ownerAccountIds,
+        now,
+      });
 
       sql.exec(
         "INSERT INTO ws_counters (name, value) VALUES ('task_number', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",

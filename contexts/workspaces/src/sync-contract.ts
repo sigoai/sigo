@@ -180,6 +180,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_deferred">;
       collections: z.ZodArray<z.ZodString>;
+      totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_end">;
@@ -222,6 +223,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
   z.object({
     type: z.literal("snapshot_deferred"),
     collections: z.array(z.string().min(1)).min(1),
+    totalCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("snapshot_end"),
@@ -252,6 +254,15 @@ export const workspaceSyncInputSchema: z.ZodObject<{
   sinceSeq: z.number().int().min(0),
 });
 export type WorkspaceSyncInput = z.infer<typeof workspaceSyncInputSchema>;
+
+export const workspacePullInputSchema: z.ZodObject<{
+  sinceSeq: z.ZodNumber;
+  withoutDeferred: z.ZodOptional<z.ZodLiteral<true>>;
+}> = workspaceSyncInputSchema.extend({
+  /** Leaves the deferred collections out of a snapshot. A replica that asks so is incomplete. */
+  withoutDeferred: z.literal(true).optional(),
+});
+export type WorkspacePullInput = z.infer<typeof workspacePullInputSchema>;
 
 export const workspaceMutateInputSchema: z.ZodObject<{
   mutationId: z.ZodString;
@@ -367,7 +378,7 @@ export type WorkspaceSyncContract = {
     typeof workspaceMutateInputSchema,
     typeof workspaceMutateOutputSchema
   >;
-  readonly pull: SyncProcedure<typeof workspaceSyncInputSchema, typeof workspacePullOutputSchema>;
+  readonly pull: SyncProcedure<typeof workspacePullInputSchema, typeof workspacePullOutputSchema>;
   readonly query: SyncProcedure<
     typeof workspaceQueryInputSchema,
     typeof workspaceQueryOutputSchema
@@ -380,7 +391,7 @@ export const workspaceSyncContract: WorkspaceSyncContract = {
   // events are validated explicitly with `workspaceSyncEventSchema` at both send and receive boundaries.
   sync: syncBase.input(workspaceSyncInputSchema).output(type<WorkspaceSyncStream>()),
   mutate: syncBase.input(workspaceMutateInputSchema).output(workspaceMutateOutputSchema),
-  pull: syncBase.input(workspaceSyncInputSchema).output(workspacePullOutputSchema),
+  pull: syncBase.input(workspacePullInputSchema).output(workspacePullOutputSchema),
   query: syncBase.input(workspaceQueryInputSchema).output(workspaceQueryOutputSchema),
 };
 

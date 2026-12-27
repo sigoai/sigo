@@ -178,11 +178,16 @@ const MIG_9_RECORD_CONTRACT_VERSION: Migration = Migration {
     ",
 };
 
-// A Task view reads its discussion without scanning every comment of the Workspace.
+// A Task view reads its discussion without scanning every comment of the Workspace. Comments have no
+// number, so they no longer take part in the index of numbers.
 const MIG_10_INDEX_TASK_COMMENTS: Migration = Migration {
     version: 10,
     name: "index_task_comments",
     sql: "
+        DROP INDEX replica_entity_number;
+        CREATE INDEX replica_entity_number
+          ON replica_entities(scope_id, workspace_id, collection, number)
+          WHERE number IS NOT NULL;
         CREATE INDEX replica_comment_threads_by_task
           ON replica_entities(scope_id, workspace_id, json_extract(data, '$.taskId'))
           WHERE collection = 'task_comment_threads';

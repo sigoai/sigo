@@ -44,6 +44,7 @@ export const syncEventSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_deferred">;
       collections: z.ZodArray<z.ZodString>;
+      totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_end">;
@@ -81,6 +82,7 @@ export const syncEventSchema: z.ZodDiscriminatedUnion<
   z.object({
     type: z.literal("snapshot_deferred"),
     collections: z.array(z.string().min(1)).min(1),
+    totalCount: z.number().int().min(0),
   }),
   z.object({
     type: z.literal("snapshot_end"),

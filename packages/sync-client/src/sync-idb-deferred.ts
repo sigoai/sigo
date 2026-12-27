@@ -1,0 +1,127 @@
+import type { IDBPDatabase } from "idb";
+
+import {
+  BY_COLLECTION_INDEX,
+  META_DEFERRED_PREFIX,
+  META_STATE_KEY,
+  META_STORE,
+  ROWS_STORE,
+  isPlainRecord,
+  rowPrimaryKey,
+  storedDeferredChunkSchema,
+  storedDeferredSchema,
+  storedRowRecordSchema,
+} from "./sync-idb-schema.ts";
+import { readRowId, SyncRowError } from "./sync-row-error.ts";
+
+// Persistence of the collections that a first view does not need (ADR-0112). Each arriving chunk is
+// a record of its own, so neither storing nor reading them holds the page for long.
+
+/** Some rows of one deferred collection. */
+export interface SyncDeferredRows {
+  readonly collection: string;
+  readonly items: readonly unknown[];
+}
+
+export interface SyncDeferredStorage {
+  /** Reads the rows of the collections that `loadInitialState` named as deferred, in parts. */
+  readDeferred(): AsyncIterable<SyncDeferredRows>;
+  saveDeferredChunk(input: SyncDeferredRows): Promise<void>;
+  /** States that every chunk of these collections is stored. */
+  finishDeferred(collections: readonly string[]): Promise<void>;
+}
+
+interface MetaStoreWriter {
+  getAllKeys(): Promise<IDBValidKey[]>;
+  delete(key: string): Promise<void>;
+}
+
+function chunkKey(index: number): string {
+  return `${META_DEFERRED_PREFIX}${String(index)}`;
+}
+
+export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncDeferredStorage & {
+  /** Drops the chunks of the previous snapshot in the transaction that replaces it. */
+  clearDeferred(metaStore: MetaStoreWriter): Promise<void>;
+} {
+  let chunks = 0;
+
+  async function readStored(db: IDBPDatabase) {
+    const state: unknown = await db.get(META_STORE, META_STATE_KEY);
+    return storedDeferredSchema.safeParse(isPlainRecord(state) ? state["deferred"] : undefined)
+      .data;
+  }
+
+  async function readChanges(db: IDBPDatabase, collection: string) {
+    const keys: string[] = [];
+    const items: unknown[] = [];
+    const rows: unknown[] = await db.getAllFromIndex(ROWS_STORE, BY_COLLECTION_INDEX, collection);
+    for (const raw of rows) {
+      const row = storedRowRecordSchema.safeParse(raw);
+      if (!row.success) throw new SyncRowError(collection, readRowId(raw), row.error);
+      keys.push(row.data.pk);
+      if (row.data.op !== "delete" && row.data.item !== null) items.push(row.data.item);
+    }
+    return { keys, items };
+  }
+
+  return {
+    async *readDeferred() {
+      const db = await getDb();
+      const stored = await readStored(db);
+      if (!stored) return;
+
+      const changedKeys = new Set<string>();
+      const changes: SyncDeferredRows[] = [];
+      for (const collection of stored.collections) {
+        const { keys, items } = await readChanges(db, collection);
+        for (const key of keys) changedKeys.add(key);
+        changes.push({ collection, items });
+      }
+      for (let index = 0; index < stored.chunks; index += 1) {
+        const raw: unknown = await db.get(META_STORE, chunkKey(index));
+        // A new snapshot replaces the chunks while they are read. It brings every row itself.
+        if (raw === undefined && !(await readStored(db))) return;
+        const chunk = storedDeferredChunkSchema.safeParse(raw);
+        if (!chunk.success) throw new SyncRowError(null, null, chunk.error);
+        const { collection, items } = chunk.data;
+        yield {
+          collection,
+          items: items.filter(
+            (item) => !changedKeys.has(rowPrimaryKey(collection, readRowId(item) ?? "")),
+          ),
+        };
+      }
+      yield* changes;
+    },
+
+    async saveDeferredChunk({ collection, items }) {
+      const db = await getDb();
+      const key = chunkKey(chunks);
+      chunks += 1;
+      await db.put(META_STORE, { key, collection, items });
+    },
+
+    async finishDeferred(collections) {
+      const db = await getDb();
+      const tx = db.transaction(META_STORE, "readwrite");
+      const state: unknown = await tx.store.get(META_STATE_KEY);
+      if (isPlainRecord(state)) {
+        await tx.store.put({ ...state, deferred: { collections: [...collections], chunks } });
+      }
+      await tx.done;
+    },
+
+    async clearDeferred(metaStore) {
+      chunks = 0;
+      const keys = await metaStore.getAllKeys();
+      await Promise.all(
+        keys.map((key) =>
+          typeof key === "string" && key.startsWith(META_DEFERRED_PREFIX)
+            ? metaStore.delete(key)
+            : undefined,
+        ),
+      );
+    },
+  };
+}

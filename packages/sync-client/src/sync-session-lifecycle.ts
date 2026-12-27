@@ -48,7 +48,7 @@ async function rejectOutdatedMutations(
   return current;
 }
 
-/** Lets the first view paint before the main thread takes more work. */
+/** Lets the page paint and answer before the main thread takes more work. */
 function whenIdle(): Promise<void> {
   const requestIdle: unknown = Reflect.get(globalThis, "requestIdleCallback");
   return new Promise((resolve) => {
@@ -57,7 +57,7 @@ function whenIdle(): Promise<void> {
   });
 }
 
-/** Loads the collections that the first view did not wait for. */
+/** Loads the collections that the first view did not wait for, while the session already syncs. */
 async function hydrateDeferred(
   runtime: SyncSessionRuntime,
   storage: SyncStoragePort,
@@ -70,18 +70,22 @@ async function hydrateDeferred(
   try {
     await whenIdle();
     for await (const { collection, items } of storage.readDeferred()) {
+      await whenIdle();
       if (runtime.closed || runtime.revoked) return;
-      invalid = reloads.get(collection)?.add(items) ?? invalid;
+      const problem = reloads.get(collection)?.add(items);
+      invalid ??= problem;
     }
     for (const reload of reloads.values()) reload?.finish();
   } catch (error) {
-    if (error instanceof SyncRowError) invalid = error;
-    // Otherwise the store became unreadable. Either way the Service has the rows.
-    runtime.needsCollectionSnapshot = true;
+    // Reading fails on a closing database too, which needs nothing.
+    if (!(error instanceof SyncRowError)) return;
+    invalid = error;
   }
-  if (!invalid) return;
-  runtime.needsCollectionSnapshot = true;
+  if (!invalid || runtime.closed || runtime.revoked) return;
   runtime.reportProtocolError(invalid, "replica");
+  // The Service has every row: ask for the whole snapshot, on a new connection if one is open.
+  runtime.needsCollectionSnapshot = true;
+  runtime.activeSocket?.close(1000, "replica_incomplete");
 }
 
 export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<void> {
@@ -130,7 +134,7 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
   runtime.notifySession();
   runtime.resolveLocalReady();
   if (storage && deferred.length > 0 && !runtime.closed && !runtime.revoked) {
-    await hydrateDeferred(runtime, storage, deferred);
+    void hydrateDeferred(runtime, storage, deferred);
   }
 }
 

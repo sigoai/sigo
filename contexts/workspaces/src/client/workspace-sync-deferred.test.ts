@@ -43,8 +43,8 @@ function createNotesModule(): WorkspaceContentModule {
         return null;
       },
     },
-    readSnapshot: (tx) => [
-      { collection: "notes", deferred: true, items: tx.all("SELECT id, text FROM nte_rows") },
+    readDeferredSnapshot: (tx) => [
+      { collection: "notes", items: tx.all("SELECT id, text FROM nte_rows") },
     ],
   };
 }
@@ -98,7 +98,7 @@ async function openWorkspace() {
           .map(({ text }) => text),
     };
   };
-  return { harness, write, open };
+  return { harness, indexedDB, write, open };
 }
 
 /** Delivers the first note and holds back everything after it until `release`. */
@@ -237,4 +237,35 @@ it("does not let stored rows cover a change that arrives while they load", async
   stop();
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(follower.notes().toSorted()).toEqual(["one, newer", "two"]);
+});
+
+it("asks the Service for everything again when a stored row cannot be read", async () => {
+  const f = await openWorkspace();
+  const first = f.open();
+  await expect.poll(() => first.session.getStatus()).toBe("synced");
+  await first.session.waitForOutboxIdle();
+  first.session.close();
+
+  const [replica] = await f.indexedDB.databases();
+  const db = await new Promise<IDBDatabase>((resolve) => {
+    const request = f.indexedDB.open(replica?.name ?? "");
+    request.addEventListener("success", () => resolve(request.result));
+  });
+  const write = db.transaction("meta", "readwrite");
+  write
+    .objectStore("meta")
+    .put({ key: "deferred:0", collection: "notes", items: [{ id: "n1", text: 1 }] });
+  await new Promise((resolve) => write.addEventListener("complete", resolve));
+  db.close();
+
+  const problems: unknown[] = [];
+  const second = f.open({
+    onProtocolError: ({ source, collection, entityId }) =>
+      problems.push({ source, collection, entityId }),
+  });
+  await second.session.localReady;
+  expect(second.items()).toBe(1);
+  await expect.poll(() => second.notes().toSorted()).toEqual(["one", "two"]);
+  expect(problems).toEqual([{ source: "replica", collection: "notes", entityId: "n1" }]);
+  await expect.poll(() => second.session.getStatus()).toBe("synced");
 });

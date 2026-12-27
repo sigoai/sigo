@@ -86,6 +86,22 @@ pub(super) fn read_task_checkpoint(
     .map_err(StoreError::from)
 }
 
+/// The cursor of a replica that holds everything. `None` for one that needs a snapshot.
+pub(super) fn read_whole_checkpoint(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+) -> Result<Option<i64>, StoreError> {
+    conn.query_row(
+        "SELECT seq FROM replica_sync
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND needs_content_snapshot = 0",
+        params![scope_id, workspace_id.as_str()],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
 pub(super) fn write_task_checkpoint(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,

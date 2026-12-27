@@ -119,6 +119,8 @@ impl WorkspaceReplicaManager {
             .await?;
         self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
+        self.wait_for_whole_replica(&store, &credential, &guard.key, &workspace_id)
+            .await?;
         let task_id = task_id?;
         if number.is_some() == task_id.is_some() {
             return Err(ReplicaError::usage(

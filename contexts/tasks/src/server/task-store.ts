@@ -323,15 +323,13 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
               WHERE ${taskCompletionEventPredicate}`)
             .map((raw) => taskCompletionSchema.parse(raw)),
         },
-        // The Task list is ready before the comments arrive (ADR-0112).
-        {
-          collection: TASK_COMMENT_THREADS_COLLECTION,
-          deferred: true,
-          items: readTaskCommentThreads(tx),
-        },
-        { collection: TASK_COMMENTS_COLLECTION, deferred: true, items: readTaskComments(tx) },
       ];
     },
+    // The Task list is ready before the comments arrive (ADR-0112).
+    readDeferredSnapshot: (tx) => [
+      { collection: TASK_COMMENT_THREADS_COLLECTION, items: readTaskCommentThreads(tx) },
+      { collection: TASK_COMMENTS_COLLECTION, items: readTaskComments(tx) },
+    ],
     hooks: {
       onWorkspaceInitialized: async (ctx) => {
         await ctx.runSystemTransaction((txCtx) => {

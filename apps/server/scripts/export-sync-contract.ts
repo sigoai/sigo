@@ -6,9 +6,9 @@ import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceMutateInputSchema,
   workspaceMutateOutputSchema,
+  workspacePullInputSchema,
   workspacePullOutputSchema,
   workspaceSyncEventSchema,
-  workspaceSyncInputSchema,
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -85,7 +85,7 @@ export function exportWorkspaceSyncContract(): {
       mutations,
       rpc: {
         pull: {
-          input: toJsonSchema(workspaceSyncInputSchema),
+          input: toJsonSchema(workspacePullInputSchema),
           result: toJsonSchema(workspacePullOutputSchema),
         },
         mutate: {

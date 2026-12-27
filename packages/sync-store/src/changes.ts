@@ -51,7 +51,7 @@ export function syncChangeFor(
 
 export interface SyncSnapshotCollection {
   readonly collection: string;
-  /** Sent after every other collection, because a first view does not need it. */
+  /** A first view does not need it, so it is sent after the others. The caller orders them. */
   readonly deferred?: true | undefined;
   readonly items: unknown[];
 }
@@ -196,13 +196,4 @@ export function readRecordedMutation(
     changes: changes.success ? changes.data : [],
     deduplicated: true,
   };
-}
-
-export function sortSnapshotCollections(
-  collections: readonly SyncSnapshotCollection[],
-): SyncSnapshotCollection[] {
-  return [
-    ...collections.filter(({ deferred }) => !deferred),
-    ...collections.filter(({ deferred }) => deferred),
-  ];
 }

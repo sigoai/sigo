@@ -108,18 +108,9 @@ pub struct WorkspaceChangeRecord {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum WorkspaceSnapshotPhase {
-    Open,
-    Closed,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceSnapshotCollection {
     pub collection: String,
-    #[serde(default)]
-    pub phase: Option<WorkspaceSnapshotPhase>,
     pub items: Vec<Value>,
 }
 
@@ -202,9 +193,13 @@ pub enum WorkspaceSyncEvent {
     },
     SnapshotChunk {
         collection: String,
-        #[serde(default)]
-        phase: Option<WorkspaceSnapshotPhase>,
         items: Vec<Value>,
+    },
+    /// Everything before this is what a first view needs. `total_count` rows of other collections
+    /// follow, which `SnapshotStart` did not count.
+    #[serde(rename_all = "camelCase")]
+    SnapshotDeferred {
+        total_count: i64,
     },
     SnapshotEnd {
         seq: i64,
@@ -253,6 +248,17 @@ struct OrpcErrorBody {
 #[serde(rename_all = "camelCase")]
 struct PullInput {
     since_seq: i64,
+    without_deferred: bool,
+}
+
+impl PullInput {
+    /// Asks for what a first view needs. The rest, such as every comment, comes over the live stream.
+    fn first_view(since_seq: i64) -> Self {
+        Self {
+            since_seq,
+            without_deferred: true,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -555,7 +561,12 @@ impl ServiceClient {
         since_seq: i64,
     ) -> ServiceResult<WorkspacePullOutput> {
         let response = self
-            .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
+            .send_sync_rpc(
+                bearer,
+                workspace_id,
+                "pull",
+                &PullInput::first_view(since_seq),
+            )
             .await?;
         parse_orpc_response(response).await
     }
@@ -570,7 +581,12 @@ impl ServiceClient {
         since_seq: i64,
     ) -> ServiceResult<StreamedPull> {
         let response = self
-            .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
+            .send_sync_rpc(
+                bearer,
+                workspace_id,
+                "pull",
+                &PullInput::first_view(since_seq),
+            )
             .await?;
         let status = response.status().as_u16();
         if status == 401 {
