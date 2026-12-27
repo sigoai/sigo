@@ -127,9 +127,9 @@ pub mod runtime {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.runtime.v1.rs"));
 
-        impl std::fmt::Debug for AuthorizeRelayRequestOutput {
+        impl std::fmt::Debug for AuthorizeRelayRequestResponse {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("AuthorizeRelayRequestOutput([REDACTED])")
+                f.write_str("AuthorizeRelayRequestResponse([REDACTED])")
             }
         }
     }
