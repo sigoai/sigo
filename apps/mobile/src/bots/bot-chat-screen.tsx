@@ -31,7 +31,6 @@ import { BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
 import { BotConnectorsSection } from "./bot-connectors-section.tsx";
 import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
-import { unreadTasks } from "./bot-home-tab-content.tsx";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
