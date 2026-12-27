@@ -8,24 +8,26 @@ use test_support::Boundary;
 
 mod format;
 mod messages;
+mod notices;
 mod rpc;
 mod store;
 mod telegram;
 
+pub use notices::{DecisionNotice, NoticeSource};
 pub use telegram::Telegram;
 
 use sigo_store::{Migration, SchemaPlan, SqliteStore};
 use sigo_types::{
     BoxFuture,
     error::{DomainError, ErrorKind},
-    id::{BotId, OperationId, TurnId},
+    id::{BotId, DecisionCardId, OperationId, TurnId},
     secret::SecretString,
     time::Clock,
 };
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use store::{Connection, Store};
 use tokio::{
-    sync::{Mutex, Notify},
+    sync::{Mutex, Notify, watch},
     task::JoinHandle,
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -48,6 +50,18 @@ pub trait Host: Send + Sync {
     fn bot_exists<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
     fn acquire_lease(&self) -> Box<dyn Send + Sync>;
     fn changed(&self);
+    fn answer<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+        version: u32,
+        text: &'a str,
+    ) -> BoxFuture<'a, Result<bool>>;
+    fn decision_link<'a>(
+        &'a self,
+        bot: &'a BotId,
+        card: &'a DecisionCardId,
+    ) -> BoxFuture<'a, Option<String>>;
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
@@ -114,6 +128,7 @@ impl From<Error> for DomainError {
 }
 
 pub struct Lifecycle {
+    pub notices: watch::Receiver<Vec<DecisionNotice>>,
     pub tracker: TaskTracker,
     pub stop: CancellationToken,
 }
@@ -128,6 +143,7 @@ struct Context {
     telegram: Telegram,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
+    notices: watch::Receiver<Vec<DecisionNotice>>,
     tracker: TaskTracker,
     stop: CancellationToken,
 }
@@ -154,6 +170,7 @@ impl ChatApps {
             telegram,
             clock,
             host,
+            notices: lifecycle.notices,
             tracker: lifecycle.tracker,
             stop: lifecycle.stop,
         });
@@ -283,6 +300,7 @@ impl Context {
                         .await?
                 {
                     self.host.changed();
+                    wake.notify_one();
                 }
                 continue;
             };
@@ -314,6 +332,12 @@ impl Context {
             {
                 continue;
             }
+            if self
+                .reply_to_notice(connection, update.update_id, &message)
+                .await?
+            {
+                continue;
+            }
             // The Bot records this operation ID with the message itself, including when
             // it steers an active turn. A crash before the receipt commits replays that turn.
             let operation = format!("telegram:{}:{}", connection.id, update.update_id)
@@ -338,11 +362,39 @@ impl Context {
     }
     async fn deliver(&self, connection: &Connection, wake: &Notify) {
         let mut next_typing = tokio::time::Instant::now();
+        let mut notices = self.notices.clone();
+        let mut check_notices = true;
         loop {
+            if check_notices || notices.has_changed().unwrap_or(false) {
+                check_notices = false;
+                let active = notices
+                    .borrow_and_update()
+                    .iter()
+                    .filter(|notice| notice.bot == connection.bot)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if let Err(error) = self.flush_notices(connection, active).await {
+                    check_notices = true;
+                    let delay = match error {
+                        Error::RateLimited(delay) => delay,
+                        _ => Duration::from_millis(500),
+                    };
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
+            }
             match self.flush(connection, &mut next_typing).await {
                 Ok(false) => {
                     next_typing = tokio::time::Instant::now();
-                    wake.notified().await;
+                    tokio::select! {
+                        () = wake.notified() => check_notices = true,
+                        changed = notices.changed() => {
+                            if changed.is_err() {
+                                return;
+                            }
+                            check_notices = true;
+                        }
+                    }
                 }
                 Err(Error::RateLimited(delay)) => tokio::time::sleep(delay).await,
                 Ok(true) | Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
@@ -473,6 +525,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 2,
                 name: "telegram_reply_parts",
                 sql: include_str!("outbox.sql"),
+            },
+            Migration {
+                version: 3,
+                name: "telegram_decision_notices",
+                sql: include_str!("notices.sql"),
             },
         ],
     }

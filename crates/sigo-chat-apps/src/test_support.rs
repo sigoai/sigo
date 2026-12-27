@@ -199,7 +199,7 @@ impl Api {
                     return;
                 }
                 state.sent.push(input);
-                json!({"message_id": 1})
+                json!({"message_id": state.sent.len()})
             }
             _ => {
                 let _ = reader

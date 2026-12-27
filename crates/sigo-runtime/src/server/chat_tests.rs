@@ -1,3 +1,5 @@
+mod notices;
+
 use super::{
     Arc, MuxSession, PathBuf, RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle,
     SessionOptions, SessionRole, UnixStream, serve_runtime_unix_stream_with_lifecycle,
@@ -39,11 +41,15 @@ impl Runtime {
         clock: Arc<FakeClock>,
         model: Option<Arc<dyn ModelAccessPort>>,
     ) -> Self {
-        let (server, client) = UnixStream::pair().unwrap();
         let mut lifecycle = RuntimeLifecycle::new();
         lifecycle.telegram = Some(telegram.client());
         lifecycle.clock = Some(clock);
         lifecycle.model = model;
+        Self::start_with_lifecycle(state_dir, lifecycle)
+    }
+
+    fn start_with_lifecycle(state_dir: PathBuf, lifecycle: RuntimeLifecycle) -> Self {
+        let (server, client) = UnixStream::pair().unwrap();
         let task = tokio::spawn(serve_runtime_unix_stream_with_lifecycle(
             server,
             RuntimeHostConfig {
