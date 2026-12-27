@@ -29,7 +29,6 @@ use crate::snapshots::crypto::{
     load_or_create_snapshot_key, sha256_hex_str, snapshot_read_token, write_snapshot_key,
 };
 use crate::snapshots::migration::build_migration_bundle;
-use crate::snapshots::migration_helpers::list_proofs_json_for_bot;
 use crate::turns::{bot_document_to_json, bot_item_to_json, bot_summary_to_json};
 
 #[derive(Debug, Default)]
@@ -350,10 +349,8 @@ impl BotSnapshotPublisher {
                             env.kind.as_str(),
                             "turn_finished"
                                 | "bots_updated"
-                                | "task_updated"
                                 | "decision_card_updated"
                                 | "documents_updated"
-                                | "proof_updated"
                                 | "bot_deleted"
                         ),
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
@@ -513,38 +510,12 @@ impl BotSnapshotPublisher {
         let Ok(docs) = self.inner.bots.build_documents(bot_id, &bot).await else {
             return published;
         };
-        let tasks = self
-            .inner
-            .bots
-            .core
-            .task_store
-            .list_tasks(Some(bot_id))
-            .await
-            .unwrap_or_default();
         let cards = self
             .inner
             .bots
             .core
             .turn_store
             .list_decision_cards(bot_id)
-            .await
-            .unwrap_or_default();
-        let delegated = self
-            .inner
-            .bots
-            .core
-            .task_store
-            .list_delegated_answers(bot_id)
-            .await
-            .unwrap_or_default();
-        let bid_for_proofs = bot_id.to_owned();
-        let proofs = self
-            .inner
-            .bots
-            .core
-            .store
-            .sqlite()
-            .read_async(move |conn| list_proofs_json_for_bot(conn, &bid_for_proofs))
             .await
             .unwrap_or_default();
 
@@ -650,10 +621,7 @@ impl BotSnapshotPublisher {
             "items": split.hot_items,
             "archivePages": archive_pages,
             "documents": docs_json,
-            "tasks": tasks,
             "decisionCards": cards,
-            "delegatedAnswers": delegated,
-            "proofs": proofs,
         });
         let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
         let Ok(ciphertext) =
@@ -714,10 +682,10 @@ mod tests {
         assert_eq!(res.hot_items[0]["seq"], 6);
         assert_eq!(res.hot_items[1]["seq"], 7);
         assert_eq!(res.archive_chunks.len(), 3);
-        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v2-page-1-2");
+        assert_eq!(res.archive_chunks[0].page_id.as_str(), "v3-page-1-2");
         assert_eq!(res.archive_chunks[0].from_seq, 1);
         assert_eq!(res.archive_chunks[0].to_seq, 2);
-        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v2-page-3-4");
-        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v2-page-5-5");
+        assert_eq!(res.archive_chunks[1].page_id.as_str(), "v3-page-3-4");
+        assert_eq!(res.archive_chunks[2].page_id.as_str(), "v3-page-5-5");
     }
 }

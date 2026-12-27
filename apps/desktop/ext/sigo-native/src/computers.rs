@@ -40,7 +40,7 @@ pub struct OpenComputerTerminalResult {
     pub snapshot: ComputersSnapshot,
 }
 
-fn resolve_device_label_name() -> String {
+pub(crate) fn resolve_device_label_name() -> String {
     let raw = ["SIGO_COMPUTER_NAME", "HOSTNAME"]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok())

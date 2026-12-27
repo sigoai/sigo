@@ -104,16 +104,13 @@ const snapshot: BotReadSnapshotPlaintext = {
     memoryUpdatedAt: 1,
     memoryUpdatedBy: "user",
     memoryNoteCount: 0,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: [],
   },
   items: [item(4), item(5)],
   archivePages: [pageRef("old", 1, 2), pageRef("recent", 2, 4)],
   documents: [],
-  tasks: [],
   decisionCards: [card],
-  delegatedAnswers: [],
-  proofs: [],
 };
 
 /** The same conversation as `GetBot` returns it. */

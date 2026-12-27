@@ -54,13 +54,13 @@ const entry = (
   over: Parameters<typeof makeFixtureInboxEntry>[0] = {},
 ) => makeFixtureInboxEntry({ terminalId, title: terminalId, state, unread: false, ...over });
 
-const botTask = (
+const question = (
   botId: string,
   state: InboxEntrySliceVm["state"],
   over: Parameters<typeof makeFixtureInboxEntry>[0] = {},
 ) =>
   entry(`task of ${botId}`, state, {
-    target: { kind: "botTask", environmentId: "env-local", botId, taskId: "1" },
+    target: { kind: "botConversation", environmentId: "env-local", botId, taskId: "1" },
     ...over,
   });
 
@@ -391,8 +391,8 @@ test("sidebar agents: every agent once, by what needs you, without plain termina
     entry("t4", "Needs you", { snoozed: true }),
     entry("t5", "Done"),
     entry("t6", "In progress", { pinned: true }),
-    botTask("bot-iris", "Needs you", { spaceName: "Iris" }),
-    botTask("bot-deps", "In progress", { spaceName: "Deps" }),
+    question("bot-iris", "Needs you", { spaceName: "Iris" }),
+    question("bot-deps", "In progress", { spaceName: "Deps" }),
   ]);
   const listed = groups(spaces, inbox);
   expect(listed.map((group) => [group.label, group.count, group.rows.map(says)])).toEqual([
@@ -539,7 +539,7 @@ test("sidebar agents: what cannot be reached is idle, and a Bot that rests is le
   const spaces = makeSpaces({ "space-4": [terminal("t5")] }, { online: false });
   const inbox = inboxOf([
     entry("t5", "Needs you", { environmentId: "tokyo", computerOffline: true }),
-    botTask("bot-pr", "In progress", { spaceName: "PR acceptance" }),
+    question("bot-pr", "In progress", { spaceName: "PR acceptance" }),
   ]);
   const bots = makeFixtureBotsSlice("localOffline", "off", false, false, false);
   const listed = groups(spaces, inbox, {}, bots);

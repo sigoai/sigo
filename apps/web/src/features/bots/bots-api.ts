@@ -1,14 +1,15 @@
-import type { BotDecisionAnswer, CreateBotRequest } from "@sigo/bots/contract";
+import type { CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
 import {
-  botActions,
   botMutationPolicy,
   createBotOnEnvironment,
   botListStatus,
   useAccountBotQueries,
   useBotConversationSubscription,
   useBotMutations,
+  useLocalTaskCards,
   type BotActionTarget,
   type BotsProblem,
+  type LocalTaskReach,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { createPersistedStore } from "@sigo/state";
@@ -16,6 +17,7 @@ import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { useNow } from "../../ui/lib/clock.tsx";
 import {
   fetchDecryptedArchivePage,
   fetchDecryptedBotPresence,
@@ -57,6 +59,9 @@ export function useBotsSidebarHidden() {
   };
 }
 
+/** A stuck link must not leave a click without an answer. */
+const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
+
 function webBotTarget(
   workbench: EnvironmentSession,
   desktopHost: DesktopHost | undefined,
@@ -67,6 +72,7 @@ function webBotTarget(
     environmentId,
     environmentKey: environmentKey(client.target),
     rpc: client.rpc,
+    mutationSignal,
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
       readConversation: (botId) =>
@@ -152,7 +158,10 @@ export function useAccountBotsFrom(
       avoidWake,
     });
   });
-  const { catalogs, entries, problems, retry, retryComputer } = useAccountBotQueries(targets, live);
+  const { catalogs, localTasks, problems, retry, retryComputer } = useAccountBotQueries(
+    targets,
+    live,
+  );
   const unavailable: UnavailableBots[] = [];
   const presenceByEnv = new Map<string, EnvironmentBotPresenceMeta>();
   const bots = targets.flatMap((target, index) => {
@@ -185,109 +194,13 @@ export function useAccountBotsFrom(
   bots.sort((a, b) => b.lastActivityAt - a.lastActivityAt || b.createdAt - a.createdAt);
   return {
     bots,
-    entries,
+    localTasks,
     presenceByEnv,
     unavailable,
     // `unavailable` already speaks for the computers that it names.
     status: botListStatus(catalogs.filter((_catalog, index) => !problems[index])),
     retry,
   };
-}
-
-export function useBotInboxActions() {
-  const workbench = useEnvironmentContext();
-  const desktopHost = useDesktopHost();
-  const queryClient = useQueryClient();
-  const usage = useCloudUsage().data;
-  const actions = (environmentId: string, botId: string) => {
-    const cloud = usage?.environments.find((item) => item.environmentId === environmentId);
-    return botActions(
-      queryClient,
-      {
-        ...webBotTarget(workbench, desktopHost, environmentId),
-        avoidWake: !!cloud && (cloud.state !== "running" || Boolean(usage?.exhausted)),
-      },
-      botId,
-    );
-  };
-
-  const markTaskRead = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      taskId,
-    }: {
-      environmentId: string;
-      botId: string;
-      taskId: string;
-    }) => actions(environmentId, botId).updateTask({ taskId, action: "mark_read" }),
-  });
-
-  const answerCard = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      ...request
-    }: {
-      environmentId: string;
-      botId: string;
-      cardId: string;
-      expectedVersion: number;
-      answer: BotDecisionAnswer;
-      deviceLabel?: string | undefined;
-    }) => actions(environmentId, botId).answer(request),
-  });
-
-  const replyCard = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      ...request
-    }: {
-      environmentId: string;
-      botId: string;
-      cardId: string;
-      text: string;
-    }) =>
-      actions(environmentId, botId).reply({
-        ...request,
-        operationId: `queue_${crypto.randomUUID()}`,
-      }),
-  });
-
-  const openPreview = useMutation({
-    ...botMutationPolicy,
-    mutationFn: ({
-      environmentId,
-      botId,
-      ...request
-    }: {
-      environmentId: string;
-      botId: string;
-      proofId: string;
-      wake?: boolean | undefined;
-    }) => actions(environmentId, botId).preview(request),
-  });
-
-  const fetchProofDiff = ({
-    environmentId,
-    botId,
-    ...request
-  }: {
-    environmentId: string;
-    botId: string;
-    proofId: string;
-    filePath?: string | undefined;
-  }) =>
-    actions(environmentId, botId).diff({
-      proofId: request.proofId,
-      ...(request.filePath !== undefined && { filePath: request.filePath }),
-    });
-
-  return { markTaskRead, answerCard, replyCard, openPreview, fetchProofDiff };
 }
 
 export function useCreateBotMutation(environmentId: string) {
@@ -310,7 +223,18 @@ export function useCreateBotMutation(environmentId: string) {
   });
 }
 
-export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
+/** The computer of a Bot as far as the account knows it, and whether to leave it asleep. */
+export function useBotComputer(environmentId: string) {
+  const usage = useCloudUsage().data;
+  const cloudEnv = usage?.environments.find((env) => env.environmentId === environmentId);
+  const avoidWake = useBotAvoidWake(
+    environmentId,
+    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(usage?.exhausted)),
+  );
+  return { cloudEnv, avoidWake };
+}
+
+function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const client = computerClient(workbench, environmentId);
   const topology = useEnvironmentTopology(client, workbench.host, !cloudAvoidWake);
@@ -323,6 +247,8 @@ export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean) 
   );
 }
 
+const newOperationId = () => `web_${crypto.randomUUID()}`;
+
 export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();
   const desktopHost = useDesktopHost();
@@ -331,19 +257,63 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
     avoidWake,
     includeLiveReplyParts: false,
   });
-  const mutations = useBotMutations(
-    target,
-    botId,
-    subscription.conversation,
-    () => `web_${crypto.randomUUID()}`,
-  );
+  const mutations = useBotMutations(target, botId, subscription.conversation, newOperationId);
   const snapshot = subscription.read?.source === "snapshot" ? subscription.read : undefined;
+  const offline = avoidWake || snapshot !== undefined;
   return {
+    target,
     ...subscription,
     ...mutations,
+    /** How far its Local Tasks can be read and answered now. */
+    tasksReach: { live: !offline && subscription.read?.source === "live", offline },
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
     offlineQueuedCount: snapshot?.presence?.queuedCount ?? 0,
   };
 }
+
+/** The Local Tasks of a Bot whose computer is followed, which also tells of every change to them. */
+export function useBotLocalTasks(
+  environmentId: string,
+  botId: string,
+  {
+    live,
+    offline,
+    computerName,
+    isCloud,
+  }: Pick<LocalTaskReach, "live" | "offline"> & {
+    readonly computerName: string;
+    readonly isCloud: boolean;
+  },
+) {
+  const workbench = useEnvironmentContext();
+  const desktopHost = useDesktopHost();
+  const now = useNow();
+  const target = webBotTarget(workbench, desktopHost, environmentId);
+  const tasks = useLocalTaskCards(
+    target,
+    botId,
+    {
+      live,
+      offline,
+      computer: isCloud ? { kind: "cloud" } : { kind: "own", name: computerName },
+      now,
+    },
+    newOperationId,
+  );
+  const topology = useEnvironmentTopology(
+    computerClient(workbench, environmentId),
+    workbench.host,
+    !offline,
+  );
+  /** Whether the terminal still exists: only then is there something to open. */
+  function hasTerminal({ coreId, terminalId }: CoreTerminalRef): boolean {
+    const core = topology.projection?.directory.cores.find((item) => item.coreId === coreId);
+    return Boolean(core?.terminals.some((terminal) => terminal.terminalId === terminalId));
+  }
+  const place = { environmentId, computer: computerName, live };
+  return { ...tasks, target, place, hasTerminal };
+}
+
+export type BotLocalTasks = ReturnType<typeof useBotLocalTasks>;

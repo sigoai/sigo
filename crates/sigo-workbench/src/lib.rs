@@ -6,8 +6,8 @@
 
 mod catalog;
 mod catalog_service;
-pub use catalog_service::WorkbenchRpcService;
 pub use catalog::{checkout_root, resolve_local_home};
+pub use catalog_service::WorkbenchRpcService;
 mod config;
 mod environment_projection;
 mod layout;

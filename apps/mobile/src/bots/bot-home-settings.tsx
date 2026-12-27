@@ -1,6 +1,10 @@
 // Bot home settings panel: model settings, autonomy level, guardrails, pause, and delete.
-import type { BotAutonomyLevel, BotSummary } from "@sigo/bots/contract";
-import { BOT_AUTONOMY_LEVELS } from "@sigo/bots/contract";
+import {
+  ANSWERING_TITLE,
+  answeringLevels,
+  type BotAutonomyLevel,
+  type BotSummary,
+} from "@sigo/bots/contract";
 import type { FreshStart } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -8,13 +12,8 @@ import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon, Toggle, useSheet } from "../ui/index.ts";
+import { BotAnsweringPage } from "./bot-answering-page.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
-
-const AUTONOMY_LABELS: Record<BotAutonomyLevel, string> = {
-  ask_everything: "Ask everything",
-  routine_questions: "Routine questions",
-  all_except_guardrails: "All except guardrails",
-};
 
 type FailurePlace = "autonomy" | "guardrails" | "actions";
 
@@ -39,6 +38,9 @@ export function BotHomeSettings({
 }) {
   const colors = useThemeColors();
   const freshStartSheet = useSheet();
+  const [answersOpen, setAnswersOpen] = useState(false);
+  /** The level that is being saved. */
+  const [saving, setSaving] = useState<BotAutonomyLevel>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [failure, setFailure] = useState<{ readonly at: FailurePlace; readonly text: string }>();
 
@@ -61,30 +63,54 @@ export function BotHomeSettings({
         {failure.text}
       </Callout>
     );
+  const level = saving ?? bot.autonomyLevel;
+
+  async function changeLevel(next: BotAutonomyLevel) {
+    setSaving(next);
+    await change("autonomy", "change whom an agent asks", () => onUpdateAutonomy(next));
+    setSaving(undefined);
+  }
+
+  if (answersOpen)
+    return (
+      <View testID="bot-home-answers" className="gap-1">
+        <Pressable
+          testID="bot-home-answers-back"
+          accessibilityRole="button"
+          accessibilityLabel="Back to Bot settings"
+          onPress={() => setAnswersOpen(false)}
+          className="min-h-[44px] flex-row items-center gap-1.5"
+        >
+          <Icon accessible={false} name="chevron-back" size={18} color={colors.fg} />
+          <Text accessibilityRole="header" className="text-title font-semibold text-fg">
+            {ANSWERING_TITLE}
+          </Text>
+        </Pressable>
+        <BotAnsweringPage
+          botName={bot.name}
+          level={level}
+          disabled={saving !== undefined}
+          onChange={(next) => void changeLevel(next)}
+        />
+        {failureAt("autonomy")}
+      </View>
+    );
+
   return (
     <View testID="bot-home-settings" className="gap-3">
       {modelSettings}
-      <View className="gap-2 rounded-card bg-surface-card p-3.5">
-        <Text className="text-label font-semibold text-fg-muted">Autonomy level</Text>
-        {BOT_AUTONOMY_LEVELS.map((level) => (
-          <Pressable
-            key={level}
-            testID={`bot-autonomy-${level}`}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: bot.autonomyLevel === level }}
-            onPress={() =>
-              void change("autonomy", "change the autonomy level", () => onUpdateAutonomy(level))
-            }
-            className="min-h-[40px] flex-row items-center justify-between rounded-xl px-2"
-          >
-            <Text className="text-body text-fg">{AUTONOMY_LABELS[level]}</Text>
-            {bot.autonomyLevel === level && (
-              <Icon accessible={false} name="checkmark" size={16} color={colors.accent} />
-            )}
-          </Pressable>
-        ))}
-      </View>
-      {failureAt("autonomy")}
+      <Pressable
+        testID="bot-home-answers-row"
+        accessibilityRole="button"
+        onPress={() => setAnswersOpen(true)}
+        className="min-h-[52px] flex-row items-center gap-2 rounded-card bg-surface-card px-3.5"
+      >
+        <Text className="flex-1 text-body text-fg">{ANSWERING_TITLE}</Text>
+        <Text className="text-body text-fg-muted">
+          {answeringLevels(bot.name).find(({ id }) => id === level)?.label}
+        </Text>
+        <Icon accessible={false} name="chevron-forward" size={14} color={colors.fgSubtle} />
+      </Pressable>
 
       <View className="gap-2 rounded-card bg-surface-card p-3.5">
         <Text className="text-label font-semibold text-fg-muted">Guardrails</Text>

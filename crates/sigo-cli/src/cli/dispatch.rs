@@ -1,13 +1,14 @@
 use super::{
-    AgentCommand, Command, ComputerCommand, DeviceCommand, DocumentCommand, ExplainerCommand,
-    ProjectCommand, SpaceCommand, TaskCommand, TerminalCommand, WorkspaceCommand,
+    AgentCommand, AttemptCommand, Command, ComputerCommand, DeviceCommand, DocumentCommand,
+    ExplainerCommand, ProjectCommand, SpaceCommand, TaskCommand, TerminalCommand, WorkspaceCommand,
 };
 use crate::codes::{ErrorCode, ExitCode};
 use crate::open_place::OpenFlags;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, computer, daemon, device, doctor, document, explainer, explainer_answer,
-    inbox, project, task, terminal, terminal_attach, update, workbench, workspace,
+    account, agent, api, attempt_report, computer, daemon, device, doctor, document, explainer,
+    explainer_answer, inbox, project, task, terminal, terminal_attach, update, workbench,
+    workspace,
 };
 
 pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> ExitCode {
@@ -185,6 +186,9 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
         Command::Document { command } => command.run(output).await,
         Command::Explainer { command } => return command.run(output).await,
         Command::Project { command } => command.run(output).await,
+        Command::Attempt {
+            command: AttemptCommand::Report(args),
+        } => return attempt_report::run(args, output).await,
         Command::Agent { command } => return command.run(output).await,
         Command::Inbox { computer } => return inbox::run_inbox(computer.as_deref(), output).await,
         Command::Doctor { offline } => return doctor::run_doctor(offline, output).await,

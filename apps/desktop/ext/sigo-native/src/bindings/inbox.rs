@@ -1,6 +1,7 @@
 use super::labels::ApprovalState;
 use super::run;
 use nsh_core::prelude::{PropEnum, module};
+pub(crate) mod lending;
 pub(crate) mod snapshot;
 
 use crate::binding_id::JsId;
@@ -9,8 +10,9 @@ use crate::{
     HandoffStateVm, InboxJumpResultVm, InboxTargetVm, ShellError, TerminalTargetVm, inbox,
     operation_approvals,
 };
+use lending::{LendOutcome, LendableVm};
 use nsh_core::prelude::ModuleCx;
-use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId};
+use sigo_types::id::{ApprovalRequestId, BotId, DeviceId, EnvironmentId, OperationId};
 
 #[derive(PropEnum)]
 pub enum InboxMark {
@@ -85,7 +87,7 @@ impl SigoInbox {
         .await?
     }
 
-    /// Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), or a Bot's page.
+    /// Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), a Bot's page, or the card of a Local Task.
     pub async fn open_entry(target: InboxTargetVm) -> Result<InboxJumpResultVm, ShellError> {
         run(|active| async move { active.inbox.open_target_async(&target.into()).await }).await?
     }
@@ -93,6 +95,40 @@ impl SigoInbox {
     /// Ends the program of a terminal, wherever it runs, and takes its entry out of the list.
     pub async fn end_terminal(target: TerminalTargetVm) -> Result<(), ShellError> {
         run(|active| async move { active.inbox.end_terminal_async(&target.into()).await }).await?
+    }
+
+    /// Says whether a terminal can be lent, and to which Bots. It changes nothing.
+    pub async fn check_lendable(target: TerminalTargetVm) -> Result<LendableVm, ShellError> {
+        run(|active| async move { active.inbox.check_lendable(&target.into()).await }).await?
+    }
+
+    /// Lends a terminal. The same operation lends once, so it can be sent again after `unconfirmed`.
+    pub async fn lend_terminal(
+        target: TerminalTargetVm,
+        bot_id: JsId<BotId>,
+        operation_id: JsId<OperationId>,
+    ) -> Result<LendOutcome, ShellError> {
+        run(|active| async move {
+            active
+                .inbox
+                .lend_terminal(&target.into(), bot_id.as_ref(), operation_id.as_ref())
+                .await
+        })
+        .await
+    }
+
+    /// Takes a Lent terminal back. Rejects with what to do when the Computer did not confirm it.
+    pub async fn take_back_terminal(
+        target: TerminalTargetVm,
+        operation_id: JsId<OperationId>,
+    ) -> Result<(), ShellError> {
+        run(|active| async move {
+            active
+                .inbox
+                .take_back_terminal(&target.into(), operation_id.as_ref())
+                .await
+        })
+        .await?
     }
 
     /// Deletes a Bot with what it runs, and closes its page.

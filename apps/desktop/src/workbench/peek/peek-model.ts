@@ -64,7 +64,7 @@ export function resolvePeekStrip(peek: PeekSnapshotVm): PeekStripView {
 
 /**
  * Finds the previous or next Inbox entry relative to the currently peeked terminal so
- * `ArrowUp` / `ArrowDown` in `Observing` mode can browse Inbox rows (Decision 0083). Bot tasks are
+ * `ArrowUp` / `ArrowDown` in `Observing` mode can browse Inbox rows (Decision 0083). Local Tasks are
  * skipped: a peek shows only terminals.
  */
 export function resolveAdjacentInboxTarget(

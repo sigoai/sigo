@@ -54,7 +54,7 @@ pub enum NoLink {
     Failed,
     /// It does not let this device in, or its link is not one that Sigo opens.
     Refused,
-    /// The proof is gone or has nothing to show.
+    /// The result is gone or has nothing to show.
     Gone,
 }
 

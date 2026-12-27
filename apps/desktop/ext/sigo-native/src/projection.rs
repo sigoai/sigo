@@ -15,7 +15,7 @@ use sigo_shell_client::projection_driver::{
     PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
 };
 use sigo_shell_client::{
-    BotTaskTarget, FeatureProblem, InboxTarget, PaneRuntimeInput, TerminalTarget,
+    FeatureProblem, InboxTarget, LocalTaskTarget, PaneRuntimeInput, TerminalTarget,
     WorkbenchProjection,
 };
 use sigo_types::BoxFuture;
@@ -225,7 +225,12 @@ impl From<InboxTarget> for InboxTargetVm {
                 core_id: target.core_id.into(),
                 terminal_id: target.terminal_id.into(),
             },
-            InboxTarget::BotTask(target) => Self::BotTask {
+            InboxTarget::BotConversation(target) => Self::BotConversation {
+                environment_id: target.environment_id.into(),
+                bot_id: target.bot_id.into(),
+                task_id: target.task_id.into(),
+            },
+            InboxTarget::LocalTask(target) => Self::LocalTask {
                 environment_id: target.environment_id.into(),
                 bot_id: target.bot_id.into(),
                 task_id: target.task_id.into(),
@@ -246,11 +251,20 @@ impl From<InboxTargetVm> for InboxTarget {
                 core_id: core_id.into_inner(),
                 terminal_id: terminal_id.into_inner(),
             }),
-            InboxTargetVm::BotTask {
+            InboxTargetVm::BotConversation {
                 environment_id,
                 bot_id,
                 task_id,
-            } => Self::BotTask(BotTaskTarget {
+            } => Self::BotConversation(LocalTaskTarget {
+                environment_id: environment_id.into_inner(),
+                bot_id: bot_id.into_inner(),
+                task_id: task_id.into_inner(),
+            }),
+            InboxTargetVm::LocalTask {
+                environment_id,
+                bot_id,
+                task_id,
+            } => Self::LocalTask(LocalTaskTarget {
                 environment_id: environment_id.into_inner(),
                 bot_id: bot_id.into_inner(),
                 task_id: task_id.into_inner(),
@@ -273,10 +287,7 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
     fn from(s: sigo_shell_client::InboxEntrySlice) -> Self {
         Self {
             target: s.target.into(),
-            bot_avatar: s.bot_avatar.map(|avatar| BotAvatarSliceVm {
-                seed: avatar.seed,
-                tone: avatar.tone,
-            }),
+            bot_avatar: s.bot_avatar.map(Into::into),
             computer_name: s.computer_name,
             computer_offline: s.computer_offline,
             space_name: s.space_name,
@@ -301,6 +312,21 @@ impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
             turn: s.turn,
             request: s.request.map(Into::into),
             permission: s.permission.map(Into::into),
+            loan: s.loan.map(|loan| InboxLoanSliceVm {
+                bot_id: loan.bot_id.into(),
+                bot_name: loan.bot_name,
+                avatar: loan.avatar.into(),
+                answering: loan.answering,
+            }),
+        }
+    }
+}
+
+impl From<sigo_shell_client::BotAvatarSlice> for BotAvatarSliceVm {
+    fn from(avatar: sigo_shell_client::BotAvatarSlice) -> Self {
+        Self {
+            seed: avatar.seed,
+            tone: avatar.tone,
         }
     }
 }

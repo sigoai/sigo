@@ -21,7 +21,6 @@ use sigo_types::id::ModelId;
 
 use crate::presets::truncate_preview;
 use crate::store::{map_item_row, query_bot_by_id};
-use crate::tasks::store::apply_decision_answer_to_task_tx;
 use crate::turns::compaction::CompactionMirrorRecord;
 use crate::turns::provider::BrainMessage;
 use crate::turns::taint::{ToolEffect, compute_intent_hash, sha256_hex};

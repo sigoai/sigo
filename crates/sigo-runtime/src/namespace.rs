@@ -1,4 +1,4 @@
-//! `bots.sqlite` holds five namespaces with one owner each. Their migration ledgers are checked
+//! `bots.sqlite` holds six namespaces with one owner each. Their migration ledgers are checked
 //! one by one here, so drift in one of them fails only the services of that namespace.
 
 use std::path::Path;
@@ -97,7 +97,9 @@ impl BotsDatabase {
                     .await,
             )
         };
-        let [model_access, connectors, routines, skills] = capability_plans();
+        let [tasks, model_access, connectors, routines, skills] = capability_plans();
+        // `sigo-bots` opens Local Tasks itself and answers calls about them with the drift.
+        migrate(tasks).await?;
         Ok(Self {
             model_access: migrate(model_access).await?,
             connectors: migrate(connectors).await?,
@@ -175,8 +177,9 @@ pub(crate) async fn inspect_connectors_async(
 }
 
 /// The namespaces next to `bots`, which opens through its own store.
-pub(crate) fn capability_plans() -> [SchemaPlan; 4] {
+pub(crate) fn capability_plans() -> [SchemaPlan; 5] {
     [
+        sigo_tasks::schema_plan(),
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),

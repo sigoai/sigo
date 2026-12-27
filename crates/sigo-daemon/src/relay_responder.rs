@@ -330,7 +330,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(hello.daemon.unwrap().pid, u64::from(crate::test_support::TEST_PID));
+        assert_eq!(
+            hello.daemon.unwrap().pid,
+            u64::from(crate::test_support::TEST_PID)
+        );
         assert_eq!(hello.degraded.len(), 1);
 
         let _ = disc_tx.send(true);

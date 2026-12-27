@@ -12,6 +12,7 @@ use herdr_client::types::{AgentStatusState, BlockedKind, Terminal, TerminalState
 
 use crate::commands::Listed;
 use crate::keys::KeyFacts;
+use crate::lending::PermissionMode;
 use crate::limits::Reading;
 use crate::log::Source;
 use crate::look::ScreenFacts;
@@ -39,6 +40,8 @@ pub(crate) struct Adapter {
     pub limits: fn(&TerminalFacts, &AdapterPaths, &Path, &CancellationToken) -> Option<Reading>,
     /// Asking for the limits starts a program, so it is done at most this often.
     pub limits_every: Option<Duration>,
+    /// How much the agent does without asking, when this line of its transcript states it.
+    pub permission_mode: fn(&str) -> Option<PermissionMode>,
     /// It reports that it waits, but not for what, so the Inbox reads that from the screen.
     pub asks_silently: bool,
 }
@@ -58,8 +61,29 @@ pub(crate) fn adapter(app: &str) -> Option<&'static Adapter> {
 pub(crate) enum Found {
     Open(Box<Conversation>),
     NotStarted,
-    /// The agent runs, but its conversation cannot be read. One sentence says why.
-    Unreadable(&'static str),
+    /// The agent runs, but its conversation cannot be read.
+    Unreadable(Unreadable),
+}
+
+/// Why the conversation of an agent cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unreadable {
+    /// The version is outside the verified range.
+    NewerThanKnown,
+    /// One sentence says why.
+    Because(&'static str),
+}
+
+impl Unreadable {
+    /// What a client reads.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::NewerThanKnown => {
+                "Sigo does not know this version of the agent yet. You can answer and write here as always."
+            }
+            Self::Because(why) => why,
+        }
+    }
 }
 
 pub(crate) struct Conversation {
@@ -143,10 +167,6 @@ impl VersionRange {
         (self.from..self.below).contains(&[major, minor, patch])
     }
 }
-
-/// What a client reads when a version is outside the verified range.
-pub(crate) const NEWER_THAN_KNOWN: &str =
-    "Sigo does not know this version of the agent yet. You can answer and write here as always.";
 
 /// Where agents and the Host daemon keep files.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

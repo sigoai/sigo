@@ -19,8 +19,6 @@ pub struct BotGuardrailRule {
     pub enabled: bool,
     pub non_delegable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_duration_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
 }
 

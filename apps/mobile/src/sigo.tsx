@@ -18,6 +18,7 @@ import {
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import type { InboxVerification, InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { useNow } from "./inbox/use-now.ts";
+import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
 import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import {
@@ -334,35 +335,50 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           : undefined
       }
     >
-      <MobileAppShell
-        layout={layout}
-        pushFailed={push.failed}
-        signedIn={signedIn}
-        home={home}
-        joinOverlay={workspaceJoinOverlay}
-        rootTitle={mobileRootTitle(nav.tab)}
-        onDismiss={dismissDetail}
-        entries={detailEntries}
-        renderEntry={renderEntry}
-        inlineReply={
-          inlineReply && service ? (
-            <MobileInlineReply
-              service={service}
-              reply={inlineReply}
-              onClose={() => setInlineReply(undefined)}
-              onOpenTerminal={selectTerminalFromHome}
-            />
-          ) : undefined
-        }
-        hasInlineReply={inlineReply !== undefined}
-        emptyDetail={
-          hasDetail ? null : (
-            <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
-              <NoTerminalSelected />
-            </PageStack>
-          )
-        }
-      />
+      <LendingHost
+        service={signedIn ? service : undefined}
+        places={{
+          openTerminal: (reference, title) =>
+            service &&
+            selectTerminalFromHome(
+              terminalLink(service, reference.environmentId, reference),
+              false,
+              title,
+            ),
+          newBot: () => setNav((current) => resetMobileNavigationToTab(current, "bots")),
+          newTerminal: goToSpaces,
+        }}
+      >
+        <MobileAppShell
+          layout={layout}
+          pushFailed={push.failed}
+          signedIn={signedIn}
+          home={home}
+          joinOverlay={workspaceJoinOverlay}
+          rootTitle={mobileRootTitle(nav.tab)}
+          onDismiss={dismissDetail}
+          entries={detailEntries}
+          renderEntry={renderEntry}
+          inlineReply={
+            inlineReply && service ? (
+              <MobileInlineReply
+                service={service}
+                reply={inlineReply}
+                onClose={() => setInlineReply(undefined)}
+                onOpenTerminal={selectTerminalFromHome}
+              />
+            ) : undefined
+          }
+          hasInlineReply={inlineReply !== undefined}
+          emptyDetail={
+            hasDetail ? null : (
+              <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
+                <NoTerminalSelected />
+              </PageStack>
+            )
+          }
+        />
+      </LendingHost>
       {pairing.pending && (
         <Modal visible onRequestClose={pairing.close}>
           <PairScreen

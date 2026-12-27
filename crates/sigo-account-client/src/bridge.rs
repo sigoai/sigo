@@ -548,7 +548,7 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             request_id,
             environment_id: decode_id(&intent.environment_id)?,
             bot_id: decode_id(&intent.bot_id)?,
-            proof_id: decode_id(&intent.proof_id)?,
+            attempt_id: decode_id(&intent.attempt_id)?,
             title: intent.title,
             wake: intent.wake,
         },
@@ -959,18 +959,20 @@ mod tests {
 
     #[test]
     fn open_terminal_accepts_an_implicit_local_target_but_requires_a_terminal() {
-        let frame = |terminal_id: &str, environment_id: &str, core_id: &str| WebToNative {
-            request_id: String::new(),
-            payload: Some(web_to_native::Payload::OpenTerminalPane(
-                sigo_protocol::desktop_bridge::v1::OpenTerminalPaneIntent {
-                    terminal_id: terminal_id.into(),
-                    environment_id: environment_id.into(),
-                    core_id: core_id.into(),
-                    peek: false,
-                },
-            )),
-        }
-        .encode_to_vec();
+        let frame = |terminal_id: &str, environment_id: &str, core_id: &str| {
+            WebToNative {
+                request_id: String::new(),
+                payload: Some(web_to_native::Payload::OpenTerminalPane(
+                    sigo_protocol::desktop_bridge::v1::OpenTerminalPaneIntent {
+                        terminal_id: terminal_id.into(),
+                        environment_id: environment_id.into(),
+                        core_id: core_id.into(),
+                        peek: false,
+                    },
+                )),
+            }
+            .encode_to_vec()
+        };
         assert_eq!(
             decode_bridge_incoming(&frame("t7", "", "")).unwrap(),
             BridgeIncoming::OpenTerminalPane {
@@ -1008,7 +1010,7 @@ mod tests {
                 sigo_protocol::desktop_bridge::v1::OpenLivePreviewIntent {
                     environment_id: "env-1".into(),
                     bot_id: "bot-1".into(),
-                    proof_id: "proof-1".into(),
+                    attempt_id: "attempt-1".into(),
                     title: "Pay page".into(),
                     wake: true,
                 },
@@ -1021,7 +1023,7 @@ mod tests {
                 request_id: Some("r2".parse().unwrap()),
                 environment_id: "env-1".parse().unwrap(),
                 bot_id: "bot-1".parse().unwrap(),
-                proof_id: "proof-1".parse().unwrap(),
+                attempt_id: "attempt-1".parse().unwrap(),
                 title: "Pay page".into(),
                 wake: true,
             }

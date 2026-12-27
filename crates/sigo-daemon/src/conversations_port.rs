@@ -13,7 +13,7 @@ use herdr_client::types::{
 use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
 use sigo_conversations::{CallerContext, CallerConversation, ChatTerminal};
 use sigo_types::BoxFuture;
-use sigo_types::id::EnvironmentId;
+use sigo_types::id::{EnvironmentId, WorkbenchSession};
 use tokio::sync::mpsc;
 
 use sigo_access::AccessManager;
@@ -22,7 +22,7 @@ use sigo_conversations::{
     NativeCallerPane, TerminalFacts, TerminalPort,
 };
 use sigo_environment_store::EnvironmentStore;
-use sigo_inbox::{AgentContext, CallerPane, InboxService};
+use sigo_inbox::{AgentContext, CallerPane, HandlerHolder, InboxService};
 
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::streams::TerminalStreamManager;
@@ -69,6 +69,13 @@ impl ConversationsPort {
         AdapterPaths::new(self.claude_home.clone(), self.state_dir.join(REPORTS))
     }
 
+    /// Who is behind a session: a device, a Bot, or this computer itself.
+    async fn holder(&self, session: &WorkbenchSession) -> HandlerHolder {
+        match session {
+            WorkbenchSession::Bot(name) => HandlerHolder::Bot { name: name.clone() },
+            _ => holder(&self.access, session.device_id().cloned()).await,
+        }
+    }
     async fn native_caller_input_for_peer(&self, peer: &PeerCredentials) -> NativeCallerInput {
         let is_native_unix = peer.origin == PeerOrigin::UnixSocket;
         let Some(link) = EnvironmentStore::new(&self.state_dir)
@@ -96,6 +103,62 @@ impl ConversationsPort {
             input.pane = Some(pane_snapshot(&link.environment_id, &pane));
         }
         input
+    }
+
+    /// The agents that `Agents` lists, with their titles. Bot and Scratch terminals are not in it.
+    pub(crate) async fn agent_terminals(&self) -> Vec<(ChatTerminal, String)> {
+        let inbox = self.inbox.ensure_decorated().await;
+        inbox
+            .map(|inbox| inbox.entries)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| entry.agent.is_some())
+            .map(|entry| {
+                let terminal = ChatTerminal {
+                    environment_id: entry.reference.environment_id,
+                    core_id: entry.reference.core_id,
+                    terminal_id: entry.reference.address,
+                };
+                (terminal, entry.title)
+            })
+            .collect()
+    }
+
+    /// What `Agents` calls a terminal. Empty when it does not list it.
+    pub(crate) async fn agent_title(&self, terminal: &ChatTerminal) -> String {
+        self.agent_terminals()
+            .await
+            .into_iter()
+            .find(|(agent, _)| {
+                agent.core_id == terminal.core_id && agent.terminal_id == terminal.terminal_id
+            })
+            .map(|(_, title)| title)
+            .unwrap_or_default()
+    }
+
+    /// The Remote machine that holds a core. None for a core of this computer.
+    pub(crate) async fn machine_of(&self, terminal: &ChatTerminal) -> Option<String> {
+        if self
+            .streams
+            .find_core_session(&terminal.core_id)
+            .await
+            .is_some()
+        {
+            return None;
+        }
+        for (_, _, session) in self.streams.list_core_sessions().await {
+            let machines = session.machine_list().await.ok();
+            let machine = machines.and_then(|listed| {
+                listed
+                    .machines
+                    .into_iter()
+                    .find(|machine| machine.id == terminal.core_id.as_str())
+            });
+            if let Some(machine) = machine {
+                return Some(machine.name);
+            }
+        }
+        None
     }
 
     /// The core of a live terminal on this computer.
@@ -333,7 +396,7 @@ impl InboxPort for ConversationsPort {
     fn answering<'a>(
         &'a self,
         terminal: &'a ChatTerminal,
-        session_id: &'a sigo_types::id::WorkbenchSession,
+        session_id: &'a WorkbenchSession,
     ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async move {
             let guard: Box<dyn Send + 'a> = Box::new(
@@ -348,10 +411,10 @@ impl InboxPort for ConversationsPort {
     fn typed<'a>(
         &'a self,
         terminal: &'a ChatTerminal,
-        session_id: &'a sigo_types::id::WorkbenchSession,
+        session_id: &'a WorkbenchSession,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let holder = holder(&self.access, session_id.device_id().cloned()).await;
+            let holder = self.holder(session_id).await;
             self.inbox
                 .credit_chat_handler(&terminal.core_id, &terminal.terminal_id, holder);
         })
@@ -362,10 +425,10 @@ impl InboxPort for ConversationsPort {
         terminal: &'a ChatTerminal,
         turn: u64,
         blocked_at: u64,
-        session_id: &'a sigo_types::id::WorkbenchSession,
+        session_id: &'a WorkbenchSession,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            let holder = holder(&self.access, session_id.device_id().cloned()).await;
+            let holder = self.holder(session_id).await;
             self.inbox.credit_chat_handler(
                 &terminal.core_id,
                 &terminal.terminal_id,
@@ -383,23 +446,23 @@ impl InboxPort for ConversationsPort {
 }
 
 impl AccessPort for ConversationsPort {
-    fn may_type<'a>(
-        &'a self,
-        session_id: &'a sigo_types::id::WorkbenchSession,
-    ) -> BoxFuture<'a, bool> {
+    fn may_type<'a>(&'a self, session_id: &'a WorkbenchSession) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             match session_id.device_id().cloned() {
                 Some(id) => self.allow_remote_writes && self.access.is_trusted_async(&id).await,
-                None => matches!(session_id, sigo_types::id::WorkbenchSession::Local),
+                None => matches!(
+                    session_id,
+                    WorkbenchSession::Local | WorkbenchSession::Bot(_)
+                ),
             }
         })
     }
 
-    fn device_name<'a>(
-        &'a self,
-        session_id: &'a sigo_types::id::WorkbenchSession,
-    ) -> BoxFuture<'a, String> {
+    fn device_name<'a>(&'a self, session_id: &'a WorkbenchSession) -> BoxFuture<'a, String> {
         Box::pin(async move {
+            if let WorkbenchSession::Bot(name) = session_id {
+                return name.clone();
+            }
             let Some(device_id) = session_id.device_id().cloned() else {
                 return EnvironmentStore::new(&self.state_dir).computer_name().await;
             };

@@ -157,10 +157,7 @@ impl LayoutScene {
     }
 
     #[wasm_bindgen(js_name = frontTab)]
-    pub fn front_tab(
-        &self,
-        #[wasm_bindgen(js_name = spaceId)] raw_space: &str,
-    ) -> Option<String> {
+    pub fn front_tab(&self, #[wasm_bindgen(js_name = spaceId)] raw_space: &str) -> Option<String> {
         self.inner
             .front_tab_in_space(&raw_space.parse().ok()?)
             .map(ToString::to_string)
@@ -175,10 +172,7 @@ impl LayoutScene {
     }
 
     #[wasm_bindgen(js_name = focusedPane)]
-    pub fn focused_pane(
-        &self,
-        #[wasm_bindgen(js_name = tabId)] raw_tab: &str,
-    ) -> Option<String> {
+    pub fn focused_pane(&self, #[wasm_bindgen(js_name = tabId)] raw_tab: &str) -> Option<String> {
         self.inner
             .focused_pane_in_tab(&raw_tab.parse().ok()?)
             .map(ToString::to_string)

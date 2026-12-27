@@ -1,8 +1,11 @@
 use super::*;
 use crate::store::{BotStore, InsertBotRecord};
-use crate::turn_machine::{TurnEffect, TurnError, TurnEvent, step};
+use crate::turn_machine::{
+    CardStatus, ToolCallStatus, TurnEffect, TurnError, TurnEvent, TurnStatus, step,
+};
 use crate::turns::provider::BrainMessage;
 use sigo_store::ensure_private_dir;
+use sigo_types::id::DecisionCardId;
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
@@ -303,52 +306,84 @@ async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_sta
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[tokio::test]
-async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
-    let dir = std::env::temp_dir().join(format!("sigo-old-run-card-{}", Uuid::new_v4()));
+/// A turn that waits on a card which expires at `10_000`, in a store of its own.
+async fn parked_until_10_000(
+    name: &str,
+) -> (std::path::PathBuf, BotStore, TurnStore, DecisionCardId) {
+    let dir = std::env::temp_dir().join(format!("sigo-{name}-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
     let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
-    // The card names the words of the agent; the command it wants to run was not stored.
-    let payload = serde_json::json!({
-        "title": "Ship", "ruleId": "merge_main", "ruleLabel": "No merge", "runId": "run_1",
-        "actionCommand": "Run tests", "approveKeys": ["1"], "declineKeys": ["esc"],
-    });
-    bot_store
-        .sqlite()
-        .write_async(move |conn| {
-            conn.execute(
-                "INSERT INTO bot_decision_cards
-                    (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
-                 VALUES ('card_1', 'bot_1', 'guardrail', 'i1', 'pending', ?1, 1, 1)",
-                rusqlite::params![payload.to_string()],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-
-    store.reconcile_on_startup(2_000, "Mac").await.unwrap();
-
+    insert_turn(&store, "turn_a", true, 2_000).await;
     let state = store
         .load_bot_durable_state(&"bot_1".parse().unwrap())
         .await
         .unwrap()
         .unwrap();
-    let card = state
-        .cards
-        .iter()
-        .find(|card| card.id.as_str() == "card_1")
+    let event = TurnEvent::ToolCall {
+        turn_id: "turn_a".parse().unwrap(),
+        call_id: "call_a".parse().unwrap(),
+        tool_name: "bot_update_memory".to_owned(),
+        effect: ToolEffect::OwnWrite,
+        args: serde_json::json!({ "content": "x" }),
+        approved_for_call: false,
+        expires_at: Some(10_000),
+    };
+    let effects = step(state, event, UnixMs(3_000)).unwrap().1;
+    store
+        .sqlite
+        .write_async(move |conn| {
+            for effect in &effects {
+                machine::apply_effect_tx(conn, effect)?;
+            }
+            Ok(())
+        })
+        .await
         .unwrap();
-    assert_eq!(card.version, 2);
-    let approve = serde_json::json!({ "decision": "approve", "fullTextOpened": true });
-    assert!(validate_card_answer("guardrail", &card.payload, &approve).is_err());
-    let decline = serde_json::json!({ "decision": "reject" });
-    assert!(validate_card_answer("guardrail", &card.payload, &decline).is_ok());
+    let state = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let card = state.cards[0].id.clone();
+    (dir, bot_store, store, card)
+}
 
-    bot_store.close().await;
+#[tokio::test]
+async fn an_expired_card_ends_its_turn_alike_when_answered_and_at_startup() {
+    let (dir, bots, answered, card) = parked_until_10_000("expired-answered").await;
+    let approve = serde_json::json!({ "decision": "approve" });
+    let outcome = answered
+        .answer_decision_card(&"bot_1".parse().unwrap(), &card, 1, &approve, "Mac", 11_000)
+        .await
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        AnswerCardOutcome::Rejected {
+            reason: "expired",
+            ..
+        }
+    ));
+    let (other_dir, other_bots, restarted, _) = parked_until_10_000("expired-startup").await;
+    restarted.reconcile_on_startup(11_000, "Mac").await.unwrap();
+
+    for store in [&answered, &restarted] {
+        let state = store
+            .load_bot_durable_state(&"bot_1".parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.cards[0].status, CardStatus::Expired);
+        assert_eq!(state.turns[0].progress.status, TurnStatus::Failed);
+        assert_eq!(state.turns[0].progress.finished_at, Some(11_000));
+        assert_eq!(state.tool_calls[0].status, ToolCallStatus::Committed);
+        assert!(state.tool_calls[0].result.as_ref().unwrap().is_error);
+    }
+    bots.close().await;
+    other_bots.close().await;
     let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&other_dir);
 }
 
 #[tokio::test]

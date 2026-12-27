@@ -12,6 +12,7 @@ pub mod host_health;
 pub mod id;
 pub mod patch;
 pub mod peer;
+pub mod report_command;
 pub mod reveal;
 pub mod secret;
 pub mod space_name;

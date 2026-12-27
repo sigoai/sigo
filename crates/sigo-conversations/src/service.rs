@@ -146,12 +146,14 @@ impl Chats {
         Ok(())
     }
 
+    /// With `replace_draft` off it refuses while somebody types another answer.
     pub(crate) async fn answer_request(
         &self,
         session_id: &WorkbenchSession,
         terminal: &ChatTerminal,
         request_id: Result<ChatRequestId, IdError>,
         answers: Result<Vec<ChatQuestionAnswer>, IdError>,
+        replace_draft: bool,
     ) -> Result<(), ChatRefusal> {
         self.may_type(session_id).await?;
         let device = self.access.device_name(session_id).await;
@@ -165,6 +167,7 @@ impl Chats {
                         &request_id.map_err(|_| gone_request())?,
                         answers.as_deref(),
                         &device,
+                        replace_draft,
                     )
                     .await
             })

@@ -16,7 +16,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Chat with a Bot. The decision cards are BotDecisionCard, the same on every platform; Review on Home and a notification open this page with the card in front, so there is no second full-screen card.
+<!-- Chat with a Bot. The decision cards are BotDecisionCard and ReviewCard, the same on every platform; Home shows the same card, and a notification opens this page with the card in front, so there is no second full-screen card (decision 0208).
      The bar and the message box are those of IOSChat. Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
 <main class="{{themeClass}}" aria-label="Chat with Iris" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
@@ -26,6 +26,7 @@ body{margin:0}
         <sc-if value="{{m.mine}}" hint-placeholder-val="{{ false }}"><p style="align-self: flex-end; max-width: 82%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-strong); text-wrap: pretty">{{m.mine}}</p></sc-if>
         <sc-if value="{{m.iris}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 0 4px; text-wrap: pretty">{{m.iris}}</p></sc-if>
         <sc-if value="{{m.card}}" hint-placeholder-val="{{ false }}"><dc-import name="BotDecisionCard" theme="{{theme}}" platform="{{platform}}" kind="{{m.card}}" state="{{m.state}}" cause="{{m.cause}}" hint-size="358px,340px"></dc-import></sc-if>
+        <sc-if value="{{m.review}}" hint-placeholder-val="{{ false }}"><dc-import name="ReviewCard" theme="{{theme}}" platform="{{platform}}" state="{{m.review}}" checks="{{m.checks}}" when="{{m.when}}" revision="{{m.revision}}" hint-size="358px,520px"></dc-import></sc-if>
         <sc-if value="{{m.working}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><span style="background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;">{{m.working}}</span></p></sc-if>
       </sc-for>
       <sc-if value="{{said}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{said}}</p></sc-if>
@@ -105,7 +106,7 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","delivery","deliveryEnd","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","model","modelProblem","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","failure","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","model","modelProblem","answers","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -114,7 +115,7 @@ class Component extends DCLogic {
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
-    // delivery: its card is longer than the screen and opens at its top, deliveryEnd is the same card scrolled to its buttons. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
+    // review: its card is longer than the screen and opens at its top, reviewEnd is the same card scrolled to its buttons. reviewNote: Request changes was pressed. superseded: r1 is a line and r2 is the card. leftover: r1 is accepted, and the Worktree holds more. answers: whom the Bot asks, and what Sigo guarantees. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
     // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
     const state = this.props.state ?? 'guardrail';
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
@@ -133,17 +134,20 @@ class Component extends DCLogic {
       freshUnconfirmed: 'The computer that runs Iris did not confirm it. Check the connection and try again.'
     }[state] ?? '';
     const freshWrong = state === 'freshOutdated' || state === 'freshUnconfirmed', freshWaits = !!freshNotice && !freshWrong;
-    const mine = (t) => ({ mine: t }), iris = (t) => ({ iris: t }), card = (kind, st = 'open', cause = 'task') => ({ card: kind, state: st, cause }), working = (t) => ({ working: t });
+    const mine = (t) => ({ mine: t }), iris = (t) => ({ iris: t }), review = (state, checks = 'unverified') => ({ review: state, checks }), card = (kind, st = 'open', cause = 'none') => ({ card: kind, state: st, cause }), working = (t) => ({ working: t });
     const slow = [mine('The orders page takes a second to open. Can you find out why?'), iris('It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.')];
     const notes = [mine('Write the release notes for 0.2.0 from what was merged.')];
     const guard = [...slow, card('guardrail')];
     const threads = {
       guardrail: guard, menu: guard, tasks: guard, model: guard, modelProblem: notes, note: [...slow, card('guardrail', 'note')], notSent: [...slow, card('guardrail', 'notSent')],
       question: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), card('question')],
-      delivery: [card('delivery')], deliveryEnd: [card('delivery')],
+      review: [review('open')], reviewEnd: [review('open')], reviewNote: [review('note')], reviewOffline: [review('offline')],
+      superseded: [{ ...review('supersededLine'), when: '40m' }, mine('Show the total on the button too.'), iris('Done. I had it checked again, with VoiceOver this time.'), { ...review('open', 'met'), revision: 2 }],
+      leftover: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), review('resolved'), review('leftover')],
+      failure: [mine('Update Vite to 7.2, please.'), card('question', 'open', 'gaveUp')], answers: guard,
       answered: [...slow, card('guardrail', 'resolved'), working('Adding the index')], answeredElsewhere: [...slow, card('guardrail', 'resolvedElsewhere'), working('Adding the index')],
       working: [...notes, working('Reading 14 merged pull requests')], typing: [...notes, working('Reading 14 merged pull requests')],
-      modelError: [...notes, card('failed', 'open', 'model')], interrupted: [mine('Checkout totals round wrong for JPY. Take a look.'), card('failed', 'open', 'interrupted')],
+      modelError: [...notes, card('question', 'open', 'model')], interrupted: [mine('Checkout totals round wrong for JPY. Take a look.'), card('question', 'open', 'interrupted')],
       noModel: notes, signIn: notes, limitReached: notes, keyRejected: notes, connecting: slow, offline: [...slow, card('guardrail', 'resolved')],
       ...Object.fromEntries(['fresh', 'freshStarting', 'freshOffline', 'freshOutdated', 'freshUnconfirmed', 'freshDone'].map((name) => [name, [...slow, card('guardrail', 'resolved')]])),
       freshAnswering: [...slow, card('guardrail', 'resolved'), working('Adding the index')], freshDeciding: [...slow, card('guardrail', 'outsideText')]
@@ -164,7 +168,12 @@ class Component extends DCLogic {
         { label: 'Done', rows: [{ name: 'Fix the Safari pay click', line: 'You accepted it', time: '2d' }, { name: 'Retire the old payment SDK', line: 'You accepted it', time: 'Dec 18' }] }] },
       model: { title: 'Model', text: 'What Iris thinks with, also in its routines.', action: 'Add provider', groups: [{ label: '', rows: [
         state === 'modelProblem' ? { ...deepseek, name: 'DeepSeek', line: 'Key rejected. Replace it, or pick another.', bad: true, on: true } : { ...deepseek, name: 'DeepSeek', line: 'API key', on: true },
-        { who: 'codex', name: 'Codex', line: 'Your ChatGPT plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in to use your Claude plan' }] }] }
+        { who: 'codex', name: 'Codex', line: 'Your ChatGPT plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in to use your Claude plan' }] }] },
+      // The two levels and, right under them, what holds at both. The same words as Bot home on the desk (DeskBotMaterials)
+      answers: { title: 'When an agent asks', text: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.', action: '', groups: [
+        { label: '', rows: [{ name: 'Answer for me', line: 'Iris answers what it can judge and brings you the rest.', on: true }, { name: 'Ask me everything', line: 'Every question of an agent comes to you.' }] },
+        { label: 'Sigo makes sure', rows: [{ name: 'Iris runs no command and writes no file itself' }, { name: 'Only you answer a guardrail' }, { name: 'Iris never allows something from now on' }, { name: 'Iris never stops a terminal you lent' }, { name: 'Every answer is listed in the chat' }] },
+        { label: 'Sigo cannot make sure', rows: [{ name: 'What an agent does with access it already has' }] }] }
     }[state === 'modelProblem' ? 'model' : state] ?? (fresh ? { title: 'Start fresh with Iris?', text: 'Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.', groups: [], action: '', notice: freshNotice, noticeStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 20px; color: ' + (freshWrong ? 'var(--danger)' : 'var(--fg)') + ';', main: state === 'freshStarting' ? 'Starting…' : freshWrong ? 'Try again' : 'Start fresh', off: freshWaits || state === 'freshStarting', mainStyle: (freshWaits ? second + ' color: var(--fg-disabled);' : filled) + ' margin-top: 24px;' } : undefined);
     const message = {
       first: { title: 'What should Iris do?', text: 'It works on its own, on the Cloud computer, and asks you here when it needs a decision.', action: '' },
@@ -174,15 +183,15 @@ class Component extends DCLogic {
       gone: { title: 'Iris was deleted', text: 'That happened on another of your devices.', action: 'See your Bots' }
     }[state] ?? null;
     // Text runs under the bar only when a long card is scrolled to its end
-    const under = state === 'deliveryEnd';
+    const under = ['reviewEnd', 'reviewNote', 'reviewOffline'].includes(state);
     const typing = state === 'typing', composer = !message || state === 'first' || state === 'loadingSlow';
-    const end = state !== 'delivery';
+    const end = state !== 'review' && state !== 'superseded';
     const bar = (w, h, own) => 'display: block; width: ' + w + '%; height: ' + h + 'px; border-radius: ' + (own ? 22 : 999) + 'px; background: var(--fill-regular);' + (own ? ' align-self: flex-end;' : '');
     return {
       theme, platform, ios, android: !ios, font, radius, strong, heavy, body, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
       said: state === 'freshDone' ? 'Iris starts fresh with your next message.' : '',
       place: state === 'offline' || state === 'freshOffline' ? 'No connection' : 'Cloud computer', more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
-      thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', iris: '', card: '', state: '', cause: '', working: '', ...m })) : null,
+      thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', iris: '', card: '', state: '', cause: '', review: '', checks: '', when: '2m', revision: 1, working: '', ...m })) : null,
       stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
       connecting: state === 'connecting' ? 'Connecting to Cloud computer…' : '',
       loading: state === 'loading', bars: [bar(62, 64, true), bar(90, 12), bar(78, 12), bar(46, 12), bar(54, 44, true), bar(86, 12), bar(64, 12)],
@@ -204,6 +213,7 @@ class Component extends DCLogic {
       menuItems: [
         { name: 'Tasks', value: '2 open', icon: 'M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010' },
         { name: 'Model', value: 'DeepSeek', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z' },
+        { name: 'Answers', value: 'For me', icon: 'M4 5h16v11H9l-5 4z' },
         { name: 'Open terminal', value: '', icon: 'm5 7 5 5-5 5M12.500 18H19' },
         { name: 'Start fresh…', value: '', icon: 'M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500' },
         { name: 'Pause Iris', value: '', icon: 'M8 5v14M16 5v14' }

@@ -3,11 +3,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   answerDecisionCard,
   createBot,
-  getProofDiff,
   mergeBotItems,
   openLivePreview,
   replyDecisionCard,
-  updateBotTask,
   wakeLivePreview,
   type BotConversationRead,
   type BotConversationStore,
@@ -20,11 +18,8 @@ import type {
   BotDecisionCardView,
   BotSummary,
   CreateBotRequest,
-  GetProofDiffRequest,
-  GetProofDiffResponse,
   OpenLivePreviewRequest,
   ReplyDecisionCardRequest,
-  UpdateBotTaskRequest,
 } from "../contract.ts";
 import {
   asBotResponse,
@@ -57,7 +52,7 @@ export function requireLiveBot(target: BotActionTarget, conversation?: BotConver
   }
 }
 
-export function upsertBotEntry<T extends { readonly id: string }>(
+function upsertBotEntry<T extends { readonly id: string }>(
   entries: readonly T[],
   entry: T,
 ): readonly T[] {
@@ -80,10 +75,7 @@ export function applyDecisionResult(
   return {
     ...state,
     decisionCards,
-    ...(response.ok && {
-      bot: newerBot(state.bot, response.bot),
-      tasks: response.task ? upsertBotEntry(state.tasks, response.task) : state.tasks,
-    }),
+    ...(response.ok && { bot: newerBot(state.bot, response.bot) }),
   };
 }
 
@@ -171,33 +163,15 @@ export function botActions(
       write((view) => addBotMessage(view, response), response.bot);
       return response;
     },
-    async updateTask(request) {
-      requireLiveBot(target, conversation);
-      const response = await updateBotTask(rpc, { ...request, botId }, mutationSignal?.(25_000));
-      write(
-        (view) => ({
-          ...view,
-          bot: newerBot(view.bot, response.bot),
-          tasks: upsertBotEntry(view.tasks, response.task),
-        }),
-        response.bot,
-      );
-      if (current()) invalidateInbox(client, environmentKey);
-      return response;
-    },
-    async preview({ proofId, wake }) {
+    async preview({ attemptId, wake }) {
       if (!wake) requireLiveBot(target, conversation);
       const response = await (wake
-        ? wakeLivePreview(rpc, botId, proofId, mutationSignal?.(30_000))
-        : openLivePreview(rpc, { botId, proofId }, mutationSignal?.(25_000)));
+        ? wakeLivePreview(rpc, botId, attemptId, mutationSignal?.(30_000))
+        : openLivePreview(rpc, { botId, attemptId }, mutationSignal?.(25_000)));
       if (wake && !target.avoidWake && conversation?.getState().read?.source !== "snapshot") {
         if (current()) invalidateInbox(client, environmentKey);
       }
       return response;
-    },
-    async diff(request) {
-      requireLiveBot(target, conversation);
-      return getProofDiff(rpc, { ...request, botId }, mutationSignal?.(25_000));
     },
   };
 }
@@ -205,11 +179,9 @@ export function botActions(
 export interface BotActions {
   answer(request: Omit<AnswerDecisionCardRequest, "botId">): ReturnType<typeof answerDecisionCard>;
   reply(request: Omit<ReplyDecisionCardRequest, "botId">): ReturnType<typeof replyDecisionCard>;
-  updateTask(request: Omit<UpdateBotTaskRequest, "botId">): ReturnType<typeof updateBotTask>;
   preview(
-    request: Pick<OpenLivePreviewRequest, "proofId"> & { readonly wake?: boolean | undefined },
+    request: Pick<OpenLivePreviewRequest, "attemptId"> & { readonly wake?: boolean | undefined },
   ): ReturnType<typeof openLivePreview>;
-  diff(request: Omit<GetProofDiffRequest, "botId">): Promise<GetProofDiffResponse>;
 }
 
 export async function createBotOnEnvironment(
@@ -227,10 +199,7 @@ export async function createBotOnEnvironment(
       source: "live",
       conversation: {
         ...created,
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
       },
     },

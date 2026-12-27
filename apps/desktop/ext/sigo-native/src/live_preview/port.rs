@@ -56,7 +56,7 @@ impl PreviewPort for DesktopPreviewPort {
                 .await
                 .map_err(|_| NoLink::Offline)?;
             let offer = client
-                .open_live_preview(&request.bot_id, &request.proof_id, wake)
+                .open_live_preview(&request.bot_id, &request.attempt_id, wake)
                 .await
                 .map_err(|error| why_no_link(&error))?;
             match offer {

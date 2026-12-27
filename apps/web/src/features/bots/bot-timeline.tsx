@@ -76,7 +76,7 @@ export function BotTimeline({
       const container = scrollRef.current;
       if (!container) return;
       const cards = container.querySelectorAll<HTMLElement>(
-        `[data-slot="bot-decision-card"][data-task-id="${CSS.escape(taskId)}"]`,
+        `[data-task-id="${CSS.escape(taskId)}"] > *`,
       );
       const target = cards[cards.length - 1];
       if (!target) return;

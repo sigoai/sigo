@@ -25,6 +25,7 @@ use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::attempt_terminals_rpc::DaemonAttemptTerminals;
 use crate::domain_ports::{
     AccessRevocationEpoch, BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort,
 };
@@ -41,12 +42,12 @@ mod rpc;
 
 /// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
 /// process (ADR-0082 section 4):
-/// `runtime_token -> {active_turns_token, run_supervisor_token, snapshot_publisher_token}`.
+/// `runtime_token -> {active_turns_token, attempts_token, snapshot_publisher_token}`.
 #[derive(Clone)]
 pub struct RuntimeLifecycle {
     pub runtime_token: CancellationToken,
     pub active_turns_token: CancellationToken,
-    pub run_supervisor_token: CancellationToken,
+    pub attempts_token: CancellationToken,
     pub snapshot_publisher_token: CancellationToken,
     pub tracker: TaskTracker,
 }
@@ -62,7 +63,7 @@ impl RuntimeLifecycle {
         let runtime_token = CancellationToken::new();
         Self {
             active_turns_token: runtime_token.child_token(),
-            run_supervisor_token: runtime_token.child_token(),
+            attempts_token: runtime_token.child_token(),
             snapshot_publisher_token: runtime_token.child_token(),
             runtime_token,
             tracker: TaskTracker::new(),
@@ -251,11 +252,16 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 store,
                 Arc::new(activity.clone()),
                 lifecycle.active_turns_token.clone(),
-                lifecycle.run_supervisor_token.clone(),
+                lifecycle.attempts_token.clone(),
                 lifecycle.tracker.clone(),
                 Arc::<HostClient>::clone(&host),
             )
-            .with_migration_blocked(migration_blocked);
+            .with_migration_blocked(migration_blocked)
+            .with_attempt_terminals(Arc::new(DaemonAttemptTerminals {
+                state_dir: config.state_dir.clone(),
+                tracker: lifecycle.tracker.clone(),
+                stop: lifecycle.attempts_token.clone(),
+            }));
             if let Some(state) = model_access_state.ready() {
                 bots_config = bots_config
                     .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));
@@ -385,7 +391,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     }
     if drained {
         lifecycle.active_turns_token.cancel();
-        lifecycle.run_supervisor_token.cancel();
+        lifecycle.attempts_token.cancel();
         lifecycle.snapshot_publisher_token.cancel();
         // Allow the Drain RPC response trailer to flush cleanly before closing the mux.
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;

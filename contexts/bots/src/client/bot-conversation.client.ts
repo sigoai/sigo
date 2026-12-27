@@ -135,10 +135,6 @@ export function createBotConversationStore(
                   );
                   return previous && previous.version > card.version ? previous : card;
                 }),
-                tasks: live.tasks.map((task) => {
-                  const previous = cached.conversation.tasks.find(({ id }) => id === task.id);
-                  return previous && previous.updatedAt > task.updatedAt ? previous : task;
-                }),
               }
             : live;
         store.setState({

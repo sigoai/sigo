@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:6cf2db865360be1f`
+- Source hash: `sha256:b4dfb13656a97134`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,19 +16,21 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / rules / memory / skill / skillOfficial / skillUntrusted / import / importError | "tasks" |
+| `view` | enum | tasks / tasksEmpty / list / listNew / settings / settingsFix / settingsLevel / settingsLimits / rules / memory / skill / skillOfficial / skillUntrusted / import / importError | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=tasks / tasksEmpty | web | implemented | 1 |
+| view=tasks / tasksEmpty | web | implemented | 0 |
 | view=list / listNew | web | implemented | 2 |
 | view=rules / memory | web | implemented | 2 |
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
 | view=import / importError | web | implemented | 1 |
-| view=settings / settingsFix | web | implemented | 2 |
+| view=settings / settingsFix | web | partial | 2 |
+| view=settingsLevel | web | partial | 0 |
+| view=settingsLimits | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -60,6 +62,10 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=settings | light | `DeskBotMaterials/view-settings.light.png` |
 | view=settingsFix | dark | `DeskBotMaterials/view-settingsFix.dark.png` |
 | view=settingsFix | light | `DeskBotMaterials/view-settingsFix.light.png` |
+| view=settingsLevel | dark | `DeskBotMaterials/view-settingsLevel.dark.png` |
+| view=settingsLevel | light | `DeskBotMaterials/view-settingsLevel.light.png` |
+| view=settingsLimits | dark | `DeskBotMaterials/view-settingsLimits.dark.png` |
+| view=settingsLimits | light | `DeskBotMaterials/view-settingsLimits.light.png` |
 
 ## Shared components
 
@@ -67,7 +73,7 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
@@ -80,7 +86,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{tabs}}` as `t`
           - button role=“tab” aria-selected=“{{t.on}}” type=“button” “{{t.name}}”
     - if `{{page}}`
-      - button aria-label=“Back to Materials” type=“button”
+      - button aria-label=“{{page.back}}” type=“button”
         - svg
       - h2 “{{page.title}}”
     - if `{{more}}`
@@ -92,6 +98,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - h3 “{{g.name}}”
         - if `{{g.action}}`
           - button type=“button” “{{g.action}}”
+        - if `{{g.about}}`
+          - p “{{g.about}}”
         - each `{{g.rows}}` as `r`
           - “{{r.name}}”
           - if `{{r.sub}}` “{{r.sub}}”
@@ -125,6 +133,20 @@ Only semantic elements, control flow (if / each) and component references are ke
         - ul
           - each `{{p.lines}}` as `l`
             - li “{{l}}”
+  - if `{{limits}}`
+    - each `{{limits}}` as `g`
+      - section aria-label=“{{g.name}}”
+        - h3 “{{g.name}}”
+        - ul
+          - each `{{g.lines}}` as `l`
+            - li “{{l}}”
+  - if `{{levels}}`
+    - div role=“menu” aria-label=“When an agent asks”
+      - each `{{levels}}` as `l`
+        - button role=“menuitemradio” aria-checked=“{{l.on}}” type=“button”
+          - “{{l.name}}”
+          - “{{l.about}}”
+          - svg
   - if `{{skill}}`
     - if `{{skill.warning}}`
       - p “Read this before Iris uses it”
@@ -150,13 +172,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Iris”
-- “Back to Materials”
 - “+{{r.diff.add}}”
 - “−{{r.diff.del}}”
 - “Needs you”
 - “No tasks yet”
 - “Tell Iris what to do. Each thing it takes on shows up here.”
 - “Write to Iris”
+- “When an agent asks”
 - “Read this before Iris uses it”
 - “You added it from a file. A skill can make Iris run commands.”
 
@@ -167,23 +189,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “Needs you”
 - “Add an index to the orders table”
-- “SIDE-12 · 9m”
+- “to review · 9m”
 - “Working”
 - “Make the checkout page open faster”
-- “SIDE-13 · measuring”
+- “working · 12m”
 - “Let two coupons work together”
-- “SIDE-11 · waits for the checks”
-- “Planned”
+- “waits for this computer”
+- “Nobody working”
 - “Remove the old payment code”
-- “SIDE-14”
 - “Done”
 - “Fix Safari pay click”
-- “PAY-41 · 20m”
+- “accepted · 20m”
 - “Show all 12”
 - “Results”
-- “The Safari pay click is fixed”
-- “Coupons show their end date”
-- “SIDE-9 · 1d”
+- “r2 · 20m”
+- “Show the end date of coupons”
+- “r1 · 1d”
 - “What Iris finishes shows up here.”
 - “What Iris knows”
 - “Rules”
@@ -211,12 +232,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Answers with”
 - “DeepSeek Chat”
 - “Working alone”
-- “Decides by itself”
-- “Everyday questions”
+- “When an agent asks”
+- “Answer for me”
+- “What Sigo guarantees”
 - “Always asks you first”
 - “This conversation”
 - “Iris remembers it”
 - “Start fresh…”
+- “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
 - “Starts by itself”
 - “Check Sentry for new errors”
 - “Weekdays at 9:00”
@@ -278,5 +301,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “For example team-lint”
 - “The file has no name. Write one here.”
 - “Add a skill”
+- “Back to Settings”
+- “Back to Materials”
 - “More for Iris”
 - “More for”
+- “Iris answers what it can judge and brings you the rest.”
+- “Ask me everything”
+- “Every question of an agent comes to you.”
+- “Sigo makes sure”
+- “Iris runs no command and writes no file itself.”
+- “Only you answer a guardrail, at either level.”
+- “Iris never allows an agent something from now on.”
+- “Iris never stops a terminal you lent.”
+- “Every answer Iris gives is listed in the conversation, with Correct.”
+- “Sigo cannot make sure”
+- “What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.”

@@ -9,6 +9,7 @@ use super::{
     render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
+use crate::foreman;
 use sigo_types::id::{BotId, ConnectionId, ConnectorId, ToolCallId, TurnId};
 
 impl TurnEngine {
@@ -52,6 +53,15 @@ impl TurnEngine {
                 tainted_output: out.tainted_output,
             };
         }
+        if matches!(
+            tool_name,
+            "bot_read_tasks" | "bot_read_result" | "bot_read_terminals"
+        ) || tool_effect_for_name(tool_name) == Some(ToolEffect::Foreman)
+        {
+            return self
+                .execute_foreman_tool(bot_id, call_id, tool_name, args)
+                .await;
+        }
         if tool_name == "connectors_open_settings_card" {
             return self.execute_connect_services_card_tool(bot_id, args).await;
         }
@@ -67,7 +77,6 @@ impl TurnEngine {
         Box::pin(execute_builtin_tool(
             &self.core.bot_store,
             &self.core.files,
-            Some(&self.ports.tasks),
             self.core.now_ms(),
             bot_id,
             call_id,
@@ -75,6 +84,88 @@ impl TurnEngine {
             args,
         ))
         .await
+    }
+
+    async fn execute_foreman_tool(
+        &self,
+        bot: &BotId,
+        call_id: &ToolCallId,
+        tool_name: &str,
+        args: &Value,
+    ) -> tools::ExecutedToolOutcome {
+        let finished =
+            |text: String, is_error, details, tainted_output| tools::ExecutedToolOutcome {
+                result: ToolExecutionResult {
+                    text,
+                    is_error,
+                    details,
+                },
+                memory_receipt: None,
+                documents_updated: false,
+                tainted_output,
+            };
+        let failed = |why: String| finished(why, true, None, false);
+        let work = match &self.ports.local_tasks {
+            Ok(work) => work.clone(),
+            Err(drift) => return failed(drift.message.clone()),
+        };
+        if tool_name == "bot_read_result" {
+            return match foreman::read_result(&work, bot, args).await {
+                Ok(text) => finished(text, false, None, true),
+                Err(refused) => failed(refused.to_string()),
+            };
+        }
+        if matches!(tool_name, "bot_read_terminals" | "bot_propose_terminals") {
+            let Some(terminals) = &self.ports.attempt_terminals else {
+                return failed("Sigo cannot look at the terminals now.".to_owned());
+            };
+            let answered = if tool_name == "bot_read_terminals" {
+                foreman::read_terminals(&work, &**terminals).await
+            } else {
+                foreman::propose_terminals(&work, &**terminals, bot, call_id.as_str(), args).await
+            };
+            return match answered {
+                Ok((text, untrusted)) => finished(text, false, None, untrusted),
+                Err(refused) => failed(refused.to_string()),
+            };
+        }
+        // Before the read, so that an Attempt that ends meanwhile reads as ended.
+        let agents = match &self.ports.attempt_terminals {
+            Some(terminals) if tool_name == "bot_read_tasks" => {
+                let name = self.core.bot_store.get_bot(bot).await.ok().flatten();
+                let name = name.map_or_else(String::new, |bot| bot.name);
+                foreman::describe_agents(&**terminals, &work, bot, &name).await
+            }
+            _ => None,
+        };
+        let answer = match foreman::run_tool(&work, bot, call_id.as_str(), tool_name, args).await {
+            Ok(answer) => answer,
+            Err(refused) => return failed(refused.to_string()),
+        };
+        if let Some((task, title)) = answer.place_missing {
+            let payload = serde_json::json!({
+                "title": "Where should this be done?",
+                "prompt": format!("Give the full path of the repository or directory for \"{title}\"."),
+                "options": [],
+                "allowFreeText": true,
+                "taskId": task.as_str(),
+            });
+            let intent_key = format!("{}:{task}", foreman::PLACE_QUESTION);
+            let opened = self
+                .open_decision_card(bot, "question", &intent_key, &payload, false)
+                .await;
+            if !matches!(opened, Ok(Some(_))) {
+                return failed(format!(
+                    "Created Task {task}, but Sigo could not ask the owner where the work belongs. \
+                     Ask in your reply, then use bot_dispatch_task."
+                ));
+            }
+        }
+        let text = match agents {
+            Some(agents) => format!("{}\n\n{agents}", answer.text),
+            None => answer.text,
+        };
+        finished(text, false, answer.details, answer.untrusted)
     }
 
     pub(super) async fn execute_routine_tool(
@@ -397,7 +488,11 @@ impl TurnEngine {
                 description: tool.description,
                 parameters,
             });
-            let effect = ToolEffect::from_str_lossy(&tool.effect);
+            let effect = match ToolEffect::from_str_lossy(&tool.effect) {
+                // Only Sigo's own Task commands have this class.
+                ToolEffect::Foreman => ToolEffect::ExternalSend,
+                effect => effect,
+            };
             let route = match tool.route {
                 BotConnectorToolRoute::FirstParty { connection_id } => McpToolRoute::FirstParty {
                     connection_id,

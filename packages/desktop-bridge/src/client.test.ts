@@ -275,7 +275,7 @@ describe("createDesktopBridgeClient", () => {
     const preview = {
       environmentId: "env-1",
       botId: "bot-1",
-      proofId: "proof-1",
+      attemptId: "attempt-1",
       title: "Pay page",
       wake: false,
     };

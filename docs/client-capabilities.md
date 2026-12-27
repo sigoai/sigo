@@ -27,3 +27,33 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 | Local use without an account     | No               | No                | Yes           | Only Desktop runs beside the local Host daemon.       |
 | Push notifications               | Not planned      | Yes               | Local notices | Mobile owns push delivery.                            |
 | Shortcuts such as Command-W      | Other keys       | Hardware keyboard | Yes           | A page cannot safely claim keys the browser reserves. |
+
+## Bots
+
+A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). A question or a Guardrail of an agent that works for a Bot is answered in the Bot conversation on every client, and what the Bot answered itself can be corrected there. On `Home`, Mobile answers a question on its card and opens the conversation for a Guardrail. Of a computer that this client has not read since it started, Web and Mobile show no Local Tasks at all.
+
+| Where it is shown          | Web                          | Mobile        | Desktop                      |
+| -------------------------- | ---------------------------- | ------------- | ---------------------------- |
+| In the Bot conversation    | Yes                          | Yes           | Yes, the Web page            |
+| Away from the conversation | Over the page, from `Agents` | On `Home`     | Over the page, from `Agents` |
+| From a notification        | No push                      | Opens it only | Opens it only                |
+
+While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
+
+### Lending a terminal to a Bot
+
+The computer decides whether a terminal can be lent and holds the loan; every client asks it and shows the same words ([decision 0209](./design/decisions/0209-lent-terminals-stay-with-agents.md), [ADR-0104](./adr/0104-bot-as-foreman-attempts-on-the-computer.md)).
+
+| Capability                             | Web                               | Mobile                                     | Desktop                                               |
+| -------------------------------------- | --------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| Lend a terminal                        | From an `Agents` row and the pane | From the row's sheet and the terminal menu | From an `Agents` row, the tab menu and the pane title |
+| Take back                              | The same places                   | The same places                            | The same places                                       |
+| Pick a terminal that a Bot proposes    | In the Bot conversation           | In the Bot conversation                    | In the Bot conversation, the Web page                 |
+| Read and edit the Task the Bot drafted | In the Bot conversation           | In the Bot conversation                    | In the Bot conversation, the Web page                 |
+
+Known limits, the same on all three:
+
+- The computer has to be reachable. Web and Mobile show `Computer offline` and can neither lend nor take back until it is. The loan goes on meanwhile.
+- A Bot looks after terminals on its own computer only, and not on a Remote machine.
+- Sigo has to be able to tell which conversation is open. It cannot for a Codex that was not started from Sigo, or for an agent version it does not know.
+- Whether an agent skips permission prompts is known from its last turn, for Claude Code and Codex. Otherwise the client says that the agent may act without asking.

@@ -4,7 +4,7 @@ use crate::records::BotGuardrailRule;
 use sigo_types::id::GuardrailRuleId;
 
 /// Major version of the live Bot conversation protocol (`contexts/bots/src/contract/core-schemas.ts`).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 2;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 3;
 
 /// Maximum character count for `SOUL.md` and `MEMORY.md` documents.
 pub(crate) const MAX_BOT_DOCUMENT_CHARS: usize = 256_000;
@@ -18,11 +18,38 @@ pub(crate) const MAX_BOT_NAME_CHARS: usize = 80;
 /// Maximum character count for a Bot's responsibility statement.
 pub(crate) const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
 
-/// Default single-run duration ceiling (2 hours per Decision 0052).
-pub(crate) const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
-
 /// Default autonomy level for newly created Bots.
-pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "routine_questions";
+pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "answer_for_me";
+
+/// How much a Bot decides for its owner. A Guardrail goes to the owner at both levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum AutonomyLevel {
+    AskEverything,
+    #[default]
+    AnswerForMe,
+}
+
+impl AutonomyLevel {
+    pub(crate) fn parse(level: &str) -> Option<Self> {
+        match level {
+            "ask_everything" => Some(Self::AskEverything),
+            "answer_for_me" => Some(Self::AnswerForMe),
+            _ => None,
+        }
+    }
+
+    /// Reads a stored level. A Bot decides nothing on a level that this build does not know.
+    pub(crate) fn of_stored(level: &str) -> Self {
+        Self::parse(level).unwrap_or(Self::AskEverything)
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::AskEverything => "ask_everything",
+            Self::AnswerForMe => DEFAULT_AUTONOMY_LEVEL,
+        }
+    }
+}
 
 pub(crate) fn is_valid_preset(preset: &str) -> bool {
     matches!(
@@ -66,7 +93,7 @@ pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
     }
 }
 
-/// Builds the three default non-delegable guardrails enabled on every new Bot (Decision 0052).
+/// Builds the default non-delegable guardrails enabled on every new Bot (Decision 0052).
 pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
     vec![
         BotGuardrailRule {
@@ -77,7 +104,6 @@ pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
                     .to_owned(),
             enabled: true,
             non_delegable: true,
-            max_duration_ms: None,
             pattern: None,
         },
         BotGuardrailRule {
@@ -87,17 +113,6 @@ pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
                 .to_owned(),
             enabled: true,
             non_delegable: true,
-            max_duration_ms: None,
-            pattern: None,
-        },
-        BotGuardrailRule {
-            id: GuardrailRuleId::from_static("max_run_duration"),
-            label: "Maximum single-session duration".to_owned(),
-            description: "Pause and ask before continuing past the single-session duration limit."
-                .to_owned(),
-            enabled: true,
-            non_delegable: true,
-            max_duration_ms: Some(DEFAULT_MAX_RUN_DURATION_MS),
             pattern: None,
         },
     ]
@@ -132,7 +147,6 @@ pub(crate) fn build_initial_soul_markdown(
                 "",
                 "- Merging to main requires explicit human approval.",
                 "- Pause on login, 2FA, or credential prompts.",
-                "- Limit each single coding session to at most 2 hours.",
             ]
             .join("\n"),
         );

@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotsStreamEvent, BotsStreamPort,
-    CallError, ChannelError, EnvironmentClientError, InboxStreamEvent, InboxStreamPort,
+    BotInboxInfo, BotsStreamEvent, BotsStreamPort, CallError, ChannelError, EnvironmentClientError,
+    InboxStreamEvent, InboxStreamPort, LocalTaskInboxEntryInfo, LocalTaskWaitKind,
 };
 use sigo_shell_client::{
     ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
@@ -101,7 +101,7 @@ impl ShellFeaturesPort for FakeComputer {
         self.bot_inbox_reads.fetch_add(1, Ordering::Relaxed);
         Box::pin(async {
             Ok(BotInboxInfo {
-                entries: vec![entry("read", "attention")],
+                local_tasks: vec![entry("read", 1)],
                 environment_id: env(),
                 revision: 0,
             })
@@ -119,20 +119,17 @@ impl ShellFeaturesPort for FakeComputer {
     }
 }
 
-fn entry(task_id: &str, group: &str) -> BotInboxEntryInfo {
-    serde_json::from_value(serde_json::json!({
-        "kind": "bot_task",
-        "botId": "bot-1",
-        "botName": "Iris",
-        "taskId": task_id,
-        "title": task_id,
-        "status": "needs_you",
-        "inboxGroup": group,
-    }))
-    .unwrap()
+fn entry(task_id: &str, since: i64) -> LocalTaskInboxEntryInfo {
+    LocalTaskInboxEntryInfo {
+        bot_id: "bot-1".parse().unwrap(),
+        task_id: task_id.parse().unwrap(),
+        title: task_id.into(),
+        waits_for: LocalTaskWaitKind::Review,
+        since,
+    }
 }
 
-fn snapshot(inbox: Option<BotInboxChangeInfo>) -> BotsStreamEvent {
+fn snapshot(inbox: Option<Vec<LocalTaskInboxEntryInfo>>) -> BotsStreamEvent {
     BotsStreamEvent {
         kind: "snapshot".into(),
         bots: Some(vec![
@@ -311,19 +308,11 @@ async fn a_lost_channel_ends_the_watcher_without_a_problem_of_the_feature() {
 async fn the_stream_alone_keeps_the_bot_inbox_current() {
     let (projection, computer) = (projection(), FakeComputer::default());
     *computer.bots_events.lock().unwrap() = [
-        snapshot(Some(BotInboxChangeInfo {
-            reset: true,
-            entries: vec![entry("one", "attention"), entry("two", "active")],
-            removed_task_ids: Vec::new(),
-        })),
+        snapshot(Some(vec![entry("one", 2), entry("two", 1)])),
         BotsStreamEvent {
-            kind: "task_updated".into(),
+            kind: "bots_updated".into(),
             bots: None,
-            inbox: Some(BotInboxChangeInfo {
-                reset: false,
-                entries: vec![entry("three", "attention")],
-                removed_task_ids: vec!["one".parse().unwrap()],
-            }),
+            inbox: Some(vec![entry("three", 3), entry("two", 1)]),
         },
         BotsStreamEvent {
             kind: "turn_finished".into(),
@@ -353,7 +342,7 @@ async fn the_bot_inbox_of_an_older_host_daemon_is_read_after_events_that_can_cha
         snapshot(None),
         event("heartbeat"),
         event("part_delta"),
-        event("task_updated"),
+        event("decision_card_updated"),
     ]
     .into();
     watch(

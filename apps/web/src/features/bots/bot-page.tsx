@@ -27,11 +27,12 @@ import { BotPageLayout } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botPlace } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
-import { useBotAvoidWake, useBotConversation } from "./bots-api.ts";
+import { BotWorkCards } from "./bot-work-cards.tsx";
+import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
-import { useBotProofViewers } from "./use-bot-proof-viewers.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
+import { useLivePreview } from "./use-live-preview.ts";
 
 export { BotOfflineStrip, BotQuotaLockCard } from "./bot-chat-cards.tsx";
 
@@ -72,13 +73,14 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const now = useNow();
 
-  const cloudEnv = cloudUsage.data?.environments.find((env) => env.environmentId === environmentId);
-  const avoidWake = useBotAvoidWake(
-    environmentId,
-    cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(cloudUsage.data?.exhausted)),
-  );
-
+  const { cloudEnv, avoidWake } = useBotComputer(environmentId);
   const controller = useBotConversation(environmentId, botId, avoidWake);
+  const computerName = controller.offlineComputerName || cloudEnv?.name || "This computer";
+  const localTasks = useBotLocalTasks(environmentId, botId, {
+    ...controller.tasksReach,
+    computerName,
+    isCloud: cloudEnv !== undefined,
+  });
   const {
     view,
     conversation,
@@ -86,7 +88,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
     failure,
     retry,
     readOnlySource,
-    offlineComputerName,
     offlineQueuedCount,
     hasEarlierMessages,
     loadingEarlier,
@@ -99,10 +100,8 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
     deleteBot,
     answerDecision,
     replyDecision,
-    correctDelegated,
     updatePolicy,
     openPreview,
-    fetchProofDiff,
   } = controller;
 
   const canReadLive = readOnlySource === "live";
@@ -117,27 +116,19 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const slashSuggestions = slashSuggestionsForDraft(composerDraft, skills);
   const enabledSkills = filterSlashSkills(skills, "");
 
-  const { bot, items, documents, tasks, decisionCards, proofs, activeTurn } = view;
+  const { bot, items, documents, decisionCards, activeTurn } = view;
   const botFailed = !isLoading && (Boolean(failure) || !bot);
-  const home = useBotHome(bot && tasks.length);
+  // Where it opens depends on whether there are Tasks, so it waits until they are read or cannot be.
+  const taskCount = localTasks.tasks?.length ?? (localTasks.loading ? undefined : 0);
+  const home = useBotHome(bot && taskCount);
   const openBotSettings = () => home.show({ tab: "settings" });
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
-  const {
-    diffViewer,
-    setDiffViewer,
-    mediaViewer,
-    setMediaViewer,
-    previewBusyProofId,
-    proofsById,
-    handleOpenDiff,
-    handleOpenLivePreview,
-  } = useBotProofViewers({
+  const livePreview = useLivePreview({
     environmentId,
     botId,
     workbench,
     desktopHost,
-    conversation: { fetchProofDiff, openPreview },
-    proofs,
+    openPreview,
   });
 
   // Sync multi-device read boundary automatically while viewing this conversation (skipped on zero-wake snapshot reads).
@@ -155,13 +146,11 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const isPaused = bot?.status === "paused";
 
   const {
-    handleOpenTerminal,
     handleStop,
     handleSend,
     handleAnswerCard,
-    handleCorrectDelegated,
     handleUpdateAutonomy,
-    handleSelectTask,
+    handleShowTask,
     handleSaveDocument,
     handleTogglePause,
     handleDelete,
@@ -178,13 +167,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
     setReplyingToCard,
     setComposerDraft,
     setClaimedWebhookUrl,
-    openTerminal: (terminal) => {
-      openTerminal({
-        environmentId: terminal.environmentId,
-        coreId: terminal.coreId,
-        terminalId: terminal.address,
-      });
-    },
   });
 
   let target: "there" | "gone" | undefined;
@@ -232,7 +214,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
   const isCloudHibernated =
     !isQuotaExhausted && cloudEnv !== undefined && cloudEnv.state === "hibernated";
   const isFirstMessage = isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
-  const computerName = offlineComputerName || cloudEnv?.name || "This computer";
   const place = botPlace({
     bot,
     computerName,
@@ -278,9 +259,8 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
               onViewChange={home.setView}
               environmentId={environmentId}
               bot={bot}
-              tasks={tasks}
-              decisionCards={decisionCards}
-              proofs={proofs}
+              tasks={localTasks}
+              livePreview={livePreview}
               documents={documents}
               modelReadiness={view.modelReadiness}
               cloudUsage={cloudUsage.data}
@@ -290,14 +270,7 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
               updatingPolicy={updatePolicy.isPending}
               deletingBot={deleteBot.isPending}
               onWrite={() => composerRef.current?.focus()}
-              onSelectTask={handleSelectTask}
-              onOpenProofDiff={(proof) => handleOpenDiff(proof.id)}
-              onOpenProofMedia={(proof) =>
-                setMediaViewer({ title: proof.title, media: proof.media })
-              }
-              onOpenProofPreview={(proof) =>
-                handleOpenLivePreview(proof.id, proof.preview.state === "asleep")
-              }
+              onShowTask={handleShowTask}
               onSaveDocument={handleSaveDocument}
               onTogglePause={handleTogglePause}
               onUpdateAutonomy={handleUpdateAutonomy}
@@ -305,18 +278,26 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
               onOpenMigration={(direction) => setMigrationDirection(direction)}
               freshStart={freshStartOf(controller.startFresh, view, canReadLive)}
             />
-          ) : null
+          ) : (
+            home.open && <BotHomeSkeleton />
+          )
         }
       >
         <BotChatTimeline
           timelineRef={timelineRef}
           items={items}
-          tasks={tasks}
+          taskCards={
+            <BotWorkCards
+              bot={bot}
+              tasks={localTasks}
+              onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
+              onOpenPreview={livePreview.open}
+            />
+          }
           activeTurn={activeTurn}
           conversation={conversation}
           bot={bot}
           cardsById={cardsById}
-          proofsById={proofsById}
           environmentId={environmentId}
           now={now}
           hasEarlierMessages={hasEarlierMessages}
@@ -326,8 +307,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
             !canReadLive || isPaused || isQuotaExhausted || modelNotReady || sendMessage.isPending
           }
           answerPending={answerDecision.isPending}
-          correctPending={correctDelegated.isPending}
-          previewBusyProofId={previewBusyProofId}
           onLoadEarlier={loadEarlierMessages}
           onSendStarter={handleSend}
           onViewGuardrails={openBotSettings}
@@ -335,17 +314,6 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
           onOpenBotSettings={openBotSettings}
           onStartReply={setReplyingToCard}
           onReply={(cardId, text) => replyDecision.mutate({ cardId, text })}
-          onOpenTerminal={handleOpenTerminal}
-          onOpenDiff={handleOpenDiff}
-          onOpenPreview={handleOpenLivePreview}
-          onOpenMedia={(card, media, mediaId) =>
-            setMediaViewer({
-              title: card.payload.title,
-              media,
-              initialMediaId: mediaId,
-            })
-          }
-          onCorrectDelegated={handleCorrectDelegated}
         />
 
         <BotReplyAnnouncement conversation={conversation} botName={bot.name} />
@@ -370,16 +338,7 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
           composerDraft={composerDraft}
           slashSuggestions={slashSuggestions}
           enabledSkills={enabledSkills}
-          replyingToCard={
-            replyingToCard
-              ? {
-                  ...(replyingToCard.taskNumber !== undefined && {
-                    taskNumber: replyingToCard.taskNumber,
-                  }),
-                  title: replyingToCard.payload.title,
-                }
-              : null
-          }
+          replyingToCard={replyingToCard && { title: replyingToCard.payload.title }}
           claimedWebhookUrl={claimedWebhookUrl}
           onComposerDraftChange={setComposerDraft}
           onSend={handleSend}
@@ -401,20 +360,9 @@ function OneBotPage({ environmentId, botId, panelHost }: BotPageProps) {
         canReadLive={canReadLive}
         replaceCredentialId={replaceCredentialId}
         migrationDirection={migrationDirection}
-        diffViewer={diffViewer}
-        mediaViewer={mediaViewer}
         onReplaceCredentialClose={() => setReplaceCredentialId(null)}
         onMigrationOpenChange={(open) => {
           if (!open) setMigrationDirection(null);
-        }}
-        onDiffOpenChange={(open) => {
-          if (!open) setDiffViewer(undefined);
-        }}
-        onDiffRetry={() => {
-          if (diffViewer) handleOpenDiff(diffViewer.proofId, diffViewer.initialFilePath);
-        }}
-        onMediaOpenChange={(open) => {
-          if (!open) setMediaViewer(undefined);
         }}
       />
     </>

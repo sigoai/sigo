@@ -16,7 +16,8 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use crate::{
-    PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate, WebhookResult,
+    PreviewError, PreviewResult, RuntimeClient, State, StateStream, StateUpdate, TerminalLoan,
+    WebhookResult,
 };
 use sigo_channel::session::{MuxSession, MuxStream};
 #[cfg(unix)]
@@ -24,7 +25,7 @@ use sigo_platform::process::{Signal, signal_process};
 use sigo_rpc::{OpenHeader, RpcClient, RpcError, StatusCode, in_rpc_span, new_trace_id};
 
 use sigo_host_state::HostActivity;
-use sigo_types::id::{BotId, ProofId};
+use sigo_types::id::{AttemptId, BotId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::process::Child;
@@ -39,6 +40,8 @@ use sigo_live_preview::LivePreviewBroker;
 
 pub const RUNTIME_MODULE_NAME: &str = "runtime_host";
 const RUNTIME_BOOT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A Runtime that lived this long did not crash because of its start.
+const RUNTIME_STEADY_AFTER: Duration = Duration::from_mins(1);
 const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 use crate::{RuntimeExitClass, classify_runtime_exit};
 use crate::{RuntimeUnavailable, RuntimeWakeSource};
@@ -57,6 +60,7 @@ struct ActiveRuntime {
     session: MuxSession,
     internal: RuntimeClient,
     expected_exit: bool,
+    started_at: Instant,
 }
 
 /// Owning handle for the Runtime child process (real OS child, or a deterministic in-process fake
@@ -182,6 +186,9 @@ struct ActorState {
     watch_stream: Option<StateStream>,
     consecutive_failures: u32,
     retry_not_before_ms: Option<i64>,
+    /// Crashes since a Runtime ran steadily. A start that succeeds does not end the row: work that
+    /// crashes the Runtime each time must not start it again without a pause.
+    crashes_in_a_row: u32,
     idle_deadline: Option<Instant>,
     wake_deadline: Option<Instant>,
     in_flight: usize,
@@ -251,6 +258,7 @@ impl RuntimeSupervisorActor {
                 watch_stream: None,
                 consecutive_failures: 0,
                 retry_not_before_ms: None,
+                crashes_in_a_row: 0,
                 idle_deadline: None,
                 wake_deadline: None,
                 in_flight: 0,
@@ -375,8 +383,7 @@ impl RuntimeSupervisorActor {
             Command::ReconcileStartup => {
                 self.reload_snapshot_from_disk();
                 self.apply_wake_from_snapshot();
-                let wake_now = self.state_tx.borrow().as_ref().is_some_and(State::wake_now);
-                if wake_now && !self.state.shutting_down {
+                if self.has_unfinished_work() && !self.state.shutting_down {
                     self.trigger_background_wake(RuntimeWakeSource::Schedule)
                         .await;
                 }
@@ -431,6 +438,24 @@ impl RuntimeSupervisorActor {
             }
             None => self.state.wake_deadline = None,
         }
+    }
+
+    /// Whether the last Runtime left work that must go on without anybody asking for it.
+    fn has_unfinished_work(&self) -> bool {
+        self.state_tx.borrow().as_ref().is_some_and(State::wake_now)
+    }
+
+    /// Wakes the Runtime once the backoff is over: at once after one crash, later after several in a
+    /// row.
+    fn wake_after_backoff(&mut self) {
+        let pause_ms = startup_retry_delay_ms_with_bounds(
+            self.state.crashes_in_a_row,
+            self.config.retry_base_ms,
+            self.config.retry_max_ms,
+        );
+        let paused = SystemClock.now().0.saturating_add_unsigned(pause_ms);
+        let not_before = self.state.retry_not_before_ms.unwrap_or(paused);
+        self.apply_wake_target(Some(paused.max(not_before)));
     }
 
     fn apply_wake_from_snapshot(&mut self) {
@@ -491,6 +516,16 @@ impl RuntimeSupervisorActor {
         runtime.session.close("runtime process exited");
         let exit_class = classify_runtime_exit(runtime.expected_exit, exit_code);
         self.handle_runtime_exit(generation, pid, exit_class, exit_code);
+        let steady = runtime.started_at.elapsed() >= RUNTIME_STEADY_AFTER;
+        if steady || exit_class == RuntimeExitClass::CleanIdle {
+            self.state.crashes_in_a_row = 0;
+        }
+        if exit_class != RuntimeExitClass::CleanIdle {
+            self.state.crashes_in_a_row = self.state.crashes_in_a_row.saturating_add(1);
+            if self.has_unfinished_work() {
+                self.wake_after_backoff();
+            }
+        }
         self.bots_changed.notify_one();
     }
 
@@ -520,6 +555,8 @@ impl RuntimeSupervisorActor {
 
     async fn trigger_background_wake(&mut self, source: RuntimeWakeSource) {
         let Ok(active) = self.ensure_active(source).await else {
+            // Nobody waits for an error here, so what was due must not be forgotten.
+            self.wake_after_backoff();
             return;
         };
         self.begin_operation();
@@ -707,6 +744,7 @@ impl RuntimeSupervisorActor {
             session,
             internal,
             expected_exit: false,
+            started_at: Instant::now(),
         };
         let handle = runtime.handle();
         // The previous process took its turn with it. This one reports its own state first.
@@ -936,6 +974,13 @@ impl RuntimeSupervisor {
         }
     }
 
+    /// The Lent terminals, as the Runtime last reported them.
+    pub fn loans(&self) -> Vec<TerminalLoan> {
+        self.runtime_state()
+            .map(|state| state.loans())
+            .unwrap_or_default()
+    }
+
     /// Latest Runtime state snapshot from the WatchRuntimeState push cache or the on-disk file.
     fn runtime_state(&self) -> Option<State> {
         let snapshot = self.inner.state_rx.borrow().clone();
@@ -1042,17 +1087,17 @@ impl RuntimeSupervisor {
             .unwrap_or_else(|| Err(Self::stopped_error()))
     }
 
-    /// Wakes Runtime (if stopped) to validate a Delivery Proof before a Live Preview grant.
+    /// Wakes Runtime (if stopped) to look up the preview of a result before a Live Preview grant.
     pub(crate) async fn prepare_live_preview(
         &self,
         bot_id: &BotId,
-        proof_id: &ProofId,
+        attempt_id: &AttemptId,
         wake: bool,
     ) -> Result<PreviewResult, PreviewError> {
         self.send_command(|reply| {
             Command::Call(Call::PrepareLivePreview {
                 bot_id: bot_id.clone(),
-                proof_id: proof_id.clone(),
+                attempt_id: attempt_id.clone(),
                 wake,
                 reply,
             })

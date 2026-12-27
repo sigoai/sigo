@@ -1,3 +1,4 @@
+use crate::turns::store::JUDGE_TURN_KIND;
 use serde_json::Value;
 use sigo_types::id::{ConversationItemId, TurnId};
 
@@ -189,6 +190,7 @@ pub(crate) fn decide_model_completed(
                 return false;
             }
             card.payload.get("turnId").and_then(Value::as_str) != Some(turn_id.as_str())
+                && card.payload.get("retryTurnId").is_none()
         })
         .map(|card| {
             let mut expired = card.clone();
@@ -322,10 +324,11 @@ pub(crate) fn decide_model_error(
         now,
     )];
     seq = seq.saturating_add(1);
-    let opens_card = !matches!(
-        failure_code,
-        "limit_reached" | "invalid_key" | "out_of_credit"
-    );
+    let opens_card = turn.origin.kind != JUDGE_TURN_KIND
+        && !matches!(
+            failure_code,
+            "limit_reached" | "invalid_key" | "out_of_credit"
+        );
     let mut error_card = None;
     let mut card_created = false;
     if opens_card {

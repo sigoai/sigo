@@ -9,6 +9,7 @@ import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { botDrafts } from "../terminal-drafts.ts";
+import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
 vi.mock("react-native-reanimated", async () => {
@@ -209,6 +210,7 @@ vi.mock("./bot-model-section.tsx", async () => {
   };
 });
 const mockLiveConversation = createBotConversationStore("iris");
+vi.mock("./bot-lend-cards.tsx", () => ({ BotLendCards: () => null }));
 vi.mock("./use-bot-conversation.ts", () => ({
   useBotConversation: () => ({ ...mockConvState.current, liveConversation: mockLiveConversation }),
 }));
@@ -253,7 +255,7 @@ function sampleBot(id: string, overrides: Partial<BotSummary> = {}): BotSummary 
     memoryUpdatedAt: 1000,
     memoryUpdatedBy: "user",
     memoryNoteCount: 2,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: [],
     ...overrides,
   };
@@ -470,10 +472,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           },
         ],
         documents: [],
-        tasks: [],
         decisionCards: [],
-        delegatedAnswers: [],
-        proofs: [],
         activeTurn: null,
         deleted: false,
       },
@@ -483,19 +482,18 @@ describe("BotChatScreen (IOSBotChat)", () => {
       sending: false,
       stopping: false,
       stopTurn: vi.fn(async () => undefined),
+      localTasks: noLocalTasks(),
       answeringCardId: null,
       previewBusy: false,
       sendMessage: vi.fn(async () => undefined),
       answerCard: vi.fn(),
       replyCard: vi.fn(),
-      correctDelegated: vi.fn(),
       freshStart: { pending: false, problem: null, waiting: false, reset: vi.fn(), start: vi.fn() },
       updateBotAction: vi.fn(),
       updatePolicy: vi.fn(),
       saveDocument: vi.fn(),
       removeBot: vi.fn(),
       openPreview: vi.fn(),
-      fetchDiff: vi.fn(),
     };
     act(() => {
       root.render(

@@ -3,8 +3,8 @@
 use sigo_protocol::terminals::v1::{
     AgentRequest, InboxControlHolder, InboxControlHolderKind, InboxEntry as ProtoInboxEntry,
     InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
-    InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark, InboxSnapshot,
-    OperationApproval as ProtoOperationApproval, TerminalRef,
+    InboxHandoff as ProtoInboxHandoff, InboxLoan as ProtoInboxLoan, InboxMark as ProtoInboxMark,
+    InboxSnapshot, OperationApproval as ProtoOperationApproval, TerminalRef,
 };
 
 pub(crate) mod display;
@@ -103,6 +103,7 @@ pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Opti
             pinned: proto.pinned,
         },
         permission: None,
+        loan: None,
     })
 }
 
@@ -156,6 +157,15 @@ pub(crate) fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
             reminded_at: entry.mark.reminded_at.unwrap_or(0),
             muted: entry.mark.muted,
             pinned: entry.mark.pinned,
+        }),
+        loan: entry.loan.as_ref().map(|loan| ProtoInboxLoan {
+            bot_id: loan.bot_id.to_string(),
+            bot_name: loan.bot_name.clone(),
+            avatar_seed: loan.avatar_seed,
+            avatar_tone: loan.avatar_tone,
+            task_id: loan.task_id.to_string(),
+            since: loan.since,
+            answering: loan.answering,
         }),
     }
 }
@@ -255,6 +265,11 @@ fn holder_to_proto(holder: &crate::handler::HandlerHolder) -> InboxControlHolder
             kind: InboxControlHolderKind::Device as i32,
             has_name: name.is_some(),
             name: name.clone().unwrap_or_default(),
+        },
+        crate::handler::HandlerHolder::Bot { name } => InboxControlHolder {
+            kind: InboxControlHolderKind::Bot as i32,
+            has_name: true,
+            name: name.clone(),
         },
     }
 }

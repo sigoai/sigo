@@ -1,4 +1,3 @@
-import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
 import { remoteEnvironmentKey } from "@sigo/state";
 import { useShallow, useStore } from "@sigo/state/react";
 import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
@@ -18,7 +17,6 @@ import {
 } from "./bots/bots-list-screen.tsx";
 import { useAccountBots } from "./bots/use-account-bots.ts";
 import { markInboxEntry } from "./environment-api.ts";
-import { mobileDeviceLabel } from "./environment/device-label.ts";
 import {
   mobileChannelDemand,
   relayConnectionFor,
@@ -196,20 +194,14 @@ export function HomeTabs({
     togglePin: toggleBotPin,
   } = useBotPreferences();
   usePushPreferenceSync(service, inboxes);
-  const mutedBotKeys = new Set(botPrefs.muted);
-  const botAttention = accountBots.inboxTasks.filter(
-    (item) =>
-      item.inboxGroup === "attention" &&
-      item.pendingCard !== undefined &&
-      !mutedBotKeys.has(`${item.environmentId}:${item.botId}`),
-  ).length;
   const attention =
-    accountInboxView(inboxes, { kind: "all" }).attention + botAttention + workspaceItems.length;
+    accountInboxView(inboxes, { kind: "all" }).attention +
+    accountBots.localTasks.length +
+    workspaceItems.length;
   /** Settings sheet is open (presented over the mounted tabs). */
   const [settings, setSettings] = useState(false);
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  const [inspectingCard, setInspectingCard] = useState<BotTaskInboxEntry | undefined>(undefined);
   const seen = useRef<string>(undefined);
   const entry = viewed && inboxEntryForReference(inboxes, viewed);
   const completion = entry?.group === "done" ? viewedTurnKey(entry) : undefined;
@@ -241,25 +233,6 @@ export function HomeTabs({
   const terminalAttentionEntries = inboxes.flatMap((item) =>
     item.connected && item.inbox ? item.inbox.entries : [],
   );
-
-  async function answerBotTaskCard(entry: BotTaskInboxEntry, answer: BotDecisionAnswer) {
-    const card = entry.pendingCard;
-    if (!card) return { ok: false, reason: "not_found" };
-    const result = await accountBots.answerBotDecision(entry.environmentId, {
-      botId: entry.botId,
-      cardId: card.id,
-      expectedVersion: card.version,
-      answer,
-      deviceLabel: mobileDeviceLabel().name,
-    });
-    return {
-      ok: result.ok,
-      ...(!result.ok && {
-        reason: result.reason,
-        ...(result.card?.answeredBy !== undefined && { answeredBy: result.card.answeredBy }),
-      }),
-    };
-  }
 
   const inbox = (
     <InboxScreen
@@ -303,12 +276,8 @@ export function HomeTabs({
       openTerminal={openTerminal}
       showInSpaces={showInSpaces}
       onSettings={() => setSettings(true)}
-      botTasks={accountBots.inboxTasks}
-      mutedBotKeys={mutedBotKeys}
+      localTasks={accountBots.localTasks}
       onOpenBot={openBot}
-      onViewBotCard={setInspectingCard}
-      onAnswerBotQuestion={answerBotTaskCard}
-      onToggleMuteBot={toggleBotMute}
       onOpenQueue={() => setQueueOpen(true)}
       workspaceItems={workspaceItems}
       workspaceNotifications={workspaceNotifications}
@@ -385,10 +354,7 @@ export function HomeTabs({
       <HomeOverlays
         service={service}
         accountBots={accountBots}
-        attention={attention}
-        now={now}
         openTerminal={openTerminal}
-        answerBotTaskCard={answerBotTaskCard}
         terminalAttentionEntries={terminalAttentionEntries}
         overlays={{
           newBot: {
@@ -400,7 +366,6 @@ export function HomeTabs({
             onOpenSettings: () => setSettings(true),
             openBot,
           },
-          decision: { entry: inspectingCard, onClose: () => setInspectingCard(undefined) },
           queue: { open: queueOpen, onClose: () => setQueueOpen(false) },
         }}
       />

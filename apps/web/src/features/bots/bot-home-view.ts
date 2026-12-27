@@ -10,7 +10,7 @@ export type BotMaterialsPage =
 export type BotHomeView =
   | { readonly tab: "tasks" }
   | { readonly tab: "materials"; readonly page?: BotMaterialsPage }
-  | { readonly tab: "settings" };
+  | { readonly tab: "settings"; readonly page?: "guarantees" };
 
 export type BotHomeTab = BotHomeView["tab"];
 

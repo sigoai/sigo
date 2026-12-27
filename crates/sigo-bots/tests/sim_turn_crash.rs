@@ -40,6 +40,7 @@ enum SimOp {
     SendMessage { tainted: bool },
     SteerMessage { tainted: bool },
     ToolRead,
+    ToolForeman,
     ToolOwnWrite { expires_ms: Option<u64> },
     ToolExternalSend { expires_ms: Option<u64> },
     ToolCallApproved,
@@ -62,6 +63,7 @@ fn op_strategy() -> impl Strategy<Value = SimOp> {
         3 => any::<bool>().prop_map(|tainted| SimOp::SendMessage { tainted }),
         2 => any::<bool>().prop_map(|tainted| SimOp::SteerMessage { tainted }),
         2 => Just(SimOp::ToolRead),
+        2 => Just(SimOp::ToolForeman),
         3 => prop::option::of(100u64..=900)
             .prop_map(|expires_ms| SimOp::ToolOwnWrite { expires_ms }),
         3 => prop::option::of(100u64..=900)
@@ -881,6 +883,10 @@ impl SimDriver {
                 )
                 .await
             }
+            SimOp::ToolForeman => {
+                self.run_new_tool_call("bot_restart_task", ToolEffect::Foreman, None, crash_pick)
+                    .await
+            }
             SimOp::ToolCallApproved => {
                 let mut calls: Vec<ToolCallState> = self
                     .oracle
@@ -1119,6 +1125,7 @@ impl SimDriver {
             ToolEffect::OwnWrite => {
                 serde_json::json!({ "entry": format!("note {}", self.next_call) })
             }
+            ToolEffect::Foreman => serde_json::json!({ "taskId": format!("t{}", self.next_call) }),
             ToolEffect::ExternalSend => {
                 serde_json::json!({ "target": "#sim", "body": format!("body {}", self.next_call) })
             }

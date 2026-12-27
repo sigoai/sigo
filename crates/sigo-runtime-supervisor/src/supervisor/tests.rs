@@ -179,6 +179,7 @@ fn fake_active_runtime(child: RuntimeChild, pid: u32) -> ActiveRuntime {
         session,
         internal,
         expected_exit: false,
+        started_at: Instant::now(),
     }
 }
 
@@ -317,6 +318,51 @@ async fn sim_a_bot_turn_counts_only_while_the_runtime_that_reported_it_runs() {
     actor.handle_child_exit(1, 4245, Some(1));
     actor.publish_activity();
     assert_eq!(*activity.borrow(), HostActivity::Idle);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sim_unfinished_work_wakes_the_runtime_again_after_a_crash() {
+    let dir = temp_state_dir("sigo-rt-sim-unfinished");
+    let report = |wake_now| Some(Ok(Some(StateUpdate::demand(wake_now))));
+    let pause_after = |actor: &mut RuntimeSupervisorActor, exit_code| {
+        actor.state.wake_deadline = None;
+        let fake = FakeChild::new(None, true);
+        let mut runtime = fake_active_runtime(RuntimeChild::Fake(fake), 4246);
+        runtime.expected_exit = exit_code == Some(0);
+        actor.state.active = Some(runtime);
+        // As after every start that succeeds.
+        actor.state.consecutive_failures = 0;
+        actor.state.retry_not_before_ms = None;
+        actor.handle_child_exit(1, 4246, exit_code);
+        let due = actor.state.wake_deadline?;
+        Some(due.saturating_duration_since(Instant::now()).as_millis())
+    };
+
+    let mut actor = test_actor(&dir);
+    actor.handle_state_update(report(true));
+    // The bounds of this actor are 100 ms and 1 s.
+    let pauses: Vec<_> = (0..6)
+        .map(|_| pause_after(&mut actor, None).unwrap())
+        .collect();
+    for (pause, at_most) in pauses.iter().zip([0, 100, 300, 700, 900, 900]) {
+        // The time that the test itself takes makes them a little shorter.
+        let in_bounds = *pause <= at_most && *pause + 50 > at_most;
+        assert!(in_bounds, "{pauses:?}");
+    }
+
+    assert_eq!(pause_after(&mut actor, Some(0)), None);
+    assert_eq!(pause_after(&mut actor, Some(1)), Some(0));
+    actor.handle_state_update(report(false));
+    assert_eq!(pause_after(&mut actor, Some(1)), None);
+
+    // A start that fails is tried again too.
+    let mut actor = test_actor(&dir);
+    actor
+        .trigger_background_wake(RuntimeWakeSource::Schedule)
+        .await;
+    assert!(actor.state.active.is_none());
+    assert!(actor.state.wake_deadline.is_some());
     let _ = fs::remove_dir_all(&dir);
 }
 

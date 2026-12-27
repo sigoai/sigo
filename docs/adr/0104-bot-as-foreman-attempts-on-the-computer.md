@@ -63,19 +63,23 @@ The Bot may choose an option the agent showed or type a reply to a question. Whe
 - Every input carries an ID from its source. A transition and the record of its ID commit in one SQLite transaction, so a repeated input does nothing.
 - An effect is written with the transition that causes it and carried out afterwards. Every effect can be checked instead of guessed: a started terminal carries the Attempt's ID as a label; keys are pressed only after a look; a message shows in the conversation record; stopping and publishing repeat safely. No Attempt effect ends as `uncertain`.
 - At start, and after core reconnects, each unfinished Attempt goes through the same code as a live event: find the terminal, look, carry out what is pending. A missing terminal makes the Attempt lost. An unreachable core is retried and shown, never skipped.
-- A crash at every step is covered by a simulation test like `sim_turn_crash.rs`.
+- A Bot terminal ends with its program: core does not keep it as an empty shell. An agent that exits, is killed or goes with its core loses its Attempt, unless it is handing in its report. An agent that only stops keeps it.
+- What was lent is an agent, not a shell. The loan ends as lost when the **Lent terminal** is gone, and also when its agent has been away for a minute while the shell stays; core needs that moment to start the agent of a kept terminal again. The terminal is left as it is and nothing is typed there: a shell would run it, and an agent that starts there later is another one. The Bot starts no agent of its own instead, because the owner may have ended theirs on purpose: it asks. Rejected: keeping the loan until an agent returns, since `NoAgent` cannot be lent either and the Task would wait without a word.
+- The effect that wakes a Bot stays stored until the turn is over. A restart in the middle gives it another turn, which is told that it may have done a part already and which Tasks of the Bot began since the first turn. The turn that writes the Task of a loan runs again in the same way.
+- The Host daemon starts the Runtime again after a crash while work is unfinished, without a request: at once the first time, then after the growing pauses of [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md).
+- A crash at every step is covered by a simulation test (`sim_attempt_crash.rs`), like `sim_turn_crash.rs` for turns.
 
 ### Limits
 
 - Dispatch needs a directory: a new Worktree for a repository, or a directory the owner named. If the Worktree cannot be made, the Attempt is lost and says why; Sigo never falls back to the owner's checkout or the home directory.
-- A computer runs at most three dispatched Attempts; more wait as `Queued`. Lent terminals do not count.
-- An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`; the Bot continues it at the reset. Limits make no Inbox row (ADR-0053).
+- A computer runs at most three dispatched Attempts; more wait as `Queued`, and the oldest starts first. Work that goes on after a review needs a place too. Lent terminals do not count.
+- An agent at its limit keeps its Attempt, shown as `Waiting for agent limit`; Sigo has it go on at the reset with a message of its own, without a model. This holds only for a limit that is known to be the agent's own; any other agent that stops counts as quiet. Limits make no Inbox row (ADR-0053).
 - When the Bot's own model is not `Ready`, requests go straight to the owner.
 - Time is not a guardrail. An Attempt that is quiet for 10 minutes or runs for 2 hours wakes the Bot, which looks and decides. Sigo stops nothing by itself.
 
 ### What Sigo says about safety
 
-Sigo guarantees that the Bot itself runs no command and writes no file, answers no guardrail, grants no standing permission, and stops no Lent terminal, and that every answer is listed. It does not guarantee what an agent does with permissions it already has: the agent runs as the owner with the owner's accounts, and a guardrail sees only what the agent asks. Lending and Bot settings say this in one sentence: "Ada answers this agent for you. The agent keeps your access; Sigo does not sandbox it." Sigo never starts an agent in a mode that skips permission requests.
+Sigo guarantees that the Bot itself runs no command and writes no file, answers no guardrail, grants no standing permission, and stops no Lent terminal, and that every answer is listed. It does not guarantee what an agent does with permissions it already has: the agent runs as the owner with the owner's accounts, and a guardrail sees only what the agent asks. Bot settings say this in one sentence: "Ada answers your agents for you. The agent keeps your access; Sigo does not sandbox it." The dialog that lends one terminal says "this agent" instead. Sigo never starts an agent in a mode that skips permission requests.
 
 ## Settled by prototype (2026-12-26)
 
@@ -87,7 +91,7 @@ A throwaway prototype ran stock agents interactively in real terminals (Claude C
 ## To be settled by prototype
 
 1. Do requirements typed at the next empty input change what a lent agent does on real work, beyond the small tasks tried so far?
-2. Does the snapshot under a private ref leave a worktree untouched through the hardened Git runner?
+2. Settled in SIGO-1324: a snapshot under a private ref, built in a copy of the index through the hardened Git runner, leaves files, index, `HEAD`, branches and reflogs as they were, in a normal and a linked Worktree. It adds objects and one ref under `refs/sigo/`, which `git log --all` shows.
 3. Can a lent agent that skips permission requests be recognized, so lending can say that guardrails will not see its actions?
 
 ## First version

@@ -2,6 +2,7 @@ use super::{
     BTreeSet, BotId, EnvironmentId, Feature, PaletteBotItem, PaletteWorkspaceItem, ProjectionState,
     SidebarBotItemSlice, SidebarBotsSlice, own_problem,
 };
+use crate::slices::LocalTaskTarget;
 
 /// Web surface route of one Bot: `/?bot=<id>&env=<environmentId>`.
 ///
@@ -20,13 +21,15 @@ fn bot_page(bot: &str, environment: &str) -> String {
     format!("/?{query}")
 }
 
-/// The order that the Host daemon gives the Bot Inbox.
-pub(super) fn bot_inbox_rank(group: &str) -> u8 {
-    match group {
-        "attention" => 0,
-        "active" => 1,
-        _ => 2,
-    }
+/// The card of a Local Task, which the page draws over the window.
+#[must_use]
+pub fn local_task_route(target: &LocalTaskTarget) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("bot", target.bot_id.as_str())
+        .append_pair("env", target.environment_id.as_str())
+        .append_pair("task", target.task_id.as_str())
+        .finish();
+    format!("/?{query}")
 }
 
 /// Web surface route of the New Bot dialog on this computer.
@@ -160,7 +163,8 @@ mod bots_projection_tests {
         WorkbenchProjection,
     };
     use super::*;
-    use crate::slices::{BotTaskTarget, InboxEntrySlice, InboxTarget};
+    use crate::slices::{InboxEntrySlice, InboxTarget};
+    use sigo_environment_client::{LocalTaskInboxEntryInfo, LocalTaskWaitKind};
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
         serde_json::from_value(serde_json::json!({
@@ -192,17 +196,15 @@ mod bots_projection_tests {
         quota.needs_you_count = 1;
 
         proj.set_computer_bots(&"env-local".parse().unwrap(), vec![iris, paused, quota]);
-        proj.set_computer_bot_inbox(
+        proj.set_waiting_local_tasks(
             &"env-local".parse().unwrap(),
-            vec![
-                serde_json::from_value(serde_json::json!({
-                    "kind": "bot_task", "environmentId": "env-local", "botId": "bot-1",
-                    "botName": "Iris", "taskId": "task-43", "taskNumber": 43,
-                    "title": "Guardrail awaiting approval", "status": "waiting_for_you",
-                    "inboxGroup": "needs_you", "unread": true
-                }))
-                .unwrap(),
-            ],
+            vec![LocalTaskInboxEntryInfo {
+                task_id: "task-43".parse().unwrap(),
+                bot_id: "bot-1".parse().unwrap(),
+                title: "Guardrail awaiting approval".into(),
+                waits_for: LocalTaskWaitKind::Guardrail,
+                since: 0,
+            }],
         );
         proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
             workspace_id: "ws-1".parse().unwrap(),
@@ -261,7 +263,7 @@ mod bots_projection_tests {
         assert_eq!(inbox.entries.len(), 1);
         assert_eq!(
             inbox.entries[0].target,
-            InboxTarget::BotTask(BotTaskTarget {
+            InboxTarget::BotConversation(LocalTaskTarget {
                 environment_id: "env-local".parse().unwrap(),
                 bot_id: "bot-1".parse().unwrap(),
                 task_id: "task-43".parse().unwrap(),

@@ -14,7 +14,7 @@
 //! - Strips upstream security-header overrides and enforces `CSP: sandbox`, `Cache-Control: no-store`,
 //!   `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
 
-use sigo_types::id::{CoreId, DeviceId, ProofId, TerminalId};
+use sigo_types::id::{AttemptId, CoreId, DeviceId, TerminalId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use std::collections::{BTreeMap, HashMap};
@@ -676,7 +676,7 @@ pub struct PreviewResult {
     pub ok: bool,
     pub reason: Option<String>,
     pub note: Option<String>,
-    pub proof_id: Option<ProofId>,
+    pub attempt_id: Option<AttemptId>,
     pub title: Option<String>,
     pub target_url: Option<String>,
     pub terminal_core_id: Option<CoreId>,

@@ -20,8 +20,8 @@ use self::resolve::{
 use self::transcript::AgyLineParser;
 use crate::ANTIGRAVITY_APP;
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN, Setting,
-    Settings, TerminalFacts, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, Setting, Settings, TerminalFacts,
+    Unreadable, VersionRange,
 };
 use crate::keys::{KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
@@ -64,6 +64,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: Some(Duration::from_mins(5)),
+    permission_mode: |_| None,
     asks_silently: true,
 };
 
@@ -76,7 +77,7 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToke
     if !detect_agy_version(&terminal.argv, stops)
         .is_some_and(|version| ADAPTER.versions.contains(&version))
     {
-        return Found::Unreadable(NEWER_THAN_KNOWN);
+        return Found::Unreadable(Unreadable::NewerThanKnown);
     }
     let Ok(Some(id)) = find_agy_lock_for_pid(pid, &paths.agy_home) else {
         return Found::NotStarted;

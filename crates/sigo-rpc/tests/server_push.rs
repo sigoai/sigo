@@ -68,7 +68,12 @@ async fn excess_pending_pushes_reset_and_acceptance_recovers() {
     assert_eq!(received.stream_id(), next.stream_id());
     next.reset();
     let error = received.recv_response_bytes().await.unwrap_err();
-    assert!(error.source().unwrap().is::<sigo_channel::error::MuxError>());
+    assert!(
+        error
+            .source()
+            .unwrap()
+            .is::<sigo_channel::error::MuxError>()
+    );
     assert_eq!(error.to_string(), "Stream reset.");
     drop(received);
     drop(client);

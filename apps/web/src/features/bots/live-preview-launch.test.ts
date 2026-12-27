@@ -8,7 +8,7 @@ import { resolveAuthenticatedPreviewRedeemUrl } from "./live-preview-launch.ts";
 
 const grant = {
   ok: true as const,
-  proofId: "proof-1",
+  attemptId: "attempt-1",
   title: "Pay page",
   state: "ready" as const,
   grantToken: "tok_secret_once",

@@ -3,7 +3,7 @@
 //! before its write-ahead record is saved (`docs/bot-durable-turn-state-machine.md` section 4).
 
 #![cfg(unix)]
-use sigo_types::id::{BotId, CredentialId, DecisionCardId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
 mod common;
 
@@ -13,12 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{FakeActivity, clock};
+use common::{CliModelAccess, FakeActivity, clock};
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_bots::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ConnectorsPort,
-    ModelAccessPort,
 };
 use sigo_connectors::{
     BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorsError,
@@ -27,14 +26,11 @@ use sigo_connectors::{
     ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
     ConnectorToolResult,
 };
-use sigo_model_access::ModelReadiness;
-use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
     GetBotRequest, GetBotResponse, SendBotMessageRequest, StartCleanBotContextRequest,
 };
 use sigo_types::BoxFuture;
-use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -44,63 +40,6 @@ const READ_TOOL: &str = "linear_list_issues";
 /// Reaches its remote service, which answers with an error.
 const FAILING_TOOL: &str = "linear_get_issue";
 const CONNECTION: &str = "conn_linear";
-
-/// Resolves every Bot to one fake Codex executable.
-struct CliModelAccess {
-    executable: PathBuf,
-}
-
-impl ModelAccessPort for CliModelAccess {
-    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
-        Box::pin(async move {})
-    }
-
-    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
-        Box::pin(async move {
-            ModelReadiness {
-                state: "ready".to_owned(),
-                ..Default::default()
-            }
-        })
-    }
-
-    fn resolve_model_target<'a>(
-        &'a self,
-        _bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
-        Box::pin(async move {
-            Ok(ResolvedModelTarget::SubscriptionCli {
-                adapter: "codex-app-server".to_owned(),
-                cli_kind: "codex".to_owned(),
-                executable_path: self.executable.to_string_lossy().into_owned(),
-                model_id: "gpt-5-codex".parse().unwrap(),
-                effort: None,
-            })
-        })
-    }
-
-    fn report_cli_quota_exhausted<'a>(
-        &'a self,
-        _cli_kind: &'a str,
-        _summary: &'a str,
-        _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<BotId>,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async move {})
-    }
-
-    fn report_credential_runtime_failure<'a>(
-        &'a self,
-        _credential_id: &'a CredentialId,
-        _status: &'a str,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(async move {})
-    }
-
-    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
-        Box::pin(async {})
-    }
-}
 
 /// Applies the connector approval policy and records every action that really ran.
 #[derive(Default)]
@@ -670,7 +609,7 @@ async fn turn_tainted(fixture: &Fixture, turn_id: &TurnId) -> bool {
 async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
     let fixture = Fixture::new(&first_then(
         &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
-        r#"call bot_create_task '{"title":"Injected task"}'; say "Waiting.""#,
+        r#"call bot_update_memory '{"entry":"Injected"}'; say "Waiting.""#,
     ))
     .await;
     let first = fixture.send_as("op_first").await;
@@ -751,28 +690,6 @@ async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
     assert_eq!(
         fixture.journal(&turn_id).await,
         [(FAILING_TOOL.to_owned(), "committed".to_owned(), Some(true))]
-    );
-}
-
-#[tokio::test]
-async fn a_task_command_the_model_wrote_always_needs_approval() {
-    let fixture = Fixture::new(
-        r#"call bot_create_task '{"title":"Run it","command":"make deploy"}'; say "Waiting.""#,
-    )
-    .await;
-    let turn_id = fixture.send().await;
-    fixture.turn_reaches(&turn_id, "parked_decision").await;
-
-    assert!(!turn_tainted(&fixture, &turn_id).await);
-    let card = &fixture.cards("guardrail").await[0];
-    assert_eq!(card["payload"]["ruleId"], "model_command");
-    assert_eq!(
-        card["payload"]["actionCommand"],
-        "Command: make deploy\nTask title: Run it"
-    );
-    assert_eq!(
-        card["payload"]["fields"][0],
-        serde_json::json!({ "label": "Command", "value": "make deploy" })
     );
 }
 

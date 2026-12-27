@@ -26,6 +26,7 @@ use sigo_rpc::{
 use sigo_skills::{SkillsRpc, SkillsServiceState};
 use sigo_store::MigrationDrift;
 use sigo_types::error::{DomainError, IntoDomainError, codes};
+use sigo_types::id::{AttemptId, IdError};
 use tokio::sync::{Notify, broadcast, watch};
 
 mod preview;
@@ -178,17 +179,18 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let bots = &self.bots.require()?.state;
         let _lease = self.activity.acquire_lease();
-        let invalid_id = |source| {
-            sigo_bots::ProofError::InvalidId {
-                message: "Invalid OpenLivePreviewRequest.",
-                source,
-            }
-            .into_domain_error()
+        let invalid_id = |_: IdError| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "Invalid OpenLivePreviewRequest.",
+            )
         };
         let bot_id = request.bot_id.trim().parse().map_err(invalid_id)?;
-        let proof_id = request.proof_id.trim().parse().map_err(invalid_id)?;
+        let attempt: AttemptId = request.attempt_id.trim().parse().map_err(invalid_id)?;
+        let attempt = sigo_bots::AttemptId::new(attempt.into_inner());
         let preview = bots
-            .prepare_live_preview(&bot_id, &proof_id, request.wake)
+            .prepare_live_preview(&bot_id, &attempt, request.wake)
             .await
             .map_err(IntoDomainError::into_domain_error)?;
         Ok(preview::to_response(preview))
@@ -263,7 +265,6 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                     Ok(env) => matches!(
                         env.kind.as_str(),
                         "decision_card_updated"
-                            | "task_updated"
                             | "bots_updated"
                             | "bot_deleted"
                             | "turn_finished"

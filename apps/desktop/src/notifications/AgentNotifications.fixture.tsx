@@ -5,7 +5,7 @@ import { Button } from "../ui/index.ts";
 import { openPressedNotice } from "./AgentNotifications.tsx";
 
 const NOTICE_ID = JSON.stringify({
-  kind: "botTask",
+  kind: "botConversation",
   environmentId: "env",
   botId: "iris",
   taskId: "task",

@@ -37,7 +37,7 @@ impl PreviewPort for FakePort {
         request: &PreviewRequest,
         wake: bool,
     ) -> BoxFuture<'static, Result<PreviewLink, NoLink>> {
-        self.note(format!("ask {} {wake}", request.proof_id));
+        self.note(format!("ask {} {wake}", request.attempt_id));
         Box::pin(std::future::ready(self.link.lock().unwrap().clone()))
     }
 
@@ -119,19 +119,19 @@ impl Fixture {
         }
     }
 
-    fn open(&self, environment_id: &str, proof_id: &str) {
+    fn open(&self, environment_id: &str, attempt_id: &str) {
         self.controller.open(PreviewRequest {
             environment_id: environment_id.parse().unwrap(),
             bot_id: "bot".parse().unwrap(),
-            proof_id: proof_id.parse().unwrap(),
+            attempt_id: attempt_id.parse().unwrap(),
             title: "Safari pay click".into(),
             bot: "Sentry on-call".into(),
             wake: false,
         });
     }
 
-    fn open_page(&self, environment_id: &str, proof_id: &str) {
-        self.open(environment_id, proof_id);
+    fn open_page(&self, environment_id: &str, attempt_id: &str) {
+        self.open(environment_id, attempt_id);
         self.wait_for_log("view enter");
         self.tell(ViewEvent::SessionStarted {
             id: "session-a".parse().unwrap(),
@@ -180,9 +180,9 @@ impl Fixture {
 #[test]
 fn a_preview_has_one_window_and_opening_it_again_brings_it_forward() {
     let fixture = Fixture::new();
-    fixture.open_page("env", "proof-1");
-    fixture.open("env", "proof-1");
-    fixture.open("env", "proof-2");
+    fixture.open_page("env", "attempt-1");
+    fixture.open("env", "attempt-1");
+    fixture.open("env", "attempt-2");
     fixture.wait_for(|windows| windows.len() == 2);
     let windows = fixture.windows();
     assert_eq!((windows[0].focus_request, windows[1].focus_request), (1, 0));
@@ -190,13 +190,13 @@ fn a_preview_has_one_window_and_opening_it_again_brings_it_forward() {
     assert_eq!(windows[0].title, "Safari pay click");
     assert_eq!(windows[0].computer, "Name of env");
     assert_eq!(windows[0].bot, "Sentry on-call");
-    assert_eq!(fixture.count("ask proof-1"), 1);
+    assert_eq!(fixture.count("ask attempt-1"), 1);
 }
 
 #[test]
 fn closing_a_window_ends_its_session() {
     let fixture = Fixture::new();
-    fixture.open_page("env", "proof-1");
+    fixture.open_page("env", "attempt-1");
     let id = fixture.windows()[0].id.clone();
     fixture.controller.close(&id);
     fixture.wait_for(<[_]>::is_empty);
@@ -204,7 +204,7 @@ fn closing_a_window_ends_its_session() {
     fixture.wait_for_log("view close");
     fixture.wait_for_log("end env session-a");
     // It is closed for good: the same preview gets a new window.
-    fixture.open("env", "proof-1");
+    fixture.open("env", "attempt-1");
     fixture.wait_for(|windows| windows.len() == 1);
     assert_ne!(fixture.windows()[0].id, id);
 }
@@ -213,7 +213,7 @@ fn closing_a_window_ends_its_session() {
 fn a_window_without_a_session_has_nothing_to_end() {
     let fixture = Fixture::new();
     *fixture.port.link.lock().unwrap() = Err(NoLink::Gone);
-    fixture.open("env", "proof-1");
+    fixture.open("env", "attempt-1");
     fixture.wait_for(|windows| {
         windows
             .first()
@@ -227,8 +227,8 @@ fn a_window_without_a_session_has_nothing_to_end() {
 #[test]
 fn a_new_account_closes_only_the_previews_of_other_computers() {
     let fixture = Fixture::new();
-    fixture.open("here", "proof-1");
-    fixture.open("there", "proof-2");
+    fixture.open("here", "attempt-1");
+    fixture.open("there", "attempt-2");
     fixture.controller.close_remote(|id| id.as_str() == "here");
     fixture.wait_for(|windows| windows.len() == 1);
     let computers: Vec<_> = fixture.windows().into_iter().map(|w| w.computer).collect();
@@ -238,7 +238,7 @@ fn a_new_account_closes_only_the_previews_of_other_computers() {
 #[test]
 fn a_reconnection_renews_the_session_and_keeps_the_page() {
     let fixture = Fixture::new();
-    fixture.open_page("env", "proof-1");
+    fixture.open_page("env", "attempt-1");
     fixture.port.connected.send_replace(false);
     fixture.wait_for(|windows| windows[0].state == LivePreviewState::Reconnecting);
     fixture.port.connected.send_replace(true);
@@ -250,7 +250,7 @@ fn a_reconnection_renews_the_session_and_keeps_the_page() {
 #[test]
 fn the_window_knows_its_terminal_bot_and_history() {
     let fixture = Fixture::new();
-    fixture.open_page("env", "proof-1");
+    fixture.open_page("env", "attempt-1");
     fixture.tell(ViewEvent::History {
         back: true,
         forward: false,
@@ -279,7 +279,7 @@ fn the_window_knows_its_terminal_bot_and_history() {
 #[test]
 fn what_the_window_shows_holds_no_address_session_or_grant() {
     let fixture = Fixture::new();
-    fixture.open_page("env", "proof-1");
+    fixture.open_page("env", "attempt-1");
     let shown = format!("{:?}", fixture.controller.snapshot());
     for secret in [GRANT, "session-a", "127.0.0.1", "/preview/"] {
         assert!(!shown.contains(secret), "{shown}");

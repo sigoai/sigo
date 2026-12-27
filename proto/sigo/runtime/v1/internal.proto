@@ -136,22 +136,28 @@ message RelaySyncResponse {
 }
 
 message PrepareLivePreviewRequest {
+  reserved 2;
+  reserved "proof_id";
+
   string bot_id = 1;
-  string proof_id = 2;
   bool wake = 3;
+  string attempt_id = 4;
 }
 
 message PrepareLivePreviewResponse {
+  reserved 4;
+  reserved "proof_id";
+
   bool ok = 1;
   optional string reason = 2;
   optional string note = 3;
-  optional string proof_id = 4;
   optional string bot_id = 5;
   optional string title = 6;
   optional string target_url = 7;
-  // The terminal that delivered the proof, when it named one.
+  // The terminal of that Attempt, when it is known.
   optional string terminal_core_id = 8;
   optional string terminal_address = 9;
+  optional string attempt_id = 10;
 }
 
 message FlushSnapshotsRequest {}
@@ -181,6 +187,7 @@ message RuntimeStateSnapshot {
   repeated RuntimeConnectorDegradation degraded_connectors = 9;
   // Holds only while the Runtime runs, so the state file never contains it.
   bool bot_turn_running = 10;
+  repeated RuntimeTerminalLoan loans = 11;
 }
 
 message WatchRuntimeStateResponse {
@@ -194,6 +201,27 @@ message WatchRuntimeStateResponse {
   optional RuntimeLiveActivity live_activity = 8;
   optional RuntimeConnectorDegradationList degraded_connectors = 9;
   optional bool bot_turn_running = 10;
+  optional RuntimeTerminalLoanList loans = 11;
+}
+
+// A terminal that is lent to a Bot now.
+message RuntimeTerminalLoan {
+  string core_id = 1;
+  string terminal_id = 2;
+  string bot_id = 3;
+  string bot_name = 4;
+  uint32 avatar_seed = 5;
+  uint32 avatar_tone = 6;
+  string task_id = 7;
+  int64 since = 8;
+  // The Bot reads what the agent asks. False between a result and the person's decision about it.
+  bool bot_answers = 9;
+  // What the agent asks now waits for the person.
+  bool asks_person = 10;
+}
+
+message RuntimeTerminalLoanList {
+  repeated RuntimeTerminalLoan items = 1;
 }
 
 message RuntimeDemand {

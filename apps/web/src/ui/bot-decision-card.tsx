@@ -5,7 +5,7 @@ import {
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
 import { useApprovalReview } from "@sigo/bots/headless";
-import { Ban, CheckCircle2, Smartphone, Terminal } from "lucide-react";
+import { Ban, CheckCircle2, Smartphone } from "lucide-react";
 import {
   useState,
   type Dispatch,
@@ -35,22 +35,10 @@ export interface BotDecisionCardProps {
   readonly pending?: boolean | undefined;
   /** Answer a pending card via optimistic CAS. */
   readonly onAnswer?: ((answer: BotDecisionAnswer) => void) | undefined;
-  /** Open the underlying coding terminal (`"Open terminal"`). */
-  readonly onOpenTerminal?: (() => void) | undefined;
-  /** Send a quoted reply routed to the task's active coding terminal. */
+  /** Send a quoted reply to the Bot. */
   readonly onReply?: ((text: string) => void) | undefined;
   /** Optional external reply button handler (for example, focusing the chat composer with quote context). */
   readonly onStartReply?: (() => void) | undefined;
-  /** Optional Live preview click handler (Ready state). */
-  readonly onOpenPreview?: (() => void) | undefined;
-  /** Optional Live preview wake handler (Hibernated / asleep state `"Wake and preview"`). */
-  readonly onWakePreview?: (() => void) | undefined;
-  /** Disables the Live preview button while opening or waking. */
-  readonly previewBusy?: boolean | undefined;
-  /** Clickable change list handler opening Sigo's read-only diff view (optional filePath). */
-  readonly onOpenFileDiff?: ((filePath?: string) => void) | undefined;
-  /** Clickable QA screenshot or recording thumbnail handler. */
-  readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
   /** Optional rich interactive body for `setting` cards (Connect services, Automations, Repo binding). */
   readonly settingContent?: ReactNode | undefined;
   /** Bot name used in turn `Error` card copy (decision 0122). */
@@ -64,7 +52,7 @@ export interface BotDecisionCardProps {
 
 /**
  * Shared Bot DecisionCard component matching `docs/design/BotDecisionCard.dc.html` (Decisions 0024, 0050, 0055, 0056).
- * Supports all 5 variants (`question`, `guardrail`, `delivery`, `error`, `setting`) and 4 states
+ * Supports the variants `question`, `guardrail`, `error` and `setting`, one line for old cards about a task, and 4 states
  * (`open`, `resolved`, `resolvedElsewhere`, `stale` / `Expired`). Guardrail approval requires
  * explicit click or `Cmd+Enter` (`Ctrl+Enter` on non-Mac) and never approves on bare `Enter`.
  */
@@ -74,14 +62,8 @@ export function BotDecisionCard({
   timeLabel,
   pending = false,
   onAnswer,
-  onOpenTerminal,
   onReply,
   onStartReply,
-  onOpenPreview,
-  onWakePreview,
-  previewBusy = false,
-  onOpenFileDiff,
-  onOpenMedia,
   settingContent,
   botName,
   onOpenModelSettings,
@@ -94,9 +76,10 @@ export function BotDecisionCard({
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
-  const isLine = visualState === "resolved" || visualState === "resolvedElsewhere";
+  // Cards about a task are history: `Review` and `Failed question` cards took their place.
+  const isHistory = card.kind === "delivery" || (card.kind === "error" && !isTurnErrorCard(card));
+  const isLine = isHistory || !(isStale || visualState === "open");
   const disabled = isStale || pending;
-  const taskLabel = card.taskNumber !== undefined ? `#${card.taskNumber}` : "";
   const { label: kindLabel, toneClass } = kindMetaOf(card, isStale);
 
   if (isLine) {
@@ -104,26 +87,26 @@ export function BotDecisionCard({
       <section
         data-slot="bot-decision-card"
         data-card-id={card.id}
-        data-task-id={card.taskId}
         data-kind={card.kind}
         data-state={visualState}
-        aria-label={`${kindLabel}${taskLabel ? ` ${taskLabel}` : ""} ${card.payload.title}`}
+        aria-label={`${kindLabel} ${card.payload.title}`}
         className={cn(
           "box-border flex w-full max-w-160 items-center gap-2 rounded-card px-3 py-2 text-body-sm text-fg-muted ring-1 ring-line-hair",
           className,
         )}
       >
-        {visualState === "resolvedElsewhere" ? (
+        {card.status !== "answered" ? (
+          <Ban aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
+        ) : visualState === "resolvedElsewhere" ? (
           <Smartphone aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
         ) : (
           <CheckCircle2 aria-hidden="true" className="size-3.5 flex-none text-status-done" />
         )}
         <span data-slot="decision-resolved-text" className="min-w-0 truncate text-fg-muted">
-          {resolvedInfo.text}
+          {card.status === "answered"
+            ? resolvedInfo.text
+            : [card.payload.title, card.staleReason].filter(Boolean).join(" · ")}
         </span>
-        {taskLabel && (
-          <span className="flex-none font-mono text-caption text-fg-subtle">{taskLabel}</span>
-        )}
         {timeLabel && (
           <span className="ml-auto flex-none text-caption text-fg-subtle">{timeLabel}</span>
         )}
@@ -142,10 +125,6 @@ export function BotDecisionCard({
       }
     } else if (composeMode === "decline") {
       onAnswer?.({ decision: "reject", note: trimmed });
-    } else if (composeMode === "retry_direction") {
-      onAnswer?.({ decision: "retry_direction", instruction: trimmed });
-    } else if (composeMode === "request_changes") {
-      onAnswer?.({ decision: "request_changes", note: trimmed });
     }
     setDraft("");
     setComposeMode(null);
@@ -159,47 +138,28 @@ export function BotDecisionCard({
   function handleCardKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (disabled) return;
     const isExplicitCmdEnter = (event.metaKey || event.ctrlKey) && event.key === "Enter";
-    if (card.kind === "guardrail") {
-      if (isExplicitCmdEnter && composeMode === null) {
-        event.preventDefault();
-        approve();
-      }
-      return;
-    }
-    if (card.kind === "delivery" && isExplicitCmdEnter && composeMode === null) {
+    if (card.kind === "guardrail" && isExplicitCmdEnter && composeMode === null) {
       event.preventDefault();
-      onAnswer?.({ decision: "approve_merge" });
+      approve();
     }
   }
 
   const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
-  const hasTerminal =
-    onOpenTerminal !== undefined &&
-    (card.kind === "guardrail" ||
-      (card.kind === "error" && turnError === undefined) ||
-      (card.kind === "delivery" && card.payload.terminalRef !== undefined) ||
-      (card.kind === "question" && card.payload.terminalRef !== undefined));
-
   const headerMeta = isStale
     ? ""
     : card.kind === "error"
       ? (card.payload.meta ?? timeLabel ?? "")
-      : card.kind === "delivery"
-        ? (card.payload.elapsedLabel ?? timeLabel ?? "")
-        : (timeLabel ?? "");
+      : (timeLabel ?? "");
 
   return (
     <section
       data-slot="bot-decision-card"
       data-card-id={card.id}
-      data-task-id={card.taskId}
       data-kind={card.kind}
       data-state={visualState}
-      tabIndex={
-        (card.kind === "guardrail" || card.kind === "delivery") && !disabled ? 0 : undefined
-      }
+      tabIndex={card.kind === "guardrail" && !disabled ? 0 : undefined}
       onKeyDown={handleCardKeyDown}
-      aria-label={`${kindLabel}${taskLabel ? ` ${taskLabel}` : ""} ${card.payload.title}`}
+      aria-label={`${kindLabel} ${card.payload.title}`}
       className={cn(
         "box-border flex w-full max-w-160 flex-col gap-3 rounded-card p-3.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
         isStale
@@ -228,9 +188,6 @@ export function BotDecisionCard({
           <KindIcon kind={card.kind} />
           <span>{kindLabel}</span>
         </span>
-        {taskLabel && (
-          <span className="flex-none font-mono text-caption text-fg-subtle">{taskLabel}</span>
-        )}
         <h3
           className={cn(
             "m-0 min-w-0 text-body font-semibold",
@@ -241,26 +198,7 @@ export function BotDecisionCard({
           {card.payload.title}
         </h3>
         <span className="flex-1" />
-        {card.kind === "delivery" &&
-          (card.payload.additions !== undefined || card.payload.deletions !== undefined) && (
-            <span className={cn("flex-none font-mono text-caption", isStale && "opacity-70")}>
-              <span className="text-fg-diff-added">+{card.payload.additions ?? 0}</span>{" "}
-              <span className="text-fg-diff-removed">−{card.payload.deletions ?? 0}</span>
-            </span>
-          )}
         {headerMeta && <span className="flex-none text-label text-fg-subtle">{headerMeta}</span>}
-        {card.kind === "delivery" && hasTerminal && (
-          <button
-            type="button"
-            disabled={disabled}
-            data-slot="decision-open-terminal"
-            onClick={onOpenTerminal}
-            className="inline-flex h-6.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-regular px-3 text-label font-medium text-fg transition-colors outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled"
-          >
-            <Terminal aria-hidden="true" className="size-3.5" />
-            <span>Open terminal</span>
-          </button>
-        )}
       </header>
 
       {/* Expired / Stale banner */}
@@ -283,16 +221,10 @@ export function BotDecisionCard({
         disabled={disabled}
         botName={botName}
         settingContent={settingContent}
-        previewBusy={previewBusy}
         onAnswer={onAnswer}
-        onTyped={() => (onStartReply ? onStartReply() : setComposeMode("reply"))}
-        onOpenPreview={onOpenPreview}
-        onWakePreview={onWakePreview}
-        onOpenFileDiff={onOpenFileDiff}
-        onOpenMedia={onOpenMedia}
       />
 
-      {/* Inline input for Reply / Decline with note / Try another approach / Request changes */}
+      {/* Inline input for Reply / Decline with note */}
       {composeMode !== null && !disabled && (
         <div
           data-slot="decision-inline-form"
@@ -312,23 +244,9 @@ export function BotDecisionCard({
                 setDraft("");
               }
             }}
-            aria-label={
-              composeMode === "decline"
-                ? "Reason for declining"
-                : composeMode === "retry_direction"
-                  ? "New direction"
-                  : composeMode === "request_changes"
-                    ? "Requested changes"
-                    : "Reply to decision"
-            }
+            aria-label={composeMode === "decline" ? "Reason for declining" : "Reply to decision"}
             placeholder={
-              composeMode === "decline"
-                ? "Explain why to decline…"
-                : composeMode === "retry_direction"
-                  ? "Describe another approach to try…"
-                  : composeMode === "request_changes"
-                    ? "Describe the changes you want…"
-                    : "Reply directly to this task…"
+              composeMode === "decline" ? "Explain why to decline…" : "Write your answer…"
             }
             className="h-7 min-w-0 flex-1 rounded-capsule border-0 bg-surface-popover px-3 text-body text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
           />
@@ -350,10 +268,8 @@ export function BotDecisionCard({
         onApprove={approve}
         isStale={isStale}
         disabled={disabled}
-        hasTerminal={hasTerminal}
         turnError={turnError}
         onAnswer={onAnswer}
-        onOpenTerminal={onOpenTerminal}
         onOpenModelSettings={onOpenModelSettings}
         onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
         onStartReply={onStartReply}

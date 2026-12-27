@@ -3,7 +3,9 @@
 
 use sigo_environment_client::{CorePowerEvent, LivePreviewTerminal, PowerEventStream};
 use sigo_types::BoxFuture;
-use sigo_types::id::{AccountId, BotId, EnvironmentId, PreviewSessionId, PreviewWindowId, ProofId};
+use sigo_types::id::{
+    AccountId, AttemptId, BotId, EnvironmentId, PreviewSessionId, PreviewWindowId,
+};
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -16,7 +18,7 @@ use super::{Effect, Event, LivePreviewState, Machine, Moment, NoLink, PreviewEnt
 pub struct PreviewRequest {
     pub environment_id: EnvironmentId,
     pub bot_id: BotId,
-    pub proof_id: ProofId,
+    pub attempt_id: AttemptId,
     pub title: String,
     pub bot: String,
     pub wake: bool,
@@ -393,7 +395,7 @@ impl Owner {
         if let Some(window) = self.open.iter_mut().find(|window| {
             window.request.environment_id == request.environment_id
                 && window.request.bot_id == request.bot_id
-                && window.request.proof_id == request.proof_id
+                && window.request.attempt_id == request.attempt_id
                 && !window.address.closed.is_cancelled()
         }) {
             window.vm.focus_request += 1;

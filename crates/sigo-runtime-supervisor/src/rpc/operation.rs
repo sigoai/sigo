@@ -8,7 +8,7 @@ use sigo_channel::mux_frames::StreamOptions;
 use sigo_channel::session::{MuxSession, MuxStream};
 use sigo_rpc::{OpenHeader, RpcError, encode_open_header};
 use sigo_types::error::{DomainError, ErrorKind, codes};
-use sigo_types::id::{BotId, ProofId};
+use sigo_types::id::{AttemptId, BotId};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -34,7 +34,7 @@ pub enum Call {
     },
     PrepareLivePreview {
         bot_id: BotId,
-        proof_id: ProofId,
+        attempt_id: AttemptId,
         wake: bool,
         reply: oneshot::Sender<Result<PreviewResult, PreviewError>>,
     },
@@ -127,11 +127,11 @@ impl Call {
             ),
             Self::PrepareLivePreview {
                 bot_id,
-                proof_id,
+                attempt_id,
                 wake,
                 reply,
             } => {
-                let _ = reply.send(client.prepare_live_preview(bot_id, proof_id, wake).await);
+                let _ = reply.send(client.prepare_live_preview(bot_id, attempt_id, wake).await);
                 None
             }
             Self::Forward {

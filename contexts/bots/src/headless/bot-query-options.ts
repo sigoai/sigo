@@ -32,11 +32,26 @@ export const botQueryKeys: {
   list(key: string): readonly ["environment", string, "bots", "list"];
   inbox(key: string): readonly ["environment", string, "bots", "inbox"];
   detail(key: string, botId: string): readonly ["environment", string, "bots", "detail", string];
+  /** Without a Bot, the key of the Local Tasks of every Bot of the computer. */
+  localTasks(key: string, botId?: string): readonly string[];
+  /** Under the Tasks of the Bot, so that whatever changes those reads these again too. */
+  lendProposals(key: string, botId: string): readonly string[];
+  deliveryChange(
+    key: string,
+    attemptId: string,
+    path: string,
+  ): readonly ["environment", string, "bots", "delivery-change", string, string];
 } = {
   list: (environmentKey: string) => queryKeys.environment(environmentKey, "bots", "list"),
   inbox: (environmentKey: string) => queryKeys.environment(environmentKey, "bots", "inbox"),
   detail: (environmentKey: string, botId: string) =>
     queryKeys.environment(environmentKey, "bots", "detail", botId),
+  localTasks: (environmentKey: string, botId?: string) =>
+    queryKeys.environment(environmentKey, "bots", "local-tasks", ...(botId ? [botId] : [])),
+  lendProposals: (environmentKey: string, botId: string) =>
+    queryKeys.environment(environmentKey, "bots", "local-tasks", botId, "lend-proposals"),
+  deliveryChange: (environmentKey: string, attemptId: string, path: string) =>
+    queryKeys.environment(environmentKey, "bots", "delivery-change", attemptId, path),
 };
 
 export interface BotCatalogRead extends ListBotsResponse {

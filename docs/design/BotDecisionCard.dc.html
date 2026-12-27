@@ -18,7 +18,7 @@ body{margin:0}
 .bdc-quiet:hover{background:var(--fill-regular)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<!-- What a Bot asks for, in its conversation, which only its owner sees; a Task shows its result by itself (DeskTaskDetail). The same card on every platform (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
+<!-- What a Bot asks for, in its conversation, which only its owner sees: a question, a guardrail or a setting. A result to review is ReviewCard. A failure is a question in the error style, with what failed and the next steps, and no kind of its own (decision 0208). An agent that works for the Bot asks with the same card when the Bot did not answer it, and what the Bot did answer is a line with `Correct…` (rule A24). The same card on every platform (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
 <section aria-label="{{ariaLabel}}" data-kind="{{kind}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
 
   <!-- Settled: one line in the conversation. It opens the card again, without its buttons -->
@@ -31,17 +31,32 @@ body{margin:0}
     </button>
   </sc-if>
 
+  <!-- What the Bot answered its agent for the owner: the last answer, and the earlier ones behind a button. No answer waits here -->
+  <sc-if value="{{answers}}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-expanded="false" style="{{s.small}} align-self: flex-start">2 earlier answers</button>
+    <div style="{{s.answer}}">
+      <span style="{{s.checkBody}}"><span style="color: var(--fg-muted)"><span style="font-weight: 500">{{answers.result}}</span> · {{answers.note}}</span><span style="color: var(--fg-subtle)">{{answers.asked}}</span><sc-if value="{{answers.words}}" hint-placeholder-val="{{ false }}"><span style="color: var(--fg-subtle)">{{answers.words}}</span></sc-if></span>
+      <sc-if value="{{answers.corrects}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Correct the answer to: {{answers.asked}}" style="{{s.small}}">Correct…</button></sc-if>
+    </div>
+  </sc-if>
+
   <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
     <header style="{{s.head}}">
+      <!-- Away from the chat the card also says who asks (rule A1) -->
+      <sc-if value="{{away}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="iris" size="{{s.mark}}" hint-size="26px,26px"></dc-import><span style="{{s.who}}">Iris</span></sc-if>
       <sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="{{s.guardrail}}"><svg width="{{s.icon}}" height="{{s.icon}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM12 8v4M12 15.500h.01"></path></svg>Guardrail</span></sc-if>
-      <sc-if value="{{card.error}}" hint-placeholder-val="{{ false }}"><span style="{{s.error}}">Error</span></sc-if>
+      <sc-if value="{{card.error}}" hint-placeholder-val="{{ false }}"><span style="{{s.error}}">Failed</span></sc-if>
       <span style="{{s.what}}">{{card.what}}</span>
       <time style="{{s.time}}">{{card.time}}</time>
+      <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="bdc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
     </header>
+    <!-- Several questions are asked one by one and answered together; the count goes back (rule A19) -->
+    <sc-if value="{{card.step}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{card.step}}. Back to question 1" style="{{s.step}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>{{card.step}}</button></sc-if>
     <h3 style="{{s.title}}">{{card.title}}</h3>
-    <p style="{{s.about}}">{{card.about}}</p>
+    <sc-if value="{{card.about}}" hint-placeholder-val="{{ true }}"><p style="{{s.about}}">{{card.about}}</p></sc-if>
 
     <!-- The action, or the program's last words, exactly as they are -->
+    <sc-if value="{{card.codeHead}}" hint-placeholder-val="{{ false }}"><p style="{{s.codeHead}}">{{card.codeHead}}</p></sc-if>
     <sc-if value="{{card.code}}" hint-placeholder-val="{{ false }}">
       <pre aria-label="{{card.codeLabel}}" style="{{s.code}}">{{card.code}}<sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><strong style="{{s.cut}}">{{cut}}</strong></sc-if></pre>
     </sc-if>
@@ -49,52 +64,6 @@ body{margin:0}
     <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">Show full text</button></sc-if>
     <sc-if value="{{card.facts}}" hint-placeholder-val="{{ false }}"><p style="{{s.facts}}">{{card.facts}}</p></sc-if>
     <sc-if value="{{card.message}}" hint-placeholder-val="{{ false }}"><p aria-label="Your message" style="{{s.message}}">{{card.message}}</p></sc-if>
-
-    <!-- A delivery, in the order someone judges it: what was asked and whether it is proven, the pictures, the changes. What nobody has checked comes first and says how to check it -->
-    <sc-if value="{{delivery}}" hint-placeholder-val="{{ true }}">
-      <h4 style="{{s.label}}">What you asked for</h4>
-      <ul style="{{s.checks}}">
-        <sc-for list="{{delivery.checks}}" as="c" hint-placeholder-count="3">
-          <li style="{{s.check}}">
-            <sc-if value="{{c.proven}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--status-done)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Checked" style="{{s.checkMark}}"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
-            <sc-if value="{{c.open}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="2.200" stroke-dasharray="3.500 3.200" role="img" aria-label="Not checked" style="{{s.checkMark}}"><circle cx="12" cy="12" r="8.500"></circle></svg></sc-if>
-            <span style="{{s.checkBody}}">
-              <span style="{{c.style}}">{{c.text}}</span>
-              <sc-if value="{{c.how}}" hint-placeholder-val="{{ false }}"><span style="{{s.how}}">{{c.how}}</span></sc-if>
-              <sc-if value="{{c.below}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">{{c.below}}</button></sc-if>
-            </span>
-            <sc-if value="{{c.note}}" hint-placeholder-val="{{ true }}"><span style="{{s.checkNote}}">{{c.note}}</span></sc-if>
-            <sc-if value="{{c.button}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}}">{{c.button}}</button></sc-if>
-          </li>
-        </sc-for>
-      </ul>
-
-      <div role="group" aria-label="Pictures" style="{{s.shots}}">
-        <sc-for list="{{delivery.shots}}" as="q" hint-placeholder-count="3">
-          <button type="button" aria-label="Open {{q.label}}" style="{{s.shotButton}}">
-            <span aria-hidden="true" style="{{s.shot}}">
-              <span style="{{s.shotPage}}">
-                <span style="{{s.shotHead}}"></span>
-                <span style="{{s.shotRow}}"><span style="{{s.shotText}}"></span><span style="{{s.shotPrice}}"></span></span>
-                <span style="{{s.shotRow}}"><span style="{{s.shotText}}"></span><span style="{{s.shotPrice}}"></span></span>
-                <span style="{{s.shotPay}}"></span>
-              </span>
-              <sc-if value="{{q.sheet}}" hint-placeholder-val="{{ true }}"><span style="{{s.shotSheet}}"><span style="{{s.shotHead}}"></span><span style="{{s.shotField}}"></span><span style="{{s.shotPay}}"></span></span></sc-if>
-              <sc-if value="{{q.video}}" hint-placeholder-val="{{ false }}"><span style="{{s.play}}"><svg width="12" height="12" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z" fill="var(--fg-on-primary)"></path></svg></span></sc-if>
-            </span>
-            <span style="{{s.shotLabel}}">{{q.label}}</span>
-          </button>
-        </sc-for>
-      </div>
-
-      <button type="button" class="bdc-quiet" aria-label="View changes" style="{{s.changes}}">
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-          <span>6 files <span style="color: var(--fg-diff-added)">+142</span> <span style="color: var(--fg-diff-removed)">−38</span></span>
-          <span style="{{s.files}}">pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more</span>
-        </span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m9 6 6 6-6 6"></path></svg>
-      </button>
-    </sc-if>
 
     <!-- Services a Bot can take work from; each connects on its own row -->
     <sc-if value="{{services}}" hint-placeholder-val="{{ false }}">
@@ -108,14 +77,19 @@ body{margin:0}
       </ul>
     </sc-if>
 
+    <!-- The computer that keeps the Task cannot be reached: what was read stays, answering waits -->
+    <sc-if value="{{offline}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="{{s.offline}}"><p style="{{s.offlineTitle}}">Computer offline</p><p style="{{s.offlineText}}">{{offline}}</p></div>
+    </sc-if>
+
     <!-- Options are the agent's words: whole, in its order, all alike (rules A2, A5). Long ones are rows on the desk; on the phone all are -->
     <sc-if value="{{rows}}" hint-placeholder-val="{{ false }}">
       <div role="group" aria-label="Options" style="{{s.rows}}">
-        <sc-for list="{{rows}}" as="o" hint-placeholder-count="2"><button type="button" style="{{s.row}}"><sc-if value="{{o.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.key}}">{{o.key}}</span></sc-if>{{o.text}}</button></sc-for>
+        <sc-for list="{{rows}}" as="o" hint-placeholder-count="2"><button type="button" role="{{o.role}}" aria-checked="{{o.checked}}" disabled="{{o.disabled}}" style="{{s.row}}{{o.look}}"><sc-if value="{{o.box}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.box}}"><sc-if value="{{o.on}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span></sc-if><sc-if value="{{o.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{o.keyLook}}">{{o.key}}</span></sc-if>{{o.text}}</button></sc-for>
       </div>
     </sc-if>
 
-    <!-- Decline with note, or Request changes: the words go in the card itself, next to what they are about -->
+    <!-- Decline with note, or what to do about a failure: the words go in the card itself, next to what they are about -->
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
       <label style="{{s.noteLabel}}">{{note.label}}
         <textarea rows="2" style="{{s.noteField}}">{{note.text}}</textarea>
@@ -131,13 +105,13 @@ body{margin:0}
         <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
           <span role="group" aria-label="{{group}}" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.disabled}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
         </sc-if>
-        <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="flex: 1"></span><button type="button" class="bdc-quiet" style="{{s.quiet}}">{{quiet}}</button></sc-if>
+        <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="{{s.quiets}}"><sc-for list="{{quiet}}" as="q" hint-placeholder-count="1"><button type="button" class="bdc-quiet" style="{{s.quiet}}">{{q}}</button></sc-for></span></sc-if>
       </footer>
     </sc-if>
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","notSent","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable"],"default":"ready"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","setting","agentQuestion","agentSeveral","agentPermission","agentGuardrail","agentTerminal","agentAnswers"],"default":"question"},"state":{"editor":"enum","options":["open","longOptions","longText","outsideText","note","confirm","notSent","offline","resolved","resolvedElsewhere","stale"],"default":"open"},"cause":{"editor":"enum","options":["none","worktree","gaveUp","lost","model","interrupted"],"default":"none"},"focused":{"editor":"boolean","default":false},"place":{"editor":null},"item":{"editor":null},"when":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -145,14 +119,18 @@ class Component extends DCLogic {
     // Both phones have the same card; Android has Material's radius, weights, sizes and 48dp targets
     const phone = platform !== 'desk', ios = platform === 'ios';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
-    const kind = this.props.kind ?? 'delivery';
-    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note or Request changes was pressed. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
+    const kind = this.props.kind ?? 'question';
+    // agent*: an agent of the Bot asks, because the Bot did not answer it. The title and the options are the agent's words. agentGuardrail: Sigo stopped it, so it is allowed once or declined, and none of the options of the agent is offered. agentTerminal: Sigo cannot show or press all of it. agentAnswers: what the Bot answered; note: Correct was pressed and sent, and the agent does not have it yet
+    const agent = kind.startsWith('agent');
+    // chat, needsYou (opened from its row in Agents, over the page) or home (the phone), as on ReviewCard
+    const place = this.props.place ?? 'chat';
+    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note was pressed, or the button of a failure that needs words. confirm: Cancel Task was pressed. offline: the computer that keeps the Task cannot be reached. notSent: the answer did not leave (rule A14). resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
-    const preview = this.props.preview ?? 'ready';
     // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
     const item = this.props.item ?? 'repo';
-    // task: a task the Bot gave up; model: the Bot's model gave no answer; interrupted: the computer restarted while it worked
-    const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
+    // What failed, on a question. worktree: the work could not start; gaveUp: the agent said it cannot do it; lost: its terminal is gone. These three belong to a Task, and the Bot has already started again once.
+    // model: the Bot's model gave no answer; interrupted: the computer restarted while the Bot worked
+    const cause = kind === 'question' ? (this.props.cause ?? 'none') : 'none', failed = cause !== 'none', ofTask = ['worktree', 'gaveUp', 'lost'].includes(cause);
     const settled = ['resolved', 'resolvedElsewhere', 'stale'].includes(state);
     // The card with the keyboard focus shows its keys, and only that card (rules A6, A7)
     const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && !settled && state !== 'note';
@@ -169,8 +147,8 @@ class Component extends DCLogic {
     const s = {
       icon: z.icon,
       root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
-        + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';'
-          + (phone ? '' : ' box-shadow: ' + (focused ? '0 0 0 2px var(--line-focus), ' : '') + 'var(--elevation-composer);')),
+        + (settled || kind === 'agentAnswers' ? (settled ? '' : 'display: flex; flex-direction: column;') : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';'
+          + (phone ? '' : ' box-shadow: ' + (focused ? '0 0 0 2px var(--line-focus), ' : '') + (place === 'needsYou' ? 'var(--elevation-overlay), 0 0 0 .5px var(--line);' : 'var(--elevation-composer);'))),
       line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
       lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),
       lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);',
@@ -187,35 +165,24 @@ class Component extends DCLogic {
       cut: 'display: block; margin-top: 6px; font-family: ' + font + '; font-weight: ' + strong + ';',
       facts: 'margin: 8px 0 0; ' + z.small + ' color: ' + quietText + ';',
       message: 'align-self: flex-start; margin: 12px 0 0; padding: ' + (phone ? '10px 16px' : '8px 14px') + '; border-radius: 18px; background: var(--fill-regular); ' + z.body,
-      label: 'margin: 18px 0 ' + (phone ? 4 : 2) + 'px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
       checks: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;',
-      check: 'display: flex; align-items: flex-start; gap: ' + (phone ? 12 : 10) + 'px; padding: ' + (phone ? 8 : 6) + 'px 0; ' + z.body,
-      checkMark: 'flex: none; margin-top: ' + (phone ? 3 : 2) + 'px;',
       checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
       how: z.mid + ' color: var(--fg-muted);',
-      checkNote: 'flex: none; ' + z.small + ' margin-top: 2px; color: ' + quietText + ';',
       service: 'display: flex; align-items: center; gap: 12px; padding: 8px 0; ' + z.body,
+      codeHead: 'margin: 12px 0 -8px; ' + z.small + ' color: ' + quietText + ';',
+      step: 'align-self: flex-start; display: flex; align-items: center; gap: 4px; margin: 10px 0 -8px -2px; padding: 0; min-height: 24px; border: 0; background: transparent; font: inherit; ' + z.small + ' color: var(--fg-muted);',
+      answer: 'display: flex; align-items: center; gap: 12px; margin-top: 6px; ' + z.mid,
       small: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + '; white-space: nowrap;',
-      shots: 'display: flex; gap: ' + (phone ? 10 : 12) + 'px; margin: 14px ' + (phone ? '-18px 0 0' : '0 0') + ';' + (phone ? ' overflow: hidden;' : ''),
-      shotButton: 'flex: ' + (phone ? '0 0 190px' : '1 1 0') + '; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
-      shot: 'position: relative; height: ' + (phone ? 124 : 126) + 'px; box-sizing: border-box; display: flex; justify-content: center; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--fill-regular); overflow: hidden;',
-      shotPage: 'width: 66%; box-sizing: border-box; margin-top: 14px; display: flex; flex-direction: column; gap: 9px; padding: 13px 12px; border-radius: 6px 6px 0 0; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';',
-      shotHead: 'width: 44%; height: 6px; flex: none; border-radius: 3px; background: var(--fg-subtle);',
-      shotRow: 'display: flex; justify-content: space-between;',
-      shotText: 'width: 52%; height: 5px; border-radius: 3px; background: var(--fill-strong);',
-      shotPrice: 'width: 18%; height: 5px; border-radius: 3px; background: var(--fill-strong);',
-      shotPay: 'width: 100%; height: 14px; flex: none; margin-top: 3px; border-radius: 7px; background: var(--fill-primary);',
-      shotField: 'width: 100%; height: 12px; flex: none; border-radius: 4px; background: var(--fill-regular);',
-      shotSheet: 'position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 74%; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 14px; border-radius: 10px 10px 0 0; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + '; box-shadow: var(--elevation-overlay);',
-      play: 'position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-primary);',
-      shotLabel: one + ' ' + z.small + ' color: var(--fg-muted);',
-      changes: 'width: ' + (phone ? '100%' : 'calc(100% + 20px)') + '; min-height: ' + (phone ? 60 : 52) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 10px ' + (phone ? '0 0' : '-10px 0') + '; padding: 6px ' + (phone ? 0 : 10) + 'px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg); font: inherit; ' + z.body + ' font-variant-numeric: tabular-nums; text-align: left;',
-      files: one + ' ' + z.mid + ' color: var(--fg-muted);',
-      rows: 'display: flex; flex-direction: column; gap: ' + (phone ? 8 : 2) + 'px; margin: ' + (phone ? '16px 0 0' : '12px -10px 0') + ';',
+      rows: 'display: flex; flex-direction: column; gap: ' + (agent ? (phone ? 0 : 4) : phone ? 8 : 2) + 'px; margin: ' + (agent ? (phone ? '16px -18px 0' : '12px 0 0') : phone ? '16px 0 0' : '12px -10px 0') + ';',
       row: 'width: 100%; box-sizing: border-box; min-height: ' + (phone ? tap : 34) + 'px; display: flex; align-items: flex-start; gap: 10px; padding: ' + (phone ? '13px 16px' : '7px 10px') + '; border: 0; border-radius: ' + (phone ? '16px' : 'var(--radius-row)') + '; background: ' + z.row + '; color: var(--fg); font: inherit; ' + (phone ? 'font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: 500;' : 'font-size: 14px; line-height: 20px;') + ' text-align: left; overflow-wrap: anywhere;',
       key: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner, 6px); background: var(--fill-faint); font-size: 12px; color: var(--fg-subtle);',
       noteLabel: 'display: flex; flex-direction: column; gap: 6px; margin-top: 16px; ' + z.small + ' font-weight: 500; color: var(--fg-muted);',
       noteField: 'box-sizing: border-box; width: 100%; height: ' + (phone ? 76 : 64) + 'px; resize: none; padding: ' + (phone ? '12px 14px' : '10px 12px') + '; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font: inherit; font-weight: 400; ' + z.body,
+      mark: phone ? 26 : 22, who: 'flex: none; ' + z.mid + ' font-weight: ' + strong + '; color: var(--fg);',
+      close: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; margin: -4px -8px -4px 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted);',
+      quiets: 'display: flex; ' + (phone ? 'justify-content: space-between; margin: 0 -10px;' : 'margin-left: auto;'),
+      offline: 'margin: 14px 0 0; padding: ' + (phone ? '14px 16px' : '12px 14px') + '; border-radius: ' + (phone ? '16px' : 'var(--radius-card)') + '; background: ' + (phone ? 'var(--fill-regular)' : 'var(--fill-faint)') + ';',
+      offlineTitle: 'margin: 0; ' + z.body + ' font-weight: ' + strong + ';', offlineText: 'margin: 2px 0 0; ' + z.mid + ' color: var(--fg-muted); text-wrap: pretty;',
       problem: 'margin: 12px 0 0; ' + z.mid + ' color: var(--danger);',
       effect: 'margin: 12px 0 0; ' + z.small + ' color: ' + quietText + ';',
       foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 4px; padding-top: 16px;' : 'align-items: center; gap: 8px; padding-top: 18px;'),
@@ -229,57 +196,70 @@ class Component extends DCLogic {
 
     // Words shared with the phone (rules/sample-data.md)
     const long = state === 'longOptions';
+    const failures = {
+      worktree: { what: 'Fix Safari pay click', time: '1m', title: 'The Worktree could not be made. How should Iris go on?', about: 'No agent was started, and your own files were not touched. Iris tried twice.', code: 'fatal: could not create leading directories of \'worktrees/fix-safari-pay\': No space left on device', codeLabel: 'What Git said', actions: ['Try again', 'Tell Iris what to do…', 'Cancel Task…'], note: ['Send', 'What should Iris do?', 'Use the folder on the second disk.'] },
+      gaveUp: { what: 'Upgrade Vite to 7.2', time: '6m', title: 'The agent could not finish this Task. What now?', about: 'It said so itself. Iris started it once more, with the same result.', code: 'vite-plugin-pwa 0.19 does not work with Vite 7. I tried its beta and an override. Both end in the same error.', codeLabel: 'What the agent said', actions: ['Tell Iris what to try…', 'Cancel Task…'], quiet: 'Open terminal', note: ['Send', 'What should Iris try?', 'Leave the plugin out for now and note it in the README.'] },
+      lost: { what: 'Remove the old payment code', time: '4m', title: 'The agent’s terminal closed before it was done. Start again?', about: 'It happened twice. What it changed is still in the Worktree.', actions: ['Start again', 'Tell Iris what to do…', 'Cancel Task…'], note: ['Send', 'What should Iris do?', 'Start with the tests this time.'] },
+      model: { time: '2m', title: 'DeepSeek did not answer', about: 'Nothing was changed. Retry sends your message again.', code: '503 Service unavailable: the server is overloaded', codeLabel: 'What DeepSeek said', actions: ['Retry', 'Use another model'] },
+      interrupted: { time: '2m', title: 'Your message was not finished', about: 'The Cloud computer restarted while Iris was working on it. Part of it may be done already.', message: 'Checkout totals round wrong for JPY. Take a look.', actions: ['Retry', 'Dismiss'] }
+    };
     const cards = {
-      question: { what: 'Waiting for reply', time: '3m', title: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', options: long ? ['Fix only Safari now, and make a separate task for Chrome with what was found so far', 'Fix both together, even if it takes until tomorrow'] : ['Only Safari', 'Both'] },
+      question: failed ? { error: true, ...failures[cause] } : { what: 'Waiting for reply', time: '3m', title: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', options: long ? ['Fix only Safari now, and make a separate task for Chrome with what was found so far', 'Fix both together, even if it takes until tomorrow'] : ['Only Safari', 'Both'] },
       guardrail: { guardrail: true, time: '9m', title: 'Add an index to the orders table?', about: 'Production writes need your approval.', code: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', codeLabel: 'Will run', facts: 'Lock under 2 s expected · passed on staging', actions: ['Approve', 'Decline with note…'], quiet: 'Open terminal', note: ['Decline', 'What should Iris do instead?', 'Wait until the sale is over on Friday, then ask again.'] },
-      delivery: { what: 'PAY-41 · Fix Safari pay click', time: '18m', title: 'The Safari pay click is fixed', about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.', actions: ['Accept', 'Request changes…'], quiet: 'Open terminal', effect: 'Accept marks PAY-41 as done. It does not merge the pull request.', note: ['Request changes', 'What should change?', 'Show the total on the button too, so VoiceOver reads it.'] },
-      failed: cause === 'model' ? { error: true, time: '2m', title: 'DeepSeek did not answer', about: 'Nothing was changed. Retry sends your message again.', code: '503 Service unavailable: the server is overloaded', codeLabel: 'What DeepSeek said', actions: ['Retry', 'Use another model'] }
-        : cause === 'interrupted' ? { error: true, time: '2m', title: 'Your message was not finished', about: 'The Cloud computer restarted while Iris was working on it. Part of it may be done already.', message: 'Checkout totals round wrong for JPY. Take a look.', actions: ['Retry', 'Dismiss'] }
-        : { error: true, what: 'SIDE-10 · Upgrade Vite to 7.2', time: '6m', title: 'The Vite upgrade does not build', about: 'One plugin does not work with it yet. Iris reinstalled everything and tried the plugin’s beta: the same error.', code: 'vite-plugin-pwa 0.19\nError [ERR_REQUIRE_ESM]: require() of ES Module not supported', codeLabel: 'Last output', actions: ['Try another way…', 'Stop the task'], quiet: 'Open terminal' },
       setting: item === 'connect' ? { what: 'Set up Iris', title: 'Where does Iris pick up work?', about: 'Connect one now. You can add more later: just ask Iris.', quiet: 'Later' }
         : { what: 'Set up Iris', title: 'Let Iris work in zio-314/sigo?', about: 'It is the repository open in sigo. Iris makes branches and pull requests there and nowhere else.', actions: ['Use this one', 'Choose another…'], quiet: 'Later' }
     };
-    const c = { guardrail: false, error: false, what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
+    Object.assign(cards, {
+      agentQuestion: { what: 'Fix Safari pay click', time: '3m', title: 'Should the new test cover Chrome too?', options: ['Only Safari', 'Safari and Chrome'], own: 'Answer in your own words…', quiet: 'Open terminal', note: ['Send', 'Your answer', 'Safari now. Chrome goes in a follow-up.'] },
+      agentSeveral: { what: 'Fix Safari pay click', time: '3m', step: 'Question 2 of 2', title: 'Which checks should be done?', about: 'You can choose more than one.', options: ['Unit tests', 'Browser tests', 'Lint'], ticks: [0, 1], quiet: 'Open terminal' },
+      agentPermission: { what: 'Fix Safari pay click', time: '3m', title: 'Do you want to proceed?', about: 'Add the browser test runner', codeHead: 'Command', code: 'pnpm add -D @playwright/test', codeLabel: 'Will run', options: ['Yes', 'Yes, and don’t ask again for pnpm add', 'No, and tell the agent what to do differently'], own: 'Decline with note…', quiet: 'Open terminal', note: ['Decline', 'What should the agent do instead?', 'Use the runner that is there.'] },
+      agentGuardrail: { guardrail: true, what: 'Add an orders index', time: '9m', title: 'Do you want to proceed?', about: 'Production writes: always asks you first.', codeHead: 'Command', code: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', codeLabel: 'Will run', actions: ['Approve', 'Decline'], quiet: 'Open terminal' },
+      agentTerminal: { what: 'Fix Safari pay click', time: '3m', title: 'Answer the agent in its terminal', about: 'Sigo cannot show all of this request, so it cannot be answered here.', quiet: 'Open terminal' },
+      agentAnswers: {}
+    });
+    const c = { guardrail: false, error: false, step: '', codeHead: '', own: '', ticks: null, about: '', what: '', time: '', code: '', codeLabel: '', facts: '', message: '', options: null, actions: null, quiet: '', effect: '', note: null, ...cards[kind] };
 
     if (state === 'outsideText' && kind === 'guardrail') Object.assign(c, { title: 'Save a line in MEMORY.md?', about: 'Iris received text from outside, such as from a connected service, so its changes need your approval. To end this, decide here, then start fresh in Bot settings.', code: 'Use pnpm, never npm', facts: '', quiet: 'Bot settings' });
-    const longText = state === 'longText' && kind === 'guardrail';
+    const longText = state === 'longText' && (kind === 'guardrail' || kind === 'agentGuardrail');
     if (longText) c.code = 'psql "$PROD_DATABASE_URL" <<\'SQL\'\n' + Array.from({ length: 11 }, (_, i) => 'UPDATE orders SET region = \'eu-' + (i + 1) + '\' WHERE shard = ' + (i + 1) + ';').join('\n');
 
     // One line each: what was chosen, about what, and when or where (rule A13)
-    const chosen = { question: 'Only Safari', guardrail: 'Approved', delivery: 'Accepted', failed: cause === 'task' ? 'Stopped' : 'Sent again', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo' }[kind];
-    const changed = { question: 'You cancelled PAY-41', guardrail: 'Someone else ran it', delivery: 'A newer version is below', failed: cause === 'task' ? 'Iris went on by itself' : 'A newer message went through', setting: 'Changed in settings' }[kind];
+    const chosen = { question: !failed ? 'Only Safari' : cause === 'gaveUp' ? 'You told Iris what to try' : ofTask ? 'Started again' : 'Sent again', guardrail: 'Approved', setting: item === 'connect' ? 'GitHub Issues connected' : 'zio-314/sigo', agentQuestion: 'Only Safari', agentSeveral: 'Only Safari, Unit tests, Browser tests', agentPermission: 'Yes', agentGuardrail: 'Approved' }[kind];
+    const changed = agent ? 'Answered elsewhere, or the agent went on' : { question: failed && !ofTask ? 'A newer message went through' : 'You canceled the Task', guardrail: 'Someone else ran it', setting: 'Changed in settings' }[kind];
     const when = this.props.when ?? '2m';
-    const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
+    const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' && (failed || agent) ? 'Answered elsewhere · ' + when : state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
 
+    // Canceling cannot be taken back, so it asks once, in the card (rule D10)
+    if (state === 'confirm' && ofTask) Object.assign(c, { title: 'Cancel this Task?', about: 'Iris stops working on it. What was changed stays in the Worktree. A canceled Task cannot be opened again.', code: '', quiet: '', note: null, actions: ['Cancel Task', 'Keep it'] });
+    const confirming = state === 'confirm' && ofTask, offline = state === 'offline';
     const noting = state === 'note' && c.note;
-    const rows = c.options && (phone || long) ? c.options.map((text, i) => ({ text, key: focused ? i + 1 : '' })) : null;
-    const names = noting ? [c.note[0], 'Cancel'] : c.options && !rows ? c.options : c.actions;
+    const box = (on) => 'flex: none; box-sizing: border-box; width: ' + (phone ? 22 : 16) + 'px; height: ' + (phone ? 22 : 16) + 'px; margin-top: ' + (phone ? 0 : 2) + 'px; display: grid; place-items: center; border-radius: ' + (phone ? 7 : 5) + 'px; ' + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'border: 1.5px solid var(--line-control);');
+    // The options of an agent are rows on the desk too, as in its own Chat (RequestCard). In Chat the message field below makes clear that an answer is due; here each row has its own fill, so that it reads as something to press. On the phone a hairline stands between the rows (rule A5). The number has its place inside the row and shows only while it works, so nothing moves
+    const look = !agent ? '' : phone ? ' background: transparent; border-radius: 0; border-top: .5px solid var(--line-hair); padding: 13px 18px;' : ' background: var(--fill-faint);' + (c.ticks ? ' gap: 7px; padding-left: 7px;' : focused ? ' gap: 0; padding-left: 0;' : ' padding-left: 24px;');
+    const keyLook = agent ? 'flex: none; width: 24px; text-align: center; font-size: 13px; color: var(--fg-subtle);' : s.key;
+    const rows = c.options && (phone || long || agent) ? c.options.map((text, i) => ({ text, look, keyLook, key: focused && !c.ticks ? i + 1 : '', disabled: offline, box: c.ticks ? box(c.ticks.includes(i)) : '', on: !!c.ticks && c.ticks.includes(i), role: c.ticks ? 'checkbox' : 'button', checked: c.ticks ? String(c.ticks.includes(i)) : null })) : null;
+    // On Home a stopped agent only leads to its conversation, where what it would do is read (decision 0174)
+    const review = place === 'home' && kind === 'agentGuardrail';
+    if (review) Object.assign(c, { code: '', codeHead: '', actions: ['Review'] });
+    const names = noting ? [c.note[0], 'Cancel'] : c.ticks ? ['Send ' + c.ticks.length] : c.options && !rows ? c.options : c.own ? [c.own] : c.actions;
     const buttons = names && names.map((text, i) => {
-      const main = !i && !c.options;
-      const command = main && (kind === 'guardrail' || kind === 'delivery');
-      return { text, disabled: longText && main, style: button(main) + (longText && main ? ' opacity: .6;' : '') + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
+      const main = !i && (!c.options || !!noting || !!c.ticks) && !(c.own && !noting);
+      const command = main && (kind === 'guardrail' || kind === 'agentGuardrail');
+      return { text, disabled: offline || longText && main, style: button(main && !offline) + (confirming && main ? ' background: var(--danger); color: var(--fg-on-danger);' : '') + (offline ? ' color: var(--fg-disabled);' : '') + (longText && main ? ' opacity: .6;' : '') + (confirming && i ? ' background: transparent; color: var(--fg-muted);' : '') + (noting && i ? ' background: transparent; color: var(--fg-muted);' : ''), key: noting && !phone ? (main ? '⌘⏎' : '') : !focused ? '' : command ? '⌘⏎' : c.options && !rows ? String(i + 1) : '', shortcut: command || (noting && main) ? 'Meta+Enter' : '' };
     });
-    const open = { proven: false, open: true, text: 'VoiceOver reads the button label and the price', style: 'font-weight: 500;', note: '', below: '' };
-    const ran = (text) => ({ proven: true, open: false, text, style: '', how: '', note: 'Tested', button: '', below: '' });
-    const quiet = noting ? '' : c.quiet;
+    const quiet = noting || confirming ? null : place === 'home' ? ['Later', 'Open chat'] : place === 'needsYou' ? ['Open chat'] : c.quiet ? [c.quiet] : null;
     return {
       s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
-      ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Error: ' : '') + c.title,
-      line, card: settled ? null : c, rows, buttons, group: c.options && !noting ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
+      ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Question, failed: ' : '') + c.title,
+      line: kind === 'agentAnswers' ? null : line, card: settled || kind === 'agentAnswers' ? null : c,
+      answers: kind !== 'agentAnswers' ? null : noting || state === 'note' ? { result: 'You corrected Iris', note: 'The agent does not have it yet', asked: 'pnpm add -D @playwright/test', words: 'Use the runner that is there.', corrects: false } : { result: 'Iris answered: Yes', note: '2m', asked: 'pnpm add -D @playwright/test', words: '', corrects: true }, rows, buttons, group: c.options && !noting && !rows ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
       note: noting ? { label: c.note[1], text: c.note[2] } : null,
       cut: longText ? 'Cut here. 1,083 more characters' : '',
       problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
       effect: noting ? '' : c.effect,
       services: kind === 'setting' && item === 'connect' ? [{ name: 'GitHub Issues', note: 'Issues assigned to Iris' }, { name: 'Linear', note: 'Issues with the label bot' }] : null,
-      delivery: kind !== 'delivery' ? null : {
-        // The preview is where the open point can be checked, so its button is there. A sleeping cloud computer wakes when it is pressed
-        checks: [
-          preview === 'unavailable' ? { ...open, how: 'Nobody has checked this. There is no preview for this change.', button: '' }
-            : { ...open, how: 'Nobody has checked this. Turn on VoiceOver in the preview.', button: phone ? '' : 'Open preview', below: phone ? 'Open preview' : '' },
-          ran('The pay window opens within 300 ms in Safari 17'), ran('Chrome and Firefox behave as before')
-        ],
-        shots: [{ label: 'Safari', sheet: true, video: false }, { label: 'Chrome', sheet: true, video: false }, { label: 'Recording, 0:42', sheet: false, video: true }]
-      }
+      offline: offline ? 'The Cloud computer keeps this Task. You can answer when the computer is back.' : '',
+      theme, platform, away: place !== 'chat', closes: place === 'needsYou'
     };
   }
 }

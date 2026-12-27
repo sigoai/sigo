@@ -127,7 +127,7 @@ export function actionsForPaletteRow(
   if (row.itemKind === "space") return [...spaceActions(row, spaces), ...favorite];
   if (
     row.itemKind === "terminal" ||
-    (row.itemKind === "inbox" && row.inboxTarget?.kind !== "botTask")
+    (row.itemKind === "inbox" && (!row.inboxTarget || row.inboxTarget.kind === "terminal"))
   ) {
     return [...terminalActions(row, spaces), ...favorite];
   }
@@ -195,8 +195,9 @@ function closeTerminalPane(params: PaletteItemActionParams): void {
   if (paneId === layout?.focusedPaneId) closePalette(params);
   else onDismiss();
   if (!paneId) return;
-  void SigoLayout.dispatch({ type: "closePane", paneId, disposition: "keep" },
-  ).catch(toastFailure("Could not close the pane. Try again."));
+  void SigoLayout.dispatch({ type: "closePane", paneId, disposition: "keep" }).catch(
+    toastFailure("Could not close the pane. Try again."),
+  );
 }
 
 /** Runs `act` on the Space of the row, once the palette is closed. */

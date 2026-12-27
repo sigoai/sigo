@@ -1,3 +1,5 @@
+import { loanLabel } from "@sigo/commands/lending";
+
 import { sameTerminal } from "../shell/terminal-ref.ts";
 import { AGENT_STATE_WORDS } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
@@ -63,6 +65,7 @@ function familyInFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
 
 function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace: boolean) {
   const { target, title, program, place, state, off } = agent;
+  const loan = target.entry?.loan;
   const time = formatRelativeTime(agent.since, options.nowMs);
   return {
     ...PLAIN_ROW,
@@ -72,6 +75,7 @@ function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace:
     lead: withPlace ? place.name : "",
     bot: place.bot,
     program,
+    lender: loan ? { ...loan.avatar, label: loanLabel(loan), ...(off && { tone: null }) } : null,
     selected: inFront(agent, options.current),
     unread: Boolean(target.entry?.unread) && !off,
     off,

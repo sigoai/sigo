@@ -1,0 +1,85 @@
+//! The **Local Tasks** that wait for their owner, for the Inbox of every client.
+
+use rusqlite::Connection;
+use sigo_protocol::bots::v1::{LocalTaskInbox, LocalTaskInboxEntry, LocalTaskWait};
+use sigo_types::id::TaskId;
+
+use crate::attempt_machine::{OwnerDecision, RequestId, TaskOutcome, TaskWork};
+use crate::attempts::{AttemptRecord, Attempts, AttemptsError};
+use crate::foreman::Records;
+use crate::local_tasks::{LocalTaskWork, of_task};
+
+impl LocalTaskWork {
+    pub(crate) async fn inbox(&self) -> Result<LocalTaskInbox, AttemptsError> {
+        let tasks = self.tasks;
+        let read = self.attempts.snapshot(move |attempts, conn| {
+            let mut entries = Vec::new();
+            for id in Attempts::open_tasks(conn)? {
+                let (work, records) = attempts.read_in(conn, &id)?;
+                let Some((waits_for, since)) = waits_for(conn, &id, &work, &records)? else {
+                    continue;
+                };
+                let task = tasks.read(conn, &id).map_err(of_task)?;
+                entries.push(LocalTaskInboxEntry {
+                    task_id: id.to_string(),
+                    bot_id: Attempts::bot_of(conn, &id)?.to_string(),
+                    title: task.requirements.title.as_str().to_owned(),
+                    waits_for: waits_for.into(),
+                    since,
+                });
+            }
+            entries.sort_by_key(|entry| entry.since);
+            Ok(LocalTaskInbox { entries })
+        });
+        read.await
+    }
+}
+
+/// What the owner is asked, and since when.
+fn waits_for(
+    conn: &Connection,
+    id: &TaskId,
+    work: &TaskWork,
+    records: &[AttemptRecord],
+) -> Result<Option<(LocalTaskWait, i64)>, AttemptsError> {
+    if let Some(decision) = work.open_decisions().into_iter().next() {
+        match decision {
+            OwnerDecision::Review(revision) => {
+                let (presented_at, _) = Attempts::review_times_in(conn, id, revision)?;
+                return Ok(Some((LocalTaskWait::Review, presented_at)));
+            }
+            OwnerDecision::Failure(attempt) => {
+                let ended_at = records
+                    .iter()
+                    .find(|record| record.id == attempt)
+                    .and_then(|record| record.ended_at_ms);
+                return Ok(Some((LocalTaskWait::Failure, ended_at.unwrap_or_default())));
+            }
+            OwnerDecision::Question(request) => {
+                let asked_at = asked_at(conn, id, &request)?;
+                return Ok(Some((LocalTaskWait::Question, asked_at)));
+            }
+            OwnerDecision::Guardrail(request) => {
+                let asked_at = asked_at(conn, id, &request)?;
+                return Ok(Some((LocalTaskWait::Guardrail, asked_at)));
+            }
+        }
+    }
+    if Attempts::kept_worktrees_in(conn, id)?.is_empty() {
+        return Ok(None);
+    }
+    let answered_at = match work.outcome {
+        TaskOutcome::Accepted(revision) => Attempts::review_times_in(conn, id, revision)?.1,
+        TaskOutcome::Open | TaskOutcome::Canceled => None,
+    };
+    let ended_at = records.iter().filter_map(|record| record.ended_at_ms).max();
+    Ok(Some((
+        LocalTaskWait::KeptWorktree,
+        answered_at.or(ended_at).unwrap_or_default(),
+    )))
+}
+
+fn asked_at(conn: &Connection, task: &TaskId, request: &RequestId) -> Result<i64, AttemptsError> {
+    let record = Records { conn, task }.find(request)?;
+    Ok(record.map(|it| it.asked_at).unwrap_or_default())
+}

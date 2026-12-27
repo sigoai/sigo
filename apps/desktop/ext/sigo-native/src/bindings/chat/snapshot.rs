@@ -353,6 +353,8 @@ pub struct ChatLimitsVm {
     pub line: String,
     pub used_percent: Option<f64>,
     pub used_up: bool,
+    /// This very session reported the numbers.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]

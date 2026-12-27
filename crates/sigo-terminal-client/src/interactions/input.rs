@@ -1,9 +1,9 @@
 use super::TerminalInteractionController;
+use crate::{FileDropPlan, LinkTarget, TerminalImageType, TerminalPane, plan_file_drop};
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::fs;
 use std::path::PathBuf;
-use crate::{FileDropPlan, LinkTarget, TerminalImageType, TerminalPane, plan_file_drop};
-use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 
 /// Clipboard payload read during paste (`Cmd+V` or Edit -> Paste).
 #[derive(Debug, Clone, PartialEq, Eq)]

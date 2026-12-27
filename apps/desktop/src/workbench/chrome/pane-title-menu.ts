@@ -30,6 +30,8 @@ export interface PaneMenuContext {
   readonly canShowChanges: boolean;
   /** Changed lines of the Space, when Files has read them. */
   readonly changes: { readonly added: number; readonly removed: number } | null;
+  /** Lends the terminal of an agent, or takes it back. */
+  readonly loan: DesktopMenuEntry;
 }
 
 function branchEntry(
@@ -186,6 +188,7 @@ export function buildPaneTitleMenu(
       onSelect: actions.copyTerminalId,
     },
     { id: "more", label: "More", icon: "more-horizontal", submenu: moreEntries(ctx, actions) },
+    ctx.loan,
     { type: "separator" },
     {
       id: "close-pane",

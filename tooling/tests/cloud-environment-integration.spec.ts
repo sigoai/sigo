@@ -10,15 +10,14 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
 import {
   createBot,
-  createBotTask,
   exportBotMigration,
   getBot,
   getBotSnapshotKey,
   importBotMigration,
+  listLocalTasks,
   publishBotSnapshots,
   saveBotDocument,
   sendBotMessage,
-  updateBotTask,
 } from "../../contexts/bots/src/client.ts";
 import {
   botPresenceSnapshotPlaintextSchema,
@@ -56,6 +55,7 @@ import {
   updateRoutine,
 } from "../../contexts/routines/src/client.ts";
 import { startLocalService } from "./account-fixture.ts";
+import { seedPresentedTask, seedRunningTask } from "./bot-store-seed.ts";
 import {
   createPatToken,
   startBlackBoxDaemonLinkedToRelay,
@@ -358,21 +358,15 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       });
       expect(regRes.status).toBe(200);
 
-      // Seed 1 active running task (`in_progress`) and 1 pending-acceptance task (`needs_you`).
-      const runningTask = await createBotTask(localComp.rpc, {
+      // One Task whose agent still works, and one whose result waits for the owner.
+      const runningTask = seedRunningTask(localComp.stateDir, {
         botId: localBotId,
         title: "Active triage job",
       });
-      const pendingAcceptanceTask = await createBotTask(localComp.rpc, {
+      const pendingAcceptanceTask = seedPresentedTask(localComp.stateDir, {
         botId: localBotId,
         title: "Approve PR #88",
-        startSession: false,
-      });
-      await updateBotTask(localComp.rpc, {
-        botId: localBotId,
-        taskId: pendingAcceptanceTask.task.id,
-        action: "set_status",
-        status: "needs_you",
+        summary: "The fix is on its branch",
       });
 
       const waitExport = await exportBotMigration(localComp.rpc, {
@@ -383,7 +377,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       });
       expect(waitExport.status).toBe("active_tasks_running");
       if (waitExport.status !== "active_tasks_running") throw new Error("Expected active tasks");
-      expect(waitExport.activeTasks.map((t) => t.id)).toContain(runningTask.task.id);
+      expect(waitExport.activeTasks.map((t) => t.id)).toContain(runningTask.id);
       expect(waitExport.pendingAcceptanceCount).toBe(1);
 
       const readyExport = await exportBotMigration(localComp.rpc, {
@@ -394,7 +388,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       });
       expect(readyExport.status).toBe("ready");
       if (readyExport.status !== "ready") throw new Error("Expected ready export");
-      expect(readyExport.interruptedTaskIds).toContain(runningTask.task.id);
+      expect(readyExport.interruptedTaskIds).toContain(runningTask.id);
       expect(readyExport.pendingAcceptancePreservedCount).toBe(1);
 
       await stageEncryptedMigrationBundle(cloudOptions, readyExport.migrationId, {
@@ -444,12 +438,12 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
           (item) => item.kind === "activity_summary" && item.label.startsWith("Migrated from "),
         ),
       ).toBe(true);
-      expect(migratedDetail.tasks.find((t) => t.id === pendingAcceptanceTask.task.id)?.status).toBe(
-        "needs_you",
-      );
-      expect(migratedDetail.tasks.find((t) => t.id === runningTask.task.id)?.status).toBe(
-        "canceled",
-      );
+      const movedTasks = await listLocalTasks(cloudComp.rpc, localBotId);
+      const states = Object.fromEntries(movedTasks.map(({ id, state }) => [id, state]));
+      expect(states).toEqual({
+        [runningTask.id]: "nobody_working",
+        [pendingAcceptanceTask.id]: "needs_you",
+      });
 
       const destRoutines = await listRoutines(cloudComp.rpc, { botId: localBotId });
       expect(destRoutines.routines.some((r) => r.name === "Sentry Webhook")).toBe(true);

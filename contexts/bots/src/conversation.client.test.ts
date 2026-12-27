@@ -175,7 +175,7 @@ test("announces only an observed reply finished during a disconnect, once", () =
     memoryUpdatedAt: 1,
     memoryUpdatedBy: "user",
     memoryNoteCount: 0,
-    autonomyLevel: "routine_questions",
+    autonomyLevel: "answer_for_me",
     guardrails: [],
   };
   const finished: BotStreamEvent = {
@@ -197,10 +197,7 @@ test("announces only an observed reply finished during a disconnect, once", () =
         },
       ],
       documents: [],
-      tasks: [],
       decisionCards: [],
-      delegatedAnswers: [],
-      proofs: [],
       activeTurn: null,
     },
   };

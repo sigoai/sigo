@@ -308,7 +308,7 @@ mod tests {
                 "t5",
                 Some("t4"),
                 &TerminalState::Live,
-                &BTreeMap::from([("sigo.bot_task".to_owned(), "task-1".to_owned())]),
+                &BTreeMap::from([("sigo.bot_attempt".to_owned(), "attempt-1".to_owned())]),
             ),
             sample_terminal("t6", Some("t5"), &TerminalState::Live, &BTreeMap::new()),
         ];

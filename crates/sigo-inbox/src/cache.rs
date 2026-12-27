@@ -243,6 +243,7 @@ mod tests {
                 request: None,
                 mark: InboxMark::default(),
                 permission: None,
+                loan: None,
             },
             InboxEntry {
                 reference: TerminalReference::try_new(
@@ -267,6 +268,7 @@ mod tests {
                 request: None,
                 mark: InboxMark::default(),
                 permission: None,
+                loan: None,
             },
         ];
 

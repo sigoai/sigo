@@ -10,14 +10,10 @@ import {
   DEFAULT_NEW_BOT_NAME,
   formatBotCreatedNotice,
   formatDecisionResolvedLine,
-  formatDeliveryElapsed,
-  formatDeliveryMaterialsSummary,
   isBotFirstMessageState,
   MAX_BOT_DOCUMENT_CHARS,
-  projectBotTasksToInbox,
   type BotConversationItem,
   type BotDecisionCardView,
-  type BotTask,
 } from "./contract.ts";
 import { createDefaultBotResponder } from "./testing/index.ts";
 
@@ -28,7 +24,7 @@ test("first-message contract: canonical starters, guardrails summary, created no
     "Review PRs against their checklist",
   ]);
   expect(DEFAULT_GUARDRAILS_SUMMARY).toBe(
-    "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.",
+    "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.",
   );
   expect(formatBotCreatedNotice("local", "MacBook Pro")).toBe(
     "Just created · running on MacBook Pro",
@@ -148,87 +144,14 @@ test("first-message contract: canonical starters, guardrails summary, created no
   expect(isBotFirstMessageState({ items: baseItems.slice(1) })).toBe(false);
 });
 
-test("projects Needs you, In progress (including Waiting), and unread Done only", () => {
-  const bot = {
-    id: "bot_1",
-    environmentId: "env_1",
-    name: "Iris",
-    avatar: { seed: 1, tone: 1 as const },
-  };
-  const baseTask = (overrides: Partial<BotTask>): BotTask => ({
-    id: "task_1",
-    botId: "bot_1",
-    number: 1,
-    title: "Fix Safari click",
-    source: "conversation",
-    acceptanceCriteria: [],
-    status: "in_progress",
-    attemptCount: 2,
-    retryCount: 0,
-    maxRetries: 2,
-    read: false,
-    createdAt: 1000,
-    updatedAt: 2000,
-    ...overrides,
-  });
-
-  const tasks: BotTask[] = [
-    baseTask({ id: "t_planned", number: 1, title: "Planned work", status: "planned" }),
-    baseTask({ id: "t_canceled", number: 2, title: "Canceled work", status: "canceled" }),
-    baseTask({ id: "t_done_read", number: 3, title: "Done read", status: "done", read: true }),
-    baseTask({
-      id: "t_done_unread",
-      number: 4,
-      title: "Done unread",
-      status: "done",
-      read: false,
-      updatedAt: 3000,
-    }),
-    baseTask({
-      id: "t_waiting",
-      number: 5,
-      title: "Waiting CI",
-      status: "waiting",
-      waitingReason: "ci",
-      updatedAt: 4000,
-    }),
-    baseTask({
-      id: "t_progress",
-      number: 6,
-      title: "Active work",
-      status: "in_progress",
-      updatedAt: 5000,
-    }),
-    baseTask({
-      id: "t_needs",
-      number: 7,
-      title: "Guardrail pending",
-      status: "needs_you",
-      updatedAt: 6000,
-    }),
-  ];
-
-  const projected = projectBotTasksToInbox([bot], tasks, []);
-  expect(projected.map((e) => [e.taskId, e.inboxGroup])).toEqual([
-    ["t_needs", "attention"],
-    ["t_progress", "active"],
-    ["t_waiting", "active"],
-    ["t_done_unread", "done"],
-  ]);
-});
-
 test("formats settled card collapsed line for same device vs another device", () => {
   const card: BotDecisionCardView = {
     id: "card_1",
     botId: "bot_1",
-    taskId: "task_43",
-    taskNumber: 43,
     kind: "guardrail",
     status: "answered",
     version: 2,
     payload: {
-      taskId: "task_43",
-      taskNumber: 43,
       title: "migration 0312",
       ruleId: "merge_main",
       ruleLabel: "No unapproved merge to main branch",
@@ -251,15 +174,8 @@ test("formats settled card collapsed line for same device vs another device", ()
 
 test("the default guardrails are enabled and cannot be delegated", () => {
   const guardrails = createDefaultBotGuardrails();
-  expect(guardrails.map(({ id }) => id)).toEqual(["merge_main", "signin_2fa", "max_run_duration"]);
+  expect(guardrails.map(({ id }) => id)).toEqual(["merge_main", "signin_2fa"]);
   expect(guardrails.every(({ enabled, nonDelegable }) => enabled && nonDelegable)).toBe(true);
-});
-
-test("formats delivery elapsed time and the materials summary", () => {
-  expect(formatDeliveryElapsed(18 * 60 * 1000)).toBe("18m elapsed");
-  expect(formatDeliveryElapsed(400)).toBe("1s elapsed");
-  expect(formatDeliveryElapsed(125 * 60 * 1000)).toBe("2h 5m elapsed");
-  expect(formatDeliveryMaterialsSummary({ media: [] })).toBe("");
 });
 
 test("default responder issues bot_update_memory tool calls for remember requests", () => {

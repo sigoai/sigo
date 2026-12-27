@@ -6,6 +6,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("./inbox-local-tasks.tsx", () => ({ InboxLocalTasks: "InboxLocalTasks" }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios", Version: "26.0" },
   Pressable: "Pressable",
@@ -44,8 +45,10 @@ vi.mock("./inbox-bot-rows.tsx", () => ({ BotInboxSections: "BotInboxSections" })
 vi.mock("./inbox-handoff.tsx", () => ({ HandoffCard: "HandoffCard" }));
 vi.mock("./inbox-sections.tsx", () => ({ InboxSections: "InboxSections" }));
 vi.mock("./computer-unreachable.tsx", () => ({ ComputerUnreachable: "ComputerUnreachable" }));
+vi.mock("./entry-menu.tsx", () => ({ EntryMenu: () => null }));
 vi.mock("./quick-reply.tsx", () => ({ QuickReply: "QuickReply" }));
 vi.mock("../ui/index.ts", () => ({
+  useSheetWith: () => ({ controller: {}, subject: null, present: vi.fn() }),
   Button: "Button",
   Callout: "Callout",
   EmptyState: "EmptyState",

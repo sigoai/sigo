@@ -26,7 +26,7 @@ export interface ChatAnswering {
   readonly problem: string;
   /** Options take a tap: the card has been there for a moment and nothing is on its way. */
   readonly ready: boolean;
-  readonly choose: (option: ChatOption) => void;
+  readonly choose: (option: Pick<ChatOption, "id">) => void;
   /** Answers with the ticked options, the person's own words, or both. Resolves false when it did not go in. */
   readonly submit: (words: string) => Promise<boolean>;
   readonly back: () => void;

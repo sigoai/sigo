@@ -47,8 +47,8 @@ pub use files::{
 pub use handoff::{HandoffController, HandoffSnapshot, HandoffSources};
 pub use inbox::actions as inbox_actions;
 pub use inbox::{
-    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
-    project_unified_inbox, shown_agent_state,
+    INBOX_GROUP_ORDER, InboxProjectionOptions, LendOutcome, agent_state_for_terminal,
+    operation_approval_state, project_unified_inbox, shown_agent_state,
 };
 pub use layout::{
     CloseKind, CloseQuestion, CloseQuestions, LayoutActionError, LayoutEffect, LayoutShellIntent,
@@ -63,17 +63,17 @@ pub use palette::{
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
-    parse_last_seen_at_ms,
+    local_task_route, parse_last_seen_at_ms,
 };
 pub use sidebar_chrome::{ComputerFold, SidebarChrome, SidebarChromeController};
 pub use slices::{
-    BotAvatarSlice, BotTaskTarget, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
+    BotAvatarSlice, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
     InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
-    InboxHandoffSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget,
-    OperationApprovalSlice, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
-    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
-    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
+    InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };

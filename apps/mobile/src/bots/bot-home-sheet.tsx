@@ -2,13 +2,12 @@
 // Hosted inside a two-detent Sheet on phone (`size="two-detent"`) and a collapsible right column on iPad (`IPadSplit`).
 import type {
   BotAutonomyLevel,
-  BotDeliveryProof,
   BotDocument,
   BotDocumentKind,
   BotSummary,
-  BotTask,
+  LocalTaskHome,
 } from "@sigo/bots/contract";
-import type { FreshStart } from "@sigo/bots/headless";
+import type { FreshStart, LivePreviewTarget, ReviewChangesRef } from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
@@ -23,7 +22,7 @@ import {
 } from "../ui/index.ts";
 import { BotHomeSettings } from "./bot-home-settings.tsx";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
-import { BotHomeMaterialsTab, BotHomeTasksTab } from "./bot-home-tab-content.tsx";
+import { BotHomeMaterialsTab, BotHomeTasksTab, type UnreadTasks } from "./bot-home-tab-content.tsx";
 
 type HomeTab = "tasks" | "materials";
 
@@ -34,12 +33,14 @@ const HOME_TABS = [
 
 export interface BotHomePanelProps {
   readonly bot: BotSummary;
-  readonly tasks: readonly BotTask[];
+  readonly now: number;
+  readonly home: LocalTaskHome;
+  readonly unread?: UnreadTasks | undefined;
+  readonly openTask: (taskId: string) => (() => void) | undefined;
   readonly documents: readonly BotDocument[];
-  readonly proofs: readonly BotDeliveryProof[];
-  readonly openableTaskIds: ReadonlySet<string>;
-  readonly onSelectTask: (task: BotTask) => void;
-  readonly onOpenProof: (proof: BotDeliveryProof) => void;
+  readonly onOpenChanges: (changes: ReviewChangesRef) => void;
+  /** Undefined while the computer cannot be reached. */
+  readonly onOpenPreview?: ((target: LivePreviewTarget) => void) | undefined;
   readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
   readonly freshStart: FreshStart;
   readonly onFreshStarted: () => void;
@@ -58,12 +59,13 @@ export interface BotHomePanelProps {
 
 export function BotHomeContent({
   bot,
-  tasks,
-  openableTaskIds,
+  now,
+  home,
+  unread,
+  openTask,
   documents,
-  proofs,
-  onSelectTask,
-  onOpenProof,
+  onOpenChanges,
+  onOpenPreview,
   onSaveDocument,
   freshStart,
   onFreshStarted,
@@ -146,16 +148,14 @@ export function BotHomeContent({
           />
 
           {activeTab === "tasks" ? (
-            <BotHomeTasksTab
-              tasks={tasks}
-              openableTaskIds={openableTaskIds}
-              onSelectTask={onSelectTask}
-            />
+            <BotHomeTasksTab home={home} unread={unread} openTask={openTask} />
           ) : (
             <BotHomeMaterialsTab
               documents={documents}
-              proofs={proofs}
-              onOpenProof={onOpenProof}
+              results={home.results}
+              now={now}
+              onOpenChanges={onOpenChanges}
+              onOpenPreview={onOpenPreview}
               onSaveDocument={onSaveDocument}
             />
           )}

@@ -9,7 +9,7 @@ use sigo_protocol::runtime::v1::{
 use sigo_protocol::runtime_state::{merge_runtime_state_update, read_runtime_state};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, ServerResponseStream, StatusCode, Trailer};
 use sigo_types::error::codes;
-use sigo_types::id::{BotId, ProofId, WebhookDeliveryId};
+use sigo_types::id::{AttemptId, BotId, CoreId, TaskId, TerminalId, WebhookDeliveryId};
 use std::path::Path;
 
 #[derive(Clone)]
@@ -139,7 +139,7 @@ impl RuntimeClient {
     pub async fn prepare_live_preview(
         &self,
         bot_id: BotId,
-        proof_id: ProofId,
+        attempt_id: AttemptId,
         wake: bool,
     ) -> Result<PreviewResult, PreviewError> {
         let response = self
@@ -147,7 +147,7 @@ impl RuntimeClient {
             .prepare_live_preview(
                 &PrepareLivePreviewRequest {
                     bot_id: bot_id.into_inner(),
-                    proof_id: proof_id.into_inner(),
+                    attempt_id: attempt_id.into_inner(),
                     wake,
                 },
                 options(15_000),
@@ -157,7 +157,7 @@ impl RuntimeClient {
             ok: response.ok,
             reason: response.reason,
             note: response.note,
-            proof_id: response.proof_id.map(TryInto::try_into).transpose()?,
+            attempt_id: response.attempt_id.map(TryInto::try_into).transpose()?,
             title: response.title,
             target_url: response.target_url,
             terminal_core_id: response
@@ -212,6 +212,23 @@ impl StateStream {
     }
 }
 
+/// A **Lent terminal**, which the Bot of a Task looks after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalLoan {
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+    pub bot_id: BotId,
+    pub bot_name: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
+    pub task_id: TaskId,
+    pub since: i64,
+    /// The Bot reads what the agent asks.
+    pub bot_answers: bool,
+    /// What the agent asks now waits for the person.
+    pub asks_person: bool,
+}
+
 #[derive(Clone)]
 pub struct State(RuntimeStateSnapshot);
 
@@ -238,6 +255,28 @@ impl State {
         self.0.demand.as_ref().is_some_and(|demand| demand.wake_now)
     }
 
+    /// The Lent terminals. One that names no valid terminal, Bot or Task is left out.
+    pub fn loans(&self) -> Vec<TerminalLoan> {
+        self.0
+            .loans
+            .iter()
+            .filter_map(|loan| {
+                Some(TerminalLoan {
+                    core_id: loan.core_id.parse().ok()?,
+                    terminal_id: loan.terminal_id.parse().ok()?,
+                    bot_id: loan.bot_id.parse().ok()?,
+                    bot_name: loan.bot_name.clone(),
+                    avatar_seed: loan.avatar_seed,
+                    avatar_tone: loan.avatar_tone,
+                    task_id: loan.task_id.parse().ok()?,
+                    since: loan.since,
+                    bot_answers: loan.bot_answers,
+                    asks_person: loan.asks_person,
+                })
+            })
+            .collect()
+    }
+
     pub fn turn_running(&self) -> bool {
         self.0.bot_turn_running
     }
@@ -259,6 +298,17 @@ impl State {
 
 #[doc(hidden)]
 impl StateUpdate {
+    pub fn demand(wake_now: bool) -> Self {
+        Self(WatchRuntimeStateResponse {
+            revision: 1,
+            demand: Some(sigo_protocol::runtime::v1::RuntimeDemand {
+                wake_now,
+                next_wake_at_ms: None,
+            }),
+            ..Default::default()
+        })
+    }
+
     pub fn turn(running: bool) -> Self {
         Self(WatchRuntimeStateResponse {
             revision: 1,

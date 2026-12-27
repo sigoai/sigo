@@ -13,15 +13,7 @@ import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotRuntimeTarget,
 } from "./core-schemas.ts";
-import { botDeliveryProofSchema, type BotDeliveryProof } from "./delivery.ts";
-import {
-  botDecisionCardViewSchema,
-  botDelegatedAnswerSchema,
-  botTaskSchema,
-  type BotDecisionCardView,
-  type BotDelegatedAnswer,
-  type BotTask,
-} from "./tasks.ts";
+import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
 
 // ---- Zero-Wake Snapshots & Bot Migration Wire Schemas (SIGO-379) ----
 
@@ -71,28 +63,6 @@ export const botReadArchivePageRefSchema: z.ZodType<BotReadArchivePageRef> = z.o
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-// Migration bundles have a separate contract from the Bot conversation protocol.
-const legacyAssistantMessageSchema = z
-  .strictObject({
-    kind: z.literal("assistant_message"),
-    id: z.string().min(1).max(128),
-    botId: botIdSchema,
-    seq: z.number().int().positive(),
-    turnId: z.string().min(1).max(128),
-    text: z.string(),
-    durationMs: z.number().int().nonnegative().optional(),
-    createdAt: z.number().int(),
-  })
-  .transform(({ text, ...item }): BotConversationItem => ({
-    ...item,
-    parts: [{ id: "reply", kind: "text", text }],
-  }));
-
-const botMigrationConversationItemSchema = z.union([
-  botConversationItemSchema,
-  legacyAssistantMessageSchema,
-]);
-
 export interface BotReadArchivePagePlaintext {
   readonly version: typeof BOT_CONVERSATION_PROTOCOL_VERSION;
   readonly environmentId: string;
@@ -122,10 +92,7 @@ export interface BotReadSnapshotPlaintext {
   readonly items: readonly BotConversationItem[];
   readonly archivePages: readonly BotReadArchivePageRef[];
   readonly documents: readonly BotDocument[];
-  readonly tasks: readonly BotTask[];
   readonly decisionCards: readonly BotDecisionCardView[];
-  readonly delegatedAnswers: readonly BotDelegatedAnswer[];
-  readonly proofs: readonly BotDeliveryProof[];
 }
 
 export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext> = z.object({
@@ -137,10 +104,7 @@ export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext>
   items: z.array(botConversationItemSchema),
   archivePages: z.array(botReadArchivePageRefSchema),
   documents: z.array(botDocumentSchema),
-  tasks: z.array(botTaskSchema),
   decisionCards: z.array(botDecisionCardViewSchema),
-  delegatedAnswers: z.array(botDelegatedAnswerSchema),
-  proofs: z.array(botDeliveryProofSchema),
 });
 
 export interface PublishBotSnapshotsResponse {
@@ -153,31 +117,6 @@ export const publishBotSnapshotsResponseSchema: z.ZodType<PublishBotSnapshotsRes
   published: z.boolean(),
   presenceSeq: z.number().int().positive().nullable(),
   botsPublished: z.number().int().nonnegative(),
-});
-
-/** Core `@sigo/bots` data included inside an E2E-encrypted `BotMigrationBundle`. */
-export interface BotCoreMigrationData {
-  readonly bot: BotSummary;
-  readonly nextTaskNumber: number;
-  readonly soul: string;
-  readonly memory: string;
-  readonly items: readonly BotConversationItem[];
-  readonly tasks: readonly BotTask[];
-  readonly decisionCards: readonly BotDecisionCardView[];
-  readonly delegatedAnswers: readonly BotDelegatedAnswer[];
-  readonly proofs: readonly BotDeliveryProof[];
-}
-
-export const botCoreMigrationDataSchema: z.ZodType<BotCoreMigrationData> = z.object({
-  bot: botSummarySchema,
-  nextTaskNumber: z.number().int().positive(),
-  soul: z.string().max(256_000),
-  memory: z.string().max(256_000),
-  items: z.array(botMigrationConversationItemSchema),
-  tasks: z.array(botTaskSchema),
-  decisionCards: z.array(botDecisionCardViewSchema),
-  delegatedAnswers: z.array(botDelegatedAnswerSchema),
-  proofs: z.array(botDeliveryProofSchema),
 });
 
 export interface RepointWebhookRouteTarget {
@@ -225,7 +164,8 @@ export const exportBotMigrationRequestSchema: z.ZodType<ExportBotMigrationReques
 export type ExportBotMigrationResponse =
   | {
       readonly status: "active_tasks_running";
-      readonly activeTasks: readonly BotTask[];
+      /** The Local Tasks that agents work on. */
+      readonly activeTasks: readonly { readonly id: string; readonly title: string }[];
       readonly pendingAcceptanceCount: number;
     }
   | {
@@ -245,7 +185,7 @@ export const exportBotMigrationResponseSchema: z.ZodType<ExportBotMigrationRespo
   z.discriminatedUnion("status", [
     z.object({
       status: z.literal("active_tasks_running"),
-      activeTasks: z.array(botTaskSchema),
+      activeTasks: z.array(z.object({ id: z.string().min(1).max(128), title: z.string() })),
       pendingAcceptanceCount: z.number().int().nonnegative(),
     }),
     z.object({

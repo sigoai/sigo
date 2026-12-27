@@ -1,34 +1,56 @@
-// Bot home tab content: task groups and the Materials tab with delivery evidence and Bot files.
+// Bot home tab content: the Tasks of the Bot, and the Materials tab with its results and files.
 import {
-  formatDeliveryMaterialsSummary,
-  formatTaskWaitingTag,
-  groupBotTasksForHome,
-  type BotDeliveryProof,
+  formatBotRelativeTime,
   type BotDocument,
   type BotDocumentKind,
-  type BotTask,
+  type LocalTaskHome,
+  type LocalTaskHomeRow,
+  type LocalTaskResultRow,
 } from "@sigo/bots/contract";
+import { resultChanges, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Icon, StatusDot } from "../ui/index.ts";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
+import type { BotLocalTasks } from "./use-bot-local-tasks.ts";
+
+/** Why the Tasks are not known here, and what can be done about it. */
+export interface UnreadTasks {
+  readonly text: string;
+  readonly onRetry?: (() => void) | undefined;
+}
+
+/** Why the Tasks are not known here. They stay on the computer of the Bot (ADR-0104). */
+export function unreadTasks(
+  { failed, retry, tasks }: Pick<BotLocalTasks, "failed" | "retry" | "tasks">,
+  offline: boolean,
+  computer: string,
+): UnreadTasks | undefined {
+  if (tasks) return undefined;
+  if (failed) return { text: "Could not read the Tasks.", onRetry: retry };
+  return offline
+    ? { text: `They are on ${computer}. Connect it to see them.` }
+    : { text: "Reading the Tasks\u2026" };
+}
+
+/** What a press on a Task does, when there is something to see. */
+type OpenTask = (taskId: string) => (() => void) | undefined;
 
 function TaskGroup({
   label,
   status,
   tasks,
-  openableTaskIds,
-  onSelectTask,
+  openTask,
 }: {
   readonly label: string;
   readonly status: "attention" | "active" | "done" | "idle";
-  readonly tasks: readonly BotTask[];
-  readonly openableTaskIds: ReadonlySet<string>;
-  readonly onSelectTask: (task: BotTask) => void;
+  readonly tasks: readonly LocalTaskHomeRow[];
+  readonly openTask: OpenTask;
 }) {
   const colors = useThemeColors();
+  if (tasks.length === 0) return null;
   return (
     <View className="gap-1.5">
       <Text className="px-1 text-label font-semibold text-fg-subtle">
@@ -36,15 +58,14 @@ function TaskGroup({
       </Text>
       <View className="overflow-hidden rounded-card bg-surface-card">
         {tasks.map((task, index) => {
-          const waitingTag =
-            task.status === "waiting" ? formatTaskWaitingTag(task.waitingReason) : null;
+          const open = openTask(task.id);
           return (
             <Pressable
               key={task.id}
-              testID={`bot-home-task-${task.number}`}
-              accessibilityRole={openableTaskIds.has(task.id) ? "button" : undefined}
-              disabled={!openableTaskIds.has(task.id)}
-              onPress={() => onSelectTask(task)}
+              testID={`bot-home-task-${task.id}`}
+              accessibilityRole={open ? "button" : undefined}
+              disabled={!open}
+              onPress={open}
               style={[
                 styles.taskRow,
                 index > 0 && {
@@ -54,12 +75,11 @@ function TaskGroup({
               ]}
             >
               <StatusDot status={status} size="sm" />
-              <Text className="font-mono text-label text-fg-subtle">{`#${task.number}`}</Text>
               <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg">
                 {task.title}
               </Text>
-              {waitingTag !== null && (
-                <Text className="shrink-0 text-label text-fg-muted">{waitingTag}</Text>
+              {task.note !== undefined && (
+                <Text className="shrink-0 text-label text-fg-muted">{task.note}</Text>
               )}
             </Pressable>
           );
@@ -70,48 +90,37 @@ function TaskGroup({
 }
 
 export function BotHomeTasksTab({
-  tasks,
-  openableTaskIds,
-  onSelectTask,
+  home,
+  unread,
+  openTask,
 }: {
-  readonly tasks: readonly BotTask[];
-  /** Tasks with a decision card in the loaded chat; the other rows have nowhere to go and are not pressable. */
-  readonly openableTaskIds: ReadonlySet<string>;
-  readonly onSelectTask: (task: BotTask) => void;
+  readonly home: LocalTaskHome;
+  readonly unread?: UnreadTasks | undefined;
+  readonly openTask: OpenTask;
 }) {
   const colors = useThemeColors();
   const [doneExpanded, setDoneExpanded] = useState(false);
-  const groups = groupBotTasksForHome(tasks);
+  const { needsYou, working, nobodyWorking, done } = home;
+  if (needsYou.length + working.length + nobodyWorking.length + done.length === 0) {
+    return (
+      <View testID="bot-home-tasks-tab" className="items-center gap-3 py-4">
+        <Text className="text-center text-body text-fg-subtle">
+          {unread?.text ?? "No tasks yet. Send a message to get started."}
+        </Text>
+        {unread?.onRetry && (
+          <Button size="small" variant="secondary" onPress={unread.onRetry}>
+            Try again
+          </Button>
+        )}
+      </View>
+    );
+  }
   return (
     <View testID="bot-home-tasks-tab" className="gap-3.5">
-      {groups.needsYou.length > 0 && (
-        <TaskGroup
-          label="Needs you"
-          status="attention"
-          tasks={groups.needsYou}
-          openableTaskIds={openableTaskIds}
-          onSelectTask={onSelectTask}
-        />
-      )}
-      {groups.inProgress.length > 0 && (
-        <TaskGroup
-          label="In progress"
-          status="active"
-          tasks={groups.inProgress}
-          openableTaskIds={openableTaskIds}
-          onSelectTask={onSelectTask}
-        />
-      )}
-      {groups.planned.length > 0 && (
-        <TaskGroup
-          label="Planned"
-          status="idle"
-          tasks={groups.planned}
-          openableTaskIds={openableTaskIds}
-          onSelectTask={onSelectTask}
-        />
-      )}
-      {groups.done.length > 0 && (
+      <TaskGroup label="Needs you" status="attention" tasks={needsYou} openTask={openTask} />
+      <TaskGroup label="Working" status="active" tasks={working} openTask={openTask} />
+      <TaskGroup label="Nobody working" status="idle" tasks={nobodyWorking} openTask={openTask} />
+      {done.length > 0 && (
         <View className="gap-1.5">
           <Pressable
             testID="bot-home-done-toggle"
@@ -121,7 +130,7 @@ export function BotHomeTasksTab({
             className="min-h-[44px] flex-row items-center gap-2.5 rounded-card bg-surface-card px-3.5"
           >
             <StatusDot status="done" size="sm" />
-            <Text className="flex-1 text-body text-fg-muted">{`Done ${groups.done.length}`}</Text>
+            <Text className="flex-1 text-body text-fg-muted">{`Done ${done.length}`}</Text>
             <Icon
               accessible={false}
               name={doneExpanded ? "chevron-down" : "chevron-forward"}
@@ -130,20 +139,74 @@ export function BotHomeTasksTab({
             />
           </Pressable>
           {doneExpanded && (
-            <TaskGroup
-              label="Completed"
-              status="done"
-              tasks={groups.done}
-              openableTaskIds={openableTaskIds}
-              onSelectTask={onSelectTask}
-            />
+            <TaskGroup label="Completed" status="done" tasks={done} openTask={openTask} />
           )}
         </View>
       )}
-      {tasks.length === 0 && (
-        <Text className="py-4 text-center text-body text-fg-subtle">
-          No tasks yet. Send a message to get started.
-        </Text>
+    </View>
+  );
+}
+
+/** One result: its changes, and the preview that came with it. */
+function ResultRow({
+  result: { captured, preview, presentedAt, revision, taskId, title },
+  first,
+  now,
+  onOpenChanges,
+  onOpenPreview,
+}: {
+  readonly result: LocalTaskResultRow;
+  readonly first: boolean;
+  readonly now: number;
+  /** Undefined when Sigo captured no files. */
+  readonly onOpenChanges: (() => void) | undefined;
+  readonly onOpenPreview: (() => void) | undefined;
+}) {
+  const colors = useThemeColors();
+  return (
+    <View
+      style={[
+        styles.taskRow,
+        !first && {
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: colors.lineHair,
+        },
+      ]}
+    >
+      <Pressable
+        testID={`bot-home-result-${taskId}`}
+        accessibilityRole={onOpenChanges ? "button" : undefined}
+        disabled={!onOpenChanges}
+        onPress={onOpenChanges}
+        className="min-w-0 flex-1 flex-row items-center gap-2.5"
+      >
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text numberOfLines={1} className="text-body font-medium text-fg">
+            {title}
+          </Text>
+          <Text numberOfLines={1} className="text-caption text-fg-subtle">
+            {`r${revision} \u00b7 ${formatBotRelativeTime(presentedAt, now)}`}
+          </Text>
+        </View>
+        {captured && (
+          <Text className="text-caption">
+            <Text className="text-fg-diff-added">{`+${captured.addedLines}`}</Text>{" "}
+            <Text className="text-fg-diff-removed">{`\u2212${captured.removedLines}`}</Text>
+          </Text>
+        )}
+      </Pressable>
+      {preview && onOpenPreview && (
+        <Button
+          size="small"
+          variant="secondary"
+          testID={`bot-home-preview-${taskId}`}
+          accessibilityLabel={
+            preview.asleep ? `Wake and open ${preview.title}` : `Open ${preview.title}`
+          }
+          onPress={onOpenPreview}
+        >
+          Preview
+        </Button>
       )}
     </View>
   );
@@ -151,13 +214,18 @@ export function BotHomeTasksTab({
 
 export function BotHomeMaterialsTab({
   documents,
-  proofs,
-  onOpenProof,
+  results,
+  now,
+  onOpenChanges,
+  onOpenPreview,
   onSaveDocument,
 }: {
   readonly documents: readonly BotDocument[];
-  readonly proofs: readonly BotDeliveryProof[];
-  readonly onOpenProof: (proof: BotDeliveryProof) => void;
+  readonly results: readonly LocalTaskResultRow[];
+  readonly now: number;
+  readonly onOpenChanges: (changes: ReviewChangesRef) => void;
+  /** Undefined while the computer cannot be reached. */
+  readonly onOpenPreview?: ((target: LivePreviewTarget) => void) | undefined;
   readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
 }) {
   const colors = useThemeColors();
@@ -188,47 +256,30 @@ export function BotHomeMaterialsTab({
 
   return (
     <View testID="bot-home-materials-tab" className="gap-3.5">
-      {/* Reverse-chronological delivery evidence */}
       <View className="gap-1.5">
-        <Text className="px-1 text-label font-semibold text-fg-subtle">Delivery evidence</Text>
-        {proofs.length === 0 ? (
+        <Text className="px-1 text-label font-semibold text-fg-subtle">Results</Text>
+        {results.length === 0 ? (
           <View className="rounded-card bg-surface-card p-3.5">
-            <Text className="text-body text-fg-subtle">No deliveries yet.</Text>
+            <Text className="text-body text-fg-subtle">No results yet.</Text>
           </View>
         ) : (
           <View className="overflow-hidden rounded-card bg-surface-card">
-            {[...proofs]
-              .sort((a, b) => b.createdAt - a.createdAt)
-              .map((proof, index) => (
-                <Pressable
-                  key={proof.id}
-                  testID={`bot-home-proof-${proof.id}`}
-                  accessibilityRole="button"
-                  onPress={() => onOpenProof(proof)}
-                  style={[
-                    styles.taskRow,
-                    index > 0 && {
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: colors.lineHair,
-                    },
-                  ]}
-                >
-                  <View className="min-w-0 flex-1 gap-0.5">
-                    <Text numberOfLines={1} className="text-body font-medium text-fg">
-                      {`#${proof.taskNumber} ${proof.title}`}
-                    </Text>
-                    <Text numberOfLines={1} className="text-caption text-fg-subtle">
-                      {formatDeliveryMaterialsSummary(proof)}
-                    </Text>
-                  </View>
-                  <Icon
-                    accessible={false}
-                    name="chevron-forward"
-                    size={14}
-                    color={colors.fgSubtle}
-                  />
-                </Pressable>
-              ))}
+            {results.map((result, index) => {
+              const { attemptId, preview } = result;
+              const changes = resultChanges(result);
+              return (
+                <ResultRow
+                  key={attemptId}
+                  result={result}
+                  first={index === 0}
+                  now={now}
+                  onOpenChanges={changes && (() => onOpenChanges(changes))}
+                  onOpenPreview={
+                    preview && onOpenPreview && (() => onOpenPreview({ attemptId, preview }))
+                  }
+                />
+              );
+            })}
           </View>
         )}
       </View>

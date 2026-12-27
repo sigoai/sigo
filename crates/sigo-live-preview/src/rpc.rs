@@ -7,19 +7,19 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
-use sigo_types::id::{BotId, DeviceId, ProofId};
+use sigo_types::id::{AttemptId, BotId, DeviceId};
 
 use sigo_access::{DaemonAuthorizer, WorkbenchCtx};
 use sigo_types::BoxFuture;
 
 use super::{IssuePreviewGrantInput, LivePreviewBroker, PreviewResult, PreviewSessionId};
 
-/// Validate a Delivery Proof against the Runtime before granting a preview.
+/// Look up the preview of a result in the Runtime before granting it.
 pub trait PreviewRuntime: Send + Sync + 'static {
     fn prepare<'a>(
         &'a self,
         bot: &'a BotId,
-        proof: &'a ProofId,
+        attempt: &'a AttemptId,
         wake: bool,
     ) -> BoxFuture<'a, Result<PreviewResult, Trailer>>;
 }
@@ -42,8 +42,8 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         caller: WorkbenchCtx,
         request: OpenLivePreviewRequest,
     ) -> Result<OpenLivePreviewResponse, Trailer> {
-        let (bot_id, proof_id) = parse_target(&request.bot_id, &request.proof_id)?;
-        execute_open_or_wake_preview(self, &caller, bot_id, proof_id, request.wake).await
+        let (bot_id, attempt_id) = parse_target(&request.bot_id, &request.attempt_id)?;
+        execute_open_or_wake_preview(self, &caller, bot_id, attempt_id, request.wake).await
     }
 
     async fn wake_live_preview(
@@ -51,13 +51,13 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         caller: WorkbenchCtx,
         request: WakeLivePreviewRequest,
     ) -> Result<WakeLivePreviewResponse, Trailer> {
-        let (bot_id, proof_id) = parse_target(&request.bot_id, &request.proof_id)?;
-        let open = execute_open_or_wake_preview(self, &caller, bot_id, proof_id, true).await?;
+        let (bot_id, attempt_id) = parse_target(&request.bot_id, &request.attempt_id)?;
+        let open = execute_open_or_wake_preview(self, &caller, bot_id, attempt_id, true).await?;
         Ok(WakeLivePreviewResponse {
             ok: open.ok,
             reason: open.reason,
             note: open.note,
-            proof_id: open.proof_id,
+            attempt_id: open.attempt_id,
             title: open.title,
             state: open.state,
             grant_token: open.grant_token,
@@ -104,7 +104,7 @@ fn caller_device_id(caller: &WorkbenchCtx) -> Option<&DeviceId> {
     caller.caller().relay_context().map(|ctx| &ctx.device_id)
 }
 
-fn parse_target(bot: &str, proof: &str) -> Result<(BotId, ProofId), Trailer> {
+fn parse_target(bot: &str, attempt: &str) -> Result<(BotId, AttemptId), Trailer> {
     let invalid = |_| {
         Trailer::error(
             StatusCode::InvalidArgument,
@@ -114,7 +114,7 @@ fn parse_target(bot: &str, proof: &str) -> Result<(BotId, ProofId), Trailer> {
     };
     Ok((
         bot.trim().parse().map_err(invalid)?,
-        proof.trim().parse().map_err(invalid)?,
+        attempt.trim().parse().map_err(invalid)?,
     ))
 }
 
@@ -122,10 +122,10 @@ async fn execute_open_or_wake_preview(
     state: &LivePreview,
     caller: &WorkbenchCtx,
     bot_id: BotId,
-    proof_id: ProofId,
+    attempt_id: AttemptId,
     wake: bool,
 ) -> Result<OpenLivePreviewResponse, Trailer> {
-    let prep = state.runtime.prepare(&bot_id, &proof_id, wake).await?;
+    let prep = state.runtime.prepare(&bot_id, &attempt_id, wake).await?;
 
     if !prep.ok {
         return Ok(OpenLivePreviewResponse {
@@ -137,7 +137,7 @@ async fn execute_open_or_wake_preview(
 
     let target_url = prep.target_url.unwrap_or_default();
     let title = prep.title.unwrap_or_else(|| "Live preview".to_owned());
-    let resolved_proof_id = prep.proof_id.unwrap_or(proof_id).into_inner();
+    let attempt_id = prep.attempt_id.unwrap_or(attempt_id).into_inner();
 
     // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
     // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
@@ -161,7 +161,7 @@ async fn execute_open_or_wake_preview(
         ok: true,
         reason: String::new(),
         note: String::new(),
-        proof_id: resolved_proof_id,
+        attempt_id,
         title,
         state: "ready".to_owned(),
         grant_token: grant.grant_token.expose_secret().to_owned(),

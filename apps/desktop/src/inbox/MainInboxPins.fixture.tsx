@@ -102,6 +102,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         turn: 2,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -135,6 +136,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -168,6 +170,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -201,6 +204,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -234,6 +238,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -267,6 +272,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
     ],
     approvals: [],

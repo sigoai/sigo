@@ -8,9 +8,9 @@ use tokio_util::sync::CancellationToken;
 use sigo_conversations::AgentScreen;
 use sigo_inbox::{
     AgentContext, AgentProjectionManager, AgentScreenPort, ApprovalAuthority, ApprovalScope,
-    CallerClassifierPort, Config, DesktopHandoffTracker, HandlerHolder, InboxAccessPort,
-    InboxMarksStore, InboxNotificationsPort, InboxPermissionOption, InboxPermissionPrompt,
-    InboxScreen, InboxService, OperationApprovals, TerminalCorePort,
+    CallerClassifierPort, Config, DesktopHandoffTracker, HandlerHolder, HeldTerminal,
+    InboxAccessPort, InboxLoan, InboxMarksStore, InboxNotificationsPort, InboxPermissionOption,
+    InboxPermissionPrompt, InboxScreen, InboxService, OperationApprovals, TerminalCorePort,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{DeviceId, EnvironmentId};
@@ -22,7 +22,53 @@ use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_host_state::SupervisionRegistry;
 use sigo_notifications::NotificationsManager;
+use sigo_runtime_supervisor::RuntimeSupervisor;
+use tokio::sync::Notify;
 
+/// The Lent terminals as `Agents` shows them. Without a running Runtime no Bot answers, so every
+/// request is the person's.
+fn held_terminals(runtime: &RuntimeSupervisor) -> Vec<HeldTerminal> {
+    let alive = runtime.active_pid().is_some();
+    runtime
+        .loans()
+        .into_iter()
+        .map(|loan| HeldTerminal {
+            core_id: loan.core_id,
+            address: loan.terminal_id,
+            loan: InboxLoan {
+                bot_id: loan.bot_id,
+                bot_name: loan.bot_name,
+                avatar_seed: loan.avatar_seed,
+                avatar_tone: loan.avatar_tone,
+                task_id: loan.task_id,
+                since: loan.since,
+                answering: false,
+            },
+            bot_answers: alive && loan.bot_answers,
+            asks_person: loan.asks_person,
+        })
+        .collect()
+}
+
+/// Keeps the Lent terminals in the Inbox up to date. `changed` says that the Runtime reported
+/// something. `passed_on` comes after, so that a request that its Bot passes on is in the Inbox when
+/// the push looks for it.
+pub(crate) async fn follow_loans(
+    agents: AgentProjectionManager,
+    runtime: RuntimeSupervisor,
+    changed: Arc<Notify>,
+    passed_on: Arc<Notify>,
+    shutdown: CancellationToken,
+) {
+    loop {
+        agents.set_held_terminals(held_terminals(&runtime)).await;
+        passed_on.notify_one();
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = changed.notified() => {}
+        }
+    }
+}
 pub(crate) fn inbox_core_port(
     streams: &TerminalStreamManager,
     tasks: TaskTracker,

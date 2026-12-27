@@ -4,6 +4,7 @@ import { act, type ReactElement, type ReactNode } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("./inbox-local-tasks.tsx", () => ({ InboxLocalTasks: "InboxLocalTasks" }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Pressable: "Pressable",
@@ -63,6 +64,7 @@ vi.mock("./inbox-handoff.tsx", () => ({
   HandoffCard: "HandoffCard",
 }));
 
+vi.mock("./entry-menu.tsx", () => ({ EntryMenu: () => null }));
 vi.mock("./quick-reply.tsx", () => ({
   QuickReply: "QuickReply",
 }));
@@ -72,6 +74,7 @@ vi.mock("../ui/index.ts", async () => {
   const { unreadLabel, UnreadTitle } =
     await import("../ui/primitives/unread-title/UnreadTitle.tsx");
   return {
+    useSheetWith: () => ({ controller: {}, subject: null, present: vi.fn() }),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Button", props, children),
     Callout: "Callout",

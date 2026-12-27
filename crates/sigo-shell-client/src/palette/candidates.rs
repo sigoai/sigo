@@ -313,7 +313,7 @@ pub(super) fn inbox_candidate(
     } else if entry.target.as_terminal().is_some() {
         String::from("Terminal")
     } else {
-        String::from("Bot task")
+        String::from("Task")
     };
     let state_label = match entry.state.as_str() {
         "Needs you" => "Waiting for reply",
@@ -346,8 +346,16 @@ pub(super) fn inbox_candidate(
             entry.computer_offline,
         ),
         // The Bot page explains an offline Computer itself, so the row stays usable.
-        InboxTarget::BotTask(target) => (
+        InboxTarget::BotConversation(target) => (
             format!("inbox:bot:{}:{}", target.bot_id, target.task_id),
+            PaletteTargetId::of(&target.task_id)?,
+            "Bot",
+            target.bot_id.as_str(),
+            false,
+        ),
+        // Its card explains an offline Computer as well.
+        InboxTarget::LocalTask(target) => (
+            format!("inbox:task:{}:{}", target.bot_id, target.task_id),
             PaletteTargetId::of(&target.task_id)?,
             "Bot",
             target.bot_id.as_str(),

@@ -115,8 +115,6 @@ export function TerminalArrowPadDemo() {
 export const GALLERY_BOT_GUARDRAIL = {
   id: "gallery-guardrail",
   botId: "bot-iris",
-  taskId: "task-43",
-  taskNumber: 43,
   kind: "guardrail",
   status: "pending",
   version: 1,
@@ -164,27 +162,15 @@ export const GALLERY_BOT_GUARDRAIL_LONG = {
   },
 } satisfies BotDecisionCardView;
 
+/** A result from before Local Tasks: one line of history. */
 export const GALLERY_BOT_DELIVERY = {
   id: "gallery-delivery",
   botId: "bot-iris",
-  taskId: "task-41",
-  taskNumber: 41,
   kind: "delivery",
-  status: "pending",
-  version: 1,
+  status: "superseded",
+  staleReason: "Moved to its Local Task",
+  version: 2,
   createdAt: FIXED_NOW - 360_000,
   updatedAt: FIXED_NOW - 60_000,
-  payload: {
-    title: "Safari payment button unresponsive",
-    proofId: "proof-41",
-    summary: ["Fixed pointer handler on iOS Safari checkout button."],
-    criteria: [{ id: "c1", text: "Checkout button responds on iOS Safari", status: "verified" }],
-    checks: ["CI passed"],
-    previewState: "ready",
-    previewTitle: "Live preview · pay page",
-    files: [{ path: "src/pay/pay-button.tsx", add: 38, del: 12 }],
-    additions: 38,
-    deletions: 12,
-    totalFiles: 1,
-  },
+  payload: { title: "Safari payment button unresponsive" },
 } satisfies BotDecisionCardView;

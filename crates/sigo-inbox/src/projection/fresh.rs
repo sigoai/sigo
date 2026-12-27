@@ -6,7 +6,7 @@ use std::time::Duration;
 use herdr_client::session::CoreSession;
 use herdr_client::types::{Terminal as CoreTerminal, TerminalListParams};
 
-use crate::inbox::{CoreTerminals, ProjectedInbox, project_inbox};
+use crate::inbox::{CoreTerminals, ProjectedInbox};
 
 use super::AgentProjectionManager;
 
@@ -51,7 +51,7 @@ impl AgentProjectionManager {
             return None;
         }
         let env_id = self.inner.core.local_environment_id().await;
-        Some((project_inbox(&env_id, &targets), sessions))
+        Some((self.project(&env_id, &targets), sessions))
     }
 
     /// Waits briefly for the background event watcher to publish its first snapshot, or falls back

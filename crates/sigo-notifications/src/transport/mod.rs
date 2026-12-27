@@ -34,7 +34,7 @@ pub(crate) const LIVE_ACTIVITY_HEARTBEAT_MS: u64 = 10 * 60 * 1000;
 pub(crate) const MAX_LIVE_ACTIVITY_INSTALLATIONS: usize = 6;
 const UNSUPPORTED_RETRY_MS: u64 = 60 * 60 * 1000;
 
-/// Aggregated Bot task counts for iOS Live Activity (`IOSLockScreen` `scene=bots`, Decision 0053).
+/// Counts of the Local Tasks of all Bots for iOS Live Activity (`IOSLockScreen` `scene=bots`, Decision 0053).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BotLiveActivitySummary {
     pub running: u32,

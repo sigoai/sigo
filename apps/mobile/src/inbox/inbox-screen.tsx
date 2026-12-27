@@ -1,4 +1,3 @@
-import type { BotDecisionAnswer, BotTaskInboxEntry } from "@sigo/bots/contract";
 import { useStore } from "@sigo/state/react";
 import type {
   InboxEntry,
@@ -12,6 +11,7 @@ import { ScrollView } from "react-native";
 
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
+import type { WaitingLocalTask } from "../bots/use-account-bots.ts";
 import { DevRelayTiming } from "../environment/relay-timing.tsx";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
@@ -25,14 +25,16 @@ import {
   Inset,
   SkeletonList,
   useHomeTabBottomInset,
+  useSheetWith,
 } from "../ui/index.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerUnreachable } from "./computer-unreachable.tsx";
-import { BotInboxSections } from "./inbox-bot-rows.tsx";
+import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
 import { Degraded } from "./inbox-degraded.tsx";
 import { inboxFilterStore, selectInboxFilter as setFilter } from "./inbox-filter-store.ts";
 import { HandoffCard } from "./inbox-handoff.tsx";
 import { InboxFilterChips, inboxPageHeader } from "./inbox-header.tsx";
+import { InboxLocalTasks } from "./inbox-local-tasks.tsx";
 import { InboxPushRegistration } from "./inbox-push-registration.tsx";
 import type { RowContext } from "./inbox-rows.tsx";
 import { InboxSections } from "./inbox-sections.tsx";
@@ -63,7 +65,7 @@ export interface InlineQuickReply {
   onShowInComputers: () => void;
 }
 
-const EMPTY_BOT_TASKS: readonly BotTaskInboxEntry[] = [];
+const EMPTY_LOCAL_TASKS: readonly WaitingLocalTask[] = [];
 const EMPTY_WORKSPACE_ITEMS: readonly WorkspaceInboxItem[] = [];
 const EMPTY_WORKSPACE_NOTIFICATIONS: readonly AccountNotification[] = [];
 
@@ -87,12 +89,8 @@ export function InboxScreen({
   openTerminal,
   showInSpaces,
   onSettings,
-  botTasks = EMPTY_BOT_TASKS,
-  mutedBotKeys,
+  localTasks = EMPTY_LOCAL_TASKS,
   onOpenBot,
-  onViewBotCard,
-  onAnswerBotQuestion,
-  onToggleMuteBot,
   onOpenQueue,
   workspaceItems = EMPTY_WORKSPACE_ITEMS,
   workspaceNotifications = EMPTY_WORKSPACE_NOTIFICATIONS,
@@ -122,16 +120,9 @@ export function InboxScreen({
   showInSpaces: (computer: { id: string; name: string }) => void;
   /** Top-right gear button. */
   onSettings: () => void;
-  /** Bot tasks projected into Inbox across connected computers (SIGO-378). */
-  botTasks?: readonly BotTaskInboxEntry[] | undefined;
-  mutedBotKeys?: ReadonlySet<string> | undefined;
+  /** Local Tasks that wait for their owner (SIGO-1328). */
+  localTasks?: readonly WaitingLocalTask[] | undefined;
   onOpenBot?: ((ref: SelectedBotRef) => void) | undefined;
-  onViewBotCard?: ((entry: BotTaskInboxEntry) => void) | undefined;
-  onAnswerBotQuestion?: (
-    entry: BotTaskInboxEntry,
-    answer: BotDecisionAnswer,
-  ) => Promise<{ ok: boolean; reason?: string; answeredBy?: string }>;
-  onToggleMuteBot?: ((environmentId: string, botId: string) => void) | undefined;
   onOpenQueue?: (() => void) | undefined;
   /** Account-level Workspace invitations, Access requests, and ownership transfers (ADR-0052, IOSInbox workspaceItems=true). */
   workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
@@ -144,6 +135,7 @@ export function InboxScreen({
   const chosen = useStore(inboxFilterStore, (current) => current);
   const [markFailed, setMarkFailed] = useState(false);
   const now = useNow();
+  const menu = useSheetWith<InboxEntry, EntryMenuChoice>();
   const { verification, replying, setReplying } = useInboxVerificationState({
     service,
     inboxes,
@@ -161,29 +153,21 @@ export function InboxScreen({
         ? inboxes[0]?.computer.id
         : undefined;
   const { handoff } = view;
-  const filteredBotTasks =
-    filter.kind === "computer"
-      ? botTasks.filter((entry) => entry.environmentId === filter.id)
-      : botTasks;
-  const botAttentionCount = filteredBotTasks.filter(
-    (entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined,
-  ).length;
+  const isShown = (environmentId: string) =>
+    filter.kind !== "computer" || environmentId === filter.id;
+  const filteredLocalTasks = localTasks.filter(({ task }) => isShown(task.environmentId));
   const visibleWorkspaceItems = filter.kind === "all" ? workspaceItems : EMPTY_WORKSPACE_ITEMS;
   const visibleWorkspaceNotifications =
     filter.kind === "all" ? workspaceNotifications : EMPTY_WORKSPACE_NOTIFICATIONS;
   const approvals = inboxes.flatMap(({ computer, inbox, connected }) =>
-    connected && (filter.kind !== "computer" || computer.id === filter.id)
-      ? (inbox?.approvals ?? [])
-      : [],
+    connected && isShown(computer.id) ? (inbox?.approvals ?? []) : [],
   );
   const totalAttentionCount =
-    view.attention +
-    botAttentionCount +
-    approvals.filter(({ state }) => state === "pending").length;
+    view.attention + approvals.filter(({ state }) => state === "pending").length;
   const entries =
     view.sections.reduce((count, { rows }) => count + rows.length, 0) +
     view.snoozed.length +
-    filteredBotTasks.length +
+    filteredLocalTasks.length +
     visibleWorkspaceItems.length +
     visibleWorkspaceNotifications.length +
     approvals.length;
@@ -213,7 +197,10 @@ export function InboxScreen({
     onOpenTerminal: openDirect,
     onMark: mark,
     onQuickReply: quickReply,
+    onMenu: (entry) => void menu.present(entry),
   };
+  const showEntryInSpaces = ({ reference: { environmentId } }: InboxEntry) =>
+    showInSpaces({ id: environmentId, name: view.computers.get(environmentId)?.name ?? "" });
   const replyComputer = replying && view.computers.get(replying.entry.reference.environmentId);
   const { computersFailed, waiting, showEmpty, accountName, onConfirmDevice, showNoComputerGuide } =
     inboxVisibility({
@@ -255,6 +242,14 @@ export function InboxScreen({
             computerName={handoff.computer.name}
             disabled={verification.verifying}
             onOpen={() => openTerminal(handoff.handoff.reference, handoff.handoff.title)}
+          />
+        )}
+        {onOpenBot && (
+          <InboxLocalTasks
+            service={service}
+            waiting={filteredLocalTasks}
+            now={now}
+            onOpenBot={onOpenBot}
           />
         )}
         <Inset className="gap-3">
@@ -355,19 +350,6 @@ export function InboxScreen({
             />
           )}
         </Inset>
-        {filteredBotTasks.length > 0 && onOpenBot && onViewBotCard && onAnswerBotQuestion && (
-          <BotInboxSections
-            entries={filteredBotTasks}
-            handlers={{
-              now,
-              mutedBotKeys: mutedBotKeys ?? new Set<string>(),
-              onOpenBot,
-              onViewCard: onViewBotCard,
-              onAnswerQuestion: onAnswerBotQuestion,
-              onToggleMuteBot: onToggleMuteBot ?? (() => undefined),
-            }}
-          />
-        )}
         <InboxSections
           view={view}
           context={context}
@@ -396,14 +378,15 @@ export function InboxScreen({
             openTerminal(replying.entry.reference, replying.entry.title, placeOf(replying.entry));
           }}
           onMark={(action) => mark(replying.entry, action)}
-          onShowInComputers={() =>
-            showInSpaces({
-              id: replying.entry.reference.environmentId,
-              name: replyComputer?.name ?? "",
-            })
-          }
+          onShowInComputers={() => showEntryInSpaces(replying.entry)}
         />
       )}
+      <EntryMenu
+        controller={menu.controller}
+        entry={menu.subject}
+        onMark={mark}
+        onShowInComputers={showEntryInSpaces}
+      />
     </>
   );
   if (sidebar) return content;

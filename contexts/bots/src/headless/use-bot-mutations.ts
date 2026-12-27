@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 
 import {
-  correctDelegatedAnswer,
   deleteBot,
   markBotRead,
   saveBotDocument,
@@ -26,7 +25,6 @@ import {
   botMutationPolicy,
   newerBot,
   requireLiveBot,
-  upsertBotEntry,
   type BotActions,
   type BotActionTarget,
 } from "./bot-actions.ts";
@@ -36,10 +34,6 @@ import { botQueryKeys } from "./bot-query-options.ts";
 interface SaveDocumentInput {
   readonly kind: BotDocumentKind;
   readonly content: string;
-}
-interface CorrectionInput {
-  readonly delegatedAnswerId: string;
-  readonly correction: string;
 }
 type ActionMutation<
   T extends (...args: never[]) => Promise<unknown>,
@@ -59,14 +53,11 @@ export interface BotMutations {
     BotActions["reply"],
     Omit<Parameters<BotActions["reply"]>[0], "operationId">
   >;
-  readonly correctDelegated: ActionMutation<typeof correctDelegatedAnswer, CorrectionInput>;
-  readonly updateTask: ActionMutation<BotActions["updateTask"]>;
   readonly updatePolicy: ActionMutation<
     typeof updateBotPolicy,
     Omit<UpdateBotPolicyRequest, "botId">
   >;
   readonly openPreview: ActionMutation<BotActions["preview"]>;
-  readonly fetchProofDiff: (proofId: string, filePath?: string) => ReturnType<BotActions["diff"]>;
 }
 
 export function useBotMutations(
@@ -198,22 +189,6 @@ export function useBotMutations(
       mutationFn: (input: Omit<Parameters<BotActions["reply"]>[0], "operationId">) =>
         actions.reply({ ...input, operationId: operationId() }),
     }),
-    correctDelegated: useMutation({
-      ...policy,
-      mutationFn(input: CorrectionInput) {
-        requireLive();
-        return correctDelegatedAnswer(rpc, { botId, ...input }, mutationSignal?.(25_000));
-      },
-      onSuccess: (response) =>
-        write(response.bot, (view) => ({
-          ...view,
-          delegatedAnswers: upsertBotEntry(view.delegatedAnswers, response.delegatedAnswer),
-        })),
-    }),
-    updateTask: useMutation({
-      ...policy,
-      mutationFn: (request: Parameters<BotActions["updateTask"]>[0]) => actions.updateTask(request),
-    }),
     updatePolicy: useMutation({
       ...policy,
       mutationFn(input: Omit<UpdateBotPolicyRequest, "botId">) {
@@ -226,7 +201,5 @@ export function useBotMutations(
       ...policy,
       mutationFn: (request: Parameters<BotActions["preview"]>[0]) => actions.preview(request),
     }),
-    fetchProofDiff: (proofId, filePath) =>
-      actions.diff({ proofId, ...(filePath !== undefined && { filePath }) }),
   };
 }

@@ -11,6 +11,7 @@ import { ChatImage } from "../files/chat-image.tsx";
 import { usePageVisible } from "../files/file-queries.ts";
 import { useNamedFiles } from "../files/terminal-files.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
+import { PaneLoan } from "../lending/loan-mark.tsx";
 import { TerminalPane, type TerminalPaneSlots } from "../workbench/terminal-pane.tsx";
 import { environmentChat } from "./environment-chat.ts";
 import { useChatView } from "./use-chat-view.ts";
@@ -100,8 +101,9 @@ export function AgentTerminalPane({
       reference={reference}
       title={title}
       actions={
-        available || actions ? (
+        available || actions || reported?.loan ? (
           <>
+            {reported?.loan && <PaneLoan entry={reported} loan={reported.loan} />}
             {available && (
               <ViewSwitch
                 views={VIEWS}

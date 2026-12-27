@@ -130,6 +130,22 @@ pub fn runtime_store_dir(home: &Path) -> PathBuf {
     home.join(DEFAULT_STATE_DIR_NAME).join("runtime")
 }
 
+/// The path of `executable` that still names a Sigo runtime after an update: a selected release is
+/// `<runtime store>/current/sigo`, whichever version that is by then.
+pub fn lasting_executable(executable: &Path) -> PathBuf {
+    let launcher = executable
+        .parent()
+        .and_then(Path::parent)
+        .filter(|versions| versions.ends_with("versions"))
+        .and_then(Path::parent)
+        .map(|store| store.join("current").join("sigo"))
+        .filter(|launcher| {
+            let real = fs::canonicalize(launcher).ok();
+            real.is_some() && real == fs::canonicalize(executable).ok()
+        });
+    launcher.unwrap_or_else(|| executable.to_path_buf())
+}
+
 /// Resolves an absolute path by canonicalizing the deepest existing ancestor and appending
 /// any remaining components. Does not create missing directories.
 pub fn canonical_path(path: &Path) -> std::io::Result<PathBuf> {
@@ -409,5 +425,23 @@ mod tests {
         let err = inspect_native_socket(&fresh).unwrap_err();
         assert!(matches!(err, SocketPermissionError::Missing));
         assert!(!fresh.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_selected_release_is_named_by_the_path_that_updates_keep() {
+        let store = std::env::temp_dir().join(format!("sigo-lasting-{}", std::process::id()));
+        let release = |version: &str| store.join("versions").join(version).join("sigo");
+        for version in ["1.0.0", "1.1.0"] {
+            fs::create_dir_all(release(version).parent().unwrap()).unwrap();
+            fs::write(release(version), version).unwrap();
+        }
+        symlink("versions/1.1.0", store.join("current")).unwrap();
+        let selected = store.join("current").join("sigo");
+        assert_eq!(lasting_executable(&release("1.1.0")), selected);
+        // Not the selected one, and not a release at all.
+        assert_eq!(lasting_executable(&release("1.0.0")), release("1.0.0"));
+        assert_eq!(lasting_executable(&selected), selected);
+        fs::remove_dir_all(&store).unwrap();
     }
 }

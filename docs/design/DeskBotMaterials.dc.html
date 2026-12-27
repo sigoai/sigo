@@ -24,7 +24,7 @@ body{margin:0}
       <div role="tablist" aria-label="Iris" style="display: flex; gap: 2px"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.on}}" style="{{t.style}}">{{t.name}}</button></sc-for></div>
     </sc-if>
     <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
-      <button type="button" class="bh-row" aria-label="Back to Materials" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+      <button type="button" class="bh-row" aria-label="{{page.back}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
       <h2 style="margin: 0; padding-left: 2px; font-size: 13px; line-height: 20px; font-weight: 600">{{page.title}}</h2>
     </sc-if>
     <span style="flex: 1"></span>
@@ -37,6 +37,7 @@ body{margin:0}
     <sc-for list="{{sections}}" as="g" hint-placeholder-count="3">
       <section aria-label="{{g.name}}">
         <div style="min-height: 28px; display: flex; align-items: center; padding: 0 8px"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div>
+        <sc-if value="{{g.about}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 8px 4px; color: var(--fg-muted); text-wrap: pretty">{{g.about}}</p></sc-if>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
           <div class="bh-row" style="{{r.style}}">
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
@@ -77,6 +78,22 @@ body{margin:0}
     </div>
   </sc-if>
 
+  <!-- What holds at both levels, and what does not. Bot settings lead here; the same words as on the phone (IOSBotChat) -->
+  <sc-if value="{{limits}}" hint-placeholder-val="{{ false }}">
+    <div style="{{s.body}} gap: 22px; padding: 4px 16px 16px">
+      <sc-for list="{{limits}}" as="g" hint-placeholder-count="2">
+        <section aria-label="{{g.name}}"><h3 style="{{s.heading}} margin-bottom: 6px">{{g.name}}</h3><ul style="margin: 0; padding: 0 0 0 18px"><sc-for list="{{g.lines}}" as="l" hint-placeholder-count="4"><li style="margin-top: 6px; text-wrap: pretty">{{l}}</li></sc-for></ul></section>
+      </sc-for>
+    </div>
+  </sc-if>
+
+  <!-- Two levels, each with what it means. The Bot page is a Web page on the desk too, so this menu can explain itself -->
+  <sc-if value="{{levels}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="When an agent asks" style="{{s.levels}}">
+      <sc-for list="{{levels}}" as="l" hint-placeholder-count="2"><button type="button" role="menuitemradio" aria-checked="{{l.on}}" class="bh-row" style="{{s.level}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 500">{{l.name}}</span><span style="color: var(--fg-muted); text-wrap: pretty">{{l.about}}</span></span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{l.tick}}"><path d="M3 8.500l3.200 3L13 5"></path></svg></button></sc-for>
+    </div>
+  </sc-if>
+
   <!-- One skill: what it is for, its steps, then the files and versions. Someone else's skill is read before it is used -->
   <sc-if value="{{skill}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.body}} gap: 18px; padding: 4px 16px 16px">
@@ -97,7 +114,7 @@ body{margin:0}
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","settingsLevel","settingsLimits","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -105,30 +122,31 @@ class Component extends DCLogic {
     // rules, memory, skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Materials
     const view = this.props.view ?? 'tasks';
     const bare = !!this.props.bare;
-    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') ? 'Settings' : '';
+    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') && view !== 'settingsLimits' ? 'Settings' : '';
     const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const track = (on) => ({ on: String(on), track: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-' + (on ? 'on' : 'off') + ');', thumb: 'position: absolute; top: 2px; left: ' + (on ? 18 : 2) + 'px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);' });
     const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, runs: !!o.runs, button: o.button ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
       style: 'min-height: ' + (o.sub ? 48 : 38) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--radius-row);',
       nameStyle: one + (o.needs ? ' font-weight: 500;' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
-    const section = (name, rows, o = {}) => ({ name, rows, action: o.action ?? '', empty: o.empty ?? '' });
+    const section = (name, rows, o = {}) => ({ name, rows, action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '' });
 
     const fix = view === 'settingsFix', isNew = view === 'listNew';
     const pages = {
       tasks: [
-        section('Needs you', [row('Add an index to the orders table', { sub: 'SIDE-12 · 9m', needs: true })]),
-        section('Working', [row('Make the checkout page open faster', { sub: 'SIDE-13 · measuring', runs: true }), row('Let two coupons work together', { sub: 'SIDE-11 · waits for the checks', runs: true })]),
-        section('Planned', [row('Remove the old payment code', { sub: 'SIDE-14' })]),
-        section('Done', [row('Fix Safari pay click', { sub: 'PAY-41 · 20m' }), row('Show all 12', { opens: true })])
+        section('Needs you', [row('Add an index to the orders table', { sub: 'to review · 9m', needs: true })]),
+        section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'waits for this computer', runs: true })]),
+        section('Nobody working', [row('Remove the old payment code')]),
+        section('Done', [row('Fix Safari pay click', { sub: 'accepted · 20m' }), row('Show all 12', { opens: true })])
       ],
       materials: [
-        section('Results', isNew ? [] : [row('The Safari pay click is fixed', { sub: 'PAY-41 · 20m', diff: { add: 142, del: 38 } }), row('Coupons show their end date', { sub: 'SIDE-9 · 1d', diff: { add: 64, del: 9 } }), row('Show all 12', { opens: true })], { empty: isNew ? 'What Iris finishes shows up here.' : '' }),
+        section('Results', isNew ? [] : [row('Fix Safari pay click', { sub: 'r2 · 20m', diff: { add: 142, del: 38 } }), row('Show the end date of coupons', { sub: 'r1 · 1d', diff: { add: 64, del: 9 } }), row('Show all 12', { opens: true })], { empty: isNew ? 'What Iris finishes shows up here.' : '' }),
         section('What Iris knows', [row('Rules', { sub: isNew ? 'Nothing yet. Write what it must and must not do.' : 'What it must and must not do', opens: true }), row('Memory', { sub: isNew ? 'Iris writes down here what it learns' : '14 things it has learned', opens: true })]),
         section('Skills', [...(isNew ? [] : [row('Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' })]), row('Issue to pull request', { sub: 'Turn a Linear issue into a pull request', toggle: true }), row('Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true }), row('Pull request check', { sub: 'Compare a pull request with its issue', toggle: false }), ...(isNew ? [] : [row('Release notes', { sub: 'Draft them from what was merged', toggle: true })])], { action: 'Add…' })
       ],
       settings: [
         section('Model', [fix ? row('DeepSeek', { sub: 'Key rejected. Iris can’t answer.', bad: true, button: 'Replace key' }) : row('Answers with', { value: 'DeepSeek', menu: true }), row('Model', { value: 'DeepSeek Chat', menu: true })]),
-        section('Working alone', [row('Decides by itself', { value: 'Everyday questions', menu: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: 'Iris remembers it', button: 'Start fresh…' })]),
+        section('Working alone', [ // the sentence of ADR-0104 stands where the level is chosen
+          row('When an agent asks', { value: 'Answer for me', menu: true }), row('What Sigo guarantees', { opens: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: 'Iris remembers it', button: 'Start fresh…' })], { about: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' }),
         section('Starts by itself', [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Notify me about these', { toggle: true })], { action: 'Add…' }),
         section('Connected', [row('GitHub', { value: 'zio-314', opens: true }), row('Linear', { value: 'Payments', opens: true }), row('Sentry', { value: 'acme-app', opens: true }), row('Slack', { button: 'Connect' })], { action: 'Add…' }),
         section('Computer', [row('Works on', { sub: '36 minutes left today', value: 'Cloud computer', menu: true })])
@@ -159,16 +177,22 @@ class Component extends DCLogic {
       import: { fields: [field('Skill file', file(true), { note: 'Paste it, or drop the file here.' }), field('Name', 'team-lint', { focus: true, note: 'Type /team-lint in the conversation to use it.' })], lists: [], buttons: [button('Cancel'), button('Add', true)] },
       importError: { fields: [field('Skill file', file(false), { note: 'Paste it, or drop the file here.' }), field('Name', 'For example team-lint', { hint: true, error: 'The file has no name. Write one here.' })], lists: [], buttons: [button('Cancel'), button('Add', true, true)] }
     };
-    const titles = { rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill' };
+    const titles = { settingsLimits: 'What Sigo guarantees', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill' };
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: 'Iris: ' + (tab || titles[view]),
       tabs: tab ? ['Tasks', 'Materials', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
-      page: tab ? null : { title: titles[view] }, more: tab ? 'More for Iris' : view.startsWith('import') ? '' : 'More for ' + titles[view],
+      page: tab ? null : { title: titles[view], back: view === 'settingsLimits' ? 'Back to Settings' : 'Back to Materials' }, more: tab ? 'More for Iris' : view.startsWith('import') || view === 'settingsLimits' ? '' : 'More for ' + titles[view],
       empty: view === 'tasksEmpty', sections: tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,
       doc: docs[view] ?? null, skill: skills[view] ? { warning: false, buttons: null, ...skills[view] } : null,
+      levels: view === 'settingsLevel' ? [['Answer for me', 'Iris answers what it can judge and brings you the rest.', true], ['Ask me everything', 'Every question of an agent comes to you.', false]].map(([name, about, on]) => ({ name, about, on: String(on), tick: 'flex: none; margin-top: 3px;' + (on ? '' : ' visibility: hidden;') })) : null,
+      limits: view === 'settingsLimits' ? [
+        { name: 'Sigo makes sure', lines: ['Iris runs no command and writes no file itself.', 'Only you answer a guardrail, at either level.', 'Iris never allows an agent something from now on.', 'Iris never stops a terminal you lent.', 'Every answer Iris gives is listed in the conversation, with Correct.'] },
+        { name: 'Sigo cannot make sure', lines: ['What an agent does with access it already has. It works as you, with your accounts. A guardrail sees only what the agent asks for.'] }] : null,
       s: {
+        levels: 'position: absolute; z-index: 2; top: 214px; right: 16px; width: 280px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line);',
+        level: 'width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; text-align: left;',
         ground: 'box-sizing: border-box; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased; ' + (bare ? 'height: 100%;' : 'height: 100vh; padding: 8px; background: var(--surface-ground);'),
-        card: 'height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
+        card: 'position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         body: 'flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column;',
         icon: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted);',
         heading: 'flex: 1; margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',

@@ -19,18 +19,6 @@ export const botDecisionCardStyles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  fileRow: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  linkButton: {
-    minHeight: 36,
-    justifyContent: "center",
-    alignSelf: "flex-start",
-  },
   centerAction: {
     minHeight: MIN_HIT_TARGET,
     flexDirection: "row",

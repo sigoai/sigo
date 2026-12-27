@@ -53,6 +53,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-connectors", 3),
     ("sigo-routines", 3),
     ("sigo-skills", 3),
+    ("sigo-tasks", 3),
     ("sigo-updater", 3),
     ("sigo-account-client", 3),
     ("sigo-environment-client", 3),
@@ -88,6 +89,7 @@ const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-connectors",
     "sigo-routines",
     "sigo-skills",
+    "sigo-tasks",
     "sigo-bots",
 ];
 
@@ -133,6 +135,7 @@ const DAEMON_BRANCH_CRATES: &[&str] = &[
     "sigo-connectors",
     "sigo-routines",
     "sigo-skills",
+    "sigo-tasks",
     "sigo-bots",
     "sigo-daemon",
     "sigo-environment",

@@ -13,7 +13,10 @@ pub(crate) struct Reading {
     pub groups: Vec<(String, Vec<Window>)>,
     /// The account goes on with paid credits when a window is used up.
     pub credits: bool,
+    /// The agent does not report itself at all.
     pub from_another: bool,
+    /// The session itself reported it. Not set when it may come from another one.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +99,7 @@ pub(crate) fn to_chat(reading: &Reading, now: i64) -> ChatLimits {
             .collect(),
         reported_at: reading.at,
         from_another: reading.from_another,
+        own: reading.own,
         line,
         used_percent: fullest.map(|(used, _)| used),
         used_up: !reading.credits && fullest.is_some_and(|(used, _)| used == 100),
@@ -134,6 +138,7 @@ mod tests {
             )],
             credits,
             from_another: false,
+            own: true,
         }
     }
 

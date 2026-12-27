@@ -5,7 +5,7 @@
 
 /// Theme preference carried across the Desktop <-> Web surface bridge.
 use sigo_types::id::{
-    BotId, CoreId, DeviceId, EnvironmentId, OperationId, ProofId, TabId, TerminalId,
+    AttemptId, BotId, CoreId, DeviceId, EnvironmentId, OperationId, TabId, TerminalId,
     WorkspaceEntityId, WorkspaceId,
 };
 
@@ -174,7 +174,7 @@ pub enum BridgeIncoming {
         request_id: Option<OperationId>,
         environment_id: EnvironmentId,
         bot_id: BotId,
-        proof_id: ProofId,
+        attempt_id: AttemptId,
         title: String,
         wake: bool,
     },

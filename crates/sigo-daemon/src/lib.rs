@@ -1,6 +1,7 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
 mod access_ports;
+mod attempt_terminals_rpc;
 #[cfg(test)]
 mod cloud_host;
 mod conversations_port;

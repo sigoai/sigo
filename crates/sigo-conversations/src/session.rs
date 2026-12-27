@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::ChatTerminal;
 use crate::chat::{
     ChatAnswered, ChatChoice, ChatDetail, ChatPanel, ChatQuestionAnswer, ChatRefusal,
-    ChatRefusalCode, ChatRequest, ChatRow, ChatUnavailableReason, Input, Kind,
+    ChatRefusalCode, ChatRequest, ChatRow, ChatUnavailableReason, Input, Kind, StatusPhase,
 };
 use herdr_client::types::AgentStatusState;
 use tokio::time::{Instant, sleep};
@@ -27,6 +27,7 @@ use crate::paint::Screen;
 use crate::phase::{self, Phase};
 use crate::ports::{InputFailure, TerminalPort};
 use crate::query::Queries;
+use crate::record::{AttemptRecord, NoRecord};
 use crate::words::now_ms;
 
 /// How often a screen is looked at that can change without a report.
@@ -37,6 +38,9 @@ const SETTLES_WITHIN: Duration = Duration::from_secs(5);
 const DRAWN_WITHIN: Duration = Duration::from_millis(600);
 const STOPS_WITHIN: Duration = Duration::from_secs(3);
 const CHANGES_WITHIN: Duration = Duration::from_secs(2);
+/// Core needs a moment to name the process of an agent, which leads to its conversation.
+const FOUND_WITHIN: Duration = Duration::from_secs(4);
+const FIND_AGAIN: Duration = Duration::from_millis(200);
 /// Messages that wait for their row.
 const MOST_SENT: usize = 50;
 
@@ -104,6 +108,9 @@ pub(crate) struct Session {
     stop_failed: Option<i64>,
     /// A stopped message that came back to the agent's message field.
     handed_back: Option<String>,
+    /// A message was refused because the message field holds text. Core does not report when somebody deletes it, so the
+    /// reader looks until then.
+    waits_for_field: bool,
     sends: Sends,
     rows: Arc<Vec<ChatRow>>,
     rows_of: Option<Arc<Folded>>,
@@ -189,6 +196,7 @@ impl Session {
             stuck: None,
             stop_failed: None,
             handed_back: None,
+            waits_for_field: false,
             sends,
             rows: Arc::default(),
             rows_of: None,
@@ -326,6 +334,9 @@ impl Session {
             self.work.push(Work::Seed(conversation.clone(), before));
         }
         let working = seen.phase == Phase::Working;
+        if !matches!(seen.look, Look::Ready { draft: Some(_), .. }) {
+            self.waits_for_field = false;
+        }
         if self.stop_failed != Some(self.facts.state_ms) || !working {
             self.stop_failed = None;
         }
@@ -464,6 +475,7 @@ impl Session {
             || !matches!(seen.phase, Phase::Idle { .. })
             || self.facts.state.is_none()
             || self.has_waiting()
+            || self.waits_for_field
             || seen.limits_due
             || settles
         {
@@ -567,6 +579,25 @@ impl Session {
         let id = id.to_owned();
         self.with_files(move |files, _| files.reader.detail(id.as_str(), &files.folded.groups))
             .await?
+    }
+
+    /// What the agent did since `since`. An error is one sentence that says why it cannot be read.
+    pub(crate) async fn record(&mut self, since: i64) -> Result<AttemptRecord, NoRecord> {
+        let deadline = Instant::now() + FOUND_WITHIN;
+        loop {
+            self.refresh().await;
+            if let StatusPhase::Unavailable(why) = self.snapshot().status.phase {
+                return Err(NoRecord(why.text));
+            }
+            let read = self.with_files(move |files, _| files.reader.record(since));
+            if let Some(record) = read.await.flatten() {
+                return Ok(record);
+            }
+            if Instant::now() >= deadline {
+                return Err(NoRecord("This agent has no conversation yet".to_owned()));
+            }
+            sleep(FIND_AGAIN).await;
+        }
     }
 
     /// The choices of a setting, and the command that opens the agent's own longer list.
@@ -684,6 +715,7 @@ impl Session {
                 draft: Some(draft), ..
             }) => {
                 if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
+                    self.waits_for_field = true;
                     return Err(ChatRefusal {
                         draft,
                         ..refuse(
@@ -694,7 +726,15 @@ impl Session {
                 }
                 clear_draft(&seat).await?;
             }
-            None if !self.facts.blocked() => {}
+            None if !self.facts.blocked() => {
+                // No field shows. The agent may have exited meanwhile, and its shell would run the
+                // message.
+                self.refresh().await;
+                let (_, _, now) = self.seat()?;
+                if !std::ptr::eq(now, adapter) || self.facts.blocked() {
+                    return Err(waits());
+                }
+            }
             _ => return Err(waits()),
         }
         self.handed_back = None;
@@ -721,11 +761,13 @@ impl Session {
         Ok(())
     }
 
+    /// With `replace_draft` off it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
         request_id: &ChatRequestId,
         answers: Result<&[ChatQuestionAnswer], &sigo_types::id::IdError>,
         device: &str,
+        replace_draft: bool,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
         let (host, terminal, adapter) = self.seat()?;
@@ -749,6 +791,15 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
+                if !replace_draft && let Some(draft) = seat.words_typed(&asked.questions).await? {
+                    return Err(ChatRefusal {
+                        draft,
+                        ..refuse(
+                            ChatRefusalCode::Draft,
+                            "Somebody types an answer in the terminal.",
+                        )
+                    });
+                }
                 seat.answer_questions(&asked.questions, &replies).await
             }
             Some(Phase::Choose(_, list)) => {

@@ -1,7 +1,8 @@
 //! Native adapters for the shell client's Inbox actions (ADR-0007, ADR-0087, DP-058).
 
+use crate::bindings::inbox::lending::{LendOutcome, LendableVm};
 pub use crate::bindings::inbox::snapshot::{InboxDeviceApproval, InboxJumpResultVm};
-use crate::computers::ComputersManager;
+use crate::computers::{ComputersManager, resolve_device_label_name};
 use crate::layout::{LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget};
 use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
@@ -18,7 +19,7 @@ use sigo_shell_client::{
 };
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, PaneId, TerminalId},
+    id::{BotId, DeviceId, EnvironmentId, OperationId, PaneId, TaskId, TerminalId},
 };
 use std::{
     path::{Path, PathBuf},
@@ -129,6 +130,12 @@ impl InboxPort for DesktopPort {
         let _ = self
             .web_surface
             .open_tab(format!("bot:{bot}").parse().ok(), route, title);
+    }
+
+    fn show_local_task(&self, task: &TaskId, route: &str, title: Option<String>) {
+        let _ = self
+            .web_surface
+            .open_tab(format!("task:{task}").parse().ok(), route, title);
     }
 
     fn close_bot(&self, bot: &BotId) {
@@ -306,6 +313,31 @@ impl InboxController {
         self.actions.end_terminal(target).await
     }
 
+    pub async fn check_lendable(&self, target: &TerminalTarget) -> Result<LendableVm, ShellError> {
+        self.actions.check_lendable(target).await.map(Into::into)
+    }
+
+    pub async fn lend_terminal(
+        &self,
+        target: &TerminalTarget,
+        bot_id: &BotId,
+        operation_id: &OperationId,
+    ) -> LendOutcome {
+        let device = resolve_device_label_name();
+        self.actions
+            .lend_terminal(target, bot_id, &device, operation_id)
+            .await
+            .into()
+    }
+
+    pub async fn take_back_terminal(
+        &self,
+        target: &TerminalTarget,
+        operation_id: &OperationId,
+    ) -> Result<(), ShellError> {
+        self.actions.take_back_terminal(target, operation_id).await
+    }
+
     pub async fn mark_terminal_async(
         &self,
         target: &TerminalTarget,
@@ -318,7 +350,7 @@ impl InboxController {
 #[cfg(test)]
 mod tests {
     use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkInfo};
-    use sigo_shell_client::BotTaskTarget;
+    use sigo_shell_client::LocalTaskTarget;
     use std::collections::BTreeMap;
 
     use super::*;
@@ -353,6 +385,7 @@ mod tests {
             request: None,
             mark: InboxMarkInfo::default(),
             permission: None,
+            loan: None,
         }
     }
 
@@ -510,8 +543,8 @@ mod tests {
         }
     }
 
-    /// Controllers with no Host daemon to reach, and one Bot with a finished, unread task.
-    fn offline_inbox(runtime: &ShellRuntime) -> (InboxController, BotTaskTarget) {
+    /// Controllers with no Host daemon to reach.
+    fn offline_inbox(runtime: &ShellRuntime) -> InboxController {
         let store = crate::state::ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         workbench.allow_local_connection(false);
@@ -549,41 +582,23 @@ mod tests {
             online: true,
             ..sigo_shell_client::ComputerMetadataInput::new("env".parse().unwrap())
         });
-        state.set_computer_bot_inbox(
-            &EnvironmentId::from_static("env"),
-            vec![sigo_environment_client::BotInboxEntryInfo {
-                bot_id: "iris".parse().unwrap(),
-                task_id: "task".parse().unwrap(),
-                status: String::from("done"),
-                inbox_group: String::from("done"),
-                unread: true,
-                kind: String::new(),
-                environment_id: None,
-                bot_name: String::new(),
-                bot_avatar: sigo_environment_client::BotAvatarInfo::default(),
-                task_number: 0,
-                title: String::new(),
-                waiting_reason: None,
-                since: 0,
-                updated_at: 0,
-            }],
-        );
-        let target = BotTaskTarget {
+        InboxController::new(workbench, layout, computers, web_surface, projection)
+    }
+
+    fn task_of_iris() -> LocalTaskTarget {
+        LocalTaskTarget {
             environment_id: "env".parse().unwrap(),
             bot_id: "iris".parse().unwrap(),
-            task_id: "task".parse().unwrap(),
-        };
-        let inbox = InboxController::new(workbench, layout, computers, web_surface, projection);
-        (inbox, target)
+            task_id: "t1".parse().unwrap(),
+        }
     }
 
     #[test]
-    fn a_bot_opens_even_when_its_task_cannot_be_marked_read() {
+    fn a_question_opens_the_conversation_of_its_bot() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, target) = offline_inbox(&runtime);
+        let inbox = offline_inbox(&runtime);
+        let item = InboxTarget::BotConversation(task_of_iris());
         runtime.handle().block_on(async {
-            assert!(inbox.actions.mark_bot_task_read(&target).await.is_err());
-            let item = InboxTarget::BotTask(target);
             let opened = inbox.open_target_async(&item).await.expect("opened");
             assert_eq!(opened.target, Some(item.into()));
             assert!(!opened.is_peek);
@@ -594,9 +609,21 @@ mod tests {
     }
 
     #[test]
+    fn a_local_task_opens_as_a_card_over_the_window() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let inbox = offline_inbox(&runtime);
+        let item = InboxTarget::LocalTask(task_of_iris());
+        let opened = runtime.handle().block_on(inbox.open_target_async(&item));
+        assert_eq!(opened.expect("opened").target, Some(item.into()));
+        let web = inbox.actions.port().web_surface.snapshot();
+        assert_eq!(web.active_route, "/?bot=iris&env=env&task=t1");
+        assert!(web.dialog);
+    }
+
+    #[test]
     fn a_bot_is_deleted_on_its_computer_and_then_its_page_closes() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, _) = offline_inbox(&runtime);
+        let inbox = offline_inbox(&runtime);
         let page = || inbox.actions.port().web_surface.snapshot().active_tab_id;
         runtime.handle().block_on(async {
             let local = FakeHost::connect("env-local").await;
@@ -645,7 +672,7 @@ mod tests {
 
     /// The same terminal ID, finished and unread, on this computer and on another one.
     fn inbox_with_twins(runtime: &ShellRuntime) -> InboxController {
-        let (inbox, _) = offline_inbox(runtime);
+        let inbox = offline_inbox(runtime);
         for environment_id in ["env-local", "env-remote"] {
             let mut entry = sample_entry("agent", "Done", "Done", 1, None);
             entry.environment_id = environment_id.parse().unwrap();

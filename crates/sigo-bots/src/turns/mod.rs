@@ -55,11 +55,14 @@ use self::provider::{
     BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
     ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
 };
+pub(crate) use self::store::EarlierTurn;
 use self::store::{
-    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView, InsertUserTurnInput,
-    ParkTurnDecisionInput, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
-    ToolIdempotencyRecord, TurnRecord, TurnStore, compute_cli_cursor_prefix_hash,
+    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
+    InsertQuietTurnInput, InsertUserTurnInput, JUDGE_TURN_KIND, ParkTurnDecisionInput,
+    QuietTurnOutcome, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
+    ToolIdempotencyRecord, TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
+pub(crate) use self::store::{WAKE_TURNS, wake_operation};
 use self::taint::{
     ToolEffect, canonical_json, compute_intent_hash, compute_tool_args_hash, wrap_untrusted_content,
 };
@@ -72,9 +75,9 @@ use sigo_routines::{AutomationError, scrub_webhook_tokens};
 
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
+use crate::foreman::AttemptTerminalsPort;
+use crate::local_tasks::LocalTaskWork;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, truncate_preview};
-use crate::proofs::ProofCoordinator;
-use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
@@ -193,6 +196,17 @@ struct FinishedCliSession<'a> {
     compaction_epoch: u32,
 }
 
+/// What came of waking a Bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WakeTurn {
+    Started,
+    /// The same wake-up started its turn earlier.
+    StartedBefore(EarlierTurn),
+    /// Another turn of the Bot runs.
+    Busy,
+    NoBot,
+}
+
 /// What the turn does after a tool call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolCallFlow {
@@ -223,8 +237,9 @@ pub(crate) struct TurnEnginePorts {
     pub skills: Option<Arc<dyn SkillsPort>>,
     pub connectors: Option<Arc<dyn ConnectorsPort>>,
     pub routines: Option<Arc<dyn RoutinesPort>>,
-    pub tasks: Arc<TaskCoordinator>,
-    pub proofs: Arc<ProofCoordinator>,
+    /// The Local Tasks, or the migration drift that keeps them closed.
+    pub local_tasks: Result<LocalTaskWork, DomainError>,
+    pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
 }
 
 /// Shared durable turn engine coordinated with `BotsServiceState` via constructor-wired Ports.
@@ -309,13 +324,10 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
                 "enabled": g.enabled,
                 "nonDelegable": g.non_delegable,
             });
-            if let Some(m) = obj.as_object_mut() {
-                if let Some(duration) = g.max_duration_ms {
-                    m.insert("maxDurationMs".to_owned(), Value::from(duration));
-                }
-                if let Some(pattern) = &g.pattern {
-                    m.insert("pattern".to_owned(), Value::String(pattern.clone()));
-                }
+            if let Some(pattern) = &g.pattern
+                && let Some(m) = obj.as_object_mut()
+            {
+                m.insert("pattern".to_owned(), Value::String(pattern.clone()));
             }
             obj
         })

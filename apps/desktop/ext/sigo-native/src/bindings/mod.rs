@@ -35,5 +35,8 @@ where
     T: Send + 'static,
 {
     let active = root()?;
-    active.runtime.run_tracked(call(std::sync::Arc::clone(&active))).await
+    active
+        .runtime
+        .run_tracked(call(std::sync::Arc::clone(&active)))
+        .await
 }

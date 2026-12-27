@@ -187,6 +187,8 @@ pub(crate) struct ChatNotStarted {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ChatIdle {
     pub suggestion: String,
+    /// The message field of the terminal holds text that somebody did not send yet.
+    pub unsent_text: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -323,6 +325,8 @@ pub(crate) struct ChatLimits {
     pub line: String,
     pub used_percent: Option<u32>,
     pub used_up: bool,
+    /// This very session reported the numbers.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

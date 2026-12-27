@@ -242,7 +242,7 @@ const FIXTURES: VectorFixture = {
           value: {
             environmentId: "env-remote-1",
             botId: "bot-7",
-            proofId: "proof-41",
+            attemptId: "attempt-41",
             title: "Safari pay click",
             wake: true,
           },
@@ -253,7 +253,7 @@ const FIXTURES: VectorFixture = {
         payloadCase: "openLivePreview",
         environmentId: "env-remote-1",
         botId: "bot-7",
-        proofId: "proof-41",
+        attemptId: "attempt-41",
         title: "Safari pay click",
         wake: true,
       },

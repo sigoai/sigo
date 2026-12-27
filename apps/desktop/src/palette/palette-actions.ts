@@ -47,11 +47,10 @@ export function executePaletteRowActivation(params: {
   if (row.itemKind === "space") {
     const { environmentId, coreId, targetId } = row;
     void SigoLayout.dispatch({
-        type: "selectSpace",
-        spaceId: targetId,
-        ...(coreId !== null && { target: { environmentId, coreId } }),
-      },
-    ).catch((error: unknown) => {
+      type: "selectSpace",
+      spaceId: targetId,
+      ...(coreId !== null && { target: { environmentId, coreId } }),
+    }).catch((error: unknown) => {
       toast({
         title: `Could not open ${row.fullTitle}`,
         description: error instanceof Error ? error.message : "Check its Computer and try again.",
@@ -61,12 +60,12 @@ export function executePaletteRowActivation(params: {
     void SigoShortcuts.closePalette();
     return;
   }
-  if (row.inboxTarget && (row.inboxTarget.kind === "botTask" || !alternate)) {
+  if (row.inboxTarget && (row.inboxTarget.kind !== "terminal" || !alternate)) {
     const { kind } = row.inboxTarget;
     void SigoShortcuts.closePalette();
     void SigoInbox.openEntry(row.inboxTarget).catch(() => {
       toast({
-        title: `Could not open the ${kind === "botTask" ? "Bot" : "terminal"}. Check its Computer and try again.`,
+        title: `Could not open the ${kind === "terminal" ? "terminal" : "Bot"}. Check its Computer and try again.`,
         tone: "danger",
       });
     });
@@ -79,8 +78,11 @@ export function executePaletteRowActivation(params: {
   }
   if (row.itemKind === "terminal" || row.itemKind === "inbox") {
     if (alternate) {
-      void SigoLayout.dispatch({ type: "splitPane", direction: "right", terminal: row.targetId },
-      ).catch(() => {
+      void SigoLayout.dispatch({
+        type: "splitPane",
+        direction: "right",
+        terminal: row.targetId,
+      }).catch(() => {
         toast({
           title: "Could not open the terminal beside this pane. Open it on its own instead.",
           tone: "danger",

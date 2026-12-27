@@ -1,9 +1,10 @@
 use super::{
-    BotSummary, DecisionCardView, OpenDecisionCardOutcome, ParkTurnDecisionInput,
-    ParkTurnDecisionOutcome, StoreError, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord,
-    TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
+    BotConversationItem, BotSummary, DecisionCardView, OpenDecisionCardOutcome,
+    ParkTurnDecisionInput, ParkTurnDecisionOutcome, StoreError, ToolEffect, ToolExecutionResult,
+    ToolIdempotencyRecord, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
     create_or_dedupe_card_tx, map_card_row, map_tool_row, query_bot_by_id, query_card_by_id,
-    query_cards_by_bot, query_tool_call, recompute_needs_you_count_tx,
+    query_cards_by_bot, query_tool_call, recompute_needs_you_count_tx, short_hex_12,
+    truncate_preview,
 };
 use rusqlite::params;
 use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
@@ -248,6 +249,48 @@ impl TurnStore {
                 }))
             })
             .await
+    }
+
+    /// Appends a reply quoted from a card as a message of the person, without starting a turn.
+    pub(crate) async fn append_decision_reply_item(
+        &self,
+        bot_id: &BotId,
+        card: &DecisionCardView,
+        text: &str,
+        now_ms: i64,
+    ) -> Result<Option<(BotConversationItem, BotSummary)>, StoreError> {
+        let (bot_id, card_id, text) = (bot_id.clone(), card.id.clone(), text.to_owned());
+        let title = card.payload.get("title").and_then(Value::as_str);
+        let title = title.unwrap_or("Decision").to_owned();
+        let append = move |conn: &mut rusqlite::Connection| {
+            let tx = conn.transaction()?;
+            if query_bot_by_id(&tx, &bot_id)?.is_none() {
+                return Ok(None);
+            }
+            let turn_id: TurnId = format!("turn_{}", short_hex_12())
+                .parse()
+                .map_err(std::io::Error::other)?;
+            let payload = serde_json::json!({
+                "kind": "user_message",
+                "turnId": turn_id,
+                "text": text,
+                "replyToCardId": card_id,
+                "replyToTitle": title,
+            });
+            let pair = append_conversation_item_tx(
+                &tx,
+                &bot_id,
+                "user_message",
+                Some(&turn_id),
+                &payload,
+                now_ms,
+                Some(&truncate_preview(&text, 160)),
+                true,
+            )?;
+            tx.commit()?;
+            Ok(Some(pair))
+        };
+        self.sqlite.write_async(append).await
     }
 
     pub async fn open_decision_card(

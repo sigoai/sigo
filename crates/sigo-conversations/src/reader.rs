@@ -13,11 +13,15 @@ use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFil
 use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
 use crate::log::{Change, Line, LineParser, Log};
+use crate::look::{Look, same_words};
 use crate::model::{Entry, PermissionEntry, ToolCallEntry, ToolKind};
+use crate::record::{AttemptRecord, record};
 
 const UNREADABLE: &str = "Sigo could not read this conversation.";
 /// A turn longer than this shows from its middle on.
 const LONGEST_TURN: u64 = 32 * 1024 * 1024;
+/// A Bot checks an Attempt that can be many turns long.
+const LONGEST_RECORD: u64 = 128 * 1024 * 1024;
 /// How far a permission report and the state core has may be apart to be about the same request.
 const SAME_REQUEST_MS: i64 = 30_000;
 
@@ -81,7 +85,7 @@ impl Reader {
             }
             Found::Unreadable(why) => {
                 self.close();
-                return Err(why);
+                return Err(why.text());
             }
         };
         match &mut self.open {
@@ -167,6 +171,33 @@ impl Reader {
         self.open.as_ref().map_or(&[], |open| &open.watch)
     }
 
+    /// What the agent did since `since`. `None` without a conversation.
+    pub(crate) fn record(&mut self, since: i64) -> Option<AttemptRecord> {
+        let open = self.open.as_mut()?;
+        let reaches = |entries: &[Entry]| {
+            let mut times = entries.iter().map(Entry::at_ms);
+            times.find(|at| *at > 0).is_some_and(|at| at < since)
+        };
+        let mut grew = false;
+        while !reaches(open.log.entries())
+            && open.log.span() < LONGEST_RECORD
+            && open.log.grow().unwrap_or(false)
+        {
+            grew = true;
+        }
+        if grew {
+            open.read_subagents();
+            self.version += 1;
+        }
+        let nested = open.nested();
+        let mut transcripts = vec![open.log.entries()];
+        transcripts.extend(nested.values().copied());
+        Some(AttemptRecord {
+            cut_off: open.log.start() > 0 && !reaches(open.log.entries()),
+            ..record(&transcripts, since)
+        })
+    }
+
     /// Whether the transcript has more before the rows of [`Reader::fold`].
     pub(crate) fn older(&self) -> bool {
         self.open.as_ref().is_some_and(|open| open.log.start() > 0)
@@ -208,13 +239,21 @@ impl Reader {
             .or_else(|| crate::detail::detail(id, &open.seed.background, &HashMap::new(), groups))
     }
 
-    /// What the hook wrote about the request the agent waits on now.
-    pub(crate) fn report(&self, terminal: &TerminalFacts) -> Option<PermissionEntry> {
+    /// What the hook wrote about the request the agent waits on now. The dialog shows a moment before core knows that
+    /// the agent waits, so a report of the command on the screen is taken whatever core says.
+    pub(crate) fn report(&self, terminal: &TerminalFacts, look: &Look) -> Option<PermissionEntry> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
         let entry = (report.read)(&report.path, &open.id)?;
         let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
-        (terminal.blocked() && (near || entry.question == terminal.blocked_msg)).then_some(entry)
+        let waits = terminal.blocked() && (near || entry.question == terminal.blocked_msg);
+        let shows = match (look, &entry.command) {
+            (Look::List(list), Some(command)) => {
+                !list.command.is_empty() && !list.cut && same_words(&list.command, command)
+            }
+            _ => false,
+        };
+        (waits || shows).then_some(entry)
     }
 
     pub(crate) fn before(&self) -> Option<Before> {

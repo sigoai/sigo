@@ -79,7 +79,11 @@ impl Pacing {
         self.was_hidden = false;
     }
 
-    pub(super) fn next(&mut self, shared: &PaneRenderShared, pane: &TerminalPane) -> Option<FrameRequest> {
+    pub(super) fn next(
+        &mut self,
+        shared: &PaneRenderShared,
+        pane: &TerminalPane,
+    ) -> Option<FrameRequest> {
         loop {
             // Park cleanly when idle or hidden so idle panes run at 0 FPS and hidden panes do 0 renders.
             {

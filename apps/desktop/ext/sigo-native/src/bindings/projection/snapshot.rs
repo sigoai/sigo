@@ -206,14 +206,21 @@ pub enum InboxTargetVm {
         core_id: JsId<CoreId>,
         terminal_id: JsId<TerminalId>,
     },
-    BotTask {
+    // A Local Task that is answered in the conversation of its Bot.
+    BotConversation {
+        environment_id: JsId<EnvironmentId>,
+        bot_id: JsId<BotId>,
+        task_id: JsId<TaskId>,
+    },
+    // A Local Task whose card waits for its owner.
+    LocalTask {
         environment_id: JsId<EnvironmentId>,
         bot_id: JsId<BotId>,
         task_id: JsId<TaskId>,
     },
 }
 
-/// Terminal named by a TSX call that accepts no Bot task.
+/// Terminal named by a TSX call that accepts no Local Task.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct TerminalTargetVm {
     pub environment_id: JsId<EnvironmentId>,
@@ -260,8 +267,21 @@ pub struct InboxEntrySliceVm {
     pub turn: u64,
     pub request: Option<InboxAgentRequestSliceVm>,
     pub permission: Option<InboxPermissionPromptSliceVm>,
+    /// Set on the row of a Lent terminal only.
+    pub loan: Option<InboxLoanSliceVm>,
     #[serde(flatten)]
     pub attention: InboxAttentionVm,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxLoanSliceVm {
+    pub bot_id: JsId<BotId>,
+    pub bot_name: String,
+    pub avatar: BotAvatarSliceVm,
+    /// The agent asked something and the Bot answers it.
+    pub answering: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]

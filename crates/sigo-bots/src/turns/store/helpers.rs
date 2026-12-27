@@ -4,8 +4,7 @@
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
 use crate::records::{BotConversationItem, BotSummary};
-use crate::store::{map_item_row, query_bot_by_id};
-use crate::tasks::store::sync_bot_task_counts_tx;
+use crate::store::{map_item_row, query_bot_by_id, sync_bot_task_counts_tx};
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
 use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -196,12 +195,7 @@ pub(crate) fn create_or_dedupe_card_tx(
         .optional()?;
     if let Some(card) = existing {
         if card.expires_at.is_some_and(|exp| now_ms >= exp) {
-            conn.execute(
-                "UPDATE bot_decision_cards
-                 SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
-                 WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                params![now_ms, card.id.as_str(), card.version],
-            )?;
+            super::machine::expire_card_tx(conn, bot_id, &card.id, now_ms)?;
         } else {
             return Ok((false, card));
         }
@@ -247,7 +241,10 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
         if !matches!(cause, Some("model" | "interrupted")) {
             continue;
         }
-        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id.as_str()) {
+        // Another message does not make up for a wake-up that failed: its Task still waits.
+        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id.as_str())
+            || card.payload.get("retryTurnId").is_some()
+        {
             continue;
         }
         let changed = conn.execute(
@@ -312,20 +309,7 @@ pub(crate) fn validate_card_answer(
             )),
         },
         "error" => match obj.get("decision").and_then(Value::as_str) {
-            Some("retry" | "dismiss" | "cancel_task") => Ok(()),
-            Some("retry_direction") => {
-                let instr = obj
-                    .get("instruction")
-                    .and_then(Value::as_str)
-                    .map_or("", str::trim);
-                if instr.is_empty() {
-                    Err(CardAnswerError::Invalid(
-                        "retry_direction requires a non-empty instruction.",
-                    ))
-                } else {
-                    Ok(())
-                }
-            }
+            Some("retry" | "dismiss") => Ok(()),
             _ => Err(CardAnswerError::Invalid("Invalid error decision answer.")),
         },
         "question" => match obj.get("kind").and_then(Value::as_str) {
@@ -405,12 +389,6 @@ pub(crate) fn validate_card_answer(
             }
             _ => Err(CardAnswerError::Invalid(
                 "Question answer kind must be 'option', 'text', or 'picks'.",
-            )),
-        },
-        "delivery" => match obj.get("decision").and_then(Value::as_str) {
-            Some("approve_merge" | "request_changes") => Ok(()),
-            _ => Err(CardAnswerError::Invalid(
-                "Delivery answer decision must be 'approve_merge' or 'request_changes'.",
             )),
         },
         "setting" => match obj.get("decision").and_then(Value::as_str) {

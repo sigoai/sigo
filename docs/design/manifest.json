@@ -629,15 +629,22 @@
         "state": "command|commandMore|commandFilter|commandLoading|commandNone|commandFailed"
       },
       "platform": "web",
-      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker"
+      },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
     },
     {
       "board": "ChatComposer",
-      "state": { "agent": "codex", "state": "command|commandMore|skill|skillFilter" },
+      "state": {
+        "agent": "codex",
+        "state": "command|commandMore|skill|skillFilter"
+      },
       "platform": "web",
-      "target": { "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker" },
+      "target": {
+        "component": "apps/web/src/ui/chat-composer-menu.tsx#ComposerPicker"
+      },
       "fixture": "gallery:chat-composer-commands",
       "status": "partial"
     },
@@ -1944,7 +1951,7 @@
           "ticket": "SIGO-247"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -2734,7 +2741,7 @@
           "ticket": "SIGO-94"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -2782,7 +2789,7 @@
           "ticket": "SIGO-94"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -2844,7 +2851,7 @@
           "ticket": "SIGO-110"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -3000,7 +3007,7 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
         "handoff": "false",
         "scroll": "top"
       },
@@ -3060,6 +3067,438 @@
         "component": "apps/mobile/src/inbox/quick-reply.tsx#QuickReply"
       },
       "status": "not-started"
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "desk",
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/lending/LendDialog.tsx#LendDialogHost"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/lending/LendDialog.fixture.tsx",
+      "exceptions": [
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The keyboard starts at `Cancel`. `⌘⏎` presses the filled button",
+          "reason": "All dialogs of the app start there",
+          "ticket": "SIGO-1326"
+        }
+      ]
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "desk",
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/lend-dialog.tsx#LendDialog"
+      },
+      "status": "partial",
+      "fixture": "gallery:lend-dialog",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agentTooNew"
+          },
+          "what": "Only `Close`, without `Update Sigo`",
+          "reason": "A page cannot update Sigo on a computer. The text says where to do it",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The title is 16px instead of 17px",
+          "reason": "`text-title` is the title size of all dialogs on Web",
+          "ticket": "SIGO-1326"
+        }
+      ]
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "ios",
+        "state": "confirm|severalBots|neverAsks|mayNotAsk|botNotReady|lending|notConfirmed|offline|noConversation|conversationUnknown|agentTooNew|noBotHere|remoteMachine|alreadyLent"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/lend-sheet/LendSheet.tsx#LendSheet"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendSheet",
+      "exceptions": [
+        {
+          "state": {
+            "state": "agentTooNew"
+          },
+          "what": "Only `Close`, without `Update Sigo`",
+          "reason": "A phone cannot update Sigo on a computer. The text says where to do it",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The title is centered in the title bar of the app",
+          "reason": "SheetHeader is shared by all sheets",
+          "ticket": "SIGO-1326"
+        }
+      ]
+    },
+    {
+      "board": "LendDialog",
+      "state": {
+        "platform": "android",
+        "state": "confirm"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/lend-sheet/LendSheet.tsx#LendSheet"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendSheet"
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "desk",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-lend-card.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-lend-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editConflict"
+          },
+          "what": "The text says that the Task was changed somewhere else, without the name of the device",
+          "reason": "The Task does not record the device of an edit",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "reading"
+          },
+          "what": "The time says `just now`",
+          "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidates"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidateGone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesNone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lent"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lentElsewhere"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draft"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draftWaits"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "given"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "takenBack"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "taskOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        }
+      ]
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "desk",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/bot-lend-card.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-lend-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editConflict"
+          },
+          "what": "The text says that the Task was changed somewhere else, without the name of the device",
+          "reason": "The Task does not record the device of an edit",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "reading"
+          },
+          "what": "The time says `just now`",
+          "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidates"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidateGone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesNone"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "candidatesOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lent"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "lentElsewhere"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draft"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "draftWaits"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "given"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "takenBack"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "taskOffline"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        }
+      ]
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "ios",
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-lend-card/BotLendCard.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendTaskCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editConflict"
+          },
+          "what": "The text says that the Task was changed somewhere else, without the name of the device",
+          "reason": "The Task does not record the device of an edit",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
+            "state": "reading"
+          },
+          "what": "The time says `just now`",
+          "reason": "All cards of a Bot use the same words for time",
+          "ticket": "SIGO-1326"
+        }
+      ]
+    },
+    {
+      "board": "BotLendCard",
+      "state": {
+        "platform": "android",
+        "state": "candidates"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-lend-card/BotLendCard.tsx#LendTaskCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:LendTaskCard"
+    },
+    {
+      "board": "DeskLend",
+      "state": {
+        "platform": "desktop",
+        "state": "rowMenu|titleMenu|confirm|neverAsks|cannot|justLent|lent|judging|needsYou|lentMenu|takenBack|offline|candidates|draft"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/lending/PaneLoan.tsx#PaneLoan"
+      },
+      "status": "partial",
+      "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx"
+    },
+    {
+      "board": "DeskLend",
+      "state": {
+        "platform": "web",
+        "state": "rowMenu|titleMenu|confirm|neverAsks|cannot|justLent|lent|judging|needsYou|lentMenu|takenBack|offline|candidates|draft"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/lending/lending-host.tsx#ShellInbox"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "IOSLend",
+      "state": {
+        "platform": "ios",
+        "state": "rowMenu|terminalMenu|confirm|neverAsks|cannot|offline|lent|lentMenu|judging|candidates|draft|edit|draftOffline"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSLend",
+      "state": {
+        "platform": "android",
+        "state": "rowMenu|confirm|lent|candidates|draft"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSLockScreen",
@@ -3757,7 +4196,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "welcome" },
+          "state": {
+            "state": "welcome"
+          },
           "what": "On a self-hosted server, one line pointing to Add phone replaces the sign-in buttons",
           "reason": "The browser callback does not name the Service that issued the session, so browser sign-in is limited to the official Service. The board draws the official Service only.",
           "ticket": "SIGO-1262"
@@ -3848,7 +4289,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|review|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|menu|long",
         "handoff": "false",
         "scroll": "top"
       },
@@ -3980,7 +4421,7 @@
           "ticket": "SIGO-229"
         },
         {
-          "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
+          "what": "The sidebar Bots section, Task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
@@ -4508,7 +4949,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "open",
         "focused": "true|false"
       },
@@ -4523,9 +4964,9 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "question|guardrail|delivery|failed|setting",
+        "kind": "question|guardrail|setting",
         "state": "open",
-        "cause": "task"
+        "cause": "none"
       },
       "platform": "desktop",
       "target": {
@@ -4545,7 +4986,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "resolved|resolvedElsewhere|stale"
       },
       "platform": "desktop",
@@ -4553,44 +4994,15 @@
         "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
       },
       "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "desk",
-        "kind": "delivery",
-        "state": "open",
-        "preview": "ready|unavailable"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
-      },
-      "fixture": "gallery:bot-decision-card",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "question|guardrail|delivery|failed|setting",
+        "kind": "question|guardrail|setting",
         "state": "open",
-        "cause": "task"
+        "cause": "none"
       },
       "platform": "ios",
       "target": {
@@ -4610,7 +5022,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "resolved|resolvedElsewhere|stale"
       },
       "platform": "ios",
@@ -4618,42 +5030,13 @@
         "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
       },
       "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
-    },
-    {
-      "board": "BotDecisionCard",
-      "state": {
-        "platform": "ios",
-        "kind": "delivery",
-        "state": "open",
-        "preview": "ready|unavailable"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
-      },
-      "fixture": "mobile-gallery:BotDecisionCard",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Delivery card keeps 'Approve merge' and the old resolved/stale copy; decision 0067 changes the buttons to 'Request changes…' / 'Accept', the resolved line to 'You accepted revision r2', and the stale label to 'Superseded by r3'",
-          "reason": "Workspace collaboration (decision 0067, ADR-0033) redefines acceptance as independent from GitHub merge; code follows with SIGO-399",
-          "ticket": "SIGO-391"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "failed",
+        "kind": "question",
         "state": "open",
         "cause": "model|interrupted"
       },
@@ -4678,7 +5061,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "failed",
+        "kind": "question",
         "state": "open",
         "cause": "model|interrupted"
       },
@@ -4728,7 +5111,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "note"
       },
       "platform": "desktop",
@@ -4775,7 +5158,7 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "ios",
-        "kind": "guardrail|delivery",
+        "kind": "guardrail",
         "state": "note"
       },
       "platform": "ios",
@@ -4797,9 +5180,9 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "android",
-        "kind": "question|guardrail|delivery|failed",
+        "kind": "question|guardrail",
         "state": "open",
-        "cause": "task"
+        "cause": "none"
       },
       "platform": "android",
       "target": {
@@ -4817,6 +5200,633 @@
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "open"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/failed-question-card.tsx#FailedQuestionCard"
+      },
+      "fixture": "gallery:failed-question-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "note|confirm|offline|notSent|resolved|resolvedElsewhere"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/failed-question-card.tsx#FailedQuestionCard"
+      },
+      "fixture": "gallery:failed-question-card-answers",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "question",
+        "cause": "worktree|gaveUp|lost",
+        "state": "open|note|confirm|offline|notSent|resolved|resolvedElsewhere"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentQuestion|agentPermission|agentGuardrail",
+        "state": "notSent|offline|resolved|resolvedElsewhere|stale",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentQuestion|agentPermission",
+        "state": "note",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentGuardrail",
+        "state": "longText",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/agent-request-card.tsx#AgentRequestCard"
+      },
+      "fixture": "gallery:agent-request-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "agentAnswers",
+        "state": "open|note",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/delegated-answers.tsx#DelegatedAnswers"
+      },
+      "fixture": "gallery:delegated-answers",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentQuestion|agentPermission|agentGuardrail",
+        "state": "notSent|offline|resolved|resolvedElsewhere|stale",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentQuestion|agentPermission",
+        "state": "note",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentGuardrail",
+        "state": "longText",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/AgentRequestCard.tsx#AgentRequestCard"
+      },
+      "fixture": "mobile-gallery:AgentRequestCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "agentAnswers",
+        "state": "open|note",
+        "cause": "none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/DelegatedAnswers.tsx#DelegatedAnswers"
+      },
+      "fixture": "mobile-gallery:DelegatedAnswers",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat|needsYou",
+        "state": "open",
+        "checks": "unverified"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat|needsYou",
+        "state": "offline|superseded",
+        "checks": "unverified"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card-answers",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "checks": "met|notMet|many|none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "repository": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "lent": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "open",
+        "pictures": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card-answers",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "loading"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCardLoading"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "changes|changesLoading|changesFailed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-changes.tsx#ReviewChanges"
+      },
+      "fixture": "gallery:review-changes",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat",
+        "state": "leftover|discard"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/leftover-changes-card.tsx#LeftoverChangesCard"
+      },
+      "fixture": "gallery:review-card-answers",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "desk",
+        "place": "chat|needsYou",
+        "state": "open",
+        "focused": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/review-card.tsx#ReviewCard"
+      },
+      "fixture": "gallery:review-card",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat|home",
+        "state": "open|offline|superseded",
+        "checks": "unverified"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "checks": "met|notMet|many|none"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "repository": "true|false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "lent": "true|false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "open",
+        "pictures": "true|false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "changes|changesLoading|changesFailed"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewChanges.tsx#ReviewChanges"
+      },
+      "fixture": "mobile-gallery:ReviewChanges",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "leftover|discard"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/LeftoverChangesCard.tsx#LeftoverChangesCard"
+      },
+      "fixture": "mobile-gallery:LeftoverChangesCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "ios",
+        "place": "chat",
+        "state": "loading"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCardLoading"
+      },
+      "fixture": "mobile-gallery:ReviewCardLoading",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat|home",
+        "state": "open|offline|superseded",
+        "checks": "unverified"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "checks": "met|notMet|many|none"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "repository": "true|false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "lent": "true|false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "open",
+        "pictures": "true|false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCard"
+      },
+      "fixture": "mobile-gallery:ReviewCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "changes|changesLoading|changesFailed"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewChanges.tsx#ReviewChanges"
+      },
+      "fixture": "mobile-gallery:ReviewChanges",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "leftover|discard"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/LeftoverChangesCard.tsx#LeftoverChangesCard"
+      },
+      "fixture": "mobile-gallery:LeftoverChangesCard",
+      "status": "partial"
+    },
+    {
+      "board": "ReviewCard",
+      "state": {
+        "platform": "android",
+        "place": "chat",
+        "state": "loading"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/review-card/ReviewCard.tsx#ReviewCardLoading"
+      },
+      "fixture": "mobile-gallery:ReviewCardLoading",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -4910,7 +5920,7 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "delivery|question|working|modelError|interrupted|loading|loadingLong",
+        "state": "question|working|modelError|interrupted|loading|loadingLong",
         "width": "wide"
       },
       "platform": "desktop",
@@ -4929,7 +5939,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
+      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#an earlier result stays in Materials, and its preview opens in a tab that only this browser can load",
       "status": "implemented"
     },
     {
@@ -4987,7 +5997,7 @@
         "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -5039,6 +6049,56 @@
       "status": "partial"
     },
     {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "review|reviewOffline|superseded|leftover|failure",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNeedsYou",
+      "state": {
+        "platform": "desktop",
+        "state": "review|reviewOffline|superseded|changes|failure"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "review|reviewOffline|superseded|leftover|failure",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNeedsYou",
+      "state": {
+        "platform": "web",
+        "state": "review|reviewOffline|superseded|changes|failure"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-dialog.tsx#LocalTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/bot-local-tasks.spec.ts#a result and a failure are answered from Needs you and settle in the conversation",
+      "status": "partial"
+    },
+    {
       "board": "DeskBotMaterials",
       "state": {
         "view": "tasks|tasksEmpty"
@@ -5048,16 +6108,7 @@
         "component": "apps/web/src/features/bots/bot-home-tasks.tsx#BotHomeTasksTab"
       },
       "fixture": "gallery:bot-materials",
-      "status": "implemented",
-      "exceptions": [
-        {
-          "state": {
-            "view": "tasks"
-          },
-          "what": "A task is named by its own number (#13), and a working one says how long ago it changed instead of what it does now (measuring)",
-          "reason": "A Bot task has neither the key of an issue nor a line about its current step in the Bot API"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskBotMaterials",
@@ -5075,8 +6126,8 @@
           "state": {
             "view": "list"
           },
-          "what": "A result can also show buttons for its live preview and its pictures",
-          "reason": "Both open from here today, and the board has no other place for them"
+          "what": "A result can also show a button for its Live Preview",
+          "reason": "It opens from here today, and the board has no other place for it"
         },
         {
           "state": {
@@ -5188,7 +6239,7 @@
         "component": "apps/web/src/features/bots/bot-settings-view.tsx#BotSettingsView"
       },
       "fixture": "e2e:tooling/tests/bot-model-access.spec.ts#readiness follows an external install, a used-up limit, and saved API keys",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5205,6 +6256,30 @@
           "reason": "Every service that can be connected already has a row"
         }
       ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "settingsLevel"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-answering-settings.tsx#BotAnsweringSettings"
+      },
+      "fixture": "gallery:bot-answering-menu",
+      "status": "partial"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "settingsLimits"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-answering-settings.tsx#BotGuarantees"
+      },
+      "fixture": "gallery:bot-answering",
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -5378,26 +6453,6 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "delivery|deliveryEnd"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/bots/bot-decision-screen.tsx#BotDecisionScreen"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "Review opens a separate full-screen card with an Open terminal button in its bar",
-          "reason": "The board shows the card in the chat, so there is one place to answer it; the code still has the earlier full-screen page",
-          "ticket": "SIGO-659"
-        }
-      ]
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "ios",
         "state": "noModel|signIn|limitReached|keyRejected"
       },
       "platform": "ios",
@@ -5469,7 +6524,27 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "guardrail|delivery|question"
+        "state": "guardrail|question"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure|answers"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "review|reviewEnd|reviewNote|reviewOffline|superseded|leftover|failure|answers"
       },
       "platform": "android",
       "target": {},
@@ -11374,7 +12449,30 @@
       "board": "PhoneHome",
       "state": {
         "platform": "ios",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
+        "state": "review|reviewOffline|reviewAnswered|failure",
+        "handoff": "false"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-local-tasks.tsx#InboxLocalTasks"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review|reviewOffline|reviewAnswered|failure"
+          },
+          "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
+          "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
+        }
+      ]
+    },
+    {
+      "board": "PhoneHome",
+      "state": {
+        "platform": "ios",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
         "handoff": "false"
       },
       "platform": "ios",
@@ -11395,7 +12493,30 @@
       "board": "PhoneHome",
       "state": {
         "platform": "android",
-        "state": "needsYou|longOptions|guardrail|terminalOnly|delivery|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
+        "state": "review|reviewOffline|reviewAnswered|failure",
+        "handoff": "false"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/inbox/inbox-local-tasks.tsx#InboxLocalTasks"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review|reviewOffline|reviewAnswered|failure"
+          },
+          "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
+          "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
+        }
+      ]
+    },
+    {
+      "board": "PhoneHome",
+      "state": {
+        "platform": "android",
+        "state": "needsYou|longOptions|guardrail|terminalOnly|answered|answeredElsewhere|notSent|invitation|accessRequest|explainerRequest|result|calm|offline|noConnection|swiped|long",
         "handoff": "false"
       },
       "platform": "android",

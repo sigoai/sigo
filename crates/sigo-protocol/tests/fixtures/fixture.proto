@@ -36,6 +36,7 @@ service FixtureService {
   }
   rpc RemoteWrite(Ping) returns (Pong) {
     option (sigo.rpc.v1.requires_remote_write) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc Finishing(Ping) returns (Pong) {
     option (sigo.rpc.v1.runs_to_completion) = true;

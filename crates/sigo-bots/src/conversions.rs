@@ -21,8 +21,6 @@ impl From<domain::BotGuardrailRule> for wire::BotGuardrailRule {
             description: value.description,
             enabled: value.enabled,
             non_delegable: value.non_delegable,
-            has_max_duration_ms: value.max_duration_ms.is_some(),
-            max_duration_ms: value.max_duration_ms.unwrap_or_default(),
             pattern: value.pattern.unwrap_or_default(),
         }
     }
@@ -114,7 +112,6 @@ impl TryFrom<wire::BotGuardrailRule> for domain::BotGuardrailRule {
             description: value.description,
             enabled: value.enabled,
             non_delegable: value.non_delegable,
-            max_duration_ms: value.has_max_duration_ms.then_some(value.max_duration_ms),
             pattern: (!value.pattern.is_empty()).then_some(value.pattern),
         })
     }
