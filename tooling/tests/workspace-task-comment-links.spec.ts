@@ -221,3 +221,84 @@ test("new comments wait below without moving the page, and unsent ones have no l
     await fixture.dispose();
   }
 });
+
+/** Everything that the databases of this browser hold. */
+function storedText(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.addEventListener("success", () => resolve(request.result));
+        request.addEventListener("error", () => reject(new Error("Cannot read a database.")));
+      });
+    const all: unknown[] = [];
+    for (const { name = "" } of await indexedDB.databases()) {
+      const db = await done(indexedDB.open(name));
+      for (const store of db.objectStoreNames)
+        all.push(await done(db.transaction(store).objectStore(store).getAll()));
+      db.close();
+    }
+    return JSON.stringify(all);
+  });
+}
+
+test("a link to a deleted comment leads to what is left of its thread", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { fixture, leen } = await start(browser);
+  try {
+    await leen(POST_TASK_COMMENT_MUTATION, {
+      id: "answer",
+      threadId: "said-20",
+      body: "A secret by mistake.",
+    });
+    const [owner, guest] = await Promise.all([fixture.openOwner(), fixture.openGuest()]);
+    await Promise.all([openTask(owner), openTask(guest)]);
+    await expect.poll(() => storedText(guest)).toContain("A secret by mistake.");
+    await recordClipboard(owner);
+    const copied = async (text: string) => {
+      await openMenu(owner, text);
+      await owner.getByRole("menuitem", { name: "Copy link" }).click();
+      await expect(owner.locator("html")).toHaveAttribute("data-copied", /./);
+      const link = (await owner.locator("html").getAttribute("data-copied")) ?? "";
+      await owner.evaluate(() => delete document.documentElement.dataset.copied);
+      return link;
+    };
+    const remove = async (text: string) => {
+      await openMenu(owner, text);
+      await owner.getByRole("menuitem", { name: "Delete" }).click();
+      await expect(comment(owner, text)).toHaveCount(0);
+    };
+    const gone = guest.getByText("This comment was deleted");
+
+    // The reply is gone from the replica, and its thread is still there.
+    const reply = await copied("A secret by mistake.");
+    await remove("A secret by mistake.");
+    await expect(comment(guest, "A secret by mistake.")).toHaveCount(0);
+    await expect.poll(() => storedText(guest)).not.toContain("A secret by mistake.");
+    await guest.goto(reply);
+    await expect(gone).toBeVisible();
+    await expect(comment(guest, "Finding number 20.")).toBeFocused();
+    await expect(comment(guest, "Finding number 20.")).toBeInViewport();
+
+    // The first comment keeps its place while somebody answered it.
+    await leen(POST_TASK_COMMENT_MUTATION, { id: "ok", threadId: "said-20", body: "Seen." });
+    await expect(comment(owner, "Seen.")).toBeVisible();
+    const opening = await copied("Finding number 20.");
+    await remove("Finding number 20.");
+    await guest.goto(opening);
+    const place = activity(guest).locator('[data-slot="task-comment-deleted"]');
+    await expect(place).toBeInViewport();
+    await expect(place).toBeFocused();
+    await expect(gone).toHaveCount(0);
+
+    // Nothing is left of the thread.
+    await remove("Seen.");
+    await expect(place).toHaveCount(0);
+    for (const link of [reply, opening]) {
+      await guest.goto(link);
+      await expect(gone).toBeVisible();
+      await expect(guest.getByRole("heading", { level: 1, name: TITLE })).toBeInViewport();
+    }
+  } finally {
+    await fixture.dispose();
+  }
+});

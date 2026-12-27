@@ -284,3 +284,19 @@ test("a draft is there on a page that opens at a comment, also in a thread that 
   await frame();
   expect(Math.abs(byText("Comment number 9.").getBoundingClientRect().top - top)).toBeLessThan(1);
 });
+
+test("a link to a reply that is gone leads to its thread, and says why", async () => {
+  await openTask(talk(60), { height: 500, linked: "c-40.c-900", synced: true });
+  expect(await screen.findByText("This comment was deleted")).toBeVisible();
+  const first = byText("Comment number 40.");
+  expect(isOnScreen(first)).toBe(true);
+  expect(first).toHaveFocus();
+  // The light would say that this is the comment.
+  expect(first).not.toHaveAttribute("data-lit");
+});
+
+test("a link to a thread that is gone leaves the page where it is, and says why", async () => {
+  await openTask(talk(60), { height: 500, linked: "c-800.c-900", synced: true });
+  expect(await screen.findByText("This comment was deleted")).toBeVisible();
+  expect(scroller().scrollTop).toBe(0);
+});

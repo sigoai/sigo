@@ -53,7 +53,7 @@ export function TaskActivityTimeline({
   const { threads, known } = useTaskDiscussion(session, task.id);
   const { pointed, point } = usePointedComment({
     root,
-    linkedId: linkedCommentId,
+    linked: linkedCommentId,
     threads,
     known,
     isSynced: syncStatus === "synced",

@@ -228,16 +228,22 @@ async function openMenu(author: string) {
 }
 
 test.each([
-  ["owner", ["Copy text", "Resolve thread", "Delete"]],
-  ["member", ["Copy text", "Resolve thread"]],
-  ["guest", ["Copy text", "Resolve thread"]],
+  ["owner", ["Copy link", "Copy text", "Resolve thread", "Delete"]],
+  ["member", ["Copy link", "Copy text", "Resolve thread"]],
+  ["guest", ["Copy link", "Copy text", "Resolve thread"]],
 ] as const)("offers a %s only what they may do", async (role, others) => {
   await openTask(TALK, { role });
   await openMenu("Mei");
   expect(menuItems()).toEqual(others);
   await userEvent.keyboard("{Escape}");
   await openMenu("Zio");
-  expect(menuItems()).toEqual(["Edit", "Copy text", "Resolve with this reply", "Delete"]);
+  expect(menuItems()).toEqual([
+    "Edit",
+    "Copy link",
+    "Copy text",
+    "Resolve with this reply",
+    "Delete",
+  ]);
 });
 
 test("edits a comment with the keyboard alone and says when it was edited", async () => {

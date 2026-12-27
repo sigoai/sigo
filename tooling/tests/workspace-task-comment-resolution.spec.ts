@@ -78,6 +78,8 @@ test("two people end a discussion, and a reply written offline goes on with it",
     await choose(guest, FIRST, "Resolve thread");
     await expect(button(guest, /Resolved, 2 replies/)).toBeFocused();
     await expect(texts(guest)).toHaveText([CHINESE]);
+    // Sent after the reply below, it would rightly resolve the thread again.
+    await expect(guest.locator('[data-slot="workspace-offline-status"]')).toHaveCount(0);
     await guest.reload();
     await expect(button(guest, /Resolved, 2 replies/)).toContainText(FIRST);
 

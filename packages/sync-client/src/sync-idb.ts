@@ -212,7 +212,7 @@ export function createIndexedDbSyncStorage(
       const { rows: collections, invalid: invalidRows } = joinSnapshot(
         snapshot,
         records,
-        superseded.locate,
+        (...chunk) => superseded.locate(...chunk),
       );
       const snapshotCollections = Object.keys(collections);
       // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
@@ -281,7 +281,9 @@ export function createIndexedDbSyncStorage(
 
       await Promise.all([rowsStore.clear(), clearSnapshot(metaStore)]);
       superseded.reset();
-      const { snapshot, written } = writeSnapshot(metaStore, input.collections, superseded.locate);
+      const { snapshot, written } = writeSnapshot(metaStore, input.collections, (...chunk) =>
+        superseded.locate(...chunk),
+      );
       await Promise.all([
         written,
         metaStore.put({
@@ -296,7 +298,7 @@ export function createIndexedDbSyncStorage(
       await tx.done;
     },
 
-    removeSuperseded: superseded.remove,
+    removeSuperseded: () => superseded.remove(),
 
     async saveDelta(input): Promise<void> {
       const payload =

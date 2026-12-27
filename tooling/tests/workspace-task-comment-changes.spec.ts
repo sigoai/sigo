@@ -94,7 +94,11 @@ test("edits one's own comment, and keeps the edit until it is saved", async ({ b
     await expect(item(leen, "Delete")).toBeVisible();
     await leen.keyboard.press("Escape");
     await openMenu(mei, ANSWER);
-    await expect(mei.getByRole("menuitem")).toHaveText(["Copy text", "Resolve with this reply"]);
+    await expect(mei.getByRole("menuitem")).toHaveText([
+      "Copy link",
+      "Copy text",
+      "Resolve with this reply",
+    ]);
     await mei.keyboard.press("Escape");
 
     await openMenu(mei, FIRST);

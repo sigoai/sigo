@@ -8,6 +8,7 @@ import {
 import { formatTaskIdentifier, type TaskComment, type TaskRow } from "@sigo/tasks/contract";
 
 import { pageHrefOr } from "../account/page-location.ts";
+import { formatCommentAddress } from "./comment-address.ts";
 import type { TaskCommentActions } from "./task-comment-menu.tsx";
 import { buildTaskShareUrl, copyTextToClipboard } from "./task-detail-helpers.ts";
 import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
@@ -45,12 +46,12 @@ export function useTaskCommentActions(
     showInfoToast(copied ? "Text copied" : "Could not copy the text");
   }
 
-  async function copyLink(commentId: string, number: number) {
+  async function copyLink({ id, threadId }: TaskComment, number: number) {
     const url = buildTaskShareUrl(
       pageHrefOr("https://sigo.sh/"),
       workspace.id,
       formatTaskIdentifier(workspaceKey, number),
-      { commentId, serviceOrigin },
+      { commentId: formatCommentAddress(threadId, id), serviceOrigin },
     );
     const copied = await copyTextToClipboard(url).catch(() => false);
     showInfoToast(copied ? "Copied link to the comment" : "Could not copy the link");
@@ -91,7 +92,9 @@ export function useTaskCommentActions(
     return [
       [
         ...(canPost && isMine ? [{ label: "Edit", onSelect: () => editing.open(comment.id) }] : []),
-        ...(hasLink ? [{ label: "Copy link", onSelect: () => void copyLink(id, number) }] : []),
+        ...(hasLink
+          ? [{ label: "Copy link", onSelect: () => void copyLink(comment, number) }]
+          : []),
         { label: "Copy text", onSelect: () => void copyText(body) },
       ],
       resolutionActions(comment, thread),
