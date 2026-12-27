@@ -17,6 +17,7 @@ sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-store.workspace = true
 sigo-types.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = [
   "io-util",
   "macros",
@@ -35,6 +36,7 @@ uuid = { workspace = true, features = ["v4"] }
 sigo-platform = { workspace = true, features = ["fs-watch", "host", "process", "tty"] }
 
 [dev-dependencies]
+proptest.workspace = true
 sigo-channel.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

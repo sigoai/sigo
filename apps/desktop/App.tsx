@@ -33,7 +33,12 @@ import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
 import { UpdateNotices } from "./src/updater/UpdateNotices.tsx";
 import { WebDialogView } from "./src/web-surface/index.ts";
 
-const snapshot = await SigoShell.snapshot();
+const snapshot = {
+  window: await SigoShell.window(),
+  connection: await SigoShell.connection(),
+  terminal: await SigoShell.terminal(),
+  panes: await SigoShell.panes(),
+};
 const windowChrome = await SigoProjection.windowChrome();
 const sidebarChrome = await SigoSidebarChrome.snapshot();
 const tabBar = await SigoProjection.tabBar();
@@ -137,7 +142,7 @@ mount(() => (
         mainWindowOpen.set(event.open);
         reportWindowDemand(event.open);
       }}
-      title={windowChrome().windowTitle || snapshot().windowTitle}
+      title={windowChrome().windowTitle || snapshot.window().windowTitle}
       titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
       defaultSize={{ width: 1280, height: 900 }}
       defaultPosition="center"
@@ -154,9 +159,7 @@ mount(() => (
         // Never mutate `closable` during full-screen transitions (workaround for longbridge/nsh#6743).
         const nextFullScreen = event.mode === "fullScreen";
         isFullScreen.set(nextFullScreen);
-        void SigoLayout.dispatch(
-          JSON.stringify({ type: "setFullScreen", fullScreen: nextFullScreen }),
-        );
+        void SigoLayout.dispatch({ type: "setFullScreen", fullScreen: nextFullScreen });
       }}
     >
       {() => (
@@ -165,7 +168,8 @@ mount(() => (
             active={() =>
               dialogOverMain() ||
               webSurface().dialog ||
-              (shortcuts().settingsOpen && shortcuts().settingsRequest !== mainInFrontSince())
+              (shortcuts().dialogs.settingsOpen &&
+                shortcuts().settingsRequest !== mainInFrontSince())
             }
           >
             <DesktopShell
@@ -195,7 +199,7 @@ mount(() => (
           <WebDialogView webSurface={webSurface} />
           <SensitiveActionDialog
             account={account}
-            active={() => confirmationWindow() === "main" || !shortcuts().settingsOpen}
+            active={() => confirmationWindow() === "main" || !shortcuts().dialogs.settingsOpen}
           />
         </>
       )}

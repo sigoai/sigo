@@ -3,7 +3,7 @@
     reason = "shared by several test targets; each target uses a different subset"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -50,30 +50,42 @@ impl ActivityPort for FakeActivity {
     }
 }
 
-pub(crate) fn open_state(
+pub(crate) struct SavedSocket(pub Option<PathBuf>);
+
+impl sigo_bots::SavedCoreSelectionPort for SavedSocket {
+    fn saved_core_socket(
+        &self,
+    ) -> sigo_types::BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
+        Box::pin(async { Ok(self.0.clone()) })
+    }
+}
+
+pub(crate) async fn open_state(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
     activity: &FakeActivity,
     clock: Option<Arc<FakeClock>>,
+    saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
-    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
+    let store = BotsStore::open_in_state_dir(state_dir).await.unwrap();
     let mut config = Config::new(
         state_dir,
-        environment_id,
+        environment_id.parse().unwrap(),
         environment_name.map(ToOwned::to_owned),
         store,
         Arc::new(activity.clone()),
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
+        Arc::new(saved),
     );
     if let Some(clock) = clock {
         config = config.with_clock(clock);
     } else {
         config = config.with_clock(Arc::new(SystemClock));
     }
-    Arc::new(BotsServiceState::open(config).unwrap())
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 #[derive(Clone)]
@@ -106,8 +118,8 @@ impl WorkbenchCall for Capability {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 

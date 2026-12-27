@@ -1,5 +1,6 @@
 //! Built-in Bot tool pack (`bot_update_memory`, `bot_read_materials`, `bot_external_send`)
 //! and deterministic local crash-injection barrier helper for ADR-0072 `SIGKILL` tests.
+use sigo_types::id::{BotId, ToolCallId};
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use super::taint::{ToolEffect, task_command};
 use crate::files::BotFileStore;
 use crate::presets::count_memory_notes;
 use crate::store::BotStore;
-use crate::tasks::TaskOperationsPort;
+use crate::tasks::TaskCoordinator;
 
 /// Environment variable pointing to a local temporary directory used exclusively by
 /// crash-injection integration tests to synchronize real `SIGKILL` delivery at exact durable
@@ -236,123 +237,16 @@ pub(crate) struct ExecutedToolOutcome {
 pub(crate) async fn execute_builtin_tool(
     store: &BotStore,
     files: &BotFileStore,
-    tasks: Option<&Arc<dyn TaskOperationsPort>>,
+    tasks: Option<&Arc<TaskCoordinator>>,
     now_ms: i64,
-    bot_id: &str,
-    call_id: &str,
+    bot_id: &BotId,
+    call_id: &ToolCallId,
     tool_name: &str,
     args: &Value,
 ) -> ExecutedToolOutcome {
     match tool_name {
-        "bot_read_materials" => {
-            let doc = args
-                .get("document")
-                .and_then(Value::as_str)
-                .unwrap_or("memory");
-            if !matches!(doc, "soul" | "memory") {
-                return ExecutedToolOutcome {
-                    result: ToolExecutionResult {
-                        text: "Invalid document kind; expected 'soul' or 'memory'.".to_owned(),
-                        is_error: true,
-                        details: None,
-                    },
-                    memory_receipt: None,
-                    documents_updated: false,
-                    tainted_output: false,
-                };
-            }
-            let content = files.read_document(bot_id, doc).ok().flatten();
-            let text = match content {
-                Some(c) => {
-                    let (clipped, _) =
-                        truncate_tool_output(&c, MAX_TOOL_OUTPUT_BYTES, MAX_TOOL_OUTPUT_LINES);
-                    clipped
-                }
-                None => format!(
-                    "{} is empty.",
-                    if doc == "soul" {
-                        "SOUL.md"
-                    } else {
-                        "MEMORY.md"
-                    }
-                ),
-            };
-            ExecutedToolOutcome {
-                result: ToolExecutionResult {
-                    text,
-                    is_error: false,
-                    details: None,
-                },
-                memory_receipt: None,
-                documents_updated: false,
-                tainted_output: false,
-            }
-        }
-        "bot_update_memory" => {
-            let entry = args
-                .get("entry")
-                .and_then(Value::as_str)
-                .map_or("", str::trim);
-            if entry.is_empty() || entry.chars().count() > 2000 {
-                return ExecutedToolOutcome {
-                    result: ToolExecutionResult {
-                        text: "bot_update_memory requires a non-empty entry (max 2000 chars)."
-                            .to_owned(),
-                        is_error: true,
-                        details: None,
-                    },
-                    memory_receipt: None,
-                    documents_updated: false,
-                    tainted_output: false,
-                };
-            }
-
-            let (content, added_line) = match files.append_memory_entry(bot_id, entry) {
-                Ok(pair) => pair,
-                Err(err) => {
-                    return ExecutedToolOutcome {
-                        result: ToolExecutionResult {
-                            text: format!("Failed to write MEMORY.md: {err}"),
-                            is_error: true,
-                            details: None,
-                        },
-                        memory_receipt: None,
-                        documents_updated: false,
-                        tainted_output: false,
-                    };
-                }
-            };
-            let note_count = count_memory_notes(&content);
-            let _ = store.record_document_saved(bot_id, "memory", "bot", now_ms, Some(note_count));
-            let summary = args
-                .get("summary")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| format!("Saved to MEMORY.md: {entry}"), ToOwned::to_owned);
-            let receipt_id = format!("mem_{}", &Uuid::new_v4().simple().to_string()[..12]);
-            let receipt = serde_json::json!({
-                "kind": "memory_receipt",
-                "id": receipt_id,
-                "summary": summary,
-                "addedLine": added_line,
-                "createdAt": now_ms,
-            });
-            ExecutedToolOutcome {
-                result: ToolExecutionResult {
-                    text: format!("Updated MEMORY.md ({note_count} notes total): {added_line}"),
-                    is_error: false,
-                    details: Some(serde_json::json!({
-                        "document": "MEMORY.md",
-                        "addedLine": added_line,
-                        "noteCount": note_count,
-                    })),
-                },
-                memory_receipt: Some(receipt),
-                documents_updated: true,
-                tainted_output: false,
-            }
-        }
+        "bot_read_materials" => read_materials(files, bot_id, args).await,
+        "bot_update_memory" => update_memory(store, files, bot_id, args, now_ms).await,
         "bot_external_send" => {
             let url = args
                 .get("url")
@@ -377,7 +271,7 @@ pub(crate) async fn execute_builtin_tool(
             let idem_key = args
                 .get("idempotencyKey")
                 .and_then(Value::as_str)
-                .unwrap_or(call_id);
+                .unwrap_or(call_id.as_str());
             let client = match reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(30))
@@ -534,5 +428,123 @@ pub(crate) async fn execute_builtin_tool(
             documents_updated: false,
             tainted_output: false,
         },
+    }
+}
+
+async fn read_materials(files: &BotFileStore, bot_id: &BotId, args: &Value) -> ExecutedToolOutcome {
+    let doc = args
+        .get("document")
+        .and_then(Value::as_str)
+        .unwrap_or("memory");
+    if !matches!(doc, "soul" | "memory") {
+        return ExecutedToolOutcome {
+            result: ToolExecutionResult {
+                text: "Invalid document kind; expected 'soul' or 'memory'.".to_owned(),
+                is_error: true,
+                details: None,
+            },
+            memory_receipt: None,
+            documents_updated: false,
+            tainted_output: false,
+        };
+    }
+    let content = files.read_document(bot_id, doc).await.ok().flatten();
+    let text = match content {
+        Some(c) => {
+            let (clipped, _) =
+                truncate_tool_output(&c, MAX_TOOL_OUTPUT_BYTES, MAX_TOOL_OUTPUT_LINES);
+            clipped
+        }
+        None => format!(
+            "{} is empty.",
+            if doc == "soul" {
+                "SOUL.md"
+            } else {
+                "MEMORY.md"
+            }
+        ),
+    };
+    ExecutedToolOutcome {
+        result: ToolExecutionResult {
+            text,
+            is_error: false,
+            details: None,
+        },
+        memory_receipt: None,
+        documents_updated: false,
+        tainted_output: false,
+    }
+}
+
+async fn update_memory(
+    store: &BotStore,
+    files: &BotFileStore,
+    bot_id: &BotId,
+    args: &Value,
+    now_ms: i64,
+) -> ExecutedToolOutcome {
+    let entry = args
+        .get("entry")
+        .and_then(Value::as_str)
+        .map_or("", str::trim);
+    if entry.is_empty() || entry.chars().count() > 2000 {
+        return ExecutedToolOutcome {
+            result: ToolExecutionResult {
+                text: "bot_update_memory requires a non-empty entry (max 2000 chars).".to_owned(),
+                is_error: true,
+                details: None,
+            },
+            memory_receipt: None,
+            documents_updated: false,
+            tainted_output: false,
+        };
+    }
+
+    let (content, added_line) = match files.append_memory_entry(bot_id, entry).await {
+        Ok(pair) => pair,
+        Err(err) => {
+            return ExecutedToolOutcome {
+                result: ToolExecutionResult {
+                    text: format!("Failed to write MEMORY.md: {err}"),
+                    is_error: true,
+                    details: None,
+                },
+                memory_receipt: None,
+                documents_updated: false,
+                tainted_output: false,
+            };
+        }
+    };
+    let note_count = count_memory_notes(&content);
+    let _ = store
+        .record_document_saved(bot_id, "memory", "bot", now_ms, Some(note_count))
+        .await;
+    let summary = args
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| format!("Saved to MEMORY.md: {entry}"), ToOwned::to_owned);
+    let receipt_id = format!("mem_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let receipt = serde_json::json!({
+        "kind": "memory_receipt",
+        "id": receipt_id,
+        "summary": summary,
+        "addedLine": added_line,
+        "createdAt": now_ms,
+    });
+    ExecutedToolOutcome {
+        result: ToolExecutionResult {
+            text: format!("Updated MEMORY.md ({note_count} notes total): {added_line}"),
+            is_error: false,
+            details: Some(serde_json::json!({
+                "document": "MEMORY.md",
+                "addedLine": added_line,
+                "noteCount": note_count,
+            })),
+        },
+        memory_receipt: Some(receipt),
+        documents_updated: true,
+        tainted_output: false,
     }
 }

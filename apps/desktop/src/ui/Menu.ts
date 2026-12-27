@@ -58,16 +58,17 @@ export interface SerializedMenuProbeItem {
   readonly disabled: boolean;
   readonly checked?: boolean;
   readonly destructive: boolean;
-  readonly hasIcon: boolean;
-  readonly icon?: string;
-  readonly statusDot?: boolean;
-  readonly symbol?: string;
-  readonly submenu: readonly SerializedMenuProbeItem[];
+  readonly decoration: {
+    readonly hasIcon: boolean;
+    readonly icon?: string;
+    readonly statusDot?: boolean;
+    readonly symbol?: string;
+  };
+  readonly submenu: SerializedMenuProbeItem[];
 }
 
 export interface PopupMenuSnapshot {
   readonly open: boolean;
-  readonly revision: number;
   readonly menuId: string | null;
   readonly items: readonly SerializedMenuProbeItem[];
   readonly selectedId: string | null;
@@ -127,7 +128,7 @@ interface RecordedPopupState {
 }
 
 let lastPopup: RecordedPopupState = {
-  snapshot: { open: false, revision: 0, menuId: null, items: [], selectedId: null },
+  snapshot: { open: false, menuId: null, items: [], selectedId: null },
   handlers: new Map(),
 };
 
@@ -145,7 +146,7 @@ function serializeForProbe(
         kind: "separator",
         disabled: false,
         destructive: false,
-        hasIcon: false,
+        decoration: { hasIcon: false },
         submenu: [],
       });
       continue;
@@ -163,10 +164,12 @@ function serializeForProbe(
       disabled: entry.disabled === true,
       ...(entry.checked !== undefined && { checked: entry.checked }),
       destructive: entry.destructive === true,
-      hasIcon: entry.icon !== undefined,
-      ...(typeof entry.icon === "string" && { icon: entry.icon }),
-      ...(entry.statusDot !== undefined && { statusDot: entry.statusDot }),
-      ...(entry.symbol !== undefined && { symbol: entry.symbol }),
+      decoration: {
+        hasIcon: entry.icon !== undefined,
+        ...(typeof entry.icon === "string" && { icon: entry.icon }),
+        ...(entry.statusDot !== undefined && { statusDot: entry.statusDot }),
+        ...(entry.symbol !== undefined && { symbol: entry.symbol }),
+      },
       submenu: entry.submenu ? serializeForProbe(entry.submenu, handlers) : [],
     });
   }
@@ -232,11 +235,9 @@ export async function popupMenu(
   ensureMenuProbeBridge();
   const handlers = new Map<string, () => void>();
   const serialized = serializeForProbe(entries, handlers);
-  const nextRevision = lastPopup.snapshot.revision + 1;
   lastPopup = {
     snapshot: {
       open: true,
-      revision: nextRevision,
       menuId: options?.menuId ?? null,
       items: serialized,
       selectedId: null,
@@ -247,9 +248,7 @@ export async function popupMenu(
   const automation = SigoShell.automationEnabled();
   if (automation) {
     try {
-      SigoMenuProbe.recordPopup(
-        JSON.stringify({ menuId: options?.menuId ?? null, items: serialized }),
-      );
+      SigoMenuProbe.recordPopup({ menuId: options?.menuId ?? null, items: serialized });
     } catch {
       // Automation probe recording is best-effort outside automation runtime.
     }

@@ -8,10 +8,14 @@ mod agent_rpc;
 mod feed;
 mod fresh;
 
+#[cfg(test)]
+use sigo_types::id::TerminalId;
+use sigo_types::id::{CoreId, EnvironmentId};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::types::{MachineState, MachineView, Terminal as CoreTerminal};
 use sigo_types::sync::{MutexExt, RwLockExt};
@@ -28,6 +32,7 @@ pub use self::agent_rpc::{
     QUICK_REPLY_MAX_KEYS, QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key,
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
+pub use self::agent_rpc::{AgentEvent, AgentReplyResult, AgentStopResult};
 
 const CACHE_COALESCE_DELAY: Duration = Duration::from_millis(50);
 
@@ -59,14 +64,14 @@ type PublishListener = Arc<dyn Fn(&ProjectedInbox, ProjectionOrigin) + Send + Sy
 /// Document invalidation event fanned out from the shared per-core `events.subscribe` stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocInvalidatedEvent {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub doc_name: String,
     pub version: Option<u64>,
     pub reason: DocInvalidationReason,
 }
 
 struct HostCoreState {
-    core_id: String,
+    core_id: CoreId,
     core_name: Option<String>,
     seq: u64,
     terminals: HashMap<String, TrackedTerminal>,
@@ -84,7 +89,7 @@ pub struct AgentProjectionManager {
 struct AgentProjectionInner {
     config: Config,
     core: Arc<dyn TerminalCorePort>,
-    hosts: StdMutex<HashMap<String, HostCoreState>>,
+    hosts: StdMutex<HashMap<CoreId, HostCoreState>>,
     projected: StdRwLock<Option<(ProjectedInbox, ProjectionOrigin)>>,
     publish_listeners: StdMutex<Vec<PublishListener>>,
     version_tx: watch::Sender<u64>,
@@ -94,7 +99,7 @@ struct AgentProjectionInner {
     in_flight_replies: Mutex<HashSet<String>>,
     handlers: StdMutex<HashMap<String, u64>>,
     feed_started: AtomicBool,
-    feed_shutdown: StdMutex<Option<watch::Receiver<bool>>>,
+    feed_shutdown: StdMutex<Option<CancellationToken>>,
 }
 
 impl AgentProjectionManager {
@@ -149,8 +154,8 @@ impl AgentProjectionManager {
     }
 
     /// Returns the local Environment ID for this daemon.
-    pub fn local_environment_id(&self) -> String {
-        self.inner.core.local_environment_id()
+    pub async fn local_environment_id(&self) -> EnvironmentId {
+        self.inner.core.local_environment_id().await
     }
 
     /// Subscribes to shared document invalidation events from the per-core `events.subscribe` stream.
@@ -160,7 +165,7 @@ impl AgentProjectionManager {
 
     /// Returns known terminal `cwd` values for `core_id` (preferring foreground cwd when present).
     /// Supports both local host cores and connected `hc machine` target `core_id`s.
-    pub fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
+    pub fn terminal_cwds(&self, core_id: &CoreId) -> HashMap<String, String> {
         let hosts = self.inner.hosts.lock_unpoisoned();
         let extract_cwd = |tracked: &TrackedTerminal| -> Option<String> {
             tracked
@@ -188,7 +193,7 @@ impl AgentProjectionManager {
             if let Some(machine) = host
                 .machines
                 .iter()
-                .find(|m| m.id == core_id && !m.name.is_empty())
+                .find(|m| m.id == core_id.as_str() && !m.name.is_empty())
             {
                 let prefix = format!("{}/", machine.name);
                 return host
@@ -208,22 +213,22 @@ impl AgentProjectionManager {
     /// startup. The `herdr-core` event subscription is NOT opened here; it starts on first
     /// demand via [`Self::ensure_started`] so an unlinked/no-client Host daemon stays dormant
     /// with zero core-heartbeat wakeups.
-    pub fn spawn(&self, shutdown: watch::Receiver<bool>) {
+    pub fn spawn(&self, shutdown: CancellationToken) {
         *self.inner.feed_shutdown.lock_unpoisoned() = Some(shutdown.clone());
         let mgr = self.clone();
-        let mut shutdown_cache = shutdown;
+        let shutdown_cache = shutdown;
         self.inner.config.tasks.spawn(async move {
             loop {
                 tokio::select! {
                     () = mgr.inner.cache_dirty.notified() => {}
-                    _ = shutdown_cache.wait_for(|&v| v) => break,
+                    () = shutdown_cache.cancelled() => break,
                 }
                 // Coalesce bursts of core events before writing atomically; cancel cleanly
                 // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
                 // offline overview retains the last live observation timestamp.
                 tokio::select! {
                     () = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
-                    _ = shutdown_cache.wait_for(|&v| v) => break,
+                    () = shutdown_cache.cancelled() => break,
                 }
                 mgr.flush_local_agent_cache();
             }
@@ -256,13 +261,14 @@ impl AgentProjectionManager {
     fn build_core_terminals(&self) -> Vec<CoreTerminals> {
         struct MachineCandidate {
             order: usize,
-            source_core_id: String,
+            source_core_id: CoreId,
             machine: MachineView,
+            id: CoreId,
             terminals: Vec<CoreTerminal>,
         }
 
         let hosts = self.inner.hosts.lock_unpoisoned();
-        let mut seen_ids: HashSet<String> = HashSet::new();
+        let mut seen_ids: HashSet<CoreId> = HashSet::new();
         let mut targets: Vec<CoreTerminals> = Vec::new();
 
         for host in hosts.values() {
@@ -301,7 +307,9 @@ impl AgentProjectionManager {
                         m_terms.push(cloned);
                     }
                 }
+                let Ok(id) = machine.id.parse() else { continue };
                 candidates.push(MachineCandidate {
+                    id,
                     order,
                     source_core_id: host.core_id.clone(),
                     machine: machine.clone(),
@@ -319,24 +327,22 @@ impl AgentProjectionManager {
             let empty = i32::from(c.terminals.is_empty());
             conn + empty
         };
-        let mut chosen: HashMap<String, MachineCandidate> = HashMap::new();
+        let mut chosen: HashMap<CoreId, MachineCandidate> = HashMap::new();
         for c in candidates {
-            let replace = chosen
-                .get(&c.machine.id)
-                .is_none_or(|cur| rank(&c) < rank(cur));
+            let replace = chosen.get(&c.id).is_none_or(|cur| rank(&c) < rank(cur));
             if replace {
-                chosen.insert(c.machine.id.clone(), c);
+                chosen.insert(c.id.clone(), c);
             }
         }
         let mut chosen_list: Vec<MachineCandidate> = chosen.into_values().collect();
         chosen_list.sort_by_key(|c| c.order);
 
         for c in chosen_list {
-            if !seen_ids.insert(c.machine.id.clone()) {
+            if !seen_ids.insert(c.id.clone()) {
                 continue;
             }
             targets.push(CoreTerminals {
-                core_id: c.machine.id,
+                core_id: c.id,
                 core_name: None,
                 terminals: c.terminals,
                 placed: None,
@@ -351,9 +357,9 @@ impl AgentProjectionManager {
         targets
     }
 
-    fn reproject_and_publish(&self, origin: ProjectionOrigin) {
+    async fn reproject_and_publish(&self, origin: ProjectionOrigin) {
         let targets = self.build_core_terminals();
-        let env_id = self.inner.core.local_environment_id();
+        let env_id = self.inner.core.local_environment_id().await;
         let next = if targets.is_empty() {
             None
         } else {
@@ -422,6 +428,7 @@ mod tests {
 mod lazy_feed_tests {
     use super::*;
     use crate::ports::{CoreFeedEvent, CoreSessionRef, TerminalCorePort};
+    use sigo_types::BoxFuture;
     use std::sync::atomic::AtomicUsize;
     use tokio::sync::mpsc;
     use tokio_util::task::TaskTracker;
@@ -431,35 +438,35 @@ mod lazy_feed_tests {
     }
 
     impl TerminalCorePort for CountingCorePort {
-        fn local_environment_id(&self) -> String {
-            "env-test".to_owned()
+        fn local_environment_id(&self) -> BoxFuture<'_, EnvironmentId> {
+            Box::pin(async move { "env-test".parse().unwrap() })
         }
-        fn list_core_sessions(&self) -> crate::ports::PortFuture<'_, Vec<CoreSessionRef>> {
+        fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
-        fn live_core_sessions(&self) -> crate::ports::PortFuture<'_, Vec<CoreSessionRef>> {
+        fn live_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
             Box::pin(async { Vec::new() })
         }
         fn find_core_session<'a>(
             &'a self,
-            _core_id: &'a str,
-        ) -> crate::ports::PortFuture<'a, Option<CoreSessionRef>> {
+            _core_id: &'a CoreId,
+        ) -> BoxFuture<'a, Option<CoreSessionRef>> {
             Box::pin(async { None })
         }
         fn subscribe_core_feed(
             &self,
-            _environment_id: String,
-            _shutdown: watch::Receiver<bool>,
-        ) -> crate::ports::PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+            _environment_id: EnvironmentId,
+            _shutdown: CancellationToken,
+        ) -> BoxFuture<'_, mpsc::Receiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
-            let (_tx, rx) = mpsc::unbounded_channel();
+            let (_tx, rx) = mpsc::channel(64);
             Box::pin(async move { rx })
         }
         fn is_machine_target<'a>(
             &'a self,
-            _core_id: &'a str,
-            _terminal_id: &'a str,
-        ) -> crate::ports::PortFuture<'a, bool> {
+            _core_id: &'a CoreId,
+            _terminal_id: &'a TerminalId,
+        ) -> BoxFuture<'a, bool> {
             Box::pin(async { false })
         }
     }
@@ -472,10 +479,11 @@ mod lazy_feed_tests {
         let port = Arc::new(CountingCorePort {
             subscriptions: AtomicUsize::new(0),
         });
-        let config = Config::new("env-test", &dir, TaskTracker::new());
+        let config = Config::new("env-test".parse().unwrap(), &dir, TaskTracker::new());
         let agents =
             AgentProjectionManager::new(config.clone(), Arc::<CountingCorePort>::clone(&port));
-        let (stop_tx, stop_rx) = watch::channel(false);
+        let stop_tx = CancellationToken::new();
+        let stop_rx = stop_tx.clone();
         agents.spawn(stop_rx);
         tokio::task::yield_now().await;
         assert_eq!(
@@ -498,7 +506,7 @@ mod lazy_feed_tests {
             "ensure_started must start the shared feed at most once"
         );
 
-        let _ = stop_tx.send(true);
+        stop_tx.cancel();
         config.tasks.close();
         let _ = tokio::time::timeout(Duration::from_secs(1), config.tasks.wait()).await;
         let _ = std::fs::remove_dir_all(&dir);

@@ -76,6 +76,11 @@ fn store_errors_project_to_domain_errors() {
             "store_closed",
         ),
         (
+            StoreError::ReaderClosed,
+            ErrorKind::Unavailable,
+            "store_closed",
+        ),
+        (
             StoreError::LockUnidentified,
             ErrorKind::FailedPrecondition,
             "instance_lock_unidentified",

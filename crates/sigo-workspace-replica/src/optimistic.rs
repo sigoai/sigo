@@ -1,3 +1,4 @@
+use sigo_types::id::{AccountId, OperationId, ProjectId, TaskCommentId, TaskId};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
@@ -18,19 +19,18 @@ pub fn optimistic_task_rows(
     tasks: Vec<TaskRow>,
     statuses: &[TaskStatusRow],
     entries: &[OutboxEntry],
-    account_id: &str,
+    account_id: &AccountId,
 ) -> Vec<TaskRow> {
     if entries.is_empty() {
         return tasks;
     }
-    let mut rows: HashMap<String, TaskRow> = tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
+    let mut rows: HashMap<TaskId, TaskRow> = tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
     let default_status_id = task_status_for_role(statuses, TaskStatusRole::NewTask)
         .map(|s| s.id.clone())
         .or_else(|| {
             let defaults = default_task_statuses();
             task_status_for_role(&defaults, TaskStatusRole::NewTask).map(|s| s.id.clone())
-        })
-        .unwrap_or_default();
+        });
 
     for entry in entries {
         let mutation = &entry.mutation;
@@ -54,8 +54,12 @@ pub fn optimistic_task_rows(
                         if let Some(key) = position.get("manualOrderKey").and_then(Value::as_str) {
                             key.clone_into(&mut task.manual_order_key);
                         }
-                        if let Some(status_id) = position.get("statusId").and_then(Value::as_str) {
-                            status_id.clone_into(&mut task.status_id);
+                        if let Some(id) = position
+                            .get("statusId")
+                            .and_then(Value::as_str)
+                            .and_then(|id| id.parse().ok())
+                        {
+                            task.status_id = id;
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(priority) = position
@@ -67,11 +71,11 @@ pub fn optimistic_task_rows(
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(owner) = position.get("ownerId") {
-                            task.owner_id = owner.as_str().map(ToOwned::to_owned);
+                            task.owner_id = owner.as_str().and_then(|id| id.parse().ok());
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(project) = position.get("projectId") {
-                            task.project_id = project.as_str().map(ToOwned::to_owned);
+                            task.project_id = project.as_str().and_then(|id| id.parse().ok());
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(removes) =
@@ -95,7 +99,7 @@ pub fn optimistic_task_rows(
                         }
                     }
                 }
-                let project_moves: Vec<(String, Option<String>)> = rows
+                let project_moves: Vec<(TaskId, Option<ProjectId>)> = rows
                     .values()
                     .filter(|task| task.parent_task_id.is_some())
                     .map(|task| {
@@ -121,7 +125,7 @@ pub fn optimistic_task_rows(
                     dead_code,
                     reason = "required so only confirmed moveTask results take this branch"
                 )]
-                operation_id: String,
+                operation_id: OperationId,
                 tasks: Vec<TaskRow>,
             }
             if let Some(ref result) = entry.result
@@ -169,21 +173,28 @@ pub fn optimistic_task_rows(
         let Some(obj) = mutation.payload.as_object() else {
             continue;
         };
-        let Some(id) = obj.get("id").and_then(Value::as_str) else {
+        let Some(id) = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<TaskId>().ok())
+        else {
             continue;
         };
         if mutation.mutation_type == CREATE_TASK_MUTATION {
-            if !rows.contains_key(id) {
+            if !rows.contains_key(&id) {
                 let title = obj
                     .get("title")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let status_id = obj
+                let Some(status_id) = obj
                     .get("statusId")
                     .and_then(Value::as_str)
-                    .unwrap_or(default_status_id.as_str())
-                    .to_owned();
+                    .and_then(|id| id.parse().ok())
+                    .or_else(|| default_status_id.clone())
+                else {
+                    continue;
+                };
                 let priority = obj
                     .get("priority")
                     .and_then(Value::as_str)
@@ -192,7 +203,7 @@ pub fn optimistic_task_rows(
                 let owner_id = obj
                     .get("ownerId")
                     .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
+                    .and_then(|id| id.parse().ok());
                 let due_date = obj
                     .get("dueDate")
                     .and_then(Value::as_str)
@@ -207,28 +218,8 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let parent_task_id = obj
-                    .get("parentTaskId")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-                let before_task_id = obj.get("beforeTaskId").and_then(Value::as_str);
-                let sub_task_order_key = match parent_task_id.as_deref() {
-                    None => None,
-                    Some(pid) => {
-                        let empty = HashSet::new();
-                        let sibs = task_siblings(rows.values(), pid, &empty);
-                        order_task_insertion(&sibs, 1, before_task_id)
-                            .or_else(|| order_task_insertion(&sibs, 1, None))
-                            .and_then(|mut keys| keys.pop())
-                    }
-                };
-                let project_id = match parent_task_id.as_deref() {
-                    None => obj
-                        .get("projectId")
-                        .and_then(Value::as_str)
-                        .map(ToOwned::to_owned),
-                    Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
-                };
+                let (parent_task_id, sub_task_order_key, project_id) =
+                    new_task_position(obj, &rows);
                 let first = rows
                     .values()
                     .filter(|task| task.deleted_at.is_none())
@@ -236,9 +227,9 @@ pub fn optimistic_task_rows(
                     .min();
                 let manual_order_key = leading_manual_order_key(first);
                 rows.insert(
-                    id.to_owned(),
+                    id.clone(),
                     TaskRow {
-                        id: id.to_owned(),
+                        id: id.clone(),
                         number: None,
                         identifier: None,
                         title,
@@ -262,7 +253,7 @@ pub fn optimistic_task_rows(
                                     .collect()
                             })
                             .unwrap_or_default(),
-                        created_by: account_id.to_owned(),
+                        created_by: account_id.to_string(),
                         created_at: entry.queued_at,
                         updated_at: entry.queued_at,
                         deleted_at: None,
@@ -270,47 +261,87 @@ pub fn optimistic_task_rows(
                     },
                 );
             }
-        } else if let Some(current) = rows.get_mut(id)
+        } else if let Some(current) = rows.get_mut(&id)
             && current.deleted_at.is_none()
         {
-            if let Some(title) = obj.get("title").and_then(Value::as_str) {
-                title.clone_into(&mut current.title);
-            }
-            if let Some(status_id) = obj.get("statusId").and_then(Value::as_str) {
-                status_id.clone_into(&mut current.status_id);
-            }
-            if let Some(priority) = obj
-                .get("priority")
-                .and_then(Value::as_str)
-                .and_then(TaskPriority::parse)
-            {
-                current.priority = priority;
-            }
-            if let Some(owner_val) = obj.get("ownerId") {
-                current.owner_id = owner_val.as_str().map(ToOwned::to_owned);
-            }
-            if let Some(due_val) = obj.get("dueDate") {
-                current.due_date = due_val.as_str().map(ToOwned::to_owned);
-            }
-            if let Some(proj_val) = obj.get("projectId") {
-                current.project_id = proj_val.as_str().map(ToOwned::to_owned);
-            }
-            current.updated_at = entry.queued_at;
+            apply_task_update(current, obj, entry.queued_at);
         }
     }
 
     rows.into_values().collect()
 }
 
+fn new_task_position(
+    obj: &serde_json::Map<String, Value>,
+    rows: &HashMap<TaskId, TaskRow>,
+) -> (Option<TaskId>, Option<String>, Option<ProjectId>) {
+    let parent_task_id = obj
+        .get("parentTaskId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok());
+    let before_task_id = obj
+        .get("beforeTaskId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok());
+    let sub_task_order_key = match parent_task_id.as_ref() {
+        None => None,
+        Some(pid) => {
+            let empty = HashSet::new();
+            let sibs = task_siblings(rows.values(), pid, &empty);
+            order_task_insertion(&sibs, 1, before_task_id.as_ref())
+                .or_else(|| order_task_insertion(&sibs, 1, None))
+                .and_then(|mut keys| keys.pop())
+        }
+    };
+    let project_id = match parent_task_id.as_ref() {
+        None => obj
+            .get("projectId")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse().ok()),
+        Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
+    };
+    (parent_task_id, sub_task_order_key, project_id)
+}
+
+fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>, queued_at: i64) {
+    if let Some(title) = obj.get("title").and_then(Value::as_str) {
+        title.clone_into(&mut current.title);
+    }
+    if let Some(id) = obj
+        .get("statusId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok())
+    {
+        current.status_id = id;
+    }
+    if let Some(priority) = obj
+        .get("priority")
+        .and_then(Value::as_str)
+        .and_then(TaskPriority::parse)
+    {
+        current.priority = priority;
+    }
+    if let Some(owner_val) = obj.get("ownerId") {
+        current.owner_id = owner_val.as_str().and_then(|id| id.parse().ok());
+    }
+    if let Some(due_val) = obj.get("dueDate") {
+        current.due_date = due_val.as_str().map(ToOwned::to_owned);
+    }
+    if let Some(proj_val) = obj.get("projectId") {
+        current.project_id = proj_val.as_str().and_then(|id| id.parse().ok());
+    }
+    current.updated_at = queued_at;
+}
+
 /// Applies optimistic comment overlay (matches `optimisticTaskComments`).
 pub fn optimistic_task_comments(
     comments: Vec<TaskComment>,
     entries: &[OutboxEntry],
-    task_id: &str,
-    account_id: &str,
+    task_id: &TaskId,
+    account_id: &AccountId,
 ) -> Vec<TaskComment> {
-    let mut order: Vec<String> = Vec::with_capacity(comments.len());
-    let mut rows: HashMap<String, TaskComment> = HashMap::with_capacity(comments.len());
+    let mut order: Vec<TaskCommentId> = Vec::with_capacity(comments.len());
+    let mut rows: HashMap<TaskCommentId, TaskComment> = HashMap::with_capacity(comments.len());
     for comment in comments {
         order.push(comment.id.clone());
         rows.insert(comment.id.clone(), comment);
@@ -323,10 +354,14 @@ pub fn optimistic_task_comments(
         let Some(obj) = mutation.payload.as_object() else {
             continue;
         };
-        if obj.get("taskId").and_then(Value::as_str) != Some(task_id) {
+        if obj.get("taskId").and_then(Value::as_str) != Some(task_id.as_str()) {
             continue;
         }
-        let Some(id) = obj.get("id").and_then(Value::as_str) else {
+        let Some(id) = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<TaskCommentId>().ok())
+        else {
             continue;
         };
         if let Some(ref result) = entry.result
@@ -339,17 +374,17 @@ pub fn optimistic_task_comments(
             rows.insert(confirmed.id.clone(), confirmed);
             continue;
         }
-        if !rows.contains_key(id) {
+        if !rows.contains_key(&id) {
             let body = obj
                 .get("body")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            order.push(id.to_owned());
+            order.push(id.clone());
             rows.insert(
-                id.to_owned(),
+                id.clone(),
                 TaskComment {
-                    id: id.to_owned(),
+                    id: id.clone(),
                     task_id: task_id.to_owned(),
                     body,
                     author_id: account_id.to_owned(),
@@ -365,9 +400,9 @@ pub fn optimistic_task_comments(
 }
 
 /// Resolves effective project ID walking parent tasks while guarding cycles (`effectiveTaskProjectId`).
-pub fn effective_task_project_id<F>(task: &TaskRow, mut find_parent: F) -> Option<String>
+pub fn effective_task_project_id<F>(task: &TaskRow, mut find_parent: F) -> Option<ProjectId>
 where
-    F: FnMut(&str) -> Option<TaskRow>,
+    F: FnMut(&TaskId) -> Option<TaskRow>,
 {
     let mut visited = HashSet::new();
     let mut current = task.clone();
@@ -390,7 +425,7 @@ pub fn select_task_rows(
     tasks: Vec<TaskRow>,
     statuses: &[TaskStatusRow],
     filters: &TaskFilters,
-    account_id: &str,
+    account_id: &AccountId,
 ) -> Vec<TaskRow> {
     let effective_statuses: Vec<TaskStatusRow> = if statuses.is_empty() {
         default_task_statuses()
@@ -409,7 +444,7 @@ pub fn select_task_rows(
 
     let owner_filter: Option<Option<&str>> = filters.owner.as_deref().map(|raw| {
         if raw == "me" {
-            Some(account_id)
+            Some(account_id.as_str())
         } else if raw == "unassigned" {
             None
         } else {
@@ -445,7 +480,7 @@ pub fn select_task_rows(
             continue;
         }
         if let Some(expected_owner) = owner_filter
-            && task.owner_id.as_deref() != expected_owner
+            && task.owner_id.as_ref().map(AccountId::as_str) != expected_owner
         {
             continue;
         }

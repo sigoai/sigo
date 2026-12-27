@@ -1,0 +1,22 @@
+[package]
+name = "sigo-live-preview-client"
+description = "Live Preview session lifecycle and window state."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sigo-environment-client = { workspace = true }
+sigo-service-client = { workspace = true }
+sigo-types = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }

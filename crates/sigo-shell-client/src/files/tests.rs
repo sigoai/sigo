@@ -11,8 +11,35 @@ use tokio::sync::mpsc;
 use sigo_types::time::FakeClock;
 
 use super::*;
+use std::sync::Mutex;
 
 mod snapshots;
+
+#[test]
+fn empty_rail_and_peek_keep_the_desktop_string_contract() {
+    let rail = serde_json::to_value(FilesRailSlice::default()).unwrap();
+    assert_eq!(
+        (
+            rail["environmentId"].as_str(),
+            rail["coreId"].as_str(),
+            rail["spaceId"].as_str()
+        ),
+        (Some(""), Some(""), Some(""))
+    );
+    let peek = serde_json::to_value(FilePeekSlice::default()).unwrap();
+    assert_eq!(
+        (peek["environmentId"].as_str(), peek["coreId"].as_str()),
+        (Some(""), Some(""))
+    );
+    assert_eq!(
+        serde_json::from_value::<FilesRailSlice>(rail).unwrap(),
+        FilesRailSlice::default()
+    );
+    assert_eq!(
+        serde_json::from_value::<FilePeekSlice>(peek).unwrap(),
+        FilePeekSlice::default()
+    );
+}
 
 struct FakeWatchStream {
     rx: mpsc::UnboundedReceiver<FilesWatchEvent>,
@@ -146,6 +173,7 @@ struct FakeFilesPort {
     read_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// Query and limit of every search.
     search_calls: Mutex<Vec<(String, Option<u32>)>>,
+    search_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// What Host says about all matches of a search: how many, and whether it left some out.
     search_total: Mutex<(u64, bool)>,
     root_kind: Mutex<FilesRootKindInfo>,
@@ -172,6 +200,7 @@ impl FakeFilesPort {
             extra_file: Mutex::default(),
             read_gate: Mutex::default(),
             search_calls: Mutex::default(),
+            search_gate: Mutex::default(),
             search_total: Mutex::new((1, false)),
             root_kind: Mutex::new(FilesRootKindInfo::Git),
             on_remote_machine: AtomicBool::new(false),
@@ -254,8 +283,8 @@ impl ShellFilesPort for FakeFilesPort {
     fn open_root_for_space<'a>(
         &'a self,
         _files_target: &'a FilesTarget,
-        _space_id: &'a str,
-        _operation_id: &'a str,
+        _space_id: &'a SpaceId,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>> {
         Box::pin(async {
             self.check()?;
@@ -267,7 +296,7 @@ impl ShellFilesPort for FakeFilesPort {
         &'a self,
         _files_target: &'a FilesTarget,
         path: &'a str,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.check()?;
@@ -283,7 +312,7 @@ impl ShellFilesPort for FakeFilesPort {
         _source: &'a FilesTerminalSource,
         target: &'a FilesTerminalTarget,
         _mode: FilesTerminalResolveModeInfo,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.check()?;
@@ -300,7 +329,7 @@ impl ShellFilesPort for FakeFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<ListDirInfo, EnvironmentClientError>> {
         Box::pin(async move {
             self.list_calls.lock().unwrap().push(path.to_owned());
@@ -359,7 +388,7 @@ impl ShellFilesPort for FakeFilesPort {
         path: &'a str,
         max_bytes: Option<u64>,
         _purpose: FilesReadPurpose,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>> {
         Box::pin(async move {
             let text = self.text.lock().unwrap().clone();
@@ -398,7 +427,7 @@ impl ShellFilesPort for FakeFilesPort {
         &'a self,
         root: &'a str,
         path: &'a str,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>> {
         Box::pin(async move {
             self.check_only("read-diff")?;
@@ -431,8 +460,8 @@ impl ShellFilesPort for FakeFilesPort {
     fn watch_files<'a>(
         &'a self,
         root: &'a str,
-        _operation_id: &'a str,
-        _session_id: &'a str,
+        _operation_id: &'a OperationId,
+        _session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             let (tx, rx) = mpsc::unbounded_channel();
@@ -454,8 +483,8 @@ impl ShellFilesPort for FakeFilesPort {
     fn watch_changes<'a>(
         &'a self,
         _root: &'a str,
-        _operation_id: &'a str,
-        _session_id: &'a str,
+        _operation_id: &'a OperationId,
+        _session_id: &'a FilesSessionId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             let (tx, rx) = mpsc::unbounded_channel();
@@ -472,11 +501,15 @@ impl ShellFilesPort for FakeFilesPort {
         root: &'a str,
         query: &'a str,
         limit: Option<u32>,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
             let call = (query.to_owned(), limit);
             self.search_calls.lock().unwrap().push(call);
+            let gate = self.search_gate.lock().unwrap().take();
+            if let Some(gate) = gate {
+                gate.notified().await;
+            }
             let (total_matches, truncated) = *self.search_total.lock().unwrap();
             Ok::<Box<dyn FilesSearchStreamPort>, _>(Box::new(FakeSearchStream {
                 batches: vec![FilesSearchBatchInfo {
@@ -499,7 +532,7 @@ impl ShellFilesPort for FakeFilesPort {
 
     fn set_open_files<'a>(
         &'a self,
-        _session_id: &'a str,
+        _session_id: &'a FilesSessionId,
         _root: &'a str,
         paths: &'a [String],
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
@@ -512,7 +545,7 @@ impl ShellFilesPort for FakeFilesPort {
 
     fn cancel_operation<'a>(
         &'a self,
-        _operation_id: &'a str,
+        _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
         Box::pin(async { Ok(true) })
     }
@@ -564,7 +597,7 @@ fn projection_with(
         is_local,
     });
     Arc::new(FilesProjection::new(
-        "sess-1",
+        FilesSessionId::from_static("sess-1"),
         connector,
         snapshots,
         clock,
@@ -589,11 +622,15 @@ async fn settle() {
 }
 
 fn target() -> FilesTarget {
-    FilesTarget::parse("env-1", "core-1").unwrap()
+    FilesTarget::new(
+        EnvironmentId::from_static("env-1"),
+        CoreId::from_static("core-1"),
+    )
+    .unwrap()
 }
 
 async fn open_rail(proj: &Arc<FilesProjection>) {
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     until("the rail lists the root", || {
         !proj.files_rail_snapshot().entries.is_empty()
     })
@@ -700,6 +737,27 @@ async fn the_rail_is_lazy_and_leaves_no_subscription_when_it_closes() {
     settle().await;
     assert_eq!(port.watches(), (1, 0));
     assert_eq!(port.active_changes_streams.load(Ordering::Acquire), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_old_search_cannot_publish_into_a_new_space_with_the_same_query() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    proj.set_filter_open(true);
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *port.search_gate.lock().unwrap() = Some(Arc::clone(&gate));
+    let pending = Arc::clone(&proj);
+    let query = tokio::spawn(async move { pending.set_filter_query("rail").await.unwrap() });
+    until("old search is pending", || {
+        port.search_gate.lock().unwrap().is_none()
+    })
+    .await;
+    proj.open_rail(&target(), &SpaceId::from_static("space-2"));
+    settle().await;
+    gate.notify_one();
+    query.await.unwrap();
+    assert_eq!(proj.files_rail_snapshot().filter_total_matches, None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -930,7 +988,7 @@ async fn files_opened_while_the_computer_is_away_load_when_it_is_back() {
     let port = FakeFilesPort::new();
     port.offline.store(true, Ordering::Release);
     let proj = projection(&port, true);
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     let (_, pane) = open_pane(&proj, "b.rs");
     settle().await;
     assert!(proj.files_rail_snapshot().offline);
@@ -1061,7 +1119,8 @@ async fn opens_file_peek_from_rail_terminal_link_and_chat_card() {
         raw_value: "src/files/FilesRail.tsx:14".into(),
         directory_uri: "file:///Users/dev/sigo/apps/desktop".into(),
     };
-    let source = FilesTerminalSource::parse(target(), "term-1").unwrap();
+    let source =
+        FilesTerminalSource::new(target(), sigo_types::id::TerminalId::from_static("term-1"));
     proj.open_file_from_terminal_link(
         source,
         link,
@@ -1179,7 +1238,7 @@ async fn host_refusals_become_error_states_with_a_next_step() {
     *port.refuse_with.lock().unwrap() = Some("unavailable");
     let proj = projection(&port, false);
 
-    proj.open_rail(&target(), "space-1");
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
     settle().await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.open && !rail.loading && !rail.offline && rail.entries.is_empty());
@@ -1194,7 +1253,8 @@ async fn host_refusals_become_error_states_with_a_next_step() {
     assert_eq!(pane.error.as_deref(), Some(shown));
     assert!(!pane.can_open_externally);
 
-    let source = FilesTerminalSource::parse(target(), "term-1").unwrap();
+    let source =
+        FilesTerminalSource::new(target(), sigo_types::id::TerminalId::from_static("term-1"));
     let link = FilesTerminalTarget {
         value: String::from("/repo/a.rs"),
         ..FilesTerminalTarget::default()
@@ -1325,8 +1385,12 @@ async fn another_core_never_shows_the_previous_tree() {
     let proj = projection(&port, true);
     open_rail(&proj).await;
     *port.refuse_with.lock().unwrap() = Some("root_not_found");
-    let machine = FilesTarget::parse("env-1", "machine-1").unwrap();
-    proj.open_rail(&machine, "space-1");
+    let machine = FilesTarget::new(
+        EnvironmentId::from_static("env-1"),
+        CoreId::from_static("machine-1"),
+    )
+    .unwrap();
+    proj.open_rail(&machine, &SpaceId::from_static("space-1"));
     settle().await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.entries.is_empty() && rail.root_handle.is_empty());
@@ -1570,7 +1634,8 @@ async fn markdown_opens_as_an_article_and_at_a_line_as_its_source() {
     open_peek(&proj, "README.md").await;
     assert_eq!(proj.file_peek_snapshot().view_mode, "preview");
     for (line, mode) in [(None, "preview"), (Some(14), "file")] {
-        let source = FilesTerminalSource::parse(target(), "t1").unwrap();
+        let source =
+            FilesTerminalSource::new(target(), sigo_types::id::TerminalId::from_static("t1"));
         let link = FilesTerminalTarget {
             kind: FilesTerminalTargetKind::Relative,
             value: "README.md".into(),

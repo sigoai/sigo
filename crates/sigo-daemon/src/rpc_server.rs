@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -13,32 +13,24 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_platform::fd::adopt_inherited_fd;
 
 use tokio::net::UnixListener;
-use tokio::sync::oneshot;
 #[cfg(test)]
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use sigo_access::{AccessManager, SessionCaller};
-use sigo_protocol::environment::v1::PrepareRestartResponse;
+pub(crate) use sigo_environment::RestartRequest;
 
-use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::peer::{PeerCredentials, identify_unix_peer};
-use crate::relay_link::RelayState;
 use crate::rpc_router::DaemonRouter;
-use crate::runtime_supervisor::RuntimeSupervisor;
-use sigo_host_core::{
+use sigo_host_state::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
 use sigo_inbox::InboxService;
-
-/// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
-pub(crate) struct RestartRequest {
-    pub next_executable: Option<String>,
-    pub reply: oneshot::Sender<Result<PrepareRestartResponse, RestartError>>,
-}
+use sigo_relay_host::RelayState;
+use sigo_runtime_supervisor::RuntimeSupervisor;
 
 /// Narrow host-owned runtime context shared by the transport layers, supervisor, and
 /// Relay/loopback adapters. Domain services receive their own constructor-injected dependencies
@@ -51,13 +43,7 @@ pub(crate) struct HostRuntime {
     pub access: AccessManager,
     pub inbox: InboxService,
     pub runtime: RuntimeSupervisor,
-    pub explainer_outbox: Arc<OnceLock<crate::explainer_outbox::ExplainerOutbox>>,
-}
-
-impl HostRuntime {
-    pub(crate) fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
-        self.explainer_outbox.get().cloned()
-    }
+    pub explainer_outbox: Option<sigo_explainers::ExplainerOutbox>,
 }
 
 /// Handle that cancels and drains active local Unix client sessions after a planned restart

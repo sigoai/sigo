@@ -18,7 +18,6 @@ use sigo_bots::{BotsRpc, BotsServiceState};
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_host_core::EnvironmentStore;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, BotsServiceServer,
     CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotTaskRequest, GetBotInboxRequest,
@@ -90,12 +89,6 @@ impl Drop for IsolatedCore {
             .env("XDG_STATE_HOME", &self.core_dir)
             .output();
     }
-}
-
-fn write_core_selection(state_dir: &Path, socket: &Path) {
-    EnvironmentStore::new(state_dir)
-        .save_core_selection(&socket.to_string_lossy())
-        .unwrap();
 }
 
 async fn poll_until<F, Fut, T>(timeout: Duration, mut f: F) -> T
@@ -194,7 +187,6 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
     }
 
     let core = IsolatedCore::start(hc_bin, &root);
-    write_core_selection(&state_dir, &core.socket);
 
     let activity = FakeActivity::new();
     let state = open_state(
@@ -203,7 +195,9 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
         Some("Test Mac"),
         &activity,
         Some(clock()),
-    );
+        common::SavedSocket(Some(core.socket.clone())),
+    )
+    .await;
     let (bots, client_session, revocation, dispatch) = start_rpc(&state);
 
     // 1. Create Bot "Iris".
@@ -284,7 +278,7 @@ sys.exit(0)
 
     // Verify active lease blocks idle exit while run is live!
     assert!(activity.active_leases() >= 1);
-    assert!(state.has_pending_durable_work().unwrap());
+    assert!(state.has_pending_durable_work().await.unwrap());
 
     // 4. Wait for DelegatedAnswer + Question DecisionCard.
     let (del_id, question_card_id) = poll_until(Duration::from_secs(15), || {
@@ -416,7 +410,7 @@ sys.exit(0)
     client_session.close("restarting runtime");
     drop(bots);
     state.shutdown();
-    state.close();
+    state.close().await;
     drop(state);
 
     // Start fresh Runtime instance against the same `state_dir`!
@@ -426,7 +420,9 @@ sys.exit(0)
         Some("Test Mac"),
         &activity,
         Some(clock()),
-    );
+        common::SavedSocket(Some(core.socket.clone())),
+    )
+    .await;
     let (bots2, client_session2, revocation2, dispatch2) = start_rpc(&state2);
 
     // Approve Guardrail after restart -> verifies recovered supervisor routes `"y"` and finishes task!
@@ -509,7 +505,7 @@ sys.exit(0)
     assert_eq!(policy_resp.bot.unwrap().autonomy_level, "ask_everything");
 
     // Once all runs finished, Runtime returns to idle (`pending=false, active_leases=0`).
-    assert!(!state2.has_pending_durable_work().unwrap());
+    assert!(!state2.has_pending_durable_work().await.unwrap());
     assert_eq!(activity.active_leases(), 0);
 
     let _ = revocation2.send(true);
@@ -517,7 +513,7 @@ sys.exit(0)
     client_session2.close("done");
     drop(bots2);
     state2.shutdown();
-    state2.close();
+    state2.close().await;
     drop(state2);
     drop(core);
     let _ = fs::remove_dir_all(&root);

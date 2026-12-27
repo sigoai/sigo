@@ -74,6 +74,19 @@ impl InstanceLock {
         Err(StoreError::LockUnidentified)
     }
 
+    /// Lock contention and SQLite recovery must not block the daemon executor.
+    pub async fn acquire_async(state_dir: &Path, host: &str) -> Result<AcquireOutcome, StoreError> {
+        let state_dir = state_dir.to_owned();
+        let host = host.to_owned();
+        tokio::task::spawn_blocking(move || Self::acquire(&state_dir, &host))
+            .await
+            .map_err(|_| StoreError::LockUnidentified)?
+    }
+
+    pub async fn release_async(mut self) {
+        let _ = tokio::task::spawn_blocking(move || self.release()).await;
+    }
+
     pub fn holder(&self) -> &HolderRecord {
         &self.holder
     }
@@ -95,6 +108,14 @@ impl Drop for InstanceLock {
     fn drop(&mut self) {
         self.release();
     }
+}
+
+/// Inspect the instance lock off the executor, including SQLite recovery and retries.
+pub async fn read_instance_holder_async(
+    state_dir: &Path,
+) -> Result<Option<HolderRecord>, StoreError> {
+    let state_dir = state_dir.to_owned();
+    crate::run_sqlite_async(move || read_instance_holder(&state_dir, false)).await?
 }
 
 /// Reads the live instance lock holder without taking ownership of the lock.

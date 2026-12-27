@@ -1,3 +1,4 @@
+use sigo_types::id::{ChatRowId, ChatSendId, CliSessionId, IdError};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -11,24 +12,28 @@ const CLOCK_JITTER_MS: i64 = 1_000;
 /// One row of a Chat: `json` is its `sigo.chat.v1.ChatRow`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatRow {
-    pub id: Arc<str>,
+    pub id: ChatRowId,
     pub json: Arc<str>,
     /// The Send a `you` row came from; empty on every other row.
-    pub(crate) send_id: String,
+    pub(crate) send_id: Option<ChatSendId>,
 }
 
-impl From<pb::ChatRow> for ChatRow {
-    fn from(row: pb::ChatRow) -> Self {
+impl TryFrom<pb::ChatRow> for ChatRow {
+    type Error = IdError;
+
+    fn try_from(row: pb::ChatRow) -> Result<Self, Self::Error> {
         let json = json(&row).into();
         let send_id = match row.kind {
-            Some(pb::chat_row::Kind::You(you)) => you.send_id,
-            _ => String::new(),
+            Some(pb::chat_row::Kind::You(you)) if !you.send_id.is_empty() => {
+                Some(you.send_id.parse()?)
+            }
+            _ => None,
         };
-        Self {
-            id: row.id.into(),
+        Ok(Self {
+            id: row.id.parse()?,
             json,
             send_id,
-        }
+        })
     }
 }
 
@@ -44,7 +49,8 @@ pub(crate) fn json<T: Serialize>(value: &T) -> String {
 pub(crate) struct ChatState {
     pub(crate) agent: String,
     pub(crate) agent_name: String,
-    pub(crate) conversation: String,
+    #[serde(serialize_with = "serialize_conversation")]
+    pub(crate) conversation: Option<CliSessionId>,
     /// Handed on beside the rest, so that a status change does not redraw them.
     #[serde(skip)]
     pub(crate) rows: Arc<[ChatRow]>,
@@ -57,14 +63,26 @@ pub(crate) struct ChatState {
     pub(crate) clock: i64,
 }
 
+#[expect(clippy::ref_option, reason = "Serde passes the field by reference")]
+fn serialize_conversation<S: serde::Serializer>(
+    conversation: &Option<CliSessionId>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(conversation.as_ref().map_or("", CliSessionId::as_str))
+}
+
+fn parse_rows(rows: Vec<pb::ChatRow>) -> Result<Vec<ChatRow>, IdError> {
+    rows.into_iter().map(ChatRow::try_from).collect()
+}
+
 /// One update applied, exactly as `applyChatUpdate` in `contexts/conversations` does it: `changed`
 /// adds rows at the end and replaces rows by id, `full` starts over. The same recorded updates
 /// test both.
 pub(crate) fn apply(
-    state: Option<ChatState>,
+    state: &mut Option<ChatState>,
     response: pb::ChatServiceWatchResponse,
     received_at: i64,
-) -> Option<ChatState> {
+) -> Result<(), IdError> {
     let read = response.now.saturating_sub(received_at);
     let clock = state
         .as_ref()
@@ -73,26 +91,23 @@ pub(crate) fn apply(
         .unwrap_or(read);
     match response.update {
         Some(Update::Changed(changed)) => {
-            let mut state = state?;
+            let Some(state) = state else { return Ok(()) };
             if !changed.added.is_empty() || !changed.replaced.is_empty() {
-                let mut replaced: HashMap<Arc<str>, ChatRow> = changed
-                    .replaced
+                let mut replaced: HashMap<ChatRowId, ChatRow> = parse_rows(changed.replaced)?
                     .into_iter()
-                    .map(ChatRow::from)
-                    .map(|row| (Arc::clone(&row.id), row))
+                    .map(|row| (row.id.clone(), row))
                     .collect();
                 state.rows = state
                     .rows
                     .iter()
                     .map(|row| replaced.remove(&row.id).unwrap_or_else(|| row.clone()))
-                    .chain(changed.added.into_iter().map(ChatRow::from))
+                    .chain(parse_rows(changed.added)?)
                     .collect();
             }
             if let Some(status) = changed.status {
                 state.status = status;
             }
             state.clock = clock;
-            Some(state)
         }
         Some(Update::Full(pb::ChatFull {
             agent,
@@ -103,12 +118,18 @@ pub(crate) fn apply(
             status: Some(status),
             may_type,
         })) => {
-            let rows = rows.into_iter().map(ChatRow::from);
+            let conversation = if conversation.is_empty() {
+                None
+            } else {
+                Some(conversation.parse()?)
+            };
+            let rows = parse_rows(rows)?.into_iter();
             // Older rows this device loaded stay when the new rows go on from them, so a reconnect
             // keeps the reader's place. A watch for the status only brings no rows and says that
             // there are older ones: all the rows here stay.
             let mut rows = rows.peekable();
             let kept = state
+                .take()
                 .filter(|state| state.conversation == conversation)
                 .and_then(|state| {
                     let at = match rows.peek() {
@@ -125,7 +146,7 @@ pub(crate) fn apply(
                 ),
                 None => (rows.collect(), older),
             };
-            Some(ChatState {
+            *state = Some(ChatState {
                 agent,
                 agent_name,
                 conversation,
@@ -134,24 +155,27 @@ pub(crate) fn apply(
                 status,
                 may_type,
                 clock,
-            })
+            });
         }
-        _ => state,
+        _ => {}
     }
+    Ok(())
 }
 
 /// Rows read with `ReadOlder`, put before the ones shown.
-pub(crate) fn prepend_older(state: &mut ChatState, older: pb::ChatServiceReadOlderResponse) {
-    let loaded: HashSet<&str> = state.rows.iter().map(|row| &*row.id).collect();
-    let rows = older
-        .rows
+pub(crate) fn prepend_older(
+    state: &mut ChatState,
+    older: pb::ChatServiceReadOlderResponse,
+) -> Result<(), IdError> {
+    let loaded: HashSet<&ChatRowId> = state.rows.iter().map(|row| &row.id).collect();
+    let rows = parse_rows(older.rows)?
         .into_iter()
-        .filter(|row| !loaded.contains(row.id.as_str()))
-        .map(ChatRow::from)
+        .filter(|row| !loaded.contains(&row.id))
         .chain(state.rows.iter().cloned())
         .collect();
     state.rows = rows;
     state.older = older.older;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -176,7 +200,7 @@ mod tests {
                 .decode(step["message"].as_str().unwrap())
                 .unwrap();
             let update = pb::ChatServiceWatchResponse::decode(message.as_slice()).unwrap();
-            state = apply(state, update, 0);
+            apply(&mut state, update, 0).unwrap();
             let rows: Vec<String> = state
                 .iter()
                 .flat_map(|state| state.rows.iter())
@@ -214,8 +238,9 @@ mod tests {
             id: id.to_owned(),
             ..pb::ChatRow::default()
         };
-        let mut state = apply(
-            None,
+        let mut state = None;
+        apply(
+            &mut state,
             pb::ChatServiceWatchResponse {
                 now: 5_000,
                 update: Some(Update::Full(pb::ChatFull {
@@ -228,6 +253,7 @@ mod tests {
             2_000,
         )
         .unwrap();
+        let mut state = state.unwrap();
         assert_eq!(state.clock, 3_000);
         prepend_older(
             &mut state,
@@ -235,10 +261,30 @@ mod tests {
                 rows: vec![row("a"), row("b"), row("c")],
                 older: false,
             },
-        );
-        let ids: Vec<&str> = state.rows.iter().map(|row| &*row.id).collect();
+        )
+        .unwrap();
+        let ids: Vec<&str> = state.rows.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c"]);
         assert!(!state.older);
+    }
+
+    #[test]
+    fn a_bad_row_rejects_the_whole_update() {
+        let row = |id: &str| pb::ChatRow {
+            id: id.to_owned(),
+            ..pb::ChatRow::default()
+        };
+        let update = pb::ChatServiceWatchResponse {
+            now: 0,
+            update: Some(Update::Full(pb::ChatFull {
+                rows: vec![row("good"), row("")],
+                status: Some(pb::ChatStatus::default()),
+                ..pb::ChatFull::default()
+            })),
+        };
+        let mut state = None;
+        assert!(apply(&mut state, update, 0).is_err());
+        assert!(state.is_none());
     }
 
     /// The views read this JSON as protobuf-es types, so a change of prost or serde must not move

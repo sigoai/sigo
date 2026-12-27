@@ -1,6 +1,5 @@
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot, WebSurfaceSnapshot } from "sigo-native";
-import { z } from "zod";
 
 import {
   makeFixtureLayoutSnapshot,
@@ -14,7 +13,7 @@ import {
 } from "../shortcuts/index.ts";
 import { itemRefForPaletteRow, itemRefForRoute, rowIdsForItemKeys } from "./palette-item-ref.ts";
 import {
-  buildPaletteQueryRequestJson,
+  buildPaletteQueryRequest,
   itemRefKey,
   loadPaletteFavorites,
   loadPaletteMemory,
@@ -78,7 +77,11 @@ function front(options: {
       ? web({ presentation: { kind: "page" }, activeRoute: options.page })
       : web({ presentation: { kind: "workbench" } }),
     settings: {
-      settingsOpen: options.settings !== undefined,
+      dialogs: {
+        settingsOpen: options.settings !== undefined,
+        newTerminalDialogOpen: false,
+        scratchOpen: false,
+      },
       settingsSection: options.settings ?? "",
     },
     signedIn: true,
@@ -99,28 +102,24 @@ function walk(places: readonly Parameters<typeof front>[0][], stored = "") {
 }
 
 function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForItemKeys>[1] = []) {
-  const request = z.object({ recentIds: z.array(z.string()) }).parse(
-    JSON.parse(
-      buildPaletteQueryRequestJson({
-        query: "",
-        stack: [],
-        actionsOpen: false,
-        quickSwitchPhase: "idle",
-        selectedId: "",
-        context: {
-          layout: undefined,
-          sidebarCollapsed: false,
-          rightPanel: NO_RIGHT_PANEL,
-        },
-        effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
-        memory: loadPaletteMemory(memoryJson),
-        favorites: loadPaletteFavorites(""),
-        webResults,
-        currentIds: [],
-        signedIn: true,
-      }),
-    ),
-  );
+  const request = buildPaletteQueryRequest({
+    query: "",
+    stack: [],
+    actionsOpen: false,
+    quickSwitchPhase: "idle",
+    selectedId: "",
+    context: {
+      layout: undefined,
+      sidebarCollapsed: false,
+      rightPanel: NO_RIGHT_PANEL,
+    },
+    effective: resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
+    memory: loadPaletteMemory(memoryJson),
+    favorites: loadPaletteFavorites(""),
+    webResults,
+    currentIds: [],
+    signedIn: true,
+  });
   return request.recentIds;
 }
 
@@ -226,7 +225,7 @@ test("the memory of a released app is read as it is and keeps every visit", () =
 test("a page is found by its link, also after a rename", () => {
   const visited = itemRefForRoute("/?workspaces=ws-1&project=old-name-0123456789ab");
   const page = {
-    kind: "project",
+    kind: "project" as const,
     id: "11111111-2222-4333-8444-555555555555",
     title: "New name",
     subtitle: "",

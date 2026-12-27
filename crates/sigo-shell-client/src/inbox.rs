@@ -15,6 +15,7 @@ use sigo_environment_client::{
     InboxFallbackTerminalInfo, InboxHandoffInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
     OperationApprovalInfo, OperationApprovalStateKind,
 };
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
 use crate::slices::{
     BotAvatarSlice, BotTaskTarget, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
@@ -41,9 +42,9 @@ const CANONICAL_AGENT_STATES: [&str; 5] = ["Needs you", "In progress", "Done", "
 /// Never derives an agent state from daemon catalog terminal `live` / `finished` status.
 #[must_use]
 pub fn agent_state_for_terminal(
-    inbox_entries: &BTreeMap<(String, String), InboxEntryDetail>,
-    core_id: &str,
-    terminal_id: &str,
+    inbox_entries: &BTreeMap<(CoreId, TerminalId), InboxEntryDetail>,
+    core_id: &CoreId,
+    terminal_id: &TerminalId,
 ) -> Option<String> {
     let entry = inbox_entry_for_terminal(inbox_entries, core_id, terminal_id)?;
     shown_agent_state(entry).map(str::to_owned)
@@ -51,9 +52,9 @@ pub fn agent_state_for_terminal(
 
 /// The Inbox entry of a terminal, on any core when `core_id` does not match.
 pub(crate) fn inbox_entry_for_terminal<'a>(
-    inbox_entries: &'a BTreeMap<(String, String), InboxEntryDetail>,
-    core_id: &str,
-    terminal_id: &str,
+    inbox_entries: &'a BTreeMap<(CoreId, TerminalId), InboxEntryDetail>,
+    core_id: &CoreId,
+    terminal_id: &TerminalId,
 ) -> Option<&'a InboxEntryDetail> {
     inbox_entries
         .get(&(core_id.to_owned(), terminal_id.to_owned()))
@@ -118,14 +119,14 @@ pub(crate) fn higher_agent_state(
 /// Per-Computer Inbox source passed into [`project_unified_inbox`].
 #[derive(Debug, Clone)]
 pub struct ComputerInboxSource<'a> {
-    pub environment_id: &'a str,
+    pub environment_id: &'a EnvironmentId,
     pub computer_name: &'a str,
     pub offline: bool,
     pub snapshot: &'a InboxSnapshotInfo,
     /// Bot tasks of this Computer. Empty while signed out.
     pub bot_tasks: &'a [BotInboxEntryInfo],
     /// Lookup from `(core_id, terminal_id)` to canonical Space display name.
-    pub space_names_by_terminal: &'a BTreeMap<(String, String), String>,
+    pub space_names_by_terminal: &'a BTreeMap<(CoreId, TerminalId), String>,
 }
 
 /// Options controlling Inbox collapse state.
@@ -406,11 +407,7 @@ pub fn project_unified_inbox(
         );
 
         for detail in &source.snapshot.entries {
-            let env_id = if detail.environment_id.is_empty() {
-                source.environment_id.to_owned()
-            } else {
-                detail.environment_id.clone()
-            };
+            let env_id = detail.environment_id.clone();
             let group = classify_group(detail);
             let state = shown_agent_state(detail).unwrap_or("Idle");
             let space_name = source
@@ -469,33 +466,35 @@ pub fn project_unified_inbox(
     }
 
     // One row of `Needs you` each: an agent that asks and also has requests to approve is one.
-    let asking: BTreeSet<(&str, &str, &str)> = all_prepared
+    let asking: BTreeSet<(&EnvironmentId, &CoreId, &TerminalId)> = all_prepared
         .iter()
         .filter(|entry| is_waiting(&entry.slice))
         .filter_map(|entry| match &entry.slice.target {
             InboxTarget::Terminal(terminal) => Some((
-                terminal.environment_id.as_str(),
-                terminal.core_id.as_str(),
-                terminal.terminal_id.as_str(),
+                &terminal.environment_id,
+                &terminal.core_id,
+                &terminal.terminal_id,
             )),
             InboxTarget::BotTask(_) => None,
         })
         .collect();
-    let approving: BTreeSet<(&str, &str, &str)> = sources
+    let mut other_approvals = 0;
+    let approving: BTreeSet<(&EnvironmentId, &CoreId, &TerminalId)> = sources
         .iter()
         .flat_map(|source| &source.snapshot.approvals)
         .filter(|approval| approval.state == OperationApprovalStateKind::Pending)
-        .map(|approval| {
-            (
-                approval.environment_id.as_str(),
-                approval.core_id.as_str(),
+        .filter_map(|approval| {
+            if let (Some(env), Some(core), Some(terminal)) = (
+                &approval.environment_id,
+                &approval.core_id,
+                &approval.terminal_id,
+            ) {
+                Some((env, core, terminal))
+            } else {
                 // A request from outside a terminal is a row of its own.
-                if approval.terminal_id.is_empty() {
-                    approval.id.as_str()
-                } else {
-                    approval.terminal_id.as_str()
-                },
-            )
+                other_approvals += 1;
+                None
+            }
         })
         .collect();
     let waiting_bot_tasks = all_prepared
@@ -505,7 +504,8 @@ pub fn project_unified_inbox(
         })
         .count();
     let needs_you_count =
-        u32::try_from(asking.union(&approving).count() + waiting_bot_tasks).unwrap_or(u32::MAX);
+        u32::try_from(asking.union(&approving).count() + waiting_bot_tasks + other_approvals)
+            .unwrap_or(u32::MAX);
 
     // Build parent-child nesting lookup across known keys.
     let known: BTreeSet<InboxTarget> = all_prepared
@@ -583,3 +583,5 @@ pub fn project_unified_inbox(
         handoff,
     }
 }
+
+pub mod actions;

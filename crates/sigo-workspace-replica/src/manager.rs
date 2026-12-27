@@ -1,6 +1,8 @@
 //! Resident Workspace replica manager: lazy SQLite store, credentials, and session bookkeeping.
 
-mod handlers;
+use crate::types::WorkspaceScopeKey;
+use sigo_types::id::WorkspaceId;
+pub(crate) mod handlers;
 mod sessions;
 
 use std::collections::HashMap;
@@ -11,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use sigo_service_client::pat::parse_personal_access_token;
-use sigo_service_client::workspaces::WORKSPACE_SYNC_CONTRACT_VERSION;
+use sigo_service_client::WORKSPACE_SYNC_CONTRACT_VERSION;
+use sigo_service_client::parse_personal_access_token;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::error::{ErrorKind, codes};
 use sigo_types::id::AccountId;
@@ -20,6 +22,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 use tokio::sync::{Notify, watch};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
@@ -49,13 +52,13 @@ pub(crate) enum CatalogRefreshOutcome {
 }
 
 pub(crate) struct LiveStreamEntry {
-    cancel_tx: watch::Sender<bool>,
+    cancel_tx: CancellationToken,
     caught_up: Arc<AtomicBool>,
 }
 
 pub(crate) struct LiveSession {
-    cancel_tx: watch::Sender<bool>,
-    streams: HashMap<String, LiveStreamEntry>,
+    cancel_tx: CancellationToken,
+    streams: HashMap<WorkspaceId, LiveStreamEntry>,
     catalog_synced: bool,
     roster_revision: Arc<AtomicU64>,
     idle_reset: Arc<Notify>,
@@ -63,16 +66,23 @@ pub(crate) struct LiveSession {
 
 impl LiveSession {
     fn abort_all(&mut self) {
-        let _ = self.cancel_tx.send(true);
+        self.cancel_tx.cancel();
         for (_, stream) in self.streams.drain() {
-            let _ = stream.cancel_tx.send(true);
+            stream.cancel_tx.cancel();
         }
     }
 }
 
 pub(crate) struct OutboxEntryState {
-    cancel_tx: watch::Sender<bool>,
+    cancel_tx: CancellationToken,
+    // Dropping the sender wakes mutation waiters on normal queue completion.
+    finished: watch::Sender<()>,
     wake: Arc<Notify>,
+}
+
+pub(crate) struct OutboxWait {
+    cancel: CancellationToken,
+    finished: watch::Receiver<()>,
 }
 
 pub(crate) struct ActiveScope {
@@ -83,16 +93,15 @@ pub(crate) struct ActiveScope {
 }
 
 pub(crate) struct CachedToken {
-    scope_key: String,
+    scope_key: WorkspaceScopeKey,
     account_id: AccountId,
 }
 
 pub(crate) struct ManagerState {
-    store: Option<WorkspaceReplicaStore>,
-    scopes: HashMap<String, ActiveScope>,
+    scopes: HashMap<WorkspaceScopeKey, ActiveScope>,
     /// Keyed by the SHA-256 digest of `[service, token]`.
     tokens: HashMap<String, CachedToken>,
-    generations: HashMap<String, u64>,
+    generations: HashMap<WorkspaceScopeKey, u64>,
     /// Services that refused this build's contract version, until one of their pulls succeeds.
     contract_mismatches: HashMap<String, SyncContractMismatch>,
 }
@@ -112,9 +121,9 @@ pub(crate) struct ManagerInner {
     idle_timeout: Duration,
     refresh_interval: Duration,
     service_deadline: Duration,
-    shutdown_tx: watch::Sender<bool>,
-    shutdown_rx: watch::Receiver<bool>,
+    shutdown: CancellationToken,
     state: Mutex<ManagerState>,
+    store: tokio::sync::Mutex<Option<WorkspaceReplicaStore>>,
 }
 
 impl WorkspaceReplicaManager {
@@ -122,6 +131,7 @@ impl WorkspaceReplicaManager {
         let Config {
             state_dir,
             tasks,
+            shutdown,
             clock,
             credential_port,
             account_link_port,
@@ -129,7 +139,6 @@ impl WorkspaceReplicaManager {
             refresh_interval,
             service_deadline,
         } = config;
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
         Self {
             inner: Arc::new(ManagerInner {
                 state_dir,
@@ -140,10 +149,9 @@ impl WorkspaceReplicaManager {
                 idle_timeout,
                 refresh_interval,
                 service_deadline,
-                shutdown_tx,
-                shutdown_rx,
+                shutdown,
+                store: tokio::sync::Mutex::new(None),
                 state: Mutex::new(ManagerState {
-                    store: None,
                     scopes: HashMap::new(),
                     tokens: HashMap::new(),
                     generations: HashMap::new(),
@@ -156,48 +164,34 @@ impl WorkspaceReplicaManager {
     /// Starts outbox senders at daemon boot ONLY if `workspace-replica.sqlite` already exists
     /// and contains pending outbox mutations; otherwise stays completely idle with zero DB handles.
     pub fn resume_pending_outboxes_at_boot(&self) {
-        let services = pending_services_if_exists(&self.inner.state_dir);
-        if services.is_empty() {
-            return;
-        }
         let Some(port) = self.inner.credential_port.clone() else {
             return;
         };
         let manager = self.clone();
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
-            for service in services {
-                if *manager.inner.shutdown_rx.borrow() {
+            for service in pending_services_if_exists(&manager.inner.state_dir).await {
+                if manager.inner.shutdown.is_cancelled() {
                     return;
                 }
                 let Ok(origin) = ServiceOrigin::parse(&service) else {
                     continue;
                 };
                 let origin_str = origin.as_str().to_owned();
-                let port_clone = Arc::clone(&port);
-                let saved = manager
-                    .inner
-                    .tasks
-                    .spawn_blocking(move || port_clone.read(&origin_str))
-                    .await
-                    .ok()
-                    .flatten();
+                let saved = port.read(&origin_str).await;
                 if let Some(saved) = saved
-                    && !*manager.inner.shutdown_rx.borrow()
+                    && !manager.inner.shutdown.is_cancelled()
                 {
-                    let Ok(account_id) = AccountId::try_from(saved.account_id) else {
-                        continue;
-                    };
                     let cred = ReplicaCredential {
                         scope: WorkspaceReplicaScope {
                             service: origin.as_str().to_owned(),
-                            account_id,
+                            account_id: saved.account_id,
                             receipt_id: Some(saved.receipt_id),
                         },
                         bearer: saved.bearer,
                     };
-                    if let Ok(store) = manager.ensure_store() {
-                        manager.ensure_outbox(&store, &cred);
+                    if let Ok(store) = manager.ensure_store().await {
+                        manager.ensure_outbox(&store, &cred).await;
                     }
                 }
             }
@@ -206,36 +200,40 @@ impl WorkspaceReplicaManager {
 
     /// Stops all active live subscriptions, outbox senders, and closes `workspace-replica.sqlite`.
     pub async fn shutdown(&self) {
-        let _ = self.inner.shutdown_tx.send(true);
-        let store = {
+        self.inner.shutdown.cancel();
+        {
             let mut guard = self.inner.state.lock_unpoisoned();
             for (_, mut scope) in guard.scopes.drain() {
                 if let Some(mut live) = scope.live.take() {
                     live.abort_all();
                 }
                 if let Some(outbox) = scope.outbox.take() {
-                    let _ = outbox.cancel_tx.send(true);
+                    outbox.cancel_tx.cancel();
                 }
             }
             guard.tokens.clear();
-            guard.store.take()
-        };
+        }
         self.inner.tasks.close();
         self.inner.tasks.wait().await;
+        let store = self.inner.store.lock().await.take();
         if let Some(store) = store {
-            store.close();
+            store.close().await;
         }
     }
 
-    fn ensure_store(&self) -> Result<WorkspaceReplicaStore, ReplicaError> {
-        let mut guard = self.inner.state.lock_unpoisoned();
-        if let Some(ref store) = guard.store {
+    async fn ensure_store(&self) -> Result<WorkspaceReplicaStore, ReplicaError> {
+        let mut guard = self.inner.store.lock().await;
+        if self.inner.shutdown.is_cancelled() {
+            return Err(ReplicaError::failed("Workspace replica is shutting down."));
+        }
+        if let Some(ref store) = *guard {
             return Ok(store.clone());
         }
         let store = WorkspaceReplicaStore::open_with_clock(
             &self.inner.state_dir,
             Arc::clone(&self.inner.clock),
         )
+        .await
         .map_err(|err| match err.migration_drift() {
             Some(drift) => ReplicaError::new(
                 ErrorKind::FailedPrecondition,
@@ -244,7 +242,7 @@ impl WorkspaceReplicaManager {
             ),
             None => ReplicaError::failed(format!("Workspace replica store error: {err}")),
         })?;
-        guard.store = Some(store.clone());
+        *guard = Some(store.clone());
         Ok(store)
     }
 
@@ -273,13 +271,13 @@ impl WorkspaceReplicaManager {
         }
     }
 
-    fn generation_of(&self, scope_key: &str) -> u64 {
+    fn generation_of(&self, scope_key: &WorkspaceScopeKey) -> u64 {
         let guard = self.inner.state.lock_unpoisoned();
         guard.generations.get(scope_key).copied().unwrap_or(0)
     }
 
-    fn link_matches(&self, scope: &WorkspaceReplicaScope) -> bool {
-        let Some(link) = self.inner.account_link_port.active_account_link() else {
+    async fn link_matches(&self, scope: &WorkspaceReplicaScope) -> bool {
+        let Some(link) = self.inner.account_link_port.active_account_link().await else {
             return true;
         };
         link.service == scope.service && link.account_id == scope.account_id
@@ -298,23 +296,14 @@ impl WorkspaceReplicaManager {
             let Some(port) = self.inner.credential_port.clone() else {
                 return Err(ReplicaError::sign_in_required());
             };
-            let service_for_read = service.clone();
-            let saved = self
-                .inner
-                .tasks
-                .spawn_blocking(move || port.read(&service_for_read))
-                .await
-                .ok()
-                .flatten();
+            let saved = port.read(&service).await;
             let Some(saved) = saved else {
                 return Err(ReplicaError::sign_in_required());
             };
-            let account_id = AccountId::try_from(saved.account_id)
-                .map_err(|_| ReplicaError::sign_in_required())?;
             return Ok(ReplicaCredential {
                 scope: WorkspaceReplicaScope {
                     service,
-                    account_id,
+                    account_id: saved.account_id,
                     receipt_id: Some(saved.receipt_id),
                 },
                 bearer: saved.bearer,
@@ -345,22 +334,21 @@ impl WorkspaceReplicaManager {
 
         let client = ServiceClient::with_timeout(origin, self.inner.service_deadline)
             .map_err(|_| ReplicaError::sign_in_required())?;
-        let mut shutdown = self.inner.shutdown_rx.clone();
+        let shutdown = self.inner.shutdown.clone();
         let session = tokio::select! {
             res = client.get_session(token_raw) => res,
-            _ = shutdown.wait_for(|&v| v) => return Err(ReplicaError::sign_in_required()),
+            () = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
         };
         let Ok(Some(session)) = session else {
             return Err(ReplicaError::sign_in_required());
         };
-        let account_id =
-            AccountId::try_from(session.user.id).map_err(|_| ReplicaError::sign_in_required())?;
+        let account_id = session.user.id;
         let scope = WorkspaceReplicaScope {
             service,
             account_id,
             receipt_id: None,
         };
-        if self.link_matches(&scope) {
+        if self.link_matches(&scope).await {
             let mut guard = self.inner.state.lock_unpoisoned();
             guard.tokens.insert(
                 token_key,
@@ -376,7 +364,7 @@ impl WorkspaceReplicaManager {
         })
     }
 
-    fn begin_scope_request(&self, credential: &ReplicaCredential) -> String {
+    fn begin_scope_request(&self, credential: &ReplicaCredential) -> WorkspaceScopeKey {
         let key = credential.scope.scope_key();
         let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(existing) = guard.scopes.get_mut(&key) {
@@ -387,7 +375,7 @@ impl WorkspaceReplicaManager {
                     live.abort_all();
                 }
                 if let Some(outbox) = existing.outbox.take() {
-                    let _ = outbox.cancel_tx.send(true);
+                    outbox.cancel_tx.cancel();
                 }
                 existing.credential = credential.clone();
             }
@@ -406,7 +394,7 @@ impl WorkspaceReplicaManager {
         key
     }
 
-    fn end_scope_request(&self, key: &str) {
+    fn end_scope_request(&self, key: &WorkspaceScopeKey) {
         let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(scope) = guard.scopes.get_mut(key) {
             scope.in_flight = scope.in_flight.saturating_sub(1);
@@ -419,7 +407,7 @@ impl WorkspaceReplicaManager {
         }
     }
 
-    fn forget_scope(&self, store: &WorkspaceReplicaStore, scope: &WorkspaceReplicaScope) {
+    async fn forget_scope(&self, store: &WorkspaceReplicaStore, scope: &WorkspaceReplicaScope) {
         let key = scope.scope_key();
         {
             let mut guard = self.inner.state.lock_unpoisoned();
@@ -430,12 +418,12 @@ impl WorkspaceReplicaManager {
                     live.abort_all();
                 }
                 if let Some(outbox) = existing.outbox.take() {
-                    let _ = outbox.cancel_tx.send(true);
+                    outbox.cancel_tx.cancel();
                 }
             }
             guard.tokens.retain(|_, v| v.scope_key != key);
         }
-        let _ = store.forget(scope);
+        let _ = store.forget(scope).await;
     }
 }
 
@@ -455,7 +443,7 @@ fn map_read_content_error(err: &ReadContentError) -> ReplicaError {
 
 pub(crate) struct ScopeGuard {
     manager: WorkspaceReplicaManager,
-    pub(crate) key: String,
+    pub(crate) key: WorkspaceScopeKey,
 }
 
 impl Drop for ScopeGuard {

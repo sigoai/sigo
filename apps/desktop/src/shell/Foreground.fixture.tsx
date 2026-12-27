@@ -10,6 +10,7 @@ import type {
 
 import { DesktopShell } from "../DesktopShell.tsx";
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureInboxEntry,
   makeFixtureLayoutSnapshot,
@@ -120,7 +121,7 @@ const tabsOf = (tab: number): TabBarSliceVm => ({
 
 const layout = signal(layoutOf(0, 0));
 const tabBar = signal(tabsOf(0));
-const shell = makeFixtureShellSnapshot(false);
+const shell = fixtureShellSignals(signal(makeFixtureShellSnapshot(false)));
 const chrome = makeFixtureSidebarChrome();
 const computer = makeFixtureComputerSnapshot();
 const web = makeFixtureWebSurface("dark");
@@ -145,7 +146,7 @@ mount(() => (
   >
     <View class="flex-1">
       <DesktopShell
-        snapshot={() => shell}
+        snapshot={shell}
         windowChrome={() => windowChrome}
         {...chrome}
         layout={layout}

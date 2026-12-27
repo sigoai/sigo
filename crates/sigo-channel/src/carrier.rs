@@ -1,15 +1,12 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use sigo_types::BoxFuture;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc};
 
 use crate::error::MuxError;
 use crate::limits::MAX_SECURE_CHANNEL_FRAME;
-
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 const MAX_QUEUED_FRAMES: usize = 256;
 const MAX_QUEUED_FRAME_BYTES: usize = 1024 * 1024;

@@ -1,22 +1,25 @@
 use super::{BotConversationItem, BotSummary, DecisionCardView, Deserialize, Serialize};
+use sigo_types::id::{
+    BotId, CoreId, DelegatedAnswerId, EnvironmentId, RunId, SpaceId, TaskCriterionId, TaskId,
+};
 use sigo_types::patch::Patch;
 
 /// Terminal reference targeting a Bot-managed coding terminal (`BotTerminalRef`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotTerminalRef {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     pub address: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub space_id: Option<String>,
+    pub space_id: Option<SpaceId>,
 }
 
 /// Acceptance criterion attached to a BotTask (`BotTaskCriterion`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotTaskCriterion {
-    pub id: String,
+    pub id: TaskCriterionId,
     pub text: String,
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -27,8 +30,8 @@ pub struct BotTaskCriterion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotTask {
-    pub id: String,
-    pub bot_id: String,
+    pub id: TaskId,
+    pub bot_id: BotId,
     pub number: u32,
     pub title: String,
     pub source: String,
@@ -55,14 +58,14 @@ pub struct BotTask {
 /// Internal durable run record in `bot_runs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotRunRow {
-    pub id: String,
-    pub task_id: String,
-    pub bot_id: String,
+    pub id: RunId,
+    pub task_id: TaskId,
+    pub bot_id: BotId,
     pub attempt: u32,
     pub status: String,
-    pub core_id: String,
+    pub core_id: CoreId,
     pub terminal_address: String,
-    pub space_id: Option<String>,
+    pub space_id: Option<SpaceId>,
     pub worktree_path: Option<String>,
     pub repo_root: Option<String>,
     pub branch: Option<String>,
@@ -77,12 +80,12 @@ pub struct BotRunRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotDelegatedAnswer {
-    pub id: String,
-    pub bot_id: String,
-    pub task_id: String,
+    pub id: DelegatedAnswerId,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
     pub task_number: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     pub question: String,
     pub answer: String,
     pub policy_reason: String,
@@ -106,11 +109,11 @@ pub(crate) struct BotInboxAvatar {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BotTaskInboxEntry {
     pub kind: String,
-    pub environment_id: String,
-    pub bot_id: String,
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
     pub bot_name: String,
     pub bot_avatar: BotInboxAvatar,
-    pub task_id: String,
+    pub task_id: TaskId,
     pub task_number: u32,
     pub title: String,
     pub status: String,
@@ -128,7 +131,7 @@ pub(crate) struct BotTaskInboxEntry {
 
 #[derive(Debug, Clone)]
 pub struct CreateTaskInput {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub title: String,
     pub source: String,
     pub acceptance_criteria: Vec<BotTaskCriterion>,
@@ -154,13 +157,13 @@ pub struct TaskPatch {
 
 #[derive(Debug, Clone)]
 pub struct InsertRunInput {
-    pub id: String,
-    pub task_id: String,
-    pub bot_id: String,
+    pub id: RunId,
+    pub task_id: TaskId,
+    pub bot_id: BotId,
     pub attempt: u32,
-    pub core_id: String,
+    pub core_id: CoreId,
     pub terminal_address: String,
-    pub space_id: Option<String>,
+    pub space_id: Option<SpaceId>,
     pub worktree_path: Option<String>,
     pub repo_root: Option<String>,
     pub branch: Option<String>,
@@ -178,10 +181,10 @@ pub struct RunPatch {
 
 #[derive(Debug, Clone)]
 pub struct InsertDelegatedInput {
-    pub bot_id: String,
-    pub task_id: String,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
     pub task_number: u32,
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     pub question: String,
     pub answer: String,
     pub policy_reason: String,

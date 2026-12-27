@@ -33,16 +33,17 @@ export function makeSettingsAccountSnap(signedIn: boolean, canManagePats = true)
     relayOrigin: "https://relay.sigo.sh",
     hasCachedJwt: signedIn,
     jwtExpiresAtMs: signedIn ? 1_800_000_000_000 : 0,
-    hasPendingConfirmation: false,
-    confirmId: 0,
-    confirmActionKind: "",
-    confirmTitle: "",
-    confirmMessage: "",
-    confirmTarget: "",
-    confirmLabel: "",
-    confirmCancelLabel: "",
-    confirmDestructive: false,
-    revision: 1,
+    confirmation: {
+      hasPendingConfirmation: false,
+      confirmId: 0,
+      confirmActionKind: "",
+      confirmTitle: "",
+      confirmMessage: "",
+      confirmTarget: "",
+      confirmLabel: "",
+      confirmCancelLabel: "",
+      confirmDestructive: false,
+    },
   };
 }
 
@@ -91,9 +92,11 @@ export function makeSettingsSidebarBots(): SidebarBotsSliceVm {
     hasWorkspacesEntry: true,
     // oxlint-disable-next-line sigo/terminology -- matches SidebarBotsSliceVm contract field from SIGO-1106
     workspaces: [],
-    explainerEntryVisible: false,
-    explainerCount: 0,
-    hasExplainerUnread: false,
+    explainer: {
+      explainerEntryVisible: false,
+      explainerCount: 0,
+      hasExplainerUnread: false,
+    },
     footerAttentionDot: false,
   };
 }

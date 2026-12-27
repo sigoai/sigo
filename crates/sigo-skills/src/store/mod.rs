@@ -2,13 +2,14 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::records::{
+    AffectedRevocationSkill, CascadeRevocationPreview, CascadeRevocationResult, SkillReferenceFile,
+    SkillVersion,
+};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::skills::v1::{
-    AffectedRevocationSkill, CascadeRevocationPreview, CascadeRevocationResult, SkillReferenceFile,
-    SkillVersionRecord,
-};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
+use sigo_types::id::{BotId, SkillId, SkillVersionId, TurnId};
 use uuid::Uuid;
 
 use crate::model::{is_safe_relative_reference_path, sha256_hex};
@@ -110,7 +111,7 @@ pub(crate) const SKILLS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredSkillRow {
-    pub id: String,
+    pub id: SkillId,
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -120,7 +121,7 @@ pub(crate) struct StoredSkillRow {
     pub taint_source: Option<String>,
     pub forked_from_official_slug: Option<String>,
     pub enabled: bool,
-    pub active_version_id: Option<String>,
+    pub active_version_id: Option<SkillVersionId>,
     pub active_version_number: u32,
     pub created_at: i64,
     pub updated_at: i64,
@@ -128,7 +129,7 @@ pub(crate) struct StoredSkillRow {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BotSkillBindingRow {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub skill_ref: String,
     pub enabled: bool,
     pub updated_at: i64,
@@ -147,9 +148,9 @@ pub(crate) struct CommitSkillVersionInput {
     pub tainted: bool,
     pub taint_source: Option<String>,
     pub forked_from_official_slug: Option<String>,
-    pub origin_turn_id: Option<String>,
-    pub derived_from_skill_id: Option<String>,
-    pub derived_from_version_id: Option<String>,
+    pub origin_turn_id: Option<TurnId>,
+    pub derived_from_skill_id: Option<SkillId>,
+    pub derived_from_version_id: Option<SkillVersionId>,
     pub created_by: String,
     pub enabled: Option<bool>,
     pub now_ms: i64,
@@ -158,7 +159,7 @@ pub(crate) struct CommitSkillVersionInput {
 #[derive(Debug, Clone)]
 pub(crate) struct CommitSkillVersionResult {
     pub skill: StoredSkillRow,
-    pub version: SkillVersionRecord,
+    pub version: SkillVersion,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -172,14 +173,14 @@ struct StoredReferenceJson {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AffectedRevocationJson<'a> {
-    skill_id: &'a str,
+    skill_id: &'a SkillId,
     slug: &'a str,
     name: &'a str,
-    current_version_id: &'a str,
+    current_version_id: &'a SkillVersionId,
     current_version_number: u32,
     action: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    revert_to_version_id: Option<&'a str>,
+    revert_to_version_id: Option<&'a SkillVersionId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     revert_to_version_number: Option<u32>,
     depth: u32,
@@ -199,141 +200,160 @@ impl SkillStore {
         Self { sqlite }
     }
 
-    pub(crate) fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
+    pub(crate) async fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
         self.sqlite
-            .read(|conn| list_skills_conn(conn).map_err(StoreError::from))
+            .read_async(move |conn| list_skills_conn(conn).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn get_skill_by_id(
+    pub(crate) async fn get_skill_by_id(
         &self,
-        skill_id: &str,
+        skill_id: &SkillId,
     ) -> Result<Option<StoredSkillRow>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
-            .read(move |conn| get_skill_by_id_conn(conn, &id).map_err(StoreError::from))
+            .read_async(move |conn| get_skill_by_id_conn(conn, &id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn get_skill_by_slug(
+    pub(crate) async fn get_skill_by_slug(
         &self,
         slug: &str,
     ) -> Result<Option<StoredSkillRow>, StoreError> {
         let slug = slug.to_owned();
         self.sqlite
-            .read(move |conn| get_skill_by_slug_conn(conn, &slug).map_err(StoreError::from))
+            .read_async(move |conn| get_skill_by_slug_conn(conn, &slug).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn get_version_by_id(
+    pub(crate) async fn get_version_by_id(
         &self,
-        version_id: &str,
-    ) -> Result<Option<SkillVersionRecord>, StoreError> {
+        version_id: &SkillVersionId,
+    ) -> Result<Option<SkillVersion>, StoreError> {
         let id = version_id.to_owned();
         self.sqlite
-            .read(move |conn| get_version_by_id_conn(conn, &id).map_err(StoreError::from))
+            .read_async(move |conn| get_version_by_id_conn(conn, &id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn list_versions(
+    pub(crate) async fn list_versions(
         &self,
-        skill_id: &str,
-    ) -> Result<Vec<SkillVersionRecord>, StoreError> {
+        skill_id: &SkillId,
+    ) -> Result<Vec<SkillVersion>, StoreError> {
         let id = skill_id.to_owned();
         self.sqlite
-            .read(move |conn| list_versions_conn(conn, &id).map_err(StoreError::from))
+            .read_async(move |conn| list_versions_conn(conn, &id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn commit_skill_version_with_bindings(
+    pub(crate) async fn commit_skill_version_with_bindings(
         &self,
         input: CommitSkillVersionInput,
-        bindings: &[(String, String, bool)],
+        bindings: &[(BotId, String, bool)],
     ) -> Result<CommitSkillVersionResult, StoreError> {
         let bindings = bindings.to_vec();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let committed = commit_skill_version_conn(&tx, &input)?;
-            for (bot_id, ref_template, enabled) in &bindings {
-                let skill_ref = if ref_template == "__SELF__" {
-                    format!("skill:{}", committed.skill.id)
-                } else {
-                    ref_template.clone()
-                };
-                set_bot_binding_conn(&tx, bot_id, &skill_ref, *enabled, input.now_ms)?;
-            }
-            tx.commit()?;
-            Ok(committed)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let committed = commit_skill_version_conn(&tx, &input)?;
+                for (bot_id, ref_template, enabled) in &bindings {
+                    let skill_ref = if ref_template == "__SELF__" {
+                        format!("skill:{}", committed.skill.id)
+                    } else {
+                        ref_template.clone()
+                    };
+                    set_bot_binding_conn(&tx, bot_id, &skill_ref, *enabled, input.now_ms)?;
+                }
+                tx.commit()?;
+                Ok(committed)
+            })
+            .await
     }
 
-    pub(crate) fn set_skill_enabled(
+    pub(crate) async fn set_skill_enabled(
         &self,
-        skill_id: &str,
+        skill_id: &SkillId,
         enabled: bool,
         now_ms: i64,
     ) -> Result<Option<StoredSkillRow>, StoreError> {
         let id = skill_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if get_skill_by_id_conn(&tx, &id)?.is_none() {
-                return Ok(None);
-            }
-            tx.execute(
-                "UPDATE skill_skills SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
-                params![i64::from(enabled), now_ms, id],
-            )?;
-            let updated = get_skill_by_id_conn(&tx, &id)?;
-            tx.commit()?;
-            Ok(updated)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                if get_skill_by_id_conn(&tx, &id)?.is_none() {
+                    return Ok(None);
+                }
+                tx.execute(
+                    "UPDATE skill_skills SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![i64::from(enabled), now_ms, id.as_str()],
+                )?;
+                let updated = get_skill_by_id_conn(&tx, &id)?;
+                tx.commit()?;
+                Ok(updated)
+            })
+            .await
     }
 
-    pub(crate) fn delete_skill(&self, skill_id: &str) -> Result<bool, StoreError> {
+    pub(crate) async fn delete_skill(&self, skill_id: &SkillId) -> Result<bool, StoreError> {
         let id = skill_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            if get_skill_by_id_conn(&tx, &id)?.is_none() {
-                return Ok(false);
-            }
-            tx.execute(
-                "DELETE FROM skill_bot_bindings WHERE skill_ref = ?1",
-                params![format!("skill:{id}")],
-            )?;
-            let changed = tx.execute("DELETE FROM skill_skills WHERE id = ?1", params![id])?;
-            tx.commit()?;
-            Ok(changed > 0)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                if get_skill_by_id_conn(&tx, &id)?.is_none() {
+                    return Ok(false);
+                }
+                tx.execute(
+                    "DELETE FROM skill_bot_bindings WHERE skill_ref = ?1",
+                    params![format!("skill:{id}")],
+                )?;
+                let changed = tx.execute(
+                    "DELETE FROM skill_skills WHERE id = ?1",
+                    params![id.as_str()],
+                )?;
+                tx.commit()?;
+                Ok(changed > 0)
+            })
+            .await
     }
 
-    pub(crate) fn set_bot_binding(
+    pub(crate) async fn set_bot_binding(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         skill_ref: &str,
         enabled: bool,
         now_ms: i64,
     ) -> Result<(), StoreError> {
         let bot_id = bot_id.to_owned();
         let skill_ref = skill_ref.to_owned();
-        self.sqlite.write(move |conn| {
-            set_bot_binding_conn(conn, &bot_id, &skill_ref, enabled, now_ms)
-                .map_err(StoreError::from)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                set_bot_binding_conn(conn, &bot_id, &skill_ref, enabled, now_ms)
+                    .map_err(StoreError::from)
+            })
+            .await
     }
 
-    pub(crate) fn list_bot_bindings(
+    pub(crate) async fn list_bot_bindings(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<BotSkillBindingRow>, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .read(move |conn| list_bot_bindings_conn(conn, &bot_id).map_err(StoreError::from))
+            .read_async(move |conn| list_bot_bindings_conn(conn, &bot_id).map_err(StoreError::from))
+            .await
     }
 
-    pub(crate) fn delete_bot_bindings(&self, bot_id: &str) -> Result<(), StoreError> {
+    pub(crate) async fn delete_bot_bindings(&self, bot_id: &BotId) -> Result<(), StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.write(move |conn| {
-            conn.execute(
-                "DELETE FROM skill_bot_bindings WHERE bot_id = ?1",
-                params![bot_id],
-            )?;
-            Ok(())
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "DELETE FROM skill_bot_bindings WHERE bot_id = ?1",
+                    params![bot_id.as_str()],
+                )?;
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -410,13 +430,18 @@ fn commit_skill_version_conn(
         input.source_kind.clone()
     };
 
-    let skill_id = existing
-        .as_ref()
-        .map_or_else(|| format!("skill_{}", short_id_12()), |e| e.id.clone());
-    let version_id = format!("skv_{}", short_id_12());
+    let skill_id: SkillId = match &existing {
+        Some(row) => row.id.clone(),
+        None => format!("skill_{}", short_id_12())
+            .parse()
+            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?,
+    };
+    let version_id: SkillVersionId = format!("skv_{}", short_id_12())
+        .parse()
+        .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
     let max_ver: i64 = conn.query_row(
         "SELECT COALESCE(MAX(version_number), 0) FROM skill_versions WHERE skill_id = ?1",
-        params![skill_id],
+        params![skill_id.as_str()],
         |row| row.get(0),
     )?;
     let next_version_number = u32::try_from(max_ver + 1)
@@ -438,7 +463,7 @@ fn commit_skill_version_conn(
                 created_at, updated_at
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
-                skill_id,
+                skill_id.as_str(),
                 input.slug,
                 input.name,
                 input.description,
@@ -448,7 +473,7 @@ fn commit_skill_version_conn(
                 resolved_taint_source.as_deref(),
                 forked_from.as_deref(),
                 i64::from(enabled),
-                version_id,
+                version_id.as_str(),
                 i64::from(next_version_number),
                 input.now_ms,
                 input.now_ms,
@@ -473,8 +498,8 @@ fn commit_skill_version_conn(
             parent_version_id, derived_from_skill_id, derived_from_version_id, created_by, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
-            version_id,
-            skill_id,
+            version_id.as_str(),
+            skill_id.as_str(),
             i64::from(next_version_number),
             content_sha256,
             input.name,
@@ -485,10 +510,10 @@ fn commit_skill_version_conn(
             resolved_source_kind,
             i64::from(is_tainted),
             resolved_taint_source.as_deref(),
-            input.origin_turn_id.as_deref(),
-            existing.as_ref().and_then(|e| e.active_version_id.as_deref()),
-            input.derived_from_skill_id.as_deref(),
-            input.derived_from_version_id.as_deref(),
+            input.origin_turn_id.as_ref().map(TurnId::as_str),
+            existing.as_ref().and_then(|e| e.active_version_id.as_ref().map(SkillVersionId::as_str)),
+            input.derived_from_skill_id.as_ref().map(SkillId::as_str),
+            input.derived_from_version_id.as_ref().map(SkillVersionId::as_str),
             input.created_by,
             input.now_ms,
         ],
@@ -510,10 +535,10 @@ fn commit_skill_version_conn(
                 resolved_taint_source.as_deref(),
                 forked_from.as_deref(),
                 i64::from(enabled),
-                version_id,
+                version_id.as_str(),
                 i64::from(next_version_number),
                 input.now_ms,
-                skill_id,
+                skill_id.as_str(),
             ],
         )?;
     }
@@ -536,11 +561,11 @@ fn list_skills_conn(conn: &Connection) -> rusqlite::Result<Vec<StoredSkillRow>> 
 
 fn get_skill_by_id_conn(
     conn: &Connection,
-    skill_id: &str,
+    skill_id: &SkillId,
 ) -> rusqlite::Result<Option<StoredSkillRow>> {
     conn.query_row(
         "SELECT * FROM skill_skills WHERE id = ?1",
-        params![skill_id],
+        params![skill_id.as_str()],
         row_to_stored_skill,
     )
     .optional()
@@ -560,11 +585,11 @@ fn get_skill_by_slug_conn(
 
 fn get_version_by_id_conn(
     conn: &Connection,
-    version_id: &str,
-) -> rusqlite::Result<Option<SkillVersionRecord>> {
+    version_id: &SkillVersionId,
+) -> rusqlite::Result<Option<SkillVersion>> {
     conn.query_row(
         "SELECT * FROM skill_versions WHERE id = ?1",
-        params![version_id],
+        params![version_id.as_str()],
         row_to_version,
     )
     .optional()
@@ -572,19 +597,19 @@ fn get_version_by_id_conn(
 
 fn list_versions_conn(
     conn: &Connection,
-    skill_id: &str,
-) -> rusqlite::Result<Vec<SkillVersionRecord>> {
+    skill_id: &SkillId,
+) -> rusqlite::Result<Vec<SkillVersion>> {
     let mut stmt = conn
         .prepare("SELECT * FROM skill_versions WHERE skill_id = ?1 ORDER BY version_number DESC")?;
     let rows = stmt
-        .query_map(params![skill_id], row_to_version)?
+        .query_map(params![skill_id.as_str()], row_to_version)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
 fn set_bot_binding_conn(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     skill_ref: &str,
     enabled: bool,
     now_ms: i64,
@@ -595,22 +620,22 @@ fn set_bot_binding_conn(
          ON CONFLICT (bot_id, skill_ref) DO UPDATE SET
            enabled = excluded.enabled,
            updated_at = excluded.updated_at",
-        params![bot_id, skill_ref, i64::from(enabled), now_ms],
+        params![bot_id.as_str(), skill_ref, i64::from(enabled), now_ms],
     )?;
     Ok(())
 }
 
 fn list_bot_bindings_conn(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> rusqlite::Result<Vec<BotSkillBindingRow>> {
     let mut stmt = conn.prepare(
         "SELECT bot_id, skill_ref, enabled, updated_at FROM skill_bot_bindings WHERE bot_id = ?1",
     )?;
     let rows = stmt
-        .query_map(params![bot_id], |row| {
+        .query_map(params![bot_id.as_str()], |row| {
             Ok(BotSkillBindingRow {
-                bot_id: row.get(0)?,
+                bot_id: sigo_store::row_id(row, 0)?,
                 skill_ref: row.get(1)?,
                 enabled: row.get::<_, i64>(2)? != 0,
                 updated_at: row.get(3)?,
@@ -625,9 +650,9 @@ fn row_to_stored_skill(row: &Row<'_>) -> rusqlite::Result<StoredSkillRow> {
     let source_kind = normalize_source_kind(&raw_source).to_owned();
     let taint_source = non_empty_opt(row.get("taint_source")?);
     let forked_from = non_empty_opt(row.get("forked_from_official_slug")?);
-    let active_version_id = non_empty_opt(row.get("active_version_id")?);
+    let active_version_id = optional_stored_id(row, "active_version_id")?;
     Ok(StoredSkillRow {
-        id: row.get("id")?,
+        id: sigo_store::row_id(row, 0)?,
         slug: row.get("slug")?,
         name: row.get("name")?,
         description: row.get("description")?,
@@ -644,7 +669,7 @@ fn row_to_stored_skill(row: &Row<'_>) -> rusqlite::Result<StoredSkillRow> {
     })
 }
 
-fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
+fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersion> {
     let raw_source: String = row.get("source_kind")?;
     let raw_creator: String = row.get("created_by")?;
     let refs_raw: String = row.get("references_json")?;
@@ -660,9 +685,9 @@ fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
             })
             .collect();
     let revoked_opt: Option<i64> = row.get("revoked_at")?;
-    Ok(SkillVersionRecord {
-        id: row.get("id")?,
-        skill_id: row.get("skill_id")?,
+    Ok(SkillVersion {
+        id: sigo_store::row_id(row, row.as_ref().column_index("id")?)?,
+        skill_id: sigo_store::row_id(row, row.as_ref().column_index("skill_id")?)?,
         version_number: saturating_u32(row.get("version_number")?),
         content_sha256: row.get("content_sha256")?,
         name: row.get("name")?,
@@ -673,16 +698,34 @@ fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
         source_kind: normalize_source_kind(&raw_source).to_owned(),
         tainted: row.get::<_, i64>("tainted")? != 0,
         taint_source: non_empty_opt(row.get("taint_source")?),
-        origin_turn_id: non_empty_opt(row.get("origin_turn_id")?),
-        parent_version_id: non_empty_opt(row.get("parent_version_id")?),
-        derived_from_skill_id: non_empty_opt(row.get("derived_from_skill_id")?),
-        derived_from_version_id: non_empty_opt(row.get("derived_from_version_id")?),
+        origin_turn_id: optional_stored_id(row, "origin_turn_id")?,
+        parent_version_id: optional_stored_id(row, "parent_version_id")?,
+        derived_from_skill_id: optional_stored_id(row, "derived_from_skill_id")?,
+        derived_from_version_id: optional_stored_id(row, "derived_from_version_id")?,
         created_by: normalize_creator(&raw_creator).to_owned(),
         created_at: row.get("created_at")?,
-        has_revoked_at: revoked_opt.is_some(),
-        revoked_at: revoked_opt.unwrap_or(0),
-        revocation_id: non_empty_opt(row.get("revocation_id")?),
+        revoked_at: revoked_opt,
+        revocation_id: optional_stored_id(row, "revocation_id")?,
     })
+}
+
+// Earlier Skills writers used both NULL and the empty string for absent links.
+fn optional_stored_id<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
+    row: &Row<'_>,
+    column: &str,
+) -> rusqlite::Result<Option<T>> {
+    let index = row.as_ref().column_index(column)?;
+    non_empty_opt(row.get(index)?)
+        .map(|value| {
+            value.parse().map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    index,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })
+        })
+        .transpose()
 }
 
 fn non_empty_opt(val: Option<String>) -> Option<String> {
@@ -746,8 +789,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    #[test]
-    fn sticky_taint_and_cascade_revocation_work_atomically() {
+    #[tokio::test]
+    async fn sticky_taint_and_cascade_revocation_work_atomically() {
         let dir = std::env::temp_dir().join(format!("sigo-skills-store-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         let sqlite = SqliteStore::open(
@@ -781,6 +824,7 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
         assert!(imported.skill.tainted);
 
@@ -798,7 +842,7 @@ mod tests {
                     tainted: true,
                     taint_source: Some("import:vendor-gist".to_owned()),
                     forked_from_official_slug: None,
-                    origin_turn_id: Some("turn_1".to_owned()),
+                    origin_turn_id: Some("turn_1".parse().unwrap()),
                     derived_from_skill_id: Some(imported.skill.id.clone()),
                     derived_from_version_id: Some(imported.version.id.clone()),
                     created_by: "bot".to_owned(),
@@ -807,6 +851,7 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
         assert!(derived.skill.tainted);
 
@@ -833,6 +878,7 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
         assert!(!mixed_v1.skill.tainted);
 
@@ -849,7 +895,7 @@ mod tests {
                     tainted: true,
                     taint_source: Some("import:vendor-gist".to_owned()),
                     forked_from_official_slug: None,
-                    origin_turn_id: Some("turn_2".to_owned()),
+                    origin_turn_id: Some("turn_2".parse().unwrap()),
                     derived_from_skill_id: Some(derived.skill.id.clone()),
                     derived_from_version_id: Some(derived.version.id.clone()),
                     created_by: "bot".to_owned(),
@@ -858,18 +904,20 @@ mod tests {
                 },
                 &[],
             )
+            .await
             .unwrap();
 
         // 4. Preview & execute cascade revocation from root `vendor-playbook`.
         let preview = store
             .preview_cascade_revocation(&imported.skill.id, None)
+            .await
             .unwrap()
             .expect("preview");
         assert_eq!(preview.total_affected, 3);
         let actions: HashMap<&str, &str> = preview
             .affected_skills
             .iter()
-            .map(|a| (a.slug.as_str(), a.action.as_str()))
+            .map(|a| (a.slug.as_str(), a.action()))
             .collect();
         assert_eq!(actions["vendor-playbook"], "disable");
         assert_eq!(actions["derived-rule"], "disable");
@@ -877,6 +925,7 @@ mod tests {
 
         let result = store
             .execute_cascade_revocation(&imported.skill.id, None, "test revoke", 4000)
+            .await
             .unwrap()
             .expect("result");
         assert_eq!(result.disabled_count, 2);
@@ -885,6 +934,7 @@ mod tests {
         assert!(
             !store
                 .get_skill_by_id(&imported.skill.id)
+                .await
                 .unwrap()
                 .unwrap()
                 .enabled
@@ -892,11 +942,16 @@ mod tests {
         assert!(
             !store
                 .get_skill_by_id(&derived.skill.id)
+                .await
                 .unwrap()
                 .unwrap()
                 .enabled
         );
-        let reverted = store.get_skill_by_slug("mixed-skill").unwrap().unwrap();
+        let reverted = store
+            .get_skill_by_slug("mixed-skill")
+            .await
+            .unwrap()
+            .unwrap();
         assert!(reverted.enabled);
         assert!(!reverted.tainted);
         assert_eq!(reverted.active_version_number, 1);
@@ -922,7 +977,7 @@ fn table_exists(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
 /// Exports Bot-scoped skill bindings for the Runtime migration bundle.
 pub(crate) fn export_bot_bindings(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<(String, bool)>, StoreError> {
     if !table_exists(conn, "skill_bot_bindings")? {
         return Ok(Vec::new());
@@ -930,7 +985,7 @@ pub(crate) fn export_bot_bindings(
     let mut stmt = conn.prepare(
         "SELECT skill_ref, enabled FROM skill_bot_bindings WHERE bot_id = ?1 ORDER BY skill_ref ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0))
     })?;
     let mut bindings = Vec::new();
@@ -943,7 +998,7 @@ pub(crate) fn export_bot_bindings(
 /// Imports Bot-scoped skill bindings inside the caller's atomic `bots.sqlite` transaction.
 pub(crate) fn import_bot_bindings(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     bindings: &[(String, bool)],
     now_ms: i64,
 ) -> Result<u32, StoreError> {
@@ -958,7 +1013,7 @@ pub(crate) fn import_bot_bindings(
              ON CONFLICT (bot_id, skill_ref) DO UPDATE SET
                 enabled = excluded.enabled,
                 updated_at = excluded.updated_at",
-            params![bot_id, skill_ref, i32::from(*enabled), now_ms],
+            params![bot_id.as_str(), skill_ref, i32::from(*enabled), now_ms],
         )?;
         imported += 1;
     }

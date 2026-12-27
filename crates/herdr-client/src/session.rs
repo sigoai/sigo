@@ -7,9 +7,9 @@ use crate::error::{
 };
 use crate::events::{CoreEventNotification, EventSnapshot, parse_event_notification};
 use crate::framing::{
-    CONTROL_CHANNEL, CoreFrame, FrameKind, Grid, HandshakeIdentity, JsonLines, MAX_MESSAGE_BYTES,
-    decode_credit_payload, decode_resize_payload, decode_size_control_payload, drain_frames,
-    drain_lines, encode_credit_payload, encode_facts_payload, encode_frame,
+    CONTROL_CHANNEL, CoreFrame, FrameKind, Grid, HEADER_BYTES, HandshakeIdentity, JsonLines,
+    MAX_MESSAGE_BYTES, decode_credit_payload, decode_resize_payload, decode_size_control_payload,
+    drain_frames, drain_lines, encode_credit_payload, encode_facts_payload, encode_frame,
     encode_json_rpc_request, encode_resize_payload, encode_size_control_payload,
     parse_handshake_result, parse_json_rpc_message,
 };
@@ -31,16 +31,31 @@ use crate::types::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use sigo_types::id::CoreId;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, Interest};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+
+mod handshake;
+pub use handshake::probe_core_alive;
+use handshake::{connect_unix_with_timeout, perform_handshake, verify_core_id};
+mod channels;
+pub use channels::{
+    AdoptedAttachSpec, AttachFeatures, AttachFrame, CoreEventSubscription, CoreTerminalChannel,
+    CoreTerminalWriter,
+};
+#[cfg(unix)]
+mod handoff;
+mod heartbeat;
+use heartbeat::run_idle_heartbeat;
+mod commands;
 
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -57,7 +72,7 @@ pub struct CoreSessionOptions {
     /// Fail handshake with `FramedUnsupported` if core replies `framed: false`.
     pub require_framed: bool,
     /// If set, verify `hello.core.id` matches (failing with `IdentityChanged` otherwise).
-    pub expected_core_id: Option<String>,
+    pub expected_core_id: Option<CoreId>,
     pub connect_timeout: Duration,
     pub handshake_timeout: Duration,
     pub default_rpc_timeout: Duration,
@@ -115,503 +130,6 @@ pub struct HeartbeatEvent {
     pub duration: Duration,
 }
 
-/// Independent active liveness probe: opens a short-lived Unix socket, executes plain `hello`,
-/// verifies `expected_core_id` when provided, and closes the socket immediately.
-pub async fn probe_core_alive(
-    path: impl AsRef<Path>,
-    expected_core_id: Option<&str>,
-    timeout: Duration,
-) -> Result<HandshakeIdentity, CoreError> {
-    let path = path.as_ref();
-    let started = Instant::now();
-    let mut stream = connect_unix_with_timeout(path, timeout).await?;
-    let remaining = timeout.saturating_sub(started.elapsed());
-    let (identity, _) = perform_handshake(&mut stream, false, false, remaining).await?;
-    if let Some(expected) = expected_core_id
-        && identity.id != expected
-    {
-        return Err(CoreIdentityChangedError {
-            expected_core_id: expected.to_owned(),
-            actual_core_id: identity.id,
-        }
-        .into());
-    }
-    Ok(identity)
-}
-
-async fn connect_unix_with_timeout(
-    path: &Path,
-    timeout: Duration,
-) -> Result<UnixStream, CoreError> {
-    let started = Instant::now();
-    match tokio::time::timeout(timeout, UnixStream::connect(path)).await {
-        Ok(Ok(stream)) => Ok(stream),
-        Ok(Err(err)) => Err(CoreSessionError::new(
-            CoreSessionErrorStage::Connect,
-            CoreSessionErrorCode::ConnectFailed,
-            err.to_string(),
-        )
-        .with_duration(started.elapsed())
-        .into()),
-        Err(_) => Err(CoreSessionError::new(
-            CoreSessionErrorStage::Connect,
-            CoreSessionErrorCode::Timeout,
-            "Core connection timed out.",
-        )
-        .with_duration(started.elapsed())
-        .into()),
-    }
-}
-
-async fn perform_handshake(
-    stream: &mut UnixStream,
-    framed: bool,
-    require_framed: bool,
-    timeout: Duration,
-) -> Result<(HandshakeIdentity, Vec<u8>), CoreError> {
-    let started = Instant::now();
-    let mut request = encode_json_rpc_request(
-        1,
-        METHOD_HELLO,
-        &json!({ "generation": 1, "framed": framed }),
-    )?;
-    request.push(b'\n');
-
-    let handshake_fut = async {
-        stream.write_all(&request).await.map_err(|err| {
-            CoreError::session(
-                CoreSessionError::new(
-                    CoreSessionErrorStage::Handshake,
-                    CoreSessionErrorCode::Closed,
-                    format!("Failed to write core handshake: {err}"),
-                )
-                .with_duration(started.elapsed()),
-            )
-        })?;
-
-        let mut buf = Vec::with_capacity(512);
-        let mut chunk = [0u8; 4096];
-        loop {
-            if let Some(newline) = buf.iter().position(|&b| b == b'\n') {
-                if newline > MAX_MESSAGE_BYTES {
-                    return Err(CoreError::session(
-                        CoreSessionError::new(
-                            CoreSessionErrorStage::Handshake,
-                            CoreSessionErrorCode::ProtocolError,
-                            "Core handshake line exceeds limit.",
-                        )
-                        .with_duration(started.elapsed()),
-                    ));
-                }
-                let (line, remainder) = buf.split_at(newline);
-                let line = line.to_vec();
-                let remainder = remainder.get(1..).unwrap_or_default().to_vec();
-                let incoming = parse_json_rpc_message(&line).map_err(|err| {
-                    CoreError::session(
-                        CoreSessionError::new(
-                            CoreSessionErrorStage::Handshake,
-                            CoreSessionErrorCode::HandshakeFailed,
-                            err.message,
-                        )
-                        .with_duration(started.elapsed()),
-                    )
-                })?;
-                let result = match incoming {
-                    crate::framing::JsonRpcIncoming::Result { id: 1, result } => result,
-                    crate::framing::JsonRpcIncoming::Error { id: 1, error } => {
-                        return Err(CoreError::rpc(error));
-                    }
-                    _ => {
-                        return Err(CoreError::session(
-                            CoreSessionError::new(
-                                CoreSessionErrorStage::Handshake,
-                                CoreSessionErrorCode::HandshakeFailed,
-                                "Unexpected core handshake reply.",
-                            )
-                            .with_duration(started.elapsed()),
-                        ));
-                    }
-                };
-                let identity = parse_handshake_result(&result).map_err(|err| {
-                    CoreError::session(
-                        CoreSessionError::new(
-                            CoreSessionErrorStage::Handshake,
-                            CoreSessionErrorCode::HandshakeFailed,
-                            err.message,
-                        )
-                        .with_duration(started.elapsed()),
-                    )
-                })?;
-                if require_framed && !identity.framed {
-                    return Err(CoreError::session(
-                        CoreSessionError::new(
-                            CoreSessionErrorStage::Handshake,
-                            CoreSessionErrorCode::FramedUnsupported,
-                            "Core did not accept framed mode.",
-                        )
-                        .with_duration(started.elapsed()),
-                    ));
-                }
-                return Ok((identity, remainder));
-            }
-            if buf.len() > MAX_MESSAGE_BYTES {
-                return Err(CoreError::session(
-                    CoreSessionError::new(
-                        CoreSessionErrorStage::Handshake,
-                        CoreSessionErrorCode::ProtocolError,
-                        "Core handshake line exceeds limit.",
-                    )
-                    .with_duration(started.elapsed()),
-                ));
-            }
-            let n = stream.read(&mut chunk).await.map_err(|err| {
-                CoreError::session(
-                    CoreSessionError::new(
-                        CoreSessionErrorStage::Handshake,
-                        CoreSessionErrorCode::Closed,
-                        err.to_string(),
-                    )
-                    .with_duration(started.elapsed()),
-                )
-            })?;
-            if n == 0 {
-                return Err(CoreError::session(
-                    CoreSessionError::new(
-                        CoreSessionErrorStage::Handshake,
-                        CoreSessionErrorCode::Closed,
-                        "Core socket closed during handshake.",
-                    )
-                    .with_duration(started.elapsed()),
-                ));
-            }
-            let Some(read) = chunk.get(..n) else {
-                return Err(CoreError::session(
-                    CoreSessionError::new(
-                        CoreSessionErrorStage::Handshake,
-                        CoreSessionErrorCode::ProtocolError,
-                        "Core socket read reported more bytes than its buffer.",
-                    )
-                    .with_duration(started.elapsed()),
-                ));
-            };
-            buf.extend_from_slice(read);
-        }
-    };
-
-    match tokio::time::timeout(timeout, handshake_fut).await {
-        Ok(res) => res,
-        Err(_) => Err(CoreError::session(
-            CoreSessionError::new(
-                CoreSessionErrorStage::Handshake,
-                CoreSessionErrorCode::Timeout,
-                "Core handshake timed out.",
-            )
-            .with_duration(started.elapsed()),
-        )),
-    }
-}
-
-/// Decoded inbound frame on a `terminal.attach` channel.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttachFrame {
-    Data(Vec<u8>),
-    Resize(Grid),
-    SizeControl { grid: Grid, active: bool },
-}
-
-/// Multiplexed `events.subscribe` stream handle (works in both framed and plain modes).
-pub struct CoreEventSubscription {
-    channel: Option<u32>,
-    initial: EventSnapshot,
-    rx: mpsc::UnboundedReceiver<Result<CoreEventNotification, CoreError>>,
-    cmd_tx: mpsc::UnboundedSender<DriverCmd>,
-    closed: bool,
-}
-
-impl CoreEventSubscription {
-    pub fn channel(&self) -> Option<u32> {
-        self.channel
-    }
-
-    pub fn initial(&self) -> &EventSnapshot {
-        &self.initial
-    }
-
-    /// Receive the next decoded notification, or `None` when the subscription closes cleanly.
-    pub async fn next_event(&mut self) -> Option<Result<CoreEventNotification, CoreError>> {
-        let item = self.rx.recv().await;
-        if item.is_none() {
-            self.closed = true;
-        }
-        item
-    }
-
-    /// Proactively close this event subscription (sending `CLOSE` on framed channels).
-    pub fn close(&mut self) {
-        if self.closed {
-            return;
-        }
-        self.closed = true;
-        let _ = self.cmd_tx.send(DriverCmd::CloseEventChannel {
-            channel: self.channel.unwrap_or(CONTROL_CHANNEL),
-        });
-    }
-}
-
-impl Drop for CoreEventSubscription {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-/// Frame features `herdr-core` negotiated for one `terminal.attach` channel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AttachFeatures {
-    /// Core sends `RESIZE` frames when the PTY grid changes.
-    pub resize_notifications: bool,
-    /// Core accepts `SIZE_CONTROL` frames from this viewer.
-    pub size_control: bool,
-    /// Core accepts `AUTOMATIC_INPUT` frames for terminal-generated replies.
-    pub automatic_input: bool,
-}
-
-impl AttachFeatures {
-    fn automatic_input_kind(self) -> FrameKind {
-        if self.automatic_input {
-            FrameKind::AutomaticInput
-        } else {
-            FrameKind::Data
-        }
-    }
-}
-
-/// Lightweight cloneable writer half of a `CoreTerminalChannel` (`send_input`, `send_resize`,
-/// `send_facts`, `close`), allowing a background task to drain inbound frames and return byte
-/// credits independently.
-#[derive(Clone)]
-pub struct CoreTerminalWriter {
-    channel: u32,
-    features: AttachFeatures,
-    cmd_tx: mpsc::UnboundedSender<DriverCmd>,
-}
-
-impl CoreTerminalWriter {
-    pub fn channel(&self) -> u32 {
-        self.channel
-    }
-
-    pub fn size_control(&self) -> bool {
-        self.features.size_control
-    }
-
-    pub fn send_input(&self, data: &[u8]) -> Result<(), CoreError> {
-        self.send_raw_frame(FrameKind::Data, data.to_vec())
-    }
-
-    pub fn send_automatic_input(&self, data: &[u8]) -> Result<(), CoreError> {
-        self.send_raw_frame(self.features.automatic_input_kind(), data.to_vec())
-    }
-
-    pub fn send_resize(&self, grid: Grid) -> Result<(), CoreError> {
-        self.send_raw_frame(FrameKind::Resize, encode_resize_payload(grid).to_vec())
-    }
-
-    pub fn send_size_control(&self, grid: Grid, active: bool) -> Result<(), CoreError> {
-        self.send_raw_frame(
-            FrameKind::SizeControl,
-            encode_size_control_payload(grid, active).to_vec(),
-        )
-    }
-
-    pub fn send_facts(&self, display: &Display) -> Result<(), CoreError> {
-        let payload = encode_facts_payload(display)?;
-        self.send_raw_frame(FrameKind::Facts, payload)
-    }
-
-    pub fn close(&self) {
-        let _ = self.cmd_tx.send(DriverCmd::CloseAttachChannel {
-            channel: self.channel,
-        });
-    }
-
-    fn send_raw_frame(&self, kind: FrameKind, payload: Vec<u8>) -> Result<(), CoreError> {
-        self.cmd_tx
-            .send(DriverCmd::SendAttachFrame {
-                channel: self.channel,
-                kind,
-                payload,
-            })
-            .map_err(|_| {
-                CoreError::session(CoreSessionError::new(
-                    CoreSessionErrorStage::Stream,
-                    CoreSessionErrorCode::Closed,
-                    "Core session is closed.",
-                ))
-            })
-    }
-}
-
-/// Live `terminal.attach` framed channel handle.
-pub struct CoreTerminalChannel {
-    channel: u32,
-    terminal: Terminal,
-    features: AttachFeatures,
-    rx: mpsc::UnboundedReceiver<Result<AttachFrame, CoreError>>,
-    cmd_tx: mpsc::UnboundedSender<DriverCmd>,
-    closed: bool,
-}
-
-impl CoreTerminalChannel {
-    pub fn channel(&self) -> u32 {
-        self.channel
-    }
-
-    pub fn terminal(&self) -> &Terminal {
-        &self.terminal
-    }
-
-    pub fn features(&self) -> AttachFeatures {
-        self.features
-    }
-
-    pub fn resize_notifications(&self) -> bool {
-        self.features.resize_notifications
-    }
-
-    pub fn size_control(&self) -> bool {
-        self.features.size_control
-    }
-
-    pub fn automatic_input(&self) -> bool {
-        self.features.automatic_input
-    }
-
-    /// Returns a cloneable writer handle for sending input/resize/facts while another task drains
-    /// inbound frames and returns byte credits.
-    pub fn writer(&self) -> CoreTerminalWriter {
-        CoreTerminalWriter {
-            channel: self.channel,
-            features: self.features,
-            cmd_tx: self.cmd_tx.clone(),
-        }
-    }
-
-    /// Receive the next `DATA`, `RESIZE`, or `SIZE_CONTROL` frame, or `None` on peer close.
-    pub async fn next_frame(&mut self) -> Option<Result<AttachFrame, CoreError>> {
-        let item = self.rx.recv().await;
-        if item.is_none() {
-            self.closed = true;
-        }
-        item
-    }
-
-    /// Non-blocking drain of any already-buffered inbound frames (used during planned handoff).
-    pub fn try_next_frame(&mut self) -> Option<Result<AttachFrame, CoreError>> {
-        self.rx.try_recv().ok()
-    }
-
-    /// Send raw interactive input bytes (`DATA` frame).
-    pub fn send_input(&self, data: &[u8]) -> Result<(), CoreError> {
-        self.send_raw_frame(FrameKind::Data, data.to_vec())
-    }
-
-    /// Send terminal-generated query reply (`AUTOMATIC_INPUT` when supported, else `DATA`).
-    pub fn send_automatic_input(&self, data: &[u8]) -> Result<(), CoreError> {
-        self.send_raw_frame(self.features.automatic_input_kind(), data.to_vec())
-    }
-
-    /// Send a 4-byte LE `RESIZE` frame.
-    pub fn send_resize(&self, grid: Grid) -> Result<(), CoreError> {
-        self.send_raw_frame(FrameKind::Resize, encode_resize_payload(grid).to_vec())
-    }
-
-    /// Send a 5-byte LE `SIZE_CONTROL` frame.
-    pub fn send_size_control(&self, grid: Grid, active: bool) -> Result<(), CoreError> {
-        self.send_raw_frame(
-            FrameKind::SizeControl,
-            encode_size_control_payload(grid, active).to_vec(),
-        )
-    }
-
-    /// Send a `FOCUS` frame.
-    pub fn send_focus(&self) -> Result<(), CoreError> {
-        self.send_raw_frame(FrameKind::Focus, Vec::new())
-    }
-
-    /// Send a viewer `FACTS` JSON frame.
-    pub fn send_facts(&self, display: &Display) -> Result<(), CoreError> {
-        let payload = encode_facts_payload(display)?;
-        self.send_raw_frame(FrameKind::Facts, payload)
-    }
-
-    /// Return consumed PTY byte credits (`CREDIT` frame) to `herdr-core`.
-    pub fn return_credit(&self, bytes: u32) -> Result<(), CoreError> {
-        if bytes == 0 {
-            return Ok(());
-        }
-        self.cmd_tx
-            .send(DriverCmd::ReturnAttachCredit {
-                channel: self.channel,
-                bytes,
-            })
-            .map_err(|_| {
-                CoreError::session(CoreSessionError::new(
-                    CoreSessionErrorStage::Stream,
-                    CoreSessionErrorCode::Closed,
-                    "Core session is closed.",
-                ))
-            })
-    }
-
-    fn send_raw_frame(&self, kind: FrameKind, payload: Vec<u8>) -> Result<(), CoreError> {
-        if self.closed {
-            return Err(CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Stream,
-                CoreSessionErrorCode::Closed,
-                "Core attach channel is closed.",
-            )));
-        }
-        self.cmd_tx
-            .send(DriverCmd::SendAttachFrame {
-                channel: self.channel,
-                kind,
-                payload,
-            })
-            .map_err(|_| {
-                CoreError::session(CoreSessionError::new(
-                    CoreSessionErrorStage::Stream,
-                    CoreSessionErrorCode::Closed,
-                    "Core session is closed.",
-                ))
-            })
-    }
-
-    /// Proactively close this attach channel (sending `CLOSE` and discarding trailing frames until echoed).
-    pub fn close(&mut self) {
-        if self.closed {
-            return;
-        }
-        self.closed = true;
-        let _ = self.cmd_tx.send(DriverCmd::CloseAttachChannel {
-            channel: self.channel,
-        });
-    }
-}
-
-impl Drop for CoreTerminalChannel {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-/// Description of an existing framed attach channel adopted across a daemon restart.
-#[derive(Clone, Debug)]
-pub struct AdoptedAttachSpec {
-    pub channel: u32,
-    pub terminal: Terminal,
-    pub features: AttachFeatures,
-}
-
 /// Long-lived asynchronous session to `herdr-core` over a Unix domain socket.
 #[derive(Clone)]
 pub struct CoreSession {
@@ -625,7 +143,7 @@ struct CoreSessionInner {
     identity: HandshakeIdentity,
     default_rpc_timeout: Duration,
     probe_timeout: Duration,
-    cmd_tx: mpsc::UnboundedSender<DriverCmd>,
+    cmd_tx: DriverCommands,
     in_flight_limit: Arc<Semaphore>,
     open: AtomicBool,
     heartbeat_paused: AtomicBool,
@@ -655,14 +173,7 @@ impl CoreSession {
         )
         .await?;
 
-        if let Some(expected) = options.expected_core_id.as_deref()
-            && identity.id != expected
-        {
-            return Err(CoreError::identity_changed(CoreIdentityChangedError {
-                expected_core_id: expected.to_owned(),
-                actual_core_id: identity.id,
-            }));
-        }
+        verify_core_id(options.expected_core_id.as_ref(), &identity.id)?;
 
         Ok(Self::spawn_from_stream(
             path,
@@ -673,119 +184,6 @@ impl CoreSession {
             2,
             &options,
         ))
-    }
-
-    /// Adopt a live `herdr-core` socket transferred via `CoreConnectionHandoff` without re-running `hello`.
-    /// Any already-buffered `unparsed_inbound` bytes are drained immediately without losing a single byte.
-    #[cfg(unix)]
-    pub fn adopt_handoff(
-        handoff: CoreConnectionHandoff,
-        options: &CoreSessionOptions,
-    ) -> Result<Self, CoreError> {
-        let (session, _) = Self::adopt_handoff_with_channels(handoff, Vec::new(), options)?;
-        Ok(session)
-    }
-
-    /// Adopt a live `herdr-core` socket AND pre-register its active `terminal.attach` channels
-    /// BEFORE draining any `unparsed_inbound` bytes or reading from the socket.
-    ///
-    /// Pre-existing `outstanding_credit` entries for adopted channels are returned to `herdr-core`
-    /// immediately so PTY output never stalls across a planned daemon restart.
-    #[cfg(unix)]
-    pub fn adopt_handoff_with_channels(
-        handoff: CoreConnectionHandoff,
-        specs: Vec<AdoptedAttachSpec>,
-        options: &CoreSessionOptions,
-    ) -> Result<(Self, Vec<CoreTerminalChannel>), CoreError> {
-        handoff.stream.set_nonblocking(true).map_err(|err| {
-            CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Connect,
-                CoreSessionErrorCode::ConnectFailed,
-                format!("Failed to set adopted socket non-blocking: {err}"),
-            ))
-        })?;
-        let stream = UnixStream::from_std(handoff.stream).map_err(|err| {
-            CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Connect,
-                CoreSessionErrorCode::ConnectFailed,
-                format!("Failed to adopt core socket into Tokio: {err}"),
-            ))
-        })?;
-        let identity = handoff.metadata.identity();
-        let mut initial_attach = HashMap::with_capacity(specs.len());
-        let mut channel_rxs = Vec::with_capacity(specs.len());
-        for spec in specs {
-            let (tx, rx) = mpsc::unbounded_channel();
-            initial_attach.insert(spec.channel, AttachChannelState { tx });
-            channel_rxs.push((spec, rx));
-        }
-        let session = Self::spawn_from_stream_with_channels(
-            handoff.metadata.socket_path,
-            stream,
-            identity,
-            handoff.metadata.unparsed_inbound,
-            handoff.metadata.outstanding_credit,
-            handoff.metadata.next_rpc_id.max(2),
-            initial_attach,
-            true,
-            options,
-        );
-        let channels = channel_rxs
-            .into_iter()
-            .map(|(spec, rx)| CoreTerminalChannel {
-                channel: spec.channel,
-                terminal: spec.terminal,
-                features: spec.features,
-                rx,
-                cmd_tx: session.inner.cmd_tx.clone(),
-                closed: false,
-            })
-            .collect();
-        Ok((session, channels))
-    }
-
-    /// Re-register an existing framed `terminal.attach` channel on an adopted session so inbound
-    /// PTY frames continue flowing into the returned `CoreTerminalChannel`.
-    pub async fn adopt_attach_channel(
-        &self,
-        spec: AdoptedAttachSpec,
-    ) -> Result<CoreTerminalChannel, CoreError> {
-        if !self.is_framed() {
-            return Err(CoreError::Protocol(CoreProtocolError::new(
-                "Adopted attach channel requires a framed CoreSession.",
-            )));
-        }
-        let (tx, rx) = mpsc::unbounded_channel();
-        let (ack_tx, ack_rx) = oneshot::channel();
-        self.inner
-            .cmd_tx
-            .send(DriverCmd::AdoptAttachChannel {
-                channel: spec.channel,
-                tx,
-                ack: ack_tx,
-            })
-            .map_err(|_| self.closed_error())?;
-        ack_rx.await.map_err(|_| self.closed_error())??;
-        Ok(CoreTerminalChannel {
-            channel: spec.channel,
-            terminal: spec.terminal,
-            features: spec.features,
-            rx,
-            cmd_tx: self.inner.cmd_tx.clone(),
-            closed: false,
-        })
-    }
-
-    /// Stop the session driver cleanly without closing the Unix socket, returning the live
-    /// `CoreConnectionHandoff` (socket fd + unparsed inbound bytes + outstanding byte credits).
-    #[cfg(unix)]
-    pub async fn export_handoff(&self) -> Result<CoreConnectionHandoff, CoreError> {
-        let (tx, rx) = oneshot::channel();
-        self.inner
-            .cmd_tx
-            .send(DriverCmd::ExportHandoff { reply: tx })
-            .map_err(|_| self.closed_error())?;
-        rx.await.map_err(|_| self.closed_error())?
     }
 
     fn spawn_from_stream(
@@ -825,7 +223,11 @@ impl CoreSession {
         return_initial_credit: bool,
         options: &CoreSessionOptions,
     ) -> Self {
-        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (tx, cmd_rx) = mpsc::channel(COMMAND_CAPACITY);
+        let cmd_tx = DriverCommands {
+            tx,
+            overflow: CancellationToken::new(),
+        };
         let (close_tx, close_rx) = watch::channel(None);
         let (heartbeat_tx, _) = tokio::sync::broadcast::channel(32);
         let max_in_flight = options.max_in_flight.max(1);
@@ -886,7 +288,7 @@ impl CoreSession {
         &self.inner.identity
     }
 
-    pub fn core_id(&self) -> &str {
+    pub fn core_id(&self) -> &CoreId {
         &self.inner.identity.id
     }
 
@@ -903,144 +305,7 @@ impl CoreSession {
     }
 
     pub fn is_open(&self) -> bool {
-        self.inner.open.load(Ordering::Acquire)
-    }
-
-    /// Subscribe to liveness heartbeat probe events.
-    pub fn subscribe_heartbeats(&self) -> tokio::sync::broadcast::Receiver<HeartbeatEvent> {
-        self.inner.heartbeat_tx.subscribe()
-    }
-
-    /// Wait until this session terminates, returning its terminal error.
-    pub async fn closed(&self) -> CoreError {
-        let mut rx = self.inner.close_rx.clone();
-        loop {
-            if let Some(err) = rx.borrow().clone() {
-                return err;
-            }
-            if rx.changed().await.is_err() {
-                return self.closed_error();
-            }
-        }
-    }
-
-    /// Pause idle heartbeat monitoring (e.g. during system sleep).
-    pub fn pause_heartbeat(&self) {
-        self.inner.heartbeat_paused.store(true, Ordering::Release);
-        self.inner.activity_notify.notify_waiters();
-    }
-
-    /// Resume idle heartbeat monitoring and optionally run an immediate active probe.
-    pub async fn resume_heartbeat(&self, probe: bool) -> bool {
-        if !self.is_open() {
-            return false;
-        }
-        self.inner.heartbeat_paused.store(false, Ordering::Release);
-        self.touch_activity();
-        if !probe {
-            return self.is_open();
-        }
-        self.probe_now(HeartbeatTrigger::Wake).await.is_ok() && self.is_open()
-    }
-
-    /// Run a deduplicated independent active liveness probe against `self.path()`.
-    /// Terminates the session on failure or `IdentityChanged`.
-    pub async fn probe_now(
-        &self,
-        trigger: HeartbeatTrigger,
-    ) -> Result<HandshakeIdentity, CoreError> {
-        if !self.is_open() {
-            return Err(CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Heartbeat,
-                CoreSessionErrorCode::Closed,
-                "Core session is closed before probing.",
-            )));
-        }
-        if self.inner.heartbeat_paused.load(Ordering::Acquire) {
-            return Err(CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Heartbeat,
-                CoreSessionErrorCode::Aborted,
-                "Core heartbeat is paused.",
-            )));
-        }
-
-        // Deduplicate concurrent probes so only one short-lived socket is opened per round.
-        let mut leader_tx = None;
-        let mut follower_rx = {
-            let mut slot = self.inner.active_probe.lock().await;
-            if let Some(existing) = slot.as_ref() {
-                existing.clone()
-            } else {
-                let (tx, rx) = watch::channel(None);
-                *slot = Some(rx.clone());
-                leader_tx = Some(tx);
-                rx
-            }
-        };
-
-        let Some(tx) = leader_tx else {
-            loop {
-                if let Some(res) = follower_rx.borrow().clone() {
-                    return res;
-                }
-                if follower_rx.changed().await.is_err() {
-                    return Err(self.closed_error());
-                }
-            }
-        };
-
-        let started = Instant::now();
-        let probe_res = probe_core_alive(
-            &self.inner.path,
-            Some(&self.inner.identity.id),
-            self.inner.probe_timeout,
-        )
-        .await;
-        let duration = started.elapsed();
-
-        {
-            let mut slot = self.inner.active_probe.lock().await;
-            *slot = None;
-        }
-
-        match &probe_res {
-            Ok(_) => {
-                if self.is_open() {
-                    self.touch_activity();
-                    let _ = self.inner.heartbeat_tx.send(HeartbeatEvent {
-                        trigger,
-                        outcome: HeartbeatOutcome::Ok,
-                        duration,
-                    });
-                }
-            }
-            Err(err @ CoreError::IdentityChanged(_)) => {
-                let _ = self.inner.heartbeat_tx.send(HeartbeatEvent {
-                    trigger,
-                    outcome: HeartbeatOutcome::IdentityChanged,
-                    duration,
-                });
-                self.terminate_with_error(err.clone());
-            }
-            Err(err) => {
-                let code = match err {
-                    CoreError::Session(session_err) => session_err.code,
-                    _ => CoreSessionErrorCode::Timeout,
-                };
-                let _ = self.inner.heartbeat_tx.send(HeartbeatEvent {
-                    trigger,
-                    outcome: HeartbeatOutcome::Failed(code),
-                    duration,
-                });
-                self.terminate_with_error(CoreError::session(
-                    CoreSessionError::new(CoreSessionErrorStage::Heartbeat, code, err.to_string())
-                        .with_duration(duration),
-                ));
-            }
-        }
-
-        let _ = tx.send(Some(probe_res.clone()));
-        probe_res
+        self.inner.open.load(Ordering::Acquire) && !self.inner.cmd_tx.overflow.is_cancelled()
     }
 
     /// Close the session proactively (idempotent).
@@ -1068,8 +333,7 @@ impl CoreSession {
             .map_err(|_| self.closed_error())?;
 
         let timeout = options.timeout.unwrap_or(self.inner.default_rpc_timeout);
-        let params_val =
-            serde_json::to_value(params).map_err(|err| CoreError::Codec(err.to_string()))?;
+        let params_val = serde_json::to_value(params).map_err(CoreError::from)?;
         let (reply_tx, reply_rx) = oneshot::channel();
         let (id_tx, id_rx) = oneshot::channel();
 
@@ -1108,12 +372,13 @@ impl CoreSession {
             } else {
                 self.closed_error()
             }),
-            Err(_) => Err(CoreError::session(
+            Err(err) => Err(CoreError::session(
                 CoreSessionError::new(
                     CoreSessionErrorStage::Rpc,
                     CoreSessionErrorCode::Timeout,
                     format!("Core RPC `{method}` timed out."),
                 )
+                .with_source(err)
                 .with_method(method)
                 .with_duration(timeout)
                 .with_outcome_unknown(options.write),
@@ -1135,7 +400,7 @@ impl CoreSession {
         options: CoreRpcCallOptions,
     ) -> Result<R, CoreError> {
         let raw = self.call_raw(method, params, options).await?;
-        serde_json::from_value(raw).map_err(|err| CoreError::Codec(err.to_string()))
+        serde_json::from_value(raw).map_err(CoreError::from)
     }
 
     /// Subscribe to core events (`events.subscribe`). Works in both framed and plain modes.
@@ -1152,9 +417,8 @@ impl CoreSession {
             .await
             .map_err(|_| self.closed_error())?;
         let timeout = timeout.unwrap_or(self.inner.default_rpc_timeout);
-        let params_val =
-            serde_json::to_value(&params).map_err(|err| CoreError::Codec(err.to_string()))?;
-        let (event_tx, event_rx) = mpsc::unbounded_channel();
+        let params_val = serde_json::to_value(&params).map_err(CoreError::from)?;
+        let (event_tx, event_rx) = stream_channel();
         let (reply_tx, reply_rx) = oneshot::channel();
         let (id_tx, id_rx) = oneshot::channel();
 
@@ -1181,12 +445,13 @@ impl CoreSession {
         let raw = match tokio::time::timeout(timeout, reply_rx).await {
             Ok(Ok(res)) => res,
             Ok(Err(_)) => Err(self.closed_error()),
-            Err(_) => Err(CoreError::session(
+            Err(err) => Err(CoreError::session(
                 CoreSessionError::new(
                     CoreSessionErrorStage::Rpc,
                     CoreSessionErrorCode::Timeout,
                     "Core RPC `events.subscribe` timed out.",
                 )
+                .with_source(err)
                 .with_method(METHOD_EVENTS_SUBSCRIBE)
                 .with_duration(timeout),
             )),
@@ -1194,8 +459,7 @@ impl CoreSession {
         cancel_guard.disarm();
         drop(permit);
 
-        let sub: SubscribeResult =
-            serde_json::from_value(raw).map_err(|err| CoreError::Codec(err.to_string()))?;
+        let sub: SubscribeResult = serde_json::from_value(raw).map_err(CoreError::from)?;
         Ok(CoreEventSubscription {
             channel: sub.channel,
             initial: EventSnapshot {
@@ -1227,9 +491,8 @@ impl CoreSession {
             .await
             .map_err(|_| self.closed_error())?;
         let timeout = timeout.unwrap_or(self.inner.default_rpc_timeout);
-        let params_val =
-            serde_json::to_value(&params).map_err(|err| CoreError::Codec(err.to_string()))?;
-        let (frame_tx, frame_rx) = mpsc::unbounded_channel();
+        let params_val = serde_json::to_value(&params).map_err(CoreError::from)?;
+        let (frame_tx, frame_rx) = stream_channel();
         let (reply_tx, reply_rx) = oneshot::channel();
         let (id_tx, id_rx) = oneshot::channel();
 
@@ -1256,12 +519,13 @@ impl CoreSession {
         let raw = match tokio::time::timeout(timeout, reply_rx).await {
             Ok(Ok(res)) => res,
             Ok(Err(_)) => Err(self.closed_error()),
-            Err(_) => Err(CoreError::session(
+            Err(err) => Err(CoreError::session(
                 CoreSessionError::new(
                     CoreSessionErrorStage::Rpc,
                     CoreSessionErrorCode::Timeout,
                     "Core RPC `terminal.attach` timed out.",
                 )
+                .with_source(err)
                 .with_method(METHOD_TERMINAL_ATTACH)
                 .with_duration(timeout),
             )),
@@ -1269,8 +533,7 @@ impl CoreSession {
         cancel_guard.disarm();
         drop(permit);
 
-        let attached: AttachResult =
-            serde_json::from_value(raw).map_err(|err| CoreError::Codec(err.to_string()))?;
+        let attached: AttachResult = serde_json::from_value(raw).map_err(CoreError::from)?;
         Ok(CoreTerminalChannel {
             channel: attached.channel,
             terminal: attached.terminal,
@@ -1285,264 +548,11 @@ impl CoreSession {
         })
     }
 
-    // --- Typed convenience methods covering the core contract ---
-
-    pub async fn server_status(&self) -> Result<StatusResult, CoreError> {
-        self.call_typed(
-            METHOD_SERVER_STATUS,
-            &json!({}),
-            CoreRpcCallOptions::default(),
-        )
-        .await
-    }
-
-    pub async fn terminal_list(&self, params: TerminalListParams) -> Result<ListResult, CoreError> {
-        self.call_typed(METHOD_TERMINAL_LIST, &params, CoreRpcCallOptions::default())
-            .await
-    }
-
-    pub async fn terminal_get(&self, terminal: impl Into<String>) -> Result<Terminal, CoreError> {
-        let params = TerminalGetParams {
-            caller: None,
-            terminal: terminal.into(),
-        };
-        self.call_typed(METHOD_TERMINAL_GET, &params, CoreRpcCallOptions::default())
-            .await
-    }
-
-    pub async fn terminal_run(&self, params: TerminalRunParams) -> Result<RunResult, CoreError> {
-        self.call_typed(
-            METHOD_TERMINAL_RUN,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn terminal_kill(&self, terminal: impl Into<String>) -> Result<Terminal, CoreError> {
-        let params = TerminalKillParams {
-            caller: None,
-            terminal: terminal.into(),
-        };
-        self.call_typed(
-            METHOD_TERMINAL_KILL,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn terminal_rm(
-        &self,
-        terminal: impl Into<String>,
-    ) -> Result<RemoveResult, CoreError> {
-        let params = TerminalRmParams {
-            caller: None,
-            terminal: terminal.into(),
-        };
-        self.call_typed(
-            METHOD_TERMINAL_RM,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn terminal_label(
-        &self,
-        terminal: impl Into<String>,
-        labels: BTreeMap<String, String>,
-    ) -> Result<Terminal, CoreError> {
-        let params = TerminalLabelParams {
-            labels,
-            terminal: terminal.into(),
-        };
-        self.call_typed(
-            METHOD_TERMINAL_LABEL,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn terminal_read(&self, params: TerminalReadParams) -> Result<ReadResult, CoreError> {
-        self.call_typed(METHOD_TERMINAL_READ, &params, CoreRpcCallOptions::default())
-            .await
-    }
-
-    pub async fn terminal_send(&self, params: TerminalSendParams) -> Result<SendResult, CoreError> {
-        self.call_typed(
-            METHOD_TERMINAL_SEND,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn terminal_keys(
-        &self,
-        params: TerminalKeysParams,
-    ) -> Result<crate::types::KeysResult, CoreError> {
-        self.call_typed(
-            METHOD_TERMINAL_KEYS,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    /// Execute a program directly on the core host (`machine.exec`).
-    pub async fn machine_exec(
-        &self,
-        argv: &[String],
-        cwd: Option<&str>,
-        on: Option<&str>,
-        timeout_seconds: Option<u32>,
-        rpc_timeout: Option<Duration>,
-    ) -> Result<crate::types::ExecResult, CoreError> {
-        let mut params = serde_json::Map::new();
-        params.insert("argv".to_owned(), json!(argv));
-        if let Some(dir) = cwd {
-            params.insert("cwd".to_owned(), json!(dir));
-        }
-        if let Some(machine) = on {
-            params.insert("on".to_owned(), json!(machine));
-        }
-        if let Some(secs) = timeout_seconds {
-            params.insert("timeout".to_owned(), json!(secs));
-        }
-        self.call_typed(
-            "machine.exec",
-            &Value::Object(params),
-            CoreRpcCallOptions {
-                write: true,
-                timeout: rpc_timeout,
-            },
-        )
-        .await
-    }
-
-    pub async fn terminal_interrupt(
-        &self,
-        params: TerminalInterruptParams,
-    ) -> Result<InterruptResult, CoreError> {
-        self.call_typed(
-            METHOD_TERMINAL_INTERRUPT,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn doc_get(&self, name: impl Into<String>) -> Result<DocGetResult, CoreError> {
-        let params = DocGetParams {
-            name: name.into(),
-            on: None,
-        };
-        self.call_typed(METHOD_DOC_GET, &params, CoreRpcCallOptions::default())
-            .await
-    }
-
-    pub async fn doc_set(
-        &self,
-        name: impl Into<String>,
-        version: u64,
-        value: Value,
-    ) -> Result<DocSetResult, CoreError> {
-        let params = DocSetParams {
-            name: name.into(),
-            on: None,
-            value,
-            version,
-        };
-        self.call_typed(
-            METHOD_DOC_SET,
-            &params,
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    pub async fn machine_list(&self) -> Result<MachineListResult, CoreError> {
-        self.call_typed(
-            METHOD_MACHINE_LIST,
-            &json!({}),
-            CoreRpcCallOptions::default(),
-        )
-        .await
-    }
-
-    /// Dials a remote machine now and reports its line. A failed dial is an answer, not an error:
-    /// the machine then comes back as `unreachable` or `needs_login`.
-    pub async fn machine_connect(
-        &self,
-        name: impl Into<String>,
-        timeout: Duration,
-    ) -> Result<MachineView, CoreError> {
-        self.call_typed(
-            METHOD_MACHINE_CONNECT,
-            &MachineConnectParams {
-                machine: name.into(),
-            },
-            CoreRpcCallOptions {
-                write: true,
-                timeout: Some(timeout),
-            },
-        )
-        .await
-    }
-
-    /// Forgets a remote machine. Its terminals keep running there.
-    pub async fn machine_rm(&self, name: impl Into<String>) -> Result<RemoveResult, CoreError> {
-        self.call_typed(
-            METHOD_MACHINE_RM,
-            &MachineRmParams {
-                machine: name.into(),
-            },
-            CoreRpcCallOptions {
-                write: true,
-                ..Default::default()
-            },
-        )
-        .await
-    }
-
-    fn touch_activity(&self) {
-        let now_ms = u64::try_from(self.inner.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.inner.last_activity_ms.store(now_ms, Ordering::Release);
-        self.inner.activity_notify.notify_waiters();
-    }
-
-    fn terminate_with_error(&self, error: CoreError) {
-        let _ = self.inner.cmd_tx.send(DriverCmd::Terminate { error });
-    }
-
     fn closed_error(&self) -> CoreError {
         self.inner.close_rx.borrow().clone().unwrap_or_else(|| {
+            if self.inner.cmd_tx.overflow.is_cancelled() {
+                return command_overflow();
+            }
             CoreError::session(CoreSessionError::new(
                 CoreSessionErrorStage::Stream,
                 CoreSessionErrorCode::Closed,
@@ -1553,7 +563,7 @@ impl CoreSession {
 }
 
 struct RpcCancelGuard {
-    cmd_tx: mpsc::UnboundedSender<DriverCmd>,
+    cmd_tx: DriverCommands,
     rpc_id: u64,
     channel_allocating: bool,
     armed: bool,
@@ -1576,58 +586,78 @@ impl Drop for RpcCancelGuard {
     }
 }
 
-async fn run_idle_heartbeat(session: CoreSession, interval: Duration) {
-    // An active `events.subscribe` stream emits `heartbeat` every 15 s on the existing
-    // connection. Treat a recent inbound heartbeat as liveness so we do not open a duplicate
-    // short-lived hello socket every interval; if heartbeats stop, the active probe runs again
-    // and still detects a hung core or identity change.
-    const EVENT_HEARTBEAT_GRACE_MS: u64 = 2_000;
-    let interval_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
-    let heartbeat_limit_ms = interval_ms.saturating_add(EVENT_HEARTBEAT_GRACE_MS);
-    while session.is_open() {
-        if session.inner.heartbeat_paused.load(Ordering::Acquire) {
-            session.inner.activity_notify.notified().await;
-            continue;
-        }
-        let last_ms = session.inner.last_activity_ms.load(Ordering::Acquire);
-        let now_ms =
-            u64::try_from(session.inner.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let elapsed = Duration::from_millis(now_ms.saturating_sub(last_ms));
-        if elapsed >= interval {
-            let last_event_heartbeat = session
-                .inner
-                .last_event_heartbeat_ms
-                .load(Ordering::Acquire);
-            let heartbeat_age_ms = now_ms.saturating_sub(last_event_heartbeat);
-            if last_event_heartbeat != 0 && heartbeat_age_ms < heartbeat_limit_ms {
-                let wait = Duration::from_millis(heartbeat_limit_ms - heartbeat_age_ms);
-                tokio::select! {
-                    () = tokio::time::sleep(wait) => {}
-                    () = session.inner.activity_notify.notified() => {}
-                }
-                continue;
-            }
-            if session.probe_now(HeartbeatTrigger::Idle).await.is_err() {
-                break;
-            }
-            continue;
-        }
-        let wait = interval.saturating_sub(elapsed);
-        tokio::select! {
-            () = tokio::time::sleep(wait) => {}
-            () = session.inner.activity_notify.notified() => {}
-        }
+type StreamSender<T> = mpsc::Sender<Result<T, CoreError>>;
+type StreamReceiver<T> = mpsc::Receiver<Result<T, CoreError>>;
+const STREAM_CAPACITY: usize = 256;
+
+// The driver is the only sender. Reserve one slot for the terminal error so
+// overflow can close just this stream after its queued records are delivered.
+fn stream_channel<T>() -> (StreamSender<T>, StreamReceiver<T>) {
+    mpsc::channel(STREAM_CAPACITY + 1)
+}
+
+fn enqueue_stream_item<T>(tx: &StreamSender<T>, item: T) -> Result<(), CoreError> {
+    if tx.capacity() <= 1 {
+        return Err(CoreSessionError::new(
+            CoreSessionErrorStage::Stream,
+            CoreSessionErrorCode::Backpressure,
+            "Core stream consumer fell behind.",
+        )
+        .into());
     }
+    // A dropped receiver has already requested CLOSE.
+    let _ = tx.try_send(Ok(item));
+    Ok(())
 }
 
 enum RpcKind {
     Standard,
     SubscribeEvents {
-        event_tx: mpsc::UnboundedSender<Result<CoreEventNotification, CoreError>>,
+        event_tx: StreamSender<CoreEventNotification>,
     },
     AttachTerminal {
-        frame_tx: mpsc::UnboundedSender<Result<AttachFrame, CoreError>>,
+        frame_tx: StreamSender<AttachFrame>,
     },
+}
+
+const COMMAND_CAPACITY: usize = 256;
+
+// Drop, credit returns and input all enqueue synchronously. If the queue fills,
+// cancel the session out of band so a lost CLOSE or credit cannot stall a channel.
+#[derive(Clone)]
+struct DriverCommands {
+    tx: mpsc::Sender<DriverCmd>,
+    overflow: CancellationToken,
+}
+
+impl DriverCommands {
+    fn send(&self, cmd: DriverCmd) -> Result<(), CoreError> {
+        if self.overflow.is_cancelled() {
+            return Err(command_overflow());
+        }
+        match self.tx.try_send(cmd) {
+            Ok(()) => Ok(()),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.overflow.cancel();
+                Err(command_overflow())
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(CoreSessionError::new(
+                CoreSessionErrorStage::Stream,
+                CoreSessionErrorCode::Closed,
+                "Core session is closed.",
+            )
+            .into()),
+        }
+    }
+}
+
+fn command_overflow() -> CoreError {
+    CoreSessionError::new(
+        CoreSessionErrorStage::Stream,
+        CoreSessionErrorCode::Backpressure,
+        "Core session command queue is full.",
+    )
+    .into()
 }
 
 enum DriverCmd {
@@ -1660,7 +690,7 @@ enum DriverCmd {
     },
     AdoptAttachChannel {
         channel: u32,
-        tx: mpsc::UnboundedSender<Result<AttachFrame, CoreError>>,
+        tx: StreamSender<AttachFrame>,
         ack: oneshot::Sender<Result<(), CoreError>>,
     },
     #[cfg(unix)]
@@ -1681,11 +711,11 @@ struct PendingRpc {
 
 struct EventChannelState {
     lines: JsonLines,
-    tx: mpsc::UnboundedSender<Result<CoreEventNotification, CoreError>>,
+    tx: StreamSender<CoreEventNotification>,
 }
 
 struct AttachChannelState {
-    tx: mpsc::UnboundedSender<Result<AttachFrame, CoreError>>,
+    tx: StreamSender<AttachFrame>,
 }
 
 struct DriverState {
@@ -1805,10 +835,13 @@ impl DriverState {
                                     .last_event_heartbeat_ms
                                     .store(now_ms, Ordering::Release);
                             }
-                            let _ = ev.tx.send(Ok(notif));
+                            if let Err(err) = enqueue_stream_item(&ev.tx, notif) {
+                                let _ = ev.tx.try_send(Err(err));
+                                self.event_channels.remove(&CONTROL_CHANNEL);
+                            }
                         }
                         Err(err) => {
-                            let _ = ev.tx.send(Err(CoreError::Protocol(err)));
+                            let _ = ev.tx.try_send(Err(CoreError::Protocol(err)));
                             self.event_channels.remove(&CONTROL_CHANNEL);
                         }
                     }
@@ -1903,7 +936,11 @@ impl DriverState {
                                                     .last_event_heartbeat_ms
                                                     .store(now_ms, Ordering::Release);
                                             }
-                                            let _ = state.tx.send(Ok(notif));
+                                            if let Err(err) = enqueue_stream_item(&state.tx, notif)
+                                            {
+                                                fatal = Some(err);
+                                                break;
+                                            }
                                         }
                                         Err(err) => {
                                             fatal = Some(CoreError::Protocol(err));
@@ -1930,7 +967,7 @@ impl DriverState {
                 }
                 if let Some(err) = fatal {
                     if let Some(state) = self.event_channels.remove(&ch) {
-                        let _ = state.tx.send(Err(err));
+                        let _ = state.tx.try_send(Err(err));
                     }
                     let _ = self.queue_frame(ch, FrameKind::Close, &[]);
                     self.closing_channels.insert(ch);
@@ -1947,13 +984,14 @@ impl DriverState {
                 self.event_channels.remove(&ch);
             }
             FrameKind::Credit => {
-                if decode_credit_payload(&frame.payload).is_err() {
+                if let Err(err) = decode_credit_payload(&frame.payload) {
                     if let Some(state) = self.event_channels.remove(&ch) {
-                        let _ = state
-                            .tx
-                            .send(Err(CoreError::Protocol(CoreProtocolError::new(format!(
+                        let _ = state.tx.try_send(Err(CoreError::Protocol(
+                            CoreProtocolError::new(format!(
                                 "Invalid CREDIT frame on event channel {ch}."
-                            )))));
+                            ))
+                            .with_source(err),
+                        )));
                     }
                     let _ = self.queue_frame(ch, FrameKind::Close, &[]);
                     self.closing_channels.insert(ch);
@@ -1963,7 +1001,7 @@ impl DriverState {
                 if let Some(state) = self.event_channels.remove(&ch) {
                     let _ = state
                         .tx
-                        .send(Err(CoreError::Protocol(CoreProtocolError::new(format!(
+                        .try_send(Err(CoreError::Protocol(CoreProtocolError::new(format!(
                             "Unexpected frame kind {other:?} on event channel {ch}."
                         )))));
                 }
@@ -1975,73 +1013,46 @@ impl DriverState {
 
     fn handle_attach_frame(&mut self, frame: CoreFrame) {
         let ch = frame.channel;
-        match frame.kind {
+        let item = match frame.kind {
             FrameKind::Data => {
                 let len = u32::try_from(frame.payload.len()).unwrap_or(u32::MAX);
                 if len > 0 {
                     let owed = self.outstanding_credit.entry(ch).or_insert(0);
                     *owed = owed.saturating_add(len);
                 }
-                if let Some(state) = self.attach_channels.get(&ch) {
-                    let _ = state.tx.send(Ok(AttachFrame::Data(frame.payload)));
-                }
+                Ok(AttachFrame::Data(frame.payload))
             }
-            FrameKind::Resize => match decode_resize_payload(&frame.payload) {
-                Ok(grid) => {
-                    if let Some(state) = self.attach_channels.get(&ch) {
-                        let _ = state.tx.send(Ok(AttachFrame::Resize(grid)));
-                    }
-                }
-                Err(err) => {
-                    if let Some(state) = self.attach_channels.remove(&ch) {
-                        let _ = state.tx.send(Err(CoreError::Protocol(err)));
-                    }
-                    let _ = self.queue_frame(ch, FrameKind::Close, &[]);
-                    self.closing_channels.insert(ch);
-                }
-            },
-            FrameKind::SizeControl => match decode_size_control_payload(&frame.payload) {
-                Ok((grid, active)) => {
-                    if let Some(state) = self.attach_channels.get(&ch) {
-                        let _ = state.tx.send(Ok(AttachFrame::SizeControl { grid, active }));
-                    }
-                }
-                Err(err) => {
-                    if let Some(state) = self.attach_channels.remove(&ch) {
-                        let _ = state.tx.send(Err(CoreError::Protocol(err)));
-                    }
-                    let _ = self.queue_frame(ch, FrameKind::Close, &[]);
-                    self.closing_channels.insert(ch);
-                }
-            },
+            FrameKind::Resize => decode_resize_payload(&frame.payload).map(AttachFrame::Resize),
+            FrameKind::SizeControl => decode_size_control_payload(&frame.payload)
+                .map(|(grid, active)| AttachFrame::SizeControl { grid, active }),
             FrameKind::Close => {
                 self.attach_channels.remove(&ch);
                 self.outstanding_credit.remove(&ch);
+                return;
             }
             FrameKind::Credit => {
-                if decode_credit_payload(&frame.payload).is_err() {
-                    if let Some(state) = self.attach_channels.remove(&ch) {
-                        let _ = state
-                            .tx
-                            .send(Err(CoreError::Protocol(CoreProtocolError::new(format!(
-                                "Invalid CREDIT frame on attach channel {ch}."
-                            )))));
-                    }
-                    let _ = self.queue_frame(ch, FrameKind::Close, &[]);
-                    self.closing_channels.insert(ch);
-                }
+                let Err(err) = decode_credit_payload(&frame.payload) else {
+                    return;
+                };
+                Err(
+                    CoreProtocolError::new(format!("Invalid CREDIT frame on attach channel {ch}."))
+                        .with_source(err),
+                )
             }
-            other => {
-                if let Some(state) = self.attach_channels.remove(&ch) {
-                    let _ = state
-                        .tx
-                        .send(Err(CoreError::Protocol(CoreProtocolError::new(format!(
-                            "Unsupported core viewer frame kind {other:?} on channel {ch}."
-                        )))));
-                }
-                let _ = self.queue_frame(ch, FrameKind::Close, &[]);
-                self.closing_channels.insert(ch);
-            }
+            other => Err(CoreProtocolError::new(format!(
+                "Unsupported core viewer frame kind {other:?} on channel {ch}."
+            ))),
+        };
+        if let Some(state) = self.attach_channels.get(&ch)
+            && let Err(err) = item
+                .map_err(CoreError::from)
+                .and_then(|item| enqueue_stream_item(&state.tx, item))
+        {
+            let _ = state.tx.try_send(Err(err));
+            self.attach_channels.remove(&ch);
+            self.outstanding_credit.remove(&ch);
+            let _ = self.queue_frame(ch, FrameKind::Close, &[]);
+            self.closing_channels.insert(ch);
         }
     }
 
@@ -2065,299 +1076,15 @@ impl DriverState {
             let _ = pending.reply_tx.send(Err(err));
         }
         for (_, ev) in self.event_channels.drain() {
-            let _ = ev.tx.send(Err(error.clone()));
+            let _ = ev.tx.try_send(Err(error.clone()));
         }
         for (_, attach) in self.attach_channels.drain() {
-            let _ = attach.tx.send(Err(error.clone()));
+            let _ = attach.tx.try_send(Err(error.clone()));
         }
         self.closing_channels.clear();
         self.aborted_channel_rpcs.clear();
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameter struct waits for a second use"
-)]
-async fn run_driver(
-    inner: Arc<CoreSessionInner>,
-    stream: UnixStream,
-    initial_inbound: Vec<u8>,
-    initial_credit: BTreeMap<u32, u32>,
-    next_rpc_id: u64,
-    initial_attach: HashMap<u32, AttachChannelState>,
-    return_initial_credit: bool,
-    mut cmd_rx: mpsc::UnboundedReceiver<DriverCmd>,
-    close_tx: watch::Sender<Option<CoreError>>,
-) {
-    let mut state = DriverState {
-        inner,
-        inbound_buf: initial_inbound,
-        outbound_buf: Vec::new(),
-        pending_rpcs: HashMap::new(),
-        event_channels: HashMap::new(),
-        attach_channels: initial_attach,
-        closing_channels: HashSet::new(),
-        aborted_channel_rpcs: HashSet::new(),
-        outstanding_credit: initial_credit,
-        next_rpc_id,
-    };
-
-    if return_initial_credit && state.inner.identity.framed {
-        let to_return: Vec<(u32, u32)> = state
-            .outstanding_credit
-            .iter()
-            .filter_map(|(&ch, &owed)| {
-                (owed > 0 && state.attach_channels.contains_key(&ch)).then_some((ch, owed))
-            })
-            .collect();
-        for (ch, owed) in to_return {
-            state.outstanding_credit.remove(&ch);
-            let _ = state.queue_frame(ch, FrameKind::Credit, &encode_credit_payload(owed));
-        }
-    }
-
-    if !state.inbound_buf.is_empty()
-        && let Err(err) = state.drain_inbound()
-    {
-        state.fail_all(&err);
-        let _ = close_tx.send(Some(err));
-        return;
-    }
-
-    // On the heap so the driver future stays below the large_futures limit.
-    let mut read_scratch = vec![0u8; 8192];
-
-    loop {
-        let interest = if state.outbound_buf.is_empty() {
-            Interest::READABLE
-        } else {
-            Interest::READABLE | Interest::WRITABLE
-        };
-
-        tokio::select! {
-            ready_res = stream.ready(interest) => {
-                match ready_res {
-                    Ok(ready) => {
-                        if ready.is_writable() && !state.outbound_buf.is_empty() {
-                            while !state.outbound_buf.is_empty() {
-                                match stream.try_write(&state.outbound_buf) {
-                                    Ok(0) => {
-                                        let err = CoreError::session(CoreSessionError::new(
-                                            CoreSessionErrorStage::Stream,
-                                            CoreSessionErrorCode::Closed,
-                                            "Core socket closed on write.",
-                                        ));
-                                        state.fail_all(&err);
-                                        let _ = close_tx.send(Some(err));
-                                        return;
-                                    }
-                                    Ok(n) => {
-                                        state.outbound_buf.drain(..n);
-                                    }
-                                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
-                                    Err(err) => {
-                                        let cerr = CoreError::session(CoreSessionError::new(
-                                            CoreSessionErrorStage::Stream,
-                                            CoreSessionErrorCode::Closed,
-                                            err.to_string(),
-                                        ));
-                                        state.fail_all(&cerr);
-                                        let _ = close_tx.send(Some(cerr));
-                                        return;
-                                    }
-                                }
-                            }
-                        }
-
-                        if ready.is_readable() {
-                            let mut eof = false;
-                            loop {
-                                match stream.try_read(&mut read_scratch) {
-                                    Ok(0) => {
-                                        eof = true;
-                                        break;
-                                    }
-                                    Ok(n) => {
-                                        // `try_read` never reports more bytes than the buffer holds.
-                                        state.inbound_buf.extend_from_slice(
-                                            read_scratch.get(..n).unwrap_or_default(),
-                                        );
-                                    }
-                                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
-                                    Err(err) => {
-                                        let cerr = CoreError::session(CoreSessionError::new(
-                                            CoreSessionErrorStage::Stream,
-                                            CoreSessionErrorCode::Closed,
-                                            err.to_string(),
-                                        ));
-                                        state.fail_all(&cerr);
-                                        let _ = close_tx.send(Some(cerr));
-                                        return;
-                                    }
-                                }
-                            }
-                            if let Err(err) = state.drain_inbound() {
-                                state.fail_all(&err);
-                                let _ = close_tx.send(Some(err));
-                                return;
-                            }
-                            if eof {
-                                let err = CoreError::session(CoreSessionError::new(
-                                    CoreSessionErrorStage::Stream,
-                                    CoreSessionErrorCode::Closed,
-                                    "Core socket closed.",
-                                ));
-                                state.fail_all(&err);
-                                let _ = close_tx.send(Some(err));
-                                return;
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        let cerr = CoreError::session(CoreSessionError::new(
-                            CoreSessionErrorStage::Stream,
-                            CoreSessionErrorCode::Closed,
-                            err.to_string(),
-                        ));
-                        state.fail_all(&cerr);
-                        let _ = close_tx.send(Some(cerr));
-                        return;
-                    }
-                }
-            }
-            maybe_cmd = cmd_rx.recv() => {
-                let Some(cmd) = maybe_cmd else {
-                    let err = CoreError::session(CoreSessionError::new(
-                        CoreSessionErrorStage::Stream,
-                        CoreSessionErrorCode::Closed,
-                        "Core session handles dropped.",
-                    ));
-                    state.fail_all(&err);
-                    let _ = close_tx.send(Some(err));
-                    return;
-                };
-                match cmd {
-                    DriverCmd::Rpc { method, params, write, kind, id_tx, reply_tx } => {
-                        let id = state.next_rpc_id;
-                        state.next_rpc_id = state.next_rpc_id.saturating_add(1);
-                        let _ = id_tx.send(id);
-                        match encode_json_rpc_request(id, &method, &params) {
-                            Ok(payload) => {
-                                if let Err(err) = state.queue_rpc_payload(&payload) {
-                                    let _ = reply_tx.send(Err(CoreError::Protocol(err)));
-                                } else {
-                                    state.pending_rpcs.insert(id, PendingRpc { method, write, kind, reply_tx });
-                                }
-                            }
-                            Err(err) => {
-                                let _ = reply_tx.send(Err(CoreError::Protocol(err)));
-                            }
-                        }
-                    }
-                    DriverCmd::CancelRpc { rpc_id, channel_allocating } => {
-                        state.pending_rpcs.remove(&rpc_id);
-                        if channel_allocating {
-                            state.aborted_channel_rpcs.insert(rpc_id);
-                        }
-                    }
-                    DriverCmd::CloseEventChannel { channel } => {
-                        state.event_channels.remove(&channel);
-                        if state.inner.identity.framed && channel > 0 {
-                            let _ = state.queue_frame(channel, FrameKind::Close, &[]);
-                            state.closing_channels.insert(channel);
-                        }
-                    }
-                    DriverCmd::SendAttachFrame { channel, kind, payload } => {
-                        if state.attach_channels.contains_key(&channel) {
-                            let _ = state.queue_frame(channel, kind, &payload);
-                        }
-                    }
-                    DriverCmd::ReturnAttachCredit { channel, bytes } => {
-                        if state.attach_channels.contains_key(&channel) {
-                            if let Some(owed) = state.outstanding_credit.get_mut(&channel) {
-                                *owed = owed.saturating_sub(bytes);
-                                if *owed == 0 {
-                                    state.outstanding_credit.remove(&channel);
-                                }
-                            }
-                            let _ = state.queue_frame(channel, FrameKind::Credit, &encode_credit_payload(bytes));
-                        }
-                    }
-                    DriverCmd::CloseAttachChannel { channel } => {
-                        state.attach_channels.remove(&channel);
-                        state.outstanding_credit.remove(&channel);
-                        if state.inner.identity.framed && channel > 0 {
-                            let _ = state.queue_frame(channel, FrameKind::Close, &[]);
-                            state.closing_channels.insert(channel);
-                        }
-                    }
-                    DriverCmd::AdoptAttachChannel { channel, tx, ack } => {
-                        state.closing_channels.remove(&channel);
-                        state.attach_channels.insert(channel, AttachChannelState { tx });
-                        let _ = ack.send(Ok(()));
-                        if !state.inbound_buf.is_empty()
-                            && let Err(err) = state.drain_inbound()
-                        {
-                            state.fail_all(&err);
-                            let _ = close_tx.send(Some(err));
-                            return;
-                        }
-                    }
-                    #[cfg(unix)]
-                    DriverCmd::ExportHandoff { reply } => {
-                        // Flush any pending outbound bytes before detaching the UnixStream.
-                        while !state.outbound_buf.is_empty() {
-                            match stream.ready(Interest::WRITABLE).await {
-                                Ok(_) => match stream.try_write(&state.outbound_buf) {
-                                    Ok(0) => break,
-                                    Ok(n) => {
-                                        state.outbound_buf.drain(..n);
-                                    }
-                                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => {}
-                                    Err(_) => break,
-                                },
-                                Err(_) => break,
-                            }
-                        }
-                        let handoff_err = CoreError::session(CoreSessionError::new(
-                            CoreSessionErrorStage::Stream,
-                            CoreSessionErrorCode::Closed,
-                            "Core session exported for handoff.",
-                        ));
-                        let metadata = CoreHandoffMetadata {
-                            socket_path: state.inner.path.clone(),
-                            core_id: state.inner.identity.id.clone(),
-                            core_name: state.inner.identity.name.clone(),
-                            core_version: state.inner.identity.version.clone(),
-                            framed: state.inner.identity.framed,
-                            size_control: state.inner.identity.size_control,
-                            features: state.inner.identity.features.clone(),
-                            methods: state.inner.identity.methods.clone(),
-                            next_rpc_id: state.next_rpc_id,
-                            unparsed_inbound: std::mem::take(&mut state.inbound_buf),
-                            outstanding_credit: std::mem::take(&mut state.outstanding_credit),
-                        };
-                        state.fail_all(&handoff_err);
-                        let _ = close_tx.send(Some(handoff_err));
-                        let res = stream.into_std().map(|std_stream| CoreConnectionHandoff {
-                            stream: std_stream,
-                            metadata,
-                        }).map_err(|err| CoreError::session(CoreSessionError::new(
-                            CoreSessionErrorStage::Stream,
-                            CoreSessionErrorCode::Closed,
-                            format!("Failed to export core socket fd: {err}"),
-                        )));
-                        let _ = reply.send(res);
-                        return;
-                    }
-                    DriverCmd::Terminate { error } => {
-                        state.fail_all(&error);
-                        let _ = close_tx.send(Some(error));
-                        return;
-                    }
-                }
-            }
-        }
-    }
-}
+mod driver;
+use driver::run_driver;

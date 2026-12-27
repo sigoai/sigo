@@ -1,21 +1,22 @@
-pub mod account;
-pub mod cli_sign_in;
-pub mod cloud;
-pub mod desktop_sign_in;
-pub mod documents;
-pub mod environment_origin;
-pub mod environments;
-pub mod error;
-pub mod explainer_delivery;
-pub mod explainers;
-pub mod origin;
-pub mod pat;
-pub mod push;
-pub mod relay;
-pub mod signing;
+mod account;
+mod cli_sign_in;
+mod cloud;
+mod desktop_sign_in;
+mod documents;
+mod environment_origin;
+mod environments;
+mod error;
+mod explainer_delivery;
+mod explainers;
+mod origin;
+mod pat;
+mod push;
+mod relay;
+mod runtime_relay;
+mod signing;
 mod sync_contract;
-pub mod webhooks;
-pub mod workspaces;
+mod webhooks;
+mod workspaces;
 
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -31,6 +32,75 @@ use url::Url;
 
 pub use crate::error::{ServiceError, ServiceResult};
 pub use crate::origin::{DEFAULT_SERVICE_ORIGIN, ServiceOrigin};
+pub use account::{
+    AccountProvider, AccountSession, AccountUser, AddDeviceLogin, DeleteUserOutcome, DeviceCode,
+    DeviceReviewStatus, DeviceTokenPoll, SERVICE_METADATA_PATH, SERVICE_METADATA_VERSION,
+    ServiceSigningKey, SessionInfo, format_user_code,
+};
+pub use cli_sign_in::{CliSignInError, CliSignInRequest, CliSignInResult, CliSignInSession};
+pub use cloud::{
+    BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,
+    BotReadSnapshotUpload, CloudEnvironmentState, CloudEnvironmentSummary, CloudHeartbeatRequest,
+    CloudHibernateRequest, CloudUsageSummary, CloudWakeOutcome,
+};
+pub use desktop_sign_in::{DesktopSignInAction, DesktopSignInRequest, DesktopSignInResult};
+pub use documents::{
+    ConflictChoice, DocumentBlockConflict, DocumentConflictDecision, DocumentEditErrorCode,
+    SaveDocumentEditInput, SaveDocumentEditResult,
+};
+pub use environment_origin::{
+    EnvironmentOrigin, MAX_ORIGIN_LABEL, ReportedEnvironmentOrigin, derive_host_key,
+    environment_link_message,
+};
+pub use environments::{
+    AccountEnvironment, AccountEnvironments, ActiveComputer, EnvironmentLinkOutcome,
+    EnvironmentLinkRequest, EnvironmentLinkStatusRequest, EnvironmentTakenReason,
+};
+pub use error::DETAIL_REQUIRED_VERSION;
+pub use explainer_delivery::{
+    AnchorLocation, FollowUpClaim, FollowUpCommentMessageQuote, FollowUpCommentQuote,
+    FollowUpFailure, FollowUpIntent, FollowUpJob, FollowUpLaunch, FollowUpOutcome,
+    FollowUpResponder, FollowUpTerminal,
+};
+pub use explainers::{
+    ExplainerConversation, ExplainerOrigin, ExplainerPublication, ExplainerPublishWarning,
+    ExplainerRepository, ExplainerTerminal, MAX_EXPLAINER_HTML_BYTES, PublishExplainer,
+};
+pub use pat::{
+    CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken,
+    PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS, PERSONAL_ACCESS_TOKEN_LIMIT,
+    PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE, PersonalAccessTokenError, PersonalAccessTokenSummary,
+    generate_personal_access_token, is_personal_access_token_bearer, parse_personal_access_token,
+    personal_access_token_expiry_warning,
+};
+pub use push::{
+    DEFAULT_EXPO_ORIGIN, GatewayHttpReply, HttpMethod, PushError, PushHttpClient,
+    push_credential_path, push_gateway_path, validate_expo_origin, validate_gateway_origin,
+};
+pub use relay::{
+    MAX_RELAY_CHANNELS, MAX_RELAY_LATENCY_MS, RELAY_V2_DIAL_LIMIT, RELAY_V2_DIAL_TIMEOUT_MS,
+    RELAY_V2_MAX_FRAME, RELAY_V2_POOL_SIZE, RelayControlEvent, RelayDataChannel, RelayDataCloser,
+    RelayDataReceiver, RelayDataSender, RelayHostConnection, is_relay_id,
+};
+pub use runtime_relay::{
+    RelayIdentity, RelayOperation, RuntimeRelay, RuntimeRelayClient, sign_relay_request,
+};
+pub use signing::{
+    CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, CHANNEL_KEY_PROTOCOL_VERSION, ChannelKeyCertificate,
+    DeviceKeyJwk, EnvironmentSigner, channel_key_certificate_message, normalize_p256_low_s,
+    random_token_b64u, verify_ed25519_b64u,
+};
+pub use webhooks::{
+    RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN, RegisterWebhookRouteRequest,
+    SealedWebhookBoxJson, SealedWebhookDeliveryJson,
+};
+pub use workspaces::{
+    CreateWorkspaceInput, SnapshotItemError, StreamedPull, StreamedPullHeader,
+    UpdateWorkspaceInput, WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
+    WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
+    Workspace, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceMutateInput, WorkspacePullOutput,
+    WorkspaceQueryInput, WorkspaceRole, WorkspaceSnapshotCollection, WorkspaceSyncEvent,
+};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 // Stay below common 5s HTTP/1.1 server keep-alive timeouts (e.g., Node/Miniflare defaults, matching

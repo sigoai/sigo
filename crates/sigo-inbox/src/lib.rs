@@ -23,14 +23,14 @@ mod replay;
 mod service;
 
 pub use agent_context::{
-    AgentContext, CallerOrigin, CallerPane, CallerPeer, classify_lineage, classify_native_caller,
-    is_bot_owned_terminal, read_caller_panes, walk_ancestry,
+    AgentContext, CallerPane, classify_lineage, classify_native_caller, is_bot_owned_terminal,
+    read_caller_panes, walk_ancestry,
 };
 pub use approvals::{
     APPROVAL_MAX_EXECUTION_MS, APPROVAL_REQUEST_LIFETIME_MS, APPROVAL_SETTLED_LIFETIME_MS,
-    ApprovalAuthority, ApprovalExecutionOutcome, ExplainerApprovalTarget, MAX_APPROVAL_REQUESTS,
-    OperationAdmissionError, OperationApproval, OperationApprovalDecision, OperationApprovalFacts,
-    OperationApprovalState, OperationApprovals, account_link_scope, sanitize_display,
+    ApprovalAuthority, ApprovalExecutionOutcome, ApprovalScope, ExplainerApprovalTarget,
+    MAX_APPROVAL_REQUESTS, OperationAdmissionError, OperationApproval, OperationApprovalDecision,
+    OperationApprovalFacts, OperationApprovalState, OperationApprovals, sanitize_display,
 };
 pub use cache::{
     CachedLocalAgent, CachedLocalAgentsSnapshot, LOCAL_AGENT_CACHE_FILE, MAX_CACHE_BYTES,
@@ -40,7 +40,7 @@ pub use cache::{
 pub use collation::icu_root_cmp;
 pub use config::{Config, INBOX_DB_FILE, InboxEvent, schema_plan};
 pub use error::InboxError;
-pub use handler::{HandlerHolder, InboxHandlerRecord};
+pub use handler::{HandlerHolder, InboxHandlerRecord, ReplyInput};
 pub use handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget};
 pub use inbox::{
     AgentState, BOT_OWNED_TERMINAL_LABEL, CoreMachineInfo, CoreTerminals, HERDR_PINNED_LABEL,
@@ -56,15 +56,20 @@ pub use marks::{
     PersistedMarkAction, snooze_ms_from_env,
 };
 pub use ports::{
-    AgentScreenPort, ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort,
-    CallerIdentityPort, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef, HandoffTitlePort,
-    InboxAccessPort, InboxNotificationsPort, InboxScreen, PortFuture, TerminalCorePort,
+    AgentScreenPort, CallerClassifierPort, CoreFeedEvent, CoreFeedOrigin, CoreSessionRef,
+    HandoffTitlePort, InboxAccessPort, InboxNotificationsPort, InboxScreen, TerminalCorePort,
 };
 pub use projection::{
-    ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,
-    DocInvalidationReason, MAX_AGENT_WAIT_MS, MAX_QUICK_REPLY_TEXT, ProjectionOrigin,
-    QUICK_REPLY_KEYS, QUICK_REPLY_MAX_KEYS, QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key,
-    is_valid_quick_reply_keys, is_valid_quick_reply_text,
+    ANSWER_KEY_PAUSE_MS, AgentEvent, AgentProjectionManager, AgentReplyResult, AgentRpcService,
+    AgentStopResult, DocInvalidatedEvent, DocInvalidationReason, MAX_AGENT_WAIT_MS,
+    MAX_QUICK_REPLY_TEXT, ProjectionOrigin, QUICK_REPLY_KEYS, QUICK_REPLY_MAX_KEYS,
+    QUICK_REPLY_SEQUENCE_KEYS, is_valid_quick_reply_key, is_valid_quick_reply_keys,
+    is_valid_quick_reply_text,
 };
 pub use proto::{entry_from_proto, entry_to_proto};
 pub use service::{InboxRpcService, InboxService};
+
+/// Apply this store's migrations to the updater's isolated copy.
+pub fn rehearse_store(copy_dir: &std::path::Path) -> Result<(), sigo_store::StoreError> {
+    sigo_store::maintenance::Database::Inbox.rehearse(copy_dir, &schema_plan())
+}

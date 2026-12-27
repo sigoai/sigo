@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { type Accessor, signal } from "nsh";
 import type {
   FilesRailSliceVm,
   LayoutShellSnapshot,
@@ -17,6 +17,7 @@ import { isPending } from "../inbox/index.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
+import type { ShellSignals } from "./shell-signals.ts";
 
 /** Stands in for the native owner of the sidebar and the Files rail. */
 export function makeFixtureSidebarChrome(
@@ -35,27 +36,41 @@ export function makeFixtureSidebarChrome(
   return { sidebarChrome, chromeActions, filesRail };
 }
 
+export function fixtureShellSignals(snapshot: Accessor<ShellSnapshot>): ShellSignals {
+  return {
+    window: () => snapshot().window,
+    connection: () => snapshot().connection,
+    terminal: () => snapshot().terminal,
+    panes: () => snapshot().panes,
+  };
+}
+
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
   return {
-    windowTitle: "Sigo",
-    statusLabel: "Workbench ready",
-    counter: 0,
-    revision: 1,
-    reducedMotion: true,
-    openAtLogin: false,
-    lastExternalUrl: "",
+    window: {
+      windowTitle: "Sigo",
+      statusLabel: "Workbench ready",
+      counter: 0,
+      reducedMotion: true,
+      openAtLogin: false,
+      lastExternalUrl: "",
+    },
     runtimeReady: true,
     automationActive: false,
-    connectionState: "connected",
-    environmentId: "local",
-    daemonPid: 1234,
-    terminalFontFamily: "JetBrains Mono",
-    terminalFontSizePx: 13,
-    terminalOptionAsAlt: "false",
-    terminalColorScheme: "theme",
-    terminalCopyOnSelect: false,
-    secureKeyboardEntry: false,
-    secureKeyboardEntryManual: false,
+    connection: {
+      connectionState: "connected",
+      environmentId: "local",
+      daemonPid: 1234,
+    },
+    terminal: {
+      terminalFontFamily: "JetBrains Mono",
+      terminalFontSizePx: 13,
+      terminalOptionAsAlt: "false",
+      terminalColorScheme: "theme",
+      terminalCopyOnSelect: false,
+      secureKeyboardEntry: false,
+      secureKeyboardEntryManual: false,
+    },
     panes: hasPane
       ? [
           {
@@ -71,19 +86,25 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
             otherHolder: "",
             viewers: [],
             viewerPresenceLabel: "",
-            scrollbackRowsFromBottom: 0,
-            atBottom: true,
-            historyBoundary: "",
-            searchOpen: false,
-            searchQuery: "",
-            searchCaseSensitive: false,
-            searchMatchTotal: 0,
-            searchActiveIndex: 0,
+            viewport: {
+              scrollbackRowsFromBottom: 0,
+              atBottom: true,
+              historyBoundary: "",
+            },
+            search: {
+              open: false,
+              query: "",
+              caseSensitive: false,
+              matchTotal: 0,
+              activeIndex: 0,
+            },
             fontFamily: "JetBrains Mono",
             fontSizePx: 13,
-            passwordInput: false,
-            keyboardAccess: "input",
-            inputGated: false,
+            input: {
+              passwordInput: false,
+              keyboardAccess: "input",
+              inputGated: false,
+            },
             isRemoteMachine: false,
             kittyPlacementCount: 0,
           },
@@ -113,7 +134,6 @@ export function makeFixtureLayoutSnapshot(
     environmentId: "local",
     coreId: "core-fixture",
     version: 1,
-    revision: 1,
     windowTitle: "Sigo",
     theme,
     fullScreen,
@@ -131,7 +151,7 @@ export function makeFixtureLayoutSnapshot(
     tabs: hasSpace
       ? [{ id: "tab-1", name: "claude", paneCount: 1, active: true, available: true }]
       : [],
-    activeTreeJson: "",
+
     stagePanes: hasSpace
       ? [
           {
@@ -161,10 +181,12 @@ export function makeFixtureLayoutSnapshot(
             rows: 36,
             visible: true,
             focused: true,
-            zoomed: false,
-            solo: true,
+            split: {
+              zoomed: false,
+              solo: true,
+              fitLocked: false,
+            },
             exited: false,
-            fitLocked: false,
           },
         ]
       : [],
@@ -184,14 +206,11 @@ export function makeFixtureLayoutSnapshot(
       title: "",
       parentTerminalId: "",
       parentTitle: "",
-      agentState: "",
+      agentState: "Idle",
       controlMode: "Observing",
-      fitMode: "auto",
-      boardState: "default",
-      loading: false,
-      exited: false,
-      exitCode: 0,
-      hasExitCode: false,
+      fitMode: "fitted",
+      boardState: "fitted",
+      terminal: { kind: "ready" },
       cols: 80,
       rows: 24,
       menuOpen: false,
@@ -244,8 +263,10 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
         lastSeenAtMs: null,
         latencyMs: null,
         statusMessage: "",
-        canCreate: true,
-        canRemove: false,
+        permissions: {
+          canCreate: true,
+          canRemove: false,
+        },
         freshness: "fresh",
         spaces: [
           {
@@ -253,12 +274,14 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             coreId: "core-fixture",
             spaceId: "space-1",
             displayName: "sigo",
-            nested: false,
+            worktree: {
+              nested: false,
+              isDefaultBranch: true,
+              linked: false,
+            },
             parentSpaceId: null,
             branch: "main",
-            isDefaultBranch: true,
             behind: null,
-            linked: false,
             highestAgentState: "In progress",
             tabCount: 1,
             terminals: [],
@@ -333,7 +356,6 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     storeWipeCount: 0,
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
-    revision: 1,
   };
 }
 
@@ -350,21 +372,17 @@ export function makeFixtureScratchSnapshot(
     heading: "Scratch · sigo",
     zoomed: false,
     focusTarget: "main-pane",
-    pasteMenuEnabled: true,
-    searchCommandEnabled: true,
+    controls: { pasteMenuEnabled: true, searchCommandEnabled: true },
     searchOpen: false,
-    observing: false,
     pasteGeneration: 0,
     generation: 0,
     error: "",
     recoveryAction: "",
     rootSource: "terminal",
     spaceId: "sp-1",
-    foregroundBusy: false,
-    canOpen: true,
+    availability: { foregroundBusy: false, canOpen: true, hasLiveSession: true },
     disabledReason: "",
-    needsSpace: false,
-    openAsPaneBusy: false,
+    placement: "idle",
     heightRatio: 0.4,
     heightPx: 340,
     stageWidthPx: 1164,
@@ -374,8 +392,6 @@ export function makeFixtureScratchSnapshot(
     cols: 96,
     rows: 15,
     pendingInputBytes: 0,
-    hasLiveSession: true,
-    revision: 1,
     ...overrides,
   };
 }

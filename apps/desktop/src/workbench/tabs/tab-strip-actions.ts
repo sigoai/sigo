@@ -23,7 +23,7 @@ export interface TabStripActions {
 }
 
 export const nativeTabStripActions: TabStripActions = {
-  dispatch: (intent) => SigoLayout.dispatch(JSON.stringify(intent)),
+  dispatch: (intent) => SigoLayout.dispatch(intent),
   toggleScratch: () => SigoScratch.toggle(),
   agentAvailability: () => SigoLayout.agentAvailability(),
   markAgent: nativeSidebarActions.markAgent,

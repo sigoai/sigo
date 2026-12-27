@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::{FilesOperationId, FilesSession, RootHandle};
 use sigo_protocol::files::v1::{
     CancelOperationRequest, CancelOperationResponse, FilesHelloRequest, FilesHelloResponse,
     FilesService, FilesTerminalResolveMode, ListDirRequest, ListDirResponse,
@@ -16,7 +17,9 @@ use sigo_protocol::files::v1::{
     SetVisibilityResponse, WatchChangesRequest, WatchChangesResponse, WatchRequest, WatchResponse,
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
-use sigo_types::error::codes;
+use sigo_types::BoxFuture;
+use sigo_types::error::{IntoDomainError, codes};
+use sigo_types::id::{EnvironmentId, TerminalRef};
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
@@ -31,31 +34,48 @@ use crate::manager::{
 
 mod streams;
 
+impl FilesError {
+    pub fn into_trailer(self) -> Trailer {
+        self.into_domain_error().into()
+    }
+}
+
 use streams::{
     handle_read_diff_stream, handle_read_file_stream, handle_search_stream,
     handle_watch_changes_stream, handle_watch_stream,
 };
 
-fn resolve_session_id<C: WorkbenchCall>(requested: &str, caller: &C) -> String {
-    if !requested.is_empty() {
-        return requested.to_owned();
+fn terminal_ref(
+    reference: &sigo_protocol::terminals::v1::TerminalRef,
+    environment_id: &EnvironmentId,
+) -> Result<TerminalRef, Trailer> {
+    let missing = || FilesError::terminal_not_found("Terminal could not be found.").into_trailer();
+    if reference.environment_id != environment_id.as_str() {
+        return Err(missing());
     }
-    caller.session_id()
+    Ok(TerminalRef {
+        core_id: reference.core_id.parse().map_err(|_| missing())?,
+        terminal_id: reference.terminal_id.parse().map_err(|_| missing())?,
+    })
 }
 
 /// Tracks active watch/changes subscriptions per client `session_id` on the global `Files` service.
 #[derive(Default)]
 struct SessionSlots {
-    counts: Mutex<HashMap<String, usize>>,
+    counts: Mutex<HashMap<FilesSession, usize>>,
 }
 
 struct SessionSlotGuard {
     slots: Arc<SessionSlots>,
-    session_id: String,
+    session_id: FilesSession,
 }
 
 impl SessionSlots {
-    fn acquire(self: &Arc<Self>, session_id: &str, max: usize) -> Option<SessionSlotGuard> {
+    fn acquire(
+        self: &Arc<Self>,
+        session_id: &FilesSession,
+        max: usize,
+    ) -> Option<SessionSlotGuard> {
         let mut counts = self.counts.lock_unpoisoned();
         let entry = counts.entry(session_id.to_owned()).or_insert(0);
         if *entry >= max {
@@ -104,15 +124,13 @@ fn cancelled_trailer(ctx: &RpcContext) -> Trailer {
 pub(crate) async fn run_cancellable<C, T, F>(
     manager: &FilesManager,
     caller: &C,
-    operation_id: &str,
+    operation_id: Option<FilesOperationId>,
     deadline: Duration,
     make_fut: F,
 ) -> Result<T, Trailer>
 where
     C: WorkbenchCall,
-    F: FnOnce(
-        watch::Receiver<bool>,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
+    F: FnOnce(watch::Receiver<bool>) -> BoxFuture<'static, Result<T, FilesError>>,
 {
     let ctx = caller.rpc_context();
     if ctx.is_cancelled() {
@@ -184,19 +202,21 @@ where
         let Some(reference) = request.reference else {
             return Err(FilesError::invalid_request("Missing terminal reference.").into_trailer());
         };
-        let env_id = self.manager.environment_id().to_owned();
+        let reference = terminal_ref(&reference, self.manager.environment_id())?;
         let files = self.manager.clone();
         let root = run_cancellable(
             &self.manager,
             &caller,
-            &request.operation_id,
+            FilesOperationId::from_wire(&request.operation_id),
             FILES_ROOT_OPEN_DEADLINE,
             move |mut cancel| {
-                Box::pin(async move { files.open_root(&env_id, &reference, &mut cancel).await })
+                Box::pin(async move { files.open_root(&reference, &mut cancel).await })
             },
         )
         .await?;
-        Ok(OpenRootResponse { root: Some(root) })
+        Ok(OpenRootResponse {
+            root: Some(root.into()),
+        })
     }
 
     async fn open_root_for_file(
@@ -204,31 +224,33 @@ where
         caller: A::WorkbenchCtx,
         request: OpenRootForFileRequest,
     ) -> Result<OpenRootForFileResponse, Trailer> {
-        let env_id = self.manager.environment_id().to_owned();
-        if request.environment_id != env_id {
+        if request.environment_id != self.manager.environment_id().as_str() {
             return Err(
                 FilesError::root_not_found("Target core could not be found.").into_trailer(),
             );
         }
         let files = self.manager.clone();
-        let core_id = request.core_id;
         let path = request.path;
+        let core_id = request.core_id.parse().map_err(|_| {
+            if !crate::paths::is_valid_absolute_path(&path) {
+                return FilesError::invalid_path("Expected an absolute file path.").into_trailer();
+            }
+            FilesError::root_not_found("Target core could not be found.").into_trailer()
+        })?;
         let (root, relative_path) = run_cancellable(
             &self.manager,
             &caller,
-            &request.operation_id,
+            FilesOperationId::from_wire(&request.operation_id),
             FILES_ROOT_OPEN_DEADLINE,
             move |mut cancel| {
-                Box::pin(async move {
-                    files
-                        .open_root_for_file(&env_id, &core_id, &path, &mut cancel)
-                        .await
-                })
+                Box::pin(
+                    async move { files.open_root_for_file(&core_id, &path, &mut cancel).await },
+                )
             },
         )
         .await?;
         Ok(OpenRootForFileResponse {
-            root: Some(root),
+            root: Some(root.into()),
             relative_path,
         })
     }
@@ -238,30 +260,33 @@ where
         caller: A::WorkbenchCtx,
         request: OpenRootForSpaceRequest,
     ) -> Result<OpenRootForSpaceResponse, Trailer> {
-        let env_id = self.manager.environment_id().to_owned();
-        if request.environment_id != env_id {
+        if request.environment_id != self.manager.environment_id().as_str() {
             return Err(
                 FilesError::root_not_found("Space folder could not be found.").into_trailer(),
             );
         }
         let files = self.manager.clone();
-        let core_id = request.core_id;
-        let space_id = request.space_id;
+        let missing =
+            || FilesError::root_not_found("Space folder could not be found.").into_trailer();
+        let core_id = request.core_id.parse().map_err(|_| missing())?;
+        let space_id = request.space_id.parse().map_err(|_| missing())?;
         let root = run_cancellable(
             &self.manager,
             &caller,
-            &request.operation_id,
+            FilesOperationId::from_wire(&request.operation_id),
             FILES_ROOT_OPEN_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
                     files
-                        .open_root_for_space(&env_id, &core_id, &space_id, &mut cancel)
+                        .open_root_for_space(&core_id, &space_id, &mut cancel)
                         .await
                 })
             },
         )
         .await?;
-        Ok(OpenRootForSpaceResponse { root: Some(root) })
+        Ok(OpenRootForSpaceResponse {
+            root: Some(root.into()),
+        })
     }
 
     async fn resolve_terminal_path(
@@ -275,21 +300,21 @@ where
         let Some(target) = request.target else {
             return Err(FilesError::invalid_request("Missing terminal path target.").into_trailer());
         };
-        let mode = match FilesTerminalResolveMode::try_from(request.mode) {
-            Ok(FilesTerminalResolveMode::Check) => FilesTerminalResolveMode::Check,
-            _ => FilesTerminalResolveMode::Open,
-        };
-        let env_id = self.manager.environment_id().to_owned();
+        let mode = FilesTerminalResolveMode::try_from(request.mode)
+            .unwrap_or_default()
+            .into();
+        let target = target.into();
+        let reference = terminal_ref(&reference, self.manager.environment_id())?;
         let files = self.manager.clone();
         let out = run_cancellable(
             &self.manager,
             &caller,
-            &request.operation_id,
+            FilesOperationId::from_wire(&request.operation_id),
             FILES_TERMINAL_RESOLVE_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
                     files
-                        .resolve_terminal_path(&env_id, &reference, &target, mode, &mut cancel)
+                        .resolve_terminal_path(&reference, &target, mode, &mut cancel)
                         .await
                 })
             },
@@ -297,7 +322,7 @@ where
         .await?;
         Ok(ResolveTerminalPathResponse {
             found: out.found,
-            root: out.root,
+            root: out.root.map(Into::into),
             relative_path: out.relative_path.unwrap_or_default(),
             matched_literal: out.matched_literal,
         })
@@ -308,17 +333,14 @@ where
         caller: A::WorkbenchCtx,
         request: ListDirRequest,
     ) -> Result<ListDirResponse, Trailer> {
-        if request.root.is_empty() || request.root.len() > 128 {
-            return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-        }
-        let root_handle = request.root;
+        let root_handle: RootHandle = request.root.parse().map_err(FilesError::into_trailer)?;
         let req_path = request.path;
         let files = self.manager.clone();
-        let root_for_resp = root_handle.clone();
+        let root_for_resp = request.root;
         let (normalized_path, listed) = run_cancellable(
             &self.manager,
             &caller,
-            &request.operation_id,
+            FilesOperationId::from_wire(&request.operation_id),
             FILES_DIR_LIST_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move { files.list_dir(&root_handle, &req_path, &mut cancel).await })
@@ -328,7 +350,7 @@ where
         Ok(ListDirResponse {
             root: root_for_resp,
             path: normalized_path,
-            entries: listed.entries,
+            entries: listed.entries.into_iter().map(Into::into).collect(),
             truncated: listed.truncated,
         })
     }
@@ -348,7 +370,8 @@ where
         request: CancelOperationRequest,
     ) -> impl Future<Output = Result<CancelOperationResponse, Trailer>> + Send {
         std::future::ready({
-            let cancelled = self.manager.cancel_operation(&request.operation_id);
+            let cancelled = FilesOperationId::from_wire(&request.operation_id)
+                .is_some_and(|id| self.manager.cancel_operation(&id));
             Ok(CancelOperationResponse { cancelled })
         })
     }
@@ -401,7 +424,7 @@ where
     ) -> impl Future<Output = Result<SetVisibilityResponse, Trailer>> + Send {
         std::future::ready({
             caller.record_activity();
-            let sid = resolve_session_id(&request.session_id, &caller);
+            let sid = FilesSession::for_call(&request.session_id, caller.session_id());
             self.manager.set_visibility(&sid, request.visible);
             Ok(SetVisibilityResponse {})
         })
@@ -412,16 +435,19 @@ where
         caller: A::WorkbenchCtx,
         request: SetOpenFilesRequest,
     ) -> impl Future<Output = Result<SetOpenFilesResponse, Trailer>> + Send {
-        std::future::ready(if request.root.is_empty() || request.root.len() > 128 {
-            Err(FilesError::invalid_request("Invalid root handle.").into_trailer())
-        } else {
-            caller.record_activity();
-            let sid = resolve_session_id(&request.session_id, &caller);
-            self.manager
-                .set_open_files(&sid, &request.root, request.paths)
-                .map(|()| SetOpenFilesResponse {})
-                .map_err(FilesError::into_trailer)
-        })
+        std::future::ready(
+            request
+                .root
+                .parse()
+                .and_then(|root| {
+                    caller.record_activity();
+                    let sid = FilesSession::for_call(&request.session_id, caller.session_id());
+                    self.manager
+                        .set_open_files(&sid, &root, request.paths)
+                        .map(|()| SetOpenFilesResponse {})
+                })
+                .map_err(FilesError::into_trailer),
+        )
     }
 
     async fn search(

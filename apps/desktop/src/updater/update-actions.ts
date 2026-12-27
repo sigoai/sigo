@@ -3,7 +3,7 @@ import { SigoUpdater } from "sigo-native";
 import { toastFailure } from "../ui/index.ts";
 import type { UpdateAction } from "./update-words.ts";
 
-const ACTIONS: Readonly<Record<UpdateAction, () => void | Promise<void>>> = {
+const ACTIONS: Readonly<Record<UpdateAction, () => Promise<void>>> = {
   check: () => SigoUpdater.checkForUpdates(),
   update: () => SigoUpdater.updateNow(),
   restart: () => SigoUpdater.installAndRestart(),
@@ -27,27 +27,20 @@ export async function runUpdateAction(action: UpdateAction): Promise<void> {
 }
 
 export function openReleaseNotes(): void {
-  try {
-    SigoUpdater.openReleaseNotes();
-  } catch {
-    toastFailure("Could not open the release notes. Try again.")();
-  }
+  void SigoUpdater.openReleaseNotes().catch(
+    toastFailure("Could not open the release notes. Try again."),
+  );
 }
 
 export function setDownloadsByItself(enabled: boolean): void {
-  try {
-    SigoUpdater.setAutoCheckPreference(enabled);
-  } catch {
-    toastFailure("Could not save this setting. Try again.")();
-  }
+  void SigoUpdater.setAutoCheckPreference(enabled).catch(
+    toastFailure("Could not save this setting. Try again."),
+  );
 }
 
 /** Remembers that the user was told. Where that fails, a later launch says it again. */
 export function remember(told: "updated" | "version"): void {
-  try {
-    if (told === "updated") SigoUpdater.clearJustUpdated();
-    else SigoUpdater.markAnnounced();
-  } catch {
-    // Being told twice is all that comes of it.
-  }
+  const saved = told === "updated" ? SigoUpdater.clearJustUpdated() : SigoUpdater.markAnnounced();
+  // Being told twice is all that comes of a failure.
+  void saved.catch(() => {});
 }

@@ -2,7 +2,7 @@ use super::{
     BranchIntent, GIT_ADD_TIMEOUT, GIT_READ_TIMEOUT, GitCatalog, GitWorktreeEntry, Path, PathKind,
     WorktreeLocation, canonicalize_path, local_path_kind, short_sha, watch,
 };
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use sigo_git::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
 
 const GIT_READ_MAX_BYTES: usize = 8 * 1024 * 1024;
 

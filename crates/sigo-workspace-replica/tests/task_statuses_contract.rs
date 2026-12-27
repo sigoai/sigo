@@ -32,7 +32,7 @@ fn resolves_shared_status_fixture_cases() {
         serde_json::from_str(&raw).expect("parse shared status fixture");
 
     for case in &fixture.cases {
-        let resolved = resolve_task_status(&case.status_id, &fixture.statuses);
+        let resolved = resolve_task_status(&case.status_id.parse().unwrap(), &fixture.statuses);
         assert_eq!(
             resolved.map(|status| status.id.as_str()),
             case.resolved_id.as_deref(),
@@ -44,7 +44,7 @@ fn resolves_shared_status_fixture_cases() {
     let planned = fixture
         .statuses
         .iter()
-        .find(|status| status.id == "status_planned")
+        .find(|status| status.id == "status_planned".parse().unwrap())
         .expect("planned fixture status");
     assert_eq!(planned.name_key, "planned");
     assert_eq!(planned.color, "label-gray");
@@ -53,7 +53,7 @@ fn resolves_shared_status_fixture_cases() {
     let staging = fixture
         .statuses
         .iter()
-        .find(|status| status.id == "status_staging")
+        .find(|status| status.id == "status_staging".parse().unwrap())
         .expect("staging fixture status");
     assert_eq!(staging.description, "Ready for QA");
     assert_eq!(staging.color, "label-teal");
@@ -88,7 +88,8 @@ fn merged_and_deleted_status_names_resolve_to_live_receivers() {
         let resolved = find_task_status_by_name(query, &fixture.statuses)
             .unwrap_or_else(|| panic!("status {query} should resolve"));
         assert_eq!(
-            resolved.id, expected_id,
+            resolved.id,
+            expected_id.parse().unwrap(),
             "status {query} resolved unexpectedly"
         );
     }
@@ -105,12 +106,12 @@ fn misspelled_status_names_suggest_closest_live_statuses_with_descriptions() {
         serde_json::from_str(&raw).expect("parse shared status fixture");
 
     let suggestions = suggest_task_statuses("Stagin", &fixture.statuses, 3);
-    assert_eq!(suggestions[0].id, "status_staging");
+    assert_eq!(suggestions[0].id, "status_staging".parse().unwrap());
     assert_eq!(suggestions[0].name, "Staging");
     assert_eq!(suggestions[0].description, "Ready for QA");
 
     let suggestions = suggest_task_statuses("In reveiw", &fixture.statuses, 3);
-    assert_eq!(suggestions[0].id, "status_in_review");
+    assert_eq!(suggestions[0].id, "status_in_review".parse().unwrap());
     assert!(
         suggestions
             .iter()
@@ -124,14 +125,14 @@ fn accepted_role_resolves_to_renamed_live_status() {
     let mut statuses = default_task_statuses();
     let accepted = statuses
         .iter_mut()
-        .find(|status| status.id == "status_accepted")
+        .find(|status| status.id == "status_accepted".parse().unwrap())
         .expect("accepted status");
     accepted.name = "Done".to_owned();
     accepted.name_key = "done".to_owned();
     accepted.description = "Work is finished".to_owned();
     accepted.position = 1;
     let mut closed = accepted.clone();
-    closed.id = "status_closed".to_owned();
+    closed.id = "status_closed".parse().unwrap();
     closed.name = "Closed".to_owned();
     closed.name_key = "closed".to_owned();
     closed.roles.clear();
@@ -141,7 +142,7 @@ fn accepted_role_resolves_to_renamed_live_status() {
 
     let target =
         task_status_for_role(&statuses, TaskStatusRole::Accepted).expect("accepted role holder");
-    assert_eq!(target.id, "status_accepted");
+    assert_eq!(target.id, "status_accepted".parse().unwrap());
     assert_eq!(target.name, "Done");
 }
 
@@ -189,7 +190,7 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
             status: Some("Old staging alias".to_owned()),
             ..TaskFilters::default()
         },
-        "acct-1",
+        &"acct-1".parse().unwrap(),
     );
     let mut ids: Vec<&str> = staging.iter().map(|task| task.id.as_str()).collect();
     ids.sort_unstable();
@@ -202,10 +203,10 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
             status: Some("Deleted planned".to_owned()),
             ..TaskFilters::default()
         },
-        "acct-1",
+        &"acct-1".parse().unwrap(),
     );
     assert_eq!(planned.len(), 1);
-    assert_eq!(planned[0].id, "planned");
+    assert_eq!(planned[0].id, "planned".parse().unwrap());
 }
 
 #[test]
@@ -233,7 +234,7 @@ fn default_statuses_carry_roles_colors_and_proto_roundtrip() {
     assert_eq!(statuses.len(), 8);
     let in_progress = statuses
         .iter()
-        .find(|status| status.id == "status_in_progress")
+        .find(|status| status.id == "status_in_progress".parse().unwrap())
         .expect("in progress status");
     assert_eq!(in_progress.roles, vec![TaskStatusRole::WorkStarted]);
     assert_eq!(in_progress.color, "label-yellow");
@@ -254,6 +255,6 @@ fn default_statuses_carry_roles_colors_and_proto_roundtrip() {
         assert_eq!(entry.updated_by, status.updated_by);
         assert_eq!(entry.created_at, status.created_at);
         assert_eq!(entry.updated_at, status.updated_at);
-        assert_eq!(&status_from_proto(entry), status);
+        assert_eq!(&status_from_proto(entry).unwrap(), status);
     }
 }

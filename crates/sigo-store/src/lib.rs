@@ -1,21 +1,30 @@
 //! Reusable SQLite WAL store foundation and single-instance lock for Sigo (ADR-0068, ADR-0072).
 
+pub mod checkouts;
 pub mod error;
 pub mod instance_lock;
 mod ledger;
+pub mod maintenance;
 pub mod migrations;
 pub mod permissions;
+mod registration;
+mod row_id;
 pub mod store;
 
 pub use error::StoreError;
 pub use instance_lock::{
     AcquireOutcome, HolderRecord, INSTANCE_LOCK_FILE, InstanceLock, is_process_alive,
-    read_instance_holder,
+    read_instance_holder, read_instance_holder_async,
 };
 pub use ledger::{LedgerMismatch, MigrationDrift, verify_migration_ledger};
 pub use migrations::{Migration, SchemaPlan, rehearse_and_apply, snapshot_sqlite_database};
 pub use permissions::{enforce_private_file_mode, ensure_private_dir, verify_private_dir_meta};
-pub use store::{SqliteStore, StoreConfig, open_query_only_existing, verify_existing_wal_database};
+pub use registration::acquire_registration_lock;
+pub use row_id::{row_id, row_optional_id};
+pub use store::{
+    SqliteStore, StoreConfig, open_query_only_existing, run_sqlite_async,
+    verify_existing_wal_database,
+};
 
 #[cfg(test)]
 mod tests {

@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use sigo_service_client::pat::generate_personal_access_token;
+use sigo_service_client::generate_personal_access_token;
 use sigo_workspace_replica::{
     ProjectOverlay, WorkspaceProject, apply_project_overlay, create_workspace_project_from_payload,
     deleted_project_message, update_fields_from_payload,
@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 struct MockServiceState {
     expected_pat: String,
-    account_id: String,
+    account_id: sigo_types::id::AccountId,
     account_name: String,
     origin: String,
     workspace_id: String,
@@ -244,7 +244,7 @@ fn handle_mock_request(
                     );
                 };
                 guard.seq += 1;
-                guard.projects.insert(proj.id.clone(), proj.clone());
+                guard.projects.insert(proj.id.to_string(), proj.clone());
                 return (
                     200,
                     json!({
@@ -296,7 +296,9 @@ fn handle_mock_request(
                 let updated =
                     apply_project_overlay(&existing, ProjectOverlay::Update { now, fields });
                 guard.seq += 1;
-                guard.projects.insert(updated.id.clone(), updated.clone());
+                guard
+                    .projects
+                    .insert(updated.id.to_string(), updated.clone());
                 return (
                     200,
                     json!({
@@ -332,7 +334,9 @@ fn handle_mock_request(
                     },
                 );
                 guard.seq += 1;
-                guard.projects.insert(deleted.id.clone(), deleted.clone());
+                guard
+                    .projects
+                    .insert(deleted.id.to_string(), deleted.clone());
                 return (
                     200,
                     json!({
@@ -372,7 +376,9 @@ fn handle_mock_request(
                 };
                 let restored = apply_project_overlay(&existing, ProjectOverlay::Restore { now });
                 guard.seq += 1;
-                guard.projects.insert(restored.id.clone(), restored.clone());
+                guard
+                    .projects
+                    .insert(restored.id.to_string(), restored.clone());
                 return (
                     200,
                     json!({
@@ -432,7 +438,7 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
         .to_owned();
     let state = Arc::new(Mutex::new(MockServiceState {
         expected_pat: pat.clone(),
-        account_id: "acct_owner".to_owned(),
+        account_id: "acct_owner".parse().unwrap(),
         account_name: "Alice".to_owned(),
         origin: String::new(),
         workspace_id: Uuid::new_v4().to_string(),

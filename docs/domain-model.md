@@ -175,19 +175,25 @@ Acyclic. Only `/contract` may cross trust boundaries.
 
 Each SQLite database and owner-only state file has one owning Rust crate:
 
+`sigo-environment-store` owns the schema and `EnvironmentStore` API. The Host daemon and CLI access `environment.sqlite` through that API. The Runtime uses private Host RPC through `sigo-runtime-supervisor` for linked identity, core selection and Relay authorization. Desktop requests local Environment information from the Host daemon. The Desktop SQLite exception permits `sigo-desktop-supervisor` to inspect `instance.lock` through `sigo-store` when Host negotiation fails ([ADR-0107](./adr/0107-rust-crate-dag-v2-and-typed-boundaries.md)).
+
 | Store / file                         | Owning crate                                                                                                                 | Notes                                                                                                                                                                                      |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `environment.sqlite`                 | `sigo-host-core` (`EnvironmentStore`)                                                                                        | Environment identity, Relay identity/channel keys, account link, and core selection; also `account-link.lock`                                                                              |
+| `environment.sqlite`                 | `sigo-environment-store` (`EnvironmentStore`)                                                                                        | Environment identity, Relay identity/channel keys, account link, and core selection; also `account-link.lock`                                                                              |
 | `access.sqlite`                      | `sigo-access` (`AccessStore`)                                                                                                | Trusted devices, Access sessions, grants, Add-device codes, policy, and approvals                                                                                                          |
 | `inbox.sqlite`                       | `sigo-inbox` (`InboxMarksStore`)                                                                                             | Inbox marks (`read`, `snooze`, `mute`) separated from `notifications.sqlite`; not deleted on device revocation                                                                             |
 | `notifications.sqlite`               | `sigo-notifications` (`NotificationsStore`)                                                                                  | Push registrations, delivery records, gateway credentials, Live Activity keys, and daily done turns; cleans up on `DeviceRevoked` events                                                   |
 | `workspace-replica.sqlite`           | `sigo-workspace-replica`                                                                                                     | Local-first Workspace, Task, Project, and Document replica plus outbox                                                                                                                     |
+| `explainer-outbox.sqlite`            | `sigo-explainers`                                                                                                            | Publication consent and queued publications                                                                                                                                                |
 | `bots.sqlite`                        | `sigo-runtime` (assembles `sigo-bots`, `sigo-skills`, `sigo-routines`, `sigo-connectors`, `sigo-model-access` `SchemaPlan`s) | Single authoritative Bot store; `sigo-daemon` never opens or queries it                                                                                                                    |
+| `explainer-follow-ups/ledger.sqlite` | `sigo-explainers`                                                                                                            | Follow-up provenance, attempts, revisions and retarget authorizations                                                                                                                      |
 | `runtime-state.pb`                   | `sigo-runtime` (`RuntimeStatePublisher`)                                                                                     | Compact owner-only Protobuf snapshot of Bots, Routines, webhook/connector degradation, and pending push/Live Activity demand; absent when a Computer has no configured Bot or Routine work |
 | `instance.lock`                      | `sigo-store` (`InstanceLock`)                                                                                                | Host daemon single-instance WAL lock (`holder` row)                                                                                                                                        |
-| `daemon-health.json`                 | `sigo-host-core` (`StartupHealth`)                                                                                           | Startup failure/serving record read by `sigo doctor`, `sigo daemon start`, and Desktop offline Settings                                                                                    |
-| `daemon.sock`                        | `sigo-host-core` / `sigo-daemon`                                                                                             | Host daemon Unix socket authenticated via OS peer-credential UID (`SessionCaller::Local`)                                                                                                  |
+| `explainer-source-checkouts.sqlite3` | `sigo-store`                                                                                                                 | Native publication checkout registry used by Explainers                                                                                                                                    |
+| `daemon-health.json`                 | `sigo-host-state` (`StartupHealth`)                                                                                           | Startup failure/serving record read by `sigo doctor`, `sigo daemon start`, and Desktop offline Settings                                                                                    |
+| `daemon.sock`                        | `sigo-host-state` / `sigo-daemon`                                                                                             | Host daemon Unix socket authenticated via OS peer-credential UID (`SessionCaller::Local`)                                                                                                  |
 | `handoff.pb`                         | `sigo-daemon` / `sigo-terminal-streams`                                                                                      | Owner-only frame-boundary terminal handoff metadata for planned restart; consumed and removed by the replacement daemon                                                                    |
+| `terminal-control.pb`                | `sigo-terminal-streams`                                                                                                      | Last controller and program identity for terminal resume checks                                                                                                                            |
 | Cloud D1 / Durable Object / R2 state | `apps/server`, `apps/relay`, `contexts/*`                                                                                    | Accounts, Workspaces, Relay registrations, Explainer metadata/content, Bot snapshots (unchanged cloud ownership)                                                                           |
 
 ---
@@ -333,22 +339,28 @@ contexts/            side     package entry points (package.json "exports")
   layout/            shared   server contract client
   files/             shared   server contract client headless
 
-crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
+crates/              native Rust workspace (six-layer DAG, ADR-0107)
   Layer 0:           sigo-types, sigo-platform;
                      Desktop and Web client branch: sigo-terminal-input
   Layer 1:           sigo-store, sigo-channel, sigo-rpc, sigo-records, sigo-explainer-capture,
-                     herdr-client, sigo-service-client, sigo-release;
+                     herdr-client, sigo-service-client, sigo-release, sigo-git, sigo-host-state, sigo-logging;
                      Desktop client branch: sigo-vt-sys, sigo-vt, sigo-terminal-renderer
-  Layer 2:           sigo-protocol, sigo-host-core;
+  Layer 2:           sigo-protocol, sigo-daemon-client, sigo-environment-store, sigo-os-service, sigo-relay-initiator;
                      Desktop sans-IO machines: sigo-environment-machine, sigo-terminal-machine, sigo-layout-machine
   Layer 3:           Host daemon & Runtime: sigo-access, sigo-workspace-replica, sigo-terminal-streams,
                      sigo-workbench, sigo-files, sigo-conversations, sigo-inbox, sigo-notifications,
                      sigo-peer-environment, sigo-model-access, sigo-connectors, sigo-routines,
-                     sigo-skills, sigo-bots;
+                     sigo-skills, sigo-updater;
                      Desktop client domains: sigo-account-client, sigo-environment-client,
                      sigo-terminal-client, sigo-layout-client, sigo-chat-client;
-                     Web workbench: sigo-web-bindings (all wasm-bindgen code, ADR-0098)
-  Layer 4:           sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
+  Layer 4:           Host daemon: sigo-environment, sigo-explainers, sigo-live-preview,
+                     sigo-relay-host, sigo-runtime-supervisor;
+                     Runtime: sigo-bots;
+                     Desktop: sigo-command-client, sigo-desktop-supervisor, sigo-desktop-updater,
+                     sigo-live-preview-client, sigo-scratch-client, sigo-shell-client,
+                     sigo-web-surface-client
+  Layer 5:           sigo-web-bindings (Web workbench, ADR-0098),
+                     sigo-daemon (thin Host daemon shell), sigo-runtime (on-demand Runtime shell),
                      sigo-cli (CLI library), sigo (thin multi-personality binary),
                      apps/desktop/ext/sigo-native (Desktop composition root, nsh.json "rust")
 

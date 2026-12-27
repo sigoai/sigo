@@ -45,7 +45,7 @@ test("Settings has four pages and Account, and old section names still open the 
 });
 
 test("NativeTrayBridge maps tray projection items to a native menu", async () => {
-  const raw = JSON.stringify({
+  const raw = {
     status: "Online",
     dimmed: false,
     items: [
@@ -61,7 +61,7 @@ test("NativeTrayBridge maps tray projection items to a native menu", async () =>
       { id: "separator", label: "---", enabled: false, action: "none" },
       { id: "quit-sigo", label: "Quit Sigo", enabled: true, action: "quit" },
     ],
-  });
+  };
   const parsed = parseTrayProjection(raw);
   expect(parsed?.status).toBe("Online");
 

@@ -1,5 +1,5 @@
-use sigo_service_client::account::{AddDeviceLogin, DeviceCode, DeviceTokenPoll};
-use sigo_service_client::pat::CreatedPersonalAccessToken;
+use sigo_service_client::CreatedPersonalAccessToken;
+use sigo_service_client::{AddDeviceLogin, DeviceCode, DeviceTokenPoll};
 
 const SENTINEL: &str = "sentinel-account-credential";
 

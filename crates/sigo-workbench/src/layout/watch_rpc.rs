@@ -1,9 +1,29 @@
 use super::{
-    BTreeMap, Duration, HashMap, HashSet, LayoutCaughtUp, LayoutManager, LayoutPatch,
-    MAX_WATCH_CORES, ResponseSink, RpcContext, StatusCode, Trailer, Value, VersionedSnapshot,
-    WatchLayoutRequest, WatchLayoutResponse, build_layout_view_value, codes, diff_topic_value,
-    home_dir, mpsc, read_layout_doc, space_places, validate_id,
+    BTreeMap, CoreId, Duration, HashMap, HashSet, LayoutManager, LayoutTopicCursor,
+    MAX_WATCH_CORES, Value, VersionedSnapshot, build_layout_view_value, codes, diff_topic_value,
+    home_dir, invalid_req, mpsc, read_layout_doc, space_places, validate_id,
 };
+use sigo_protocol::layout::v1::{
+    LayoutCaughtUp, LayoutPatch, WatchLayoutRequest, WatchLayoutResponse,
+};
+use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
+
+impl From<LayoutTopicCursor> for sigo_protocol::layout::v1::LayoutTopicCursor {
+    fn from(cursor: LayoutTopicCursor) -> Self {
+        Self {
+            generation: cursor.generation,
+            seq: cursor.seq,
+        }
+    }
+}
+impl From<sigo_protocol::layout::v1::LayoutTopicCursor> for LayoutTopicCursor {
+    fn from(cursor: sigo_protocol::layout::v1::LayoutTopicCursor) -> Self {
+        Self {
+            generation: cursor.generation,
+            seq: cursor.seq,
+        }
+    }
+}
 
 impl LayoutManager {
     /// Handles `LayoutService/WatchLayout` (server-streaming RPC).
@@ -13,33 +33,17 @@ impl LayoutManager {
         resp: &ResponseSink<WatchLayoutResponse>,
         ctx: &RpcContext,
     ) -> Result<(), Trailer> {
-        if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "WatchLayout requires between 1 and 64 core IDs.",
-            ));
-        }
-
-        let mut unique_ids = Vec::with_capacity(req.core_ids.len());
-        let mut seen = HashSet::new();
-        for id in req.core_ids {
-            validate_id(&id, "core_id")?;
-            if seen.insert(id.clone()) {
-                unique_ids.push(id);
-            }
-        }
-
-        let topic_mode = req.resume_cursor.is_some();
+        let unique_ids = parse_watch_cores(req.core_ids)?;
+        let resume = req.resume_cursor.map(Into::into);
         let mut topic_key = unique_ids.clone();
         topic_key.sort();
 
         let mut subs = Vec::new();
-        let mut last_sent = HashMap::<String, u64>::new();
-        let mut last_snapshots = HashMap::<String, VersionedSnapshot>::new();
+        let mut last_sent = HashMap::<CoreId, u64>::new();
+        let mut last_snapshots = HashMap::<CoreId, VersionedSnapshot>::new();
         let mut last_repo_fingerprints = HashMap::new();
-        let mut local_core_ids = HashSet::<String>::new();
-        let mut current_views = BTreeMap::<String, Value>::new();
+        let mut local_core_ids = HashSet::<CoreId>::new();
+        let mut current_views = BTreeMap::<CoreId, Value>::new();
         let mut initial_entries = Vec::new();
         let home = home_dir();
 
@@ -93,117 +97,22 @@ impl LayoutManager {
         }
 
         let (initial_cursor, resumed_views) =
-            self.checkpoint_topic(&topic_key, &current_views, req.resume_cursor.as_ref());
+            self.checkpoint_topic(&topic_key, &current_views, resume.as_ref());
 
-        if topic_mode {
-            if let Some(before_views) = resumed_views {
-                if before_views != current_views {
-                    for (core_id, fresh, places, repositories_json, pending_repositories) in
-                        &initial_entries
-                    {
-                        let after_view = current_views.get(core_id);
-                        let before_view = before_views.get(core_id);
-                        if let (Some(b), Some(a)) = (before_view, after_view) {
-                            if b == a {
-                                continue;
-                            }
-                            if let Some(ops) = diff_topic_value(b, a)
-                                && let Ok(patch_json) = serde_json::to_string(&ops)
-                            {
-                                let patch_frame = WatchLayoutResponse {
-                                    core_id: core_id.clone(),
-                                    snapshot: None,
-                                    places: HashMap::new(),
-                                    home: None,
-                                    cursor: Some(initial_cursor.clone()),
-                                    caught_up: None,
-                                    patch: Some(LayoutPatch {
-                                        core_id: core_id.clone(),
-                                        patch_json,
-                                    }),
-                                    repositories_json: HashMap::new(),
-                                    pending_repositories: Vec::new(),
-                                };
-                                if resp.send(&patch_frame).await.is_err() {
-                                    return Ok(());
-                                }
-                                continue;
-                            }
-                        }
-                        let full_frame = WatchLayoutResponse {
-                            core_id: core_id.clone(),
-                            snapshot: Some(fresh.to_proto()?),
-                            places: places.clone(),
-                            home: home.clone(),
-                            cursor: Some(initial_cursor.clone()),
-                            caught_up: None,
-                            patch: None,
-                            repositories_json: repositories_json.clone(),
-                            pending_repositories: pending_repositories.clone(),
-                        };
-                        if resp.send(&full_frame).await.is_err() {
-                            return Ok(());
-                        }
-                    }
-                }
-            } else {
-                for (core_id, fresh, places, repositories_json, pending_repositories) in
-                    &initial_entries
-                {
-                    let initial_frame = WatchLayoutResponse {
-                        core_id: core_id.clone(),
-                        snapshot: Some(fresh.to_proto()?),
-                        places: places.clone(),
-                        home: home.clone(),
-                        cursor: Some(initial_cursor.clone()),
-                        caught_up: None,
-                        patch: None,
-                        repositories_json: repositories_json.clone(),
-                        pending_repositories: pending_repositories.clone(),
-                    };
-                    if resp.send(&initial_frame).await.is_err() {
-                        return Ok(());
-                    }
-                }
-            }
-            let caught_up_frame = WatchLayoutResponse {
-                core_id: String::new(),
-                snapshot: None,
-                places: HashMap::new(),
-                home: None,
-                cursor: Some(initial_cursor.clone()),
-                caught_up: Some(LayoutCaughtUp {
-                    cursor: Some(initial_cursor),
-                }),
-                patch: None,
-                repositories_json: HashMap::new(),
-                pending_repositories: Vec::new(),
-            };
-            if resp.send(&caught_up_frame).await.is_err() {
-                return Ok(());
-            }
-        } else {
-            for (core_id, fresh, places, repositories_json, pending_repositories) in
-                &initial_entries
-            {
-                let initial_frame = WatchLayoutResponse {
-                    core_id: core_id.clone(),
-                    snapshot: Some(fresh.to_proto()?),
-                    places: places.clone(),
-                    home: home.clone(),
-                    cursor: Some(initial_cursor.clone()),
-                    caught_up: None,
-                    patch: None,
-                    repositories_json: repositories_json.clone(),
-                    pending_repositories: pending_repositories.clone(),
-                };
-                if resp.send(&initial_frame).await.is_err() {
-                    return Ok(());
-                }
-            }
+        if !send_initial_frames(
+            resp,
+            &initial_entries,
+            &current_views,
+            home.as_deref(),
+            initial_cursor,
+            resume.is_some(),
+            resumed_views,
+        )
+        .await?
+        {
+            return Ok(());
         }
-
-        let (tx, mut rx) = mpsc::channel::<(String, VersionedSnapshot)>(32);
+        let (tx, mut rx) = mpsc::channel::<(CoreId, VersionedSnapshot)>(32);
         // Aborts the forwarders when this future is dropped, for example at the call deadline.
         let mut forwarders = tokio::task::JoinSet::new();
         for (core_id, mut sub) in subs {
@@ -257,11 +166,11 @@ impl LayoutManager {
                         current_views.insert(core_id.clone(), next_view);
                         let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
                         let frame = WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: Some(snap.to_proto()?),
                             places,
                             home: home.clone(),
-                            cursor: Some(next_cursor),
+                            cursor: Some(next_cursor.into()),
                             caught_up: None,
                             patch: None,
                             repositories_json,
@@ -309,20 +218,20 @@ impl LayoutManager {
                     let prev_view = current_views.insert(core_id.clone(), next_view.clone());
                     last_snapshots.insert(core_id.clone(), snap.clone());
                     let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
-                    let frame = if topic_mode
+                    let frame = if resume.is_some()
                         && let Some(ref before) = prev_view
                         && let Some(ops) = diff_topic_value(before, &next_view)
                         && let Ok(patch_json) = serde_json::to_string(&ops)
                     {
                         WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: None,
                             places: HashMap::new(),
                             home: None,
-                            cursor: Some(next_cursor),
+                            cursor: Some(next_cursor.into()),
                             caught_up: None,
                             patch: Some(LayoutPatch {
-                                core_id: core_id.clone(),
+                                core_id: core_id.to_string(),
                                 patch_json,
                             }),
                             repositories_json: HashMap::new(),
@@ -330,11 +239,11 @@ impl LayoutManager {
                         }
                     } else {
                         WatchLayoutResponse {
-                            core_id: core_id.clone(),
+                            core_id: core_id.to_string(),
                             snapshot: Some(snap.to_proto()?),
                             places,
                             home: home.clone(),
-                            cursor: Some(next_cursor),
+                            cursor: Some(next_cursor.into()),
                             caught_up: None,
                             patch: None,
                             repositories_json,
@@ -351,4 +260,151 @@ impl LayoutManager {
 
         Ok(())
     }
+}
+
+type InitialEntry = (
+    CoreId,
+    VersionedSnapshot,
+    HashMap<String, String>,
+    HashMap<String, String>,
+    Vec<String>,
+);
+
+async fn send_initial_frames(
+    resp: &ResponseSink<WatchLayoutResponse>,
+    initial_entries: &[InitialEntry],
+    current_views: &BTreeMap<CoreId, Value>,
+    home: Option<&str>,
+    initial_cursor: LayoutTopicCursor,
+    resuming: bool,
+    resumed_views: Option<BTreeMap<CoreId, Value>>,
+) -> Result<bool, Trailer> {
+    if resuming {
+        if let Some(before_views) = resumed_views {
+            if &before_views != current_views {
+                for (core_id, fresh, places, repositories_json, pending_repositories) in
+                    initial_entries
+                {
+                    let after_view = current_views.get(core_id);
+                    let before_view = before_views.get(core_id);
+                    if let (Some(b), Some(a)) = (before_view, after_view) {
+                        if b == a {
+                            continue;
+                        }
+                        if let Some(ops) = diff_topic_value(b, a)
+                            && let Ok(patch_json) = serde_json::to_string(&ops)
+                        {
+                            let patch_frame = WatchLayoutResponse {
+                                core_id: core_id.to_string(),
+                                snapshot: None,
+                                places: HashMap::new(),
+                                home: None,
+                                cursor: Some(initial_cursor.clone().into()),
+                                caught_up: None,
+                                patch: Some(LayoutPatch {
+                                    core_id: core_id.to_string(),
+                                    patch_json,
+                                }),
+                                repositories_json: HashMap::new(),
+                                pending_repositories: Vec::new(),
+                            };
+                            if resp.send(&patch_frame).await.is_err() {
+                                return Ok(false);
+                            }
+                            continue;
+                        }
+                    }
+                    let full_frame = WatchLayoutResponse {
+                        core_id: core_id.to_string(),
+                        snapshot: Some(fresh.to_proto()?),
+                        places: places.clone(),
+                        home: home.map(str::to_owned),
+                        cursor: Some(initial_cursor.clone().into()),
+                        caught_up: None,
+                        patch: None,
+                        repositories_json: repositories_json.clone(),
+                        pending_repositories: pending_repositories.clone(),
+                    };
+                    if resp.send(&full_frame).await.is_err() {
+                        return Ok(false);
+                    }
+                }
+            }
+        } else {
+            for (core_id, fresh, places, repositories_json, pending_repositories) in initial_entries
+            {
+                let initial_frame = WatchLayoutResponse {
+                    core_id: core_id.to_string(),
+                    snapshot: Some(fresh.to_proto()?),
+                    places: places.clone(),
+                    home: home.map(str::to_owned),
+                    cursor: Some(initial_cursor.clone().into()),
+                    caught_up: None,
+                    patch: None,
+                    repositories_json: repositories_json.clone(),
+                    pending_repositories: pending_repositories.clone(),
+                };
+                if resp.send(&initial_frame).await.is_err() {
+                    return Ok(false);
+                }
+            }
+        }
+        let caught_up_frame = WatchLayoutResponse {
+            core_id: String::new(),
+            snapshot: None,
+            places: HashMap::new(),
+            home: None,
+            cursor: Some(initial_cursor.clone().into()),
+            caught_up: Some(LayoutCaughtUp {
+                cursor: Some(initial_cursor.into()),
+            }),
+            patch: None,
+            repositories_json: HashMap::new(),
+            pending_repositories: Vec::new(),
+        };
+        if resp.send(&caught_up_frame).await.is_err() {
+            return Ok(false);
+        }
+    } else {
+        for (core_id, fresh, places, repositories_json, pending_repositories) in initial_entries {
+            let initial_frame = WatchLayoutResponse {
+                core_id: core_id.to_string(),
+                snapshot: Some(fresh.to_proto()?),
+                places: places.clone(),
+                home: home.map(str::to_owned),
+                cursor: Some(initial_cursor.clone().into()),
+                caught_up: None,
+                patch: None,
+                repositories_json: repositories_json.clone(),
+                pending_repositories: pending_repositories.clone(),
+            };
+            if resp.send(&initial_frame).await.is_err() {
+                return Ok(false);
+            }
+        }
+    }
+
+    Ok(true)
+}
+
+fn parse_watch_cores(core_ids: Vec<String>) -> Result<Vec<CoreId>, Trailer> {
+    if core_ids.is_empty() || core_ids.len() > MAX_WATCH_CORES {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "WatchLayout requires between 1 and 64 core IDs.",
+        ));
+    }
+
+    let mut unique_ids = Vec::with_capacity(core_ids.len());
+    let mut seen = HashSet::new();
+    for id in core_ids {
+        validate_id(&id, "core_id")?;
+        let id: CoreId = id.parse().map_err(|_| invalid_req("Invalid core_id."))?;
+        if seen.insert(id.clone()) {
+            unique_ids.push(id);
+        }
+    }
+
+    Ok(unique_ids)
 }

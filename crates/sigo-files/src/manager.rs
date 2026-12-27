@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::id::{FilesOperationId, FilesSession, RootHandle};
+use crate::model::{ChangesSnapshot, ReadPurpose, RootInfo, SearchChunk};
 use herdr_client::session::CoreSession;
 use herdr_client::types::Terminal;
 use serde_json::Value;
-use sigo_protocol::files::v1::{
-    FilesChangesSnapshot, FilesFileReadPurpose, FilesRootInfo, SearchResponse,
-};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch as sync_watch;
 use tokio_util::task::TaskTracker;
@@ -68,7 +68,7 @@ pub enum UnifiedChangesSubscription {
 }
 
 impl UnifiedChangesSubscription {
-    pub async fn recv(&mut self) -> Option<FilesChangesSnapshot> {
+    pub async fn recv(&mut self) -> Option<ChangesSnapshot> {
         match self {
             Self::Local(s) => s.recv().await,
             Self::Remote(s) => s.recv().await,
@@ -81,11 +81,11 @@ impl UnifiedChangesSubscription {
 /// remote machine poller, and agent-write tracker.
 #[derive(Clone)]
 pub struct FilesManager {
-    environment_id: String,
+    environment_id: EnvironmentId,
     terminal_root: Arc<dyn TerminalRootPort>,
     tasks: TaskTracker,
     registry: Arc<Mutex<RootRegistry>>,
-    operations: Arc<Mutex<HashMap<String, sync_watch::Sender<bool>>>>,
+    operations: Arc<Mutex<HashMap<FilesOperationId, sync_watch::Sender<bool>>>>,
     watcher: LocalFilesWatcher,
     path_index: FilesPathIndex,
     changes: FilesChangesTracker,
@@ -97,8 +97,8 @@ pub struct FilesManager {
 /// still poll the flag, which matters when the RPC deadline drops the handler.
 pub struct OperationGuard {
     cancel: sync_watch::Sender<bool>,
-    key: Option<String>,
-    operations: Arc<Mutex<HashMap<String, sync_watch::Sender<bool>>>>,
+    key: Option<FilesOperationId>,
+    operations: Arc<Mutex<HashMap<FilesOperationId, sync_watch::Sender<bool>>>>,
 }
 
 impl Drop for OperationGuard {
@@ -114,7 +114,7 @@ enum CoreLookup {
     Local(CoreSession),
     Remote {
         session: CoreSession,
-        machine_id: String,
+        machine_id: CoreId,
         machine_name: String,
         connected: bool,
     },
@@ -123,7 +123,7 @@ enum CoreLookup {
 struct TerminalLocation {
     cwd: String,
     is_remote_machine: bool,
-    machine_id: Option<String>,
+    machine_id: Option<CoreId>,
     machine_name: Option<String>,
     session: CoreSession,
     connected: bool,
@@ -138,7 +138,7 @@ enum FilePaneAuth {
 #[derive(Debug, Clone)]
 pub struct TerminalResolveOutput {
     pub found: bool,
-    pub root: Option<FilesRootInfo>,
+    pub root: Option<RootInfo>,
     pub relative_path: Option<String>,
     pub matched_literal: bool,
 }
@@ -188,7 +188,7 @@ impl FilesManager {
         }
     }
 
-    pub fn environment_id(&self) -> &str {
+    pub fn environment_id(&self) -> &EnvironmentId {
         &self.environment_id
     }
 
@@ -200,7 +200,7 @@ impl FilesManager {
         &self.remote_poller
     }
 
-    pub fn get_root(&self, root_handle: &str) -> Option<ManagedFilesRoot> {
+    pub fn get_root(&self, root_handle: &RootHandle) -> Option<ManagedFilesRoot> {
         self.registry
             .lock_unpoisoned()
             .roots_by_handle
@@ -222,9 +222,9 @@ impl FilesManager {
 
     async fn require_connected_remote_machine(
         &self,
-        machine_id: Option<&str>,
+        machine_id: Option<&CoreId>,
     ) -> Result<ConnectedRemoteMachine, FilesError> {
-        let Some(id) = machine_id.filter(|s| !s.is_empty()) else {
+        let Some(id) = machine_id else {
             return Err(FilesError::unavailable("Remote machine is disconnected."));
         };
         match self.find_core(id).await {
@@ -243,8 +243,8 @@ impl FilesManager {
 
     pub async fn watch_root(
         &self,
-        root_handle: &str,
-        session_id: String,
+        root_handle: &RootHandle,
+        session_id: FilesSession,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<
         (
@@ -263,7 +263,7 @@ impl FilesManager {
         }
         let watch_sub = self
             .watcher
-            .watch(root_handle.to_owned(), &managed.resolved, cancel)
+            .watch(root_handle.clone(), &managed.resolved, cancel)
             .await?;
         let agent_sub = self
             .agent_writes
@@ -277,8 +277,8 @@ impl FilesManager {
 
     pub fn watch_changes(
         &self,
-        root_handle: &str,
-        session_id: String,
+        root_handle: &RootHandle,
+        session_id: FilesSession,
     ) -> Result<(ManagedFilesRoot, UnifiedChangesSubscription), FilesError> {
         let managed = self
             .get_root(root_handle)
@@ -294,13 +294,13 @@ impl FilesManager {
         }
         let sub = self
             .changes
-            .observe(root_handle.to_owned(), managed.resolved.clone());
+            .observe(root_handle.clone(), managed.resolved.clone());
         Ok((managed, UnifiedChangesSubscription::Local(sub)))
     }
 
     pub async fn read_diff(
         &self,
-        root_handle: &str,
+        root_handle: &RootHandle,
         relative_path: &str,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<LocalFileDiffResult, FilesError> {
@@ -320,7 +320,7 @@ impl FilesManager {
         }
         if managed.is_remote_machine {
             let machine = self
-                .require_connected_remote_machine(managed.machine_id.as_deref())
+                .require_connected_remote_machine(managed.machine_id.as_ref())
                 .await?;
             let platform = managed.remote_platform.unwrap_or(RemotePlatform::Posix);
             return compute_remote_file_diff(
@@ -329,7 +329,7 @@ impl FilesManager {
                     root: &managed.resolved,
                     platform,
                     root_handle,
-                    revision: managed.info.revision,
+                    revision: managed.revision,
                     relative_path: checked,
                     timeout_secs: DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
                 },
@@ -338,9 +338,10 @@ impl FilesManager {
             .await;
         }
         compute_local_file_diff(
+            self.watcher.scans(),
             &managed.resolved,
             root_handle,
-            managed.info.revision,
+            managed.revision,
             checked,
             FILES_DIFF_DEADLINE,
             cancel,
@@ -350,11 +351,11 @@ impl FilesManager {
 
     pub async fn search(
         &self,
-        root_handle: &str,
+        root_handle: &RootHandle,
         query: &str,
         limit: Option<u32>,
         cancel: &mut sync_watch::Receiver<bool>,
-    ) -> Result<Vec<SearchResponse>, FilesError> {
+    ) -> Result<Vec<SearchChunk>, FilesError> {
         let managed = self
             .get_root(root_handle)
             .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
@@ -378,18 +379,18 @@ impl FilesManager {
             .await
     }
 
-    pub fn set_visibility(&self, session_id: &str, visible: bool) {
+    pub fn set_visibility(&self, session_id: &FilesSession, visible: bool) {
         self.remote_poller.set_visibility(session_id, visible);
     }
 
-    pub fn is_session_visible(&self, session_id: &str) -> bool {
+    pub fn is_session_visible(&self, session_id: &FilesSession) -> bool {
         self.remote_poller.is_session_visible(session_id)
     }
 
     pub fn set_open_files(
         &self,
-        session_id: &str,
-        root_handle: &str,
+        session_id: &FilesSession,
+        root_handle: &RootHandle,
         paths: Vec<String>,
     ) -> Result<(), FilesError> {
         if paths.len() > FILES_MAX_OPEN_WATCHED_FILES {
@@ -410,45 +411,38 @@ impl FilesManager {
         Ok(())
     }
 
-    pub fn detach_session(&self, session_id: &str) {
+    pub fn detach_session(&self, session_id: &FilesSession) {
         self.remote_poller.detach_session(session_id);
     }
 
     /// Registers an optional client-chosen `operation_id` so `CancelOperation` can abort it.
     pub fn register_operation(
         &self,
-        operation_id: &str,
+        operation_id: Option<FilesOperationId>,
     ) -> (
         sync_watch::Sender<bool>,
         sync_watch::Receiver<bool>,
         OperationGuard,
     ) {
         let (tx, rx) = sync_watch::channel(false);
-        let key = if operation_id.is_empty() {
-            None
-        } else {
-            let owned = operation_id.to_owned();
+        if let Some(key) = &operation_id {
             self.operations
                 .lock_unpoisoned()
-                .insert(owned.clone(), tx.clone());
-            Some(owned)
-        };
+                .insert(key.clone(), tx.clone());
+        }
         (
             tx.clone(),
             rx,
             OperationGuard {
                 cancel: tx,
-                key,
+                key: operation_id,
                 operations: Arc::clone(&self.operations),
             },
         )
     }
 
     /// Signals cancellation for an in-flight `operation_id`; returns `true` if found.
-    pub fn cancel_operation(&self, operation_id: &str) -> bool {
-        if operation_id.is_empty() {
-            return false;
-        }
+    pub fn cancel_operation(&self, operation_id: &FilesOperationId) -> bool {
         let tx = self.operations.lock_unpoisoned().remove(operation_id);
         if let Some(tx) = tx {
             let _ = tx.send(true);
@@ -459,14 +453,14 @@ impl FilesManager {
     }
 
     /// Registers a local directory directly (used by unit/integration tests without a live core).
-    pub fn register_resolved_local_root(&self, resolved: ResolvedLocalRoot) -> FilesRootInfo {
+    pub fn register_resolved_local_root(&self, resolved: ResolvedLocalRoot) -> RootInfo {
         let mut reg = self.registry.lock_unpoisoned();
         reg.register_root(resolved, false, None, None)
     }
 
     pub async fn list_dir(
         &self,
-        root_handle: &str,
+        root_handle: &RootHandle,
         relative_path: &str,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<(String, LocalDirListResult), FilesError> {
@@ -487,7 +481,7 @@ impl FilesManager {
         }
         if managed.is_remote_machine {
             let machine = self
-                .require_connected_remote_machine(managed.machine_id.as_deref())
+                .require_connected_remote_machine(managed.machine_id.as_ref())
                 .await?;
             let listed = list_remote_dir(
                 &machine,
@@ -499,26 +493,30 @@ impl FilesManager {
             .await?;
             return Ok((checked, listed));
         }
-        let listed =
-            list_local_dir(&managed.resolved, &checked, FILES_DIR_LIST_DEADLINE, cancel).await?;
+        let listed = list_local_dir(
+            self.watcher.scans(),
+            &managed.resolved,
+            &checked,
+            FILES_DIR_LIST_DEADLINE,
+            cancel,
+        )
+        .await?;
         Ok((checked, listed))
     }
 
     pub async fn prepare_read_file(
         &self,
-        root_handle: &str,
+        root_handle: &RootHandle,
         relative_path: &str,
         max_bytes: Option<u64>,
-        purpose: FilesFileReadPurpose,
+        purpose: ReadPurpose,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<LocalFileReadPrepared, FilesError> {
         let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
         if checked.is_empty() {
             return Err(FilesError::not_file("Path is a directory."));
         }
-        if purpose == FilesFileReadPurpose::Prefetch
-            && crate::paths::is_sensitive_file_path(checked)
-        {
+        if purpose == ReadPurpose::Prefetch && crate::paths::is_sensitive_file_path(checked) {
             return Err(FilesError::sensitive_prefetch_denied());
         }
         let managed = {
@@ -537,7 +535,7 @@ impl FilesManager {
         }
         if managed.is_remote_machine {
             let machine = self
-                .require_connected_remote_machine(managed.machine_id.as_deref())
+                .require_connected_remote_machine(managed.machine_id.as_ref())
                 .await?;
             let platform = managed.remote_platform.unwrap_or(RemotePlatform::Posix);
             return prepare_remote_file_read(
@@ -546,7 +544,7 @@ impl FilesManager {
                     root: &managed.resolved,
                     platform,
                     root_handle,
-                    revision: managed.info.revision,
+                    revision: managed.revision,
                     relative_path: checked,
                     max_bytes,
                     purpose,
@@ -557,9 +555,10 @@ impl FilesManager {
             .await;
         }
         prepare_local_file_read(
+            self.watcher.scans(),
             &managed.resolved,
             root_handle,
-            managed.info.revision,
+            managed.revision,
             checked,
             max_bytes,
             purpose,
@@ -615,7 +614,7 @@ fn collect_node_file_paths(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn collect_space_terminals(space: &Value, out: &mut Vec<String>) {
+fn collect_space_terminals(space: &Value, out: &mut Vec<TerminalId>) {
     let Some(tabs) = space.get("tabs").and_then(Value::as_array) else {
         return;
     };
@@ -626,14 +625,14 @@ fn collect_space_terminals(space: &Value, out: &mut Vec<String>) {
     }
 }
 
-fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
+fn collect_node_terminals(node: &Value, out: &mut Vec<TerminalId>) {
     if let Some(addr) = node
         .get("content")
         .and_then(|c| c.get("terminal"))
         .and_then(Value::as_str)
-        && !addr.is_empty()
+        && let Ok(id) = addr.parse()
     {
-        out.push(addr.to_owned());
+        out.push(id);
     }
     if let Some(children) = node.get("children").and_then(Value::as_array) {
         for child in children {

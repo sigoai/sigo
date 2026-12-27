@@ -6,9 +6,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
-use sigo_service_client::cli_sign_in::{
-    CliSignInError, CliSignInRequest, CliSignInResult, CliSignInSession,
-};
+use sigo_service_client::{CliSignInError, CliSignInRequest, CliSignInResult, CliSignInSession};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use zeroize::Zeroizing;

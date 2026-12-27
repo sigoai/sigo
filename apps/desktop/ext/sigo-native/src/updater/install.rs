@@ -1,158 +1,50 @@
 //! Replacing the installed app, with `nsh-updater` (NSH's own updater) doing the replacing.
-//!
-//! An update is unpacked and checked as soon as it is downloaded. Installing it then only renames,
-//! so a restart or a quit never waits for `tar` or `codesign`.
 
 use std::path::Path;
-#[cfg(any(test, feature = "automation"))]
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
 
 use nsh_updater::install::{Installation, Staged};
+use sigo_desktop_updater::{AppInstaller, InstallError, PreparedUpdate, Relaunch, bundle_of};
 
-/// How long the new version waits for this one to exit. An app that hangs as it quits must not
-/// keep the new one away.
-const EXIT_WAIT_SECS: u32 = 10;
+/// Replaces the running `.app`.
+pub(super) struct BundleInstaller;
 
-/// How Sigo comes back after an install.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Relaunch {
-    /// In front, because the user asked for it.
-    Front,
-    /// With its window, but behind the app in use.
-    Behind,
-    /// In the menu bar only. Not coming back would take the menu of this computer away.
-    Hidden,
-    /// Not at all: the user quit.
-    Never,
+/// `None` for a development host.
+fn running_bundle() -> Option<Installation> {
+    let executable = std::env::current_exe().ok()?;
+    Installation::directory(bundle_of(&executable)?, &executable)
 }
 
-/// What replaces the running app.
-#[derive(Debug, Clone)]
-pub(crate) enum Installer {
-    Bundle(Installation),
-    /// Writes one line for each install to `test-installs.log` instead of replacing the app under
-    /// test, so that a spec can read it after the app is gone.
-    #[cfg(any(test, feature = "automation"))]
-    Recorded {
-        log: PathBuf,
-        fails: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    },
+impl AppInstaller for BundleInstaller {
+    /// Not for an app in a place the user cannot write, such as a disk image.
+    fn can_install(&self) -> bool {
+        running_bundle().is_some_and(|installation| {
+            installation.remove_leftovers();
+            installation.can_install()
+        })
+    }
+
+    fn prepare(&self, archive: &Path) -> Result<Box<dyn PreparedUpdate>, InstallError> {
+        let installation = running_bundle().ok_or("Sigo does not run from an app bundle")?;
+        Ok(Box::new(StagedBundle(installation.stage(archive)?)))
+    }
 }
 
-/// An update that is checked and waits beside the app. Dropping it removes it.
-#[derive(Debug)]
-pub(super) enum PreparedUpdate {
-    Bundle(Staged),
-    #[cfg(any(test, feature = "automation"))]
-    Recorded {
-        log: PathBuf,
-        fails: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    },
-}
+struct StagedBundle(Staged);
 
-impl Installer {
-    /// The running `.app`. `None` for a development host and for an app in a place the user cannot
-    /// write, such as a disk image: those get the download page.
-    pub(super) fn current() -> Option<Self> {
-        let executable = std::env::current_exe().ok()?;
-        let bundle = executable.ancestors().nth(3)?;
-        if bundle.extension()? != "app" {
-            return None;
+impl PreparedUpdate for StagedBundle {
+    fn install(self: Box<Self>, relaunch: Relaunch) -> Result<(), InstallError> {
+        if let Err(error) = relaunch.start(&self.0.finish()?) {
+            tracing::warn!(%error, "the updated app does not start by itself");
         }
-        let installation = Installation::directory(bundle, &executable)?;
-        installation.remove_leftovers();
-        installation
-            .can_install()
-            .then_some(Self::Bundle(installation))
+        Ok(())
     }
-
-    #[cfg(any(test, feature = "automation"))]
-    pub(super) fn recorded(data_dir: &Path) -> Self {
-        Self::Recorded {
-            log: data_dir.join("test-installs.log"),
-            fails: std::sync::Arc::default(),
-        }
-    }
-
-    /// Unpacks and checks a downloaded archive. It takes seconds.
-    pub(super) fn prepare(&self, archive: &Path) -> Result<PreparedUpdate, nsh_updater::Error> {
-        match self {
-            Self::Bundle(installation) => installation.stage(archive).map(PreparedUpdate::Bundle),
-            #[cfg(any(test, feature = "automation"))]
-            Self::Recorded { log, fails } => Ok(PreparedUpdate::Recorded {
-                log: log.clone(),
-                fails: std::sync::Arc::clone(fails),
-            }),
-        }
-    }
-}
-
-impl PreparedUpdate {
-    /// Puts the update in the place of the app, and has it start once this process is gone. On a
-    /// failure the installed app is as it was.
-    pub(super) fn install(self, relaunch: Relaunch) -> Result<(), nsh_updater::Error> {
-        match self {
-            Self::Bundle(staged) => {
-                let executable = staged.finish()?;
-                if let Some(bundle) = executable.ancestors().nth(3)
-                    && let Some(mut command) =
-                        relaunch_command(bundle, relaunch, std::process::id())
-                    && let Err(error) = command.spawn()
-                {
-                    tracing::warn!(%error, "the updated app does not start by itself");
-                }
-                Ok(())
-            }
-            #[cfg(any(test, feature = "automation"))]
-            Self::Recorded { log, fails } => {
-                use std::io::Write as _;
-                if fails.load(std::sync::atomic::Ordering::Acquire) {
-                    return Err(nsh_updater::Error::Install("asked to fail".to_owned()));
-                }
-                let mut log = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(log)?;
-                writeln!(log, "{relaunch:?}")?;
-                Ok(())
-            }
-        }
-    }
-}
-
-/// Opens `bundle` once process `pid` has exited, so that two copies of Sigo never run side by side
-/// (as `nsh_core::restart` does, which can only bring an app back in front).
-fn relaunch_command(bundle: &Path, relaunch: Relaunch, pid: u32) -> Option<Command> {
-    let wait = format!(
-        "n=0; while kill -0 {pid} 2>/dev/null && [ $n -lt {} ]; do sleep 0.1; n=$((n+1)); done; \
-         exec /usr/bin/open -n \"$@\"",
-        EXIT_WAIT_SECS * 10
-    );
-    let mut command = Command::new("/bin/sh");
-    command.args(["-c", &wait, "sigo-relaunch"]);
-    match relaunch {
-        Relaunch::Never => return None,
-        Relaunch::Front => command.arg(bundle),
-        Relaunch::Behind => command.arg("-g").arg(bundle),
-        Relaunch::Hidden => command.arg("-g").arg(bundle).args(["--args", "--hidden"]),
-    };
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        // Whatever ends the group of this process must not end the wait.
-        command.process_group(0);
-    }
-    Some(command)
 }
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
+    use std::process::{Command, Stdio};
 
     use super::*;
 
@@ -215,12 +107,11 @@ mod tests {
         let installed = signed_app(&root.join("Applications"), "old");
         let downloaded = root.join("update.tar.gz");
         archive(&signed_app(&root.join("build"), "new"), &downloaded);
-        let installer = Installer::Bundle(
-            Installation::directory(&installed, &installed.join("Contents/MacOS/Sigo")).unwrap(),
-        );
+        let installation =
+            Installation::directory(&installed, &installed.join("Contents/MacOS/Sigo")).unwrap();
         let inode = fs::metadata(&installed).unwrap().ino();
 
-        let prepared = installer.prepare(&downloaded).unwrap();
+        let prepared = Box::new(StagedBundle(installation.stage(&downloaded).unwrap()));
         assert_eq!(installed_version(&installed), "old");
         prepared.install(Relaunch::Never).unwrap();
         assert_eq!(installed_version(&installed), "new");
@@ -242,39 +133,11 @@ mod tests {
         .unwrap();
         let downloaded = root.join("update.tar.gz");
         archive(&changed, &downloaded);
-        let installer = Installer::Bundle(
-            Installation::directory(&installed, &installed.join("Contents/MacOS/Sigo")).unwrap(),
-        );
-        assert!(installer.prepare(&downloaded).is_err());
+        let installation =
+            Installation::directory(&installed, &installed.join("Contents/MacOS/Sigo")).unwrap();
+        assert!(installation.stage(&downloaded).is_err());
         assert_eq!(installed_version(&installed), "old");
         assert_eq!(entries(&root.join("Applications")), ["Sigo.app"]);
         fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn the_new_version_starts_after_this_one_and_as_quietly_as_asked() {
-        let bundle = Path::new("/Applications/Sigo.app");
-        let arguments = |relaunch| {
-            relaunch_command(bundle, relaunch, 42).map(|command| {
-                command
-                    .get_args()
-                    .skip(3)
-                    .map(|argument| argument.to_str().unwrap().to_owned())
-                    .collect::<Vec<_>>()
-            })
-        };
-        assert_eq!(
-            arguments(Relaunch::Front).unwrap(),
-            ["/Applications/Sigo.app"]
-        );
-        assert_eq!(
-            arguments(Relaunch::Behind).unwrap(),
-            ["-g", "/Applications/Sigo.app"]
-        );
-        assert_eq!(
-            arguments(Relaunch::Hidden).unwrap(),
-            ["-g", "/Applications/Sigo.app", "--args", "--hidden"]
-        );
-        assert_eq!(arguments(Relaunch::Never), None);
     }
 }

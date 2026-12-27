@@ -1,6 +1,7 @@
 //! Reads a Bot Run's own agent prompt (Claude Code / Codex transcript + PermissionRequest hook)
 //! into `RunAsked`, attaches Chat hooks when spawning Claude Code / Codex runs, and presses paced
 //! key sequences (decision 0141, parity with `apps/host-daemon/src/bot-run-asked.ts`).
+use sigo_types::id::CliSessionId;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -267,25 +268,29 @@ pub(crate) async fn read_run_asked(
     let claude_home = default_claude_home();
     let message = blocked_message.map(ToOwned::to_owned);
 
-    tokio::task::spawn_blocking(move || match app.as_str() {
-        "claude-code" => read_claude_run_asked(
-            &claude_home,
-            &reports_dir,
-            pid?,
-            claude_token.as_deref(),
-            message.as_deref(),
-            blocked_at_ms,
-        ),
-        "codex" => read_codex_run_asked(
-            &reports_dir,
-            codex_token.as_deref()?,
-            message.as_deref(),
-            blocked_at_ms,
-        ),
+    match app.as_str() {
+        "claude-code" => {
+            read_claude_run_asked(
+                &claude_home,
+                &reports_dir,
+                pid?,
+                claude_token.as_deref(),
+                message.as_deref(),
+                blocked_at_ms,
+            )
+            .await
+        }
+        "codex" => {
+            read_codex_run_asked(
+                &reports_dir,
+                codex_token.as_deref()?,
+                message.as_deref(),
+                blocked_at_ms,
+            )
+            .await
+        }
         _ => None,
-    })
-    .await
-    .ok()?
+    }
 }
 
 fn default_claude_home() -> PathBuf {
@@ -328,13 +333,13 @@ fn permission_matches(
     blocked_at_ms.is_some_and(|at| (perm_at_ms - at).abs() <= ASKED_NEAR_MS)
 }
 
-fn read_mtime_ms(path: &Path) -> Option<i64> {
-    let meta = fs::metadata(path).ok()?;
+async fn read_mtime_ms(path: &Path) -> Option<i64> {
+    let meta = tokio::fs::metadata(path).await.ok()?;
     let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some(i64::try_from(dur.as_millis()).unwrap_or(i64::MAX))
 }
 
-fn read_claude_run_asked(
+async fn read_claude_run_asked(
     claude_home: &Path,
     reports_dir: &Path,
     pid: u32,
@@ -343,17 +348,24 @@ fn read_claude_run_asked(
     blocked_at_ms: Option<i64>,
 ) -> Option<(String, RunAsked)> {
     let sess_raw =
-        fs::read_to_string(claude_home.join("sessions").join(format!("{pid}.json"))).ok()?;
+        tokio::fs::read_to_string(claude_home.join("sessions").join(format!("{pid}.json")))
+            .await
+            .ok()?;
     let sess_json: Value = serde_json::from_str(&sess_raw).ok()?;
-    let session_id = sess_json.get("sessionId").and_then(Value::as_str)?;
+    let session_id: CliSessionId = sess_json
+        .get("sessionId")
+        .and_then(Value::as_str)?
+        .parse()
+        .ok()?;
 
     // 1. Check PermissionRequest hook report first.
     if let Some(token) = claude_token.filter(|t| is_valid_uuid_token(t)) {
         let perm_path = reports_dir.join(format!("claude-{token}.permission.json"));
-        if let (Ok(raw), Some(mtime_ms)) =
-            (fs::read_to_string(&perm_path), read_mtime_ms(&perm_path))
-            && let Ok(json) = serde_json::from_str::<Value>(&raw)
-            && let Some((question, options)) = parse_claude_permission_for_run(&json, session_id)
+        if let (Ok(raw), Some(mtime_ms)) = (
+            tokio::fs::read_to_string(&perm_path).await,
+            read_mtime_ms(&perm_path).await,
+        ) && let Ok(json) = serde_json::from_str::<Value>(&raw)
+            && let Some((question, options)) = parse_claude_permission_for_run(&json, &session_id)
             && permission_matches(&question, mtime_ms, blocked_message, blocked_at_ms)
         {
             return Some((
@@ -368,8 +380,8 @@ fn read_claude_run_asked(
     }
 
     // 2. Otherwise inspect latest unanswered `AskUserQuestion` from Claude's transcript.
-    let transcript = find_claude_transcript(claude_home, session_id)?;
-    read_claude_pending_ask(&transcript)
+    let transcript = find_claude_transcript(claude_home, &session_id).await?;
+    read_claude_pending_ask(&transcript).await
 }
 
 /// The whole tool call of a `PermissionRequest` report that was already checked.
@@ -390,11 +402,11 @@ fn reported_permission(json: &Value) -> Option<RunPermission> {
 
 fn parse_claude_permission_for_run(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
 ) -> Option<(String, Vec<QuestionDecisionOption>)> {
     let obj = json.as_object()?;
     if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || obj.get("session_id").and_then(Value::as_str) != Some(session_id)
+        || obj.get("session_id").and_then(Value::as_str) != Some(session_id.as_str())
     {
         return None;
     }
@@ -474,20 +486,24 @@ fn parse_claude_permission_for_run(
     Some((clip(&question, 1024), options))
 }
 
-fn find_claude_transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
+async fn find_claude_transcript(claude_home: &Path, session_id: &CliSessionId) -> Option<PathBuf> {
     let projects = claude_home.join("projects");
     let filename = format!("{session_id}.jsonl");
-    for entry in fs::read_dir(&projects).ok()?.flatten() {
+    let mut entries = tokio::fs::read_dir(&projects).await.ok()?;
+    while let Ok(Some(entry)) = entries.next_entry().await {
         let candidate = entry.path().join(&filename);
-        if candidate.is_file() {
+        if tokio::fs::metadata(&candidate)
+            .await
+            .is_ok_and(|m| m.is_file())
+        {
             return Some(candidate);
         }
     }
     None
 }
 
-fn read_claude_pending_ask(transcript_path: &Path) -> Option<(String, RunAsked)> {
-    let raw = fs::read_to_string(transcript_path).ok()?;
+async fn read_claude_pending_ask(transcript_path: &Path) -> Option<(String, RunAsked)> {
+    let raw = tokio::fs::read_to_string(transcript_path).await.ok()?;
     let mut answered: HashSet<String> = HashSet::new();
     let mut last_ask: Option<(String, Map<String, Value>)> = None;
 
@@ -534,7 +550,7 @@ fn read_claude_pending_ask(transcript_path: &Path) -> Option<(String, RunAsked)>
     build_run_asked_from_questions_json(input.get("questions")?.as_array()?, true)
 }
 
-fn read_codex_run_asked(
+async fn read_codex_run_asked(
     reports_dir: &Path,
     codex_token: &str,
     blocked_message: Option<&str>,
@@ -544,16 +560,22 @@ fn read_codex_run_asked(
         return None;
     }
     let report_path = reports_dir.join(format!("{codex_token}.json"));
-    let report_raw = fs::read_to_string(&report_path).ok()?;
+    let report_raw = tokio::fs::read_to_string(&report_path).await.ok()?;
     let report_json: Value = serde_json::from_str(&report_raw).ok()?;
-    let session_id = report_json.get("session_id").and_then(Value::as_str)?;
+    let session_id: CliSessionId = report_json
+        .get("session_id")
+        .and_then(Value::as_str)?
+        .parse()
+        .ok()?;
     let transcript_path = report_json.get("transcript_path").and_then(Value::as_str)?;
 
     // 1. Check PermissionRequest hook report first.
     let perm_path = reports_dir.join(format!("{codex_token}.permission.json"));
-    if let (Ok(raw), Some(mtime_ms)) = (fs::read_to_string(&perm_path), read_mtime_ms(&perm_path))
-        && let Ok(json) = serde_json::from_str::<Value>(&raw)
-        && let Some((question, options)) = parse_codex_permission_for_run(&json, session_id)
+    if let (Ok(raw), Some(mtime_ms)) = (
+        tokio::fs::read_to_string(&perm_path).await,
+        read_mtime_ms(&perm_path).await,
+    ) && let Ok(json) = serde_json::from_str::<Value>(&raw)
+        && let Some((question, options)) = parse_codex_permission_for_run(&json, &session_id)
         && permission_matches(&question, mtime_ms, blocked_message, blocked_at_ms)
     {
         return Some((
@@ -567,16 +589,16 @@ fn read_codex_run_asked(
     }
 
     // 2. Otherwise inspect latest unanswered `request_user_input` from Codex rollout.
-    read_codex_pending_ask(Path::new(transcript_path))
+    read_codex_pending_ask(Path::new(transcript_path)).await
 }
 
 fn parse_codex_permission_for_run(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
 ) -> Option<(String, Vec<QuestionDecisionOption>)> {
     let obj = json.as_object()?;
     if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || obj.get("session_id").and_then(Value::as_str) != Some(session_id)
+        || obj.get("session_id").and_then(Value::as_str) != Some(session_id.as_str())
     {
         return None;
     }
@@ -645,8 +667,8 @@ fn parse_codex_permission_for_run(
     Some((clip(&question, 1024), options))
 }
 
-fn read_codex_pending_ask(rollout_path: &Path) -> Option<(String, RunAsked)> {
-    let raw = fs::read_to_string(rollout_path).ok()?;
+async fn read_codex_pending_ask(rollout_path: &Path) -> Option<(String, RunAsked)> {
+    let raw = tokio::fs::read_to_string(rollout_path).await.ok()?;
     let mut answered: HashSet<String> = HashSet::new();
     let mut last_ask: Option<(String, Vec<Value>)> = None;
 
@@ -865,8 +887,8 @@ mod tests {
         assert_eq!(multi_asked.submit, Some(vec!["1".to_owned()]));
     }
 
-    #[test]
-    fn a_permission_report_keeps_the_whole_tool_call() {
+    #[tokio::test]
+    async fn a_permission_report_keeps_the_whole_tool_call() {
         let home = std::env::temp_dir().join(format!("sigo-run-asked-{}", Uuid::new_v4()));
         let reports = home.join("reports");
         fs::create_dir_all(home.join("sessions")).unwrap();
@@ -891,6 +913,7 @@ mod tests {
         .unwrap();
         let (question, asked) =
             read_claude_run_asked(&home, &reports, 7, Some(&token), Some("Run tests"), None)
+                .await
                 .unwrap();
         assert_eq!(question, "Run tests");
         let permission = asked.permission.unwrap();

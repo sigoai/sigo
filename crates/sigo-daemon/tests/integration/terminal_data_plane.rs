@@ -11,7 +11,7 @@ use herdr_client::viewer::{TerminalViewer, ViewerOptions};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
     ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
@@ -194,18 +194,25 @@ fn open_records_on_mux(session: &MuxSession) -> MuxStream {
 
 async fn find_terminal_ref(client: &LocalDaemonClient, name: &str) -> TerminalReference {
     for _ in 0..40 {
-        let catalog = client
-            .get_workbench_catalog(Duration::from_secs(2))
-            .await
-            .expect("get workbench catalog")
-            .catalog
-            .expect("catalog payload");
+        let catalog =
+            sigo_protocol::terminals::v1::WorkbenchServiceClient::new(client.rpc().clone())
+                .get_catalog(
+                    &sigo_protocol::terminals::v1::GetCatalogRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("get workbench catalog")
+                .catalog
+                .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == name) {
                 return TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 };
             }
         }
@@ -281,6 +288,7 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {
@@ -480,6 +488,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -1019,6 +1028,7 @@ async fn history_larger_than_the_resume_ring_reaches_the_first_mount() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -1131,6 +1141,7 @@ async fn panes_on_two_streams_of_one_client_take_control_from_each_other() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -1188,6 +1199,7 @@ async fn the_later_of_two_connections_that_arrive_together_takes_control() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -1260,6 +1272,7 @@ async fn observing_never_changes_the_size_of_the_pty() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -1338,7 +1351,7 @@ async fn observing_never_changes_the_size_of_the_pty() {
     let address = find_terminal_ref(&client, "fresh").await.address;
     let mut herdr = TerminalViewer::open_active(
         &core,
-        address,
+        address.into_inner(),
         ViewerOptions {
             initial_grid: Grid { cols: 90, rows: 25 },
             ..ViewerOptions::default()

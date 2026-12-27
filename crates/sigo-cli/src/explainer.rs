@@ -1,3 +1,4 @@
+use sigo_types::id::{ExplainerId, ExplainerPublishId};
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -5,9 +6,10 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::explainer_sources::read_source_origin;
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
-use sigo_host_core::{LocalDaemonClient, sha256_hex};
+use sigo_daemon_client::LocalDaemonClient;
+use sigo_explainer_capture::explainer_sources::read_source_origin;
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
+use sigo_platform::digest::sha256_hex;
 use sigo_protocol::explainers::v1::explainer_publication_service;
 use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
@@ -15,13 +17,13 @@ use sigo_protocol::explainers::v1::{
 use sigo_rpc::RpcCallOptions;
 use sigo_rpc::RpcError;
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::explainers::{
+use sigo_service_client::{
     ExplainerPublication, ExplainerPublishWarning, ExplainerRepository, MAX_EXPLAINER_HTML_BYTES,
 };
 use url::Url;
 use uuid::Uuid;
 
-use crate::account::{build_runtime, read_service_origin};
+use crate::account::read_service_origin;
 use crate::child_env::sanitize_tokio_command;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{FailureContext, rpc_failure};
@@ -47,7 +49,7 @@ pub(crate) struct PublishSources<'a> {
     pub commit: Option<&'a str>,
 }
 
-pub(crate) fn run_publish(
+pub(crate) async fn run_publish(
     path: &Path,
     source_note: Option<&str>,
     title: Option<&str>,
@@ -55,7 +57,7 @@ pub(crate) fn run_publish(
     sources: PublishSources<'_>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
-    let result = (|| {
+    let result = async {
         let source_note = source_note
             .map(str::trim)
             .filter(|note| !note.is_empty())
@@ -64,22 +66,27 @@ pub(crate) fn run_publish(
             return Err(usage("The source note must be at most 4000 characters."));
         }
         let id = id
-            .map(|id| Uuid::parse_str(id).map(|uuid| uuid.to_string()))
-            .transpose()
-            .map_err(|_| usage("Use an Explainer UUID with --id."))?;
+            .map(|id| {
+                Uuid::parse_str(id)
+                    .ok()
+                    .and_then(|uuid| uuid.to_string().parse::<ExplainerId>().ok())
+                    .ok_or_else(|| usage("Use an Explainer UUID with --id."))
+            })
+            .transpose()?;
         let title = publication_title(path, title)?;
         let (canonical, html) = read_html(path)?;
-        let runtime = build_runtime()?;
-        runtime.block_on(publish(
+        publish(
             &canonical,
             &html,
             &title,
             source_note,
-            id.as_deref(),
+            id.as_ref(),
             sources,
             output,
-        ))
-    })();
+        )
+        .await
+    }
+    .await;
     match result {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
@@ -165,7 +172,7 @@ async fn publish(
     html: &str,
     title: &str,
     source_note: &str,
-    id: Option<&str>,
+    id: Option<&ExplainerId>,
     sources: PublishSources<'_>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -209,7 +216,7 @@ async fn publish(
             .as_ref()
             .map_or("", ServiceOrigin::as_str)
             .to_owned(),
-        explainer_id: id.map(str::to_owned),
+        explainer_id: id.map(ToString::to_string),
         title: title.to_owned(),
         html: html.to_owned(),
         source_note: source_note.to_owned(),
@@ -234,7 +241,7 @@ async fn publish(
     match Outcome::try_from(response.outcome) {
         Ok(Outcome::WaitingForOwner) => queued(
             output,
-            &response.publish_id,
+            &response.publish_id.parse().map_err(|_| unconfirmed())?,
             "waiting_for_owner",
             if cfg!(target_os = "macos") {
                 "Waiting for you to confirm the first Explainer from this Mac."
@@ -244,12 +251,16 @@ async fn publish(
         ),
         Ok(Outcome::Queued) => queued(
             output,
-            &response.publish_id,
+            &response.publish_id.parse().map_err(|_| unconfirmed())?,
             "queued",
             "Explainer saved on this Computer. Sigo will retry the upload.",
         ),
         Ok(Outcome::Published) if response.version != 0 => {
-            let id = response.explainer_id.ok_or_else(unconfirmed)?;
+            let id: ExplainerId = response
+                .explainer_id
+                .ok_or_else(unconfirmed)?
+                .parse()
+                .map_err(|_| unconfirmed())?;
             let service =
                 ServiceOrigin::parse(&response.service_origin).map_err(|_| unconfirmed())?;
             let url = resolve_service_web_origin(&service)
@@ -257,7 +268,7 @@ async fn publish(
                 .and_then(|origin| {
                     let mut url = Url::parse(&origin).ok()?;
                     url.query_pairs_mut()
-                        .append_pair("explainers", &id)
+                        .append_pair("explainers", id.as_str())
                         .append_pair("service", service.as_str());
                     Some(url)
                 });
@@ -291,11 +302,16 @@ async fn publish(
 struct QueuedPublication<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    publish_id: &'a str,
+    publish_id: &'a ExplainerPublishId,
     status: &'static str,
 }
 
-fn queued(output: &mut OutputWriter<'_>, id: &str, status: &'static str, message: &str) {
+fn queued(
+    output: &mut OutputWriter<'_>,
+    id: &ExplainerPublishId,
+    status: &'static str,
+    message: &str,
+) {
     output.result(
         &QueuedPublication {
             record_type: "explainer_publish_queued",

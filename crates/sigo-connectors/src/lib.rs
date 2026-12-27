@@ -7,6 +7,7 @@
 
 mod catalog;
 mod config;
+mod conversion;
 mod error;
 mod http;
 mod inspect;
@@ -19,11 +20,14 @@ mod vault;
 
 pub use config::{ActivityLease, ActivityPort, Config, WorkbenchCall};
 pub use error::ConnectorsError;
+pub use http::ConnectorHttpError;
 pub use inspect::ConnectorDegradation;
+pub use mcp_manifest::{McpManifestDiff, McpToolDriftItem};
 pub use migration::ConnectorMigrationGrant;
 pub use service::{
-    BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorChangeHook, ConnectorsRpc,
-    ConnectorsServiceState,
+    BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorApproval,
+    ConnectorChangeHook, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
+    ConnectorToolResult, ConnectorsRpc, ConnectorsServiceState,
 };
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.

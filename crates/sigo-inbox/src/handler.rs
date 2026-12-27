@@ -1,6 +1,11 @@
 //! Inbox handler attribution records and caller holder identity.
 
-use sigo_protocol::terminals::v1::InboxQuickReplyInput;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplyInput {
+    Key(String),
+    Text(String),
+    Keys(Vec<String>),
+}
 
 /// Identity of the client that answered or interacted with an agent terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,5 +19,5 @@ pub enum HandlerHolder {
 pub struct InboxHandlerRecord {
     pub(crate) holder: HandlerHolder,
     pub(crate) at: u64,
-    pub(crate) input: Option<InboxQuickReplyInput>,
+    pub(crate) input: Option<ReplyInput>,
 }

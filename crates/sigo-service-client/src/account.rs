@@ -1,6 +1,10 @@
 //! Account discovery, session lookup, sign-out, and account JWT minting.
 
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{
+    AccountId, OAuthClientId, PersonalAccessTokenId, ServiceSigningKeyId, WorkspaceId,
+    WorkspaceTransferId,
+};
 use sigo_types::secret::SecretString;
 use url::Url;
 
@@ -10,13 +14,13 @@ use crate::origin::ServiceOrigin;
 
 pub const SERVICE_METADATA_PATH: &str = "/.well-known/sigo";
 pub const SERVICE_METADATA_VERSION: u32 = 2;
-pub const ACCOUNT_AUTH_PATH: &str = "/api/auth";
-pub const ADD_DEVICE_LOGIN_PATH: &str = "/add-device-login";
-pub const DEVICE_CLIENT_ID: &str = "sigo-cli";
-pub const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
-pub const STALE_SESSION_CODE: &str = "SESSION_EXPIRED";
-pub const APPLE_REVOKE_FAILED_CODE: &str = "APPLE_REVOKE_FAILED";
-pub const OWNED_WORKSPACES_REQUIRE_ACTION_CODE: &str = "OWNED_WORKSPACES_REQUIRE_ACTION";
+pub(crate) const ACCOUNT_AUTH_PATH: &str = "/api/auth";
+pub(crate) const ADD_DEVICE_LOGIN_PATH: &str = "/add-device-login";
+pub(crate) const DEVICE_CLIENT_ID: &str = "sigo-cli";
+pub(crate) const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
+pub(crate) const STALE_SESSION_CODE: &str = "SESSION_EXPIRED";
+pub(crate) const APPLE_REVOKE_FAILED_CODE: &str = "APPLE_REVOKE_FAILED";
+pub(crate) const OWNED_WORKSPACES_REQUIRE_ACTION_CODE: &str = "OWNED_WORKSPACES_REQUIRE_ACTION";
 
 /// RFC 8628 §3.2 device authorization code returned by `POST /api/auth/device/code`.
 #[derive(Debug, Clone, Deserialize)]
@@ -71,7 +75,7 @@ pub struct ServiceMetadata {
 /// Ed25519 public signing key published in a Service's JWKS document.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ServiceSigningKey {
-    pub kid: String,
+    pub kid: ServiceSigningKeyId,
     pub kty: String,
     pub crv: String,
     pub x: String,
@@ -90,7 +94,7 @@ impl ServiceMetadata {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountUser {
-    pub id: String,
+    pub id: AccountId,
     pub name: String,
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,7 +110,7 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalAccessTokenInfo {
-    pub id: String,
+    pub id: PersonalAccessTokenId,
     pub expires_at: Option<i64>,
 }
 
@@ -131,8 +135,8 @@ pub struct AddDeviceLogin {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountDeletionPendingTransfer {
-    pub id: String,
-    pub to_account_id: String,
+    pub id: WorkspaceTransferId,
+    pub to_account_id: AccountId,
     pub to_name: String,
     pub created_at: i64,
 }
@@ -141,7 +145,7 @@ pub struct AccountDeletionPendingTransfer {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountDeletionBlockingWorkspace {
-    pub id: String,
+    pub id: WorkspaceId,
     pub name: String,
     pub key: String,
     pub color: String,
@@ -173,7 +177,7 @@ pub enum DeviceReviewStatus {
 pub struct DeviceReview {
     pub status: DeviceReviewStatus,
     #[serde(default)]
-    pub client_id: Option<String>,
+    pub client_id: Option<OAuthClientId>,
 }
 
 #[derive(Deserialize)]
@@ -183,14 +187,14 @@ struct AccountTokenResponse {
 
 #[derive(Serialize)]
 struct DeviceCodeRequest<'a> {
-    client_id: &'a str,
+    client_id: &'a OAuthClientId,
 }
 
 #[derive(Serialize)]
 struct DeviceTokenRequest<'a> {
     grant_type: &'a str,
     device_code: &'a str,
-    client_id: &'a str,
+    client_id: &'a OAuthClientId,
 }
 
 #[derive(Deserialize)]
@@ -263,7 +267,7 @@ impl ServiceClient {
         let metadata: ServiceMetadata = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if metadata.service != "sigo" {
             return Err(ServiceError::InvalidResponse(
                 "not a Sigo service".to_owned(),
@@ -275,15 +279,14 @@ impl ServiceClient {
                 metadata.version
             )));
         }
-        let jwks_url = Url::parse(&metadata.jwks)
-            .map_err(|err| ServiceError::InvalidResponse(format!("invalid jwks URL: {err}")))?;
+        let jwks_url = Url::parse(&metadata.jwks).map_err(ServiceError::JwksUrl)?;
         if jwks_url.origin().ascii_serialization() != self.origin().as_str() {
             return Err(ServiceError::InvalidResponse(
                 "jwks origin does not match service origin".to_owned(),
             ));
         }
         let relay = ServiceOrigin::parse(&metadata.relay)
-            .map_err(|err| ServiceError::InvalidResponse(format!("invalid relay origin: {err}")))?;
+            .map_err(|err| ServiceError::RelayOrigin(Box::new(err)))?;
         if relay.as_str() != metadata.relay {
             return Err(ServiceError::InvalidResponse(
                 "relay origin must be canonical".to_owned(),
@@ -297,8 +300,7 @@ impl ServiceClient {
     /// Enforces that `jwks_url` shares the Service's own origin (never delegating verification
     /// to another origin).
     pub async fn fetch_jwks(&self, jwks_url: &str) -> ServiceResult<Vec<ServiceSigningKey>> {
-        let parsed = Url::parse(jwks_url)
-            .map_err(|err| ServiceError::InvalidResponse(format!("invalid jwks URL: {err}")))?;
+        let parsed = Url::parse(jwks_url).map_err(ServiceError::JwksUrl)?;
         if parsed.origin().ascii_serialization() != self.origin().as_str() {
             return Err(ServiceError::InvalidResponse(
                 "jwks origin does not match service origin".to_owned(),
@@ -316,7 +318,7 @@ impl ServiceClient {
         let doc: RawJwksDocument = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if doc.keys.len() > 32 {
             return Err(ServiceError::InvalidResponse(
                 "jwks exceeds maximum key count".to_owned(),
@@ -325,7 +327,6 @@ impl ServiceClient {
         let mut keys = Vec::new();
         for raw in doc.keys {
             if let Ok(key) = serde_json::from_value::<ServiceSigningKey>(raw)
-                && !key.kid.is_empty()
                 && key.kty == "OKP"
                 && key.crv == "Ed25519"
                 && key.x.len() == 43
@@ -365,8 +366,8 @@ impl ServiceClient {
         if text.trim().is_empty() || text.trim() == "null" {
             return Ok(None);
         }
-        let session: Option<AccountSession> = serde_json::from_str(&text)
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        let session: Option<AccountSession> =
+            serde_json::from_str(&text).map_err(ServiceError::InvalidJson)?;
         Ok(session)
     }
 
@@ -415,7 +416,7 @@ impl ServiceClient {
         let body: AccountTokenResponse = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if !(1..=4096).contains(&body.token.expose_secret().len()) {
             return Err(ServiceError::InvalidResponse(
                 "invalid account token length".to_owned(),
@@ -431,7 +432,7 @@ impl ServiceClient {
             .http()
             .post(url)
             .json(&DeviceCodeRequest {
-                client_id: DEVICE_CLIENT_ID,
+                client_id: &OAuthClientId::from_static(DEVICE_CLIENT_ID),
             })
             .send()
             .await?;
@@ -449,7 +450,7 @@ impl ServiceClient {
         let code: DeviceCode = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if code.device_code.expose_secret().is_empty()
             || code.user_code.is_empty()
             || code.expires_in == 0
@@ -473,7 +474,7 @@ impl ServiceClient {
             .json(&DeviceTokenRequest {
                 grant_type: DEVICE_GRANT_TYPE,
                 device_code,
-                client_id: DEVICE_CLIENT_ID,
+                client_id: &OAuthClientId::from_static(DEVICE_CLIENT_ID),
             })
             .send()
             .await?;
@@ -487,7 +488,7 @@ impl ServiceClient {
             let body: DeviceTokenSuccessBody = response
                 .json()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+                .map_err(ServiceError::invalid_http_response)?;
             if body.access_token.expose_secret().is_empty() || body.token_type != "Bearer" {
                 return Err(ServiceError::InvalidResponse(
                     "unexpected device token response".to_owned(),
@@ -543,7 +544,7 @@ impl ServiceClient {
         let issued: AddDeviceLogin = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         if !is_valid_add_device_login_token(issued.token.expose_secret()) {
             return Err(ServiceError::InvalidResponse(
                 "invalid add-device login token format".to_owned(),
@@ -643,7 +644,7 @@ impl ServiceClient {
         let review: DeviceReview = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(Some(review))
     }
 
@@ -900,7 +901,7 @@ mod tests {
         match client.delete_user("sess-1").await.unwrap() {
             DeleteUserOutcome::OwnedWorkspacesRequireAction(ws) => {
                 assert_eq!(ws.len(), 1);
-                assert_eq!(ws[0].id, "ws-1");
+                assert_eq!(ws[0].id.as_str(), "ws-1");
             }
             other => panic!("unexpected outcome: {other:?}"),
         }

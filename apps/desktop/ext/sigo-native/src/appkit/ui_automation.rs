@@ -24,6 +24,30 @@ use nsh_platform_macos::objc2_foundation::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+/// A nonempty NSH accessibility identifier, preserved exactly for native lookups.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub(crate) struct TestSelector(String);
+
+impl TryFrom<String> for TestSelector {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if value.is_empty() {
+            return Err("Choose a visible element and try again.");
+        }
+        Ok(Self(value))
+    }
+}
+
+impl std::str::FromStr for TestSelector {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value.to_owned())
+    }
+}
+
 const SETTLE_INTERVAL: Duration = Duration::from_millis(100);
 const SETTLE_SAMPLES: usize = 20;
 
@@ -101,14 +125,14 @@ fn observe_menus() {
     });
 }
 
-fn find_view(view: &NSView, test_id: &str) -> Option<Retained<NSView>> {
+fn find_view(view: &NSView, test_id: &TestSelector) -> Option<Retained<NSView>> {
     if view.isHidden() {
         return None;
     }
     view.subviews().iter().find_map(|child| {
         let matches = child
             .accessibilityIdentifier()
-            .is_some_and(|id| id.to_string() == test_id);
+            .is_some_and(|id| id.to_string() == test_id.0);
         if matches && !child.isHidden() {
             return Some(child);
         }
@@ -116,7 +140,7 @@ fn find_view(view: &NSView, test_id: &str) -> Option<Retained<NSView>> {
     })
 }
 
-pub(super) fn view_with_test_id(test_id: &str) -> Option<Retained<NSView>> {
+pub(super) fn view_with_test_id(test_id: &TestSelector) -> Option<Retained<NSView>> {
     NSApplication::sharedApplication(super::require_main_thread())
         .windows()
         .iter()
@@ -124,15 +148,19 @@ pub(super) fn view_with_test_id(test_id: &str) -> Option<Retained<NSView>> {
         .find_map(|window| find_view(&*window.contentView()?, test_id))
 }
 
-fn collect_ids(view: &NSView, ids: &mut Vec<String>) {
+fn collect_ids(view: &NSView, ids: &mut Vec<TestSelector>) {
     for child in view.subviews().iter().filter(|child| !child.isHidden()) {
-        ids.extend(child.accessibilityIdentifier().map(|id| id.to_string()));
+        ids.extend(
+            child
+                .accessibilityIdentifier()
+                .and_then(|id| TestSelector::try_from(id.to_string()).ok()),
+        );
         collect_ids(&child, ids);
     }
 }
 
 /// The `testID` of every view that visible windows show.
-pub(crate) async fn visible_ids() -> Vec<String> {
+pub(crate) async fn visible_ids() -> Vec<TestSelector> {
     on_main(|| {
         let mut ids = Vec::new();
         for window in &NSApplication::sharedApplication(super::require_main_thread()).windows() {
@@ -140,7 +168,6 @@ pub(crate) async fn visible_ids() -> Vec<String> {
                 collect_ids(&content, &mut ids);
             }
         }
-        ids.retain(|id| !id.is_empty());
         ids
     })
     .await
@@ -148,7 +175,7 @@ pub(crate) async fn visible_ids() -> Vec<String> {
 }
 
 /// The accessibility label of the view with `test_id`, or `None` when no window shows it.
-pub(crate) async fn label(test_id: String) -> Option<String> {
+pub(crate) async fn label(test_id: TestSelector) -> Option<String> {
     on_main(move || {
         Some(
             view_with_test_id(&test_id)?
@@ -196,10 +223,10 @@ pub(in crate::appkit) fn mouse_event(
 
 /// Waits until the view with `test_id` stops moving: a click on a dialog that is still opening
 /// lands on its backdrop and dismisses it. Returns `false` when no window shows the view.
-async fn settled(test_id: &str) -> bool {
+async fn settled(test_id: &TestSelector) -> bool {
     let mut last = None;
     for _ in 0..SETTLE_SAMPLES {
-        let id = test_id.to_owned();
+        let id = test_id.clone();
         let at = on_main(move || Some(center(&*view_with_test_id(&id)?)))
             .await
             .flatten();
@@ -226,7 +253,7 @@ fn point_in(view: &NSView, (x, y): (f64, f64)) -> NSPoint {
 /// Clicks the view with `test_id`: its center, or `at` from its top left corner. Returns `false` when no window shows it. NSH picks
 /// the pressed view itself, so a view under a dialog does not get the click.
 pub(crate) async fn click(
-    test_id: String,
+    test_id: TestSelector,
     button: MouseButton,
     at: Option<(f64, f64)>,
     modifiers: NSEventModifierFlags,
@@ -261,7 +288,7 @@ pub(crate) async fn click(
 /// Presses a key in the window that shows the view with `test_id`, the way a person does. Returns
 /// `false` when no window shows it.
 pub(crate) async fn press_key(
-    test_id: String,
+    test_id: TestSelector,
     text: String,
     key_code: u16,
     modifiers: NSEventModifierFlags,
@@ -287,7 +314,7 @@ pub(crate) async fn press_key(
 
 /// Commits `text` to the input with `test_id`. Returns `false` when it does not have the focus:
 /// terminal panes accept text too.
-pub(crate) async fn insert_text(test_id: String, text: String) -> bool {
+pub(crate) async fn insert_text(test_id: TestSelector, text: String) -> bool {
     on_main(move || {
         let input = view_with_test_id(&test_id)?;
         let responder = input.window()?.firstResponder()?;
@@ -356,4 +383,17 @@ pub(crate) async fn choose_menu_item(path: Vec<String>) -> bool {
     .await
     .flatten()
     .is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TestSelector;
+
+    #[test]
+    fn preserves_nsh_selectors_in_automation_json() {
+        let raw = r#""pane:中文/42""#;
+        let selector: TestSelector = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_string(&selector).unwrap(), raw);
+        assert!(serde_json::from_str::<TestSelector>(r#""""#).is_err());
+    }
 }

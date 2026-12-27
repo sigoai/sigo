@@ -1,9 +1,9 @@
 //! Presents the first frame of a local pane edit without waiting for NSH or core.
 
+use sigo_types::id::PaneId;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use tokio_util::sync::CancellationToken;
 
 use dispatch2::DispatchQueue;
 use nsh_core::JsonValue;
@@ -30,7 +30,7 @@ struct StageHandoff {
     frame: u64,
     owner: Option<Rc<StageMarker>>,
     overlays: Vec<Retained<NSView>>,
-    hidden: Vec<(String, Retained<NSView>)>,
+    hidden: Vec<(PaneId, Retained<NSView>)>,
 }
 
 impl StageHandoff {
@@ -46,7 +46,7 @@ impl StageHandoff {
         }
     }
 
-    fn restore_visible(&mut self, visible: impl Fn(&str) -> bool) {
+    fn restore_visible(&mut self, visible: impl Fn(&PaneId) -> bool) {
         self.hidden.retain(|(id, view)| {
             if visible(id) {
                 view.setHidden(false);
@@ -61,13 +61,13 @@ impl StageHandoff {
 
 pub(crate) fn present(
     geometry: SolvedLayoutGeometry,
-    waiting_pane_ids: Vec<String>,
-    closing_pane_ids: Vec<String>,
+    waiting_pane_ids: Vec<PaneId>,
+    closing_pane_ids: Vec<PaneId>,
     frame: u64,
-    active: Arc<AtomicBool>,
+    active: CancellationToken,
 ) {
     DispatchQueue::main().exec_async(move || {
-        if !active.load(Ordering::Acquire) {
+        if active.is_cancelled() {
             return;
         }
         let stage = MARKERS.with(|markers| {
@@ -107,7 +107,7 @@ pub(crate) fn present(
                 geometry
                     .panes
                     .iter()
-                    .any(|pane| pane.pane_id == id && pane.visible)
+                    .any(|pane| &pane.pane_id == id && pane.visible)
             });
             for id in closing_pane_ids {
                 if let Some(view) = pane_slot(&id, &stage)
@@ -205,7 +205,9 @@ impl NativeComponent for MarkerComponent {
                 // NSH can commit a rejection before the corrective native frame runs.
                 handoff.clear_overlays();
                 handoff.restore_visible(|pane_id| {
-                    visible.iter().any(|id| id.as_str() == Some(pane_id))
+                    visible
+                        .iter()
+                        .any(|id| id.as_str() == Some(pane_id.as_str()))
                 });
             }
         });

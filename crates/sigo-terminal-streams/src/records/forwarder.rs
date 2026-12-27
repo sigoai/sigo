@@ -51,7 +51,7 @@ pub(crate) fn spawn_mount_forwarder(
     fwd_focused: Arc<AtomicU64>,
     fwd_yield_until: Arc<AtomicU64>,
     fwd_budget: Arc<AtomicU64>,
-    mut ctrl_rx: mpsc::UnboundedReceiver<DownstreamRecord>,
+    mut ctrl_rx: mpsc::Receiver<DownstreamRecord>,
     start_offset: u64,
     opened_stream: bool,
     initial_size: Option<TerminalGrid>,

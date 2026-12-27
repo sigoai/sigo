@@ -1,12 +1,15 @@
 //! Black-box contract tests for the `sigo-connectors` Layer 3 crate public facade.
 
+use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sigo_connectors::{
     ActivityLease, ActivityPort, BotConnectorToolRoute, Config, ConnectorsError, ConnectorsRpc,
     ConnectorsServiceState, WorkbenchCall,
@@ -139,7 +142,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-connectors-contract-{}", Uuid::new_v4()));
         ensure_private_dir(&dir).unwrap();
         let sqlite =
@@ -162,6 +165,7 @@ impl Fixture {
                     max: Arc::clone(&max_leases),
                 }),
             )
+            .await
             .unwrap(),
         );
         Self {
@@ -357,7 +361,7 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     })
     .await;
 
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let rpc = &fixture.rpc;
 
     let listed = ConnectorsService::<TestAuthorizer>::list_connectors(
@@ -369,6 +373,13 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     .unwrap();
     assert_eq!(listed.environment_id, "env-connectors");
     assert_eq!(listed.catalog.len(), 4);
+    assert_eq!(
+        Sha256::digest(listed.encode_to_vec()).as_slice(),
+        &[
+            76, 202, 95, 139, 117, 154, 141, 148, 218, 102, 165, 246, 63, 82, 167, 149, 219, 166,
+            50, 34, 204, 162, 170, 64, 9, 203, 18, 134, 203, 184, 202, 126
+        ]
+    );
     assert!(
         fixture.max_leases.load(Ordering::SeqCst) >= 1,
         "RPC handlers must acquire an activity lease through the injected port"
@@ -436,7 +447,11 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     assert_eq!(listed.grants.len(), 1);
     let rendered = format!("{listed:?}");
     assert!(!rendered.contains("gho_contract_secret_token"));
-    let stored_tools = fixture.state.bot_tools("bot_alpha").unwrap();
+    let stored_tools = fixture
+        .state
+        .bot_tools(&"bot_alpha".parse().unwrap())
+        .await
+        .unwrap();
     assert!(stored_tools.tools.iter().any(|tool| {
         tool.name == "github_list_issues"
             && matches!(tool.route, BotConnectorToolRoute::FirstParty { .. })
@@ -516,6 +531,11 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     .unwrap_err();
     assert_eq!(mismatch.status, StatusCode::FailedPrecondition as i32);
     assert_eq!(mismatch.domain_code, codes::MANIFEST_CHANGED_DURING_REVIEW);
+    assert_eq!(
+        mismatch.message,
+        "Remote MCP tool manifest changed while under review. Please inspect again."
+    );
+    assert!(mismatch.details.is_empty());
 
     let saved = ConnectorsService::<TestAuthorizer>::save_mcp_server(
         rpc,
@@ -584,7 +604,11 @@ async fn connectors_first_party_oauth_grant_execution_and_mcp_work_through_publi
     assert_eq!(fenced.matches("</untrusted_content").count(), 1);
     assert!(fenced.len() < 2_000, "error text must be capped");
 
-    let all_tools = fixture.state.bot_tools("bot_alpha").unwrap();
+    let all_tools = fixture
+        .state
+        .bot_tools(&"bot_alpha".parse().unwrap())
+        .await
+        .unwrap();
     assert!(all_tools.has_mcp_connection);
     assert!(all_tools.tools.iter().any(|tool| {
         tool.name == "search_docs"
@@ -680,7 +704,7 @@ async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
         "annotations": { "readOnlyHint": false }
     })));
     let (url, stub_task) = spawn_mcp_stub(Arc::clone(&tool)).await;
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let id = save_mcp(&fixture.rpc, &url).await;
 
     tool.lock().unwrap()["annotations"]["readOnlyHint"] = json!(true);
@@ -693,11 +717,38 @@ async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
     )
     .await
     .unwrap();
+    let diff = refreshed.diff.unwrap();
+    assert_eq!(diff.items.len(), 1);
+    assert_eq!(diff.items[0].kind, "effect_changed");
+    assert_eq!(
+        diff.items[0].frozen_effect.as_deref(),
+        Some("external_send")
+    );
+    assert_eq!(diff.items[0].live_effect.as_deref(), Some("read"));
     let manifest = refreshed.manifest.unwrap();
     assert!(manifest.has_drift);
     let reviewed = manifest.live_manifest_hash.expect("live hash");
     let listed = refreshed.connection.unwrap().mcp_manifest.unwrap();
     assert_eq!(listed.live_manifest_hash.as_ref(), Some(&reviewed));
+    let stored_id = id.clone();
+    let stored: String = fixture
+        .sqlite
+        .read_async(move |conn| {
+            Ok(conn.query_row(
+                "SELECT tools_json FROM conn_mcp_manifests WHERE connection_id = ?1",
+                [&stored_id],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    let schema_hash = &listed.tools[0].schema_hash;
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        serde_json::from_str::<Value>(&format!(
+            r#"[{{"name":"delete_page","description":"Delete a page","inputSchema":{{"properties":{{}},"type":"object"}},"schemaHash":"{schema_hash}","effect":"external_send","enabled":false,"drifted":true,"driftKind":"changed","driftSummary":"Disabled automatically: effect changed.","liveDescription":"Delete a page","liveInputSchema":{{"properties":{{}},"type":"object"}},"liveSchemaHash":"{schema_hash}","liveEffect":"read"}}]"#
+        )).unwrap()
+    );
 
     let refused = approve_drift(&fixture.rpc, &id, None).await.unwrap_err();
     assert_eq!(refused.status, StatusCode::InvalidArgument as i32);
@@ -734,10 +785,15 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
         "annotations": { "readOnlyHint": true }
     })));
     let (url, stub_task) = spawn_mcp_stub(tool).await;
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     save_mcp(&fixture.rpc, &url).await;
 
-    let tools = fixture.state.bot_tools("bot_alpha").unwrap().tools;
+    let tools = fixture
+        .state
+        .bot_tools(&"bot_alpha".parse().unwrap())
+        .await
+        .unwrap()
+        .tools;
     let schema: Value = serde_json::from_str(&tools[0].input_schema_json).unwrap();
     assert_eq!(
         schema,
@@ -761,6 +817,50 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
 #[test]
 fn connectors_errors_project_to_domain_error() {
     let err = ConnectorsError::from(sigo_store::StoreError::Io(std::io::Error::other("boom")));
+    assert!(err.source().unwrap().is::<sigo_store::StoreError>());
     let domain = err.into_domain_error();
     assert_eq!(domain.kind, ErrorKind::Internal);
+    assert_eq!(
+        Trailer::from(domain),
+        Trailer::error(StatusCode::Internal, "", "store I/O error: boom")
+    );
+}
+
+#[tokio::test]
+async fn invalid_ids_and_missing_connections_preserve_wire_errors() {
+    let fixture = Fixture::new().await;
+    let invalid = ConnectorsService::<TestAuthorizer>::execute_connector_tool(
+        &fixture.rpc,
+        TestCaller,
+        ExecuteConnectorToolRequest::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        invalid,
+        Trailer::error(
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Invalid botId."
+        )
+    );
+
+    let missing = ConnectorsService::<TestAuthorizer>::disconnect_connector(
+        &fixture.rpc,
+        TestCaller,
+        sigo_protocol::connectors::v1::DisconnectConnectorRequest {
+            connection_id: "missing".to_owned(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        missing,
+        Trailer::error(
+            StatusCode::NotFound,
+            codes::CONNECTION_NOT_FOUND,
+            "Connection \"missing\" not found."
+        )
+    );
+    fixture.cleanup();
 }

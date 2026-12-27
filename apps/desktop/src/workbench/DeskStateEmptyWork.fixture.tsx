@@ -13,6 +13,7 @@ import { DesktopShell } from "../DesktopShell.tsx";
 import { makeFixtureFilesRailSlice } from "../files/files-fixture-data.ts";
 import { DeskStateEmptyWorkView, type EmptyWorkKind } from "../shell/DeskStateEmptyWorkView.tsx";
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureSidebarChrome,
   makeFixtureSidebarSpaces,
@@ -59,25 +60,30 @@ const inSpace = initialKind === "emptySpace";
 const isReady = initialKind === "noSpace" || inSpace;
 
 const shellSnap = signal<ShellSnapshot>({
-  windowTitle: "Sigo",
-  statusLabel: "Workbench ready",
-  counter: 0,
-  revision: 1,
-  reducedMotion: true,
-  openAtLogin: false,
-  lastExternalUrl: "",
+  window: {
+    windowTitle: "Sigo",
+    statusLabel: "Workbench ready",
+    counter: 0,
+    reducedMotion: true,
+    openAtLogin: false,
+    lastExternalUrl: "",
+  },
   runtimeReady: true,
   automationActive: false,
-  connectionState: isReady ? "connected" : "disconnected",
-  environmentId: "local",
-  daemonPid: 0,
-  terminalFontFamily: "JetBrains Mono",
-  terminalFontSizePx: 13,
-  terminalOptionAsAlt: "false",
-  terminalColorScheme: "theme",
-  terminalCopyOnSelect: false,
-  secureKeyboardEntry: false,
-  secureKeyboardEntryManual: false,
+  connection: {
+    connectionState: isReady ? "connected" : "disconnected",
+    environmentId: "local",
+    daemonPid: 0,
+  },
+  terminal: {
+    terminalFontFamily: "JetBrains Mono",
+    terminalFontSizePx: 13,
+    terminalOptionAsAlt: "false",
+    terminalColorScheme: "theme",
+    terminalCopyOnSelect: false,
+    secureKeyboardEntry: false,
+    secureKeyboardEntryManual: false,
+  },
   panes: [],
 });
 
@@ -102,7 +108,7 @@ const windowChrome = signal<WindowChromeSliceVm>({
 const emptySpace: SidebarSpaceSliceVm = {
   ...makeFixtureSidebarSpaces().computers[0]!.spaces[0]!,
   tabCount: 0,
-  highestAgentState: "",
+  highestAgentState: null,
 };
 
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
@@ -121,8 +127,10 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       lastSeenAtMs: null,
       latencyMs: null,
       statusMessage: "",
-      canCreate: true,
-      canRemove: false,
+      permissions: {
+        canCreate: true,
+        canRemove: false,
+      },
       freshness: "fresh",
       spaces: inSpace ? [emptySpace] : [],
       remoteMachines: [],
@@ -148,8 +156,7 @@ const computerSnap = signal<ComputerSnapshot>({
   actionError: "",
   actionInFlight: false,
   daemonPid: 0,
-  transportBannerVisible: false,
-  plannedRestartInFlight: false,
+  transport: "normal",
   corePhase: initialKind === "noCore" ? "not_found" : "connected",
   coreSocket: "~/.local/state/herdr/core.sock",
   coreSourceKind: "scanned",
@@ -160,14 +167,15 @@ const computerSnap = signal<ComputerSnapshot>({
   degradedCount: 0,
   degradedSummary: "",
   degradedModules: [],
-  openAtLogin: false,
-  loginItemPolicy: "autoFollow",
-  loginItemIssue: "none",
-  startedHidden: false,
+  login: {
+    openAtLogin: false,
+    loginItemPolicy: "autoFollow",
+    loginItemIssue: "none",
+    startedHidden: false,
+  },
   windowOpen: true,
   trayStatus: initialKind === "noCore" ? "Offline" : "Online",
   directoryEventCount: 0,
-  revision: 1,
 });
 
 const layout = signal({
@@ -195,7 +203,7 @@ mount(() => (
   >
     {() => (
       <DesktopShell
-        snapshot={shellSnap}
+        snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarBots={() => makeFixtureBotsSlice("signedOut", "off", false, false, false)}

@@ -6,42 +6,41 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sigo_channel::limits::POINT_SIZE;
-use sigo_protocol::environment::v1::{
-    GetRemoteStatusRequest, PeerEnvironmentTarget, PeerEnvironmentTargetServiceClient,
-};
-use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
 use sigo_relay_initiator::{
     ApprovalPollOutcome, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome, InitiatorTarget,
     ServiceBootstrapGrantProvider, WebsocketRelayCarrierOpener, connect_and_enroll,
     poll_approval_status, sanitize_computer_label,
 };
-use sigo_rpc::{RpcCallOptions, RpcError, StatusCode, Trailer};
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_rpc::{RpcError, StatusCode};
+use sigo_service_client::EnvironmentLinkStatusRequest;
+use sigo_service_client::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
+use sigo_types::id::EnvironmentId;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::actor::PoolCommand;
 use crate::config::Config;
-use crate::peer::{CachedRemotePeer, PeerLockKey, PeerScopeKey, PrepareOutcome, ReadyRemotePeer};
+use crate::model::Target;
+use crate::peer::{
+    CachedRemotePeer, PeerLockKey, PeerScopeKey, PrepareFailure, PrepareOutcome, ReadyRemotePeer,
+};
 use crate::ports::{LinkedEnvironment, PeerIdentityPort};
 
-pub(crate) fn is_valid_target(target: &PeerEnvironmentTarget) -> bool {
+pub(crate) fn is_valid_target(target: &Target) -> bool {
     !target.service_origin.is_empty()
         && target.service_origin.len() <= 512
-        && !target.environment_id.is_empty()
         && !target.generation.is_empty()
         && !target.bearer.is_empty()
         && target.bearer.len() <= 2048
         && target.bearer.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 
-pub(crate) fn link_still_current(
+pub(crate) async fn link_still_current(
     identity: &dyn PeerIdentityPort,
     expected: &LinkedEnvironment,
 ) -> bool {
-    let Some(current) = identity.linked_environment() else {
+    let Some(current) = identity.linked_environment().await else {
         return false;
     };
     current.unlinked_at.is_none()
@@ -68,25 +67,23 @@ pub(crate) fn refuses_trust(err: &RpcError) -> bool {
 }
 
 pub(crate) fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
-    match err {
-        RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
-            "remote_write_disabled"
-        }
-        _ if refuses_device(err) => "device_revoked",
-        RpcError::Status { status, .. } if *status == StatusCode::Unimplemented as i32 => {
-            "update_daemon"
-        }
-        _ => "failed",
-    }
+    classify_inflight_write_error(err).unwrap_or(codes::FAILED)
 }
 
 /// Returns a structured peer error code for an in-flight write RPC failure if the target explicitly
 /// refused before executing (`remote_write_disabled`, `device_revoked`, `update_daemon`), or `None`
 /// when the transport dropped/timed out and the write outcome is unknown.
 pub(crate) fn classify_inflight_write_error(err: &RpcError) -> Option<&'static str> {
-    match map_remote_call_rpc_error(err) {
-        "failed" => None,
-        specific => Some(specific),
+    if matches!(err, RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED)
+    {
+        Some(codes::REMOTE_WRITE_DISABLED)
+    } else if refuses_device(err) {
+        Some(codes::DEVICE_REVOKED)
+    } else if matches!(err, RpcError::Status { status, .. } if *status == StatusCode::Unimplemented as i32)
+    {
+        Some(codes::UPDATE_DAEMON)
+    } else {
+        None
     }
 }
 
@@ -164,98 +161,103 @@ pub(crate) async fn prepare_peer(
     config: &Config,
     identity: &dyn PeerIdentityPort,
     tx: &mpsc::Sender<PoolCommand>,
-    target: &PeerEnvironmentTarget,
+    target: &Target,
+    environment: &EnvironmentId,
     timeout: Duration,
 ) -> PrepareOutcome {
     if !is_valid_target(target) {
-        return PrepareOutcome::Error("failed");
+        return PrepareOutcome::Error(PrepareFailure::Failed);
     }
-    let Some(link) = identity.linked_environment() else {
-        return PrepareOutcome::Error("account_mismatch");
+    let Some(link) = identity.linked_environment().await else {
+        return PrepareOutcome::Error(PrepareFailure::AccountMismatch);
     };
     if link.unlinked_at.is_some()
         || link.service_origin != target.service_origin
-        || link.environment_id.as_str() == target.environment_id
+        || &link.environment_id == environment
     {
-        return PrepareOutcome::Error("account_mismatch");
+        return PrepareOutcome::Error(PrepareFailure::AccountMismatch);
     }
     let Some(ref pkcs8) = link.identity_pkcs8 else {
-        return PrepareOutcome::Error("failed");
+        return PrepareOutcome::Error(PrepareFailure::Failed);
     };
-    let Ok(identity_signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).map(Arc::new)
-    else {
-        return PrepareOutcome::Error("failed");
+    let identity_signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).map(Arc::new) {
+        Ok(value) => value,
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
 
-    let Ok(service_origin) = ServiceOrigin::parse(&link.service_origin) else {
-        return PrepareOutcome::Error("failed");
+    let service_origin = match ServiceOrigin::parse(&link.service_origin) {
+        Ok(value) => value,
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
-    let Ok(client) = ServiceClient::with_timeout(service_origin, timeout) else {
-        return PrepareOutcome::Error("failed");
+    let client = match ServiceClient::with_timeout(service_origin, timeout) {
+        Ok(value) => value,
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
 
     match client.get_session(&target.bearer).await {
         Ok(Some(session)) => {
-            if session.user.id != link.account_id.as_str() {
-                return PrepareOutcome::Error("account_mismatch");
+            if session.user.id != link.account_id {
+                return PrepareOutcome::Error(PrepareFailure::AccountMismatch);
             }
         }
         Ok(None) | Err(ServiceError::Unauthorized) => {
-            return PrepareOutcome::Error("sign_in_required");
+            return PrepareOutcome::Error(PrepareFailure::SignInRequired);
         }
-        Err(_) => return PrepareOutcome::Error("failed"),
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     }
 
     let envs = match client.list_environments(&target.bearer).await {
         Ok(envs) => envs,
-        Err(ServiceError::Unauthorized) => return PrepareOutcome::Error("sign_in_required"),
-        Err(_) => return PrepareOutcome::Error("failed"),
+        Err(ServiceError::Unauthorized) => {
+            return PrepareOutcome::Error(PrepareFailure::SignInRequired);
+        }
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
-    let Ok(meta) = client.discover().await else {
-        return PrepareOutcome::Error("failed");
+    let meta = match client.discover().await {
+        Ok(value) => value,
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
-    let Ok(relay_origin) = meta.relay_origin() else {
-        return PrepareOutcome::Error("failed");
+    let relay_origin = match meta.relay_origin() {
+        Ok(value) => value,
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
     let account_jwt = match client.mint_account_token(&target.bearer).await {
         Ok(tok) => tok,
-        Err(ServiceError::Unauthorized) => return PrepareOutcome::Error("sign_in_required"),
-        Err(_) => return PrepareOutcome::Error("failed"),
+        Err(ServiceError::Unauthorized) => {
+            return PrepareOutcome::Error(PrepareFailure::SignInRequired);
+        }
+        Err(err) => return PrepareOutcome::Error(PrepareFailure::Service(err)),
     };
 
     let Some(source_env) = envs
         .environments
         .iter()
-        .find(|e| e.id == link.environment_id.as_str())
+        .find(|e| e.id == link.environment_id)
     else {
-        return PrepareOutcome::Error("link_changed");
+        return PrepareOutcome::Error(PrepareFailure::LinkChanged);
     };
     let Some(ref source_gen) = source_env.generation else {
-        return PrepareOutcome::Error("link_changed");
+        return PrepareOutcome::Error(PrepareFailure::LinkChanged);
     };
     if source_env.public_key != identity_signer.public_key_b64u() {
-        return PrepareOutcome::Error("link_changed");
+        return PrepareOutcome::Error(PrepareFailure::LinkChanged);
     }
-    let Some(target_env) = envs
-        .environments
-        .iter()
-        .find(|e| e.id == target.environment_id)
-    else {
-        return PrepareOutcome::Error("link_changed");
+    let Some(target_env) = envs.environments.iter().find(|e| &e.id == environment) else {
+        return PrepareOutcome::Error(PrepareFailure::LinkChanged);
     };
     if target_env.generation.as_deref() != Some(target.generation.as_str()) {
-        return PrepareOutcome::Error("link_changed");
+        return PrepareOutcome::Error(PrepareFailure::LinkChanged);
     }
-    if !link_still_current(identity, &link) {
-        return PrepareOutcome::Error("link_changed");
+    if !link_still_current(identity, &link).await {
+        return PrepareOutcome::Error(PrepareFailure::LinkChanged);
     }
 
     let scope: PeerScopeKey = (
         link.service_origin.clone(),
-        link.account_id.as_str().to_owned(),
+        link.account_id.clone(),
         link.linked_at.0,
         source_gen.clone(),
-        target_env.id.clone(),
+        environment.clone(),
         target.generation.clone(),
         target_env.public_key.clone(),
     );
@@ -297,11 +299,11 @@ pub(crate) async fn prepare_peer(
                     session,
                     Some((verification_code, expires_at_ms)),
                 )),
-                Err(err) => return PrepareOutcome::Error(err.wire_code()),
+                Err(err) => return PrepareOutcome::Error(PrepareFailure::Relay(err)),
             };
             if !cache_insert(tx, scope.clone(), Arc::clone(&connected)).await {
                 connected.close("pool full");
-                return PrepareOutcome::Error("failed");
+                return PrepareOutcome::Error(PrepareFailure::Failed);
             }
             (connected, false)
         };
@@ -320,43 +322,34 @@ pub(crate) async fn prepare_peer(
                 }
                 Ok(ApprovalPollOutcome::Denied) => {
                     cache_evict(tx, &scope, &peer).await;
-                    return PrepareOutcome::Error("device_revoked");
+                    return PrepareOutcome::Error(PrepareFailure::DeviceRevoked);
                 }
                 // An expired or lost request is replaced by a new one with a new code.
-                Ok(ApprovalPollOutcome::Expired) | Err(_) => {
+                other => {
                     cache_evict(tx, &scope, &peer).await;
                     if was_cached && attempt == 0 {
                         continue;
                     }
-                    return PrepareOutcome::Error("failed");
+                    return PrepareOutcome::Error(match other {
+                        Err(err) => PrepareFailure::Approval(err),
+                        Ok(_) => PrepareFailure::Failed,
+                    });
                 }
             }
         }
 
-        if !link_still_current(identity, &link) {
+        if !link_still_current(identity, &link).await {
             cache_evict(tx, &scope, &peer).await;
-            return PrepareOutcome::Error("link_changed");
+            return PrepareOutcome::Error(PrepareFailure::LinkChanged);
         }
 
-        let opts = RpcCallOptions {
-            deadline_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
-            ..Default::default()
-        };
-        match PeerEnvironmentTargetServiceClient::new(peer.rpc.clone())
-            .get_remote_status(
-                &GetRemoteStatusRequest {
-                    protocol_version: newest_protocol(),
-                },
-                opts,
-            )
-            .await
-        {
+        match peer.remote_status(timeout).await {
             Ok(status) => {
                 return PrepareOutcome::Ready(Box::new(ReadyRemotePeer {
                     scope,
                     peer,
                     status,
-                    source_id: source_env.id.clone(),
+                    source_id: link.environment_id.clone(),
                     source_generation: source_gen.clone(),
                     target_generation: target.generation.clone(),
                 }));
@@ -366,77 +359,82 @@ pub(crate) async fn prepare_peer(
                 if ended {
                     cache_evict(tx, &scope, &peer).await;
                 }
-                if let Some(code) = status_refusal(&err) {
-                    return PrepareOutcome::Error(code);
-                }
-                if ended && was_cached && attempt == 0 {
+                if status_refusal(&err).is_none() && ended && was_cached && attempt == 0 {
                     continue;
                 }
-                return PrepareOutcome::Error("computer_offline");
+                return PrepareOutcome::Error(PrepareFailure::Status(err));
             }
         }
     }
 
-    PrepareOutcome::Error("failed")
+    PrepareOutcome::Error(PrepareFailure::Failed)
 }
 
 pub(crate) async fn run_prepare(
     config: Config,
     identity: Arc<dyn PeerIdentityPort>,
     tx: mpsc::Sender<PoolCommand>,
-    _key: PeerLockKey,
-    target: PeerEnvironmentTarget,
+    key: PeerLockKey,
+    target: Target,
     timeout: Duration,
 ) -> PrepareOutcome {
-    prepare_peer(&config, identity.as_ref(), &tx, &target, timeout).await
+    prepare_peer(&config, identity.as_ref(), &tx, &target, &key.1, timeout).await
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LinkChanged {
+    #[error("The Computer's account link changed.")]
+    Stale,
+    #[error("The Computer's account link changed.")]
+    Service(#[from] ServiceError),
+}
+
+impl sigo_types::error::IntoDomainError for LinkChanged {
+    fn into_domain_error(self) -> sigo_types::error::DomainError {
+        use sigo_types::error::{DomainError, ErrorKind};
+        DomainError::new(
+            ErrorKind::FailedPrecondition,
+            codes::LINK_CHANGED,
+            self.to_string(),
+        )
+    }
 }
 
 /// Revalidates both enrolled Environment identities against the Account link on Service.
 pub(crate) async fn check_remote_computer_link(
     identity: &dyn PeerIdentityPort,
     target_generation: &str,
-    source_environment_id: &str,
+    source_environment_id: &EnvironmentId,
     source_generation: &str,
     source_public_key: &[u8; POINT_SIZE],
-) -> Result<LinkedEnvironment, Trailer> {
-    let link_changed_err = || {
-        Trailer::error(
-            StatusCode::FailedPrecondition,
-            codes::LINK_CHANGED,
-            "The Computer's account link changed.",
-        )
-    };
-
+) -> Result<LinkedEnvironment, LinkChanged> {
     let Some(link) = identity
         .linked_environment()
+        .await
         .filter(|s| s.unlinked_at.is_none())
     else {
-        return Err(link_changed_err());
+        return Err(LinkChanged::Stale);
     };
-    if source_environment_id == link.environment_id.as_str() {
-        return Err(link_changed_err());
+    if source_environment_id == &link.environment_id {
+        return Err(LinkChanged::Stale);
     }
-    let Some(local_public_key) = identity.environment_public_key_b64u() else {
-        return Err(link_changed_err());
+    let Some(local_public_key) = identity.environment_public_key_b64u().await else {
+        return Err(LinkChanged::Stale);
     };
     let source_public_key_b64u = URL_SAFE_NO_PAD.encode(source_public_key);
 
-    let Ok(service_origin) = ServiceOrigin::parse(&link.service_origin) else {
-        return Err(link_changed_err());
-    };
-    let Ok(client) = ServiceClient::with_timeout(service_origin, Duration::from_secs(4)) else {
-        return Err(link_changed_err());
-    };
+    let service_origin = ServiceOrigin::parse(&link.service_origin)?;
+    let client = ServiceClient::with_timeout(service_origin, Duration::from_secs(4))?;
 
     let dest_req = EnvironmentLinkStatusRequest {
-        environment_id: link.environment_id.as_str().to_owned(),
-        account_id: link.account_id.as_str().to_owned(),
+        environment_id: link.environment_id.clone(),
+        account_id: link.account_id.clone(),
         include_active: Some(true),
         public_key: Some(local_public_key),
     };
     let src_req = EnvironmentLinkStatusRequest {
-        environment_id: source_environment_id.to_owned(),
-        account_id: link.account_id.as_str().to_owned(),
+        environment_id: source_environment_id.clone(),
+        account_id: link.account_id.clone(),
         include_active: Some(true),
         public_key: Some(source_public_key_b64u),
     };
@@ -445,9 +443,7 @@ pub(crate) async fn check_remote_computer_link(
         client.environment_link_status(&dest_req),
         client.environment_link_status(&src_req),
     );
-    let (Ok(dest), Ok(src)) = (dest_res, src_res) else {
-        return Err(link_changed_err());
-    };
+    let (dest, src) = (dest_res?, src_res?);
 
     let dest_ok = dest.linked
         && dest.active == Some(true)
@@ -458,15 +454,15 @@ pub(crate) async fn check_remote_computer_link(
         && src.key_matches == Some(true)
         && src.generation.as_deref() == Some(source_generation);
 
-    if dest_ok && src_ok && link_still_current(identity, &link) {
+    if dest_ok && src_ok && link_still_current(identity, &link).await {
         Ok(link)
     } else {
-        Err(link_changed_err())
+        Err(LinkChanged::Stale)
     }
 }
 
 /// Why the other Computer refused `GetRemoteStatus`, or `None` when it could not be reached.
-fn status_refusal(err: &RpcError) -> Option<&'static str> {
+pub(crate) fn status_refusal(err: &RpcError) -> Option<&'static str> {
     let RpcError::Status {
         status,
         domain_code,
@@ -486,28 +482,14 @@ fn status_refusal(err: &RpcError) -> Option<&'static str> {
     }
 }
 
-/// The newest Environment protocol version this build speaks.
-pub(crate) fn newest_protocol() -> u32 {
-    SUPPORTED_PROTOCOL_VERSIONS
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(0)
-}
-
-/// Whether a Computer that answers at `protocol_version` can work with this one: `update_client`
-/// when this computer is the older one, `update_daemon` when the other is.
-pub(crate) fn check_protocol(protocol_version: u32) -> Result<(), &'static str> {
-    negotiate_hello(SUPPORTED_PROTOCOL_VERSIONS, &[], &[protocol_version], &[]).map(|_| ())
-}
-
 #[cfg(test)]
 mod tests {
     use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 
     use sigo_rpc::{RpcError, StatusCode};
 
-    use super::{check_protocol, status_refusal};
+    use super::status_refusal;
+    use crate::rpc::check_protocol;
 
     #[test]
     fn a_refused_status_says_which_side_needs_what() {

@@ -30,7 +30,10 @@ pub trait ActivityPort: Send + Sync {
 
 /// Narrow port for checking whether a Bot still exists in the Runtime Bots domain.
 pub trait BotExistsPort: Send + Sync {
-    fn bot_exists(&self, bot_id: &BotId) -> Result<bool, DomainError>;
+    fn bot_exists<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>>;
 }
 
 /// Authorization capability used by the generated `ModelAccessService` implementation.

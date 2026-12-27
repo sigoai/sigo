@@ -89,13 +89,16 @@ export function SettingsWindow(props: SettingsWindowProps) {
   let lastOpenRequest = -1;
   effect(() => {
     const snap = props.shortcuts();
-    if (!snap.settingsOpen || snap.settingsRequest === lastOpenRequest) return;
+    if (!snap.dialogs.settingsOpen || snap.settingsRequest === lastOpenRequest) return;
     lastOpenRequest = snap.settingsRequest;
     Window.get(SETTINGS_WINDOW_ID)?.focus();
   });
 
   effect(() => {
-    const { settingsOpen, settingsSection } = props.shortcuts();
+    const {
+      dialogs: { settingsOpen },
+      settingsSection,
+    } = props.shortcuts();
     // Signing out leaves a page that only an account has.
     if (settingsOpen && settingsSection !== "account" && activeSection() === "account") {
       openSettings("account");
@@ -106,7 +109,7 @@ export function SettingsWindow(props: SettingsWindowProps) {
     <Window
       id={SETTINGS_WINDOW_ID}
       title="Settings"
-      open={props.shortcuts().settingsOpen}
+      open={props.shortcuts().dialogs.settingsOpen}
       onOpenChange={({ open }) => {
         if (!open) void SigoShortcuts.setSettingsState(false, "");
       }}

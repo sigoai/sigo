@@ -13,6 +13,7 @@
     "packages/terminal-engine/wasm/**",
     "apps/desktop/theme.json",
     "apps/desktop/types/nsh/**",
+    "apps/desktop/types/sigo-native.d.ts",
     "docs/design/sigo-desk.css",
     "docs/design/sigo-ios.css",
     "docs/design/sigo-android.css",

@@ -1,40 +1,23 @@
 //! Bot Delivery Proofs, view-only diff retrieval, and Live Preview preparation for `sigo-bots`
 //! (ADR-0038, ADR-0072, Decision 0050, SIGO-866).
+use sigo_types::id::{BotId, DecisionCardId, ProofId, ProofMediaId, RunId, TaskId};
 
+mod error;
 pub(crate) mod git_diff;
+mod rpc;
 pub(crate) mod store;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use sigo_protocol::bots::v1::{
-    GetProofDiffRequest, GetProofDiffResponse, ListDeliveryProofsRequest,
-    ListDeliveryProofsResponse, SubmitDeliveryProofRequest, SubmitDeliveryProofResponse,
-};
-use sigo_protocol::runtime::v1::{PrepareLivePreviewRequest, PrepareLivePreviewResponse};
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
-use sigo_types::error::codes;
 
-use self::store::{CommitDeliveryProofError, CommitDeliveryProofInput, ProofStore};
+pub use self::error::ProofError;
+use self::store::{CommitDeliveryProofInput, CommitDeliveryProofOutcome, ProofStore};
 use crate::core::BotCore;
-use crate::presets::is_valid_bot_id;
 use crate::tasks::store::{BotTaskCriterion, BotTerminalRef};
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
-
-/// Narrow constructor-wired port exposing proof persistence/capture to the Task coordinator.
-pub(crate) trait ProofOperationsPort: Send + Sync + 'static {
-    fn submit_captured_run_proof(
-        &self,
-        input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer>;
-    fn list_proofs(
-        &self,
-        bot_id: &str,
-        task_id: Option<&str>,
-    ) -> Result<Vec<BotDeliveryProof>, StoreError>;
-}
 
 const MAX_SUMMARY_ITEMS: usize = 10;
 const MAX_SUMMARY_ITEM_CHARS: usize = 400;
@@ -50,7 +33,7 @@ const MAX_PR_LABEL_CHARS: usize = 120;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BotProofMedia {
-    pub id: String,
+    pub id: ProofMediaId,
     pub kind: String,
     pub label: String,
     pub mime_type: String,
@@ -103,14 +86,14 @@ pub struct BotLivePreviewSpec {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BotDeliveryProof {
-    pub id: String,
-    pub bot_id: String,
-    pub task_id: String,
+    pub id: ProofId,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
     pub task_number: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_id: Option<String>,
+    pub run_id: Option<RunId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub card_id: Option<String>,
+    pub card_id: Option<DecisionCardId>,
     pub title: String,
     pub elapsed_ms: i64,
     pub elapsed_label: String,
@@ -135,9 +118,9 @@ pub struct BotDeliveryProof {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SubmitPayloadJson {
+struct SubmitPayload {
     #[serde(default)]
-    run_id: Option<String>,
+    run_id: Option<RunId>,
     #[serde(default)]
     title: Option<String>,
     #[serde(default)]
@@ -212,6 +195,26 @@ pub(crate) fn is_loopback_preview_url(raw_url: &str) -> bool {
     }
 }
 
+/// Result of checking a proof for Live Preview launch.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LivePreview {
+    Ready {
+        proof_id: ProofId,
+        bot_id: BotId,
+        title: String,
+        target_url: String,
+        terminal_ref: Option<BotTerminalRef>,
+    },
+    NotFound,
+    NotPreviewable {
+        note: Option<String>,
+    },
+    Asleep {
+        note: Option<String>,
+    },
+    InvalidTarget,
+}
+
 /// Coordinates Delivery Proofs persistence, stream broadcasts, view-only diff queries, and Live
 /// Preview state transitions inside `sigo-bots`.
 pub struct ProofCoordinator {
@@ -227,123 +230,64 @@ impl ProofCoordinator {
         &self.core.proof_store
     }
 
-    pub fn list_delivery_proofs(
+    async fn list_for_bot(
         &self,
-        req: &ListDeliveryProofsRequest,
-    ) -> Result<ListDeliveryProofsResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
+        bot_id: &BotId,
+        task_id: Option<&TaskId>,
+    ) -> Result<Vec<BotDeliveryProof>, ProofError> {
+        if self.core.bot_store.get_bot(bot_id).await?.is_none() {
+            return Err(ProofError::BotNotFound);
         }
-        let task_id = (!req.task_id.trim().is_empty()).then_some(req.task_id.trim());
-        if let Some(tid) = task_id
-            && tid.len() > 128
-        {
-            return Err(invalid_request("Invalid taskId."));
-        }
-        if self
-            .core
-            .bot_store
-            .get_bot(bot_id)
-            .map_err(internal_err)?
-            .is_none()
-        {
-            return Err(bot_not_found());
-        }
-        let proofs = self
-            .core
-            .proof_store
-            .list_proofs(bot_id, task_id)
-            .map_err(internal_err)?;
-        Ok(ListDeliveryProofsResponse {
-            proofs_json: proofs
-                .iter()
-                .filter_map(|p| serde_json::to_string(p).ok())
-                .collect(),
-        })
+        Ok(self.list_proofs(bot_id, task_id).await?)
     }
 
-    pub fn get_proof_diff(
+    async fn proof_diff(
         &self,
-        req: &GetProofDiffRequest,
-    ) -> Result<GetProofDiffResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let proof_id = req.proof_id.trim();
-        if !is_valid_bot_id(bot_id) || proof_id.is_empty() || proof_id.len() > 128 {
-            return Err(invalid_request("Invalid GetProofDiffRequest."));
+        bot_id: &BotId,
+        proof_id: &ProofId,
+        file_path: Option<&str>,
+    ) -> Result<BotDeliveryProof, ProofError> {
+        if file_path.is_some_and(|path| path.len() > 512) {
+            return Err(ProofError::InvalidRequest("Invalid filePath."));
         }
-        let file_path = (!req.file_path.trim().is_empty()).then_some(req.file_path.trim());
-        if let Some(fp) = file_path
-            && fp.len() > 512
-        {
-            return Err(invalid_request("Invalid filePath."));
-        }
-        let Some(proof) = self
+        let mut proof = self
             .core
             .proof_store
             .get_proof(proof_id)
-            .map_err(internal_err)?
-        else {
-            return Err(proof_not_found());
-        };
-        if proof.bot_id != bot_id {
-            return Err(proof_not_found());
+            .await?
+            .filter(|proof| &proof.bot_id == bot_id)
+            .ok_or(ProofError::ProofNotFound)?;
+        if let Some(path) = file_path {
+            proof.files.retain(|file| file.path == path);
         }
-        let files_json: Vec<String> = proof
-            .files
-            .iter()
-            .filter(|f| file_path.is_none_or(|wanted| f.path == wanted))
-            .filter_map(|f| serde_json::to_string(f).ok())
-            .collect();
-        Ok(GetProofDiffResponse {
-            proof_id: proof.id,
-            task_number: proof.task_number,
-            title: proof.title,
-            additions: proof.additions,
-            deletions: proof.deletions,
-            total_files: proof.total_files,
-            files_json,
-        })
+        Ok(proof)
     }
 
-    pub fn submit_delivery_proof(
+    async fn submit(
         &self,
-        req: &SubmitDeliveryProofRequest,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let task_id = req.task_id.trim();
-        if !is_valid_bot_id(bot_id) || task_id.is_empty() || task_id.len() > 128 {
-            return Err(invalid_request("Invalid SubmitDeliveryProofRequest."));
-        }
-        let parsed: SubmitPayloadJson = serde_json::from_str(&req.payload_json)
-            .map_err(|_| invalid_request("Invalid SubmitDeliveryProof payload_json."))?;
-        let input = build_validated_input(bot_id, task_id, parsed, self.core.now_ms())?;
-        self.commit_and_broadcast(input)
+        bot_id: &BotId,
+        task_id: &TaskId,
+        payload: SubmitPayload,
+    ) -> Result<CommitDeliveryProofOutcome, ProofError> {
+        let input = build_validated_input(bot_id, task_id, payload, self.core.now_ms())?;
+        self.commit_and_broadcast(input).await
     }
 
-    /// Internal helper used by `TaskCoordinator::handle_run_succeeded` when a coding run exits 0
-    /// with captured uncommitted git worktree edits.
-    pub fn submit_captured_run_proof(
+    /// Called when a coding run exits 0 with captured uncommitted git worktree edits.
+    pub(crate) async fn submit_captured_run_proof(
         &self,
         input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        self.commit_and_broadcast(input)
+    ) -> Result<(), ProofError> {
+        self.commit_and_broadcast(input).await?;
+        Ok(())
     }
 
-    fn commit_and_broadcast(
+    async fn commit_and_broadcast(
         &self,
         input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
+    ) -> Result<CommitDeliveryProofOutcome, ProofError> {
         let bot_id = input.bot_id.clone();
-        let outcome = self
-            .core
-            .proof_store
-            .commit_delivery_proof(input)
-            .map_err(|e| match e {
-                CommitDeliveryProofError::BotNotFound => bot_not_found(),
-                CommitDeliveryProofError::TaskNotFound => task_not_found(),
-                CommitDeliveryProofError::Store(err) => internal_err(err),
-            })?;
+        let outcome = self.core.proof_store.commit_delivery_proof(input).await?;
 
         for expired in &outcome.expired_cards {
             let rev = self.core.next_revision();
@@ -416,47 +360,40 @@ impl ProofCoordinator {
             }),
         );
 
-        self.core.emit_bots_updated();
+        self.core.emit_bots_updated().await;
 
-        Ok(SubmitDeliveryProofResponse {
-            proof_json: serde_json::to_string(&outcome.proof).map_err(internal_err)?,
-            card_json: serde_json::to_string(&outcome.card).map_err(internal_err)?,
-            task_json: serde_json::to_string(&outcome.task).map_err(internal_err)?,
-            bot: Some(outcome.bot),
-        })
+        Ok(outcome)
     }
 
-    /// Validates a Delivery Proof for Live Preview launch, transitioning `asleep -> ready` and
-    /// broadcasting `proof_updated` / `decision_card_updated` when `wake == true`.
-    pub fn prepare_live_preview(
+    /// Validates a Delivery Proof for Live Preview launch, transitioning asleep to ready and
+    /// broadcasting proof and card updates when wake is requested.
+    pub async fn prepare_live_preview(
         &self,
-        req: &PrepareLivePreviewRequest,
-    ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let proof_id = req.proof_id.trim();
-        if !is_valid_bot_id(bot_id) || proof_id.is_empty() || proof_id.len() > 128 {
-            return Err(invalid_request("Invalid OpenLivePreviewRequest."));
-        }
-
+        bot_id: &BotId,
+        proof_id: &ProofId,
+        wake: bool,
+    ) -> Result<LivePreview, ProofError> {
         let Some(mut proof) = self
             .core
             .proof_store
             .get_proof(proof_id)
-            .map_err(internal_err)?
+            .await?
+            .filter(|proof| &proof.bot_id == bot_id)
         else {
-            return Ok(refused_preview("not_found", None));
+            return Ok(LivePreview::NotFound);
         };
-        if proof.bot_id != bot_id {
-            return Ok(refused_preview("not_found", None));
-        }
 
         if proof.preview.state == "unavailable" {
-            return Ok(refused_preview("not_previewable", proof.preview.note));
+            return Ok(LivePreview::NotPreviewable {
+                note: proof.preview.note,
+            });
         }
 
         if proof.preview.state == "asleep" {
-            if !req.wake {
-                return Ok(refused_preview("asleep", proof.preview.note));
+            if !wake {
+                return Ok(LivePreview::Asleep {
+                    note: proof.preview.note,
+                });
             }
             let mut woken_preview = proof.preview.clone();
             "ready".clone_into(&mut woken_preview.state);
@@ -467,7 +404,7 @@ impl ProofCoordinator {
                 .core
                 .proof_store
                 .update_proof_preview(bot_id, proof_id, woken_preview, self.core.now_ms())
-                .map_err(internal_err)?
+                .await?
             {
                 let rev_proof = self.core.next_revision();
                 self.core.emit_raw_event(
@@ -501,82 +438,43 @@ impl ProofCoordinator {
             }
         }
 
-        let Some(target_url) = proof.preview.target_url.as_deref() else {
-            return Ok(refused_preview(
-                "invalid_target",
-                Some("Preview target must be a local environment service.".to_owned()),
-            ));
+        let Some(target_url) = proof
+            .preview
+            .target_url
+            .filter(|url| is_loopback_preview_url(url))
+        else {
+            return Ok(LivePreview::InvalidTarget);
         };
-        if !is_loopback_preview_url(target_url) {
-            return Ok(refused_preview(
-                "invalid_target",
-                Some("Preview target must be a local environment service.".to_owned()),
-            ));
-        }
-
         let title = proof
             .preview
             .title
-            .clone()
             .unwrap_or_else(|| format!("Live preview · #{}", proof.task_number));
-
-        let (terminal_core_id, terminal_address) = proof
-            .terminal_ref
-            .map(|terminal| (terminal.core_id, terminal.address))
-            .unzip();
-        Ok(PrepareLivePreviewResponse {
-            ok: true,
-            reason: None,
-            note: None,
-            proof_id: Some(proof.id),
-            bot_id: Some(proof.bot_id),
-            title: Some(title),
-            target_url: Some(target_url.to_owned()),
-            terminal_core_id,
-            terminal_address,
+        Ok(LivePreview::Ready {
+            proof_id: proof.id,
+            bot_id: proof.bot_id,
+            title,
+            target_url,
+            terminal_ref: proof.terminal_ref,
         })
     }
-}
 
-impl ProofOperationsPort for ProofCoordinator {
-    fn submit_captured_run_proof(
+    pub(crate) async fn list_proofs(
         &self,
-        input: CommitDeliveryProofInput,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        ProofCoordinator::submit_captured_run_proof(self, input)
-    }
-
-    fn list_proofs(
-        &self,
-        bot_id: &str,
-        task_id: Option<&str>,
+        bot_id: &BotId,
+        task_id: Option<&TaskId>,
     ) -> Result<Vec<BotDeliveryProof>, StoreError> {
-        self.core.proof_store.list_proofs(bot_id, task_id)
-    }
-}
-
-fn refused_preview(reason: &str, note: Option<String>) -> PrepareLivePreviewResponse {
-    PrepareLivePreviewResponse {
-        ok: false,
-        reason: Some(reason.to_owned()),
-        note,
-        proof_id: None,
-        bot_id: None,
-        title: None,
-        target_url: None,
-        terminal_core_id: None,
-        terminal_address: None,
+        self.core.proof_store.list_proofs(bot_id, task_id).await
     }
 }
 
 fn build_validated_input(
-    bot_id: &str,
-    task_id: &str,
-    payload: SubmitPayloadJson,
+    bot_id: &BotId,
+    task_id: &TaskId,
+    payload: SubmitPayload,
     now_ms: i64,
-) -> Result<CommitDeliveryProofInput, Trailer> {
+) -> Result<CommitDeliveryProofInput, ProofError> {
     if payload.summary.is_empty() || payload.summary.len() > MAX_SUMMARY_ITEMS {
-        return Err(invalid_request(
+        return Err(ProofError::InvalidRequest(
             "Delivery proof summary must contain 1..=10 items.",
         ));
     }
@@ -584,7 +482,9 @@ fn build_validated_input(
     for line in payload.summary {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.chars().count() > MAX_SUMMARY_ITEM_CHARS {
-            return Err(invalid_request("Invalid delivery proof summary item."));
+            return Err(ProofError::InvalidRequest(
+                "Invalid delivery proof summary item.",
+            ));
         }
         summary.push(trimmed.to_owned());
     }
@@ -593,7 +493,7 @@ fn build_validated_input(
         Some(raw) => {
             let trimmed = raw.trim();
             if trimmed.is_empty() || trimmed.chars().count() > MAX_TITLE_CHARS {
-                return Err(invalid_request("Invalid delivery proof title."));
+                return Err(ProofError::InvalidRequest("Invalid delivery proof title."));
             }
             Some(trimmed.to_owned())
         }
@@ -603,46 +503,56 @@ fn build_validated_input(
     if let Some(ms) = payload.elapsed_ms
         && ms < 0
     {
-        return Err(invalid_request("elapsedMs must be non-negative."));
+        return Err(ProofError::InvalidRequest(
+            "elapsedMs must be non-negative.",
+        ));
     }
     if let Some(ref criteria) = payload.criteria
         && criteria.len() > MAX_CRITERIA_ITEMS
     {
-        return Err(invalid_request("Too many criteria in delivery proof."));
+        return Err(ProofError::InvalidRequest(
+            "Too many criteria in delivery proof.",
+        ));
     }
     if payload.checks.len() > MAX_CHECKS_ITEMS {
-        return Err(invalid_request("Too many checks in delivery proof."));
+        return Err(ProofError::InvalidRequest(
+            "Too many checks in delivery proof.",
+        ));
     }
     let mut checks = Vec::with_capacity(payload.checks.len());
     for chk in payload.checks {
         let trimmed = chk.trim();
         if trimmed.is_empty() || trimmed.chars().count() > 160 {
-            return Err(invalid_request("Invalid check entry."));
+            return Err(ProofError::InvalidRequest("Invalid check entry."));
         }
         checks.push(trimmed.to_owned());
     }
     if payload.media.len() > MAX_MEDIA_ITEMS {
-        return Err(invalid_request("Too many media items in delivery proof."));
+        return Err(ProofError::InvalidRequest(
+            "Too many media items in delivery proof.",
+        ));
     }
     for item in &payload.media {
-        if item.id.is_empty()
-            || item.id.len() > 128
-            || !matches!(item.kind.as_str(), "screenshot" | "recording")
+        if !matches!(item.kind.as_str(), "screenshot" | "recording")
             || item.label.is_empty()
             || item.label.chars().count() > 160
             || item.mime_type.is_empty()
             || item.mime_type.len() > 120
         {
-            return Err(invalid_request("Invalid media item in delivery proof."));
+            return Err(ProofError::InvalidRequest(
+                "Invalid media item in delivery proof.",
+            ));
         }
     }
     if let Some(ref preview) = payload.preview
         && !matches!(preview.state.as_str(), "ready" | "unavailable" | "asleep")
     {
-        return Err(invalid_request("Invalid preview state."));
+        return Err(ProofError::InvalidRequest("Invalid preview state."));
     }
     if payload.files.len() > MAX_FILES_ITEMS {
-        return Err(invalid_request("Too many files in delivery proof."));
+        return Err(ProofError::InvalidRequest(
+            "Too many files in delivery proof.",
+        ));
     }
     for file in &payload.files {
         if file.path.is_empty()
@@ -652,24 +562,24 @@ fn build_validated_input(
                 "modified" | "added" | "deleted" | "renamed" | "binary" | "oversized"
             )
         {
-            return Err(invalid_request("Invalid file change entry."));
+            return Err(ProofError::InvalidRequest("Invalid file change entry."));
         }
     }
     if let Some(ref pr_url) = payload.pr_url
         && pr_url.len() > MAX_PR_URL_CHARS
     {
-        return Err(invalid_request("prUrl exceeds limit."));
+        return Err(ProofError::InvalidRequest("prUrl exceeds limit."));
     }
     if let Some(ref pr_label) = payload.pr_label
         && pr_label.chars().count() > MAX_PR_LABEL_CHARS
     {
-        return Err(invalid_request("prLabel exceeds limit."));
+        return Err(ProofError::InvalidRequest("prLabel exceeds limit."));
     }
 
     Ok(CommitDeliveryProofInput {
         bot_id: bot_id.to_owned(),
         task_id: task_id.to_owned(),
-        run_id: payload.run_id.filter(|s| !s.is_empty() && s.len() <= 128),
+        run_id: payload.run_id,
         title,
         elapsed_ms: payload.elapsed_ms,
         summary,
@@ -686,34 +596,6 @@ fn build_validated_input(
         terminal_ref: payload.terminal_ref,
         now_ms,
     })
-}
-
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn bot_not_found() -> Trailer {
-    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
-}
-
-fn task_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::TASK_NOT_FOUND,
-        "Task not found.",
-    )
-}
-
-fn proof_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::PROOF_NOT_FOUND,
-        "Delivery proof not found.",
-    )
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
 #[cfg(test)]

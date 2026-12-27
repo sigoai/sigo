@@ -8,7 +8,11 @@ import type {
 
 import { DeskOverlayRoot, resolveRightRailSlot } from "../desktop-shell-slots.tsx";
 import { DeskRightRailHost } from "../shell/DeskRightRailHost.tsx";
-import { makeFixtureLayoutSnapshot, makeFixtureShellSnapshot } from "../shell/fixture-snapshots.ts";
+import {
+  fixtureShellSignals,
+  makeFixtureLayoutSnapshot,
+  makeFixtureShellSnapshot,
+} from "../shell/fixture-snapshots.ts";
 import { NO_RIGHT_PANEL } from "../shortcuts/index.ts";
 import { Button, ToastViewport } from "../ui/index.ts";
 import { makeFixtureFilePeekSlice, makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
@@ -16,7 +20,7 @@ import { makeFixtureFilePeekSlice, makeFixtureFilesRailSlice } from "./files-fix
 // The Files rail and File Peek mounted as the window mounts them, beside one focused terminal.
 const shell = signal<ShellSnapshot>({
   ...makeFixtureShellSnapshot(true),
-  environmentId: "env-local",
+  connection: { ...makeFixtureShellSnapshot(true).connection, environmentId: "env-local" },
 });
 const layout = signal<LayoutShellSnapshot>({
   ...makeFixtureLayoutSnapshot("dark", false, true),
@@ -24,7 +28,11 @@ const layout = signal<LayoutShellSnapshot>({
 });
 const rail = signal<FilesRailSliceVm>(makeFixtureFilesRailSlice("ready"));
 const peek = signal<FilePeekSliceVm>({ ...makeFixtureFilePeekSlice("file"), open: false });
-const slot = resolveRightRailSlot({ filesRail: rail, snapshot: shell, layout });
+const slot = resolveRightRailSlot({
+  filesRail: rail,
+  snapshot: fixtureShellSignals(shell),
+  layout,
+});
 
 mount(() => (
   <View class="flex-1 flex-row bg-surface-ground">
@@ -42,7 +50,7 @@ mount(() => (
       <Button
         testID="list-remote-files"
         label="Remote files"
-        onPress={() => rail.set({ ...rail(), isLocal: false })}
+        onPress={() => rail.set({ ...rail(), root: { ...rail().root, isLocal: false } })}
       />
       <Button
         testID="list-other-folder"
@@ -67,7 +75,7 @@ mount(() => (
       {...(slot && { slot })}
     />
     <DeskOverlayRoot
-      snapshot={shell}
+      snapshot={fixtureShellSignals(shell)}
       layout={layout}
       filePeek={peek}
       sidebarCollapsed={() => false}

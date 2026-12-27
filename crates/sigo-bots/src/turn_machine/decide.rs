@@ -1,3 +1,6 @@
+use sigo_types::id::{DecisionCardId, OperationId, ToolCallId, TurnId};
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use super::apply::apply_effect;
@@ -7,7 +10,8 @@ use super::helpers::{
 };
 use super::types::{
     BotDurableState, CardStatus, DecisionCardState, ToolCallState, ToolCallStatus, ToolEffect,
-    ToolExecutionResultState, TurnEffect, TurnError, TurnEvent, TurnState, TurnStatus,
+    ToolExecutionResultState, TurnEffect, TurnError, TurnEvent, TurnOrigin, TurnProgress,
+    TurnState, TurnStatus,
 };
 use crate::approval_text::{ApprovalTextTooLong, FULL_TEXT_NOT_OPENED, approval_saw_full_text};
 use crate::turns::taint::{
@@ -16,11 +20,11 @@ use crate::turns::taint::{
 };
 
 pub(super) fn decide(
-    state: &BotDurableState,
+    state: &mut BotDurableState,
     event: TurnEvent,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
-    match event {
+    let effects = match event {
         TurnEvent::SendMessage {
             turn_id,
             operation_id,
@@ -108,13 +112,11 @@ pub(super) fn decide(
             &answered_by,
             now,
         ),
-        TurnEvent::AdvanceClock => Ok(decide_advance_clock(state, now)),
+        TurnEvent::AdvanceClock => return Ok(advance_clock(state, now)),
         TurnEvent::CompactionRequired { turn_id } => {
             let turn = require_turn(state, &turn_id, "CompactionRequired")?;
             require_status(turn, &[TurnStatus::Running], "CompactionRequired")?;
-            let mut updated = turn.clone();
-            updated.status = TurnStatus::Compacting;
-            updated.updated_at = now;
+            let updated = turn.progress.advance(TurnStatus::Compacting, now);
             Ok(vec![TurnEffect::SetTurnStatus { turn: updated }])
         }
         TurnEvent::CompactionCommit {
@@ -123,7 +125,7 @@ pub(super) fn decide(
             candidates,
         } => super::lifecycle::decide_compaction_commit(
             state,
-            turn_id.as_deref(),
+            turn_id.as_ref(),
             instructions.as_deref(),
             &candidates,
             now,
@@ -147,10 +149,14 @@ pub(super) fn decide(
             &turn_id,
             &failure_code,
             &summary,
-            retry_item_id.as_deref(),
+            retry_item_id.as_ref(),
             now,
         ),
+    }?;
+    for effect in &effects {
+        apply_effect(state, effect);
     }
+    Ok(effects)
 }
 
 #[expect(
@@ -159,8 +165,8 @@ pub(super) fn decide(
 )]
 fn decide_send_message(
     state: &BotDurableState,
-    turn_id: &str,
-    operation_id: &str,
+    turn_id: &TurnId,
+    operation_id: &OperationId,
     display_text: &str,
     prompt_text: &str,
     tainted: bool,
@@ -175,26 +181,30 @@ fn decide_send_message(
     if state
         .turns
         .iter()
-        .any(|turn| turn.operation_id == operation_id)
+        .any(|turn| &turn.origin.operation_id == operation_id)
     {
         return Ok(Vec::new());
     }
     let effective_tainted = tainted || state.context_tainted();
     let turn = TurnState {
-        id: turn_id.to_owned(),
-        bot_id: state.bot_id.clone(),
-        operation_id: operation_id.to_owned(),
-        kind: "user".to_owned(),
-        status: TurnStatus::Running,
-        tainted: effective_tainted,
-        taint_source,
-        started_at: now,
-        finished_at: None,
-        steering_count: 0,
-        parked_card_id: None,
-        parked_call_id: None,
-        prompt_text: Some(prompt_text.to_owned()),
-        updated_at: now,
+        origin: Arc::new(TurnOrigin {
+            operation_id: operation_id.to_owned(),
+            kind: "user".to_owned(),
+            started_at: now,
+            prompt_text: Some(prompt_text.to_owned()),
+        }),
+        progress: TurnProgress {
+            id: turn_id.to_owned(),
+            bot_id: state.bot_id.clone(),
+            status: TurnStatus::Running,
+            tainted: effective_tainted,
+            taint_source,
+            finished_at: None,
+            steering_count: 0,
+            parked_card_id: None,
+            parked_call_id: None,
+            updated_at: now,
+        },
     };
     let seq = next_item_seq(state);
     let payload = serde_json::json!({
@@ -230,8 +240,8 @@ fn decide_send_message(
 )]
 fn decide_steer_message(
     state: &BotDurableState,
-    turn_id: &str,
-    operation_id: &str,
+    turn_id: &TurnId,
+    operation_id: &OperationId,
     display_text: &str,
     prompt_text: &str,
     tainted: bool,
@@ -241,18 +251,19 @@ fn decide_steer_message(
     if state
         .turns
         .iter()
-        .any(|turn| turn.operation_id == operation_id)
+        .any(|turn| &turn.origin.operation_id == operation_id)
     {
         return Ok(Vec::new());
     }
     let active = state
         .turns
         .iter()
-        .filter(|turn| turn.status == TurnStatus::Running)
+        .filter(|turn| turn.progress.status == TurnStatus::Running)
         .max_by(|a, b| {
-            a.started_at
-                .cmp(&b.started_at)
-                .then_with(|| a.id.cmp(&b.id))
+            a.origin
+                .started_at
+                .cmp(&b.origin.started_at)
+                .then_with(|| a.progress.id.cmp(&b.progress.id))
         })
         .ok_or_else(|| TurnError::NoActiveTurn {
             bot_id: state.bot_id.clone(),
@@ -260,20 +271,24 @@ fn decide_steer_message(
     let effective_tainted = tainted || state.context_tainted();
     let steered_taint_source = taint_source.clone();
     let turn = TurnState {
-        id: turn_id.to_owned(),
-        bot_id: state.bot_id.clone(),
-        operation_id: operation_id.to_owned(),
-        kind: "user".to_owned(),
-        status: TurnStatus::Running,
-        tainted: effective_tainted,
-        taint_source,
-        started_at: now,
-        finished_at: None,
-        steering_count: 0,
-        parked_card_id: None,
-        parked_call_id: None,
-        prompt_text: Some(prompt_text.to_owned()),
-        updated_at: now,
+        origin: Arc::new(TurnOrigin {
+            operation_id: operation_id.to_owned(),
+            kind: "user".to_owned(),
+            started_at: now,
+            prompt_text: Some(prompt_text.to_owned()),
+        }),
+        progress: TurnProgress {
+            id: turn_id.to_owned(),
+            bot_id: state.bot_id.clone(),
+            status: TurnStatus::Running,
+            tainted: effective_tainted,
+            taint_source,
+            finished_at: None,
+            steering_count: 0,
+            parked_card_id: None,
+            parked_call_id: None,
+            updated_at: now,
+        },
     };
     let seq = next_item_seq(state);
     let payload = serde_json::json!({
@@ -297,7 +312,7 @@ fn decide_steer_message(
         turn,
         item,
         turn_message: message,
-        steered_turn_id: Some(active.id.clone()),
+        steered_turn_id: Some(active.progress.id.clone()),
         steered_tainted: effective_tainted,
         steered_taint_source,
         steered_at: now,
@@ -310,8 +325,8 @@ fn decide_steer_message(
 )]
 fn decide_tool_call(
     state: &BotDurableState,
-    turn_id: &str,
-    call_id: &str,
+    turn_id: &TurnId,
+    call_id: &ToolCallId,
     tool_name: &str,
     effect: ToolEffect,
     args: &Value,
@@ -380,8 +395,8 @@ fn decide_tool_call(
                 }
                 let card_id = existing
                     .card_id
-                    .as_deref()
-                    .or(turn.parked_card_id.as_deref());
+                    .as_ref()
+                    .or(turn.progress.parked_card_id.as_ref());
                 let approved = card_id.and_then(|id| state.card(id)).is_some_and(|card| {
                     card.status == CardStatus::Answered
                         && card
@@ -391,7 +406,7 @@ fn decide_tool_call(
                             .and_then(Value::as_str)
                             == Some("approve")
                 });
-                if !approved || turn.status != TurnStatus::Running {
+                if !approved || turn.progress.status != TurnStatus::Running {
                     return Err(TurnError::ApprovalMismatch {
                         call_id: call_id.to_owned(),
                     });
@@ -426,7 +441,7 @@ fn decide_tool_call(
     if state
         .tool_calls
         .iter()
-        .any(|call| call.turn_id == turn_id && call.status == ToolCallStatus::InFlight)
+        .any(|call| &call.turn_id == turn_id && call.status == ToolCallStatus::InFlight)
     {
         return Err(TurnError::ToolCallInFlight {
             turn_id: turn_id.to_owned(),
@@ -521,17 +536,19 @@ fn decide_tool_call(
                 tainted_at_call: tainted,
                 updated_at: now,
             };
-            let mut parked_turn = turn.clone();
-            parked_turn.status = TurnStatus::ParkedDecision;
+            let mut parked_turn = turn.progress.advance(TurnStatus::ParkedDecision, now);
             parked_turn.parked_card_id = Some(card.id.clone());
             parked_turn.parked_call_id = Some(call_id.to_owned());
-            parked_turn.updated_at = now;
+
             Ok(vec![TurnEffect::ParkTurn {
                 card,
                 card_created,
                 card_item,
                 tool_call,
-                turn: parked_turn,
+                turn: TurnState {
+                    origin: Arc::clone(&turn.origin),
+                    progress: parked_turn,
+                },
                 now,
             }])
         }
@@ -572,8 +589,8 @@ fn decide_tool_call(
 
 fn decide_tool_committed(
     state: &BotDurableState,
-    turn_id: &str,
-    call_id: &str,
+    turn_id: &TurnId,
+    call_id: &ToolCallId,
     tool_name: &str,
     result: ToolExecutionResultState,
     tainted_output: bool,
@@ -608,11 +625,6 @@ fn decide_tool_committed(
     tool_call.status = ToolCallStatus::Committed;
     tool_call.result = Some(result.clone());
     tool_call.updated_at = now;
-    let mut updated_turn = turn.clone();
-    if tainted_output {
-        updated_turn.tainted = true;
-        updated_turn.updated_at = now;
-    }
     let message = make_turn_message(
         state,
         turn_id,
@@ -625,7 +637,7 @@ fn decide_tool_committed(
     );
     Ok(vec![TurnEffect::CommitToolResult {
         tool_call,
-        turn: updated_turn,
+        taint_source: turn.progress.taint_source.clone(),
         message,
         tainted_result: tainted_output,
         now,
@@ -634,7 +646,7 @@ fn decide_tool_committed(
 
 fn decide_answer_decision(
     state: &BotDurableState,
-    card_id: &str,
+    card_id: &DecisionCardId,
     expected_version: u32,
     answer: &Value,
     answered_by: &str,
@@ -686,24 +698,20 @@ fn decide_answer_decision(
     updated_card.settled_at = Some(now);
 
     let parked_turn = state.turns.iter().find(|turn| {
-        turn.bot_id == state.bot_id
-            && turn.status == TurnStatus::ParkedDecision
-            && turn.parked_card_id.as_deref() == Some(card_id)
+        turn.progress.bot_id == state.bot_id
+            && turn.progress.status == TurnStatus::ParkedDecision
+            && turn.progress.parked_card_id.as_ref() == Some(card_id)
     });
     let mut turn_update = None;
     let mut reject_tool_call = None;
     let mut tool_message = None;
     if let Some(turn) = parked_turn {
-        let mut next_turn = turn.clone();
-        next_turn.updated_at = now;
-        if approved {
-            next_turn.status = TurnStatus::Running;
-            next_turn.parked_card_id = None;
-        } else {
-            next_turn.status = TurnStatus::Running;
-            next_turn.parked_card_id = None;
+        let mut next_turn = turn.progress.advance(TurnStatus::Running, now);
+        next_turn.parked_card_id = None;
+        if !approved {
             next_turn.parked_call_id = None;
-            if let Some(call_id) = turn.parked_call_id.as_deref()
+
+            if let Some(call_id) = turn.progress.parked_call_id.as_ref()
                 && let Some(tool) = state.tool_call(&state.bot_id, call_id)
             {
                 let note = answer
@@ -725,12 +733,12 @@ fn decide_answer_decision(
                 reject_tool_call = Some(rejected);
                 tool_message = Some(make_turn_message(
                     state,
-                    &turn.id,
+                    &turn.progress.id,
                     "toolResult",
                     Some(&tool.tool_name),
                     Some(call_id),
                     &declined.text,
-                    turn.tainted,
+                    turn.progress.tainted,
                     now,
                 ));
             }
@@ -757,14 +765,14 @@ pub(crate) fn decide_expire_card_effect(
     expired_card.updated_at = now;
     expired_card.settled_at = Some(now);
     let parked_turn = state.turns.iter().find(|turn| {
-        turn.bot_id == state.bot_id
-            && turn.status == TurnStatus::ParkedDecision
-            && turn.parked_card_id.as_deref() == Some(card.id.as_str())
+        turn.progress.bot_id == state.bot_id
+            && turn.progress.status == TurnStatus::ParkedDecision
+            && turn.progress.parked_card_id.as_ref() == Some(&card.id)
     });
     let mut expired_tool_call = None;
     let mut turn_update = None;
     if let Some(turn) = parked_turn {
-        if let Some(call_id) = turn.parked_call_id.as_deref()
+        if let Some(call_id) = turn.progress.parked_call_id.as_ref()
             && let Some(tool) = state.tool_call(&state.bot_id, call_id)
         {
             let result = ToolExecutionResultState {
@@ -778,13 +786,7 @@ pub(crate) fn decide_expire_card_effect(
             expired.updated_at = now;
             expired_tool_call = Some(expired);
         }
-        let mut failed = turn.clone();
-        failed.status = TurnStatus::Failed;
-        failed.finished_at = Some(now);
-        failed.parked_card_id = None;
-        failed.parked_call_id = None;
-        failed.updated_at = now;
-        turn_update = Some(failed);
+        turn_update = Some(turn.progress.settle(TurnStatus::Failed, now));
     }
     TurnEffect::ExpireDecisionCard {
         card: expired_card,
@@ -794,25 +796,24 @@ pub(crate) fn decide_expire_card_effect(
     }
 }
 
-fn decide_advance_clock(state: &BotDurableState, now: i64) -> Vec<TurnEffect> {
-    let mut expiring: Vec<&DecisionCardState> = state
+fn advance_clock(state: &mut BotDurableState, now: i64) -> Vec<TurnEffect> {
+    let mut expiring: Vec<_> = state
         .cards
         .iter()
-        .filter(|card| {
-            card.status == CardStatus::Pending
-                && card.expires_at.is_some_and(|expires_at| expires_at <= now)
+        .filter(|card| card.status == CardStatus::Pending)
+        .filter_map(|card| {
+            let deadline = card.expires_at.filter(|deadline| *deadline <= now)?;
+            Some((deadline, card.id.clone()))
         })
         .collect();
-    expiring.sort_by(|a, b| {
-        a.expires_at
-            .cmp(&b.expires_at)
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    let mut local = state.clone();
-    let mut effects = Vec::new();
-    for card in expiring {
-        let effect = decide_expire_card_effect(&local, card, now);
-        apply_effect(&mut local, &effect);
+    expiring.sort_unstable();
+    let mut effects = Vec::with_capacity(expiring.len());
+    for (_, card_id) in expiring {
+        let Some(card) = state.card(&card_id) else {
+            continue;
+        };
+        let effect = decide_expire_card_effect(state, card, now);
+        apply_effect(state, &effect);
         effects.push(effect);
     }
     effects

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use prost::Message as _;
 use sigo_channel::carrier::memory_carrier_pair;
@@ -39,100 +40,44 @@ use sigo_rpc::{
     RpcCapability, RpcClient, RpcError, RpcHandlerFuture, ServiceDispatcher, StatusCode, Trailer,
     decode_response_frame, encode_open_header,
 };
-use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::RELAY_V2_MAX_FRAME;
 use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::DaemonAuthorizer;
-use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
-use crate::relay_responder::{
-    LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
-    load_or_rotate_channel_keys,
-};
+use crate::relay_responder::{LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
 use sigo_access::{RelayDeviceContext, SessionCaller};
-use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
-use sigo_types::id::DeviceId;
+use sigo_environment_store::EnvironmentStore;
+use sigo_host_state::ensure_private_socket_dir;
+use sigo_relay_host::load_or_rotate_channel_keys;
+use sigo_types::id::{DeviceId, EnvironmentId};
 
-fn make_rpc_wiring(
+fn test_router(
     state_dir: &std::path::Path,
-    env_id: &str,
-) -> Arc<crate::rpc_router::DaemonWiring> {
-    use sigo_host_core::SupervisionRegistry;
-
-    let core_config = crate::core_probe::CoreConfig {
-        source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-        sockets: vec![],
-    };
-    let streams = crate::streams::TerminalStreamManager::new(state_dir.to_path_buf(), core_config);
-    let access = daemon_access(state_dir);
-    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        env_id.to_owned(),
-        state_dir,
-        &streams,
-        SupervisionRegistry::new(),
-        sigo_inbox::DEFAULT_SNOOZE_MS,
-        access.clone(),
-        watch::channel(false).1,
-        tokio_util::task::TaskTracker::new(),
+    env_id: &EnvironmentId,
+    allow_remote_writes: bool,
+    outbox: Option<sigo_explainers::ExplainerOutbox>,
+) -> DaemonRouter {
+    let streams = crate::streams::TerminalStreamManager::new(
+        state_dir.to_path_buf(),
+        sigo_environment::CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        },
     );
-    let agents = inbox_stack.agents;
-    let inbox = inbox_stack.inbox;
-    let notifications = inbox_stack.notifications;
-    let operation_approvals = inbox_stack.operation_approvals;
-    let wb_config = crate::workbench_wiring::workbench_config(
+    crate::test_support::test_router(
         state_dir,
-        &streams,
-        &agents,
-        tokio_util::task::TaskTracker::new(),
-        false,
-    );
-    let (layout, terminal_directory, worktree) =
-        crate::workbench_wiring::build_managers(wb_config, &streams);
-    let files = crate::files_wiring::new_files_manager(
-        &streams,
-        &agents,
         env_id,
-        tokio_util::task::TaskTracker::new(),
-    );
-    Arc::new(crate::rpc_router::DaemonWiring {
-        state_dir: state_dir.to_path_buf(),
-        app_version: "0.1.0".to_owned(),
-        host: "cli".to_owned(),
-        pid: 1,
-        started_at_ms: 1000,
-        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-        features: vec!["access".to_owned()],
-        workbench_origin: "http://127.0.0.1:1".to_owned(),
-        relay_state: crate::relay_link::RelayState::new(),
-        supervision: SupervisionRegistry::new(),
-        access,
-        files,
-        streams,
-        agents,
-        inbox,
-        operation_approvals,
-        notifications,
-        layout,
-        terminal_directory,
-        worktree,
-        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
-        runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-            crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                state_dir.to_path_buf(),
-                env_id.to_owned(),
-            ),
-            SupervisionRegistry::new(),
-        ),
-        restart_tx: None,
-        allow_remote_writes: false,
-        claude_home: sigo_conversations::resolve_claude_home(),
-        explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-        follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
-    })
+        &streams,
+        sigo_host_state::SupervisionRegistry::new(),
+        &["access"],
+        allow_remote_writes,
+        outbox,
+    )
 }
 
 const POLICIES: [&str; 7] = [
@@ -335,7 +280,7 @@ struct Daemon {
     passed: Capabilities,
     live_streams: Arc<AtomicUsize>,
     state_dir: PathBuf,
-    environment_id: String,
+    environment_id: EnvironmentId,
     identity: Arc<EnvironmentSigner>,
     stop: watch::Sender<bool>,
 }
@@ -351,9 +296,8 @@ impl Daemon {
     fn start(allow_remote_writes: bool) -> Self {
         let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-auth-{}", Uuid::new_v4()));
         ensure_private_socket_dir(&state_dir).unwrap();
-        let environment_id = Uuid::new_v4().to_string();
-        let mut state = make_rpc_wiring(&state_dir, &environment_id);
-        Arc::get_mut(&mut state).unwrap().allow_remote_writes = allow_remote_writes;
+        let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
+        let router = test_router(&state_dir, &environment_id, allow_remote_writes, None);
         let passed = Capabilities::default();
         let live_streams = Arc::new(AtomicUsize::new(0));
         let probe = Probe {
@@ -361,7 +305,7 @@ impl Daemon {
             live_streams: Arc::clone(&live_streams),
         };
         Self {
-            router: DaemonRouter::new_with(&state, probe),
+            router: router.with_service(probe),
             passed,
             live_streams,
             state_dir,
@@ -406,16 +350,18 @@ impl Daemon {
     /// Opens a Noise NK Relay channel and returns its client, mux session, and device ID.
     async fn connect_device_session(&self, trusted: bool) -> (RpcClient, MuxSession, DeviceId) {
         let signer = AwsLcDeviceSigner::generate().unwrap();
-        let device_id: DeviceId = identify_channel_device(&signer.public_key())
-            .parse()
-            .unwrap();
+        let device_id = sigo_access::identify_channel_device(&signer.public_key()).unwrap();
         let access = &self.router.host().access;
         if trusted {
-            crate::test_support::trust_device(&self.state_dir, access, &device_id);
+            crate::test_support::trust_device(&self.state_dir, access, &device_id).await;
         }
-        let keys =
-            load_or_rotate_channel_keys(&self.state_dir, &self.environment_id, &self.identity)
-                .unwrap();
+        let keys = load_or_rotate_channel_keys(
+            &EnvironmentStore::new(&self.state_dir),
+            &self.environment_id,
+            &self.identity,
+        )
+        .await
+        .unwrap();
         let (client, server) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
         tokio::spawn(accept_relay_channel(
             server,
@@ -574,6 +520,7 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
     let cases: &[(&str, &str)] = &[
         (core_m::GET_LOCAL_ENVIRONMENT, "LocalOwner"),
         (core_m::GET_ACCOUNT_LINK_STATUS, "LocalOwner"),
+        (core_m::GET_REPORTED_ENVIRONMENT_ORIGIN, "LocalOwner"),
         (core_m::LINK_ACCOUNT, "LocalOwner"),
         (core_m::GET_CORE_STATE, "LocalOwner"),
         (core_m::SELECT_CORE, "LocalOwner"),
@@ -946,13 +893,10 @@ async fn runtime_internal_service_is_never_mounted_and_unconditionally_rejected_
     // 2. Even if mounted explicitly, DaemonAuthorizer unconditionally rejects every caller.
     let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-internal-{}", Uuid::new_v4()));
     ensure_private_socket_dir(&state_dir).unwrap();
-    let environment_id = Uuid::new_v4().to_string();
-    let state = make_rpc_wiring(&state_dir, &environment_id);
+    let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
+    let router = test_router(&state_dir, &environment_id, false, None);
     let mounted = Daemon {
-        router: DaemonRouter::new_with(
-            &state,
-            RuntimeInternalServiceServer::new(StubRuntimeInternal),
-        ),
+        router: router.with_service(RuntimeInternalServiceServer::new(StubRuntimeInternal)),
         passed: Capabilities::default(),
         live_streams: Arc::new(AtomicUsize::new(0)),
         state_dir,
@@ -1346,9 +1290,9 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
     let device_id: DeviceId = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
         .parse()
         .unwrap();
-    crate::test_support::trust_device(&daemon.state_dir, access, &device_id);
+    crate::test_support::trust_device(&daemon.state_dir, access, &device_id).await;
     let watch = access.watch_device(&device_id);
-    let added_at = access.device_enrollment(&device_id).unwrap();
+    let added_at = access.device_enrollment(&device_id).await.unwrap();
     let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
         device_id.clone(),
         [9u8; sigo_channel::limits::POINT_SIZE],
@@ -1475,6 +1419,9 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
     }
 
     for internal in [
+        sigo_protocol::runtime::v1::runtime_host_service::methods::GET_LINKED_IDENTITY,
+        sigo_protocol::runtime::v1::runtime_host_service::methods::AUTHORIZE_RELAY_REQUEST,
+        sigo_protocol::runtime::v1::runtime_host_service::methods::GET_SAVED_CORE_SOCKET,
         runtime_internal_service::methods::WAKE,
         runtime_internal_service::methods::IDLE_CHECK,
         runtime_internal_service::methods::DRAIN,
@@ -1500,41 +1447,47 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let state_dir = root.join("state");
     ensure_private_socket_dir(&state_dir).unwrap();
     let env_store = EnvironmentStore::new(&state_dir);
-    let env_id = env_store.load_or_create_environment_id().unwrap();
+    let env_id = env_store.load_or_create_environment_id().await.unwrap();
     env_store
-        .save_account_link_at("https://service.example", "acct-1", 1, None, None)
+        .save_account_link_at(
+            "https://service.example",
+            &"acct-1".parse().unwrap(),
+            1,
+            None,
+            None,
+        )
+        .await
         .unwrap();
 
-    let (stop_tx, stop_rx) = watch::channel(false);
+    let stop_tx = CancellationToken::new();
+    let stop_rx = stop_tx.clone();
     let (_link_tx, link_rx) = watch::channel(0u64);
-    let mut state = make_rpc_wiring(&state_dir, &env_id);
-    let outbox = crate::explainer_outbox::ExplainerOutbox::start(
-        &state_dir,
+    let outbox = sigo_explainers::ExplainerOutbox::start(
+        env_store.clone(),
         None,
         stop_rx.clone(),
         link_rx,
         Arc::new(|_| {}),
     )
+    .await
     .unwrap();
-    let _ = state.explainer_outbox.set(outbox);
-    Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
-    let router = DaemonRouter::new(&state);
-
+    let router = Arc::new(test_router(&state_dir, &env_id, true, Some(outbox)));
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
-    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
-    let device = AwsLcDeviceSigner::generate().unwrap();
-    let device_id: DeviceId = identify_channel_device(&device.public_key())
-        .parse()
+    let keys = load_or_rotate_channel_keys(&EnvironmentStore::new(&state_dir), &env_id, &identity)
+        .await
         .unwrap();
-    crate::test_support::trust_device(&state_dir, &state.access, &device_id);
+    let device = AwsLcDeviceSigner::generate().unwrap();
+    let device_id = sigo_access::identify_channel_device(&device.public_key()).unwrap();
+    crate::test_support::trust_device(&state_dir, &router.host().access, &device_id).await;
 
     let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+    let (disconnect, disconnected) = watch::channel(false);
     let server_task = tokio::spawn(accept_relay_channel(
         server_carrier,
         Arc::clone(&router),
         env_id.clone(),
         identity,
-        stop_rx,
+        disconnected,
     ));
     let mut config = InitiatorConfig::new(
         EnvironmentKey {
@@ -1563,7 +1516,14 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
 
     // Re-link the Computer to another Account while the old Relay session stays open.
     env_store
-        .save_account_link_at("https://service.example", "acct-2", 2, None, None)
+        .save_account_link_at(
+            "https://service.example",
+            &"acct-2".parse().unwrap(),
+            2,
+            None,
+            None,
+        )
+        .await
         .unwrap();
 
     let err = client
@@ -1580,7 +1540,8 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
             if status == StatusCode::PermissionDenied as i32 && domain_code == "permission_denied"
     ));
 
-    let _ = stop_tx.send(true);
+    stop_tx.cancel();
+    let _ = disconnect.send(true);
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);

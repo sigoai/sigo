@@ -113,7 +113,6 @@ export const layoutSnapshotSchema = z.object({
   connected: z.boolean(),
   coreId: z.string(),
   version: z.number(),
-  revision: z.number(),
   windowTitle: z.string(),
   theme: z.string(),
   fullScreen: z.boolean(),
@@ -130,7 +129,7 @@ export const layoutSnapshotSchema = z.object({
   spaces: z.array(spaceSummarySchema),
   tabs: z.array(tabSummarySchema),
   panes: z.array(paneChromeSchema),
-  activeTreeJson: z.string(),
+
   stagePanes: z.array(stagePaneRectSchema).optional(),
   keptPanes: z.array(stagePaneRectSchema).optional(),
   stageDividers: z.array(stageDividerRectSchema).optional(),

@@ -1,9 +1,9 @@
 import { type Accessor, effect } from "nsh";
 import { Application, type MenuItem, Tray } from "nsh/desktop";
 import { SigoComputer, SigoNativeMetrics, SigoShortcuts } from "sigo-native";
+import type { TrayItemAction } from "sigo-native";
 import { z } from "zod";
 
-import type { TrayItemAction } from "../../types/sigo-native/platform.d.ts";
 import { openSettings } from "../settings/index.ts";
 import trayDimmed from "../ui/assets/brands/sigo-dimmed.svg";
 import { getBrandAsset } from "../ui/index.ts";
@@ -50,7 +50,7 @@ export interface TrayProjection {
   readonly items: readonly TrayItemProjection[];
 }
 
-function parseTrayProjectionValue(value: unknown): TrayProjection | null {
+export function parseTrayProjection(value: unknown): TrayProjection | null {
   const result = trayProjectionSchema.safeParse(value);
   if (!result.success) return null;
   return {
@@ -63,14 +63,6 @@ function parseTrayProjectionValue(value: unknown): TrayProjection | null {
       action: item.action,
     })),
   };
-}
-
-export function parseTrayProjection(rawJson: string): TrayProjection | null {
-  try {
-    return parseTrayProjectionValue(JSON.parse(rawJson));
-  } catch {
-    return null;
-  }
 }
 
 export interface TrayMenuHandlers {
@@ -186,6 +178,7 @@ export interface NativeTrayCommit {
   readonly dimmed: boolean;
   readonly menu: MenuItem[];
   readonly signature: string;
+  readonly projection: TrayProjection;
 }
 
 export type NativeTrayPresenter = (tray: TrayProjection) => boolean;
@@ -204,7 +197,13 @@ export function createNativeTrayPresenter(
     if (signature === lastSignature) return false;
     lastSignature = signature;
     const menu = buildNativeTrayMenuItems(tray, handlers);
-    onCommit({ tooltip: `Sigo - ${tray.status}`, dimmed: tray.dimmed, menu, signature });
+    onCommit({
+      tooltip: `Sigo - ${tray.status}`,
+      dimmed: tray.dimmed,
+      menu,
+      signature,
+      projection: tray,
+    });
     return true;
   };
 }
@@ -275,7 +274,10 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
     },
     (commit) => {
       try {
-        SigoNativeMetrics.recordTrayCommit(commit.signature);
+        SigoNativeMetrics.recordTrayCommit({
+          ...commit.projection,
+          items: [...commit.projection.items],
+        });
       } catch {
         // Measurement hook is best-effort outside native runtime builds.
       }
@@ -289,7 +291,7 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
 
   effect(() => {
     if (props.held?.()) return;
-    const tray = parseTrayProjectionValue(props.trayProjection());
+    const tray = parseTrayProjection(props.trayProjection());
     if (tray) present(tray);
   });
 

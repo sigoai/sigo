@@ -13,7 +13,9 @@ use super::AgentProjectionManager;
 impl AgentProjectionManager {
     /// Reads fresh terminal lists directly from all reachable local `herdr-core` sessions,
     /// independent of event subscription lag (used for authoritative verification in `reply`/`stop`).
-    pub async fn read_inbox_fresh(&self) -> Option<(ProjectedInbox, HashMap<String, CoreSession>)> {
+    pub async fn read_inbox_fresh(
+        &self,
+    ) -> Option<(ProjectedInbox, HashMap<sigo_types::id::CoreId, CoreSession>)> {
         let cores = self.inner.core.list_core_sessions().await;
         if cores.is_empty() {
             return None;
@@ -48,7 +50,7 @@ impl AgentProjectionManager {
         if targets.is_empty() {
             return None;
         }
-        let env_id = self.inner.core.local_environment_id();
+        let env_id = self.inner.core.local_environment_id().await;
         Some((project_inbox(&env_id, &targets), sessions))
     }
 

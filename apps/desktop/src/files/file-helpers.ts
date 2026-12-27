@@ -14,18 +14,18 @@ export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
   rootName: "",
   rootDetail: "",
   rootPath: "",
-  isGitRepo: false,
-  isLocal: true,
-  pinned: false,
+  root: { isGitRepo: false, isLocal: true, pinned: false },
   offline: false,
   offlineTitle: "",
   offlineDetail: "",
   loading: false,
-  filterOpen: false,
-  filterQuery: "",
-  filterTotalMatches: null,
-  filterTruncated: false,
-  filterLimit: 2_000,
+  filter: {
+    open: false,
+    query: "",
+    totalMatches: null,
+    truncated: false,
+    limit: 2_000,
+  },
   selectedPath: null,
   entries: [],
   changes: [],
@@ -41,13 +41,13 @@ export function fileViewTabs(
   file: FilePeekSliceVm,
 ): readonly { readonly id: FileViewMode; readonly label: string }[] {
   if (file.freshness === "deleted") return [];
-  if (file.isMarkdown) {
+  if (file.views.isMarkdown) {
     return [
       { id: "preview", label: "Preview" },
       { id: "file", label: "Source" },
     ];
   }
-  if (!file.hasDiff) return [];
+  if (!file.views.hasDiff) return [];
   return [
     { id: "file", label: "File" },
     { id: "diff", label: "Changes" },
@@ -65,8 +65,7 @@ export const EMPTY_FILE_PEEK_SLICE: FilePeekSliceVm = {
   name: "",
   dir: "",
   viewMode: "file",
-  hasDiff: false,
-  isMarkdown: false,
+  views: { hasDiff: false, isMarkdown: false },
   kind: "text",
   freshness: "live",
   mime: "",
@@ -80,9 +79,7 @@ export const EMPTY_FILE_PEEK_SLICE: FilePeekSliceVm = {
   totalLineCount: 0,
   truncated: false,
   sizeBytes: 0,
-  isLocal: true,
-  canOpenExternally: true,
-  canPinAsPane: true,
+  actions: { isLocal: true, canOpenExternally: true, canPinAsPane: true },
   liveAgent: null,
   originLabel: null,
   highlightLine: null,

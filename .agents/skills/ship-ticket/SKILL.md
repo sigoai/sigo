@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`harness status --json`, `start`, TDD implementation with `check:affected`, diff-selected verification, standards and spec review, `pnpm check`, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`harness status --json`, `start`, TDD implementation with `check:affected`, diff-selected verification, standards and spec review, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
 disable-model-invocation: true
 ---
 
@@ -54,7 +54,7 @@ Follow [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and
 Select verification scope from the actual diff, acceptance criteria, and the available platforms reported by `pnpm harness status --json`:
 
 - Iterate with `pnpm check:affected` (and targeted Vitest files if narrower feedback is needed) while implementing.
-- Before closing, run the full local gate `pnpm check` (required for both `close` and `close --in-review`), unless `ci-ok` already passed on GitHub for the exact commit being closed. The full suite runs in scheduled CI; `pnpm check:full` is not required to close.
+- Use targeted checks during development. Scheduled CI runs the full matrix. `close --in-review` records any pending verification without launching a local gate.
 - For UI, protocol, or native changes, run the matching verification skill (`verify`, `verify-web`, `verify-mobile`, `verify-desktop`, `design-review`) and affected Playwright specs for every available platform.
 - If a platform required by the diff or acceptance criteria is unavailable in `harness status --json`, mark it explicitly as Unverified in `.scratch/ticket/<ID>/evidence.md` and include the exact `remedy` command from `harness status --json` (and leave any affected acceptance criterion unchecked `[ ]`).
 - For live or terminal-protocol verification, use an isolated `herdr-core` (temporary `HOME`/XDG and explicit `HC_SOCKET`) per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md), and clean up only resources started by this session. Never interact with the developer's daily `HC_SOCKET`.
@@ -72,14 +72,14 @@ Fix any issues found and rerun affected checks before committing.
 
 Commit via the [commit](../commit/SKILL.md) skill: explicit file paths only, `scan-staged.sh` secret scan passed, Conventional Commit subject ending in `(SIGO-<n>)`. Never push automatically or pass `--no-verify`.
 
-- Ensure `pnpm check` passes on the **final committed tree**, whether you close as `done` or `in_review`. `close` reuses the record for the same tree, then accepts a green `ci-ok` for the same commit, and runs `pnpm check` itself when there is neither. If you edit files afterwards, recommit and rerun it.
+- A final `close` needs a passing record for the committed tree or a green `ci-ok` on the exact commit. Use `close --in-review` while verification is pending. Neither command starts a local quality gate.
 
 ## 6. Evidence & Close
 
 Fill `.scratch/ticket/<ID>/evidence.md` (place screenshots/logs under the same directory with relative paths so `cleanup` archives them). `close` fills commits, branch, and quality-gate facts automatically. Validate format before closing with `$T evidence <ID>` (or `--blocked`):
 
 - **Verification Plan**: pre-filled by `start` from `pnpm harness status --json`, listing available platforms and unavailable platforms (marked unverified with each item's exact `remedy` command). Keep it accurate if environment capabilities change.
-- **Commands & Results**: actual commands run (including `pnpm check:affected` and `pnpm check`) and observed output summaries.
+- **Commands & Results**: actual commands run (including any targeted tests and affected checks) and observed output summaries.
 - **Acceptance Criteria**: keep verbatim ticket wording; mark `[x]` verified, `[~]` partial with `(deviation N)` after the arrow, or `[ ]` unverified, followed by result and evidence paths.
 - **Deviations**: numbered items explaining partial or missed behaviors (or `None`).
 - **Transitional Artifacts**: each item naming `removed by SIGO-x` (or `None`).

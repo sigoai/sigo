@@ -28,6 +28,60 @@ service RuntimeInternalService {
   rpc WatchRuntimeState(WatchRuntimeStateRequest) returns (stream WatchRuntimeStateResponse);
 }
 
+// Reverse calls on the same socket. Only the Host mounts this service, for this child.
+// The signing key, account records and arbitrary signing inputs never cross the socket.
+service RuntimeHostService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_INTERNAL_RUNTIME;
+
+  rpc GetLinkedIdentity(GetLinkedIdentityRequest) returns (GetLinkedIdentityResponse);
+  rpc AuthorizeRelayRequest(AuthorizeRelayRequestInput) returns (AuthorizeRelayRequestOutput);
+  rpc GetSavedCoreSocket(GetSavedCoreSocketRequest) returns (GetSavedCoreSocketResponse);
+}
+
+message GetLinkedIdentityRequest {}
+
+message RuntimeRelayIdentity {
+  string environment_id = 1;
+  string service_origin = 2;
+}
+
+message GetLinkedIdentityResponse {
+  RuntimeRelayIdentity identity = 1;
+}
+
+message AuthorizeRelayRequestInput {
+  RuntimeRelayIdentity identity = 1;
+  bytes body_sha256 = 2;
+  oneof operation {
+    RuntimeRelayPresence presence = 3;
+    string read_bot_id = 4;
+    RuntimeRelayArchivePage archive_page = 5;
+    string migration_bot_id = 6;
+    RuntimeRelayRegisterWebhook register_webhook = 7;
+    RuntimeRelayWebhookMailbox webhook_mailbox = 8;
+    string ack_delivery_id = 9;
+  }
+}
+
+message RuntimeRelayPresence {}
+message RuntimeRelayRegisterWebhook {}
+message RuntimeRelayWebhookMailbox {}
+
+message RuntimeRelayArchivePage {
+  string bot_id = 1;
+  string page_id = 2;
+}
+
+message AuthorizeRelayRequestOutput {
+  string authorization = 1;
+}
+
+message GetSavedCoreSocketRequest {}
+
+message GetSavedCoreSocketResponse {
+  optional string socket = 1;
+}
+
 enum WakeSource {
   WAKE_SOURCE_UNSPECIFIED = 0;
   WAKE_SOURCE_REQUEST = 1;

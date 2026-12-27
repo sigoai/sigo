@@ -3,15 +3,16 @@
 //!
 //! Enforces strict path-traversal and symlink-escape protection on all directory reads and writes.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+use tokio::fs::{self, OpenOptions};
+use tokio::io::AsyncWriteExt;
 
 #[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 
-use sigo_protocol::skills::v1::{SkillBundle, SkillReferenceFile};
+use crate::records::{SkillBundle, SkillReferenceFile};
+use sigo_types::id::SkillId;
 
 use crate::error::SkillError;
 use crate::model::{
@@ -23,7 +24,7 @@ use crate::model::{
 /// Discovered read-only checkout skill loaded from `<checkoutRoot>/.agents/skills/<slug>/SKILL.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckoutSkillRecord {
-    pub id: String,
+    pub id: SkillId,
     pub slug: String,
     pub name: String,
     pub description: String,
@@ -51,19 +52,19 @@ impl SkillFileStore {
 
     /// Synchronizes an enabled skill's active `SKILL.md` and whitelisted references to
     /// `<skills_root>/<slug>/`, removing stale files first.
-    pub(crate) fn sync_active_skill(
+    pub(crate) async fn sync_active_skill(
         &self,
         slug: &str,
         skill_markdown: &str,
         references: &[SkillReferenceFile],
     ) -> Result<PathBuf, SkillError> {
         let dir = self.skill_directory(slug)?;
-        ensure_private_dir(&self.skills_root)?;
-        if dir.exists() || dir.symlink_metadata().is_ok() {
-            fs::remove_dir_all(&dir)?;
+        ensure_private_dir(&self.skills_root).await?;
+        if fs::symlink_metadata(&dir).await.is_ok() {
+            fs::remove_dir_all(&dir).await?;
         }
-        ensure_private_dir(&dir)?;
-        write_private_text_file(&dir.join("SKILL.md"), skill_markdown)?;
+        ensure_private_dir(&dir).await?;
+        write_private_text_file(&dir.join("SKILL.md"), skill_markdown).await?;
         for reference in references {
             if !is_safe_relative_reference_path(&reference.path) {
                 return Err(SkillError::InvalidSkill(format!(
@@ -72,23 +73,23 @@ impl SkillFileStore {
                 )));
             }
             let target = join_relative_segments(&dir, &reference.path)?;
-            write_private_text_file(&target, &reference.content)?;
+            write_private_text_file(&target, &reference.content).await?;
         }
         Ok(dir)
     }
 
     /// Removes the synced `<skills_root>/<slug>/` directory if present.
-    pub(crate) fn remove_synced_skill(&self, slug: &str) -> Result<(), SkillError> {
+    pub(crate) async fn remove_synced_skill(&self, slug: &str) -> Result<(), SkillError> {
         let dir = self.skill_directory(slug)?;
-        if dir.exists() || dir.symlink_metadata().is_ok() {
-            fs::remove_dir_all(&dir)?;
+        if fs::symlink_metadata(&dir).await.is_ok() {
+            fs::remove_dir_all(&dir).await?;
         }
         Ok(())
     }
 
     /// Imports a standard skill directory containing `SKILL.md` and whitelisted references.
-    pub(crate) fn import_directory(dir_path: &str) -> Result<SkillBundle, SkillError> {
-        let loaded = read_skill_directory(Path::new(dir_path))?;
+    pub(crate) async fn import_directory(dir_path: &str) -> Result<SkillBundle, SkillError> {
+        let loaded = read_skill_directory(Path::new(dir_path)).await?;
         Ok(SkillBundle {
             format_version: 1,
             slug: loaded.slug,
@@ -106,24 +107,24 @@ impl SkillFileStore {
 
     /// Exports a `SkillBundle` into `<target_dir>/<slug>/SKILL.md` (+ references), refusing
     /// symlink escapes or unsafe reference paths.
-    pub(crate) fn export_directory(
+    pub(crate) async fn export_directory(
         bundle: &SkillBundle,
         target_dir: &str,
     ) -> Result<String, SkillError> {
         assert_safe_slug(&bundle.slug)?;
         let resolved_target = resolve_target_dir(Path::new(target_dir))?;
-        fs::create_dir_all(&resolved_target)?;
-        let canonical_target = fs::canonicalize(&resolved_target)?;
+        fs::create_dir_all(&resolved_target).await?;
+        let canonical_target = fs::canonicalize(&resolved_target).await?;
         let dest_dir = canonical_target.join(&bundle.slug);
-        if let Ok(meta) = fs::symlink_metadata(&dest_dir)
+        if let Ok(meta) = fs::symlink_metadata(&dest_dir).await
             && meta.file_type().is_symlink()
         {
             return Err(SkillError::InvalidSkill(
                 "Refused to export into a symlinked skill directory.".to_owned(),
             ));
         }
-        fs::create_dir_all(&dest_dir)?;
-        let canonical_dest = fs::canonicalize(&dest_dir)?;
+        fs::create_dir_all(&dest_dir).await?;
+        let canonical_dest = fs::canonicalize(&dest_dir).await?;
         if !canonical_dest.starts_with(&canonical_target) {
             return Err(SkillError::InvalidSkill(
                 "Export destination escaped target directory.".to_owned(),
@@ -133,7 +134,8 @@ impl SkillFileStore {
             &canonical_dest,
             Path::new("SKILL.md"),
             &bundle.skill_markdown,
-        )?;
+        )
+        .await?;
         for reference in &bundle.references {
             if !is_safe_relative_reference_path(&reference.path) {
                 return Err(SkillError::InvalidSkill(format!(
@@ -145,14 +147,15 @@ impl SkillFileStore {
                 &canonical_dest,
                 Path::new(&reference.path),
                 &reference.content,
-            )?;
+            )
+            .await?;
         }
         Ok(dest_dir.to_string_lossy().into_owned())
     }
 
     /// Discovers read-only checkout skills from `<checkout_root>/.agents/skills/<dir>/SKILL.md`.
-    pub(crate) fn discover_checkout_skills(checkout_root: &str) -> Vec<CheckoutSkillRecord> {
-        discover_checkout_skill_records(Path::new(checkout_root))
+    pub(crate) async fn discover_checkout_skills(checkout_root: &str) -> Vec<CheckoutSkillRecord> {
+        discover_checkout_skill_records(Path::new(checkout_root)).await
     }
 }
 
@@ -174,18 +177,18 @@ fn assert_safe_slug(slug: &str) -> Result<(), SkillError> {
     Ok(())
 }
 
-fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
+async fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dir).await?;
     #[cfg(unix)]
     {
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        let _ = fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).await;
     }
     Ok(())
 }
 
-fn write_private_text_file(file_path: &Path, content: &str) -> std::io::Result<()> {
+async fn write_private_text_file(file_path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = file_path.parent() {
-        ensure_private_dir(parent)?;
+        ensure_private_dir(parent).await?;
     }
     #[cfg(unix)]
     let mut file = OpenOptions::new()
@@ -193,17 +196,20 @@ fn write_private_text_file(file_path: &Path, content: &str) -> std::io::Result<(
         .write(true)
         .truncate(true)
         .mode(0o600)
-        .open(file_path)?;
+        .open(file_path)
+        .await?;
     #[cfg(not(unix))]
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
-        .open(file_path)?;
-    file.write_all(content.as_bytes())?;
+        .open(file_path)
+        .await?;
+    file.write_all(content.as_bytes()).await?;
+    file.flush().await?;
     #[cfg(unix)]
     {
-        let _ = fs::set_permissions(file_path, fs::Permissions::from_mode(0o600));
+        let _ = fs::set_permissions(file_path, std::fs::Permissions::from_mode(0o600)).await;
     }
     Ok(())
 }
@@ -234,7 +240,7 @@ fn resolve_target_dir(path: &Path) -> Result<PathBuf, SkillError> {
     }
 }
 
-fn write_text_checked(
+async fn write_text_checked(
     canonical_dest: &Path,
     rel_path: &Path,
     content: &str,
@@ -246,7 +252,7 @@ fn write_text_checked(
         if let Ok(rel_parent) = parent.strip_prefix(canonical_dest) {
             for comp in rel_parent.components() {
                 cursor.push(comp);
-                if let Ok(meta) = fs::symlink_metadata(&cursor)
+                if let Ok(meta) = fs::symlink_metadata(&cursor).await
                     && meta.file_type().is_symlink()
                 {
                     return Err(SkillError::InvalidSkill(
@@ -255,47 +261,47 @@ fn write_text_checked(
                 }
             }
         }
-        fs::create_dir_all(parent)?;
-        let canonical_parent = fs::canonicalize(parent)?;
+        fs::create_dir_all(parent).await?;
+        let canonical_parent = fs::canonicalize(parent).await?;
         if !canonical_parent.starts_with(canonical_dest) {
             return Err(SkillError::InvalidSkill(
                 "Skill export path escaped destination directory.".to_owned(),
             ));
         }
     }
-    if let Ok(meta) = fs::symlink_metadata(&full)
+    if let Ok(meta) = fs::symlink_metadata(&full).await
         && meta.file_type().is_symlink()
     {
         return Err(SkillError::InvalidSkill(
             "Refused to overwrite symlink during skill export.".to_owned(),
         ));
     }
-    fs::write(&full, content)?;
+    fs::write(&full, content).await?;
     Ok(())
 }
 
 /// Walks a skill directory read-only, collecting whitelisted relative text reference files
 /// while refusing symlinks or paths that escape the root directory.
-fn read_whitelisted_references(root_dir: &Path) -> Vec<SkillReferenceFile> {
-    let Ok(real_root) = fs::canonicalize(root_dir) else {
+async fn read_whitelisted_references(root_dir: &Path) -> Vec<SkillReferenceFile> {
+    let Ok(real_root) = fs::canonicalize(root_dir).await else {
         return Vec::new();
     };
     let mut refs = Vec::new();
-    walk_references(root_dir, root_dir, &real_root, &mut refs);
+    walk_references(root_dir, root_dir, &real_root, &mut refs).await;
     refs.sort_by(|a, b| a.path.cmp(&b.path));
     refs
 }
 
-fn walk_references(
+async fn walk_references(
     root_dir: &Path,
     current_dir: &Path,
     real_root: &Path,
     refs: &mut Vec<SkillReferenceFile>,
 ) {
-    let Ok(entries) = fs::read_dir(current_dir) else {
+    let Ok(mut entries) = fs::read_dir(current_dir).await else {
         return;
     };
-    for entry in entries.flatten() {
+    while let Ok(Some(entry)) = entries.next_entry().await {
         if refs.len() >= MAX_SKILL_REFERENCE_FILES {
             return;
         }
@@ -307,7 +313,7 @@ fn walk_references(
             continue;
         }
         let full_path = entry.path();
-        let Ok(lstat) = fs::symlink_metadata(&full_path) else {
+        let Ok(lstat) = fs::symlink_metadata(&full_path).await else {
             continue;
         };
         if lstat.file_type().is_symlink() {
@@ -322,7 +328,7 @@ fn walk_references(
             .collect::<Vec<_>>()
             .join("/");
         if lstat.is_dir() {
-            walk_references(root_dir, &full_path, real_root, refs);
+            Box::pin(walk_references(root_dir, &full_path, real_root, refs)).await;
             continue;
         }
         if !lstat.is_file() {
@@ -337,13 +343,13 @@ fn walk_references(
         if lstat.len() > MAX_SKILL_FILE_BYTES as u64 {
             continue;
         }
-        let Ok(real_file) = fs::canonicalize(&full_path) else {
+        let Ok(real_file) = fs::canonicalize(&full_path).await else {
             continue;
         };
         if real_file != real_root && !real_file.starts_with(real_root) {
             continue;
         }
-        let Ok(bytes) = fs::read(&full_path) else {
+        let Ok(bytes) = fs::read(&full_path).await else {
             continue;
         };
         if bytes.contains(&0) {
@@ -361,13 +367,13 @@ fn walk_references(
     }
 }
 
-fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillError> {
+async fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillError> {
     let resolved = if dir_path.is_absolute() {
         dir_path.to_path_buf()
     } else {
         std::env::current_dir()?.join(dir_path)
     };
-    let dir_meta = fs::metadata(&resolved).map_err(|_| {
+    let dir_meta = fs::metadata(&resolved).await.map_err(|_| {
         SkillError::InvalidSkill(format!(
             "Skill directory does not exist: {}",
             dir_path.display()
@@ -380,7 +386,7 @@ fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillEr
         )));
     }
     let skill_md_path = resolved.join("SKILL.md");
-    let lstat = fs::symlink_metadata(&skill_md_path).map_err(|_| {
+    let lstat = fs::symlink_metadata(&skill_md_path).await.map_err(|_| {
         SkillError::InvalidSkill(format!("Missing SKILL.md inside {}", dir_path.display()))
     })?;
     if lstat.file_type().is_symlink() || !lstat.is_file() {
@@ -394,7 +400,7 @@ fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillEr
             "SKILL.md exceeds {MAX_SKILL_FILE_BYTES} bytes limit."
         )));
     }
-    let raw_bytes = fs::read(&skill_md_path)?;
+    let raw_bytes = fs::read(&skill_md_path).await?;
     if raw_bytes.contains(&0) {
         return Err(SkillError::InvalidSkill(
             "SKILL.md must be valid UTF-8 text.".to_owned(),
@@ -448,7 +454,7 @@ fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillEr
         format_skill_markdown(&name, &description, &raw_markdown, None)
     };
 
-    let references = read_whitelisted_references(&resolved);
+    let references = read_whitelisted_references(&resolved).await;
     let updated_at = lstat
         .modified()
         .ok()
@@ -465,7 +471,7 @@ fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillEr
     })
 }
 
-fn discover_checkout_skill_records(checkout_root: &Path) -> Vec<CheckoutSkillRecord> {
+async fn discover_checkout_skill_records(checkout_root: &Path) -> Vec<CheckoutSkillRecord> {
     let resolved_root = if checkout_root.is_absolute() {
         checkout_root.to_path_buf()
     } else {
@@ -475,21 +481,21 @@ fn discover_checkout_skill_records(checkout_root: &Path) -> Vec<CheckoutSkillRec
         }
     };
     let agents_skills_dir = resolved_root.join(".agents").join("skills");
-    let Ok(dir_meta) = fs::metadata(&agents_skills_dir) else {
+    let Ok(dir_meta) = fs::metadata(&agents_skills_dir).await else {
         return Vec::new();
     };
     if !dir_meta.is_dir() {
         return Vec::new();
     }
-    let Ok(canonical_agents_dir) = fs::canonicalize(&agents_skills_dir) else {
+    let Ok(canonical_agents_dir) = fs::canonicalize(&agents_skills_dir).await else {
         return Vec::new();
     };
 
-    let Ok(entries) = fs::read_dir(&agents_skills_dir) else {
+    let Ok(mut entries) = fs::read_dir(&agents_skills_dir).await else {
         return Vec::new();
     };
     let mut results = Vec::new();
-    for entry in entries.flatten() {
+    while let Ok(Some(entry)) = entries.next_entry().await {
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else {
             continue;
@@ -498,24 +504,30 @@ fn discover_checkout_skill_records(checkout_root: &Path) -> Vec<CheckoutSkillRec
             continue;
         }
         let candidate_dir = entry.path();
-        let Ok(lstat) = fs::symlink_metadata(&candidate_dir) else {
+        let Ok(lstat) = fs::symlink_metadata(&candidate_dir).await else {
             continue;
         };
         if lstat.file_type().is_symlink() || !lstat.is_dir() {
             continue;
         }
-        let Ok(canonical_candidate) = fs::canonicalize(&candidate_dir) else {
+        let Ok(canonical_candidate) = fs::canonicalize(&candidate_dir).await else {
             continue;
         };
         if !canonical_candidate.starts_with(&canonical_agents_dir) {
             continue;
         }
-        if !candidate_dir.join("SKILL.md").exists() {
+        if !fs::try_exists(candidate_dir.join("SKILL.md"))
+            .await
+            .unwrap_or(false)
+        {
             continue;
         }
-        if let Ok(loaded) = read_skill_directory(&candidate_dir) {
+        if let Ok(loaded) = read_skill_directory(&candidate_dir).await {
+            let Ok(id) = format!("checkout:{}", loaded.slug).parse() else {
+                continue;
+            };
             results.push(CheckoutSkillRecord {
-                id: format!("checkout:{}", loaded.slug),
+                id,
                 slug: loaded.slug,
                 name: loaded.name,
                 description: loaded.description,
@@ -533,10 +545,11 @@ fn discover_checkout_skill_records(checkout_root: &Path) -> Vec<CheckoutSkillRec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use uuid::Uuid;
 
-    #[test]
-    fn sync_export_import_and_checkout_discovery_prevent_symlink_escape() {
+    #[tokio::test]
+    async fn sync_export_import_and_checkout_discovery_prevent_symlink_escape() {
         let root = std::env::temp_dir().join(format!("sigo-skills-fs-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let file_store = SkillFileStore::new(root.join("skills"));
@@ -552,20 +565,23 @@ mod tests {
                     sha256: None,
                 }],
             )
+            .await
             .unwrap();
         assert!(synced.join("SKILL.md").exists());
         assert!(synced.join("references").join("checklist.md").exists());
 
         // 2. Reject path traversal on sync.
-        let bad = file_store.sync_active_skill(
-            "my-skill",
-            "# Body",
-            &[SkillReferenceFile {
-                path: "../escape.md".to_owned(),
-                content: "nope".to_owned(),
-                sha256: None,
-            }],
-        );
+        let bad = file_store
+            .sync_active_skill(
+                "my-skill",
+                "# Body",
+                &[SkillReferenceFile {
+                    path: "../escape.md".to_owned(),
+                    content: "nope".to_owned(),
+                    sha256: None,
+                }],
+            )
+            .await;
         assert!(bad.is_err());
 
         // 3. Checkout discovery ignores symlinked files and escapes.
@@ -590,18 +606,22 @@ mod tests {
             .unwrap();
         }
 
-        let discovered = SkillFileStore::discover_checkout_skills(checkout.to_str().unwrap());
+        let discovered = SkillFileStore::discover_checkout_skills(checkout.to_str().unwrap()).await;
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].slug, "repo-helper");
         assert_eq!(discovered[0].references.len(), 1);
         assert_eq!(discovered[0].references[0].path, "references/guide.md");
 
         // 4. Export & re-import directory.
-        let bundle = SkillFileStore::import_directory(skill_dir.to_str().unwrap()).unwrap();
+        let bundle = SkillFileStore::import_directory(skill_dir.to_str().unwrap())
+            .await
+            .unwrap();
         assert_eq!(bundle.slug, "repo-helper");
         let export_root = root.join("exported");
         let exported_path =
-            SkillFileStore::export_directory(&bundle, export_root.to_str().unwrap()).unwrap();
+            SkillFileStore::export_directory(&bundle, export_root.to_str().unwrap())
+                .await
+                .unwrap();
         assert!(Path::new(&exported_path).join("SKILL.md").exists());
         assert!(
             Path::new(&exported_path)

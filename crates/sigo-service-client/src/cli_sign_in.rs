@@ -2,6 +2,7 @@
 
 use reqwest::{StatusCode, Url};
 use serde::Deserialize;
+use sigo_types::id::SignInRequestId;
 use sigo_types::secret::SecretString;
 
 use crate::account::AccountUser;
@@ -22,7 +23,7 @@ pub enum CliSignInError {
     ProvidersUnavailable,
     #[error("too many sign-in requests")]
     RateLimited,
-    #[error(transparent)]
+    #[error("{0}")]
     Service(#[from] ServiceError),
 }
 
@@ -36,7 +37,7 @@ impl From<reqwest::Error> for CliSignInError {
 #[serde(rename_all = "camelCase")]
 struct Started {
     version: u32,
-    request_id: String,
+    request_id: SignInRequestId,
     browser_url: String,
 }
 
@@ -47,7 +48,7 @@ struct UnsupportedVersion {
 }
 
 pub struct CliSignInRequest {
-    id: String,
+    id: SignInRequestId,
     pub browser_url: Url,
 }
 
@@ -125,11 +126,8 @@ impl ServiceClient {
         let mut expected = self.endpoint(&format!("{PATH}/browser"))?;
         expected
             .query_pairs_mut()
-            .append_pair("state", &started.request_id);
-        if started.version != VERSION
-            || !valid_reference(&started.request_id)
-            || started.browser_url != expected.as_str()
-        {
+            .append_pair("state", started.request_id.as_str());
+        if started.version != VERSION || started.browser_url != expected.as_str() {
             return Err(ServiceError::InvalidResponse("invalid CLI sign-in request".into()).into());
         }
         Ok(CliSignInRequest {
@@ -154,7 +152,7 @@ impl ServiceClient {
         }
         let result: CliSignInResult = response.error_for_status()?.json().await?;
         if let CliSignInResult::Claimed(ref session) = result
-            && (!valid_reference(session.bearer.expose_secret()) || session.account.id.is_empty())
+            && !valid_reference(session.bearer.expose_secret())
         {
             return Err(ServiceError::InvalidResponse("invalid CLI Account session".into()).into());
         }

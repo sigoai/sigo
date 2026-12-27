@@ -14,7 +14,7 @@ use sigo_platform::{
     peer_auth::{PeerAuth, SystemPeerAuth},
 };
 
-pub(crate) use sigo_access::{PeerCredentials, PeerOrigin};
+pub(crate) use sigo_types::peer::{PeerCredentials, PeerOrigin};
 
 /// Extracts and verifies the peer credentials and process start time of a connected `UnixStream`.
 #[cfg(unix)]

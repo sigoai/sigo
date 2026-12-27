@@ -7,7 +7,7 @@ import { Button, Scroll } from "../ui/index.ts";
 import { DesktopShortcutsBootstrap } from "./DesktopShortcutsBootstrap.tsx";
 import { KeyboardPageMenu } from "./KeyboardPageMenu.tsx";
 import { KeyboardSettingsView } from "./KeyboardSettingsView.tsx";
-import { DEFAULT_DESKTOP_KEYBOARD_PREFERENCES } from "./nsh-keymap.ts";
+import { DEFAULT_DESKTOP_KEYBOARD_PREFERENCES, desktopPreferences } from "./nsh-keymap.ts";
 
 const shortcuts = await SigoShortcuts.snapshot();
 await SigoShortcuts.setSettingsState(true, "keyboard");
@@ -15,7 +15,7 @@ await SigoShortcuts.setSettingsState(true, "keyboard");
 /** Stands in for keys a headless run cannot record. */
 function saveKeys(bindings: KeyboardPreferences["bindings"]) {
   void SigoShortcuts.savePreferences(
-    JSON.stringify({ ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES, bindings }),
+    desktopPreferences({ ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES, bindings }),
   );
 }
 

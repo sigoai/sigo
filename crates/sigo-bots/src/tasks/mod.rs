@@ -1,5 +1,6 @@
 //! Bot Tasks, Delegation, Policy, Inbox projection, and `herdr-core` Run Supervision
 //! coordinator for `sigo-bots` (ADR-0030, ADR-0032, ADR-0072, SIGO-865).
+use sigo_types::id::{BotId, TaskId};
 
 pub(crate) mod asked;
 pub(crate) mod guardrails;
@@ -8,26 +9,20 @@ pub(crate) mod supervisor;
 pub(crate) mod worktrees;
 
 mod decisions;
+mod error;
+mod rpc;
 mod runs;
 mod service;
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::records::BotSummary;
 use herdr_client::types::{AgentStatusState, Terminal};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{
-    BotSummary, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
-    CreateBotTaskRequest, CreateBotTaskResponse, GetBotInboxResponse, ListBotTasksResponse,
-    UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
-};
-use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
-use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
@@ -36,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
+pub use self::error::{CreateTaskToolError, TaskError};
 use self::guardrails::{
     RunInterruptionDecision, RunRequest, add_release, answer_to_run, evaluate_run_interruption,
     is_valid_autonomy_level, normalize_guardrails,
@@ -53,36 +49,11 @@ use self::supervisor::{
 use self::worktrees::ActiveWorktreeEntry;
 use crate::config::ActivityLease;
 use crate::core::BotCore;
-use crate::presets::is_valid_bot_id;
 use crate::proofs::git_diff::{CaptureWorktreeDiffOptions, capture_worktree_diff};
 use crate::proofs::store::CommitDeliveryProofInput;
-use crate::proofs::{BotLivePreviewSpec, ProofOperationsPort};
+use crate::proofs::{BotLivePreviewSpec, ProofCoordinator};
 use crate::turns::store::DecisionCardView;
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
-
-/// Narrow constructor-wired port exposing Task operations used by the Turn engine.
-pub(crate) trait TaskOperationsPort: Send + Sync + 'static {
-    fn has_terminal_for_card(&self, card: &DecisionCardView) -> bool;
-    fn route_decision_reply<'a>(
-        &'a self,
-        card: &'a DecisionCardView,
-        text: &'a str,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
-    fn on_decision_answered<'a>(
-        self: Arc<Self>,
-        card: &'a DecisionCardView,
-        answer: &'a Value,
-        updated_task: Option<&'a BotTask>,
-        bot: &'a BotSummary,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
-    fn create_task_from_tool<'a>(
-        self: Arc<Self>,
-        bot_id: &'a str,
-        title: &'a str,
-        acceptance_criteria: Vec<String>,
-        command: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = Result<BotTask, CreateTaskToolError>> + Send + 'a>>;
-}
 
 /// Read-only handle used by the Bots service facade to access Task persistence.
 #[derive(Clone)]
@@ -95,29 +66,20 @@ impl TaskStoreHandle {
         Self { store }
     }
 
-    pub fn list_tasks(&self, bot_id: &str) -> Result<Vec<BotTask>, StoreError> {
-        self.store.list_tasks(Some(bot_id))
+    pub async fn list_tasks(&self, bot_id: &BotId) -> Result<Vec<BotTask>, StoreError> {
+        self.store.list_tasks(Some(bot_id)).await
     }
 
-    pub fn list_all_tasks(&self) -> Result<Vec<BotTask>, StoreError> {
-        self.store.list_tasks(None)
+    pub async fn list_all_tasks(&self) -> Result<Vec<BotTask>, StoreError> {
+        self.store.list_tasks(None).await
     }
 
-    pub fn list_delegated_answers(
+    pub async fn list_delegated_answers(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<BotDelegatedAnswer>, StoreError> {
-        self.store.list_delegated_answers(bot_id)
+        self.store.list_delegated_answers(bot_id).await
     }
-}
-
-/// Failure while creating a task from the `bot_create_task` tool. The text is shown to the model.
-#[derive(Debug, Error)]
-pub enum CreateTaskToolError {
-    #[error("{}", .0.message)]
-    Rejected(Trailer),
-    #[error(transparent)]
-    Decode(#[from] serde_json::Error),
 }
 
 /// Failure while starting a run for an existing task.
@@ -152,61 +114,11 @@ pub struct TaskCoordinator {
     /// Cancel channel for the on-demand 5s duration guardrail checker (only alive when runs are active).
     duration_timer_tx: Mutex<Option<watch::Sender<bool>>>,
     /// Per-task failure history surfaced on `Error` DecisionCards (`tried`).
-    run_retry_history: Mutex<HashMap<String, Vec<String>>>,
+    run_retry_history: Mutex<HashMap<TaskId, Vec<String>>>,
     /// Constructor-wired Delivery Proof port for capturing read-only worktree diffs on run exit 0.
-    proofs: Arc<dyn ProofOperationsPort>,
+    proofs: Arc<ProofCoordinator>,
     run_supervisor_token: CancellationToken,
     tracker: TaskTracker,
-}
-
-impl TaskOperationsPort for TaskCoordinator {
-    fn has_terminal_for_card(&self, card: &DecisionCardView) -> bool {
-        TaskCoordinator::has_terminal_for_card(self, card)
-    }
-
-    fn route_decision_reply<'a>(
-        &'a self,
-        card: &'a DecisionCardView,
-        text: &'a str,
-    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        let coord = self;
-        Box::pin(async move {
-            let task_term = card
-                .task_id
-                .as_deref()
-                .and_then(|tid| coord.task_store.get_task(tid).ok().flatten())
-                .and_then(|t| t.active_terminal);
-            let Some(terminal) = extract_terminal_ref(&card.payload).or(task_term) else {
-                return false;
-            };
-            coord.supervisor.send_run_input(&terminal, text).await
-        })
-    }
-
-    fn on_decision_answered<'a>(
-        self: Arc<Self>,
-        card: &'a DecisionCardView,
-        answer: &'a Value,
-        updated_task: Option<&'a BotTask>,
-        bot: &'a BotSummary,
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            TaskCoordinator::on_decision_answered(&self, card, answer, updated_task, bot).await;
-        })
-    }
-
-    fn create_task_from_tool<'a>(
-        self: Arc<Self>,
-        bot_id: &'a str,
-        title: &'a str,
-        acceptance_criteria: Vec<String>,
-        command: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = Result<BotTask, CreateTaskToolError>> + Send + 'a>> {
-        Box::pin(async move {
-            self.create_task_from_tool_impl(bot_id, title, acceptance_criteria, command)
-                .await
-        })
-    }
 }
 
 pub(crate) fn extract_terminal_ref(payload: &Value) -> Option<BotTerminalRef> {
@@ -214,13 +126,17 @@ pub(crate) fn extract_terminal_ref(payload: &Value) -> Option<BotTerminalRef> {
     serde_json::from_value(val.clone()).ok()
 }
 
-pub(crate) fn list_bot_tasks_for_snapshot(
+pub(crate) async fn list_bot_tasks_for_snapshot(
     task_store: &TaskStore,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> (Vec<BotTask>, Vec<BotDelegatedAnswer>) {
-    let tasks = task_store.list_tasks(Some(bot_id)).unwrap_or_default();
+    let tasks = task_store
+        .list_tasks(Some(bot_id))
+        .await
+        .unwrap_or_default();
     let delegated = task_store
         .list_delegated_answers(bot_id)
+        .await
         .unwrap_or_default();
     (tasks, delegated)
 }
@@ -238,49 +154,25 @@ fn short_hex_12() -> String {
     hex[..12].to_owned()
 }
 
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn bot_not_found() -> Trailer {
-    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
-}
-
-fn task_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::TASK_NOT_FOUND,
-        "Bot task not found.",
-    )
-}
-
-fn delegated_answer_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::DELEGATED_ANSWER_NOT_FOUND,
-        "Delegated answer not found.",
-    )
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
 impl TaskCoordinator {
     pub(crate) fn new(
         core: Arc<BotCore>,
-        proofs: Arc<dyn ProofOperationsPort>,
+        proofs: Arc<ProofCoordinator>,
         run_supervisor_token: CancellationToken,
         tracker: TaskTracker,
+        saved_core: Arc<dyn crate::SavedCoreSelectionPort>,
     ) -> Arc<Self> {
         let task_store = core.task_store.clone();
         let state_dir = core.state_dir.clone();
-        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        // Facts and terminal losses must reach the coordinator in order. A full queue
+        // pauses producers until the coordinator catches up or its receiver closes.
+        let (events_tx, events_rx) = mpsc::channel(128);
         let supervisor = RunSupervisor::new_with_lifecycle(
             state_dir,
             run_supervisor_token.clone(),
             &tracker,
             events_tx,
+            saved_core,
         );
         let coordinator = Arc::new(Self {
             task_store,
@@ -295,15 +187,15 @@ impl TaskCoordinator {
         });
         let coord = Arc::clone(&coordinator);
         let token = coordinator.run_supervisor_token.clone();
-        coordinator.tracker.spawn(async move {
-            coord.run_supervisor_events(events_rx, token).await;
-        });
+        coordinator
+            .tracker
+            .spawn(coord.run_supervisor_events(events_rx, token));
         coordinator
     }
 
     async fn run_supervisor_events(
         self: Arc<Self>,
-        mut events_rx: mpsc::UnboundedReceiver<RunSupervisorEvent>,
+        mut events_rx: mpsc::Receiver<RunSupervisorEvent>,
         token: CancellationToken,
     ) {
         loop {
@@ -317,7 +209,7 @@ impl TaskCoordinator {
             };
             match event {
                 RunSupervisorEvent::Fact { core_id, terminal } => {
-                    self.handle_terminal_fact(&core_id, *terminal).await;
+                    Box::pin(self.handle_terminal_fact(&core_id, *terminal)).await;
                 }
                 RunSupervisorEvent::Lost { core_id, address } => {
                     self.handle_terminal_lost(&core_id, &address).await;
@@ -332,8 +224,8 @@ impl TaskCoordinator {
 
     /// Reconciles any persisted active (`running` | `blocked`) runs from `bots.sqlite` on
     /// Runtime startup without booting `herdr-core` connections or timers when idle.
-    pub fn recover_on_startup(self: &Arc<Self>) {
-        let Ok(active_runs) = self.task_store.list_active_runs() else {
+    pub async fn recover_on_startup(self: &Arc<Self>) {
+        let Ok(active_runs) = self.task_store.list_active_runs().await else {
             return;
         };
         if active_runs.is_empty() {
@@ -355,7 +247,7 @@ impl TaskCoordinator {
             }
             pairs.push((run.core_id.clone(), run.terminal_address.clone()));
         }
-        self.refresh_active_lease();
+        self.refresh_active_lease().await;
         let coord = Arc::clone(self);
         let token = self.run_supervisor_token.clone();
         self.tracker.spawn(async move {
@@ -364,7 +256,7 @@ impl TaskCoordinator {
                 () = token.cancelled() => {}
                 () = async {
                     coord.supervisor.reconcile_recovered_runs(&pairs).await;
-                    coord.refresh_active_lease();
+                    coord.refresh_active_lease().await;
                 } => {}
             }
         });
@@ -381,8 +273,8 @@ impl TaskCoordinator {
     }
 
     /// Stops any active runs and cleans up isolated Git worktrees for a deleted Bot.
-    pub async fn cleanup_bot(self: &Arc<Self>, bot_id: &str) {
-        if let Ok(runs) = self.task_store.list_active_runs_for_bot(bot_id) {
+    pub async fn cleanup_bot(self: &Arc<Self>, bot_id: &BotId) {
+        if let Ok(runs) = self.task_store.list_active_runs_for_bot(bot_id).await {
             for run in runs {
                 let term = BotTerminalRef {
                     environment_id: self.core.environment_id.clone(),
@@ -394,29 +286,26 @@ impl TaskCoordinator {
             }
         }
         self.supervisor.cleanup_bot_worktrees(bot_id).await;
-        self.refresh_active_lease();
+        self.refresh_active_lease().await;
     }
 
     /// Cancels all active (`in_progress` | `waiting`) tasks and their live runs for Bot migration,
     /// preserving `needs_you` (pending acceptance) tasks untouched.
     pub async fn interrupt_active_tasks_for_migration(
         self: &Arc<Self>,
-        bot_id: &str,
-    ) -> Result<(Vec<String>, u32), Trailer> {
-        let tasks = self
-            .task_store
-            .list_tasks(Some(bot_id))
-            .map_err(internal_err)?;
+        bot_id: &BotId,
+    ) -> Result<(Vec<TaskId>, u32), StoreError> {
+        let tasks = self.task_store.list_tasks(Some(bot_id)).await?;
         let pending_acceptance =
             u32::try_from(tasks.iter().filter(|t| t.status == "needs_you").count())
                 .unwrap_or(u32::MAX);
-        let active_ids: Vec<String> = tasks
+        let active_ids: Vec<TaskId> = tasks
             .iter()
             .filter(|t| t.status == "in_progress" || t.status == "waiting")
             .map(|t| t.id.clone())
             .collect();
 
-        if let Ok(runs) = self.task_store.list_active_runs_for_bot(bot_id) {
+        if let Ok(runs) = self.task_store.list_active_runs_for_bot(bot_id).await {
             for run in runs {
                 let term = BotTerminalRef {
                     environment_id: self.core.environment_id.clone(),
@@ -432,27 +321,23 @@ impl TaskCoordinator {
         let now_ms = self.core.now_ms();
         let mut interrupted = Vec::with_capacity(active_ids.len());
         for task_id in active_ids {
-            let ts = self.task_store.clone();
-            let bid = bot_id.to_owned();
-            let tid = task_id.clone();
-            let cancelled = tokio::task::spawn_blocking(move || ts.cancel_task(&bid, &tid, now_ms))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?;
+            let ts = &self.task_store;
+
+            let cancelled = ts.cancel_task(bot_id, &task_id, now_ms).await?;
             if cancelled.is_some() {
                 interrupted.push(task_id);
             }
         }
-        self.refresh_active_lease();
+        self.refresh_active_lease().await;
         Ok((interrupted, pending_acceptance))
     }
 
-    fn emit_bot_and_task(&self, bot: &BotSummary, task: &BotTask) {
+    async fn emit_bot_and_task(&self, bot: &BotSummary, task: &BotTask) {
         let rev = self.core.next_revision();
         self.core.emit_event(
             "task_updated",
             rev,
-            Some(&bot.id),
+            Some(&task.bot_id),
             &serde_json::json!({
                 "kind": "task_updated",
                 "revision": rev,
@@ -461,7 +346,7 @@ impl TaskCoordinator {
                 "bot": bot_summary_to_json(bot),
             }),
         );
-        self.core.emit_bots_updated();
+        self.core.emit_bots_updated().await;
     }
 
     fn emit_decision_card_updated(&self, bot: &BotSummary, card: &DecisionCardView) {
@@ -469,7 +354,7 @@ impl TaskCoordinator {
         self.core.emit_event(
             "decision_card_updated",
             rev,
-            Some(&bot.id),
+            Some(&card.bot_id),
             &serde_json::json!({
                 "kind": "decision_card_updated",
                 "revision": rev,
@@ -480,10 +365,11 @@ impl TaskCoordinator {
         );
     }
 
-    fn refresh_active_lease(self: &Arc<Self>) {
+    async fn refresh_active_lease(self: &Arc<Self>) {
         let has_active = self
             .task_store
             .list_active_runs()
+            .await
             .is_ok_and(|runs| !runs.is_empty());
         let mut lease_slot = self.active_run_lease.lock_unpoisoned();
         let mut timer_slot = self.duration_timer_tx.lock_unpoisoned();

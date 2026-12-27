@@ -3,11 +3,12 @@
 //!
 //! - Owns `sessions_by_id` and the monitor `JoinSet`; shutdown closes sessions through the
 //!   actor through its command channel, closing every session in order.
-//! - Discovers local `herdr-core` Unix sockets (`HC_SOCKET`, `environment.sqlite`, or scan).
+//! - Discovers local `herdr-core` Unix sockets (`HC_SOCKET`, Host selection, or scan).
 //! - Spawns Bot-owned coding terminals tagged with `sigo.bot`, `sigo.bot_task`, `sigo.bot_run`,
 //!   `sigo.bot_hidden=1`, `herdr.seen=0`, and `sigo.name=#N <title>`.
 //! - Emits terminal facts and lost notifications over a constructor-injected channel so the
 //!   Task coordinator serializes them without an unbounded per-terminal lock table.
+use sigo_types::id::{BotId, CoreId, RunId, TaskId};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -26,7 +27,6 @@ use herdr_client::types::{
     AgentStatusState, EventsSubscribeParams, Terminal, TerminalReadParams, TerminalRunParams,
     TerminalSendParams, TerminalState,
 };
-use sigo_host_core::EnvironmentStore;
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
@@ -39,6 +39,7 @@ use super::store::BotTerminalRef;
 use super::worktrees::{
     ActiveWorktreeEntry, BotWorktreeRegistry, remove_isolated_worktree, run_terminal_key,
 };
+use crate::SavedCoreSelectionPort;
 
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
@@ -47,11 +48,11 @@ const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 #[derive(Debug)]
 pub(crate) enum RunSupervisorEvent {
     Fact {
-        core_id: String,
+        core_id: CoreId,
         terminal: Box<Terminal>,
     },
     Lost {
-        core_id: String,
+        core_id: CoreId,
         address: String,
     },
 }
@@ -59,10 +60,10 @@ pub(crate) enum RunSupervisorEvent {
 /// Parameters for spawning a coding-agent run inside `herdr-core`.
 #[derive(Debug, Clone)]
 pub(crate) struct SpawnRunInput {
-    pub bot_id: String,
-    pub task_id: String,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
     pub task_number: u32,
-    pub run_id: String,
+    pub run_id: RunId,
     pub title: String,
     pub agent_driver: String,
     pub command: Option<String>,
@@ -73,7 +74,7 @@ pub(crate) struct SpawnRunInput {
 /// Metadata returned after spawning a coding-agent terminal inside `herdr-core`.
 #[derive(Debug, Clone)]
 pub(crate) struct SpawnRunResult {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub terminal_address: String,
     pub worktree_path: Option<String>,
     pub repo_root: Option<String>,
@@ -99,10 +100,9 @@ enum SupervisorCommand {
         reply: oneshot::Sender<Result<CoreSession, SpawnRunError>>,
     },
     FindCoreSession {
-        core_id: String,
+        core_id: CoreId,
         reply: oneshot::Sender<Option<CoreSession>>,
     },
-    Shutdown,
 }
 
 /// Long-lived single-owner `herdr-core` Run supervisor shared by `TaskCoordinator`.
@@ -110,8 +110,8 @@ pub(crate) struct RunSupervisor {
     state_dir: PathBuf,
     worktrees: Arc<BotWorktreeRegistry>,
     shutdown_token: CancellationToken,
-    commands: mpsc::UnboundedSender<SupervisorCommand>,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
+    commands: mpsc::Sender<SupervisorCommand>,
+    events: mpsc::Sender<RunSupervisorEvent>,
 }
 
 impl RunSupervisor {
@@ -119,12 +119,14 @@ impl RunSupervisor {
         state_dir: PathBuf,
         shutdown_token: CancellationToken,
         tracker: &TaskTracker,
-        events: mpsc::UnboundedSender<RunSupervisorEvent>,
+        events: mpsc::Sender<RunSupervisorEvent>,
+        saved_core: Arc<dyn SavedCoreSelectionPort>,
     ) -> Arc<Self> {
         let worktrees = Arc::new(BotWorktreeRegistry::new(state_dir.clone()));
-        let (commands, command_rx) = mpsc::unbounded_channel();
+        // Backpressure callers during slow core discovery. Shutdown bypasses the queue.
+        let (commands, command_rx) = mpsc::channel(64);
         let actor = RunSupervisorActor {
-            state_dir: state_dir.clone(),
+            saved_core,
             sessions: HashMap::new(),
             monitored: HashSet::new(),
             monitors: JoinSet::new(),
@@ -147,7 +149,7 @@ impl RunSupervisor {
 
     pub(crate) fn retrack_worktree(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         address: &str,
         entry: ActiveWorktreeEntry,
     ) {
@@ -158,7 +160,6 @@ impl RunSupervisor {
     /// Shuts down all background core event monitors and closes cached `CoreSession`s.
     pub(crate) fn shutdown(&self) {
         self.shutdown_token.cancel();
-        let _ = self.commands.send(SupervisorCommand::Shutdown);
     }
 
     /// Connects to a reachable local `herdr-core` and ensures its event monitor is active.
@@ -168,7 +169,8 @@ impl RunSupervisor {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self
             .commands
-            .send(SupervisorCommand::EnsureConnectedLocalCore { reply: reply_tx });
+            .send(SupervisorCommand::EnsureConnectedLocalCore { reply: reply_tx })
+            .await;
         match reply_rx.await {
             Ok(result) => result,
             Err(_) => Err(SpawnRunError::NoCore),
@@ -176,12 +178,18 @@ impl RunSupervisor {
     }
 
     /// Finds an open session for `core_id`, reconnecting on demand if needed.
-    pub(crate) async fn find_core_session(self: &Arc<Self>, core_id: &str) -> Option<CoreSession> {
+    pub(crate) async fn find_core_session(
+        self: &Arc<Self>,
+        core_id: &CoreId,
+    ) -> Option<CoreSession> {
         let (reply_tx, reply_rx) = oneshot::channel();
-        let _ = self.commands.send(SupervisorCommand::FindCoreSession {
-            core_id: core_id.to_owned(),
-            reply: reply_tx,
-        });
+        let _ = self
+            .commands
+            .send(SupervisorCommand::FindCoreSession {
+                core_id: core_id.to_owned(),
+                reply: reply_tx,
+            })
+            .await;
         reply_rx.await.ok().flatten()
     }
 
@@ -250,9 +258,9 @@ impl RunSupervisor {
             .collect();
 
         let mut labels = BTreeMap::new();
-        labels.insert(SIGO_BOT_LABEL.to_owned(), input.bot_id.clone());
-        labels.insert("sigo.bot_task".to_owned(), input.task_id.clone());
-        labels.insert("sigo.bot_run".to_owned(), input.run_id.clone());
+        labels.insert(SIGO_BOT_LABEL.to_owned(), input.bot_id.to_string());
+        labels.insert("sigo.bot_task".to_owned(), input.task_id.to_string());
+        labels.insert("sigo.bot_run".to_owned(), input.run_id.to_string());
         labels.insert("sigo.bot_hidden".to_owned(), "1".to_owned());
         labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
         labels.insert("sigo.name".to_owned(), terminal_name);
@@ -354,7 +362,7 @@ impl RunSupervisor {
     /// Reads the agent's own structured prompt from its conversation/hook for a blocked Run.
     pub(crate) async fn read_run_asked(
         self: &Arc<Self>,
-        core_id: &str,
+        core_id: &CoreId,
         address: &str,
         blocked_message: Option<&str>,
         blocked_at_ms: Option<i64>,
@@ -385,7 +393,7 @@ impl RunSupervisor {
     /// Reads the last `lines` lines from a supervised terminal (fallback when OSC 7501 msg is empty).
     pub(crate) async fn read_run_tail(
         self: &Arc<Self>,
-        core_id: &str,
+        core_id: &CoreId,
         address: &str,
         lines: u32,
     ) -> Vec<String> {
@@ -405,7 +413,7 @@ impl RunSupervisor {
 
     /// Performs an immediate `terminal.get` probe and feeds the authoritative fact through the
     /// serialized event channel.
-    pub(crate) async fn reconcile_terminal(self: &Arc<Self>, core_id: &str, address: &str) {
+    pub(crate) async fn reconcile_terminal(self: &Arc<Self>, core_id: &CoreId, address: &str) {
         let Some(session) = self.find_core_session(core_id).await else {
             return;
         };
@@ -420,23 +428,29 @@ impl RunSupervisor {
 
     /// Reconciles a list of persisted active runs on Runtime startup by connecting to their cores,
     /// ensuring event subscriptions, and inspecting each terminal's live state.
-    pub(crate) async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(String, String)]) {
+    pub(crate) async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(CoreId, String)]) {
         for (core_id, address) in runs {
             if let Some(session) = self.find_core_session(core_id).await {
                 match tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(address)).await {
                     Ok(Ok(terminal)) => {
-                        let _ = self.events.send(RunSupervisorEvent::Fact {
-                            core_id: core_id.clone(),
-                            terminal: Box::new(terminal),
-                        });
+                        let _ = self
+                            .events
+                            .send(RunSupervisorEvent::Fact {
+                                core_id: core_id.clone(),
+                                terminal: Box::new(terminal),
+                            })
+                            .await;
                     }
                     Ok(Err(CoreError::Rpc(rpc)))
                         if rpc.kind == herdr_client::types::CoreErrorKind::NotFound =>
                     {
-                        let _ = self.events.send(RunSupervisorEvent::Lost {
-                            core_id: core_id.clone(),
-                            address: address.clone(),
-                        });
+                        let _ = self
+                            .events
+                            .send(RunSupervisorEvent::Lost {
+                                core_id: core_id.clone(),
+                                address: address.clone(),
+                            })
+                            .await;
                     }
                     _ => {}
                 }
@@ -444,34 +458,36 @@ impl RunSupervisor {
         }
     }
 
-    pub(crate) async fn cleanup_bot_worktrees(&self, bot_id: &str) {
+    pub(crate) async fn cleanup_bot_worktrees(&self, bot_id: &BotId) {
         self.worktrees.cleanup_bot(bot_id).await;
     }
 }
 
 async fn fetch_and_emit(
-    core_id: String,
+    core_id: CoreId,
     address: String,
     session: CoreSession,
-    events: &mpsc::UnboundedSender<RunSupervisorEvent>,
+    events: &mpsc::Sender<RunSupervisorEvent>,
 ) {
     let Ok(Ok(terminal)) =
         tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(&address)).await
     else {
         return;
     };
-    let _ = events.send(RunSupervisorEvent::Fact {
-        core_id,
-        terminal: Box::new(terminal),
-    });
+    let _ = events
+        .send(RunSupervisorEvent::Fact {
+            core_id,
+            terminal: Box::new(terminal),
+        })
+        .await;
 }
 
 fn spawn_fact_fetch(
     tracker: &TaskTracker,
-    core_id: String,
+    core_id: CoreId,
     address: String,
     session: CoreSession,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
+    events: mpsc::Sender<RunSupervisorEvent>,
 ) {
     tracker.spawn(async move {
         fetch_and_emit(core_id, address, session, &events).await;
@@ -479,14 +495,14 @@ fn spawn_fact_fetch(
 }
 
 struct RunSupervisorActor {
-    state_dir: PathBuf,
-    sessions: HashMap<String, CoreSession>,
-    monitored: HashSet<String>,
-    monitors: JoinSet<String>,
+    saved_core: Arc<dyn SavedCoreSelectionPort>,
+    sessions: HashMap<CoreId, CoreSession>,
+    monitored: HashSet<CoreId>,
+    monitors: JoinSet<CoreId>,
     shutdown_token: CancellationToken,
     tracker: TaskTracker,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
-    commands: mpsc::UnboundedReceiver<SupervisorCommand>,
+    events: mpsc::Sender<RunSupervisorEvent>,
+    commands: mpsc::Receiver<SupervisorCommand>,
 }
 
 impl RunSupervisorActor {
@@ -516,10 +532,6 @@ impl RunSupervisorActor {
                         SupervisorCommand::FindCoreSession { core_id, reply } => {
                             let session = self.find_core_session(&core_id).await;
                             let _ = reply.send(session);
-                        }
-                        SupervisorCommand::Shutdown => {
-                            self.close_all();
-                            return Ok(());
                         }
                     }
                 }
@@ -555,7 +567,7 @@ impl RunSupervisorActor {
             self.ensure_monitor(session.clone());
             return Ok(session);
         }
-        let sockets = discover_core_sockets(&self.state_dir);
+        let sockets = discover_core_sockets(self.saved_core.as_ref()).await;
         if sockets.is_empty() {
             return Err(SpawnRunError::NoCore);
         }
@@ -582,13 +594,13 @@ impl RunSupervisorActor {
         Err(last_err.map_or(SpawnRunError::NoCore, SpawnRunError::Connect))
     }
 
-    async fn find_core_session(&mut self, core_id: &str) -> Option<CoreSession> {
+    async fn find_core_session(&mut self, core_id: &CoreId) -> Option<CoreSession> {
         self.sessions.retain(|_, session| session.is_open());
         if let Some(session) = self.sessions.get(core_id).cloned() {
             self.ensure_monitor(session.clone());
             return Some(session);
         }
-        for socket in discover_core_sockets(&self.state_dir) {
+        for socket in discover_core_sockets(self.saved_core.as_ref()).await {
             let opts = CoreSessionOptions {
                 framed: true,
                 connect_timeout: CORE_CONNECT_TIMEOUT,
@@ -601,7 +613,7 @@ impl RunSupervisorActor {
                 let id = session.core_id().to_owned();
                 self.sessions.insert(id.clone(), session.clone());
                 self.ensure_monitor(session.clone());
-                if id == core_id {
+                if &id == core_id {
                     return Some(session);
                 }
             }
@@ -611,10 +623,10 @@ impl RunSupervisorActor {
 }
 
 async fn run_core_event_loop(
-    core_id: String,
+    core_id: CoreId,
     session: CoreSession,
     shutdown_token: CancellationToken,
-    events: mpsc::UnboundedSender<RunSupervisorEvent>,
+    events: mpsc::Sender<RunSupervisorEvent>,
     tracker: TaskTracker,
 ) {
     let sub_res = tokio::select! {
@@ -652,10 +664,11 @@ async fn run_core_event_loop(
                         let relevant = matches!(
                             event_type,
                             CoreEventType::Status
-                                | CoreEventType::Finished
+                                | CoreEventType::Finished { .. }
                                 | CoreEventType::Lost
                                 | CoreEventType::Removed
-                        ) || event_type.as_str() == "exited";
+                            | CoreEventType::Exited
+                        );
                         if !relevant || terminal.is_empty() {
                             continue;
                         }
@@ -663,7 +676,7 @@ async fn run_core_event_loop(
                             let _ = events.send(RunSupervisorEvent::Lost {
                                 core_id: core_id.clone(),
                                 address: terminal,
-                            });
+                            }).await;
                             continue;
                         }
                         spawn_fact_fetch(
@@ -736,15 +749,25 @@ fn default_command_for_driver(driver: &str, title: &str, args: &[String]) -> Str
 
 /// Discovers local `herdr-core` Unix sockets matching `sigo-daemon` precedence:
 /// 1. Explicit `HC_SOCKET` (+ optional `SIGO_CORE_SOCKETS` JSON array)
-/// 2. Saved selection in `<state_dir>/environment.sqlite` (`core_selection` table)
+/// 2. The Host's current saved selection
 /// 3. Standard local socket directories (`XDG_RUNTIME_DIR/herdr-core`, `XDG_STATE_HOME/herdr-core`, `~/.herdr`)
-pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
-    if let Ok(primary) = std::env::var("HC_SOCKET")
+async fn discover_core_sockets(saved_core: &dyn SavedCoreSelectionPort) -> Vec<PathBuf> {
+    let primary = std::env::var("HC_SOCKET").ok();
+    let extra = std::env::var("SIGO_CORE_SOCKETS").ok();
+    discover_with_selection(saved_core, primary.as_deref(), extra.as_deref()).await
+}
+
+async fn discover_with_selection(
+    saved_core: &dyn SavedCoreSelectionPort,
+    primary: Option<&str>,
+    extra: Option<&str>,
+) -> Vec<PathBuf> {
+    if let Some(primary) = primary
         && !primary.trim().is_empty()
     {
         let mut out = vec![PathBuf::from(primary.trim())];
-        if let Ok(extra_raw) = std::env::var("SIGO_CORE_SOCKETS")
-            && let Ok(extra) = serde_json::from_str::<Vec<String>>(&extra_raw)
+        if let Some(extra_raw) = extra
+            && let Ok(extra) = serde_json::from_str::<Vec<String>>(extra_raw)
         {
             for s in extra {
                 let p = PathBuf::from(s.trim());
@@ -756,20 +779,13 @@ pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
         return out;
     }
 
-    if let Some(saved) = read_saved_core_selection(state_dir) {
+    if let Ok(Some(saved)) = saved_core.saved_core_socket().await
+        && saved.is_absolute()
+    {
         return vec![saved];
     }
 
     scan_local_core_sockets()
-}
-
-fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
-    let socket = EnvironmentStore::new(state_dir)
-        .read_core_selection()
-        .ok()
-        .flatten()?;
-    let p = PathBuf::from(socket.trim());
-    p.is_absolute().then_some(p)
 }
 
 fn scan_local_core_sockets() -> Vec<PathBuf> {
@@ -887,14 +903,61 @@ fn is_candidate_socket(path: &Path) -> bool {
 mod tests {
     use super::*;
 
+    struct Host(std::sync::Mutex<Vec<sigo_service_client::ServiceResult<Option<PathBuf>>>>);
+
+    impl SavedCoreSelectionPort for Host {
+        fn saved_core_socket(
+            &self,
+        ) -> sigo_types::BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>>
+        {
+            Box::pin(async { self.0.lock().unwrap().remove(0) })
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_sockets_win_and_saved_selection_is_refreshed_on_every_discovery() {
+        let host = Host(std::sync::Mutex::new(vec![
+            Ok(Some("/first.sock".into())),
+            Ok(Some("/second.sock".into())),
+            Ok(Some("relative.sock".into())),
+            Ok(None),
+            Err(sigo_service_client::ServiceError::Protocol(
+                "Host unavailable".into(),
+            )),
+        ]));
+        let explicit = discover_with_selection(
+            &host,
+            Some(" /primary.sock "),
+            Some(r#"["/extra.sock", " /primary.sock ", "", "/extra.sock"]"#),
+        )
+        .await;
+        assert_eq!(
+            explicit,
+            [PathBuf::from("/primary.sock"), PathBuf::from("/extra.sock")]
+        );
+        for expected in ["/first.sock", "/second.sock"] {
+            assert_eq!(
+                discover_with_selection(&host, None, None).await,
+                [PathBuf::from(expected)]
+            );
+        }
+        for _ in 0..3 {
+            assert_eq!(
+                discover_with_selection(&host, None, None).await,
+                scan_local_core_sockets()
+            );
+        }
+    }
+
     #[tokio::test]
     async fn shutdown_reaches_a_monitor_that_starts_afterwards() {
-        let (events, _rx) = mpsc::unbounded_channel();
+        let (events, _rx) = mpsc::channel(1);
         let supervisor = RunSupervisor::new_with_lifecycle(
             PathBuf::from("unused-state-dir"),
             CancellationToken::new(),
             &TaskTracker::new(),
             events,
+            Arc::new(crate::config::NoSavedCore),
         );
         supervisor.shutdown();
         assert!(supervisor.shutdown_token.is_cancelled());

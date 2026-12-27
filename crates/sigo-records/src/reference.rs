@@ -3,7 +3,9 @@
 
 use std::fmt::Write as _;
 
+use crate::WireId;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -260,17 +262,17 @@ pub fn reference_part(value: &str, delimiters: &[char]) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferencePane {
-    pub id: String,
+    pub id: WireId<PaneId>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub terminal_address: Option<String>,
+    pub terminal_address: Option<WireId<TerminalId>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceTab {
-    pub id: String,
+    pub id: WireId<TabId>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -280,7 +282,7 @@ pub struct ReferenceTab {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceSpace {
-    pub id: String,
+    pub id: WireId<SpaceId>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -292,7 +294,7 @@ pub struct ReferenceSpace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceTarget {
-    pub id: String,
+    pub id: WireId<CoreId>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -306,7 +308,7 @@ pub struct ReferenceTarget {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceComputer {
-    pub id: String,
+    pub id: WireId<EnvironmentId>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -317,7 +319,7 @@ pub struct ReferenceComputer {
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceContextPane {
     pub socket_path: String,
-    pub terminal_address: String,
+    pub terminal_address: WireId<TerminalId>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,17 +334,17 @@ pub struct ReferenceContext {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferenceLocation {
-    pub computer_id: String,
+    pub computer_id: WireId<EnvironmentId>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_id: Option<String>,
+    pub target_id: Option<WireId<CoreId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub space_id: Option<String>,
+    pub space_id: Option<WireId<SpaceId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tab_id: Option<String>,
+    pub tab_id: Option<WireId<TabId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub pane_id: Option<String>,
+    pub pane_id: Option<WireId<PaneId>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub terminal_address: Option<String>,
+    pub terminal_address: Option<WireId<TerminalId>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,26 +376,26 @@ pub enum ReferenceResolution {
 
 /// Format a `ReferenceLocation` into its canonical ADR-0063 selector string.
 pub fn reference_selector(loc: &ReferenceLocation) -> String {
-    let mut out = reference_part(&loc.computer_id, &['%', ':', '/']);
+    let mut out = reference_part(loc.computer_id.as_str(), &['%', ':', '/']);
     if let Some(target_id) = &loc.target_id {
         out.push(':');
-        out.push_str(&reference_part(target_id, &['%', ':', '/']));
+        out.push_str(&reference_part(target_id.as_str(), &['%', ':', '/']));
     }
     if let Some(space_id) = &loc.space_id {
         out.push('/');
-        out.push_str(&reference_part(space_id, &['%', '/']));
+        out.push_str(&reference_part(space_id.as_str(), &['%', '/']));
     }
     if let Some(tab_id) = &loc.tab_id {
         out.push('/');
         if loc.pane_id.is_some() {
-            out.push_str(&reference_part(tab_id, &['%', '/', '.']));
+            out.push_str(&reference_part(tab_id.as_str(), &['%', '/', '.']));
         } else {
-            out.push_str(&reference_part(tab_id, &['%', '/']));
+            out.push_str(&reference_part(tab_id.as_str(), &['%', '/']));
         }
     }
     if let Some(pane_id) = &loc.pane_id {
         out.push('.');
-        out.push_str(&reference_part(pane_id, &['%', '/', '.']));
+        out.push_str(&reference_part(pane_id.as_str(), &['%', '/', '.']));
     }
     out
 }
@@ -455,7 +457,9 @@ impl<'a> ResourcePath<'a> {
 
     fn id_and_name(&self, kind: ResourceKind) -> Option<(&'a str, Option<&'a str>)> {
         match kind {
-            ResourceKind::Computer => Some((&self.computer.id, self.computer.name.as_deref())),
+            ResourceKind::Computer => {
+                Some((self.computer.id.as_str(), self.computer.name.as_deref()))
+            }
             ResourceKind::Target => self.target.map(|t| (t.id.as_str(), t.name.as_deref())),
             ResourceKind::Space => self.space.map(|s| (s.id.as_str(), s.name.as_deref())),
             ResourceKind::Tab => self.tab.map(|t| (t.id.as_str(), t.name.as_deref())),
@@ -583,7 +587,7 @@ fn match_rank(path: &ResourcePath<'_>, kind: ResourceKind, value: &str) -> u8 {
     let name_lower = name.map(str::to_lowercase);
     let addr_lower = if kind == ResourceKind::Pane {
         path.pane
-            .and_then(|p| p.terminal_address.as_deref())
+            .and_then(|p| p.terminal_address.as_ref().map(WireId::as_str))
             .map(str::to_lowercase)
     } else {
         None
@@ -667,7 +671,8 @@ pub fn resolve_reference(
                 .filter(|p| {
                     p.target.and_then(|t| t.socket_path.as_deref())
                         == Some(pane_ctx.socket_path.as_str())
-                        && p.pane.and_then(|pane| pane.terminal_address.as_deref())
+                        && p.pane
+                            .and_then(|pane| pane.terminal_address.as_ref().map(WireId::as_str))
                             == Some(pane_ctx.terminal_address.as_str())
                 })
                 .collect(),

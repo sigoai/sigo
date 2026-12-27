@@ -3,12 +3,13 @@
 
 mod channel;
 mod channel_log;
+mod health;
 
+use sigo_types::id::{BotId, CoreId, DeviceId, EnvironmentId, SpaceId, TerminalId};
 use std::hash::{BuildHasher, RandomState};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use sigo_environment_machine::{
     ConnectionAction, ConnectionEvent, ConnectionState, CoreHealthEvent, DisconnectReason,
@@ -21,14 +22,13 @@ use tokio_util::task::TaskTracker;
 
 use self::channel_log::ChannelLog;
 use crate::bots::{BOTS_DELETE_PATH, deleted_bot, encode_delete_bot_request};
-use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
 use crate::error::{ChannelError, EnvironmentClientError};
-use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
+use crate::reconnect::ReconnectTracker;
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
+use crate::transport::rpc::{ActivityStream, EnvironmentConnection};
 use crate::transport::{
-    ActivityStreamPort, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
-    RecordsStreamPort, RpcResponseStreamPort,
+    CarrierStreamPort, EnvironmentConnector, RecordsStreamPort, RpcResponseStreamPort,
 };
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
@@ -82,7 +82,7 @@ struct ClientInner {
     machine: Mutex<EnvironmentMachine>,
     reconnect: Mutex<ReconnectTracker>,
     relay_detail: StdMutex<RelayStateDetail>,
-    connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
+    connection: Mutex<Option<Arc<EnvironmentConnection>>>,
     channel_log: StdMutex<ChannelLog>,
     connect_gate: Mutex<()>,
     attempt: StdMutex<AttemptState>,
@@ -359,9 +359,7 @@ impl EnvironmentClient {
     /// Watches the Host daemon activity on the Secure channel that is open now, so a client learns
     /// that it became idle without polling. It never dials: the watch comes back with
     /// [`Self::next_generation`].
-    pub async fn watch_activity(
-        &self,
-    ) -> Result<Box<dyn ActivityStreamPort>, EnvironmentClientError> {
+    pub async fn watch_activity(&self) -> Result<ActivityStream, EnvironmentClientError> {
         let conn = self
             .current_connection()
             .await
@@ -390,7 +388,7 @@ impl EnvironmentClient {
     /// Executes `LayoutService/ReadLayout` (retries once after silent reconnect on drop).
     pub async fn read_layout(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Result<LayoutSnapshot, EnvironmentClientError> {
         let core_id = core_id.to_owned();
         self.call_replayable(move |conn, options| {
@@ -404,7 +402,7 @@ impl EnvironmentClient {
     /// disconnect (ADR-0016 / coding standards).
     pub async fn create_terminal(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         version: u64,
         spec: CreateTerminalSpec,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
@@ -418,9 +416,9 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/RerunTerminal`. Never auto-replayed.
     pub async fn rerun_terminal(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Result<String, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.rerun_terminal(
@@ -437,9 +435,9 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/EndTerminal`. Never auto-replayed.
     pub async fn end_terminal(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         self.call_once(|conn| async move {
@@ -450,12 +448,13 @@ impl EnvironmentClient {
     }
 
     /// Executes `BotsService/DeleteBot`, which first ends what the Bot runs. Never auto-replayed.
-    pub async fn delete_bot(&self, bot_id: &str) -> Result<(), EnvironmentClientError> {
+    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         let request = encode_delete_bot_request(bot_id);
         deleted_bot(
             self.call_once(|conn| async move {
-                conn.unary_rpc_bytes(BOTS_DELETE_PATH, request, timeout)
+                conn.transport
+                    .unary_rpc_bytes(BOTS_DELETE_PATH, request, timeout)
                     .await
             })
             .await,
@@ -465,8 +464,8 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/ReconnectMachine`. Never auto-replayed.
     pub async fn reconnect_machine(
         &self,
-        environment_id: &str,
-        machine_id: &str,
+        environment_id: &EnvironmentId,
+        machine_id: &CoreId,
     ) -> Result<(), EnvironmentClientError> {
         let timeout = self
             .inner
@@ -483,8 +482,8 @@ impl EnvironmentClient {
     /// Executes `TerminalDirectoryService/RemoveMachine`. Never auto-replayed.
     pub async fn remove_machine(
         &self,
-        environment_id: &str,
-        machine_id: &str,
+        environment_id: &EnvironmentId,
+        machine_id: &CoreId,
     ) -> Result<(), EnvironmentClientError> {
         let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
         self.call_once(|conn| async move {
@@ -497,9 +496,9 @@ impl EnvironmentClient {
     /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.
     pub async fn rename_space(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         version: u64,
-        space_id: &str,
+        space_id: &SpaceId,
         name: &str,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
         self.call_once(|conn| async move {
@@ -549,7 +548,7 @@ impl EnvironmentClient {
     /// Approves a pending device request on this Environment.
     pub async fn approve_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
         expected_code: Option<&str>,
         expected_expires_at_ms: Option<i64>,
     ) -> Result<bool, EnvironmentClientError> {
@@ -566,7 +565,7 @@ impl EnvironmentClient {
     }
 
     /// Denies a pending device request on this Environment.
-    pub async fn deny_device(&self, device_id: &str) -> Result<bool, EnvironmentClientError> {
+    pub async fn deny_device(&self, device_id: &DeviceId) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.deny_device(device_id, self.inner.options.rpc_timeout)
                 .await
@@ -597,7 +596,7 @@ impl EnvironmentClient {
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService`).
     pub async fn confirm_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.confirm_owner_device(device_id, self.inner.options.rpc_timeout)
@@ -609,7 +608,7 @@ impl EnvironmentClient {
     /// Revokes a trusted device on the local Environment (`OwnerAccessService`).
     pub async fn revoke_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.revoke_owner_device(device_id, self.inner.options.rpc_timeout)
@@ -621,7 +620,7 @@ impl EnvironmentClient {
     /// Restores a revoked device on the local Environment (`OwnerAccessService`).
     pub async fn restore_owner_device(
         &self,
-        device_id: &str,
+        device_id: &DeviceId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.restore_owner_device(device_id, self.inner.options.rpc_timeout)
@@ -647,7 +646,8 @@ impl EnvironmentClient {
         open_header: Vec<u8>,
     ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
         self.call_once(|conn| async move {
-            conn.open_raw_mux_stream(priority, compressible, open_header)
+            conn.transport
+                .open_raw_mux_stream(priority, compressible, open_header)
         })
         .await
     }
@@ -663,7 +663,7 @@ impl EnvironmentClient {
             .current_connection()
             .await
             .ok_or(ChannelError::NotConnected)?;
-        conn.open_terminal_records_stream(priority)
+        conn.transport.open_terminal_records_stream(priority)
     }
 
     /// Executes a unary protobuf RPC on the active Environment channel (`idempotent` retries once
@@ -681,7 +681,8 @@ impl EnvironmentClient {
                     let method = method.clone();
                     let request = request.clone();
                     Box::pin(async move {
-                        conn.unary_rpc_bytes(&method, request, options.rpc_timeout)
+                        conn.transport
+                            .unary_rpc_bytes(&method, request, options.rpc_timeout)
                             .await
                     })
                 })
@@ -699,8 +700,12 @@ impl EnvironmentClient {
         request: Vec<u8>,
         timeout: Duration,
     ) -> Result<Vec<u8>, EnvironmentClientError> {
-        self.call_once(|conn| async move { conn.unary_rpc_bytes(method, request, timeout).await })
-            .await
+        self.call_once(|conn| async move {
+            conn.transport
+                .unary_rpc_bytes(method, request, timeout)
+                .await
+        })
+        .await
     }
 
     /// Opens a server-streaming protobuf RPC on the active Environment channel.
@@ -713,7 +718,11 @@ impl EnvironmentClient {
         self.call_replayable(move |conn, _options| {
             let method = method.clone();
             let request = request.clone();
-            Box::pin(async move { conn.open_server_stream_bytes(&method, request).await })
+            Box::pin(async move {
+                conn.transport
+                    .open_server_stream_bytes(&method, request, None)
+                    .await
+            })
         })
         .await
     }
@@ -730,7 +739,10 @@ impl EnvironmentClient {
             .current_connection()
             .await
             .ok_or(ChannelError::NotConnected)?;
-        let opened = conn.open_server_stream_bytes(method, request).await;
+        let opened = conn
+            .transport
+            .open_server_stream_bytes(method, request, None)
+            .await;
         self.heed_access_verdict(&conn, opened).await
     }
 
@@ -740,145 +752,6 @@ impl EnvironmentClient {
         self.inner.force_reconnect.store(true, Ordering::Release);
         self.cancel_active_attempt();
         self.inner.wakeup.notify_one();
-    }
-
-    /// Returns the latest local core health and slow-directory freshness snapshot.
-    pub async fn core_health_snapshot(&self) -> CoreHealthSnapshot {
-        self.inner.reconnect.lock().await.snapshot()
-    }
-
-    /// Subscribes to local core health snapshot updates.
-    pub async fn subscribe_core_health(&self) -> watch::Receiver<CoreHealthSnapshot> {
-        self.inner.reconnect.lock().await.subscribe()
-    }
-
-    /// Returns sanitized client-side connection log entries (never carries secrets or terminal bytes).
-    pub async fn client_connection_log(&self) -> Vec<ClientConnectionLogEntry> {
-        self.inner.reconnect.lock().await.connection_log()
-    }
-
-    /// Feeds an [`EnvironmentStreamEvent`] into the client's `CoreHealthMachine`.
-    pub async fn ingest_stream_event(&self, event: &EnvironmentStreamEvent) {
-        let now = self.inner.clock.now();
-        let generation = self.snapshot().generation;
-        self.inner
-            .reconnect
-            .lock()
-            .await
-            .ingest_stream_event(event, now, generation);
-    }
-
-    /// Feeds a stream event only if `generation` is still the active connected generation.
-    ///
-    /// Returns `false` when the stream belongs to a retired connection generation, ensuring
-    /// stale stream results cannot mutate current core-health state.
-    pub async fn ingest_stream_event_for_generation(
-        &self,
-        event: &EnvironmentStreamEvent,
-        generation: u64,
-    ) -> bool {
-        let now = self.inner.clock.now();
-        let mut reconnect = self.inner.reconnect.lock().await;
-        let snap = self.snapshot();
-        if !snap.connected || snap.generation != generation {
-            return false;
-        }
-        reconnect.ingest_stream_event(event, now, generation);
-        true
-    }
-
-    /// Applies an explicit [`CoreHealthEvent`] (for example `RetryRequested` or `Tick`).
-    pub async fn apply_core_health_event(&self, event: CoreHealthEvent) {
-        let now = self.inner.clock.now();
-        let seed = jitter_seed();
-        let generation = self.snapshot().generation;
-        let _ = self
-            .inner
-            .reconnect
-            .lock()
-            .await
-            .transition(event, now, seed, generation);
-    }
-
-    /// Transitions the environment connection into planned-restart drain mode (DP-023) so
-    /// user-facing disconnect notices are suppressed while the replacement daemon takes over.
-    pub async fn begin_planned_restart(&self, target_pid: Option<u64>) {
-        self.close_active_connection(DisconnectReason::Restarting)
-            .await;
-        let now = self.inner.clock.now();
-        let seed = jitter_seed();
-        let generation = {
-            let mut machine = self.inner.machine.lock().await;
-            let _ = machine.transition(
-                ConnectionEvent::PlannedRestartStarted { target_pid },
-                now,
-                seed,
-            );
-            self.publish_snapshot(&machine);
-            machine.generation()
-        };
-        self.inner
-            .reconnect
-            .lock()
-            .await
-            .record_log(ClientConnectionLogEntry {
-                at_ms: now.0,
-                stage: "restart".to_owned(),
-                code: "planned_restart".to_owned(),
-                duration_ms: None,
-                attempt: None,
-                generation: Some(generation),
-                outcome: "draining".to_owned(),
-            });
-        self.inner.wakeup.notify_one();
-    }
-
-    /// Notifies `EnvironmentMachine` and `CoreHealthMachine` of an OS sleep or wake event (DP-001).
-    pub async fn apply_power_event(&self, event: CorePowerEvent) {
-        let now = self.inner.clock.now();
-        let seed = jitter_seed();
-        let conn_event = match event {
-            CorePowerEvent::Suspend => ConnectionEvent::SystemSuspended,
-            CorePowerEvent::Resume => ConnectionEvent::SystemResumed,
-        };
-        let (generation, actions) = {
-            let mut machine = self.inner.machine.lock().await;
-            let actions = machine.transition(conn_event, now, seed);
-            self.publish_snapshot(&machine);
-            (machine.generation(), actions)
-        };
-        let _ = self
-            .inner
-            .reconnect
-            .lock()
-            .await
-            .ingest_power_event(event, now, generation);
-        match event {
-            CorePowerEvent::Suspend => {
-                self.cancel_active_attempt();
-                self.inner.wakeup.notify_one();
-            }
-            CorePowerEvent::Resume => {
-                self.inner.force_reconnect.store(true, Ordering::Release);
-                self.inner.wakeup.notify_one();
-                if actions
-                    .iter()
-                    .any(|action| matches!(action, ConnectionAction::ProbeHealth))
-                {
-                    self.probe_after_wake().await;
-                }
-            }
-        }
-    }
-
-    pub(crate) async fn ingest_core_state(&self, state: &CoreStateSnapshot) {
-        let now = self.inner.clock.now();
-        let generation = self.snapshot().generation;
-        self.inner
-            .reconnect
-            .lock()
-            .await
-            .ingest_core_state(state, now, generation);
     }
 
     pub(crate) fn rpc_timeout(&self) -> Duration {
@@ -1122,8 +995,8 @@ impl EnvironmentClient {
                     version_mismatch,
                     daemon_pid: 0,
                     environment_id: match &self.inner.target {
-                        TransportTarget::Relay(r) => r.environment_id.clone(),
-                        TransportTarget::Local { .. } => String::new(),
+                        TransportTarget::Relay(r) => Some(r.environment_id.clone()),
+                        TransportTarget::Local { .. } => None,
                     },
                     protocol_version: 0,
                     planned_restart,
@@ -1179,21 +1052,22 @@ fn duration_until(target: UnixMs, now: UnixMs) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::id::{ApprovalRequestId, LayoutIntentId};
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
     use sigo_environment_machine::{BackoffConfig, CoreDisconnectCause, CoreHealthConfig};
     use sigo_types::time::FakeClock;
 
     use super::*;
+    use sigo_types::BoxFuture;
     use sigo_types::error::ErrorKind;
 
+    use crate::core_mgmt::CorePowerEvent;
     use crate::error::CallError;
-    use crate::inbox_handoff::{
-        InboxCursorInfo, InboxDisplayStreamPort, OperationApprovalDecisionKind,
-        OperationApprovalInfo,
-    };
-    use crate::transport::BoxFuture;
-    use crate::types::{CatalogTargetInfo, CatalogTerminalInfo, CoreHealth, DaemonDescriptorInfo};
+    use crate::inbox_handoff::{InboxCursorInfo, OperationApprovalDecisionKind};
+    use crate::transport::EnvironmentConnectionPort;
+
+    use crate::types::CoreHealth;
 
     struct FakeRecordsStream;
 
@@ -1236,131 +1110,102 @@ mod tests {
     }
 
     impl EnvironmentConnectionPort for FakeConnection {
-        fn hello<'a>(
+        fn unary_rpc_bytes<'a>(
             &'a self,
-            app_version: &'a str,
-            features: &'a [String],
+            method: &'a str,
+            request: Vec<u8>,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-            let app_version = app_version.to_owned();
-            let features = features.to_vec();
+        ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
             Box::pin(async move {
+                use prost::Message as _;
+                use sigo_protocol::environment::v1::{
+                    CoreDiagnostics, CoreHealthState, CorePowerEventKind, CorePowerState,
+                    DaemonDescriptor, DiagnosticsResponse, HelloRequest, HelloResponse,
+                    PrepareRestartResponse, ReportCorePowerRequest, ReportCorePowerResponse,
+                    StatusResponse, core_management_service, environment_service,
+                };
+                use sigo_protocol::terminals::v1::{
+                    CatalogTarget, CatalogTerminal, EnvironmentCatalog, GetCatalogResponse,
+                    workbench_service,
+                };
                 self.check_alive()?;
-                Ok(HelloInfo {
-                    protocol_version: 1,
-                    app_version,
-                    features,
-                    daemon: Some(DaemonDescriptorInfo {
-                        environment_id: String::from("env-fake"),
-                        app_version: String::from("0.1.0"),
-                        pid: self.pid,
-                        started_at_ms: 1_000,
-                        host: String::from("cli"),
-                    }),
-                    degraded: vec![],
-                })
-            })
-        }
-
-        fn status(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(DaemonStatus {
-                    daemon: Some(DaemonDescriptorInfo {
-                        environment_id: String::from("env-fake"),
-                        app_version: String::from("0.1.0"),
-                        pid: self.pid,
-                        started_at_ms: 1_000,
-                        host: String::from("cli"),
-                    }),
-                    link_state: String::from("not_linked"),
-                    service_origin: String::new(),
-                    trusted_devices: 0,
-                    workbench_origin: String::new(),
-                    degraded: vec![],
-                    activity: None,
-                })
-            })
-        }
-
-        fn diagnostics(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(DaemonDiagnostics {
-                    daemon: Some(DaemonDescriptorInfo {
-                        environment_id: String::from("env-fake"),
-                        app_version: String::from("0.1.0"),
-                        pid: self.pid,
-                        started_at_ms: 1_000,
-                        host: String::from("cli"),
-                    }),
-                    core_health: CoreHealth::Reachable,
-                    degraded: vec![],
-                })
-            })
-        }
-
-        fn get_catalog(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(EnvironmentCatalog {
-                    environment_id: String::from("env-fake"),
-                    name: String::from("This computer"),
-                    targets: vec![CatalogTargetInfo {
-                        id: String::from("core-1"),
-                        name: String::from("default"),
-                        socket_path: String::from("/tmp/hc.sock"),
-                        status: String::from("ready"),
-                        spaces: vec![],
-                        terminals: vec![CatalogTerminalInfo {
-                            terminal_id: String::from("t1"),
-                            name: String::from("shell"),
-                            title: String::from("zsh"),
-                            state: String::from("idle"),
-                        }],
-                    }],
-                })
-            })
-        }
-
-        fn read_layout<'a>(
-            &'a self,
-            _core_id: &'a str,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(LayoutSnapshot {
-                    version: 1,
-                    value_json: None,
-                })
-            })
-        }
-
-        fn create_terminal<'a>(
-            &'a self,
-            _core_id: &'a str,
-            version: u64,
-            _spec: CreateTerminalSpec,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(LayoutEditOutcome::Settled {
-                    version: version + 1,
-                    created_tab_id: Some(String::from("tab-1")),
-                    created_pane_id: Some(String::from("pane-1")),
-                    focused_pane_id: Some(String::from("pane-1")),
-                })
+                let descriptor = DaemonDescriptor {
+                    environment_id: "env-fake".into(),
+                    app_version: "0.1.0".into(),
+                    pid: self.pid,
+                    started_at_ms: 1_000,
+                    host: "cli".into(),
+                    ..Default::default()
+                };
+                match method {
+                    environment_service::methods::HELLO => {
+                        let request = HelloRequest::decode(request.as_slice()).unwrap();
+                        Ok(HelloResponse {
+                            protocol_version: 1,
+                            app_version: request.app_version,
+                            features: request.features,
+                            daemon: Some(descriptor),
+                            degraded: vec![],
+                        }
+                        .encode_to_vec())
+                    }
+                    environment_service::methods::STATUS => Ok(StatusResponse {
+                        daemon: Some(descriptor),
+                        link_state: "not_linked".into(),
+                        ..Default::default()
+                    }
+                    .encode_to_vec()),
+                    environment_service::methods::DIAGNOSTICS => Ok(DiagnosticsResponse {
+                        daemon: Some(descriptor),
+                        core: Some(CoreDiagnostics {
+                            state: CoreHealthState::Reachable as i32,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }
+                    .encode_to_vec()),
+                    workbench_service::methods::GET_CATALOG => Ok(GetCatalogResponse {
+                        catalog: Some(EnvironmentCatalog {
+                            environment_id: "env-fake".into(),
+                            name: "This computer".into(),
+                            targets: vec![CatalogTarget {
+                                id: "core-1".into(),
+                                name: "default".into(),
+                                socket_path: "/tmp/hc.sock".into(),
+                                status: "ready".into(),
+                                spaces: vec![],
+                                terminals: vec![CatalogTerminal {
+                                    terminal_id: "t1".into(),
+                                    name: "shell".into(),
+                                    title: "zsh".into(),
+                                    state: "idle".into(),
+                                }],
+                            }],
+                        }),
+                    }
+                    .encode_to_vec()),
+                    environment_service::methods::PING => Ok(Vec::new()),
+                    environment_service::methods::PREPARE_RESTART => Ok(PrepareRestartResponse {
+                        new_pid: self.pid + 1,
+                        transferred_streams: 2,
+                        listener_inherited: true,
+                    }
+                    .encode_to_vec()),
+                    core_management_service::methods::REPORT_CORE_POWER => {
+                        let req = ReportCorePowerRequest::decode(request.as_slice()).unwrap();
+                        let state = match req.event() {
+                            CorePowerEventKind::Suspend => CorePowerState::Suspended,
+                            CorePowerEventKind::Resume => CorePowerState::Probing,
+                            _ => panic!("unexpected power event"),
+                        };
+                        Ok(ReportCorePowerResponse {
+                            ok: true,
+                            state: state as i32,
+                        }
+                        .encode_to_vec())
+                    }
+                    _ => panic!("unexpected method {method}"),
+                }
             })
         }
 
@@ -1370,40 +1215,6 @@ mod tests {
         ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
             self.check_alive()?;
             Ok(Box::new(FakeRecordsStream))
-        }
-
-        fn prepare_restart(
-            &self,
-            _next_executable: Option<String>,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<crate::core_mgmt::PrepareRestartInfo, EnvironmentClientError>>
-        {
-            let next_pid = self.pid + 1;
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(crate::core_mgmt::PrepareRestartInfo {
-                    new_pid: next_pid,
-                    transferred_streams: 2,
-                    listener_inherited: true,
-                })
-            })
-        }
-
-        fn report_core_power(
-            &self,
-            event: CorePowerEvent,
-            _at_ms: i64,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<crate::core_mgmt::CorePowerReport, EnvironmentClientError>>
-        {
-            let state = match event {
-                CorePowerEvent::Suspend => crate::core_mgmt::CorePowerStatus::Suspended,
-                CorePowerEvent::Resume => crate::core_mgmt::CorePowerStatus::Probing,
-            };
-            Box::pin(async move {
-                self.check_alive()?;
-                Ok(crate::core_mgmt::CorePowerReport { ok: true, state })
-            })
         }
 
         fn close(&self) {
@@ -1507,7 +1318,7 @@ mod tests {
 
         let catalog = client.get_catalog().await.unwrap();
         assert_eq!(catalog.targets.len(), 1);
-        assert_eq!(catalog.targets[0].terminals[0].terminal_id, "t1");
+        assert_eq!(catalog.targets[0].terminals[0].terminal_id.as_str(), "t1");
 
         // Simulate daemon restart: active transport drops, next status() reconnects silently.
         connector.simulate_daemon_restart();
@@ -1625,10 +1436,10 @@ mod tests {
             connector.fail_next_call(write_err);
             let write = client
                 .create_terminal(
-                    "core-1",
+                    &CoreId::from_static("core-1"),
                     1,
                     CreateTerminalSpec {
-                        intent_id: String::from("intent-1"),
+                        intent_id: LayoutIntentId::from_static("intent-1"),
                         space_name: None,
                         folder: None,
                         tab_space_id: None,
@@ -1782,32 +1593,37 @@ mod tests {
      {
         use std::collections::VecDeque;
 
-        use crate::inbox_handoff::{
-            InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent,
-            InboxMarkInfo, OperationApprovalStateKind,
-        };
+        use crate::inbox_handoff::{InboxDisplayStreamEvent, OperationApprovalStateKind};
         use crate::worktree::{
-            AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice,
-            EnterWorktreeInfo, WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo,
-            WorktreeSourceInfo,
+            AgentPresetAvailabilityInfo, EnterWorktreeChoice, WorktreeBranchPlanInfo,
+            WorktreeBranchPlanKindInfo, WorktreeSourceInfo,
+        };
+
+        use prost::Message as _;
+        use sigo_protocol::environment::v1::{
+            DaemonDescriptor, HelloRequest, HelloResponse, environment_service,
+        };
+        use sigo_protocol::terminals::v1::{
+            AgentPresetAvailability, DecideOperationApprovalRequest,
+            DecideOperationApprovalResponse, EnterWorktreeRequest, EnterWorktreeResponse,
+            GetAgentAvailabilityResponse, InboxCursor, InboxDisplayEntry, InboxDisplaySnapshot,
+            InboxResumed, OperationApproval, OperationApprovalDecision, OperationApprovalState,
+            StreamInboxDisplayRequest, StreamInboxDisplayResponse, TerminalRef,
+            enter_worktree_request, inbox_service, stream_inbox_display_response::Event,
+            worktree_service,
         };
 
         struct FakeDisplayStream {
-            events: VecDeque<InboxDisplayStreamEvent>,
+            events: VecDeque<Vec<u8>>,
         }
 
-        impl InboxDisplayStreamPort for FakeDisplayStream {
-            fn next_event(
-                &mut self,
-            ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>>
-            {
+        impl RpcResponseStreamPort for FakeDisplayStream {
+            fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
                 let next = self.events.pop_front();
                 Box::pin(async move { Ok(next) })
             }
 
-            fn close(&mut self) {
-                self.events.clear();
-            }
+            fn cancel(&self) {}
         }
 
         struct ExtendedFakeConn {
@@ -1815,228 +1631,149 @@ mod tests {
         }
 
         impl EnvironmentConnectionPort for ExtendedFakeConn {
-            fn hello<'a>(
+            fn unary_rpc_bytes<'a>(
                 &'a self,
-                app_version: &'a str,
-                features: &'a [String],
+                method: &'a str,
+                request: Vec<u8>,
                 _timeout: Duration,
-            ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-                let app_version = app_version.to_owned();
-                let features = features.to_vec();
+            ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
                 Box::pin(async move {
-                    Ok(HelloInfo {
-                        protocol_version: 2,
-                        app_version,
-                        features,
-                        daemon: Some(DaemonDescriptorInfo {
-                            environment_id: String::from("env-ext"),
-                            app_version: String::from("0.1.0"),
-                            pid: 2026,
-                            started_at_ms: 1_000,
-                            host: String::from("fake-host"),
-                        }),
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn status(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(DaemonStatus {
-                        daemon: None,
-                        link_state: String::from("linked"),
-                        service_origin: String::new(),
-                        trusted_devices: 1,
-                        workbench_origin: String::new(),
-                        degraded: vec![],
-                        activity: None,
-                    })
-                })
-            }
-
-            fn diagnostics(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(DaemonDiagnostics {
-                        daemon: None,
-                        core_health: CoreHealth::Reachable,
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn get_catalog(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(EnvironmentCatalog {
-                        environment_id: String::from("env-ext"),
-                        name: String::from("Fake"),
-                        targets: vec![],
-                    })
-                })
-            }
-
-            fn read_layout<'a>(
-                &'a self,
-                _core_id: &'a str,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(LayoutSnapshot {
-                        version: 1,
-                        value_json: None,
-                    })
-                })
-            }
-
-            fn create_terminal<'a>(
-                &'a self,
-                _core_id: &'a str,
-                _version: u64,
-                _spec: CreateTerminalSpec,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(LayoutEditOutcome::Settled {
-                        version: 2,
-                        created_tab_id: None,
-                        created_pane_id: None,
-                        focused_pane_id: None,
-                    })
-                })
-            }
-
-            fn open_terminal_records_stream(
-                &self,
-                _priority: TerminalStreamPriority,
-            ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-                Err(EnvironmentClientError::Channel(ChannelError::Lost(
-                    String::from("unused"),
-                )))
-            }
-
-            fn decide_operation_approval<'a>(
-                &'a self,
-                request_id: &'a str,
-                decision: OperationApprovalDecisionKind,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
-                let request_id = request_id.to_owned();
-                Box::pin(async move {
-                    let state = match decision {
-                        OperationApprovalDecisionKind::Approve => {
-                            OperationApprovalStateKind::Approved
+                    match method {
+                        environment_service::methods::HELLO => {
+                            let req = HelloRequest::decode(request.as_slice()).unwrap();
+                            Ok(HelloResponse {
+                                protocol_version: 1,
+                                app_version: req.app_version,
+                                features: req.features,
+                                daemon: Some(DaemonDescriptor {
+                                    environment_id: "env-ext".to_owned(),
+                                    app_version: "0.1.0".into(),
+                                    pid: 2000,
+                                    started_at_ms: 1_000,
+                                    host: "cli".into(),
+                                    ..Default::default()
+                                }),
+                                degraded: vec![],
+                            }
+                            .encode_to_vec())
                         }
-                        OperationApprovalDecisionKind::Decline => {
-                            OperationApprovalStateKind::Declined
+                        inbox_service::methods::DECIDE_OPERATION_APPROVAL => {
+                            let req =
+                                DecideOperationApprovalRequest::decode(request.as_slice()).unwrap();
+                            assert_eq!(req.decision(), OperationApprovalDecision::Approve);
+                            Ok(DecideOperationApprovalResponse {
+                                approval: Some(OperationApproval {
+                                    id: req.request_id,
+                                    origin: "explainer".into(),
+                                    agent: "claude".into(),
+                                    terminal: Some(TerminalRef {
+                                        environment_id: "env-ext".into(),
+                                        core_id: "core-1".into(),
+                                        terminal_id: "t1".into(),
+                                    }),
+                                    action: "share".into(),
+                                    target: "exp-1".into(),
+                                    created_at: 100,
+                                    expires_at: 200,
+                                    state: OperationApprovalState::Approved as i32,
+                                    has_decided_by: true,
+                                    decided_by: "desktop".into(),
+                                    explainer: None,
+                                }),
+                            }
+                            .encode_to_vec())
                         }
-                    };
-                    Ok(OperationApprovalInfo {
-                        id: request_id,
-                        origin: String::from("explainer"),
-                        agent: String::from("claude"),
-                        environment_id: String::from("env-ext"),
-                        core_id: String::from("core-1"),
-                        terminal_id: String::from("t1"),
-                        action: String::from("share"),
-                        target: String::from("exp-1"),
-                        created_at: 100,
-                        expires_at: 200,
-                        state,
-                        decided_by: Some(String::from("desktop")),
-                        explainer: None,
-                    })
+                        worktree_service::methods::ENTER_WORKTREE => {
+                            let req = EnterWorktreeRequest::decode(request.as_slice()).unwrap();
+                            let Some(enter_worktree_request::Choice::Branch(choice)) = req.choice
+                            else {
+                                panic!("expected a branch choice");
+                            };
+                            let expected = choice.expected.unwrap();
+                            assert_eq!(
+                                expected.kind(),
+                                sigo_protocol::terminals::v1::WorktreeBranchPlanKind::NewBranch
+                            );
+                            *self.recorded_branch.lock().unwrap() = Some((
+                                choice.branch,
+                                WorktreeBranchPlanInfo {
+                                    kind: WorktreeBranchPlanKindInfo::NewBranch,
+                                    path: expected.path.clone(),
+                                },
+                            ));
+                            Ok(EnterWorktreeResponse {
+                                space_id: "sp-new".into(),
+                                checkout: expected.path,
+                                snapshot_version: 5,
+                                snapshot_value_json: Some("{}".into()),
+                            }
+                            .encode_to_vec())
+                        }
+                        worktree_service::methods::GET_AGENT_AVAILABILITY => {
+                            Ok(GetAgentAvailabilityResponse {
+                                claude: AgentPresetAvailability::Available as i32,
+                                codex: AgentPresetAvailability::Available as i32,
+                                opencode: AgentPresetAvailability::Missing as i32,
+                                antigravity: AgentPresetAvailability::Missing as i32,
+                            }
+                            .encode_to_vec())
+                        }
+                        _ => panic!("unexpected method {method}"),
+                    }
                 })
             }
 
-            fn stream_inbox_display(
-                &self,
-                resume_cursor: Option<InboxCursorInfo>,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>>
+            fn open_server_stream_bytes<'a>(
+                &'a self,
+                method: &'a str,
+                request: Vec<u8>,
+                timeout: Option<Duration>,
+            ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>>
             {
+                assert_eq!(method, inbox_service::methods::STREAM_INBOX_DISPLAY);
+                assert_eq!(timeout, None);
+                let req = StreamInboxDisplayRequest::decode(request.as_slice()).unwrap();
                 let mut events = VecDeque::new();
-                if let Some(cur) = resume_cursor {
-                    events.push_back(InboxDisplayStreamEvent::Resumed { cursor: Some(cur) });
+                if let Some(cursor) = req.resume_cursor {
+                    events.push_back(
+                        StreamInboxDisplayResponse {
+                            cursor: Some(cursor),
+                            event: Some(Event::Resumed(InboxResumed {})),
+                        }
+                        .encode_to_vec(),
+                    );
                 }
-                events.push_back(InboxDisplayStreamEvent::Snapshot {
-                    cursor: Some(InboxCursorInfo {
-                        id: String::from("disp-1"),
-                        seq: 9,
-                    }),
-                    snapshot: Box::new(InboxDisplaySnapshotInfo {
-                        saved_at: 12_345,
-                        entries: vec![InboxDisplayEntryInfo {
-                            environment_id: String::from("env-ext"),
-                            core_id: String::from("core-1"),
-                            terminal_id: String::from("t1"),
-                            created_at: Some(10),
-                            group: String::from("Needs you"),
-                            state: String::from("Needs you"),
-                            title: String::from("Review diff"),
-                            agent: String::from("claude"),
-                            kind: String::from("question"),
-                            cwd: String::from("/repo"),
-                            progress: None,
-                            since: Some(9_000),
-                            turn: 2,
-                            parent_core_id: None,
-                            parent_terminal_id: None,
-                            detached: false,
-                            mark: InboxMarkInfo::default(),
-                        }],
-                    }),
-                });
+                events.push_back(
+                    StreamInboxDisplayResponse {
+                        cursor: Some(InboxCursor {
+                            id: "disp-1".into(),
+                            seq: 9,
+                        }),
+                        event: Some(Event::Snapshot(InboxDisplaySnapshot {
+                            saved_at: 12_345,
+                            entries: vec![InboxDisplayEntry {
+                                reference: Some(TerminalRef {
+                                    environment_id: "env-ext".into(),
+                                    core_id: "core-1".into(),
+                                    terminal_id: "t1".into(),
+                                }),
+                                has_created_at: true,
+                                created_at: 10,
+                                title: "Review diff".into(),
+                                agent: "claude".into(),
+                                kind: "question".into(),
+                                cwd: "/repo".into(),
+                                has_since: true,
+                                since: 9_000,
+                                turn: 2,
+                                ..Default::default()
+                            }],
+                        })),
+                    }
+                    .encode_to_vec(),
+                );
                 Box::pin(async move {
-                    Ok::<Box<dyn InboxDisplayStreamPort>, _>(Box::new(FakeDisplayStream { events }))
-                })
-            }
-
-            fn enter_worktree<'a>(
-                &'a self,
-                _core_id: &'a str,
-                _space_id: &'a str,
-                _source: &'a WorktreeSourceInfo,
-                choice: &'a EnterWorktreeChoice,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
-                if let EnterWorktreeChoice::Branch { branch, expected } = choice {
-                    *self.recorded_branch.lock().unwrap() =
-                        Some((branch.clone(), expected.clone()));
-                }
-                let checkout = match choice {
-                    EnterWorktreeChoice::Open { path } => path.clone(),
-                    EnterWorktreeChoice::Branch { expected, .. } => expected.path.clone(),
-                };
-                Box::pin(async move {
-                    Ok(EnterWorktreeInfo {
-                        space_id: String::from("sp-new"),
-                        checkout,
-                        snapshot_version: 5,
-                        snapshot_value_json: Some(String::from("{}")),
-                    })
-                })
-            }
-
-            fn get_agent_availability<'a>(
-                &'a self,
-                _core_id: &'a str,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(AgentAvailabilityInfo {
-                        claude: AgentPresetAvailabilityInfo::Available,
-                        codex: AgentPresetAvailabilityInfo::Available,
-                        opencode: AgentPresetAvailabilityInfo::Missing,
-                        antigravity: AgentPresetAvailabilityInfo::Missing,
-                    })
+                    Ok::<Box<dyn RpcResponseStreamPort>, _>(Box::new(FakeDisplayStream { events }))
                 })
             }
 
@@ -2081,17 +1818,20 @@ mod tests {
 
         // 1. DecideOperationApproval
         let decided = client
-            .decide_operation_approval("op-42", OperationApprovalDecisionKind::Approve)
+            .decide_operation_approval(
+                &ApprovalRequestId::from_static("op-42"),
+                OperationApprovalDecisionKind::Approve,
+            )
             .await
             .unwrap();
-        assert_eq!(decided.id, "op-42");
+        assert_eq!(decided.id.as_str(), "op-42");
         assert_eq!(decided.state, OperationApprovalStateKind::Approved);
         assert_eq!(decided.decided_by.as_deref(), Some("desktop"));
 
         // 2. StreamInboxDisplay
         let mut display_stream = client
             .stream_inbox_display(Some(InboxCursorInfo {
-                id: String::from("disp-0"),
+                id: sigo_types::id::InboxCursorId::from_static("disp-0"),
                 seq: 1,
             }))
             .await
@@ -2128,8 +1868,8 @@ mod tests {
         };
         let entered = client
             .enter_worktree(
-                "core-1",
-                "sp-1",
+                &CoreId::from_static("core-1"),
+                &SpaceId::from_static("sp-1"),
                 &source,
                 &EnterWorktreeChoice::Branch {
                     branch: String::from("feat/sigo-1102"),
@@ -2138,14 +1878,17 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(entered.space_id, "sp-new");
+        assert_eq!(entered.space_id.as_str(), "sp-new");
         assert_eq!(entered.checkout, "/repo/.worktrees/feat-1102");
         let recorded = recorded_branch.lock().unwrap().clone().unwrap();
         assert_eq!(recorded.0, "feat/sigo-1102");
         assert_eq!(recorded.1, expected_plan);
 
         // 4. GetAgentAvailability
-        let avail = client.get_agent_availability("core-1").await.unwrap();
+        let avail = client
+            .get_agent_availability(&CoreId::from_static("core-1"))
+            .await
+            .unwrap();
         assert_eq!(avail.claude, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.codex, AgentPresetAvailabilityInfo::Available);
         assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Missing);

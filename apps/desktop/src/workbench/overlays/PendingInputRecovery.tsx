@@ -7,7 +7,7 @@ type RecoveryAction = "copyPendingInput" | "discardPendingInput";
 type ResolveRecovery = (action: RecoveryAction, recoveryId: string) => Promise<unknown>;
 
 const resolveRecovery: ResolveRecovery = (type, recoveryId) =>
-  SigoLayout.dispatch(JSON.stringify({ type, recoveryId }));
+  SigoLayout.dispatch({ type, recoveryId });
 
 interface PendingInputRecoveryProps {
   readonly layout: Accessor<LayoutShellSnapshot>;

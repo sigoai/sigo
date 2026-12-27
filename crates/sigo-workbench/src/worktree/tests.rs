@@ -173,13 +173,10 @@ fn parses_agent_availability_probe_output() {
         "sigo-host-runtime:opencode\trelative/path\tready\t0.1.0\n",
     );
     let parsed = parse_agent_availability_output(sample);
-    assert_eq!(parsed.claude, AgentPresetAvailability::Available as i32);
-    assert_eq!(parsed.codex, AgentPresetAvailability::Missing as i32);
-    assert_eq!(
-        parsed.antigravity,
-        AgentPresetAvailability::Available as i32
-    );
-    assert_eq!(parsed.opencode, AgentPresetAvailability::Missing as i32);
+    assert_eq!(parsed.claude, AgentPresetAvailability::Available);
+    assert_eq!(parsed.codex, AgentPresetAvailability::Missing);
+    assert_eq!(parsed.antigravity, AgentPresetAvailability::Available);
+    assert_eq!(parsed.opencode, AgentPresetAvailability::Missing);
 }
 
 #[tokio::test]
@@ -218,7 +215,9 @@ async fn scratch_root_resolves_git_toplevel_and_plain_dir() {
 
 #[test]
 fn deterministic_worktree_intent_id_matches_ts_uuid_v8_shape() {
-    let id = deterministic_worktree_intent_id("core-1", "/repo/.git", "/repo");
+    let id = deterministic_worktree_intent_id(&"core-1".parse().unwrap(), "/repo/.git", "/repo")
+        .unwrap()
+        .into_inner();
     assert_eq!(id.len(), 36);
     assert!(Uuid::parse_str(&id).is_ok());
     assert_eq!(&id[14..15], "8");
@@ -243,7 +242,7 @@ async fn scratch_root_matches_files_local_root_rule() {
             .await
             .expect("scratch root");
         let (_cancel_tx, mut cancel) = watch::channel(false);
-        let files = sigo_host_core::resolve_local_root_path(&cwd, GIT_READ_TIMEOUT, &mut cancel)
+        let files = sigo_git::resolve_local_root_path(&cwd, GIT_READ_TIMEOUT, &mut cancel)
             .await
             .expect("files resolver")
             .expect("files root");
@@ -435,7 +434,7 @@ async fn a_branch_with_missing_files_is_refused_with_the_next_step() {
     .await
     .unwrap_err();
     assert!(!marker.exists(), "the transport command ran");
-    assert_eq!(refused.domain_code, codes::WORKTREE_FAILED);
+    assert_eq!(refused.code, codes::WORKTREE_FAILED);
     assert!(
         refused.message.contains("git checkout"),
         "{}",

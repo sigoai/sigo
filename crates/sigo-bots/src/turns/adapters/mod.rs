@@ -1,6 +1,7 @@
 //! Coding-plan CLI subprocess adapters (`claude-agent-sdk`, `codex-app-server`,
 //! `antigravity-acp`), turn supervision deadlines, error classification, and ephemeral loopback
 //! MCP bridge (ADR-0032, ADR-0057, ADR-0072, SIGO-869).
+use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 
 pub(crate) mod antigravity;
 pub(crate) mod claude;
@@ -10,7 +11,6 @@ pub(crate) mod mcp_bridge;
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -25,7 +25,7 @@ use self::claude::{
     ClaudeStreamDecoder, MAX_CLAUDE_EVENT_BYTES, build_claude_args, extract_claude_assistant_text,
 };
 use self::codex::build_codex_args;
-use self::mcp_bridge::{CliMcpBridge, McpToolExecutor};
+use self::mcp_bridge::CliMcpBridge;
 use crate::turns::provider::{
     BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
     ProviderStreamEvent,
@@ -102,7 +102,7 @@ pub(crate) fn format_prompt_payload(
             "assistant" => parts.push(format!("[Assistant]: {}", msg.text)),
             _ => {
                 let name = msg.tool_name.as_deref().unwrap_or("tool");
-                let call_id = msg.tool_call_id.as_deref().unwrap_or("");
+                let call_id = msg.tool_call_id.as_ref().map_or("", |id| id.as_str());
                 parts.push(format!("[ToolResult {name} ({call_id})]: {}", msg.text));
             }
         }
@@ -110,8 +110,8 @@ pub(crate) fn format_prompt_payload(
     parts.join("\n\n")
 }
 
-pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &str) -> bool {
-    let norm = model_id.trim().to_ascii_lowercase();
+pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) -> bool {
+    let norm = model_id.as_str().trim().to_ascii_lowercase();
     if norm.is_empty() || norm == "default" {
         return true;
     }
@@ -131,10 +131,10 @@ pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &str) -> boo
 
 pub(crate) fn build_cli_args(
     adapter: &str,
-    model_id: &str,
+    model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
-    cli_session_id: Option<&str>,
+    cli_session_id: Option<&CliSessionId>,
     mcp_config_path: Option<&Path>,
     prompt: &str,
 ) -> Vec<String> {
@@ -270,23 +270,317 @@ fn classify_error_code(msg: &str) -> (&'static str, bool) {
     }
 }
 
+#[derive(Default)]
+struct CliOutput {
+    accumulated_text: String,
+    tool_calls: Vec<ModelToolCall>,
+    captured_session_id: Option<CliSessionId>,
+    captured_usage: Option<CliTurnUsage>,
+    saw_first_content_event: bool,
+    saw_claude_partial: bool,
+    terminal_error: Option<(&'static str, String, bool, Option<i64>)>,
+    terminal_done: bool,
+    claude: ClaudeStreamDecoder,
+}
+
+impl CliOutput {
+    async fn accept_antigravity(
+        &mut self,
+        obj: &Value,
+        event_tx: &mpsc::Sender<ProviderStreamEvent>,
+    ) -> bool {
+        // Antigravity (`agy --output-format stream-json`) envelope format: `{ event: ... }`.
+        if let Some(agy_event) = obj.get("event").and_then(Value::as_str) {
+            if agy_event == "step_update" {
+                if let Some(step) = obj.get("step_update") {
+                    let step_type = step.get("step_type").and_then(Value::as_str).unwrap_or("");
+                    if step_type == "agent_response"
+                        && let Some(delta) = step.get("text_delta").and_then(Value::as_str)
+                        && !delta.is_empty()
+                    {
+                        self.saw_first_content_event = true;
+                        self.accumulated_text.push_str(delta);
+                        let _ = event_tx
+                            .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
+                            .await;
+                    } else if step_type == "thinking" {
+                        self.saw_first_content_event = true;
+                        let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
+                    }
+                }
+                return true;
+            }
+            if agy_event == "result" {
+                if let Some(res) = obj.get("result") {
+                    if let Some(cid) = res.get("conversation_id").and_then(Value::as_str)
+                        && !cid.is_empty()
+                    {
+                        self.captured_session_id = cid.parse().ok();
+                    }
+                    let status = res
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("SUCCESS");
+                    if status == "SUCCESS" {
+                        if self.accumulated_text.is_empty()
+                            && let Some(resp_text) = res.get("response").and_then(Value::as_str)
+                            && !resp_text.is_empty()
+                        {
+                            self.accumulated_text.push_str(resp_text);
+                            let _ = event_tx
+                                .send(ProviderStreamEvent::TextDelta(resp_text.to_owned()))
+                                .await;
+                        }
+                        if let Some(usage) = parse_usage_object(res.get("usage")) {
+                            self.captured_usage = Some(usage);
+                        }
+                        self.saw_first_content_event = true;
+                        self.terminal_done = true;
+                    } else {
+                        let msg = res
+                            .get("error")
+                            .or_else(|| res.get("response"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("Antigravity CLI failed")
+                            .to_owned();
+                        let (code, quota) = classify_error_code(&msg);
+                        let resets_at = parse_resets_at(res).or_else(|| parse_resets_at(obj));
+                        self.terminal_error = Some((code, msg, quota, resets_at));
+                    }
+                }
+                return true;
+            }
+            if agy_event == "init" {
+                if let Some(cid) = obj
+                    .get("init")
+                    .and_then(|i| i.get("conversation_id"))
+                    .and_then(Value::as_str)
+                    && !cid.is_empty()
+                {
+                    self.captured_session_id = cid.parse().ok();
+                }
+                return true;
+            }
+        }
+
+        false
+    }
+
+    async fn accept_event(
+        &mut self,
+        obj: &Value,
+        is_claude: bool,
+        allowed_tool_names: &HashSet<&str>,
+        event_tx: &mpsc::Sender<ProviderStreamEvent>,
+    ) -> bool {
+        let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        if matches!(ev_type, "system" | "thread.started" | "turn.started") {
+            return true;
+        }
+        if is_claude
+            && obj
+                .get("parent_tool_use_id")
+                .and_then(Value::as_str)
+                .is_some()
+        {
+            return true;
+        }
+
+        if is_claude && ev_type == "stream_event" {
+            self.saw_claude_partial = true;
+            if let Some(ev) = self.claude.take_partial(obj) {
+                self.saw_first_content_event = true;
+                if let ProviderStreamEvent::TextDelta(ref d) = ev {
+                    self.accumulated_text.push_str(d);
+                }
+                let _ = event_tx.send(ev).await;
+            }
+            return true;
+        }
+        if is_claude && ev_type == "user" {
+            for ev in self.claude.take_user(obj) {
+                self.saw_first_content_event = true;
+                let _ = event_tx.send(ev).await;
+            }
+            return true;
+        }
+
+        match ev_type {
+            "text_delta" => {
+                if let Some(delta) = obj.get("delta").and_then(Value::as_str)
+                    && !delta.is_empty()
+                {
+                    self.saw_first_content_event = true;
+                    self.accumulated_text.push_str(delta);
+                    let _ = event_tx
+                        .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
+                        .await;
+                }
+            }
+            "assistant" => {
+                if obj.get("is_api_error_message").and_then(Value::as_bool) == Some(true)
+                    || obj.get("error").and_then(Value::as_str).is_some()
+                {
+                    let msg = extract_claude_assistant_text(obj)
+                        .or_else(|| {
+                            obj.get("error")
+                                .and_then(Value::as_str)
+                                .map(ToOwned::to_owned)
+                        })
+                        .unwrap_or_else(|| "CLI assistant error".to_owned());
+                    let (code, quota) = classify_error_code(&msg);
+                    self.terminal_error = Some((code, msg, quota, parse_resets_at(obj)));
+                    return true;
+                }
+                if is_claude {
+                    for ev in self.claude.take_assistant(obj) {
+                        self.saw_first_content_event = true;
+                        if let ProviderStreamEvent::TextDelta(ref d) = ev {
+                            self.accumulated_text.push_str(d);
+                        }
+                        let _ = event_tx.send(ev).await;
+                    }
+                } else if let Some(text) = extract_claude_assistant_text(obj)
+                    && !text.is_empty()
+                {
+                    self.saw_first_content_event = true;
+                    self.accumulated_text.push_str(&text);
+                    let _ = event_tx.send(ProviderStreamEvent::TextDelta(text)).await;
+                }
+            }
+            "item.started" => {
+                if let Some(item) = obj.get("item")
+                    && item.get("type").and_then(Value::as_str) == Some("reasoning")
+                {
+                    self.saw_first_content_event = true;
+                    let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
+                }
+            }
+            "item.completed" => {
+                if let Some(item) = obj.get("item") {
+                    let item_type = item.get("type").and_then(Value::as_str).unwrap_or("");
+                    if item_type == "agent_message"
+                        && let Some(text) = item.get("text").and_then(Value::as_str)
+                    {
+                        self.saw_first_content_event = true;
+                        self.accumulated_text.push_str(text);
+                        let _ = event_tx
+                            .send(ProviderStreamEvent::TextDelta(text.to_owned()))
+                            .await;
+                    } else if item_type == "reasoning" {
+                        self.saw_first_content_event = true;
+                        let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
+                    }
+                }
+            }
+            "tool_call" => {
+                if let Some((call_id, name)) = native_tool_ids(obj) {
+                    if !allowed_tool_names.is_empty() && !allowed_tool_names.contains(name) {
+                        self.terminal_error = Some((
+                            "model_error",
+                            format!("Disallowed native tool \"{name}\" blocked on Bot brain path."),
+                            false,
+                            None,
+                        ));
+                        return false;
+                    }
+                    self.saw_first_content_event = true;
+                    let arguments = obj
+                        .get("arguments")
+                        .cloned()
+                        .filter(Value::is_object)
+                        .unwrap_or_else(|| serde_json::json!({}));
+                    self.tool_calls.push(ModelToolCall {
+                        id: call_id,
+                        name: name.to_owned(),
+                        arguments,
+                    });
+                }
+            }
+            "turn.completed" => {
+                if let Some(usage) = parse_usage_object(obj.get("usage")) {
+                    self.captured_usage = Some(usage);
+                }
+                self.saw_first_content_event = true;
+                self.terminal_done = true;
+            }
+            "turn.failed" => {
+                let msg = obj
+                    .get("error")
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Codex turn failed")
+                    .to_owned();
+                let (code, quota) = classify_error_code(&msg);
+                let resets_at = obj
+                    .get("error")
+                    .and_then(parse_resets_at)
+                    .or_else(|| parse_resets_at(obj));
+                self.terminal_error = Some((code, msg, quota, resets_at));
+            }
+            "result" => {
+                if obj.get("is_error").and_then(Value::as_bool) == Some(true) {
+                    let msg = obj
+                        .get("result")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned)
+                        .or_else(|| {
+                            obj.get("errors").and_then(Value::as_array).map(|arr| {
+                                arr.iter()
+                                    .filter_map(Value::as_str)
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            })
+                        })
+                        .unwrap_or_else(|| "CLI provider error".to_owned());
+                    let (code, quota) = classify_error_code(&msg);
+                    self.terminal_error = Some((code, msg, quota, parse_resets_at(obj)));
+                } else {
+                    if self.accumulated_text.is_empty()
+                        && let Some(res_text) = obj.get("result").and_then(Value::as_str)
+                        && !res_text.is_empty()
+                    {
+                        self.accumulated_text.push_str(res_text);
+                        let _ = event_tx
+                            .send(ProviderStreamEvent::TextDelta(res_text.to_owned()))
+                            .await;
+                    }
+                    if let Some(usage) = parse_usage_object(obj.get("usage")) {
+                        self.captured_usage = Some(usage);
+                    }
+                    self.saw_first_content_event = true;
+                    self.terminal_done = true;
+                }
+            }
+            "error" => {
+                let msg = obj
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("CLI provider error")
+                    .to_owned();
+                let resets_at = parse_resets_at(obj);
+                let (code, quota) = classify_error_code(&msg);
+                self.terminal_error = Some((code, msg, quota, resets_at));
+            }
+            _ => {}
+        }
+        true
+    }
+}
+
 /// Runs one supervised Coding plan CLI turn (`claude`, `codex`, `agy`), exposing declared tools
 /// through `CliMcpBridge`, enforcing first-event/idle deadlines, and streaming incremental events.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameter struct waits for a second use"
-)]
 pub(crate) async fn invoke_coding_plan_cli(
     req: &ProviderInvokeRequest,
     adapter: &str,
     executable_path: &str,
-    model_id: &str,
+    model_id: &ModelId,
     effort: Option<&str>,
-    deadlines: CliTurnDeadlines,
-    mcp_executor: Option<Arc<dyn McpToolExecutor>>,
-    event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
+    let deadlines = CliTurnDeadlines::from_env();
     let agent_name = agent_display_name(adapter).to_owned();
     let agent_label = Path::new(executable_path)
         .file_name()
@@ -298,7 +592,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     let mcp_bridge = if req.tools.is_empty() {
         None
     } else {
-        CliMcpBridge::start(req.tools.clone(), mcp_executor)
+        CliMcpBridge::start(req.tools.clone(), req.mcp_executor.clone())
             .await
             .ok()
     };
@@ -310,47 +604,12 @@ pub(crate) async fn invoke_coding_plan_cli(
         model_id,
         effort,
         req.mode_delta,
-        req.cli_session_id.as_deref(),
+        req.cli_session_id.as_ref(),
         mcp_bridge.as_ref().map(|b| b.config_path.as_path()),
         &prompt,
     );
 
-    let mut env = ModelAccessServiceState::login_shell_environment();
-    if let Some(parent) = Path::new(executable_path).parent().and_then(|p| p.to_str()) {
-        let base_path = env
-            .get("PATH")
-            .cloned()
-            .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
-        env.insert("PATH".to_owned(), format!("{parent}:{base_path}"));
-    }
-    env.insert("SIGO_BRAIN_MODE".to_owned(), "1".to_owned());
-    env.insert(
-        "SIGO_DISABLED_TOOLS".to_owned(),
-        DISABLED_NATIVE_TOOLS.to_owned(),
-    );
-    if let Some(ref bridge) = mcp_bridge {
-        env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
-        env.insert(
-            "SIGO_MCP_TOKEN".to_owned(),
-            bridge.token.expose_secret().to_owned(),
-        );
-        env.insert(
-            "SIGO_MCP_CONFIG".to_owned(),
-            bridge.config_path.to_string_lossy().into_owned(),
-        );
-    }
-
-    let mut cmd = Command::new(executable_path);
-    cmd.args(&args)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0);
-
+    let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(err) => {
@@ -392,18 +651,13 @@ pub(crate) async fn invoke_coding_plan_cli(
     }
 
     let stdout = child.stdout.take();
-    let mut accumulated_text = String::new();
-    let mut tool_calls: Vec<ModelToolCall> = Vec::new();
-    let mut captured_session_id = req.cli_session_id.clone();
-    let mut captured_usage: Option<CliTurnUsage> = None;
-    let mut saw_first_content_event = false;
-    let mut saw_claude_partial = false;
-    let mut terminal_error: Option<(&'static str, String, bool, Option<i64>)> = None;
-    let mut terminal_done = false;
+    let mut output = CliOutput {
+        captured_session_id: req.cli_session_id.clone(),
+        ..CliOutput::default()
+    };
     let mut aborted = *cancel_rx.borrow();
     let mut timed_out: Option<(&'static str, String)> = None;
     let is_claude = adapter == "claude-agent-sdk";
-    let mut claude = ClaudeStreamDecoder::default();
 
     if aborted {
         signal_child(child_pid, adapter);
@@ -414,7 +668,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         let mut line_buf = Vec::new();
         loop {
             line_buf.clear();
-            let wait_ms = if saw_first_content_event {
+            let wait_ms = if output.saw_first_content_event {
                 deadlines.idle_ms
             } else {
                 deadlines.first_event_ms
@@ -426,7 +680,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                     break;
                 }
                 () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {
-                    let is_idle = saw_first_content_event;
+                    let is_idle = output.saw_first_content_event;
                     let code = if is_idle { "idle_timeout" } else { "first_event_timeout" };
                     timed_out = Some((code, deadline_message(is_idle, wait_ms)));
                     signal_child(child_pid, adapter);
@@ -441,7 +695,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                 Ok(n) => n,
             };
             if is_claude && n > MAX_CLAUDE_EVENT_BYTES {
-                terminal_error = Some((
+                output.terminal_error = Some((
                     "model_error",
                     "Claude CLI produced an invalid or oversized stream event.".to_owned(),
                     false,
@@ -457,7 +711,7 @@ pub(crate) async fn invoke_coding_plan_cli(
             }
             let Ok(obj) = serde_json::from_str::<Value>(trimmed) else {
                 if is_claude {
-                    terminal_error = Some((
+                    output.terminal_error = Some((
                         "model_error",
                         "Claude CLI produced an invalid or oversized stream event.".to_owned(),
                         false,
@@ -466,9 +720,11 @@ pub(crate) async fn invoke_coding_plan_cli(
                     let _ = child.start_kill();
                     break;
                 }
-                saw_first_content_event = true;
-                accumulated_text.push_str(trimmed);
-                let _ = event_tx.send(ProviderStreamEvent::TextDelta(trimmed.to_owned()));
+                output.saw_first_content_event = true;
+                output.accumulated_text.push_str(trimmed);
+                let _ = event_tx
+                    .send(ProviderStreamEvent::TextDelta(trimmed.to_owned()))
+                    .await;
                 continue;
             };
 
@@ -480,279 +736,24 @@ pub(crate) async fn invoke_coding_plan_cli(
                 .and_then(Value::as_str)
                 && !sid.is_empty()
             {
-                captured_session_id = Some(sid.to_owned());
+                output.captured_session_id = sid.parse().ok();
             }
-
-            // Antigravity (`agy --output-format stream-json`) envelope format: `{ event: ... }`.
-            if let Some(agy_event) = obj.get("event").and_then(Value::as_str) {
-                if agy_event == "step_update" {
-                    if let Some(step) = obj.get("step_update") {
-                        let step_type = step.get("step_type").and_then(Value::as_str).unwrap_or("");
-                        if step_type == "agent_response"
-                            && let Some(delta) = step.get("text_delta").and_then(Value::as_str)
-                            && !delta.is_empty()
-                        {
-                            saw_first_content_event = true;
-                            accumulated_text.push_str(delta);
-                            let _ = event_tx.send(ProviderStreamEvent::TextDelta(delta.to_owned()));
-                        } else if step_type == "thinking" {
-                            saw_first_content_event = true;
-                            let _ = event_tx.send(ProviderStreamEvent::Thinking);
-                        }
-                    }
-                    continue;
-                }
-                if agy_event == "result" {
-                    if let Some(res) = obj.get("result") {
-                        if let Some(cid) = res.get("conversation_id").and_then(Value::as_str)
-                            && !cid.is_empty()
-                        {
-                            captured_session_id = Some(cid.to_owned());
-                        }
-                        let status = res
-                            .get("status")
-                            .and_then(Value::as_str)
-                            .unwrap_or("SUCCESS");
-                        if status == "SUCCESS" {
-                            if accumulated_text.is_empty()
-                                && let Some(resp_text) = res.get("response").and_then(Value::as_str)
-                                && !resp_text.is_empty()
-                            {
-                                accumulated_text.push_str(resp_text);
-                                let _ = event_tx
-                                    .send(ProviderStreamEvent::TextDelta(resp_text.to_owned()));
-                            }
-                            if let Some(usage) = parse_usage_object(res.get("usage")) {
-                                captured_usage = Some(usage);
-                            }
-                            saw_first_content_event = true;
-                            terminal_done = true;
-                        } else {
-                            let msg = res
-                                .get("error")
-                                .or_else(|| res.get("response"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("Antigravity CLI failed")
-                                .to_owned();
-                            let (code, quota) = classify_error_code(&msg);
-                            let resets_at = parse_resets_at(res).or_else(|| parse_resets_at(&obj));
-                            terminal_error = Some((code, msg, quota, resets_at));
-                        }
-                    }
-                    continue;
-                }
-                if agy_event == "init" {
-                    if let Some(cid) = obj
-                        .get("init")
-                        .and_then(|i| i.get("conversation_id"))
-                        .and_then(Value::as_str)
-                        && !cid.is_empty()
-                    {
-                        captured_session_id = Some(cid.to_owned());
-                    }
-                    continue;
-                }
-            }
-
-            let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
-            if matches!(ev_type, "system" | "thread.started" | "turn.started") {
+            if output.accept_antigravity(&obj, &event_tx).await {
                 continue;
             }
-            if is_claude
-                && obj
-                    .get("parent_tool_use_id")
-                    .and_then(Value::as_str)
-                    .is_some()
+            if !output
+                .accept_event(&obj, is_claude, &allowed_tool_names, &event_tx)
+                .await
             {
-                continue;
-            }
-
-            if is_claude && ev_type == "stream_event" {
-                saw_claude_partial = true;
-                if let Some(ev) = claude.take_partial(&obj) {
-                    saw_first_content_event = true;
-                    if let ProviderStreamEvent::TextDelta(ref d) = ev {
-                        accumulated_text.push_str(d);
-                    }
-                    let _ = event_tx.send(ev);
-                }
-                continue;
-            }
-            if is_claude && ev_type == "user" {
-                for ev in claude.take_user(&obj) {
-                    saw_first_content_event = true;
-                    let _ = event_tx.send(ev);
-                }
-                continue;
-            }
-
-            match ev_type {
-                "text_delta" => {
-                    if let Some(delta) = obj.get("delta").and_then(Value::as_str)
-                        && !delta.is_empty()
-                    {
-                        saw_first_content_event = true;
-                        accumulated_text.push_str(delta);
-                        let _ = event_tx.send(ProviderStreamEvent::TextDelta(delta.to_owned()));
-                    }
-                }
-                "assistant" => {
-                    if obj.get("is_api_error_message").and_then(Value::as_bool) == Some(true)
-                        || obj.get("error").and_then(Value::as_str).is_some()
-                    {
-                        let msg = extract_claude_assistant_text(&obj)
-                            .or_else(|| {
-                                obj.get("error")
-                                    .and_then(Value::as_str)
-                                    .map(ToOwned::to_owned)
-                            })
-                            .unwrap_or_else(|| "CLI assistant error".to_owned());
-                        let (code, quota) = classify_error_code(&msg);
-                        terminal_error = Some((code, msg, quota, parse_resets_at(&obj)));
-                        continue;
-                    }
-                    if is_claude {
-                        for ev in claude.take_assistant(&obj) {
-                            saw_first_content_event = true;
-                            if let ProviderStreamEvent::TextDelta(ref d) = ev {
-                                accumulated_text.push_str(d);
-                            }
-                            let _ = event_tx.send(ev);
-                        }
-                    } else if let Some(text) = extract_claude_assistant_text(&obj)
-                        && !text.is_empty()
-                    {
-                        saw_first_content_event = true;
-                        accumulated_text.push_str(&text);
-                        let _ = event_tx.send(ProviderStreamEvent::TextDelta(text));
-                    }
-                }
-                "item.started" => {
-                    if let Some(item) = obj.get("item")
-                        && item.get("type").and_then(Value::as_str) == Some("reasoning")
-                    {
-                        saw_first_content_event = true;
-                        let _ = event_tx.send(ProviderStreamEvent::Thinking);
-                    }
-                }
-                "item.completed" => {
-                    if let Some(item) = obj.get("item") {
-                        let item_type = item.get("type").and_then(Value::as_str).unwrap_or("");
-                        if item_type == "agent_message"
-                            && let Some(text) = item.get("text").and_then(Value::as_str)
-                        {
-                            saw_first_content_event = true;
-                            accumulated_text.push_str(text);
-                            let _ = event_tx.send(ProviderStreamEvent::TextDelta(text.to_owned()));
-                        } else if item_type == "reasoning" {
-                            saw_first_content_event = true;
-                            let _ = event_tx.send(ProviderStreamEvent::Thinking);
-                        }
-                    }
-                }
-                "tool_call" => {
-                    if let (Some(id), Some(name)) = (
-                        obj.get("id").and_then(Value::as_str),
-                        obj.get("name").and_then(Value::as_str),
-                    ) {
-                        if !allowed_tool_names.is_empty() && !allowed_tool_names.contains(name) {
-                            terminal_error = Some((
-                                "model_error",
-                                format!(
-                                    "Disallowed native tool \"{name}\" blocked on Bot brain path."
-                                ),
-                                false,
-                                None,
-                            ));
-                            let _ = child.start_kill();
-                            break;
-                        }
-                        saw_first_content_event = true;
-                        let arguments = obj
-                            .get("arguments")
-                            .cloned()
-                            .filter(Value::is_object)
-                            .unwrap_or_else(|| serde_json::json!({}));
-                        tool_calls.push(ModelToolCall {
-                            id: id.to_owned(),
-                            name: name.to_owned(),
-                            arguments,
-                        });
-                    }
-                }
-                "turn.completed" => {
-                    if let Some(usage) = parse_usage_object(obj.get("usage")) {
-                        captured_usage = Some(usage);
-                    }
-                    saw_first_content_event = true;
-                    terminal_done = true;
-                }
-                "turn.failed" => {
-                    let msg = obj
-                        .get("error")
-                        .and_then(|e| e.get("message"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("Codex turn failed")
-                        .to_owned();
-                    let (code, quota) = classify_error_code(&msg);
-                    let resets_at = obj
-                        .get("error")
-                        .and_then(parse_resets_at)
-                        .or_else(|| parse_resets_at(&obj));
-                    terminal_error = Some((code, msg, quota, resets_at));
-                }
-                "result" => {
-                    if obj.get("is_error").and_then(Value::as_bool) == Some(true) {
-                        let msg = obj
-                            .get("result")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                            .map(ToOwned::to_owned)
-                            .or_else(|| {
-                                obj.get("errors").and_then(Value::as_array).map(|arr| {
-                                    arr.iter()
-                                        .filter_map(Value::as_str)
-                                        .collect::<Vec<_>>()
-                                        .join("\n")
-                                })
-                            })
-                            .unwrap_or_else(|| "CLI provider error".to_owned());
-                        let (code, quota) = classify_error_code(&msg);
-                        terminal_error = Some((code, msg, quota, parse_resets_at(&obj)));
-                    } else {
-                        if accumulated_text.is_empty()
-                            && let Some(res_text) = obj.get("result").and_then(Value::as_str)
-                            && !res_text.is_empty()
-                        {
-                            accumulated_text.push_str(res_text);
-                            let _ =
-                                event_tx.send(ProviderStreamEvent::TextDelta(res_text.to_owned()));
-                        }
-                        if let Some(usage) = parse_usage_object(obj.get("usage")) {
-                            captured_usage = Some(usage);
-                        }
-                        saw_first_content_event = true;
-                        terminal_done = true;
-                    }
-                }
-                "error" => {
-                    let msg = obj
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("CLI provider error")
-                        .to_owned();
-                    let resets_at = parse_resets_at(&obj);
-                    let (code, quota) = classify_error_code(&msg);
-                    terminal_error = Some((code, msg, quota, resets_at));
-                }
-                _ => {}
+                let _ = child.start_kill();
+                break;
             }
         }
     }
 
     if is_claude {
-        for ev in claude.finish_tools() {
-            let _ = event_tx.send(ev);
+        for ev in output.claude.finish_tools() {
+            let _ = event_tx.send(ev).await;
         }
     }
 
@@ -782,106 +783,205 @@ pub(crate) async fn invoke_coding_plan_cli(
         b.close();
     }
 
-    if aborted || *cancel_rx.borrow() {
-        return ProviderStepOutcome::Aborted {
-            partial_text: accumulated_text,
-        };
+    output.finish(
+        req,
+        adapter,
+        CliExit {
+            agent_name,
+            agent_label,
+            stderr_text,
+            exit_code: status.and_then(|s| s.code()),
+            timed_out,
+            aborted: aborted || *cancel_rx.borrow(),
+        },
+    )
+}
+
+struct CliExit {
+    agent_name: String,
+    agent_label: String,
+    stderr_text: String,
+    exit_code: Option<i32>,
+    timed_out: Option<(&'static str, String)>,
+    aborted: bool,
+}
+
+impl CliOutput {
+    fn finish(
+        self,
+        req: &ProviderInvokeRequest,
+        adapter: &str,
+        exit: CliExit,
+    ) -> ProviderStepOutcome {
+        let CliExit {
+            agent_name,
+            agent_label,
+            stderr_text,
+            exit_code,
+            timed_out,
+            aborted,
+        } = exit;
+        let CliOutput {
+            accumulated_text,
+            tool_calls,
+            captured_session_id,
+            captured_usage,
+            saw_claude_partial,
+            saw_first_content_event,
+            terminal_error,
+            terminal_done,
+            ..
+        } = self;
+        if aborted {
+            return ProviderStepOutcome::Aborted {
+                partial_text: accumulated_text,
+            };
+        }
+
+        let output_tail: Vec<String> = stderr_text
+            .lines()
+            .map(str::trim_end)
+            .filter(|l| !l.is_empty())
+            .rev()
+            .take(STDERR_TAIL_LINES)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(ToOwned::to_owned)
+            .collect();
+
+        if let Some((code, msg)) = timed_out {
+            return ProviderStepOutcome::Failed(ProviderFailure {
+                failure_code: code.to_owned(),
+                summary: msg,
+                agent_name: Some(agent_name),
+                agent_label: Some(agent_label),
+                output_tail,
+                is_quota_exhausted: false,
+                resets_at: None,
+            });
+        }
+
+        if let Some((code, msg, is_quota, resets_at)) = terminal_error {
+            return ProviderStepOutcome::Failed(ProviderFailure {
+                failure_code: code.to_owned(),
+                summary: msg,
+                agent_name: Some(agent_name),
+                agent_label: Some(agent_label),
+                output_tail,
+                is_quota_exhausted: is_quota,
+                resets_at,
+            });
+        }
+
+        if !terminal_done && exit_code.is_some_and(|c| c != 0) {
+            let code = exit_code.unwrap_or(1);
+            let when = if saw_first_content_event {
+                " mid-answer"
+            } else {
+                " before its first reply"
+            };
+            let quota = is_quota_text(&stderr_text);
+            let auth = !quota && is_auth_text(&stderr_text);
+            let failure_code = if quota {
+                "limit_reached"
+            } else if auth {
+                "auth_failed"
+            } else {
+                "process_exit"
+            };
+            return ProviderStepOutcome::Failed(ProviderFailure {
+                failure_code: failure_code.to_owned(),
+                summary: format!("{agent_name} exited with code {code}{when}."),
+                agent_name: Some(agent_name),
+                agent_label: Some(agent_label),
+                output_tail,
+                is_quota_exhausted: quota,
+                resets_at: None,
+            });
+        }
+
+        if !terminal_done && saw_claude_partial {
+            return ProviderStepOutcome::Failed(ProviderFailure {
+                failure_code: "model_error".to_owned(),
+                summary: "Claude CLI stream ended before its result.".to_owned(),
+                agent_name: Some(agent_name),
+                agent_label: Some(agent_label),
+                output_tail,
+                is_quota_exhausted: false,
+                resets_at: None,
+            });
+        }
+
+        if let Some(ref usage) = captured_usage {
+            tracing::debug!(
+                bot_id = %req.bot_id,
+                adapter,
+                mode_delta = req.mode_delta,
+                input_tokens = usage.input,
+                output_tokens = usage.output,
+                cache_read_tokens = ?usage.cache_read,
+                cache_write_tokens = ?usage.cache_write,
+                "Coding plan CLI turn completed"
+            );
+        }
+
+        ProviderStepOutcome::Completed {
+            text: accumulated_text,
+            tool_calls,
+            cli_session_id: captured_session_id,
+        }
     }
+}
 
-    let output_tail: Vec<String> = stderr_text
-        .lines()
-        .map(str::trim_end)
-        .filter(|l| !l.is_empty())
-        .rev()
-        .take(STDERR_TAIL_LINES)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .map(ToOwned::to_owned)
-        .collect();
-
-    if let Some((code, msg)) = timed_out {
-        return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: code.to_owned(),
-            summary: msg,
-            agent_name: Some(agent_name),
-            agent_label: Some(agent_label),
-            output_tail,
-            is_quota_exhausted: false,
-            resets_at: None,
-        });
+fn provider_command(
+    executable_path: &str,
+    args: &[String],
+    mcp_bridge: Option<&CliMcpBridge>,
+) -> Command {
+    let mut env = ModelAccessServiceState::login_shell_environment();
+    if let Some(parent) = Path::new(executable_path).parent().and_then(|p| p.to_str()) {
+        let base_path = env
+            .get("PATH")
+            .cloned()
+            .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
+        env.insert("PATH".to_owned(), format!("{parent}:{base_path}"));
     }
-
-    if let Some((code, msg, is_quota, resets_at)) = terminal_error {
-        return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: code.to_owned(),
-            summary: msg,
-            agent_name: Some(agent_name),
-            agent_label: Some(agent_label),
-            output_tail,
-            is_quota_exhausted: is_quota,
-            resets_at,
-        });
-    }
-
-    let exit_code = status.and_then(|s| s.code());
-    if !terminal_done && exit_code.is_some_and(|c| c != 0) {
-        let code = exit_code.unwrap_or(1);
-        let when = if saw_first_content_event {
-            " mid-answer"
-        } else {
-            " before its first reply"
-        };
-        let quota = is_quota_text(&stderr_text);
-        let auth = !quota && is_auth_text(&stderr_text);
-        let failure_code = if quota {
-            "limit_reached"
-        } else if auth {
-            "auth_failed"
-        } else {
-            "process_exit"
-        };
-        return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: failure_code.to_owned(),
-            summary: format!("{agent_name} exited with code {code}{when}."),
-            agent_name: Some(agent_name),
-            agent_label: Some(agent_label),
-            output_tail,
-            is_quota_exhausted: quota,
-            resets_at: None,
-        });
-    }
-
-    if !terminal_done && saw_claude_partial {
-        return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: "model_error".to_owned(),
-            summary: "Claude CLI stream ended before its result.".to_owned(),
-            agent_name: Some(agent_name),
-            agent_label: Some(agent_label),
-            output_tail,
-            is_quota_exhausted: false,
-            resets_at: None,
-        });
-    }
-
-    if let Some(ref usage) = captured_usage {
-        tracing::debug!(
-            bot_id = %req.bot_id,
-            adapter,
-            mode_delta = req.mode_delta,
-            input_tokens = usage.input,
-            output_tokens = usage.output,
-            cache_read_tokens = ?usage.cache_read,
-            cache_write_tokens = ?usage.cache_write,
-            "Coding plan CLI turn completed"
+    env.insert("SIGO_BRAIN_MODE".to_owned(), "1".to_owned());
+    env.insert(
+        "SIGO_DISABLED_TOOLS".to_owned(),
+        DISABLED_NATIVE_TOOLS.to_owned(),
+    );
+    if let Some(bridge) = mcp_bridge {
+        env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
+        env.insert(
+            "SIGO_MCP_TOKEN".to_owned(),
+            bridge.token.expose_secret().to_owned(),
+        );
+        env.insert(
+            "SIGO_MCP_CONFIG".to_owned(),
+            bridge.config_path.to_string_lossy().into_owned(),
         );
     }
 
-    ProviderStepOutcome::Completed {
-        text: accumulated_text,
-        tool_calls,
-        cli_session_id: captured_session_id,
-    }
+    let mut cmd = Command::new(executable_path);
+    cmd.args(args)
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+
+    cmd
+}
+
+fn native_tool_ids(value: &Value) -> Option<(ToolCallId, &str)> {
+    let call_id = value.get("id")?.as_str()?.parse().ok()?;
+    let name = value.get("name")?.as_str()?;
+    Some((call_id, name))
 }
 
 fn signal_child(pid: Option<u32>, adapter: &str) {

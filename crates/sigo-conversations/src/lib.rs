@@ -3,6 +3,7 @@
 
 mod adapter;
 mod agy;
+mod chat;
 mod chats;
 mod claude;
 mod codex;
@@ -22,8 +23,10 @@ mod paint;
 mod phase;
 mod ports;
 mod proc_files;
+mod proto;
 mod query;
 mod reader;
+mod rpc;
 mod screen;
 mod service;
 mod session;
@@ -31,6 +34,7 @@ mod session;
 mod tests;
 mod updates;
 mod words;
+mod worker;
 
 pub use adapter::{AdapterPaths, TerminalFacts};
 pub use chats::Chats;
@@ -41,8 +45,10 @@ pub use constants::{
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
 pub use ports::{
-    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, NativeCallerPane,
-    PortFuture, TerminalPort, resolve_claude_home, schema_plan,
+    AccessPort, CallerContextPort, ChatTerminal, InboxPort, InputFailure, NativeCallerInput,
+    NativeCallerPane, TerminalPort, resolve_claude_home, schema_plan,
 };
 pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
-pub use service::{caller_context, caller_conversation, conversation_id};
+pub use service::{
+    CallerContext, CallerConversation, caller_context, caller_conversation, conversation_id,
+};

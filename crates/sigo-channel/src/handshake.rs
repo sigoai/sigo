@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_types::id::EnvironmentId;
 use sigo_types::secret::SecretKey32;
 
 use crate::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
@@ -20,14 +21,14 @@ const INTENT_OFFSET: usize = POINT_SIZE + DEVICE_SIGNATURE_SIZE;
 /// Certified Environment static public key known to the initiator.
 #[derive(Debug, Clone)]
 pub struct EnvironmentKey {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub public_key: [u8; POINT_SIZE],
 }
 
 /// Environment static ECDH key pair held by the responder (Host daemon).
 #[derive(Debug, Clone)]
 pub struct StaticEnvironmentKey {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub public_key: [u8; POINT_SIZE],
     pub private_scalar: SecretKey32,
 }

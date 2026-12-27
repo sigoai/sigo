@@ -281,6 +281,7 @@ export function formatGithubOutputs(plan) {
 
 /** Lints the test clippy pass allows; see the comment on that pass. */
 const TEST_PASS_ALLOWS = [
+  "too_many_lines",
   "unwrap_used",
   "expect_used",
   "panic",

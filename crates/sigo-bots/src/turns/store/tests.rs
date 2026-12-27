@@ -15,11 +15,11 @@ fn test_msg(role: &str, text: &str) -> BrainMessage {
     }
 }
 
-fn seed_test_bot(store: &BotStore, bot_id: &str) {
+async fn seed_test_bot(store: &BotStore, bot_id: &str) {
     let _ = store
         .insert_bot_with_opening(InsertBotRecord {
-            id: bot_id.to_owned(),
-            environment_id: "env_test".to_owned(),
+            id: bot_id.parse().unwrap(),
+            environment_id: "env_test".parse().unwrap(),
             name: "CursorBot".to_owned(),
             preset: "blank".to_owned(),
             avatar_seed: 1,
@@ -29,18 +29,19 @@ fn seed_test_bot(store: &BotStore, bot_id: &str) {
             agent_driver: "claude-code".to_owned(),
             now_ms: 1_000,
             memory_note_count: 0,
-            notice_item_id: format!("item_n_{bot_id}"),
+            notice_item_id: format!("item_n_{bot_id}").parse().unwrap(),
             created_notice_text: "Created".to_owned(),
-            greeting_item_id: format!("item_g_{bot_id}"),
-            opening_turn_id: format!("turn_g_{bot_id}"),
+            greeting_item_id: format!("item_g_{bot_id}").parse().unwrap(),
+            opening_turn_id: format!("turn_g_{bot_id}").parse().unwrap(),
             opening_text: "Hello!".to_owned(),
             opening_preview: "Hello!".to_owned(),
         })
+        .await
         .unwrap();
 }
 
-#[test]
-fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
+#[tokio::test]
+async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let dir = std::env::temp_dir().join(format!("sigo-cursor-test-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
 
@@ -52,32 +53,33 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let sys_v1 = "<soul>\nBe concise.\n</soul>";
 
     {
-        let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-        seed_test_bot(&bot_store, "bot_1");
+        let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
+        seed_test_bot(&bot_store, "bot_1").await;
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
         let prefix_hash = compute_cli_cursor_prefix_hash(
             "claude-agent-sdk",
-            "claude-sonnet-4-5",
+            &"claude-sonnet-4-5".parse().unwrap(),
             sys_v1,
             &messages_turn1,
         );
         turn_store
             .upsert_cli_cursor(CliCursorRecord {
-                bot_id: "bot_1".to_owned(),
+                bot_id: "bot_1".parse().unwrap(),
                 adapter: "claude-agent-sdk".to_owned(),
                 compaction_epoch: 0,
-                cli_session_id: "sess_alpha".to_owned(),
+                cli_session_id: "sess_alpha".parse().unwrap(),
                 synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 2_000,
             })
+            .await
             .unwrap();
-        bot_store.close();
+        bot_store.close().await;
     }
 
     // Reopen SQLite store to simulate Runtime process restart.
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
     let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
     let mut messages_turn2 = messages_turn1.clone();
@@ -86,18 +88,19 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // 1. Exact 4-tuple match -> Resume at delta_start_index = 3.
     let res = turn_store
         .resolve_cli_cursor(
-            "bot_1",
+            &"bot_1".parse().unwrap(),
             "claude-agent-sdk",
-            "claude-sonnet-4-5",
+            &"claude-sonnet-4-5".parse().unwrap(),
             0,
             sys_v1,
             &messages_turn2,
         )
+        .await
         .unwrap();
     assert_eq!(
         res,
         CliCursorResolution::Resume {
-            cli_session_id: "sess_alpha".to_owned(),
+            cli_session_id: "sess_alpha".parse().unwrap(),
             delta_start_index: 3,
         }
     );
@@ -105,18 +108,20 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // 2. Switching model_id invalidates & deletes cursor -> Seed.
     let model_changed = turn_store
         .resolve_cli_cursor(
-            "bot_1",
+            &"bot_1".parse().unwrap(),
             "claude-agent-sdk",
-            "claude-opus-4-5",
+            &"claude-opus-4-5".parse().unwrap(),
             0,
             sys_v1,
             &messages_turn2,
         )
+        .await
         .unwrap();
     assert_eq!(model_changed, CliCursorResolution::Seed);
     assert!(
         turn_store
-            .get_cli_cursor("bot_1", "claude-agent-sdk", 0)
+            .get_cli_cursor(&"bot_1".parse().unwrap(), "claude-agent-sdk", 0)
+            .await
             .unwrap()
             .is_none()
     );
@@ -124,72 +129,81 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     // Re-save cursor to test prompt-change invalidation.
     let prefix_hash = compute_cli_cursor_prefix_hash(
         "claude-agent-sdk",
-        "claude-sonnet-4-5",
+        &"claude-sonnet-4-5".parse().unwrap(),
         sys_v1,
         &messages_turn1,
     );
     turn_store
         .upsert_cli_cursor(CliCursorRecord {
-            bot_id: "bot_1".to_owned(),
+            bot_id: "bot_1".parse().unwrap(),
             adapter: "claude-agent-sdk".to_owned(),
             compaction_epoch: 0,
-            cli_session_id: "sess_beta".to_owned(),
+            cli_session_id: "sess_beta".parse().unwrap(),
             synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
             prefix_hash,
             updated_at: 3_000,
         })
+        .await
         .unwrap();
 
     // 3. System prompt changed -> Seed & deleted.
     let prompt_changed = turn_store
         .resolve_cli_cursor(
-            "bot_1",
+            &"bot_1".parse().unwrap(),
             "claude-agent-sdk",
-            "claude-sonnet-4-5",
+            &"claude-sonnet-4-5".parse().unwrap(),
             0,
             "<soul>\nUpdated soul.\n</soul>",
             &messages_turn2,
         )
+        .await
         .unwrap();
     assert_eq!(prompt_changed, CliCursorResolution::Seed);
 
     // 4. Compaction epoch bump deletes prior epoch cursors atomically.
-    let prefix_hash =
-        compute_cli_cursor_prefix_hash("codex-app-server", "gpt-5-codex", sys_v1, &messages_turn1);
+    let prefix_hash = compute_cli_cursor_prefix_hash(
+        "codex-app-server",
+        &"gpt-5-codex".parse().unwrap(),
+        sys_v1,
+        &messages_turn1,
+    );
     turn_store
         .upsert_cli_cursor(CliCursorRecord {
-            bot_id: "bot_1".to_owned(),
+            bot_id: "bot_1".parse().unwrap(),
             adapter: "codex-app-server".to_owned(),
             compaction_epoch: 0,
-            cli_session_id: "thread_1".to_owned(),
+            cli_session_id: "thread_1".parse().unwrap(),
             synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
             prefix_hash,
             updated_at: 4_000,
         })
+        .await
         .unwrap();
     let checkpoint = turn_store
-        .start_clean_context("bot_1", 5_000)
+        .start_clean_context(&"bot_1".parse().unwrap(), 5_000)
+        .await
         .unwrap()
         .unwrap()
         .unwrap();
     assert_eq!(checkpoint.compaction_epoch, 1);
     assert!(
         turn_store
-            .get_cli_cursor("bot_1", "codex-app-server", 0)
+            .get_cli_cursor(&"bot_1".parse().unwrap(), "codex-app-server", 0)
+            .await
             .unwrap()
             .is_none()
     );
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
+async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
-            bot_id: "bot_1".to_owned(),
-            turn_id: turn_id.to_owned(),
-            operation_id: format!("op_{turn_id}"),
+            bot_id: "bot_1".parse().unwrap(),
+            turn_id: turn_id.parse().unwrap(),
+            operation_id: format!("op_{turn_id}").parse().unwrap(),
             display_text: "Look at this".to_owned(),
             prompt_text: "Look at this".to_owned(),
             steered_turn_id: None,
@@ -199,16 +213,21 @@ fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
             reply_to_title: None,
             now_ms,
         })
+        .await
         .unwrap()
         .unwrap();
 }
 
 /// Effects of an unapproved `bot_create_task` call without a command.
-fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
-    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
+async fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
+    let state = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
     let event = TurnEvent::ToolCall {
-        turn_id: turn_id.to_owned(),
-        call_id: format!("call_{turn_id}"),
+        turn_id: turn_id.parse().unwrap(),
+        call_id: format!("call_{turn_id}").parse().unwrap(),
         tool_name: "bot_create_task".to_owned(),
         effect: ToolEffect::OwnWrite,
         args: serde_json::json!({ "title": "Injected" }),
@@ -218,58 +237,78 @@ fn create_task_effects(store: &TurnStore, turn_id: &str) -> Vec<TurnEffect> {
     step(state, event, UnixMs(9_000)).unwrap().1
 }
 
-#[test]
-fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
+#[tokio::test]
+async fn a_settled_tainted_turn_parks_the_next_turns_own_write_until_a_clean_start() {
     let dir = std::env::temp_dir().join(format!("sigo-context-taint-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-    seed_test_bot(&bot_store, "bot_1");
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
 
-    insert_turn(&store, "turn_a", true, 2_000);
+    insert_turn(&store, "turn_a", true, 2_000).await;
     store
-        .settle_turn_done("bot_1", "turn_a", "Read it.", &[], 10, 2_010)
+        .settle_turn_done(
+            &"bot_1".parse().unwrap(),
+            &"turn_a".parse().unwrap(),
+            "Read it.",
+            &[],
+            10,
+            2_010,
+        )
+        .await
         .unwrap()
         .unwrap();
-    insert_turn(&store, "turn_b", false, 3_000);
+    insert_turn(&store, "turn_b", false, 3_000).await;
     assert!(matches!(
-        create_task_effects(&store, "turn_b").as_slice(),
+        create_task_effects(&store, "turn_b").await.as_slice(),
         [TurnEffect::ParkTurn { .. }]
     ));
 
     // The turn itself blocks a clean start until it ends.
     assert!(matches!(
-        store.start_clean_context("bot_1", 3_005).unwrap(),
+        store
+            .start_clean_context(&"bot_1".parse().unwrap(), 3_005)
+            .await
+            .unwrap(),
         Some(Err(TurnError::TurnNotSettled { .. }))
     ));
     store
-        .settle_turn_done("bot_1", "turn_b", "Done.", &[], 10, 3_010)
+        .settle_turn_done(
+            &"bot_1".parse().unwrap(),
+            &"turn_b".parse().unwrap(),
+            "Done.",
+            &[],
+            10,
+            3_010,
+        )
+        .await
         .unwrap()
         .unwrap();
     store
-        .start_clean_context("bot_1", 4_000)
+        .start_clean_context(&"bot_1".parse().unwrap(), 4_000)
+        .await
         .unwrap()
         .unwrap()
         .unwrap();
-    insert_turn(&store, "turn_c", false, 5_000);
+    insert_turn(&store, "turn_c", false, 5_000).await;
     assert!(matches!(
-        create_task_effects(&store, "turn_c").as_slice(),
+        create_task_effects(&store, "turn_c").await.as_slice(),
         [
             TurnEffect::RecordToolInFlight { .. },
             TurnEffect::ExecuteTool { tainted: false, .. }
         ]
     ));
 
-    bot_store.close();
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
+#[tokio::test]
+async fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     let dir = std::env::temp_dir().join(format!("sigo-old-run-card-{}", Uuid::new_v4()));
     ensure_private_dir(&dir).unwrap();
-    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
-    seed_test_bot(&bot_store, "bot_1");
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bot_store, "bot_1").await;
     let store = TurnStore::new(bot_store.sqlite().clone());
     // The card names the words of the agent; the command it wants to run was not stored.
     let payload = serde_json::json!({
@@ -278,7 +317,7 @@ fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
     });
     bot_store
         .sqlite()
-        .write(move |conn| {
+        .write_async(move |conn| {
             conn.execute(
                 "INSERT INTO bot_decision_cards
                     (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
@@ -287,18 +326,101 @@ fn an_open_run_approval_of_an_older_version_can_no_longer_be_approved() {
             )?;
             Ok(())
         })
+        .await
         .unwrap();
 
-    store.reconcile_on_startup(2_000, "Mac").unwrap();
+    store.reconcile_on_startup(2_000, "Mac").await.unwrap();
 
-    let state = store.load_bot_durable_state("bot_1").unwrap().unwrap();
-    let card = state.cards.iter().find(|card| card.id == "card_1").unwrap();
+    let state = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let card = state
+        .cards
+        .iter()
+        .find(|card| card.id.as_str() == "card_1")
+        .unwrap();
     assert_eq!(card.version, 2);
     let approve = serde_json::json!({ "decision": "approve", "fullTextOpened": true });
     assert!(validate_card_answer("guardrail", &card.payload, &approve).is_err());
     let decline = serde_json::json!({ "decision": "reject" });
     assert!(validate_card_answer("guardrail", &card.payload, &decline).is_ok());
 
-    bot_store.close();
+    bot_store.close().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn legacy_turn_and_card_ids_round_trip_without_changing_their_bytes() {
+    let dir = std::env::temp_dir().join(format!("sigo-turn-ids-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot_store = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bot_store, "bot_1").await;
+    let store = TurnStore::new(bot_store.sqlite().clone());
+    let sql = "INSERT INTO bot_turns
+        (id, bot_id, operation_id, kind, status, tainted, started_at, prompt_text, updated_at)
+        VALUES ('turn:7', 'bot_1', 'op:旧/7', 'user', 'running', 0, 1, 'Hello', 1)";
+    store
+        .sqlite()
+        .write_async(move |conn| {
+            conn.execute(sql, [])?;
+            conn.execute(
+                "INSERT INTO bot_decision_cards
+                (id, scope_id, kind, intent_hash, status, payload_json, created_at, updated_at)
+             VALUES ('card:旧/7', 'bot_1', 'question', 'i7', 'pending', ?1, 2, 3)",
+                [r#"{"taskId":"task:旧/7"}"#],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let card = store
+        .get_decision_card(&"card:旧/7".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let bytes = serde_json::to_string(&card).unwrap();
+    assert_eq!(
+        bytes,
+        r#"{"id":"card:旧/7","botId":"bot_1","taskId":"task:旧/7","kind":"question","status":"pending","version":1,"payload":{"taskId":"task:旧/7"},"createdAt":2,"updatedAt":3}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<DecisionCardView>(&bytes).unwrap(),
+        card
+    );
+
+    let state = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let (next, effects) = step(
+        state,
+        TurnEvent::CompactionRequired {
+            turn_id: "turn:7".parse().unwrap(),
+        },
+        UnixMs(4),
+    )
+    .unwrap();
+    for effect in &effects {
+        store.apply_turn_effect(effect).await.unwrap();
+    }
+    let reopened = store
+        .load_bot_durable_state(&"bot_1".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reopened, next);
+    let turn = store
+        .get_turn_by_operation_id(&"op:旧/7".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(turn.id.as_str(), "turn:7");
+    assert_eq!(turn.prompt_text.as_deref(), Some("Hello"));
+
+    bot_store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }

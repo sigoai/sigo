@@ -50,6 +50,7 @@ impl ControlRegistry {
         viewer: Viewer,
         runtime: ViewerRuntime,
     ) -> (Arc<TerminalControl>, DownstreamRecord) {
+        self.last_controls.initialize().await;
         loop {
             let (id, control) = self.get_or_spawn(reference);
             if let Some(record) = control.connect(viewer.clone(), runtime.clone()).await {
@@ -78,19 +79,24 @@ impl ControlRegistry {
     }
 
     /// Starts the group for a terminal whose control was held before a planned restart.
-    pub(crate) fn adopt(
+    pub(crate) async fn adopt(
         &self,
         reference: &TerminalReference,
         handed: HandedOverControl,
         pty: Option<PtyInstance>,
         now: Instant,
     ) {
+        self.last_controls.initialize().await;
         let mut groups = self.groups.lock_unpoisoned();
         if groups.contains_key(reference) {
             return;
         }
         let entry = self.spawn(reference, ControlCore::handed_over(handed, pty, now));
         groups.insert(reference.clone(), entry);
+    }
+
+    pub(crate) async fn flush(&self) {
+        self.last_controls.flush().await;
     }
 
     pub(crate) fn drain(&self) -> Vec<Arc<TerminalControl>> {
@@ -127,13 +133,8 @@ impl ControlRegistry {
         });
         let last_controls = Arc::clone(&self.last_controls);
         let terminal = reference.clone();
-        let tasks = self.tasks.clone();
         let on_control = Box::new(move |last: &LastControl| {
-            if last_controls.record(&terminal, last) {
-                // The Host daemon waits for its tasks before it stops, so the file is whole by then.
-                let last_controls = Arc::clone(&last_controls);
-                tasks.spawn_blocking(move || last_controls.write());
-            }
+            last_controls.record(&terminal, last);
         });
         let hooks = ActorHooks {
             on_control,

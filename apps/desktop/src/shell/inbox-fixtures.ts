@@ -4,8 +4,13 @@ export function makeFixtureInboxEntry({
   environmentId = "local",
   coreId = "core",
   terminalId = "t1",
+  muted = false,
+  snoozed = false,
+  pinned = false,
   ...over
-}: Partial<InboxEntrySliceVm & TerminalTargetVm>): InboxEntrySliceVm {
+}: Partial<
+  InboxEntrySliceVm & TerminalTargetVm & InboxEntrySliceVm["attention"]
+>): InboxEntrySliceVm {
   return {
     target: { kind: "terminal", environmentId, coreId, terminalId },
     botAvatar: null,
@@ -24,9 +29,7 @@ export function makeFixtureInboxEntry({
     parentTerminalId: null,
     depth: 0,
     unread: true,
-    muted: false,
-    snoozed: false,
-    pinned: false,
+    attention: { muted, snoozed, pinned },
     since: 0,
     turn: 1,
     request: null,

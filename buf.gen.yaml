@@ -5,6 +5,7 @@ inputs:
     exclude_paths:
       - proto/sigo/runtime
       - proto/sigo/desktop_bridge
+      - proto/sigo/handoff
 plugins:
   - local: protoc-gen-es
     out: packages/daemon-protocol/src/gen

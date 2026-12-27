@@ -3,10 +3,11 @@
 //!
 //! Zero external regex dependencies: all matchers are hand-written ASCII word-boundary and
 //! phrase scanners to keep the `sigo` binary well below the 15 MiB budget.
+use sigo_types::id::GuardrailRuleId;
 
+use crate::records::BotGuardrailRule;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sigo_protocol::bots::v1::BotGuardrailRule;
 use sigo_types::reveal::reveal_hidden_characters;
 
 use crate::approval_text::{ApprovalText, ApprovalTextTooLong, mark_unreadable};
@@ -156,7 +157,7 @@ pub(crate) struct RunAnswer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RunInterruptionDecision {
     Guardrail {
-        rule_id: String,
+        rule_id: GuardrailRuleId,
         rule_label: String,
         /// All that approving releases, or `None` when Sigo cannot show that.
         releases: Option<ApprovalText>,
@@ -523,11 +524,10 @@ pub(crate) fn evaluate_run_interruption(
             "signin_2fa" if matches_any(&matches_signin_2fa) => (None, rule.description.clone()),
             "merge_main" | "signin_2fa" => continue,
             "max_run_duration" => {
-                let limit_ms = if rule.has_max_duration_ms && rule.max_duration_ms > 0 {
-                    rule.max_duration_ms
-                } else {
-                    DEFAULT_MAX_RUN_DURATION_MS
-                };
+                let limit_ms = rule
+                    .max_duration_ms
+                    .filter(|duration| *duration > 0)
+                    .unwrap_or(DEFAULT_MAX_RUN_DURATION_MS);
                 if run_elapsed_ms < limit_ms {
                     continue;
                 }
@@ -540,15 +540,17 @@ pub(crate) fn evaluate_run_interruption(
                     ),
                 )
             }
-            _ if !rule.pattern.is_empty()
-                && matches_any(&|text| matches_custom_pattern(&rule.pattern, text)) =>
+            _ if rule.pattern.as_ref().is_some_and(|pattern| {
+                !pattern.is_empty() && matches_any(&|text| matches_custom_pattern(pattern, text))
+            }) =>
             {
                 (None, rule.description.clone())
             }
             _ => continue,
         };
+        let rule_id = rule.id.clone();
         return RunInterruptionDecision::Guardrail {
-            rule_id: rule.id.clone(),
+            rule_id,
             rule_label: rule.label.clone(),
             releases: released_by_approval(time_limit.as_deref(), prompt, request),
             detail,

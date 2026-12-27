@@ -77,11 +77,8 @@ impl ForegroundOutput for ForegroundAdapter<'_, '_> {
         Some(ReplicaCredentialProvider(Arc::new(reader)))
     }
 
-    fn register_remote_updater(
-        &self,
-        state_dir: &Path,
-    ) -> Option<sigo_host_core::RemoteUpdaterGuard> {
-        sigo_cli::update::maybe_register_remote_updater(state_dir)
+    fn remote_updater(&self, state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback> {
+        sigo_cli::update::remote_updater(state_dir)
     }
 
     fn degraded_probe(&self) -> sigo_daemon::DegradedProbe {
@@ -124,12 +121,8 @@ impl ProcessCommandRunner for ProcessRunner {
 /// Hidden `--internal-rehearse-migrations <copyDir>` upgrade rehearsal personality: aggregates
 /// every crate's `SchemaPlan` across the store copy and verifies integrity.
 fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
-    use sigo_host_core::{
-        ENVIRONMENT_SCHEMA_PLAN, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES,
-    };
-    use sigo_store::{
-        MigrationDrift, SqliteStore, StoreConfig, StoreError, verify_existing_wal_database,
-    };
+    use sigo_store::{MigrationDrift, StoreError, maintenance::Database};
+    use sigo_updater::{MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES};
 
     fn note_drift(store_name: &str, drift: &MigrationDrift) {
         output::error_line(format_args!(
@@ -154,48 +147,30 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
         ));
         return 1;
     }
-    let present: Vec<&str> = REHEARSED_SQLITE_STORES
+    let present: Vec<Database> = REHEARSED_SQLITE_STORES
         .iter()
         .copied()
-        .filter(|name| copy_dir.join(name).exists())
+        .filter(|db| copy_dir.join(db.filename()).exists())
         .collect();
     let total = present.len();
     let started = Instant::now();
 
-    for (idx, store_name) in present.iter().enumerate() {
+    for (idx, &database) in present.iter().enumerate() {
+        let store_name = database.filename();
         let path = copy_dir.join(store_name);
         let namespace = store_name.trim_end_matches(".sqlite");
-        let step_result: Result<(), StoreError> = match *store_name {
-            "environment.sqlite" => SqliteStore::open(
-                &path,
-                Some(&ENVIRONMENT_SCHEMA_PLAN),
-                StoreConfig::default(),
-            )
-            .map(|store| store.close()),
-            "bots.sqlite" => sigo_runtime::rehearse_bots_store(&path).map(|drifts| {
+        let step_result: Result<(), StoreError> = match database {
+            Database::Environment => sigo_environment_store::rehearse_store(copy_dir),
+            Database::Bots => sigo_runtime::rehearse_bots_store(&path).map(|drifts| {
                 for drift in &drifts {
                     note_drift(store_name, drift);
                 }
             }),
-            "workspace-replica.sqlite" => SqliteStore::open(
-                &path,
-                Some(sigo_workspace_replica::schema_plan()),
-                StoreConfig::default(),
-            )
-            .map(|store| store.close()),
-            "access.sqlite" => SqliteStore::open(
-                &path,
-                Some(sigo_access::schema_plan()),
-                StoreConfig::default(),
-            )
-            .map(|store| store.close()),
-            "inbox.sqlite" => {
-                let plan = sigo_inbox::schema_plan();
-                SqliteStore::open(&path, Some(&plan), StoreConfig::default())
-                    .map(|store| store.close())
-            }
-            "notifications.sqlite" => sigo_notifications::rehearse_store(&path),
-            _ => verify_existing_wal_database(&path),
+            Database::WorkspaceReplica => sigo_workspace_replica::rehearse_store(copy_dir),
+            Database::Access => sigo_access::rehearse_store(copy_dir),
+            Database::Inbox => sigo_inbox::rehearse_store(copy_dir),
+            Database::Notifications => sigo_notifications::rehearse_store(&path),
+            Database::DaemonState | Database::ExplainerOutbox => database.verify(copy_dir),
         };
         // Drift is as old as the installed release and stops only its own namespace, so it must not
         // keep this computer from the release that may repair it.
@@ -225,8 +200,8 @@ fn run() -> i32 {
     match args.first().map(String::as_str) {
         Some("__complete") => sigo_cli::run_args(&args, &ProcessRunner),
         Some("--internal-runtime") => sigo_runtime::run_internal_runtime(rest),
-        Some(sigo_host_core::INTERNAL_MIGRATE_ARGUMENT) => run_internal_rehearse_migrations(rest),
-        Some(sigo_host_core::INTERNAL_CUTOVER_ARGUMENT) => {
+        Some(sigo_updater::INTERNAL_MIGRATE_ARGUMENT) => run_internal_rehearse_migrations(rest),
+        Some(sigo_updater::INTERNAL_CUTOVER_ARGUMENT) => {
             sigo_cli::update::run_internal_runtime_cutover(rest)
         }
         _ => sigo_cli::run_args(&args, &ProcessRunner),

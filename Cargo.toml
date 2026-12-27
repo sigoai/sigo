@@ -19,32 +19,47 @@ sigo-bots = { version = "0.1.0", path = "crates/sigo-bots" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-chat-client = { version = "0.1.0", path = "crates/sigo-chat-client" }
 sigo-cli = { version = "0.1.0", path = "crates/sigo-cli" }
+sigo-command-client = { version = "0.1.0", path = "crates/sigo-command-client" }
 sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
+sigo-daemon-client = { version = "0.1.0", path = "crates/sigo-daemon-client" }
+sigo-desktop-supervisor = { version = "0.1.0", path = "crates/sigo-desktop-supervisor" }
+sigo-desktop-updater = { version = "0.1.0", path = "crates/sigo-desktop-updater" }
+sigo-environment = { version = "0.1.0", path = "crates/sigo-environment" }
 sigo-environment-client = { version = "0.1.0", path = "crates/sigo-environment-client" }
 sigo-environment-machine = { version = "0.1.0", path = "crates/sigo-environment-machine" }
+sigo-environment-store = { version = "0.1.0", path = "crates/sigo-environment-store" }
 sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capture" }
+sigo-explainers = { version = "0.1.0", path = "crates/sigo-explainers" }
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
-sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
+sigo-git = { version = "0.1.0", path = "crates/sigo-git" }
+sigo-host-state = { version = "0.1.0", path = "crates/sigo-host-state" }
 sigo-inbox = { version = "0.1.0", path = "crates/sigo-inbox" }
 sigo-layout-client = { version = "0.1.0", path = "crates/sigo-layout-client" }
 sigo-layout-machine = { version = "0.1.0", path = "crates/sigo-layout-machine" }
+sigo-live-preview = { version = "0.1.0", path = "crates/sigo-live-preview" }
+sigo-live-preview-client = { version = "0.1.0", path = "crates/sigo-live-preview-client" }
+sigo-logging = { version = "0.1.0", path = "crates/sigo-logging" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
 sigo-native = { path = "apps/desktop/ext/sigo-native" }
 sigo-notifications = { version = "0.1.0", path = "crates/sigo-notifications" }
+sigo-os-service = { version = "0.1.0", path = "crates/sigo-os-service" }
 sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environment" }
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
+sigo-relay-host = { version = "0.1.0", path = "crates/sigo-relay-host" }
 sigo-relay-initiator = { version = "0.1.0", path = "crates/sigo-relay-initiator" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
-sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
+sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
-sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }
+sigo-runtime-supervisor = { version = "0.1.0", path = "crates/sigo-runtime-supervisor" }
+sigo-scratch-client = { version = "0.1.0", path = "crates/sigo-scratch-client" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-shell-client = { version = "0.1.0", path = "crates/sigo-shell-client" }
+sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
 sigo-terminal-client = { version = "0.1.0", path = "crates/sigo-terminal-client" }
 sigo-terminal-input = { version = "0.1.0", path = "crates/sigo-terminal-input" }
@@ -52,14 +67,17 @@ sigo-terminal-machine = { version = "0.1.0", path = "crates/sigo-terminal-machin
 sigo-terminal-renderer = { version = "0.1.0", path = "crates/sigo-terminal-renderer" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }
 sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
+sigo-updater = { version = "0.1.0", path = "crates/sigo-updater" }
 sigo-vt = { version = "0.1.0", path = "crates/sigo-vt" }
 sigo-vt-sys = { version = "0.1.0", path = "crates/sigo-vt-sys" }
 sigo-web-bindings = { version = "0.1.0", path = "crates/sigo-web-bindings" }
+sigo-web-surface-client = { version = "0.1.0", path = "crates/sigo-web-surface-client" }
 sigo-workbench = { version = "0.1.0", path = "crates/sigo-workbench" }
 sigo-workspace-replica = { version = "0.1.0", path = "crates/sigo-workspace-replica" }
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
+bytes = "1"
 block2 = "0.6"
 bytemuck = { version = "1", features = ["derive"] }
 clap = "4"
@@ -93,6 +111,7 @@ prost-types = "0.14"
 protox = "0.10"
 qrcodegen = "1.8"
 quircs = "0.10"
+quote = "1"
 reqwest = { version = "0.12", default-features = false }
 rusqlite = { version = "0.44", features = ["bundled"] }
 read-fonts = "0.41"
@@ -103,6 +122,7 @@ secret-service = { version = "6", default-features = false }
 serde = "1"
 serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"] }
 serde_json = "1"
+serde_path_to_error = "0.1"
 sha2 = "0.11"
 swash = "0.2"
 # xtask source parser (ADR-0097 section 4); the line the proc macros already build, parser only.
@@ -110,6 +130,7 @@ syn = { version = "3", default-features = false, features = [
   "clone-impls",
   "full",
   "parsing",
+  "printing",
   "visit",
   "visit-mut",
 ] }
@@ -163,14 +184,14 @@ unused_lifetimes = "warn"
 # the test pass also allows `indexing_slicing`.
 [workspace.lints.clippy]
 # Pedantic is on so lints added by future toolchains apply automatically (ADR-0097 section 5).
-# Exactly seven are allowed: they are noise for `publish = false` applications.
+# Exactly six are allowed: they are noise for `publish = false` applications.
 pedantic = { level = "warn", priority = -1 }
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
 return_self_not_must_use = "allow"
 doc_markdown = "allow"
-too_many_lines = "allow"
+too_many_lines = "deny"
 similar_names = "allow"
 # Suppressions use `#[expect(lint, reason = "...")]` so stale ones fail the build; wrap a
 # target-specific one in `cfg_attr`. Inner `#![allow]` (shared test modules) still needs a reason.

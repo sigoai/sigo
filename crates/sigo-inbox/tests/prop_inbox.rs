@@ -7,9 +7,10 @@ use std::time::Duration;
 use proptest::prelude::*;
 use sigo_inbox::{
     Config, CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
-    HandoffTitlePort, InboxEntry, InboxGroup, InboxMark, PortFuture, TerminalReference,
-    compare_inbox_entries, icu_root_cmp, project_inbox,
+    HandoffTitlePort, InboxEntry, InboxGroup, InboxMark, TerminalReference, compare_inbox_entries,
+    icu_root_cmp, project_inbox,
 };
+use sigo_types::BoxFuture;
 use sigo_types::test_support::PropTier;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio_util::task::TaskTracker;
@@ -174,7 +175,7 @@ proptest! {
 struct StaticTitle;
 
 impl HandoffTitlePort for StaticTitle {
-    fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>> {
+    fn title<'a>(&'a self, target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>> {
         let title = format!("Agent {}", target.address);
         Box::pin(async move { Some(title) })
     }
@@ -202,7 +203,7 @@ fn terminal_facts() -> CoreTerminals {
     }))
     .expect("valid terminal");
     CoreTerminals {
-        core_id: "c1".to_owned(),
+        core_id: "c1".parse().unwrap(),
         core_name: None,
         terminals: vec![terminal],
         placed: None,
@@ -211,7 +212,7 @@ fn terminal_facts() -> CoreTerminals {
 }
 
 fn probe_entry() -> InboxEntry {
-    project_inbox("env-1", &[terminal_facts()])
+    project_inbox(&"env-1".parse().unwrap(), &[terminal_facts()])
         .inbox
         .entries
         .into_iter()
@@ -223,7 +224,7 @@ fn probe_entry() -> InboxEntry {
 async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     let t0 = 1_700_000_000_000u64;
     let clock = Arc::new(FakeClock::new(UnixMs(i64::try_from(t0).unwrap())));
-    let config = Config::new("env-1", "/tmp", TaskTracker::new())
+    let config = Config::new("env-1".parse().unwrap(), "/tmp", TaskTracker::new())
         .with_clock(Arc::<FakeClock>::clone(&clock));
     let tracker = DesktopHandoffTracker::with_title_port(
         config,
@@ -232,8 +233,8 @@ async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
         Arc::new(StaticTitle),
     );
     let target = HandoffTarget {
-        core_id: "c1".to_owned(),
-        address: "t1".to_owned(),
+        core_id: "c1".parse().unwrap(),
+        address: "t1".parse().unwrap(),
     };
 
     tracker.presence(false, UnixMs(i64::try_from(t0).unwrap()));
@@ -277,7 +278,7 @@ async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     assert!(tracker.current().is_some());
-    tracker.opened("c1", "t1");
+    tracker.opened(&"c1".parse().unwrap(), &"t1".parse().unwrap());
     assert!(tracker.current().is_none());
 
     // Two-hour TTL expiry clears the entry at the exact deadline.

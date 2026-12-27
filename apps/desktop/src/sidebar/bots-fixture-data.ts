@@ -25,9 +25,11 @@ export function makeFixtureBotsSlice(
       newBotRoute: "/?bot=new&env=env-local",
       hasWorkspacesEntry: false,
       workspaces: [],
-      explainerEntryVisible: false,
-      explainerCount: 0,
-      hasExplainerUnread: false,
+      explainer: {
+        explainerEntryVisible: false,
+        explainerCount: 0,
+        hasExplainerUnread: false,
+      },
       footerAttentionDot,
     };
   }
@@ -209,9 +211,11 @@ export function makeFixtureBotsSlice(
     newBotRoute: "/?bot=new&env=env-local",
     hasWorkspacesEntry: workspaces.length > 0,
     workspaces,
-    explainerEntryVisible: explainerVisible,
-    explainerCount: explainerVisible ? 3 : 0,
-    hasExplainerUnread: explainerVisible && explainerUnread,
+    explainer: {
+      explainerEntryVisible: explainerVisible,
+      explainerCount: explainerVisible ? 3 : 0,
+      hasExplainerUnread: explainerVisible && explainerUnread,
+    },
     footerAttentionDot,
   };
 }

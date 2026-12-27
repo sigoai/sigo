@@ -3,25 +3,26 @@
 //! Format: `sigo_pat_` + 30 base62 random chars + 6 base62 IEEE CRC32 checksum chars (45 chars).
 
 use serde::{Deserialize, Serialize};
+use sigo_types::id::PersonalAccessTokenId;
 use sigo_types::secret::SecretString;
 
 use crate::ServiceClient;
 use crate::account::ACCOUNT_AUTH_PATH;
 use crate::error::{ServiceError, ServiceResult};
 
-pub const PERSONAL_ACCESS_TOKEN_PATH: &str = "/personal-access-token";
+pub(crate) const PERSONAL_ACCESS_TOKEN_PATH: &str = "/personal-access-token";
 pub const PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS: &[u32] = &[7, 30, 90, 365];
 pub const PERSONAL_ACCESS_TOKEN_LIMIT: usize = 50;
 pub const PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE: &str = "PERSONAL_ACCESS_TOKEN_LIMIT_REACHED";
 
-pub const PERSONAL_ACCESS_TOKEN_PREFIX: &str = "sigo_pat_";
+pub(crate) const PERSONAL_ACCESS_TOKEN_PREFIX: &str = "sigo_pat_";
 const RANDOM_LENGTH: usize = 30;
 const CHECKSUM_LENGTH: usize = 6;
 const DISPLAY_RANDOM_LENGTH: usize = 4;
-pub const PERSONAL_ACCESS_TOKEN_LENGTH: usize =
+pub(crate) const PERSONAL_ACCESS_TOKEN_LENGTH: usize =
     PERSONAL_ACCESS_TOKEN_PREFIX.len() + RANDOM_LENGTH + CHECKSUM_LENGTH;
 
-pub const PERSONAL_ACCESS_TOKEN_EXPIRY_WARNING_DAYS: i64 = 7;
+pub(crate) const PERSONAL_ACCESS_TOKEN_EXPIRY_WARNING_DAYS: i64 = 7;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -123,7 +124,7 @@ pub fn generate_personal_access_token() -> ServiceResult<SecretString> {
     let mut buf = [0u8; 32];
     while random.len() < RANDOM_LENGTH {
         rng.fill(&mut buf)
-            .map_err(|_| ServiceError::Crypto("system random source failed".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("system random source failed", err))?;
         for byte in buf {
             if byte >= 248 {
                 continue;
@@ -147,7 +148,7 @@ pub fn generate_personal_access_token() -> ServiceResult<SecretString> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalAccessTokenSummary {
-    pub id: String,
+    pub id: PersonalAccessTokenId,
     pub name: String,
     pub display_prefix: String,
     pub expires_at: Option<i64>,
@@ -164,8 +165,8 @@ struct PersonalAccessTokenListResponse {
 /// Request payload for `POST /api/auth/personal-access-token/revoke`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RevokePersonalAccessTokenRequest {
-    pub id: String,
+pub(crate) struct RevokePersonalAccessTokenRequest {
+    pub id: PersonalAccessTokenId,
 }
 
 /// Request payload for `POST /api/auth/personal-access-token/create` (SESSION_ONLY).
@@ -182,7 +183,7 @@ pub struct CreatePersonalAccessTokenRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedPersonalAccessToken {
-    pub id: String,
+    pub id: PersonalAccessTokenId,
     pub name: String,
     pub display_prefix: String,
     pub expires_at: Option<i64>,
@@ -260,10 +261,8 @@ impl ServiceClient {
         let created: CreatedPersonalAccessToken = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-        if created.id.is_empty()
-            || parse_personal_access_token(created.token.expose_secret()).is_err()
-        {
+            .map_err(ServiceError::invalid_http_response)?;
+        if parse_personal_access_token(created.token.expose_secret()).is_err() {
             return Err(ServiceError::InvalidResponse(
                 "invalid created personal access token payload".to_owned(),
             ));
@@ -307,26 +306,17 @@ impl ServiceClient {
         let body: PersonalAccessTokenListResponse = response
             .json()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-        if body.tokens.iter().any(|t| t.id.is_empty()) {
-            return Err(ServiceError::InvalidResponse(
-                "personal access token list contains an empty id".to_owned(),
-            ));
-        }
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(body.tokens)
     }
 
     /// Revokes or deletes an expired personal access token
     /// (`POST /api/auth/personal-access-token/revoke`, SESSION_OR_JWT).
-    pub async fn revoke_personal_access_token(&self, bearer: &str, id: &str) -> ServiceResult<()> {
-        let trimmed = id.trim();
-        if trimmed.is_empty() || trimmed.len() > 128 {
-            return Err(ServiceError::Status {
-                status: 400,
-                code: Some("INVALID_REQUEST".to_owned()),
-                message: Some("personal access token id must be 1..=128 characters".to_owned()),
-            });
-        }
+    pub async fn revoke_personal_access_token(
+        &self,
+        bearer: &str,
+        id: &PersonalAccessTokenId,
+    ) -> ServiceResult<()> {
         let url = self.endpoint(&format!(
             "{ACCOUNT_AUTH_PATH}{PERSONAL_ACCESS_TOKEN_PATH}/revoke"
         ))?;
@@ -334,9 +324,7 @@ impl ServiceClient {
             .http()
             .post(url)
             .bearer_auth(bearer)
-            .json(&RevokePersonalAccessTokenRequest {
-                id: trimmed.to_owned(),
-            })
+            .json(&RevokePersonalAccessTokenRequest { id: id.clone() })
             .send()
             .await?;
         empty_auth_response(response).await
@@ -520,7 +508,7 @@ mod tests {
         assert!(req.contains("authorization: Bearer session-bearer-1"));
         assert!(req.contains(r#""name":"CI deploy""#));
         assert!(req.contains(r#""expiresInDays":90"#));
-        assert_eq!(created.id, "pat-1");
+        assert_eq!(created.id.as_str(), "pat-1");
         assert_eq!(created.token.expose_secret(), valid_pat.expose_secret());
     }
 
@@ -607,7 +595,7 @@ mod tests {
         assert!(req.starts_with("GET /api/auth/personal-access-token/list HTTP/1.1"));
         assert!(req.contains("authorization: Bearer session-bearer-1"));
         assert_eq!(tokens.len(), 2);
-        assert_eq!(tokens[0].id, "pat-1");
+        assert_eq!(tokens[0].id.as_str(), "pat-1");
         assert_eq!(tokens[0].display_prefix, "sigo_pat_Ab3x");
         assert_eq!(tokens[0].expires_at, Some(1_800_000_000_000_i64));
         assert_eq!(tokens[0].last_used_at, Some(1_750_000_000_000_i64));
@@ -638,7 +626,10 @@ mod tests {
         let (origin, server) = serve_once("200 OK", r#"{"revoked":true}"#).await;
         let client = ServiceClient::new(origin).unwrap();
         client
-            .revoke_personal_access_token("session-bearer-1", "  pat-1  ")
+            .revoke_personal_access_token(
+                "session-bearer-1",
+                &PersonalAccessTokenId::from_static("pat-1"),
+            )
             .await
             .unwrap();
         let req = server.await.unwrap();
@@ -646,12 +637,7 @@ mod tests {
         assert!(req.contains("authorization: Bearer session-bearer-1"));
         assert!(req.contains(r#""id":"pat-1""#));
 
-        // Empty id rejected locally without making a network call.
-        let err = client
-            .revoke_personal_access_token("session-bearer-1", "   ")
-            .await
-            .unwrap_err();
-        assert!(matches!(err, ServiceError::Status { status: 400, .. }));
+        assert!("   ".trim().parse::<PersonalAccessTokenId>().is_err());
 
         let (origin, _server) = serve_once(
             "404 Not Found",
@@ -660,7 +646,10 @@ mod tests {
         .await;
         let client = ServiceClient::new(origin).unwrap();
         let err = client
-            .revoke_personal_access_token("session-bearer-1", "pat-missing")
+            .revoke_personal_access_token(
+                "session-bearer-1",
+                &PersonalAccessTokenId::from_static("pat-missing"),
+            )
             .await
             .unwrap_err();
         assert!(matches!(err, ServiceError::Status { status: 404, .. }));

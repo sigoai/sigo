@@ -1,8 +1,8 @@
 //! Add-device code persistence (`add_device_tickets`) inside `access.sqlite`.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_service_client::signing::random_token_b64u;
-use sigo_types::id::DeviceId;
+use sigo_service_client::random_token_b64u;
+use sigo_types::id::{AccountId, DeviceId};
 use sigo_types::time::UnixMs;
 
 use super::{
@@ -18,10 +18,10 @@ use crate::model::{
 struct Ticket {
     expires_at_ms: i64,
     redeemed_at: Option<i64>,
-    device_id: Option<String>,
+    device_id: Option<DeviceId>,
     outcome: Option<String>,
     service: Option<String>,
-    account_id: Option<String>,
+    account_id: Option<AccountId>,
 }
 
 fn load_ticket(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Ticket>> {
@@ -31,10 +31,10 @@ fn load_ticket(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Ticke
         |row| Ok(Ticket {
             expires_at_ms: row.get(0)?,
             redeemed_at: row.get(1)?,
-            device_id: row.get(2)?,
+            device_id: sigo_store::row_optional_id(row, 2)?,
             outcome: row.get(3)?,
             service: row.get(4)?,
-            account_id: row.get(5)?,
+            account_id: sigo_store::row_optional_id(row, 5)?,
         }),
     ).optional()
 }
@@ -86,7 +86,7 @@ impl AccessStore {
                     sha256_hex(&ticket),
                     expires_at_ms,
                     link.map(|l| &l.service),
-                    link.map(|l| &l.account_id)
+                    link.map(|l| l.account_id.as_str())
                 ],
             )?;
             Ok(IssuedAddDeviceCode {
@@ -110,25 +110,24 @@ impl AccessStore {
         let digest = sha256_hex(ticket);
         with_immediate_tx(&conn, |conn| {
             let now = self.now();
-            if is_revoked_on_conn(conn, device_id.as_str())? {
+            if is_revoked_on_conn(conn, device_id)? {
                 return Ok(Revoked);
             }
             let Some(ticket) = load_ticket(conn, &digest)? else {
                 return Ok(Invalid);
             };
-            let same_link = match (ticket.service.as_deref(), ticket.account_id.as_deref()) {
+            let same_link = match (ticket.service.as_deref(), ticket.account_id.as_ref()) {
                 (Some(service), Some(account_id)) => link
-                    .is_some_and(|link| link.service == service && link.account_id == account_id),
+                    .is_some_and(|link| link.service == service && &link.account_id == account_id),
                 (None, None) => review_code.is_none(),
                 _ => false,
             };
             if !same_link {
                 return Ok(Invalid);
             }
-            let trusted = is_trusted_on_conn(conn, device_id.as_str())?;
+            let trusted = is_trusted_on_conn(conn, device_id)?;
             if ticket.redeemed_at.is_some() {
-                if review_code.is_none() || ticket.device_id.as_deref() != Some(device_id.as_str())
-                {
+                if review_code.is_none() || ticket.device_id.as_ref() != Some(device_id) {
                     return Ok(Invalid);
                 }
                 let outcome = match ticket.outcome.as_deref() {
@@ -211,11 +210,8 @@ impl AccessStore {
             Some("revoked") => return Ok(Revoked),
             _ => {}
         }
-        if let (Some(redeemed_at), Some(device_id)) = (
-            ticket.redeemed_at,
-            ticket.device_id.and_then(super::parse_device_id),
-        ) {
-            if is_revoked_on_conn(&tx, device_id.as_str())? {
+        if let (Some(redeemed_at), Some(device_id)) = (ticket.redeemed_at, ticket.device_id) {
+            if is_revoked_on_conn(&tx, &device_id)? {
                 return Ok(Revoked);
             }
             if ticket.outcome.as_deref() == Some("pending") {

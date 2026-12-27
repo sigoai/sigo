@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use prost::Message as _;
 use serde_json::{Value, json};
-use sigo_environment_client::transport::{BoxFuture, RpcResponseStreamPort};
+use sigo_environment_client::RpcResponseStreamPort;
 use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError};
-use sigo_host_core::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
+use sigo_logging::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
 use sigo_protocol::chat::v1 as pb;
 use sigo_protocol::chat::v1::chat_service::methods;
 use sigo_protocol::chat::v1::chat_service_watch_response::Update;
+use sigo_types::BoxFuture;
 use sigo_types::error::ErrorKind;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -124,9 +125,9 @@ impl Computer {
 
 fn target(terminal: &str) -> ChatTarget {
     ChatTarget {
-        environment_id: "env".to_owned(),
-        core_id: "core".to_owned(),
-        terminal_id: terminal.to_owned(),
+        environment_id: "env".parse().unwrap(),
+        core_id: "core".parse().unwrap(),
+        terminal_id: terminal.parse().unwrap(),
     }
 }
 
@@ -301,7 +302,8 @@ async fn desktop_log_says_why_a_stream_ended_and_never_what_the_chat_says() {
     const SAID: &str = "sentinel-chat-text";
     let state = std::env::temp_dir().join(format!("sigo-chat-log-{}", std::process::id()));
     let config = LogRotationConfig::for_desktop(&state);
-    let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+    let (subscriber, guard) =
+        build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
     let logging = tracing::subscriber::set_default(subscriber);
 
     let computer = Arc::new(Computer::default());
@@ -318,6 +320,7 @@ async fn desktop_log_says_why_a_stream_ended_and_never_what_the_chat_says() {
         .unwrap();
     settle().await;
     drop(logging);
+    drop(guard);
     let contents = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
     let _ = std::fs::remove_dir_all(&state);
 
@@ -426,7 +429,9 @@ async fn an_answered_card_leaves_at_once_and_comes_back_when_the_computer_does_n
     let answering = chat.clone();
     let answer = tokio::task::JoinSet::from_iter([async move {
         let answers = serde_json::from_value(json!([{ "questionId": "q1", "optionIds": ["o1"] }]));
-        answering.answer("r1".to_owned(), answers.unwrap()).await
+        answering
+            .answer("r1".parse().unwrap(), answers.unwrap())
+            .await
     }]);
     settle().await;
     assert_eq!(view(&chat)["answeredHere"], "r1");
@@ -471,7 +476,7 @@ async fn a_key_and_a_text_for_the_panel_are_told_apart() {
         ChatPress::Text("y".to_owned()),
     ] {
         computer.reply(&pb::ChatServicePressResponse::default());
-        assert_eq!(chat.press("p1".to_owned(), input).await, "null");
+        assert_eq!(chat.press("p1".parse().unwrap(), input).await, "null");
     }
     let sent: Vec<_> = computer
         .calls

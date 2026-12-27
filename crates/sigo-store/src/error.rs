@@ -33,6 +33,9 @@ pub enum StoreError {
     #[error("store writer thread has closed")]
     WriterClosed,
 
+    #[error("store reader thread has closed")]
+    ReaderClosed,
+
     #[error("single-instance lock could not identify running holder")]
     LockUnidentified,
 }
@@ -89,7 +92,9 @@ impl IntoDomainError for StoreError {
                 Self::MigrationRehearsalFailed { .. } => {
                     (ErrorKind::Internal, codes::STORE_MIGRATION_FAILED)
                 }
-                Self::WriterClosed => (ErrorKind::Unavailable, codes::STORE_CLOSED),
+                Self::WriterClosed | Self::ReaderClosed => {
+                    (ErrorKind::Unavailable, codes::STORE_CLOSED)
+                }
                 Self::LockUnidentified => (
                     ErrorKind::FailedPrecondition,
                     codes::INSTANCE_LOCK_UNIDENTIFIED,

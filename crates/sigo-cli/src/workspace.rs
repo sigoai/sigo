@@ -1,6 +1,7 @@
 //! CLI Workspace commands (`sigo workspace list|use|view`), local replica RPC transport with
 //! daemonless HTTP fallback, `--web` browser linking, and interactive TTY fuzzy selection.
 
+use sigo_types::id::{AccountId, DocumentId, TaskId, WorkspaceId, WorkspaceMutationId};
 use sigo_types::secret::SecretString;
 use std::fs::{self, OpenOptions};
 use std::io::{IsTerminal, Read, Write};
@@ -10,48 +11,58 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use sigo_host_core::{LocalClientError, LocalDaemonClient, SocketPermissionError};
+use sigo_daemon_client::LocalClientError;
+use sigo_host_state::SocketPermissionError;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
-use sigo_protocol::workspaces::v1::{
-    CatalogRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest, ListDocumentsRequest,
-    ListProjectsRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
-    SelectWorkspaceRequest, TaskListFilters,
-};
-use sigo_service_client::workspaces::{
-    ResolvedTask, Workspace, WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput,
-    WorkspaceRole,
-};
+use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_store::read_instance_holder;
+use sigo_service_client::{
+    WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRole,
+};
+use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
     CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_STATUSES_COLLECTION,
     TASKS_COLLECTION, TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow,
     TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject,
-    cache_from_proto, comment_from_proto, document_from_proto, document_list_item_from_proto,
-    effective_task_project_id, matching_workspace_projects, project_context_from_proto,
-    project_from_proto, project_progress_from_proto, resolve_task_status, select_task_rows,
-    sort_workspace_projects, status_from_proto, task_from_proto, task_project_progress,
-    workspace_from_proto,
+    effective_task_project_id, matching_workspace_projects, resolve_task_status, select_task_rows,
+    sort_workspace_projects, task_project_progress,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
 use uuid::Uuid;
 
+mod defaults;
+mod http;
+mod picker;
+mod selection;
+mod web;
+pub use defaults::{forget_workspace_default, read_workspace_default, save_workspace_default};
+use http::read_workspace_http;
+pub use http::resolve_live_task;
+pub use picker::{PickerOption, can_choose_reference, choose_reference};
+pub use selection::{preferred_workspace_selector, select_workspace};
+pub use web::open_workspace_web;
+pub(crate) use web::resolve_service_web_origin;
+mod identity;
+mod replica;
 use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
 use crate::child_env::launch_browser;
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::failure::{
     FailureContext, local_client_failure, service_failure, unconfirmed_service_write,
 };
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
+pub(crate) use identity::new_id;
+pub use identity::{ResolvedTask, Workspace};
+use replica::call_daemon_replica;
 
 const REPLICA_CONNECT_TIMEOUT: Duration = Duration::from_millis(1_500);
-const REPLICA_RPC_TIMEOUT: Duration = Duration::from_secs(10);
+
 const LIVE_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const GET_TASK_CONTEXT_QUERY: &str = "tasks.getContext";
 const LIST_DOCUMENTS_QUERY: &str = "documents.list";
@@ -60,7 +71,7 @@ const GET_DOCUMENT_QUERY: &str = "documents.get";
 #[derive(Debug, Clone)]
 pub struct CatalogData {
     pub workspaces: Vec<Workspace>,
-    pub default_id: Option<String>,
+    pub default_id: Option<WorkspaceId>,
     pub cache: Option<CacheInfo>,
 }
 
@@ -114,41 +125,46 @@ pub struct ProjectViewData {
 
 #[derive(Debug, Clone)]
 pub enum MutationData {
-    Queued { mutation_id: String },
-    Confirmed { mutation_id: String, result: Value },
+    Queued {
+        mutation_id: WorkspaceMutationId,
+    },
+    Confirmed {
+        mutation_id: WorkspaceMutationId,
+        result: Value,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub enum WorkspaceOperation {
     Catalog,
     Select {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
     },
     TaskList {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
         filters: TaskFilters,
     },
     TaskView {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
         number: Option<i64>,
-        task_id: Option<String>,
+        task_id: Option<TaskId>,
     },
     DocumentList {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
     },
     DocumentView {
-        workspace_id: String,
-        document_id: String,
+        workspace_id: WorkspaceId,
+        document_id: DocumentId,
     },
     ProjectList {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
     },
     ProjectView {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
         reference: String,
     },
     Mutate {
-        workspace_id: String,
+        workspace_id: WorkspaceId,
         mutation: ReplicaMutation,
         wait: bool,
     },
@@ -173,7 +189,7 @@ struct WorkspaceListRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     workspaces: &'a [Workspace],
-    default_id: &'a Option<String>,
+    default_id: &'a Option<WorkspaceId>,
     cache: &'a Option<CacheInfo>,
 }
 
@@ -184,27 +200,6 @@ struct WorkspaceViewRecord<'a> {
     record_type: &'static str,
     workspace: &'a Workspace,
     cache: &'a Option<CacheInfo>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WebOpenRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    url: &'a str,
-}
-
-pub fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not initialize async runtime.",
-                "sigo --help",
-            )
-        })
 }
 
 pub fn sanitize_display(text: &str) -> String {
@@ -253,94 +248,6 @@ fn pad_width(value: &str, width: usize) -> String {
     }
 }
 
-// ---- Workspace default file persistence (daemonless mode) ----
-
-fn workspace_default_path(state_dir: &Path, service: &str, account_id: &str) -> PathBuf {
-    let key_json = serde_json::to_string(&[service, account_id]).unwrap_or_default();
-    let digest = Sha256::digest(key_json.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        use std::fmt::Write as _;
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    state_dir.join("workspace-defaults").join(hex)
-}
-
-pub fn read_workspace_default(state_dir: &Path, service: &str, account_id: &str) -> Option<String> {
-    let path = workspace_default_path(state_dir, service, account_id);
-    let meta = fs::symlink_metadata(&path).ok()?;
-    if !meta.is_file() || meta.len() > 256 {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        if meta.uid() != sigo_platform::host::real_user_id() {
-            return None;
-        }
-    }
-    let text = fs::read_to_string(&path).ok()?;
-    let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.len() > 64 {
-        return None;
-    }
-    Some(trimmed.to_owned())
-}
-
-pub fn save_workspace_default(
-    state_dir: &Path,
-    service: &str,
-    account_id: &str,
-    workspace_id: &str,
-) -> Result<(), CliError> {
-    let path = workspace_default_path(state_dir, service, account_id);
-    let Some(dir) = path.parent() else {
-        return Ok(());
-    };
-    if !dir.exists() {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        builder.mode(0o700);
-        builder.create(dir).map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not save default Workspace.",
-                "sigo workspace list",
-            )
-        })?;
-    }
-    let tmp = path.with_extension(Uuid::new_v4().to_string());
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let write_res = (|| -> std::io::Result<()> {
-        let mut file = opts.open(&tmp)?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(workspace_id.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, &path)?;
-        Ok(())
-    })();
-    let _ = fs::remove_file(&tmp);
-    write_res.map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not save default Workspace.",
-            "sigo workspace list",
-        )
-    })
-}
-
-pub fn forget_workspace_default(state_dir: &Path, service: &str, account_id: &str) {
-    let path = workspace_default_path(state_dir, service, account_id);
-    let _ = fs::remove_file(path);
-}
-
-// ---- Daemon RPC + daemonless HTTP fallback ----
-
 fn is_replica_offline(err: &LocalClientError) -> bool {
     matches!(
         err,
@@ -363,7 +270,7 @@ pub async fn workspace_request(
             .unwrap_or_default(),
     };
 
-    match LocalDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
+    match CliDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
         Ok(client) => {
             let result = call_daemon_replica(&client, credential, &action).await;
             client.close();
@@ -376,7 +283,7 @@ pub async fn workspace_request(
                     let (project_write, mutation_id) = match &action {
                         WorkspaceOperation::Mutate { mutation, .. } => (
                             mutation.mutation_type.starts_with("projects."),
-                            Some(mutation.mutation_id.as_str()),
+                            Some(&mutation.mutation_id),
                         ),
                         _ => (false, None),
                     };
@@ -399,272 +306,11 @@ pub async fn workspace_request(
     }
 }
 
-async fn call_daemon_replica(
-    client: &LocalDaemonClient,
-    credential: ReplicaScopeCredential,
-    action: &WorkspaceOperation,
-) -> Result<WorkspaceReply, LocalClientError> {
-    match action {
-        WorkspaceOperation::Catalog => {
-            let resp = client
-                .workspace_catalog(
-                    &CatalogRequest {
-                        credential: Some(credential),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            Ok(WorkspaceReply::Catalog(CatalogData {
-                workspaces: resp
-                    .workspaces
-                    .into_iter()
-                    .map(workspace_from_proto)
-                    .collect(),
-                default_id: resp.has_default_id.then_some(resp.default_id),
-                cache: resp.cache.map(cache_from_proto),
-            }))
-        }
-        WorkspaceOperation::Select { workspace_id } => {
-            client
-                .workspace_select(
-                    &SelectWorkspaceRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            Ok(WorkspaceReply::Ok)
-        }
-        WorkspaceOperation::TaskList {
-            workspace_id,
-            filters,
-        } => {
-            let resp = client
-                .workspace_list_tasks(
-                    &ListTasksRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                        filters: Some(TaskListFilters {
-                            status: filters.status.clone().unwrap_or_default(),
-                            priority: filters
-                                .priority
-                                .map(|p| p.as_str().to_owned())
-                                .unwrap_or_default(),
-                            owner: filters.owner.clone().unwrap_or_default(),
-                            search: filters.search.clone().unwrap_or_default(),
-                        }),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = resp
-                .workspace
-                .map(workspace_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-            let tasks = resp
-                .tasks
-                .into_iter()
-                .map(|t| TaskListRow::from(task_from_proto(t)))
-                .collect();
-            let statuses = resp.statuses.into_iter().map(status_from_proto).collect();
-            Ok(WorkspaceReply::TaskList(TaskListData {
-                workspace,
-                tasks,
-                statuses,
-                cache: resp.cache.map(cache_from_proto),
-            }))
-        }
-        WorkspaceOperation::TaskView {
-            workspace_id,
-            number,
-            task_id,
-        } => {
-            let resp = client
-                .workspace_get_task(
-                    &GetTaskRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                        has_number: number.is_some(),
-                        number: number.unwrap_or(0),
-                        task_id: task_id.clone().unwrap_or_default(),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = resp
-                .workspace
-                .map(workspace_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-            let task = resp
-                .task
-                .map(task_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing task".to_owned()))?;
-            Ok(WorkspaceReply::TaskView(Box::new(TaskViewData {
-                workspace,
-                task,
-                status: resp.status.map(status_from_proto),
-                comments: resp.comments.into_iter().map(comment_from_proto).collect(),
-                project: resp.project.map(project_context_from_proto),
-                content_trust: if resp.content_trust.is_empty() {
-                    "untrusted".to_owned()
-                } else {
-                    resp.content_trust
-                },
-                cache: resp.cache.map(cache_from_proto),
-            })))
-        }
-        WorkspaceOperation::DocumentList { workspace_id } => {
-            let resp = client
-                .workspace_list_documents(
-                    &ListDocumentsRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = resp
-                .workspace
-                .map(workspace_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-            let documents = resp
-                .documents
-                .into_iter()
-                .map(document_list_item_from_proto)
-                .collect();
-            Ok(WorkspaceReply::DocumentList(DocumentListData {
-                workspace,
-                documents,
-                cache: resp.cache.map(cache_from_proto),
-            }))
-        }
-        WorkspaceOperation::DocumentView {
-            workspace_id,
-            document_id,
-        } => {
-            let resp = client
-                .workspace_get_document(
-                    &GetDocumentRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                        document_id: document_id.clone(),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = resp
-                .workspace
-                .map(workspace_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-            let document = resp
-                .document
-                .map(document_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing document".to_owned()))?;
-            Ok(WorkspaceReply::DocumentView(Box::new(DocumentViewData {
-                workspace,
-                document,
-                cache: resp.cache.map(cache_from_proto),
-            })))
-        }
-        WorkspaceOperation::ProjectList { workspace_id } => {
-            let resp = client
-                .workspace_list_projects(
-                    &ListProjectsRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = resp
-                .workspace
-                .map(workspace_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-            let projects = resp.projects.into_iter().map(project_from_proto).collect();
-            Ok(WorkspaceReply::ProjectList(ProjectListData {
-                workspace,
-                projects,
-                cache: resp.cache.map(cache_from_proto),
-            }))
-        }
-        WorkspaceOperation::ProjectView {
-            workspace_id,
-            reference,
-        } => {
-            let resp = client
-                .workspace_get_project(
-                    &GetProjectRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                        reference: reference.clone(),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = resp
-                .workspace
-                .map(workspace_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
-            let project = resp
-                .project
-                .map(project_from_proto)
-                .ok_or_else(|| LocalClientError::Rpc("missing project".to_owned()))?;
-            Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
-                workspace,
-                project,
-                progress: resp.progress.map(project_progress_from_proto),
-                cache: resp.cache.map(cache_from_proto),
-            })))
-        }
-        WorkspaceOperation::Mutate {
-            workspace_id,
-            mutation,
-            wait,
-        } => {
-            let payload_json = serde_json::to_string(&mutation.payload)
-                .map_err(|err| LocalClientError::Rpc(err.to_string()))?;
-            let resp = client
-                .workspace_mutate(
-                    &MutateRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.clone(),
-                        mutation_id: mutation.mutation_id.clone(),
-                        mutation_type: mutation.mutation_type.clone(),
-                        payload_json,
-                        wait: *wait,
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            if resp.queued {
-                Ok(WorkspaceReply::Mutation(MutationData::Queued {
-                    mutation_id: resp.mutation_id,
-                }))
-            } else {
-                let result: Value = if resp.result_json.is_empty() {
-                    Value::Null
-                } else {
-                    serde_json::from_str(&resp.result_json).unwrap_or(Value::Null)
-                };
-                Ok(WorkspaceReply::Mutation(MutationData::Confirmed {
-                    mutation_id: resp.mutation_id,
-                    result,
-                }))
-            }
-        }
-    }
-}
-
 async fn handle_offline_fallback(
     state_dir: &Path,
     action: WorkspaceOperation,
 ) -> Result<WorkspaceReply, CliError> {
-    if read_instance_holder(state_dir, false)
-        .ok()
-        .flatten()
-        .is_some()
-    {
+    if let Ok(Some(_)) = read_instance_holder_async(state_dir).await {
         return Err(CliError::new(
             ErrorCode::ComputerOffline,
             "The Workspace replica is unavailable. Wait for the Computer service and retry.",
@@ -672,459 +318,6 @@ async fn handle_offline_fallback(
         ));
     }
     read_workspace_http(state_dir, action).await
-}
-
-fn find_live_workspace(workspaces: Vec<Workspace>, id: &str) -> Result<Workspace, CliError> {
-    workspaces
-        .into_iter()
-        .find(|workspace| workspace.id == id)
-        .ok_or_else(|| {
-            CliError::new(
-                ErrorCode::Usage,
-                "That Workspace is unavailable.",
-                "sigo workspace list",
-            )
-        })
-}
-
-fn workspace_read_error(err: ServiceError) -> CliError {
-    CliError::from_domain(service_failure(err), FailureContext::WorkspaceRead)
-}
-
-async fn read_workspace_http(
-    state_dir: &Path,
-    action: WorkspaceOperation,
-) -> Result<WorkspaceReply, CliError> {
-    let account: ResolvedAccount = resolve_account(state_dir, true).await?;
-    let client =
-        ServiceClient::with_timeout(account.service.clone(), LIVE_HTTP_TIMEOUT).map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not read your Workspace from the Service.",
-                "sigo workspace list",
-            )
-        })?;
-
-    let workspaces = client
-        .list_workspaces(account.credential.bearer.expose_secret())
-        .await
-        .map_err(workspace_read_error)?;
-
-    match action {
-        WorkspaceOperation::Catalog => {
-            let saved =
-                read_workspace_default(state_dir, account.service.as_str(), &account.account.id);
-            let default_id = saved.filter(|id| workspaces.iter().any(|w| &w.id == id));
-            Ok(WorkspaceReply::Catalog(CatalogData {
-                workspaces,
-                default_id,
-                cache: None,
-            }))
-        }
-        WorkspaceOperation::Select { workspace_id } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            save_workspace_default(
-                state_dir,
-                account.service.as_str(),
-                &account.account.id,
-                &workspace.id,
-            )?;
-            Ok(WorkspaceReply::Ok)
-        }
-        WorkspaceOperation::Mutate {
-            workspace_id,
-            mutation,
-            wait,
-        } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let project_write = mutation.mutation_type.starts_with("projects.");
-            let next_cmd = if project_write {
-                "sigo project list"
-            } else {
-                "sigo task list"
-            };
-            if workspace.role == WorkspaceRole::Guest {
-                return Err(CliError::new(
-                    ErrorCode::Usage,
-                    "Guests can only view this Workspace.",
-                    next_cmd,
-                ));
-            }
-            if !wait {
-                return Err(CliError::new(
-                    ErrorCode::ComputerOffline,
-                    "Start the Computer service to queue writes with --no-wait.",
-                    "sigo daemon run",
-                ));
-            }
-            let input = WorkspaceMutateInput {
-                mutation_id: mutation.mutation_id.clone(),
-                mutation_type: mutation.mutation_type.clone(),
-                payload: mutation.payload,
-            };
-            match client
-                .mutate_workspace(
-                    account.credential.bearer.expose_secret(),
-                    &workspace.id,
-                    &input,
-                )
-                .await
-            {
-                Ok(ack) if ack.mutation_id == mutation.mutation_id => {
-                    Ok(WorkspaceReply::Mutation(MutationData::Confirmed {
-                        mutation_id: ack.mutation_id,
-                        result: ack.result,
-                    }))
-                }
-                Ok(_) => Err(unconfirmed_service_write(&mutation.mutation_id)),
-                Err(err) => Err(CliError::from_domain(
-                    service_failure(err),
-                    FailureContext::WorkspaceWrite {
-                        project_write,
-                        mutation_id: &mutation.mutation_id,
-                    },
-                )),
-            }
-        }
-        WorkspaceOperation::TaskView {
-            workspace_id,
-            number,
-            task_id,
-        } => {
-            #[derive(serde::Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct LiveTaskContext {
-                task: TaskRow,
-                status: Option<TaskStatusRow>,
-                #[serde(default)]
-                comments: Vec<TaskComment>,
-                #[serde(default)]
-                project: Option<TaskProjectContext>,
-                #[serde(default = "default_untrusted")]
-                content_trust: String,
-            }
-            fn default_untrusted() -> String {
-                "untrusted".to_owned()
-            }
-
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let payload = match (task_id, number) {
-                (Some(id), _) => json!({ "taskId": id }),
-                (None, Some(num)) => json!({ "number": num }),
-                (None, None) => {
-                    return Err(CliError::new(
-                        ErrorCode::Usage,
-                        "Use a Task number such as PAY-41 or its ID.",
-                        "sigo task list",
-                    ));
-                }
-            };
-            let output = client
-                .query_workspace(
-                    account.credential.bearer.expose_secret(),
-                    &workspace.id,
-                    &WorkspaceQueryInput {
-                        query_type: GET_TASK_CONTEXT_QUERY.to_owned(),
-                        payload,
-                    },
-                )
-                .await
-                .map_err(workspace_read_error)?;
-            if output.result.is_null() {
-                return Err(CliError::new(
-                    ErrorCode::Usage,
-                    "No Task matches that reference.",
-                    "sigo task list",
-                ));
-            }
-            let mut detail: LiveTaskContext =
-                serde_json::from_value(output.result).map_err(|_| {
-                    CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    )
-                })?;
-            let status_is_live = detail.status.as_ref().is_some_and(|status| {
-                status.deleted_at.is_none()
-                    && status.merged_into_id.is_none()
-                    && status.id == detail.task.status_id
-            });
-            if !status_is_live {
-                let pulled = client
-                    .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
-                    .await
-                    .map_err(workspace_read_error)?;
-                if let WorkspacePullOutput::Snapshot { collections, .. } = pulled {
-                    let mut statuses = Vec::new();
-                    for col in collections {
-                        if col.collection == TASK_STATUSES_COLLECTION {
-                            for item in col.items {
-                                if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
-                                    statuses.push(status);
-                                }
-                            }
-                        }
-                    }
-                    if !statuses.is_empty() {
-                        detail.status =
-                            resolve_task_status(&detail.task.status_id, &statuses).cloned();
-                    }
-                }
-            }
-            Ok(WorkspaceReply::TaskView(Box::new(TaskViewData {
-                workspace,
-                task: detail.task,
-                status: detail.status,
-                comments: detail.comments,
-                project: detail.project,
-                content_trust: detail.content_trust,
-                cache: None,
-            })))
-        }
-        WorkspaceOperation::TaskList {
-            workspace_id,
-            filters,
-        } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let pulled = client
-                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
-                .await
-                .map_err(workspace_read_error)?;
-            let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Could not read your Workspace from the Service.",
-                    "sigo workspace list",
-                ));
-            };
-            let mut tasks = Vec::new();
-            let mut statuses = Vec::new();
-            for col in collections {
-                if col.collection == TASKS_COLLECTION {
-                    for item in col.items {
-                        if let Ok(task) = serde_json::from_value::<TaskRow>(item) {
-                            tasks.push(task);
-                        }
-                    }
-                } else if col.collection == TASK_STATUSES_COLLECTION {
-                    for item in col.items {
-                        if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
-                            statuses.push(status);
-                        }
-                    }
-                }
-            }
-            let selected = select_task_rows(tasks, &statuses, &filters, &account.account.id)
-                .into_iter()
-                .map(TaskListRow::from)
-                .collect();
-            Ok(WorkspaceReply::TaskList(TaskListData {
-                workspace,
-                tasks: selected,
-                statuses,
-                cache: None,
-            }))
-        }
-        WorkspaceOperation::DocumentList { workspace_id } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let output = client
-                .query_workspace(
-                    account.credential.bearer.expose_secret(),
-                    &workspace.id,
-                    &WorkspaceQueryInput {
-                        query_type: LIST_DOCUMENTS_QUERY.to_owned(),
-                        payload: Value::Null,
-                    },
-                )
-                .await
-                .map_err(workspace_read_error)?;
-            let documents: Vec<WorkspaceDocumentListItem> = serde_json::from_value(output.result)
-                .map_err(|_| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Could not read your Workspace from the Service.",
-                    "sigo workspace list",
-                )
-            })?;
-            Ok(WorkspaceReply::DocumentList(DocumentListData {
-                workspace,
-                documents,
-                cache: None,
-            }))
-        }
-        WorkspaceOperation::DocumentView {
-            workspace_id,
-            document_id,
-        } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let output = client
-                .query_workspace(
-                    account.credential.bearer.expose_secret(),
-                    &workspace.id,
-                    &WorkspaceQueryInput {
-                        query_type: GET_DOCUMENT_QUERY.to_owned(),
-                        payload: Value::String(document_id),
-                    },
-                )
-                .await
-                .map_err(workspace_read_error)?;
-            if output.result.is_null() {
-                return Err(CliError::new(
-                    ErrorCode::Usage,
-                    "No Document matches that reference.",
-                    "sigo document list",
-                ));
-            }
-            let document: WorkspaceDocument =
-                serde_json::from_value(output.result).map_err(|_| {
-                    CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    )
-                })?;
-            Ok(WorkspaceReply::DocumentView(Box::new(DocumentViewData {
-                workspace,
-                document: document.with_defaults(),
-                cache: None,
-            })))
-        }
-        WorkspaceOperation::ProjectList { workspace_id } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let pulled = client
-                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
-                .await
-                .map_err(workspace_read_error)?;
-            let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Could not read your Workspace from the Service.",
-                    "sigo workspace list",
-                ));
-            };
-            let mut projects = Vec::new();
-            for col in collections {
-                if col.collection == PROJECTS_COLLECTION {
-                    for item in col.items {
-                        if let Ok(proj) = serde_json::from_value::<WorkspaceProject>(item) {
-                            let proj = proj.with_default_short_id();
-                            if proj.deleted_at.is_none() {
-                                projects.push(proj);
-                            }
-                        }
-                    }
-                }
-            }
-            sort_workspace_projects(&mut projects);
-            Ok(WorkspaceReply::ProjectList(ProjectListData {
-                workspace,
-                projects,
-                cache: None,
-            }))
-        }
-        WorkspaceOperation::ProjectView {
-            workspace_id,
-            reference,
-        } => {
-            let workspace = find_live_workspace(workspaces, &workspace_id)?;
-            let pulled = client
-                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
-                .await
-                .map_err(workspace_read_error)?;
-            let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Could not read your Workspace from the Service.",
-                    "sigo workspace list",
-                ));
-            };
-            let mut projects = Vec::new();
-            let mut tasks = Vec::new();
-            let mut statuses = Vec::new();
-            for col in collections {
-                if col.collection == PROJECTS_COLLECTION {
-                    for item in col.items {
-                        if let Ok(proj) = serde_json::from_value::<WorkspaceProject>(item) {
-                            projects.push(proj.with_default_short_id());
-                        }
-                    }
-                } else if col.collection == TASKS_COLLECTION {
-                    for item in col.items {
-                        if let Ok(task) = serde_json::from_value::<TaskRow>(item) {
-                            tasks.push(task);
-                        }
-                    }
-                } else if col.collection == TASK_STATUSES_COLLECTION {
-                    for item in col.items {
-                        if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
-                            statuses.push(status);
-                        }
-                    }
-                }
-            }
-            let matches = matching_workspace_projects(&projects, &reference);
-            let [project] = matches.as_slice() else {
-                return Err(CliError::new(
-                    ErrorCode::Usage,
-                    "No unique Project matches that reference. Use a Project ID from the list.",
-                    "sigo project list",
-                ));
-            };
-            let project = (*project).clone();
-            let effective_tasks = if tasks.iter().any(|t| t.parent_task_id.is_some()) {
-                let by_id: std::collections::HashMap<String, TaskRow> =
-                    tasks.iter().map(|t| (t.id.clone(), t.clone())).collect();
-                let mut rows = Vec::with_capacity(tasks.len());
-                for mut task in tasks {
-                    if task.parent_task_id.is_some() {
-                        task.project_id =
-                            effective_task_project_id(&task, |id| by_id.get(id).cloned());
-                    }
-                    rows.push(task);
-                }
-                rows
-            } else {
-                tasks
-            };
-            let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
-            Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
-                workspace,
-                project,
-                progress: Some(progress),
-                cache: None,
-            })))
-        }
-    }
-}
-
-pub async fn resolve_live_task(
-    state_dir: &Path,
-    identifier: &str,
-    workspace_id: Option<&str>,
-) -> Result<Option<ResolvedTask>, CliError> {
-    let account = resolve_account(state_dir, true).await?;
-    let client = ServiceClient::with_timeout(account.service, LIVE_HTTP_TIMEOUT).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not read your Workspace from the Service.",
-            "sigo workspace list",
-        )
-    })?;
-    client
-        .resolve_task_by_identifier(
-            account.credential.bearer.expose_secret(),
-            identifier,
-            workspace_id,
-        )
-        .await
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not read your Workspace from the Service.",
-                "sigo workspace list",
-            )
-        })
 }
 
 pub async fn read_catalog(state_dir: &Path) -> Result<CatalogData, CliError> {
@@ -1138,353 +331,9 @@ pub async fn read_catalog(state_dir: &Path) -> Result<CatalogData, CliError> {
     }
 }
 
-pub fn preferred_workspace_selector<'a>(
-    catalog: &'a CatalogData,
-    flag: Option<&'a str>,
-    env_workspace: Option<&'a str>,
-) -> Option<&'a str> {
-    flag.or(env_workspace).or(catalog.default_id.as_deref())
-}
-
-fn choose_by_name<'a>(entries: &'a [Workspace], selector: &str) -> Vec<&'a Workspace> {
-    let value = selector.trim().to_lowercase();
-    if value.is_empty() {
-        return Vec::new();
-    }
-    if let Some(found) = entries.iter().find(|e| e.id == selector) {
-        return vec![found];
-    }
-    let exact: Vec<&Workspace> = entries
-        .iter()
-        .filter(|e| e.key.trim().to_lowercase() == value || e.name.trim().to_lowercase() == value)
-        .collect();
-    if !exact.is_empty() {
-        return exact;
-    }
-    entries
-        .iter()
-        .filter(|e| {
-            [e.id.as_str(), e.key.as_str(), e.name.as_str()]
-                .iter()
-                .any(|c| c.trim().to_lowercase().starts_with(&value))
-        })
-        .collect()
-}
-
-pub fn select_workspace(
-    workspaces: &[Workspace],
-    selector: Option<&str>,
-    is_json: bool,
-) -> Result<Workspace, CliError> {
-    if let Some(sel) = selector {
-        let matches = choose_by_name(workspaces, sel);
-        if let [only] = matches.as_slice() {
-            return Ok((*only).clone());
-        }
-        if matches.len() > 1 {
-            let joined = matches
-                .iter()
-                .map(|m| format!("{} ({})", m.key, m.id))
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(CliError::new(
-                ErrorCode::Usage,
-                format!("Workspace reference is ambiguous. Matches: {joined}."),
-                "sigo workspace list",
-            ));
-        }
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            "No Workspace matches that reference.",
-            "sigo workspace list",
-        ));
-    }
-    if !workspaces.is_empty() && can_choose_reference(is_json) {
-        let options: Vec<PickerOption> = workspaces
-            .iter()
-            .map(|entry| PickerOption {
-                value: entry.id.clone(),
-                label: format!("{}  {}", entry.key, sanitize_display(&entry.name)),
-                hint: None,
-            })
-            .collect();
-        let chosen = choose_reference("Workspace", &options, "sigo workspace list")?;
-        if let Some(found) = workspaces.iter().find(|w| w.id == chosen) {
-            return Ok(found.clone());
-        }
-    }
-    Err(CliError::new(
-        ErrorCode::Usage,
-        "Select a Workspace key with --workspace or save a default Workspace.",
-        "sigo workspace use <key>",
-    ))
-}
-
-// ---- `--web` URL resolution & browser launching ----
-
-fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
-    match service_origin {
-        "https://api.sigo.sh" => Some("https://sigo.sh"),
-        "https://api.staging.sigo.sh" => Some("https://staging.sigo.sh"),
-        _ => None,
-    }
-}
-
-pub(crate) async fn resolve_service_web_origin(service: &ServiceOrigin) -> Option<String> {
-    if let Some(official) = official_web_origin_for_service(service.as_str()) {
-        return Some(official.to_owned());
-    }
-    let client = ServiceClient::with_timeout(service.clone(), LIVE_HTTP_TIMEOUT).ok()?;
-    let meta = client.discover().await.ok()?;
-    let web = meta.web?;
-    let parsed = ServiceOrigin::parse(&web).ok()?;
-    (parsed.as_str() == web).then_some(web)
-}
-
-pub async fn open_workspace_web(
-    _state_dir: &Path,
-    workspace_id: &str,
-    resource: Option<(&str, &str)>,
-    output: &mut OutputWriter<'_>,
-) -> Result<(), CliError> {
-    let service = read_service_origin()?;
-    let origin = resolve_service_web_origin(&service).await;
-    let Some(origin) = origin else {
-        return Err(CliError::new(
-            ErrorCode::Failed,
-            "No trusted Web origin is available for the resource.",
-            "Check the Service configuration.",
-        ));
-    };
-
-    let mut url = Url::parse(&origin).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "No trusted Web origin is available for the resource.",
-            "Check the Service configuration or start the local Computer service.",
-        )
-    })?;
-    url.set_path("/");
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs.append_pair("workspaces", workspace_id);
-        if let Some((key, value)) = resource {
-            pairs.append_pair(key, value);
-        }
-        pairs.append_pair("service", service.as_str());
-    }
-
-    let href = url.as_str().to_owned();
-    if !launch_browser(&href).await {
-        return Err(CliError::new(
-            ErrorCode::Failed,
-            "Could not start a browser.",
-            format!("Open this address in your browser: {href}"),
-        ));
-    }
-    output.result(
-        &WebOpenRecord {
-            record_type: "web_open",
-            url: &href,
-        },
-        &href,
-    );
-    Ok(())
-}
-
-// ---- Interactive TTY fuzzy picker (with RAII termios restore) ----
-
-#[derive(Debug, Clone)]
-pub struct PickerOption {
-    pub value: String,
-    pub label: String,
-    pub hint: Option<String>,
-}
-
-pub fn can_choose_reference(is_json: bool) -> bool {
-    !is_json && std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
-}
-
-fn fuzzy_match(query: &str, text: &str) -> bool {
-    let mut chars = text.chars();
-    for q in query.chars() {
-        let mut matched = false;
-        for c in chars.by_ref() {
-            if c == q {
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            return false;
-        }
-    }
-    true
-}
-
-fn filter_options<'a>(options: &'a [PickerOption], query: &str) -> Vec<&'a PickerOption> {
-    let q = query.to_lowercase();
-    if q.is_empty() {
-        return options.iter().collect();
-    }
-    options
-        .iter()
-        .filter(|opt| {
-            fuzzy_match(&q, &opt.label.to_lowercase())
-                || fuzzy_match(&q, &opt.value.to_lowercase())
-                || opt
-                    .hint
-                    .as_deref()
-                    .is_some_and(|h| fuzzy_match(&q, &h.to_lowercase()))
-        })
-        .collect()
-}
-
-pub fn choose_reference(
-    subject: &str,
-    options: &[PickerOption],
-    next: &str,
-) -> Result<String, CliError> {
-    if options.is_empty() {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            format!("No {subject} references are available."),
-            next,
-        ));
-    }
-
-    #[cfg(unix)]
-    let _raw_guard =
-        RawTerminalGuard::enter(std::io::stdin(), RawMode::KeysWithSignals).map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not open interactive selector.",
-                next,
-            )
-        })?;
-
-    let mut stderr = std::io::stderr();
-    let mut stdin = std::io::stdin();
-    let mut query = String::new();
-    let mut selected_idx: usize = 0;
-
-    let render = |stderr: &mut std::io::Stderr, query: &str, selected_idx: usize| {
-        let matches = filter_options(options, query);
-        let _ = write!(stderr, "\r\nSelect a {subject}: {query}\r\n");
-        for (idx, opt) in matches.iter().take(10).enumerate() {
-            let marker = if idx == selected_idx { ">" } else { " " };
-            if let Some(ref hint) = opt.hint {
-                let _ = write!(stderr, "{marker} {} ({hint})\r\n", opt.label);
-            } else {
-                let _ = write!(stderr, "{marker} {}\r\n", opt.label);
-            }
-        }
-        let _ = stderr.flush();
-    };
-
-    render(&mut stderr, &query, selected_idx);
-
-    let mut buf = [0u8; 1];
-    loop {
-        match stdin.read(&mut buf) {
-            Ok(0) | Err(_) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Selection canceled.",
-                    next,
-                ));
-            }
-            Ok(_) => match buf[0] {
-                b'\r' | b'\n' => {
-                    let matches = filter_options(options, &query);
-                    if let Some(chosen) = matches.get(selected_idx).or_else(|| matches.first()) {
-                        let _ = write!(stderr, "\r\n");
-                        let _ = stderr.flush();
-                        return Ok(chosen.value.clone());
-                    }
-                }
-                0x03 => {
-                    return Err(CliError::new(
-                        ErrorCode::Failed,
-                        "Selection canceled.",
-                        next,
-                    ));
-                }
-                0x7f | 0x08 => {
-                    query.pop();
-                    selected_idx = 0;
-                    render(&mut stderr, &query, selected_idx);
-                }
-                0x1b => {
-                    let mut seq = [0u8; 2];
-                    if stdin.read(&mut seq[0..1]).ok() == Some(1) && seq[0] == b'[' {
-                        if stdin.read(&mut seq[1..2]).ok() == Some(1) {
-                            let count = filter_options(options, &query).len();
-                            if count > 0 {
-                                if seq[1] == b'A' {
-                                    selected_idx = selected_idx.saturating_sub(1);
-                                } else if seq[1] == b'B' {
-                                    selected_idx = (selected_idx + 1).min(count - 1);
-                                }
-                            }
-                            render(&mut stderr, &query, selected_idx);
-                        }
-                    } else {
-                        return Err(CliError::new(
-                            ErrorCode::Failed,
-                            "Selection canceled.",
-                            next,
-                        ));
-                    }
-                }
-                byte if byte >= 0x20 => {
-                    // Decode UTF-8 byte sequence if non-ASCII.
-                    if byte < 0x80 {
-                        query.push(byte as char);
-                    } else {
-                        let mut utf8 = vec![byte];
-                        let needed = if byte & 0xE0 == 0xC0 {
-                            1
-                        } else if byte & 0xF0 == 0xE0 {
-                            2
-                        } else if byte & 0xF8 == 0xF0 {
-                            3
-                        } else {
-                            0
-                        };
-                        for _ in 0..needed {
-                            let mut next_b = [0u8; 1];
-                            if stdin.read(&mut next_b).ok() == Some(1) {
-                                utf8.push(next_b[0]);
-                            }
-                        }
-                        if let Ok(s) = std::str::from_utf8(&utf8) {
-                            query.push_str(s);
-                        }
-                    }
-                    selected_idx = 0;
-                    render(&mut stderr, &query, selected_idx);
-                }
-                _ => {}
-            },
-        }
-    }
-}
-
 // ---- `sigo workspace list|use|view` entrypoints ----
 
-pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_list(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let catalog = read_catalog(&state_dir).await?;
     let mut sorted = catalog.workspaces;
@@ -1519,7 +368,9 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
             pad_width("Name", name_width)
         ));
         for entry in &sorted {
-            let suffix = if catalog.default_id.as_deref() == Some(entry.id.as_str()) {
+            let suffix = if catalog.default_id.as_ref().map(WorkspaceId::as_str)
+                == Some(entry.id.as_str())
+            {
                 " (default)"
             } else {
                 ""
@@ -1548,22 +399,7 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     Ok(())
 }
 
-pub fn run_use(
-    workspace_arg: Option<&str>,
-    workspace_flag: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(use_async(workspace_arg, workspace_flag, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn use_async(
+pub async fn run_use(
     workspace_arg: Option<&str>,
     workspace_flag: Option<&str>,
     output: &mut OutputWriter<'_>,
@@ -1599,23 +435,7 @@ async fn use_async(
     Ok(())
 }
 
-pub fn run_view(
-    workspace_arg: Option<&str>,
-    workspace_flag: Option<&str>,
-    web: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(workspace_arg, workspace_flag, web, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn view_async(
+pub async fn run_view(
     workspace_arg: Option<&str>,
     workspace_flag: Option<&str>,
     web: bool,

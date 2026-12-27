@@ -166,7 +166,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     );
     // A helper is out of sight until its agent is open, so its agent asks for it.
     const needs = waits !== undefined || helpers.some((helper) => helper.state === "needs");
-    const calm = entry?.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
+    const calm = entry?.attention.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
     return {
       target,
       title: own.given || entry?.title || own.title || waits?.name || idOf(target.target),

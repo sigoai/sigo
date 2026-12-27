@@ -8,6 +8,7 @@
 //! Layout watch shares `AgentProjectionManager`'s single per-core `events.subscribe` stream via
 //! `DocInvalidatedEvent` broadcasts (zero dedicated document connections per core).
 
+use sigo_types::id::{CoreId, LayoutIntentId, TerminalId};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -30,18 +31,9 @@ use herdr_client::types::{
     TerminalState,
 };
 use serde_json::Value;
-use sigo_protocol::layout::v1::{
-    AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
-    LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
-    LayoutReleaseFailure, LayoutRestored, LayoutService, LayoutTerminalCreated, LayoutTopicCursor,
-    MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest, ReadLayoutResponse, RestoreClosedIntent,
-    SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
-    WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,
-    terminal_placement,
-};
-use sigo_rpc::{ResponseSink, RpcAuthorizer, RpcContext, StatusCode, Trailer, WorkbenchCall};
 use sigo_terminal_streams::TerminalStreams;
 use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
@@ -86,28 +78,15 @@ pub struct VersionedSnapshot {
     pub value: Option<Value>,
 }
 
-impl VersionedSnapshot {
-    fn to_proto(&self) -> Result<VersionedLayoutDocument, Trailer> {
-        let value_json = match &self.value {
-            Some(v) => Some(serde_json::to_string(v).map_err(|err| {
-                Trailer::error(
-                    StatusCode::Internal,
-                    codes::LAYOUT_UNAVAILABLE,
-                    format!("Failed to serialize layout document: {err}"),
-                )
-            })?),
-            None => None,
-        };
-        Ok(VersionedLayoutDocument {
-            version: self.version,
-            value_json,
-        })
-    }
+#[derive(Clone)]
+struct LayoutTopicCursor {
+    generation: String,
+    seq: u64,
 }
 
 struct LayoutTopicCheckpoint {
     seq: u64,
-    views: BTreeMap<String, Value>,
+    views: BTreeMap<CoreId, Value>,
 }
 
 struct LayoutTopicReplay {
@@ -125,7 +104,7 @@ impl LayoutTopicReplay {
         }
     }
 
-    fn find(&self, cursor: &LayoutTopicCursor) -> Option<BTreeMap<String, Value>> {
+    fn find(&self, cursor: &LayoutTopicCursor) -> Option<BTreeMap<CoreId, Value>> {
         if cursor.generation != self.generation || cursor.seq == 0 {
             return None;
         }
@@ -135,7 +114,7 @@ impl LayoutTopicReplay {
             .map(|entry| entry.views.clone())
     }
 
-    fn checkpoint(&mut self, views: &BTreeMap<String, Value>) -> LayoutTopicCursor {
+    fn checkpoint(&mut self, views: &BTreeMap<CoreId, Value>) -> LayoutTopicCursor {
         if let Some(last) = self.history.back()
             && last.seq == self.seq
             && last.views == *views
@@ -285,11 +264,11 @@ fn build_layout_view_value(
 
 pub fn select_machine_by_id<'a>(
     machines: &'a [MachineView],
-    core_id: &str,
+    core_id: &CoreId,
 ) -> Option<&'a MachineView> {
     let mut first: Option<&MachineView> = None;
     for machine in machines {
-        if machine.id == core_id && !machine.name.is_empty() {
+        if machine.id == core_id.as_str() && !machine.name.is_empty() {
             if machine.state == MachineState::Connected {
                 return Some(machine);
             }
@@ -306,9 +285,9 @@ pub fn select_machine_by_id<'a>(
 pub struct LayoutManager {
     config: Config,
     streams: TerminalStreams,
-    feeds: Arc<StdMutex<HashMap<String, Arc<CoreLayoutFeed>>>>,
-    topic_replays: Arc<StdMutex<HashMap<Vec<String>, LayoutTopicReplay>>>,
-    creates: Arc<StdMutex<HashMap<(String, String), CreateProgress>>>,
+    feeds: Arc<StdMutex<HashMap<CoreId, Arc<CoreLayoutFeed>>>>,
+    topic_replays: Arc<StdMutex<HashMap<Vec<CoreId>, LayoutTopicReplay>>>,
+    creates: Arc<StdMutex<HashMap<(CoreId, LayoutIntentId), CreateProgress>>>,
 }
 
 #[derive(Clone)]
@@ -320,12 +299,12 @@ enum CreateProgress {
 
 #[derive(Clone)]
 struct CreateBinding {
-    address: String,
+    address: TerminalId,
     created_ms: u64,
 }
 
 struct CoreLayoutFeed {
-    core_id: String,
+    core_id: CoreId,
     latest: watch::Sender<VersionedSnapshot>,
     subscribers: AtomicUsize,
     stop_tx: watch::Sender<bool>,
@@ -365,21 +344,24 @@ impl Drop for FeedSubscription {
     }
 }
 
+mod core;
 mod edit;
-mod service;
+mod read_rpc;
+mod rpc;
 mod watch_rpc;
 
-pub use service::LayoutRpcService;
+pub use rpc::LayoutRpcService;
 mod wire;
+use wire::validate_id;
 
-pub(crate) use wire::kill_and_rm_terminal;
+pub(crate) use core::kill_and_rm_terminal;
 
-use wire::{
-    CloseMode, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
-    ParsedTerminalLaunch, conflict_response, home_dir, invalid_req, is_existing_dir, login_shell,
-    map_layout_core_error, nothing_runs_in, parse_proto_intent, read_layout_doc,
-    read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal, rejected_response,
-    release_closed_terminals, remote_is_existing_dir, route_terminal_address, run_session_terminal,
-    settled_response, strip_machine_address, terminal_created_response, validate_id,
-    write_layout_doc,
+use core::{
+    CloseMode, LayoutEditSettled, LayoutRestored, LayoutResult, ParsedAgentPreset,
+    ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed, ParsedTerminalLaunch,
+    conflict_response, home_dir, invalid_req, is_existing_dir, login_shell, map_layout_core_error,
+    nothing_runs_in, read_layout_doc, read_remote_terminal_cwd, read_terminal_cwd,
+    reclaim_terminal, rejected_response, release_closed_terminals, remote_is_existing_dir,
+    route_terminal_address, run_session_terminal, settled_response, strip_machine_address,
+    terminal_created_response, write_layout_doc,
 };

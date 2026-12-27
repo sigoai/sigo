@@ -59,13 +59,13 @@ const terminal = (
 
 const entry = (
   terminalId: string,
-  state: string,
+  state: InboxEntrySliceVm["state"],
   over: Parameters<typeof makeFixtureInboxEntry>[0] = {},
 ) => makeFixtureInboxEntry({ terminalId, title: terminalId, state, unread: false, ...over });
 
 const botTask = (
   botId: string,
-  state: string,
+  state: InboxEntrySliceVm["state"],
   over: Parameters<typeof makeFixtureInboxEntry>[0] = {},
 ) =>
   entry(`task of ${botId}`, state, {
@@ -103,13 +103,13 @@ function makeSpaces(
           space("space-2", {
             displayName: "keys",
             branch: "fix/keys",
-            nested: true,
+            worktree: { ...first.worktree, nested: true },
             parentSpaceId: "space-1",
           }),
           space("space-3", {
             displayName: "web",
             branch: "develop",
-            isDefaultBranch: false,
+            worktree: { ...first.worktree, isDefaultBranch: false },
             behind: 4,
           }),
         ],
@@ -351,7 +351,10 @@ test("sidebar places: a computer that cannot make a Space says why on its +", ()
     return [row?.addLabel, row?.addOff];
   };
   expect(addOf({})).toEqual(["New Space on vps-tokyo", false]);
-  expect(addOf({ canCreate: false })).toEqual(["New Space on vps-tokyo (unavailable)", true]);
+  expect(addOf({ permissions: { ...tokyo.permissions, canCreate: false } })).toEqual([
+    "New Space on vps-tokyo (unavailable)",
+    true,
+  ]);
   expect(addOf({ online: false, status: "offline" })).toEqual(["", false]);
 });
 

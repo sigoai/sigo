@@ -50,11 +50,12 @@ async fn main() {
     assert!(socket.canonicalize().unwrap().starts_with(&root));
 
     let credential = ReplicaCredentialProvider(Arc::new(move |origin| {
-        (origin == fixture.service).then(|| StoredReplicaCredential {
-            receipt_id: "explainer-delivery-fixture".into(),
+        let saved = (origin == fixture.service).then(|| StoredReplicaCredential {
+            receipt_id: "explainer-delivery-fixture".parse().unwrap(),
             bearer: fixture.bearer.clone().into(),
-            account_id: fixture.account.clone(),
-        })
+            account_id: fixture.account.parse().unwrap(),
+        });
+        Box::pin(async move { saved })
     }));
     let mut term =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
@@ -67,6 +68,7 @@ async fn main() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: Some(credential),
+        remote_updater: None,
     })
     .await;
     let DaemonRestartOutcome::Started(daemon) = running else {

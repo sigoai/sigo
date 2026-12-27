@@ -12,7 +12,9 @@ import { SettingsInput, SettingsRow, SettingsSection } from "../ui/index.ts";
 import { DESKTOP_SHORTCUT_IDS, type DesktopShortcutId } from "./desktop-command-routing.ts";
 import {
   MACOS_DESKTOP_ENVIRONMENT,
+  desktopPreferences,
   parseDesktopKeyboardPreferences,
+  sameShortcutValues,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { ShortcutBindingEditor } from "./ShortcutBindingEditor.tsx";
@@ -47,9 +49,11 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
   const editing = signal<DesktopShortcutId | null>(null);
   const failure = signal("");
 
-  // The snapshot also changes while a key is recorded. Following only the saved text keeps the list,
+  // The snapshot also changes while a key is recorded. Following only the saved bindings keeps the list,
   // and the open editor in it, from being built again each time.
-  const saved = computed(() => props.shortcuts().preferencesJson);
+  const saved = computed(() => props.shortcuts().preferences, {
+    equals: sameShortcutValues,
+  });
   const preferences = computed(() => parseDesktopKeyboardPreferences(saved()));
   const effective = computed(() => resolveDesktopBindings(preferences()));
 
@@ -121,8 +125,9 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
                   effective={effective()}
                   onSave={(next) => {
                     failure.set("");
-                    SigoShortcuts.savePreferences(JSON.stringify(next)).catch((error: unknown) =>
-                      failure.set(`Couldn't save this shortcut. ${String(error)}`),
+                    SigoShortcuts.savePreferences(desktopPreferences(next)).catch(
+                      (error: unknown) =>
+                        failure.set(`Couldn't save this shortcut. ${String(error)}`),
                     );
                   }}
                   onClose={() => editing.set(null)}

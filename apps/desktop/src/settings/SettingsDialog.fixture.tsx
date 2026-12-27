@@ -13,6 +13,7 @@ import type {
 } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -85,7 +86,7 @@ const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot("connected"),
-  loginItemIssue: boot.loginItemIssue,
+  login: { ...makeFixtureComputerSnapshot().login, loginItemIssue: boot.loginItemIssue },
   degradedCount: boot.degraded ? 1 : 0,
   degradedSummary: boot.degraded ? "Relay bridge degraded" : "",
   degradedModules: boot.degraded
@@ -119,16 +120,17 @@ const accountSnap = signal<AccountSnapshot>({
   relayOrigin: "https://relay.sigo.ai",
   hasCachedJwt: boot.signedIn,
   jwtExpiresAtMs: boot.signedIn ? Date.now() + 3600_000 : 0,
-  hasPendingConfirmation: false,
-  confirmId: 0,
-  confirmActionKind: "",
-  confirmTitle: "",
-  confirmMessage: "",
-  confirmTarget: "",
-  confirmLabel: "",
-  confirmCancelLabel: "",
-  confirmDestructive: false,
-  revision: 1,
+  confirmation: {
+    hasPendingConfirmation: false,
+    confirmId: 0,
+    confirmActionKind: "",
+    confirmTitle: "",
+    confirmMessage: "",
+    confirmTarget: "",
+    confirmLabel: "",
+    confirmCancelLabel: "",
+    confirmDestructive: false,
+  },
 });
 const computersSnap = signal<ComputersSnapshot>({
   signedIn: boot.signedIn,
@@ -138,10 +140,12 @@ const computersSnap = signal<ComputersSnapshot>({
   activeSpaceId: "space-sigo",
   activePaneId: "pane-1",
   activeTerminalId: "term-1",
-  opening: false,
-  openingEnvironmentId: "",
-  canGoBack: false,
-  canGoForward: false,
+  navigation: {
+    opening: false,
+    openingEnvironmentId: "",
+    canGoBack: false,
+    canGoForward: false,
+  },
   removeConfirmEnvironmentId: "",
   removeConfirmName: "",
   settingsOnly: [],
@@ -157,41 +161,34 @@ const computersSnap = signal<ComputersSnapshot>({
       verificationCode: "",
       pendingExpiresAtMs: 0,
       statusMessage: "",
-      canCreate: true,
-      canRemove: false,
+      actions: { canCreate: true, canRemove: false },
       spaces: [],
       terminalCount: 1,
     },
   ],
   inbox: [],
-  revision: 1,
 });
 const updaterSnap = signal<UpdaterSnapshot>(makeFixtureUpdaterSnapshot("0.2.0"));
 const shortcutsSnap = signal<ShortcutsSnapshot>({
-  preferencesJson: "",
-  paletteMemoryJson: "",
-  paletteFavoritesJson: "",
-  paletteOpen: false,
+  preferences: { version: 3, host: "desktop", platform: "macos", autoCopy: false, bindings: [] },
+  paletteMemory: { version: 1, accountId: "local", visits: [], choices: [] },
+  paletteFavorites: { version: 1, accountId: "local", items: [] },
+  palette: { open: false, actionsOpen: false },
+  dialogs: { settingsOpen: true, scratchOpen: false, newTerminalDialogOpen: false },
+  diagnostic: { open: false, focused: false, lastExecutable: false },
   paletteInitialScope: "",
   paletteQuery: "",
   paletteScopeStack: [],
   paletteSelectedId: "",
-  paletteActionsOpen: false,
   paletteQuickSwitchPhase: "idle",
   paletteRestorePaneId: "",
-  settingsOpen: true,
   settingsSection: boot.section,
   settingsRequest: 0,
-  scratchOpen: false,
-  newTerminalDialogOpen: false,
   newTerminalTargetSpaceId: "",
-  diagnosticOpen: false,
-  diagnosticFocused: false,
-  diagnosticContext: "",
+  diagnosticContext: "terminal-input",
   diagnosticLastChord: "",
   diagnosticLastOwner: "",
   diagnosticLastAction: "",
-  diagnosticLastExecutable: false,
   menuGeneration: 1,
   menuItems: [],
   keymapRevision: 1,
@@ -200,7 +197,6 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   lastCommandAction: "",
   lastCommandOutcome: "",
   commandDispatchCount: 0,
-  revision: 1,
 });
 
 mount(() => (
@@ -229,7 +225,6 @@ mount(() => (
                   phase: nextSignedIn ? "signedIn" : "signedOut",
                   accountName: nextSignedIn ? "zio-314" : "",
                   canManagePersonalAccessTokens: nextSignedIn,
-                  revision: cur.revision + 1,
                 });
               }}
             >
@@ -257,7 +252,7 @@ mount(() => (
               theme.set(choice);
             }
           }}
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           layout={layoutSnap}
           account={accountSnap}
           computerSnapshot={computerSnap}

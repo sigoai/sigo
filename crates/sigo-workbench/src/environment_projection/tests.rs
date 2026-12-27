@@ -15,10 +15,10 @@ fn mk_machine(id: &str, name: &str, state: &MachineState) -> MachineView {
 fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
     ProjectedTerminal {
         shell_completion: None,
-        terminal_id: address.to_owned(),
+        terminal_id: address.parse().unwrap(),
         name: Some(name.to_owned()),
         title: name.to_owned(),
-        state: "live".to_owned(),
+        state: TerminalLifecycle::Live,
         cwd: Some("/srv".to_owned()),
         exit_code: None,
         finished_at_ms: None,
@@ -32,9 +32,9 @@ fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
 fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_recovered_generation()
 {
     let mut host = HostProjectionState {
-        core_id: "host-1".to_owned(),
+        core_id: "host-1".parse().unwrap(),
         core_name: "host".to_owned(),
-        ..Default::default()
+        ..HostProjectionState::new("host".parse().unwrap(), String::new())
     };
 
     let mut terms = HashMap::from([
@@ -74,7 +74,10 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
         DirectoryFreshness::Stale
     );
     assert_eq!(host.machine_terminals["machine-a"].len(), 1);
-    assert_eq!(host.machine_terminals["machine-a"][0].terminal_id, "t1");
+    assert_eq!(
+        host.machine_terminals["machine-a"][0].terminal_id.as_str(),
+        "t1"
+    );
     assert_eq!(host.tracked_machines["machine-b"].generation, 1);
 
     // Recover alpha with an additional terminal t2: alpha generation increments to 2, beta stays 1.
@@ -105,9 +108,9 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
 #[test]
 fn machine_identity_mismatch_locks_target_and_blocks_impostor_core() {
     let mut host = HostProjectionState {
-        core_id: "host-1".to_owned(),
+        core_id: "host-1".parse().unwrap(),
         core_name: "host".to_owned(),
-        ..Default::default()
+        ..HostProjectionState::new("host".parse().unwrap(), String::new())
     };
 
     let mut terms = HashMap::from([
@@ -148,8 +151,14 @@ fn machine_identity_mismatch_locks_target_and_blocks_impostor_core() {
     let alpha = &host.tracked_machines["machine-a"];
     assert_eq!(alpha.state, MachineTargetConnectionState::IdentityMismatch);
     assert_eq!(alpha.freshness, DirectoryFreshness::Stale);
-    assert_eq!(alpha.expected_id.as_deref(), Some("machine-a"));
-    assert_eq!(alpha.actual_id.as_deref(), Some("machine-a-new"));
+    assert_eq!(
+        alpha.expected_id.as_ref().map(CoreId::as_str),
+        Some("machine-a")
+    );
+    assert_eq!(
+        alpha.actual_id.as_ref().map(CoreId::as_str),
+        Some("machine-a-new")
+    );
     assert!(!host.tracked_machines.contains_key("machine-a-new"));
     assert!(host.blocked_names.contains("alpha"));
     assert_eq!(host.machine_terminals["machine-a"].len(), 1);

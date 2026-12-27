@@ -7,9 +7,9 @@ use rusqlite::{Connection, OpenFlags};
 use uuid::Uuid;
 
 use crate::error::StoreError;
-use crate::ledger;
+use crate::ledger::{self, MigrationDrift};
 use crate::permissions::enforce_private_file_mode;
-use crate::store::open_query_only_existing;
+use crate::store::{StoreConfig, open_query_only_existing, open_writer};
 
 /// A single idempotent schema migration step.
 #[derive(Debug, Clone, Copy)]
@@ -151,6 +151,24 @@ fn check_integrity(conn: &Connection) -> Result<(), IntegrityError> {
         return Err(IntegrityError::CheckFailed(status));
     }
     Ok(())
+}
+
+/// Rehearse a multi-namespace upgrade on an isolated copy without starting
+/// Tokio or a worker. Continue past drift, but stop on any other failure.
+pub fn rehearse_namespaces(
+    path: &Path,
+    plans: impl IntoIterator<Item = SchemaPlan>,
+) -> Result<Vec<MigrationDrift>, StoreError> {
+    let mut conn = open_writer(path, &StoreConfig::default())?;
+    let mut drifts = Vec::new();
+    for plan in plans {
+        match rehearse_and_apply(path, &mut conn, &plan) {
+            Ok(_) => {}
+            Err(StoreError::MigrationDrift(drift)) => drifts.push(*drift),
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(drifts)
 }
 
 /// Checks the applied migrations of `plan` against the ledger, then applies the pending ones to

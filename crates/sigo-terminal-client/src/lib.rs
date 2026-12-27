@@ -2,26 +2,37 @@
 //! scrollback, selection, search, hyperlinks, mouse reporting, Kitty graphics, and file upload
 //! (ADR-0087, SIGO-1049, SIGO-1068).
 
-pub mod control;
-pub mod file_drop;
-pub mod links;
-pub mod mouse;
+mod control;
+mod desktop_presence;
+mod file_drop;
+mod interactions;
+mod links;
+mod mouse;
 mod numeric;
 mod pane;
-pub mod paste;
-pub mod presence;
+mod paste;
+mod presence;
 mod recovery;
-pub mod resume;
-pub mod scrollback;
-pub mod search;
-pub mod selection;
+mod resume;
+mod scrollback;
+mod search;
+mod selection;
 mod session;
 mod types;
 mod wheel;
 
 pub use control::PaneControlSnapshot;
+pub use desktop_presence::{
+    AwayTracker, PRESENCE_POLL, PresenceInput, PresenceSample, PresenceSources, ScreenLockEvent,
+};
 pub use file_drop::{
     FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
+};
+pub use interactions::{
+    ClipboardPayload, DropOutcome, FilePeekState, InteractionError, LinkActivationOutcome,
+    PasteOutcome, PersistedTerminalSettings, SecureInputSnapshot, SecureInputState,
+    TerminalInteractionController, TerminalInteractionPort, format_option_as_alt,
+    parse_option_as_alt,
 };
 pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};

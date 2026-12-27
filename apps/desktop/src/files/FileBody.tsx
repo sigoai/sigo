@@ -1,5 +1,5 @@
 import { type Accessor, computed, signal, View } from "nsh";
-import type { FilePeekSliceVm } from "sigo-native";
+import type { FilePeekSliceVm, FileViewMode } from "sigo-native";
 
 import { copyText } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
@@ -12,7 +12,7 @@ import { FileStop } from "./FileStop.tsx";
 
 const LOADING_BARS = [72, 58, 84, 46, 68, 90, 52, 64] as const;
 
-export type FileViewMode = "file" | "diff" | "preview";
+export type { FileViewMode };
 
 export interface FileBodyProps {
   /** Names the test id of one part, such as `code` or `loading`. */
@@ -37,10 +37,10 @@ type BodyView = "loading" | "error" | "binary" | "image" | "badImage" | "diff" |
 function bodyView(file: FilePeekSliceVm, mode: FileViewMode): BodyView {
   if (file.kind === "loading") return "loading";
   if (file.kind === "binary") return "binary";
-  if (mode === "diff" && file.hasDiff && file.freshness !== "deleted") return "diff";
+  if (mode === "diff" && file.views.hasDiff && file.freshness !== "deleted") return "diff";
   if (file.kind === "error") return "error";
   if (file.kind === "image") return "image";
-  return mode === "preview" && file.isMarkdown ? "preview" : "code";
+  return mode === "preview" && file.views.isMarkdown ? "preview" : "code";
 }
 
 /**
@@ -158,7 +158,7 @@ interface NoPreviewProps extends FileBodyProps {
 }
 
 function NoPreview(props: NoPreviewProps) {
-  const canReveal = computed(() => props.file().canOpenExternally);
+  const canReveal = computed(() => props.file().actions.canOpenExternally);
   return (
     <FileStop
       testID={props.partTestID(props.part)}

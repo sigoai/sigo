@@ -4,7 +4,7 @@ import type { UndoToastVm } from "sigo-native";
 export const HIDDEN_NOTICE: UndoToastVm = {
   visible: false,
   seq: 0,
-  variant: "info",
+  variant: "",
   text: "",
   detail: "",
   canUndo: false,

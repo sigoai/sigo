@@ -60,8 +60,16 @@ impl OfflineAccess {
         self.store.revocation_epoch()
     }
 
-    pub fn trusted_device_count(&self) -> u32 {
-        self.store.trusted_device_count()
+    /// Reads the same epoch for Runtime snapshot publication without blocking its executor.
+    pub async fn revocation_epoch_async(&self) -> Result<i64, AccessError> {
+        self.store.revocation_epoch_async().await
+    }
+
+    pub async fn trusted_device_count(&self) -> u32 {
+        let store = self.store.clone();
+        sigo_store::store::run_sqlite_async(move || store.trusted_device_count())
+            .await
+            .unwrap_or_default()
     }
 
     pub fn check_device_trust(&self, device_id: &DeviceId) -> DeviceTrust {

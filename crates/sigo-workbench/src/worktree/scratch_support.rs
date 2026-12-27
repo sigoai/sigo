@@ -1,22 +1,22 @@
 use super::{
-    BTreeMap, Component, CoreError, CoreSession, CoreTerminal, GIT_READ_TIMEOUT,
-    HERDR_APP_DOC_NAME, HashSet, Path, SCRATCH_CLEANUP_TIMEOUT, SCRATCH_LABEL,
-    SCRATCH_SUMMON_TIMEOUT, StatusCode, SummonScratchResponse, TerminalListParams, TerminalRef,
-    TerminalRunParams, TerminalState, Trailer, Value, VersionedSnapshot, codes, fs,
-    is_valid_absolute_file_path, login_shell, validate_layout_document,
+    BTreeMap, Component, CoreError, CoreSession, CoreTerminal, DomainError, ErrorKind,
+    GIT_READ_TIMEOUT, HERDR_APP_DOC_NAME, HashSet, Path, SCRATCH_CLEANUP_TIMEOUT, SCRATCH_LABEL,
+    SCRATCH_SUMMON_TIMEOUT, Scratch, TerminalListParams, TerminalRef, TerminalRunParams,
+    TerminalState, Value, VersionedSnapshot, codes, fs, is_valid_absolute_file_path, login_shell,
+    validate_layout_document,
 };
+use sigo_types::id::{CoreId, TerminalId};
 
 // ---------------------------------------------------------------------------
 // Scratch helpers (Decision 0113)
 // ---------------------------------------------------------------------------
 
 pub(super) async fn summon_resolved_scratch(
-    environment_id: &str,
-    core_id: &str,
+    core_id: &CoreId,
     session: &CoreSession,
     root_path: &str,
     name: &str,
-) -> Result<SummonScratchResponse, Trailer> {
+) -> Result<Scratch, DomainError> {
     let list = tokio::time::timeout(
         SCRATCH_SUMMON_TIMEOUT,
         session.terminal_list(TerminalListParams {
@@ -26,15 +26,15 @@ pub(super) async fn summon_resolved_scratch(
     )
     .await
     .map_err(|_| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::CORE_UNAVAILABLE,
             "Timed out reading terminal directory.",
         )
     })?
     .map_err(|_| {
-        Trailer::error(
-            StatusCode::Unavailable,
+        DomainError::new(
+            ErrorKind::Unavailable,
             codes::CORE_UNAVAILABLE,
             "Could not read terminal directory.",
         )
@@ -47,12 +47,14 @@ pub(super) async fn summon_resolved_scratch(
         .collect();
 
     if let Some(live) = matches.iter().find(|t| t.state == TerminalState::Live) {
-        return Ok(SummonScratchResponse {
-            reference: Some(TerminalRef {
-                environment_id: environment_id.to_owned(),
-                core_id: core_id.to_owned(),
-                terminal_id: live.address.clone(),
-            }),
+        return Ok(Scratch {
+            terminal: TerminalRef {
+                core_id: core_id.clone(),
+                terminal_id: live
+                    .address
+                    .parse()
+                    .map_err(|_| super::terminal_unavailable())?,
+            },
             root: root_path.to_owned(),
             name: name.to_owned(),
         });
@@ -83,34 +85,36 @@ pub(super) async fn summon_resolved_scratch(
     let run_res = tokio::time::timeout(SCRATCH_SUMMON_TIMEOUT, session.terminal_run(params))
         .await
         .map_err(|_| {
-            Trailer::error(
-                StatusCode::DeadlineExceeded,
+            DomainError::new(
+                ErrorKind::DeadlineExceeded,
                 codes::OUTCOME_UNKNOWN,
                 "Scratch terminal launch timed out.",
             )
         })?
         .map_err(|err| {
             if err.is_write_outcome_unknown() {
-                Trailer::error(
-                    StatusCode::DeadlineExceeded,
+                DomainError::new(
+                    ErrorKind::DeadlineExceeded,
                     codes::OUTCOME_UNKNOWN,
                     "Scratch terminal launch outcome is unknown.",
                 )
             } else {
-                Trailer::error(
-                    StatusCode::Unavailable,
+                DomainError::new(
+                    ErrorKind::Unavailable,
                     codes::CORE_UNAVAILABLE,
                     format!("Could not start Scratch terminal: {err}"),
                 )
             }
         })?;
 
-    Ok(SummonScratchResponse {
-        reference: Some(TerminalRef {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-            terminal_id: run_res.address,
-        }),
+    Ok(Scratch {
+        terminal: TerminalRef {
+            core_id: core_id.clone(),
+            terminal_id: run_res
+                .address
+                .parse()
+                .map_err(|_| super::terminal_unavailable())?,
+        },
         root: root_path.to_owned(),
         name: name.to_owned(),
     })
@@ -119,7 +123,7 @@ pub(super) async fn summon_resolved_scratch(
 pub(super) async fn resolve_local_scratch_root(cwd: &str) -> Option<(String, String)> {
     // Shared canonical Files root rule so Scratch and Files can never disagree.
     let (_cancel_tx, mut cancel) = tokio::sync::watch::channel(false);
-    let resolved = sigo_host_core::resolve_local_root_path(cwd, GIT_READ_TIMEOUT, &mut cancel)
+    let resolved = sigo_git::resolve_local_root_path(cwd, GIT_READ_TIMEOUT, &mut cancel)
         .await
         .ok()??;
     Some((
@@ -246,7 +250,7 @@ pub(super) fn collect_node_files(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-pub(super) fn collect_space_terminals(space: &Value) -> Vec<String> {
+pub(super) fn collect_space_terminals(space: &Value) -> Vec<TerminalId> {
     let mut out = Vec::new();
     let Some(tabs) = space.get("tabs").and_then(Value::as_array) else {
         return out;
@@ -259,13 +263,14 @@ pub(super) fn collect_space_terminals(space: &Value) -> Vec<String> {
     out
 }
 
-pub(super) fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
+pub(super) fn collect_node_terminals(node: &Value, out: &mut Vec<TerminalId>) {
     if let Some(addr) = node
         .get("content")
         .and_then(|c| c.get("terminal"))
         .and_then(Value::as_str)
+        .and_then(|value| value.parse().ok())
     {
-        out.push(addr.to_owned());
+        out.push(addr);
     }
     if let Some(children) = node.get("children").and_then(Value::as_array) {
         for child in children {
@@ -274,8 +279,11 @@ pub(super) fn collect_node_terminals(node: &Value, out: &mut Vec<String>) {
     }
 }
 
-pub(super) async fn resolve_terminal_cwd(session: &CoreSession, address: &str) -> Option<String> {
-    if let Ok(term) = session.terminal_get(address).await
+pub(super) async fn resolve_terminal_cwd(
+    session: &CoreSession,
+    address: &TerminalId,
+) -> Option<String> {
+    if let Ok(term) = session.terminal_get(address.as_str()).await
         && let Some(cwd) = terminal_effective_cwd(&term)
     {
         return Some(cwd);
@@ -289,7 +297,7 @@ pub(super) async fn resolve_terminal_cwd(session: &CoreSession, address: &str) -
         .ok()?;
     list.terminals
         .iter()
-        .find(|t| t.address == address)
+        .find(|t| t.address == address.as_str())
         .and_then(terminal_effective_cwd)
 }
 
@@ -334,10 +342,10 @@ pub(super) async fn kill_and_rm_terminal(
     }
 }
 
-pub(super) async fn reclaim_terminal(session: &CoreSession, address: &str) {
+pub(super) async fn reclaim_terminal(session: &CoreSession, address: &TerminalId) {
     let _ = tokio::time::timeout(
         SCRATCH_CLEANUP_TIMEOUT,
-        kill_and_rm_terminal(session, address),
+        kill_and_rm_terminal(session, address.as_str()),
     )
     .await;
 }

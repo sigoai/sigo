@@ -2,9 +2,11 @@ import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import { type Accessor, computed, effect, keymap, untracked } from "nsh";
 import { focusedWindow, Menu } from "nsh/desktop";
+import type { ShellCommand } from "sigo-native";
 import {
   type LayoutShellSnapshot,
   type NativeMenuItemVm,
+  type RuntimeSyncPayload,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
   type SidebarChromeSnapshot,
@@ -43,6 +45,7 @@ import {
   buildTerminalPassKeystrokes,
   pageZoomForBinding,
   parseDesktopKeyboardPreferences,
+  sameShortcutValues,
   resolveDesktopBindings,
   toRegisteredBindingVm,
 } from "./nsh-keymap.ts";
@@ -59,9 +62,13 @@ export interface DesktopShortcutsBootstrapProps {
   readonly terminalCommands?: Accessor<TerminalCommandQueue>;
 }
 
-function dispatchToPane(paneId: string, intent: Record<string, unknown>): void {
+type PaneCommand<T = Extract<ShellCommand, { paneId: string }>> = T extends { paneId: string }
+  ? Omit<T, "paneId">
+  : never;
+
+function dispatchToPane(paneId: string, intent: PaneCommand): void {
   if (!paneId) return;
-  void SigoShell.dispatch(JSON.stringify({ ...intent, paneId })).catch(() => {
+  void SigoShell.dispatch({ ...intent, paneId }).catch(() => {
     // The pane can unmount between the press and the dispatch.
   });
 }
@@ -92,7 +99,7 @@ export function runDesktopCommand(
     runWorkbenchCommand(action, layoutSnap, scratchSnap);
   } else if (action !== "resize-split") {
     // Any other Command keeps the sizes on screen, as a click elsewhere does (Decision 0183).
-    void SigoLayout.dispatch(JSON.stringify({ type: "finishPaneResize" })).finally(() =>
+    void SigoLayout.dispatch({ type: "finishPaneResize" }).finally(() =>
       runWorkbenchCommand(action, layoutSnap, scratchSnap),
     );
   }
@@ -124,29 +131,29 @@ function runWorkbenchCommand(
       void SigoScratch.toggle();
       return;
     case "new-space":
-      void SigoLayout.dispatch(JSON.stringify({ type: "createSpace" }));
+      void SigoLayout.dispatch({ type: "createSpace" });
       return;
     case "new-tab":
     case "new-terminal": {
       const route = routeTerminalCreationCommand(action, layoutSnap?.activeSpaceId ?? "");
       if (route.kind === "create-tab") {
-        void SigoLayout.dispatch(JSON.stringify({ type: "createTab" }));
+        void SigoLayout.dispatch({ type: "createTab" });
       } else if (route.kind === "open-dialog") {
         void SigoShortcuts.setNewTerminalDialogState(true, route.targetSpaceId);
       }
       return;
     }
     case "split-right":
-      void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "right" }));
+      void SigoLayout.dispatch({ type: "createSplit", direction: "right" });
       return;
     case "split-down":
-      void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "down" }));
+      void SigoLayout.dispatch({ type: "createSplit", direction: "down" });
       return;
     case "split-left":
-      void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "left" }));
+      void SigoLayout.dispatch({ type: "createSplit", direction: "left" });
       return;
     case "split-up":
-      void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "up" }));
+      void SigoLayout.dispatch({ type: "createSplit", direction: "up" });
       return;
     case "toggle-pane-zoom":
       if (scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)) {
@@ -155,46 +162,46 @@ function runWorkbenchCommand(
         });
         return;
       }
-      void SigoLayout.dispatch(JSON.stringify({ type: "toggleZoomPane" }));
+      void SigoLayout.dispatch({ type: "toggleZoomPane" });
       return;
     case "resize-split":
-      void SigoLayout.dispatch(JSON.stringify({ type: "beginPaneResize" }));
+      void SigoLayout.dispatch({ type: "beginPaneResize" });
       return;
     case "close-pane":
-      void SigoLayout.dispatch(JSON.stringify({ type: "closePane" }));
+      void SigoLayout.dispatch({ type: "closePane" });
       return;
     case "close-tab":
-      void SigoLayout.dispatch(JSON.stringify({ type: "closeTab" }));
+      void SigoLayout.dispatch({ type: "closeTab" });
       return;
     case "reopen-closed":
-      void SigoLayout.dispatch(JSON.stringify({ type: "reopenClosed" }));
+      void SigoLayout.dispatch({ type: "reopenClosed" });
       return;
     case "previous-tab":
-      void SigoLayout.dispatch(JSON.stringify({ type: "stepTab", delta: -1 }));
+      void SigoLayout.dispatch({ type: "stepTab", delta: -1 });
       return;
     case "next-tab":
-      void SigoLayout.dispatch(JSON.stringify({ type: "stepTab", delta: 1 }));
+      void SigoLayout.dispatch({ type: "stepTab", delta: 1 });
       return;
     case "previous-pane":
-      void SigoLayout.dispatch(JSON.stringify({ type: "stepPaneFocus", delta: -1 }));
+      void SigoLayout.dispatch({ type: "stepPaneFocus", delta: -1 });
       return;
     case "next-pane":
-      void SigoLayout.dispatch(JSON.stringify({ type: "stepPaneFocus", delta: 1 }));
+      void SigoLayout.dispatch({ type: "stepPaneFocus", delta: 1 });
       return;
     case "focus-pane-left":
-      void SigoLayout.dispatch(JSON.stringify({ type: "focusPaneDirection", direction: "left" }));
+      void SigoLayout.dispatch({ type: "focusPaneDirection", direction: "left" });
       return;
     case "focus-pane-right":
-      void SigoLayout.dispatch(JSON.stringify({ type: "focusPaneDirection", direction: "right" }));
+      void SigoLayout.dispatch({ type: "focusPaneDirection", direction: "right" });
       return;
     case "focus-pane-up":
-      void SigoLayout.dispatch(JSON.stringify({ type: "focusPaneDirection", direction: "up" }));
+      void SigoLayout.dispatch({ type: "focusPaneDirection", direction: "up" });
       return;
     case "focus-pane-down":
-      void SigoLayout.dispatch(JSON.stringify({ type: "focusPaneDirection", direction: "down" }));
+      void SigoLayout.dispatch({ type: "focusPaneDirection", direction: "down" });
       return;
     case "insert-file":
-      void SigoLayout.dispatch(JSON.stringify({ type: "insertFile" })).catch(() => {
+      void SigoLayout.dispatch({ type: "insertFile" }).catch(() => {
         // The native side already says why in the layout notice.
       });
       return;
@@ -205,13 +212,13 @@ function runWorkbenchCommand(
       copyTerminalId();
       return;
     case "font-increase":
-      void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 1 }));
+      void SigoShell.dispatch({ type: "stepTerminalFontSize", direction: 1 });
       return;
     case "font-decrease":
-      void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: -1 }));
+      void SigoShell.dispatch({ type: "stepTerminalFontSize", direction: -1 });
       return;
     case "font-reset":
-      void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 0 }));
+      void SigoShell.dispatch({ type: "stepTerminalFontSize", direction: 0 });
       return;
     case "terminal-search":
       // An open Peek covers the focused pane, so search the terminal the user sees.
@@ -261,7 +268,7 @@ function runWorkbenchCommand(
           ? tabs.at(-1)
           : tabs[Number(action.slice("select-tab-".length)) - 1];
       if (target) {
-        void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: target.id }));
+        void SigoLayout.dispatch({ type: "selectTab", tabId: target.id });
       }
       return;
     }
@@ -307,16 +314,18 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const last = pending.at(-1);
     if (!last) return;
     lastTerminalCommand = last.sequence;
-    SigoShortcuts.ackTerminalCommands(last.sequence);
+    void SigoShortcuts.ackTerminalCommands(last.sequence);
     for (const request of pending) {
       const action = DESKTOP_COMMAND_IDS.find((id) => id === request.action);
       if (action) untracked(() => runDesktopCommand(action, props.layout?.(), props.scratch?.()));
     }
   });
 
-  const preferencesJson = computed(() => props.shortcuts().preferencesJson);
+  const preferences = computed(() => props.shortcuts().preferences, {
+    equals: sameShortcutValues,
+  });
   const effective = computed(() =>
-    resolveDesktopBindings(parseDesktopKeyboardPreferences(preferencesJson())),
+    resolveDesktopBindings(parseDesktopKeyboardPreferences(preferences())),
   );
   const specs = computed(() => buildNshKeymapSpecs(effective()));
 
@@ -333,7 +342,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     ),
   );
 
-  const recording = computed(() => props.shortcuts().diagnosticFocused);
+  const recording = computed(() => props.shortcuts().diagnostic.focused);
 
   // Rebind only when preferences change. NSH reports a press by binding id and runs the handler
   // later, so rebinding on every layout update would drop the presses in between.
@@ -347,7 +356,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
           spec.keystroke,
           () => {
             const currentShortcuts = props.shortcuts();
-            if (currentShortcuts.diagnosticFocused) return;
+            if (currentShortcuts.diagnostic.focused) return;
             // The Web content covers the terminals, so its zoom replaces their font size.
             if (zoom && webContentVisible()) {
               zoomPage(zoom);
@@ -379,7 +388,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const next = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       rightPanel: rightPanel(),
-      paletteOpen: props.shortcuts().paletteOpen,
+      paletteOpen: props.shortcuts().palette.open,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
@@ -412,15 +421,15 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
   });
 
   effect(() => {
-    const payload = {
-      menuItems: menuItems(),
+    const payload: RuntimeSyncPayload = {
+      menuItems: [...menuItems()],
       registeredBindings: [
         ...specs().map(toRegisteredBindingVm),
         ...buildTerminalEditBindings(effective()),
       ],
-      terminalPassChords: buildTerminalPassKeystrokes(effective()),
+      terminalPassChords: [...buildTerminalPassKeystrokes(effective())],
     };
-    void SigoShortcuts.syncRuntimeBindings(JSON.stringify(payload));
+    void SigoShortcuts.syncRuntimeBindings(payload);
   });
 
   return null;

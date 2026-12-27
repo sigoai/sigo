@@ -1,11 +1,11 @@
 //! Connection secret codec, transaction helpers, and row mappers for Connectors.
+use sigo_store::row_id;
+use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId};
 
 use std::collections::HashMap;
 
+use crate::mcp_manifest::{McpFrozenManifest, McpFrozenTool};
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use sigo_protocol::connectors::v1::{
-    ConnectionGrant, ConnectionView, McpFrozenManifest, McpFrozenTool,
-};
 use sigo_store::StoreError;
 use sigo_types::secret::SecretString;
 use uuid::Uuid;
@@ -15,13 +15,14 @@ use crate::mcp_manifest::live_manifest_hash;
 
 use super::{
     ConnectionSecretPayload, ConnectorStoreError, ConnectorVault, EncryptedSecretEnvelope,
-    SetGrantInput, StoredConnectionSecret, StoredMcpFrozenTool, UpsertConnectionInput, build_aad,
+    SetGrantInput, StoredConnection, StoredConnectionSecret, StoredGrant, StoredMcpFrozenTool,
+    UpsertConnectionInput, build_aad,
 };
 
 pub(super) struct SecretRow {
-    pub(super) id: String,
-    pub(super) environment_id: String,
-    pub(super) connector_id: String,
+    pub(super) id: ConnectionId,
+    pub(super) environment_id: EnvironmentId,
+    pub(super) connector_id: ConnectorId,
     pub(super) key_version: Option<i64>,
     pub(super) wrapped_dek: Option<String>,
     pub(super) dek_iv: Option<String>,
@@ -33,9 +34,9 @@ pub(super) struct SecretRow {
 
 pub(super) fn read_secret_columns(row: &Row<'_>) -> rusqlite::Result<SecretRow> {
     Ok(SecretRow {
-        id: row.get(0)?,
-        environment_id: row.get(1)?,
-        connector_id: row.get(2)?,
+        id: row_id(row, 0)?,
+        environment_id: row_id(row, 1)?,
+        connector_id: row_id(row, 2)?,
         key_version: row.get(3)?,
         wrapped_dek: row.get(4)?,
         dek_iv: row.get(5)?,
@@ -104,9 +105,9 @@ pub(super) fn decrypt_secret_row(
 
 pub(super) fn encrypt_secret_opt(
     vault: &ConnectorVault,
-    environment_id: &str,
-    connection_id: &str,
-    connector_id: &str,
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+    connector_id: &ConnectorId,
     secret: Option<&StoredConnectionSecret>,
 ) -> Result<Option<EncryptedSecretEnvelope>, StoreError> {
     let Some(secret) = secret else {
@@ -141,20 +142,20 @@ pub(super) fn encrypt_secret_opt(
 pub(super) fn upsert_connection_tx(
     conn: &Connection,
     vault: &ConnectorVault,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     input: &UpsertConnectionInput,
-) -> Result<(ConnectionView, bool), StoreError> {
-    let existing: Option<(String, Option<String>, Option<i64>)> = conn
+) -> Result<(StoredConnection, bool), StoreError> {
+    let existing: Option<(ConnectionId, Option<String>, Option<i64>)> = conn
         .query_row(
             "SELECT id, mcp_server_url, authorized_at
              FROM conn_connections
              WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3",
             params![
-                environment_id,
-                input.connector_id,
-                input.external_account_id
+                environment_id.as_str(),
+                input.connector_id.as_str(),
+                input.external_account_id.as_str()
             ],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((row_id(r, 0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
 
@@ -211,7 +212,7 @@ pub(super) fn upsert_connection_tx(
                 env_blob.as_ref().map(|e| e.secret_tag.as_str()),
                 authorized_at,
                 input.now_ms,
-                existing_id,
+                existing_id.as_str(),
             ],
         )?;
         let updated =
@@ -221,7 +222,9 @@ pub(super) fn upsert_connection_tx(
         return Ok((updated, true));
     }
 
-    let id = format!("conn_{}", short_hex_12());
+    let id: ConnectionId = format!("conn_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?;
     let env_blob = encrypt_secret_opt(
         vault,
         environment_id,
@@ -245,12 +248,12 @@ pub(super) fn upsert_connection_tx(
             ?20, ?21, ?22
          )",
         params![
-            id,
-            environment_id,
-            input.connector_id,
+            id.as_str(),
+            environment_id.as_str(),
+            input.connector_id.as_str(),
             input.kind,
             input.display_name,
-            input.external_account_id,
+            input.external_account_id.as_str(),
             input.external_account_label,
             input.api_base_url,
             scopes_json,
@@ -283,8 +286,8 @@ pub(super) fn upsert_grant_tx(conn: &Connection, input: &SetGrantInput) -> Resul
            own_write_auto = excluded.own_write_auto,
            updated_at = excluded.updated_at",
         params![
-            input.bot_id,
-            input.connection_id,
+            input.bot_id.as_str(),
+            input.connection_id.as_str(),
             input.level,
             i32::from(input.own_write_auto),
             input.now_ms,
@@ -321,7 +324,7 @@ pub(super) fn save_mcp_manifest_tx(
             last_checked_at = excluded.last_checked_at,
             updated_at = excluded.updated_at",
         params![
-            manifest.connection_id,
+            manifest.connection_id.as_str(),
             manifest.server_url,
             manifest.server_name,
             manifest.manifest_hash,
@@ -338,9 +341,9 @@ pub(super) fn save_mcp_manifest_tx(
 
 pub(super) fn query_connection_by_id(
     conn: &Connection,
-    environment_id: &str,
-    connection_id: &str,
-) -> Result<Option<ConnectionView>, StoreError> {
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+) -> Result<Option<StoredConnection>, StoreError> {
     let manifest = query_manifest_by_id(conn, connection_id)?;
     let mut manifests = HashMap::new();
     if let Some(m) = manifest {
@@ -353,7 +356,7 @@ pub(super) fn query_connection_by_id(
                 authorized_at, updated_at
          FROM conn_connections
          WHERE id = ?1 AND environment_id = ?2",
-        params![connection_id, environment_id],
+        params![connection_id.as_str(), environment_id.as_str()],
         |row| map_connection_row(row, &manifests),
     )
     .optional()
@@ -362,14 +365,14 @@ pub(super) fn query_connection_by_id(
 
 pub(super) fn query_manifest_by_id(
     conn: &Connection,
-    connection_id: &str,
+    connection_id: &ConnectionId,
 ) -> Result<Option<McpFrozenManifest>, StoreError> {
     conn.query_row(
         "SELECT connection_id, server_url, server_name, manifest_hash, tools_json,
                 has_drift, approved_at, approved_by, last_checked_at
          FROM conn_mcp_manifests
          WHERE connection_id = ?1",
-        params![connection_id],
+        params![connection_id.as_str()],
         map_manifest_row,
     )
     .optional()
@@ -378,7 +381,7 @@ pub(super) fn query_manifest_by_id(
 
 pub(super) fn load_all_manifests(
     conn: &Connection,
-) -> Result<HashMap<String, McpFrozenManifest>, StoreError> {
+) -> Result<HashMap<ConnectionId, McpFrozenManifest>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT connection_id, server_url, server_name, manifest_hash, tools_json,
                 has_drift, approved_at, approved_by, last_checked_at
@@ -401,7 +404,7 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
         .unwrap_or_default();
     Ok(McpFrozenManifest {
         live_manifest_hash: live_manifest_hash(&tools),
-        connection_id: row.get(0)?,
+        connection_id: row_id(row, 0)?,
         server_url: row.get(1)?,
         server_name: row.get(2)?,
         manifest_hash: row.get(3)?,
@@ -415,20 +418,20 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
 
 pub(super) fn map_connection_row(
     row: &Row<'_>,
-    manifests: &HashMap<String, McpFrozenManifest>,
-) -> rusqlite::Result<ConnectionView> {
-    let id: String = row.get(0)?;
+    manifests: &HashMap<ConnectionId, McpFrozenManifest>,
+) -> rusqlite::Result<StoredConnection> {
+    let id: ConnectionId = row_id(row, 0)?;
     let scopes_raw: String = row.get(8)?;
     let scopes: Vec<String> = serde_json::from_str(&scopes_raw).unwrap_or_default();
     let authorized_at: Option<i64> = row.get(12)?;
     let mcp_manifest = manifests.get(&id).cloned();
-    Ok(ConnectionView {
+    Ok(StoredConnection {
         id,
-        environment_id: row.get(1)?,
-        connector_id: row.get(2)?,
+        environment_id: row_id(row, 1)?,
+        connector_id: row_id(row, 2)?,
         kind: row.get(3)?,
         display_name: row.get(4)?,
-        external_account_id: row.get(5)?,
+        external_account_id: row_id(row, 5)?,
         external_account_label: row.get(6)?,
         api_base_url: row.get(7)?,
         scopes,
@@ -442,11 +445,11 @@ pub(super) fn map_connection_row(
     })
 }
 
-pub(super) fn map_grant_row(row: &Row<'_>) -> rusqlite::Result<ConnectionGrant> {
+pub(super) fn map_grant_row(row: &Row<'_>) -> rusqlite::Result<StoredGrant> {
     let own_write_auto: i32 = row.get(3)?;
-    Ok(ConnectionGrant {
-        bot_id: row.get(0)?,
-        connection_id: row.get(1)?,
+    Ok(StoredGrant {
+        bot_id: row_id(row, 0)?,
+        connection_id: row_id(row, 1)?,
         level: row.get(2)?,
         own_write_auto: own_write_auto == 1,
         updated_at: row.get(4)?,

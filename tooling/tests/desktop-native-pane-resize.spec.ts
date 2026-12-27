@@ -43,7 +43,10 @@ function letters(word: string) {
 }
 
 const clickedSchema = z.object({ clicked: z.boolean() });
-const paletteSchema = z.object({ paletteOpen: z.boolean(), paletteQuery: z.string() });
+const paletteSchema = z.object({
+  palette: z.object({ open: z.boolean() }),
+  paletteQuery: z.string(),
+});
 
 function block(id: string, terminal: string) {
   return { id, type: "block", content: { terminal } };
@@ -243,7 +246,7 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     await client().call("test.window.clickTerminal", { paneId: TOP });
     await press(KEY.palette, TOP);
     await expect
-      .poll(async () => paletteSchema.parse(await client().call("shortcuts.snapshot")).paletteOpen)
+      .poll(async () => paletteSchema.parse(await client().call("shortcuts.snapshot")).palette.open)
       .toBe(true);
     // The search field has the keyboard now, not a pane.
     const type = (key: { text: string; keyCode: number }) =>

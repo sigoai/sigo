@@ -1,6 +1,10 @@
 import type { TabBarSliceVm, TabItemSliceVm } from "sigo-native";
 
-const FIXTURE_TABS: readonly [name: string, program: string, state: string | null][] = [
+const FIXTURE_TABS: readonly [
+  name: string,
+  program: string,
+  state: Exclude<TabItemSliceVm["program"]["agentState"], undefined>,
+][] = [
   ["Adapt React Native keyboard interactions", "claude", "Needs you"],
   ["Computer slowdown check", "antigravity", "Needs you"],
   ["Audit terminal shortcuts", "claude", "Done"],
@@ -22,9 +26,7 @@ export function makeFixtureTabBar(count = 4): TabBarSliceVm {
       explicitName: null,
       active: index === 0,
       available: true,
-      programKey,
-      isAgent: agentState !== null,
-      agentState,
+      program: { programKey, isAgent: agentState !== null, agentState },
       unread: agentState === "Done",
       terminalIds: [`terminal-${index + 1}`],
     }),

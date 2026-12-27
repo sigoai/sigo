@@ -25,6 +25,10 @@ const WORKED: Duration = Duration::from_secs(5);
 
 type Answer = Result<(), Arc<TerminalClientError>>;
 
+// Callers wait for queue space. Cap the in-flight batch as well so a slow
+// reattach cannot accumulate an unbounded list of replies.
+pub(crate) const REQUEST_CAPACITY: usize = 32;
+
 /// Somebody wants working streams now.
 pub(crate) struct Request {
     /// Replaces the streams also when they work.
@@ -34,7 +38,7 @@ pub(crate) struct Request {
 
 /// What a session tells its recovery task.
 pub(crate) struct Signals {
-    pub(crate) requests: mpsc::UnboundedReceiver<Request>,
+    pub(crate) requests: mpsc::Receiver<Request>,
     /// Whether anybody wants the streams.
     pub(crate) wanted: watch::Receiver<bool>,
     /// The session ended.
@@ -63,9 +67,7 @@ pub(crate) async fn follow(session: Weak<SessionInner>, env: EnvironmentClient, 
             paced_for = current;
             pace = Pace::default();
         }
-        while let Ok(request) = requests.try_recv() {
-            waiting.push(request);
-        }
+        collect_requests(&mut requests, &mut waiting);
         if !waiting.is_empty() {
             pace = Pace::default();
         }
@@ -92,9 +94,7 @@ pub(crate) async fn follow(session: Weak<SessionInner>, env: EnvironmentClient, 
             };
             pace.count_attempt();
             // Requests that came in during the attempt got what they asked for.
-            while let Ok(request) = requests.try_recv() {
-                waiting.push(request);
-            }
+            collect_requests(&mut requests, &mut waiting);
             match result {
                 Ok(()) => {
                     attached = current;
@@ -129,7 +129,7 @@ pub(crate) async fn follow(session: Weak<SessionInner>, env: EnvironmentClient, 
             () = stop.cancelled() => {}
             _ = generations.changed() => {}
             _ = wanted.changed() => {}
-            Some(request) = requests.recv() => waiting.push(request),
+            Some(request) = requests.recv(), if waiting.len() < REQUEST_CAPACITY => waiting.push(request),
             () = lane_end, if !lane_ended => {}
             () = sleep_until(pause), if pause.is_some() => {}
         }
@@ -167,6 +167,15 @@ async fn attach(
         .replace_streams(interactive, Some(background))
         .instrument(streams_span(env))
         .await
+}
+
+fn collect_requests(requests: &mut mpsc::Receiver<Request>, waiting: &mut Vec<Request>) {
+    while waiting.len() < REQUEST_CAPACITY {
+        let Ok(request) = requests.try_recv() else {
+            break;
+        };
+        waiting.push(request);
+    }
 }
 
 fn answer(waiting: &mut Vec<Request>, answer: &Answer) {

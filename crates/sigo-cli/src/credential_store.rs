@@ -7,8 +7,9 @@
 //!   keychain errors.
 //! - Windows: platform trait stub.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use sigo_types::id::{AccountId, ReceiptId};
+use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ use sha2::{Digest, Sha256};
 use sigo_platform::host::effective_user_id;
 pub use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
 use sigo_types::secret::SecretString;
+#[cfg(test)]
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -39,9 +41,9 @@ pub enum CredentialKind {
 pub struct StoredAccountCredential {
     pub kind: CredentialKind,
     pub bearer: SecretString,
-    pub account_id: String,
+    pub account_id: AccountId,
     #[serde(default)]
-    pub receipt_id: Option<String>,
+    pub receipt_id: Option<ReceiptId>,
 }
 
 /// Borrowed stored form of [`StoredAccountCredential`], built only when it is written to the
@@ -51,14 +53,16 @@ pub struct StoredAccountCredential {
 struct CredentialRecord<'a> {
     kind: CredentialKind,
     bearer: &'a str,
-    account_id: &'a str,
+    account_id: &'a AccountId,
     #[serde(skip_serializing_if = "Option::is_none")]
-    receipt_id: Option<&'a str>,
+    receipt_id: Option<&'a ReceiptId>,
 }
 
 impl StoredAccountCredential {
-    pub fn receipt_id(&self) -> &str {
-        self.receipt_id.as_deref().unwrap_or("legacy")
+    pub fn receipt_id(&self) -> ReceiptId {
+        self.receipt_id
+            .clone()
+            .unwrap_or_else(|| ReceiptId::from_static("legacy"))
     }
 }
 
@@ -81,6 +85,22 @@ pub struct AccountCredentialStore<K: KeychainBackend = SystemKeychain> {
 }
 
 impl AccountCredentialStore<SystemKeychain> {
+    /// Keychain access may wait for user consent. Keep it and the private-file
+    /// fallback under the same cross-process lock on a credential-owned thread.
+    pub(crate) async fn run<T: Send + 'static>(
+        state_dir: &Path,
+        service_origin: &str,
+        operation: impl FnOnce(&Self) -> Result<T, KeychainError> + Send + 'static,
+    ) -> Result<T, KeychainError> {
+        let state_dir = state_dir.to_owned();
+        let service_origin = service_origin.to_owned();
+        let worker = sigo_platform::worker::OwnedWorker::new("sigo-account-credential", 1);
+        worker
+            .run(move || operation(&Self::open(&state_dir, &service_origin)))
+            .await
+            .map_err(|err| KeychainError::Other(err.to_string()))?
+    }
+
     pub fn open(state_dir: &Path, service_origin: &str) -> Self {
         Self::with_backend(
             state_dir,
@@ -151,7 +171,7 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
                 kind: credential.kind,
                 bearer: credential.bearer.expose_secret(),
                 account_id: &credential.account_id,
-                receipt_id: credential.receipt_id.as_deref(),
+                receipt_id: credential.receipt_id.as_ref(),
             })
             .map(Zeroizing::new)
             .map_err(|err| KeychainError::Other(err.to_string()))?;
@@ -268,7 +288,7 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
 
 fn parse_credential(value: &str) -> Option<StoredAccountCredential> {
     let parsed: StoredAccountCredential = serde_json::from_str(value).ok()?;
-    if parsed.bearer.expose_secret().is_empty() || parsed.account_id.is_empty() {
+    if parsed.bearer.expose_secret().is_empty() {
         return None;
     }
     Some(parsed)
@@ -289,13 +309,7 @@ fn sha256_hex_parts(parts: &[&[u8]]) -> String {
     for part in parts {
         hasher.update(part);
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
+    sigo_types::hex_lower(&hasher.finalize())
 }
 
 fn create_private_dir_all(path: &Path) -> Result<(), KeychainError> {
@@ -381,33 +395,8 @@ fn read_private_file(path: &Path) -> Result<Option<String>, KeychainError> {
 }
 
 fn write_private_file(path: &Path, value: &str) -> Result<(), KeychainError> {
-    let tmp_name = format!(
-        "{}.{}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("cred"),
-        Uuid::new_v4()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    let write_res = (|| -> Result<(), KeychainError> {
-        let mut file: File = opts
-            .open(&tmp_path)
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        file.write_all(value.as_bytes())
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        file.sync_all()
-            .map_err(|err| KeychainError::Other(err.to_string()))?;
-        drop(file);
-        fs::rename(&tmp_path, path).map_err(|err| KeychainError::Other(err.to_string()))?;
-        Ok(())
-    })();
-    let _ = remove_if_exists(&tmp_path);
-    write_res
+    sigo_platform::private_file::write_private_file(path, value.as_bytes())
+        .map_err(|err| KeychainError::Other(err.to_string()))
 }
 
 // ---- Completion cache scope helpers (matches `crates/sigo/src/completion.rs` and `apps/cli/src/completion-cache.ts`) ----
@@ -415,8 +404,8 @@ fn write_private_file(path: &Path, value: &str) -> Result<(), KeychainError> {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CompletionScopeFile {
-    account_id: String,
-    receipt_id: String,
+    account_id: AccountId,
+    receipt_id: ReceiptId,
 }
 
 fn hashed_cache_file(prefix: &str, keys: &[&str]) -> String {
@@ -445,7 +434,7 @@ pub fn publish_completion_scope(
     ensure_private_directory(&cache_dir, true)?;
     let scope = CompletionScopeFile {
         account_id: credential.account_id.clone(),
-        receipt_id: credential.receipt_id().to_owned(),
+        receipt_id: credential.receipt_id(),
     };
     let encoded =
         serde_json::to_string(&scope).map_err(|err| KeychainError::Other(err.to_string()))?;
@@ -461,7 +450,11 @@ pub fn clear_completion_scope(state_dir: &Path, service_origin: &str) {
     {
         let computers_path = cache_dir.join(hashed_cache_file(
             "computers",
-            &[service_origin, &scope.account_id, &scope.receipt_id],
+            &[
+                service_origin,
+                scope.account_id.as_str(),
+                scope.receipt_id.as_str(),
+            ],
         ));
         let _ = remove_if_exists(&computers_path);
     }
@@ -491,8 +484,8 @@ mod tests {
         StoredAccountCredential {
             kind: CredentialKind::PersonalAccessToken,
             bearer: "sigo_pat_test_secret".to_owned().into(),
-            account_id: "acc-1".to_owned(),
-            receipt_id: Some(Uuid::new_v4().to_string()),
+            account_id: AccountId::from_static("acc-1"),
+            receipt_id: Some(Uuid::new_v4().to_string().parse().unwrap()),
         }
     }
 
@@ -527,7 +520,7 @@ mod tests {
             true,
         );
         let cred = StoredAccountCredential {
-            receipt_id: Some("receipt-1".to_owned()),
+            receipt_id: Some(ReceiptId::from_static("receipt-1")),
             ..sample_cred()
         };
         let rendered = format!("{cred:?}");

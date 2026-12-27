@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{FakeActivity, TestAuthorizer, TestCaller, clock, open_state};
-use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsRpc};
+use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsRpc, LivePreview};
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -17,7 +17,6 @@ use sigo_protocol::bots::v1::{
     CreateBotTaskRequest, GetBotRequest, GetProofDiffRequest, ListDeliveryProofsRequest,
     StreamBotsRequest, SubmitDeliveryProofRequest,
 };
-use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode};
 use sigo_types::error::codes;
 use tokio::sync::watch;
@@ -35,7 +34,9 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         Some("Proof Mac"),
         &activity,
         Some(clock()),
-    );
+        common::SavedSocket(None),
+    )
+    .await;
     let (revocation, revocation_rx) = watch::channel(false);
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client_session = MuxSession::open_local(
@@ -97,6 +98,50 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     let task_val: serde_json::Value = serde_json::from_str(&task_resp.task_json).unwrap();
     let task_id = task_val["id"].as_str().unwrap().to_owned();
+
+    for (task, payload, status, code, message) in [
+        (
+            task_id.as_str(),
+            "{",
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Invalid SubmitDeliveryProof payload_json.",
+        ),
+        (
+            task_id.as_str(),
+            "{}",
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Delivery proof summary must contain 1..=10 items.",
+        ),
+        (
+            " ",
+            r#"{"summary":["Delivered"]}"#,
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Invalid SubmitDeliveryProofRequest.",
+        ),
+        (
+            "task_missing",
+            r#"{"summary":["Delivered"]}"#,
+            StatusCode::NotFound,
+            codes::TASK_NOT_FOUND,
+            "Task not found.",
+        ),
+    ] {
+        let error = bots
+            .submit_delivery_proof(
+                &SubmitDeliveryProofRequest {
+                    bot_id: bot_id.clone(),
+                    task_id: task.to_owned(),
+                    payload_json: payload.to_owned(),
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert_status(error, status, code, message);
+    }
 
     // Subscribe to StreamBots BEFORE submitting proof to confirm live events arrive.
     let mut stream = bots
@@ -244,7 +289,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         )
         .await
         .unwrap();
-    assert_eq!(listed.proofs_json.len(), 1);
+    assert_eq!(listed.proofs_json, [submitted.proof_json]);
 
     // 4. GetProofDiff supports full list, single-file filter, and returns proof_not_found on missing ID.
     let diff_all = bots
@@ -271,7 +316,12 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         )
         .await
         .unwrap();
-    assert_eq!(diff_one.files_json.len(), 1);
+    assert_eq!(
+        diff_one.files_json,
+        [
+            r#"{"path":"src/pay.tsx","status":"modified","add":10,"del":2,"diff":"@@ -1 +1 @@\n-a\n+b"}"#
+        ]
+    );
 
     let missing_diff = bots
         .get_proof_diff(
@@ -284,43 +334,47 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         )
         .await
         .unwrap_err();
-    match missing_diff {
-        RpcError::Status {
-            status,
-            domain_code,
-            ..
-        } => {
-            assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, codes::PROOF_NOT_FOUND);
-        }
-        other => panic!("expected proof_not_found, got {other:?}"),
-    }
+    assert_status(
+        missing_diff,
+        StatusCode::NotFound,
+        codes::PROOF_NOT_FOUND,
+        "Delivery proof not found.",
+    );
 
-    // 5. Internal PrepareLivePreview: asleep without wake -> refused; with wake -> transitions to ready!
+    // 5. Asleep previews require an explicit wake.
+    let preview_bot = bot_id.parse().unwrap();
+    let preview_proof = proof_1_id.parse().unwrap();
     let asleep = state
-        .prepare_live_preview(&PrepareLivePreviewRequest {
-            bot_id: bot_id.clone(),
-            proof_id: proof_1_id.clone(),
-            wake: false,
-        })
+        .prepare_live_preview(&preview_bot, &preview_proof, false)
+        .await
         .unwrap();
-    assert!(!asleep.ok);
-    assert_eq!(asleep.reason.as_deref(), Some("asleep"));
+    assert_eq!(
+        asleep,
+        LivePreview::Asleep {
+            note: Some("Environment idle".to_owned())
+        }
+    );
 
     let woken = state
-        .prepare_live_preview(&PrepareLivePreviewRequest {
-            bot_id: bot_id.clone(),
-            proof_id: proof_1_id.clone(),
-            wake: true,
-        })
+        .prepare_live_preview(&preview_bot, &preview_proof, true)
+        .await
         .unwrap();
-    assert!(woken.ok);
-    assert_eq!(
-        woken.target_url.as_deref(),
-        Some("http://127.0.0.1:4123/pay")
-    );
-    assert_eq!(woken.terminal_core_id.as_deref(), Some("core-1"));
-    assert_eq!(woken.terminal_address.as_deref(), Some("w1:p2"));
+    let LivePreview::Ready {
+        proof_id,
+        bot_id: owner,
+        target_url,
+        terminal_ref,
+        ..
+    } = woken
+    else {
+        panic!("expected ready preview, got {woken:?}");
+    };
+    assert_eq!(proof_id, preview_proof);
+    assert_eq!(owner, preview_bot);
+    assert_eq!(target_url, "http://127.0.0.1:4123/pay");
+    let terminal = terminal_ref.unwrap();
+    assert_eq!(terminal.core_id.as_str(), "core-1");
+    assert_eq!(terminal.address, "w1:p2");
 
     // 6. Submitting a second Delivery Proof for the same task expires the first pending Delivery card
     //    and rejects SSRF targetUrl on PrepareLivePreview.
@@ -348,14 +402,10 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     let card_2_id = card_2["id"].as_str().unwrap().to_owned();
 
     let ssrf = state
-        .prepare_live_preview(&PrepareLivePreviewRequest {
-            bot_id: bot_id.clone(),
-            proof_id: proof_2_id,
-            wake: false,
-        })
+        .prepare_live_preview(&preview_bot, &proof_2_id.parse().unwrap(), false)
+        .await
         .unwrap();
-    assert!(!ssrf.ok);
-    assert_eq!(ssrf.reason.as_deref(), Some("invalid_target"));
+    assert_eq!(ssrf, LivePreview::InvalidTarget);
 
     // Confirm card 1 was expired and approving card 2 marks the task `done`.
     let fetched_2 = bots
@@ -402,4 +452,20 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     client_session.close("test done");
     state.shutdown();
     let _ = fs::remove_dir_all(&state_dir);
+}
+
+fn assert_status(error: RpcError, expected: StatusCode, code: &str, text: &str) {
+    let RpcError::Status {
+        status,
+        domain_code,
+        message,
+        details,
+    } = error
+    else {
+        panic!("expected RPC status, got {error:?}");
+    };
+    assert_eq!(status, expected as i32);
+    assert_eq!(domain_code, code);
+    assert_eq!(message, text);
+    assert!(details.is_empty());
 }

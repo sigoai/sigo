@@ -10,6 +10,7 @@ import {
   View,
 } from "nsh";
 import { Input } from "nsh/base";
+import type { ShellCommand } from "sigo-native";
 import { type PaneSummarySnapshot, SigoShell } from "sigo-native";
 
 import { defaultNshKeystrokes } from "../../shortcuts/nsh-keymap.ts";
@@ -35,7 +36,7 @@ export interface TerminalSearchBarProps {
  * mounting it anew would move the caret and lose what the user types.
  */
 export function TerminalSearchBar(props: TerminalSearchBarProps) {
-  const open = computed(() => props.pane()?.searchOpen ?? false);
+  const open = computed(() => props.pane()?.search.open ?? false);
   return (
     <View class="absolute top-2 right-2 z-10">
       {open() ? <TerminalSearchControls {...props} /> : null}
@@ -43,20 +44,24 @@ export function TerminalSearchBar(props: TerminalSearchBarProps) {
   );
 }
 
+type PaneCommand<T = Extract<ShellCommand, { paneId: string }>> = T extends { paneId: string }
+  ? Omit<T, "paneId">
+  : never;
+
 function TerminalSearchControls(props: TerminalSearchBarProps) {
   const paneId = computed(() => props.pane()?.paneId ?? "");
-  const caseSensitive = computed(() => props.pane()?.searchCaseSensitive ?? false);
+  const caseSensitive = computed(() => props.pane()?.search.caseSensitive ?? false);
   const status = computed(() => {
     const pane = props.pane();
     return pane
-      ? formatSearchStatus(pane.searchQuery, pane.searchMatchTotal, pane.searchActiveIndex)
+      ? formatSearchStatus(pane.search.query, pane.search.matchTotal, pane.search.activeIndex)
       : "";
   });
   // The field owns its text: the snapshot answers one keystroke late.
-  const query = signal(untracked(() => props.pane()?.searchQuery ?? ""));
+  const query = signal(untracked(() => props.pane()?.search.query ?? ""));
 
-  const dispatch = (intent: Record<string, unknown>) => {
-    void SigoShell.dispatch(JSON.stringify({ ...intent, paneId: paneId() })).catch(() => {
+  const dispatch = (intent: PaneCommand) => {
+    void SigoShell.dispatch({ ...intent, paneId: paneId() }).catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };
@@ -176,7 +181,7 @@ export function ViewportScrollPill(props: ViewportScrollPillProps) {
     <View class="absolute bottom-3 right-3 z-10">
       {() => {
         const current = props.pane();
-        if (!current || current.atBottom) {
+        if (!current || current.viewport.atBottom) {
           return null;
         }
         const paneId = current.paneId;
@@ -190,12 +195,10 @@ export function ViewportScrollPill(props: ViewportScrollPillProps) {
             accessibilityLabel="Back to latest"
             class="rounded-(--radius-capsule) bg-surface-popover border-line-hair"
             onPress={() => {
-              void SigoShell.dispatch(
-                JSON.stringify({
-                  type: "scrollPaneToBottom",
-                  paneId,
-                }),
-              ).catch(() => {
+              void SigoShell.dispatch({
+                type: "scrollPaneToBottom",
+                paneId,
+              }).catch(() => {
                 // Non-fatal in standalone fixtures.
               });
             }}

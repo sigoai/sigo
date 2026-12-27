@@ -1,25 +1,26 @@
 //! CLI Project commands: `sigo project list|view|create|edit|delete|restore` (ADR-0063, SIGO-853).
 
+use sigo_types::id::ProjectId;
+use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::WorkspaceRole;
 use sigo_workspace_replica::{
     CREATE_PROJECT_MUTATION, CacheInfo, DELETE_PROJECT_MUTATION, ProjectProgress,
     RESTORE_PROJECT_MUTATION, ReplicaMutation, UPDATE_PROJECT_MUTATION, WorkspaceProject,
     deleted_project_message, normalize_create_project_payload, normalize_update_project_payload,
     project_link_reference,
 };
-use uuid::Uuid;
 
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
-use crate::output::{CliError, OutputWriter};
+use crate::output::{CliError, OutputWriter, RequestId};
 use crate::workspace::{
-    MutationData, PickerOption, ProjectViewData, WorkspaceOperation, WorkspaceReply, build_runtime,
-    cache_text, can_choose_reference, choose_reference, open_workspace_web,
+    MutationData, PickerOption, ProjectViewData, Workspace, WorkspaceOperation, WorkspaceReply,
+    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, sanitize_display, select_workspace,
     workspace_request, workspace_role_text,
 };
@@ -71,8 +72,8 @@ struct ProjectWriteRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     operation: &'static str,
-    id: &'a str,
-    mutation_id: &'a str,
+    id: &'a ProjectId,
+    mutation_id: &'a WorkspaceMutationId,
     queued: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     project: Option<&'a WorkspaceProject>,
@@ -89,7 +90,7 @@ async fn current_workspace(
     select_workspace(&catalog.workspaces, selector, is_json)
 }
 
-async fn choose_project(state_dir: &Path, workspace_id: &str) -> Result<String, CliError> {
+async fn choose_project(state_dir: &Path, workspace_id: &WorkspaceId) -> Result<String, CliError> {
     let next = "sigo project list";
     let reply = workspace_request(
         state_dir,
@@ -105,7 +106,7 @@ async fn choose_project(state_dir: &Path, workspace_id: &str) -> Result<String, 
             next,
         ));
     };
-    let options: Vec<PickerOption> = list
+    let options: Vec<_> = list
         .projects
         .iter()
         .map(|project| PickerOption {
@@ -114,7 +115,7 @@ async fn choose_project(state_dir: &Path, workspace_id: &str) -> Result<String, 
             hint: Some(project_link_reference(&project.name, &project.short_id)),
         })
         .collect();
-    choose_reference("Project", &options, next)
+    choose_reference("Project", &options, next).map(ProjectId::into_inner)
 }
 
 async fn read_project(
@@ -320,7 +321,7 @@ fn operation_name(mutation_type: &str) -> &'static str {
 async fn write_project(
     state_dir: &Path,
     workspace: &Workspace,
-    project_id: &str,
+    project_id: &ProjectId,
     mutation: ReplicaMutation,
     wait: bool,
     output: &mut OutputWriter<'_>,
@@ -343,7 +344,7 @@ async fn write_project(
             code: ErrorCode::Failed,
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo project list".to_owned(),
-            request_id: Some(mutation_id),
+            request_id: Some(RequestId::Mutation(mutation_id.clone())),
             required_version: None,
         });
     };
@@ -357,7 +358,7 @@ async fn write_project(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo project list".to_owned(),
-                    request_id: Some(mutation_id),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }
@@ -383,7 +384,7 @@ async fn write_project(
                     code: ErrorCode::Failed,
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo project list".to_owned(),
-                    request_id: Some(mutation_id),
+                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
                     required_version: None,
                 });
             }
@@ -422,18 +423,7 @@ async fn write_project(
 
 // ---- Public CLI command entrypoints ----
 
-pub fn run_list(workspace: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(list_async(workspace, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn list_async(
+pub async fn run_list(
     workspace_flag: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -484,23 +474,7 @@ async fn list_async(
     Ok(())
 }
 
-pub fn run_view(
-    project: Option<&str>,
-    workspace: Option<&str>,
-    web: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(view_async(project, workspace, web, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn view_async(
+pub async fn run_view(
     selector: Option<&str>,
     workspace_flag: Option<&str>,
     web: bool,
@@ -543,7 +517,7 @@ async fn view_async(
     }
     lines.push(format!("Color: {}", project.color));
     if let Some(ref lead) = project.lead_account_id {
-        lines.push(format!("Lead: {}", sanitize_display(lead)));
+        lines.push(format!("Lead: {}", sanitize_display(lead.as_str())));
     }
     if let Some(ref target_date) = project.target_date {
         lines.push(format!("Target date: {target_date}"));
@@ -575,22 +549,7 @@ async fn view_async(
     Ok(())
 }
 
-pub fn run_create(
-    name: String,
-    opts: ProjectFieldOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(create_async(name, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn create_async(
+pub async fn run_create(
     name: String,
     opts: ProjectFieldOptions,
     output: &mut OutputWriter<'_>,
@@ -600,9 +559,9 @@ async fn create_async(
         current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
     assert_can_write(&workspace)?;
 
-    let id = Uuid::new_v4().to_string();
+    let id: ProjectId = new_id()?;
     let mut raw_payload = build_metadata_fields(&opts);
-    raw_payload.insert("id".to_owned(), Value::String(id.clone()));
+    raw_payload.insert("id".to_owned(), Value::String(id.to_string()));
     raw_payload.insert("name".to_owned(), Value::String(name));
 
     let payload = normalize_create_project_payload(&Value::Object(raw_payload)).map_err(|_| {
@@ -614,29 +573,14 @@ async fn create_async(
     })?;
 
     let mutation = ReplicaMutation {
-        mutation_id: Uuid::new_v4().to_string(),
+        mutation_id: new_id()?,
         mutation_type: CREATE_PROJECT_MUTATION.to_owned(),
         payload,
     };
     write_project(&state_dir, &workspace, &id, mutation, !opts.no_wait, output).await
 }
 
-pub fn run_edit(
-    project: &str,
-    opts: ProjectEditOptions,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(edit_async(project, opts, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn edit_async(
+pub async fn run_edit(
     selector: &str,
     opts: ProjectEditOptions,
     output: &mut OutputWriter<'_>,
@@ -662,7 +606,7 @@ async fn edit_async(
             "sigo project edit --help",
         ));
     }
-    raw_fields.insert("id".to_owned(), Value::String(view.project.id.clone()));
+    raw_fields.insert("id".to_owned(), Value::String(view.project.id.to_string()));
 
     let payload = normalize_update_project_payload(&Value::Object(raw_fields)).map_err(|_| {
         CliError::new(
@@ -673,7 +617,7 @@ async fn edit_async(
     })?;
 
     let mutation = ReplicaMutation {
-        mutation_id: Uuid::new_v4().to_string(),
+        mutation_id: new_id()?,
         mutation_type: UPDATE_PROJECT_MUTATION.to_owned(),
         payload,
     };
@@ -688,24 +632,7 @@ async fn edit_async(
     .await
 }
 
-pub fn run_delete(
-    project: &str,
-    workspace: Option<&str>,
-    no_wait: bool,
-    yes: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(delete_async(project, workspace, no_wait, yes, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn delete_async(
+pub async fn run_delete(
     selector: &str,
     workspace_flag: Option<&str>,
     no_wait: bool,
@@ -729,9 +656,9 @@ async fn delete_async(
     )?;
 
     let mut payload = Map::new();
-    payload.insert("id".to_owned(), Value::String(view.project.id.clone()));
+    payload.insert("id".to_owned(), Value::String(view.project.id.to_string()));
     let mutation = ReplicaMutation {
-        mutation_id: Uuid::new_v4().to_string(),
+        mutation_id: new_id()?,
         mutation_type: DELETE_PROJECT_MUTATION.to_owned(),
         payload: Value::Object(payload),
     };
@@ -746,23 +673,7 @@ async fn delete_async(
     .await
 }
 
-pub fn run_restore(
-    project: &str,
-    workspace: Option<&str>,
-    no_wait: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(restore_async(project, workspace, no_wait, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn restore_async(
+pub async fn run_restore(
     selector: &str,
     workspace_flag: Option<&str>,
     no_wait: bool,
@@ -773,9 +684,9 @@ async fn restore_async(
     assert_can_write(&view.workspace)?;
 
     let mut payload = Map::new();
-    payload.insert("id".to_owned(), Value::String(view.project.id.clone()));
+    payload.insert("id".to_owned(), Value::String(view.project.id.to_string()));
     let mutation = ReplicaMutation {
-        mutation_id: Uuid::new_v4().to_string(),
+        mutation_id: new_id()?,
         mutation_type: RESTORE_PROJECT_MUTATION.to_owned(),
         payload: Value::Object(payload),
     };

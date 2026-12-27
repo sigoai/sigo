@@ -47,8 +47,8 @@ impl WorkbenchCall for WorkbenchCtx {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "runtime".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Runtime
     }
 }
 

@@ -1,5 +1,6 @@
 //! Claude Code: where its conversations, settings and limits are (ADR-0102).
 
+use sigo_types::id::CliSessionId;
 mod commands;
 pub(crate) mod transcript;
 
@@ -9,13 +10,15 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use self::transcript::{claude_permission_entry, parse_claude_line, read_permission_report};
+use self::transcript::{claude_permission_entry, parse_claude_line};
 use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
     PermissionReport, Setting, Settings, SubagentFile, TerminalFacts, VersionRange,
 };
 use crate::constants::truncate_chars;
-use crate::hooks::{claude_limits_path, claude_permission_path, claude_status_path};
+use crate::hooks::{
+    claude_limits_path, claude_permission_path, claude_status_path, read_permission_report,
+};
 use crate::keys::{KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
 use crate::log::{Line, Source};
@@ -62,7 +65,11 @@ pub(crate) static ADAPTER: Adapter = Adapter {
 };
 
 /// Exact mapping only (ADR-0012): `pid -> sessions/<pid>.json -> projects/*/<sessionId>.jsonl`.
-fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
+fn find(
+    terminal: &TerminalFacts,
+    paths: &AdapterPaths,
+    _: &tokio_util::sync::CancellationToken,
+) -> Found {
     let session = match read_session_file(&paths.claude_home, terminal.pid) {
         Ok(Some(session)) => session,
         Ok(None) => return Found::NotStarted,
@@ -75,7 +82,10 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
     {
         return Found::Unreadable(NEWER_THAN_KNOWN);
     }
-    let Some(path) = find_transcript(&paths.claude_home, &session.id) else {
+    let Ok(session_id) = session.id.parse() else {
+        return Found::NotStarted;
+    };
+    let Some(path) = find_transcript(&paths.claude_home, &session_id) else {
         return Found::NotStarted;
     };
     let permission = terminal
@@ -89,7 +99,7 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
             .and_then(|token| claude_status_path(&paths.reports, token)),
     );
     Found::Open(Box::new(Conversation {
-        id: session.id,
+        id: session_id,
         started_at: session.started_at,
         source: Source {
             path,
@@ -110,7 +120,7 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths) -> Found {
 
 /// A subagent's transcript, in the conversation of the call that started it.
 pub(crate) fn subagent_source(file: &SubagentFile) -> Source {
-    let parent = file.tool_use_id.clone();
+    let parent = file.tool_use_id.to_string();
     Source {
         path: file.path.clone(),
         parser: Box::new(move || {
@@ -169,7 +179,7 @@ fn read_session_file(
     }))
 }
 
-fn find_transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
+fn find_transcript(claude_home: &Path, session_id: &CliSessionId) -> Option<PathBuf> {
     fs::read_dir(claude_home.join("projects"))
         .ok()?
         .flatten()
@@ -182,9 +192,20 @@ const FIRST_PROMPT_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const FIRST_PROMPT_MAX_CHARS: usize = 80;
 
 /// The first line the user wrote in the session that `pid` runs, short enough for a name.
-pub fn claude_first_prompt(claude_home: &Path, pid: Option<u32>) -> Option<String> {
-    let session = read_session_file(claude_home, pid).ok()??;
-    let transcript = fs::File::open(find_transcript(claude_home, &session.id)?).ok()?;
+pub async fn claude_first_prompt(claude_home: &Path, pid: Option<u32>) -> Option<String> {
+    let pid = pid?;
+    let home = claude_home.to_owned();
+    crate::worker::run(&tokio_util::sync::CancellationToken::new(), move |_| {
+        first_prompt(&home, pid)
+    })
+    .await
+    .flatten()
+}
+
+fn first_prompt(claude_home: &Path, pid: u32) -> Option<String> {
+    let session = read_session_file(claude_home, Some(pid)).ok()??;
+    let transcript =
+        fs::File::open(find_transcript(claude_home, &session.id.parse().ok()?)?).ok()?;
     BufReader::new(transcript.take(FIRST_PROMPT_MAX_BYTES))
         .lines()
         .map_while(Result::ok)
@@ -228,8 +249,11 @@ fn list_subagents(transcript: &Path) -> Vec<SubagentFile> {
                 .get("toolUseId")
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty())?;
-            (depth <= 1).then(|| SubagentFile {
-                tool_use_id: tool_use_id.to_owned(),
+            if depth > 1 {
+                return None;
+            }
+            Some(SubagentFile {
+                tool_use_id: tool_use_id.parse().ok()?,
                 path: dir.join(format!("{agent}.jsonl")),
             })
         })
@@ -268,7 +292,7 @@ impl Settings for ClaudeSettings {
         ]
     }
 
-    fn choices(&mut self, setting: &str) -> Choices {
+    fn choices(&mut self, setting: &str, _: &tokio_util::sync::CancellationToken) -> Choices {
         Choices::OnScreen(if setting == "effort" {
             "/effort"
         } else {
@@ -278,7 +302,12 @@ impl Settings for ClaudeSettings {
 
     /// Its typed commands would make the choice the default of new sessions, so its own list is
     /// used, where `s` takes a row for this session only.
-    fn change(&mut self, setting: &str, choice: &str) -> Option<Change> {
+    fn change(
+        &mut self,
+        setting: &str,
+        choice: &str,
+        _: &tokio_util::sync::CancellationToken,
+    ) -> Option<Change> {
         match setting {
             "model" => Some(Change::Pick {
                 command: "/model",
@@ -293,7 +322,12 @@ impl Settings for ClaudeSettings {
     }
 }
 
-fn limits(terminal: &TerminalFacts, paths: &AdapterPaths, _: &Path) -> Option<Reading> {
+fn limits(
+    terminal: &TerminalFacts,
+    paths: &AdapterPaths,
+    _: &Path,
+    _: &tokio_util::sync::CancellationToken,
+) -> Option<Reading> {
     let own = terminal
         .label(CLAUDE_CHAT_LABEL)
         .and_then(|token| claude_status_path(&paths.reports, token))
@@ -343,7 +377,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_session_is_named_after_the_first_thing_the_user_wrote() {
+    fn reads_every_line_of_a_real_transcript() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contexts/conversations/test/fixtures/claude-real-shape.jsonl");
+        let log = crate::log::Log::open(Source {
+            path,
+            parser: Box::new(|| {
+                Box::new(|line| {
+                    let parsed = parse_claude_line(line, None);
+                    assert!(!matches!(parsed, Line::Malformed), "cannot read {line}");
+                    parsed
+                })
+            }),
+            first_line_counts: false,
+            before: None,
+        })
+        .unwrap();
+        let mut counts = [0; 5];
+        for entry in log.entries() {
+            let kind = match entry {
+                Entry::Message(message) if message.kind == MessageKind::User => 0,
+                Entry::Message(message) if message.kind == MessageKind::Assistant => 1,
+                Entry::Thinking(_) => 2,
+                Entry::ToolCall(_) => 3,
+                Entry::ToolResult(_) => 4,
+                _ => continue,
+            };
+            counts[kind] += 1;
+        }
+        let all = log.entries().len();
+        assert_eq!((all, counts), (81, [1, 4, 20, 28, 28]));
+    }
+
+    #[tokio::test]
+    async fn a_session_is_named_after_the_first_thing_the_user_wrote() {
         let home = crate::log::tests::TestDir::new();
         let session_id = "f0fe98ac-0000-4000-8000-000000000001";
         fs::create_dir_all(home.join("sessions")).unwrap();
@@ -361,7 +428,7 @@ mod tests {
         let transcript = home.join(format!("projects/-repo/{session_id}.jsonl"));
         let command = user("u1", r#""<command-name>/clear</command-name>""#);
         fs::write(&transcript, &command).unwrap();
-        assert_eq!(claude_first_prompt(&home, Some(42)), None);
+        assert_eq!(claude_first_prompt(&home, Some(42)).await, None);
 
         let long = "x".repeat(200);
         let lines = [
@@ -372,14 +439,16 @@ mod tests {
         ];
         fs::write(&transcript, lines.join("\n")).unwrap();
         assert_eq!(
-            claude_first_prompt(&home, Some(42)).as_deref(),
+            claude_first_prompt(&home, Some(42)).await.as_deref(),
             Some("What changed?")
         );
-        assert_eq!(claude_first_prompt(&home, Some(43)), None);
+        assert_eq!(claude_first_prompt(&home, Some(43)).await, None);
 
         fs::write(&transcript, user("u4", &format!(r#""{long}""#))).unwrap();
         assert_eq!(
-            claude_first_prompt(&home, Some(42)).map(|prompt| prompt.len()),
+            claude_first_prompt(&home, Some(42))
+                .await
+                .map(|prompt| prompt.len()),
             Some(80)
         );
     }
@@ -400,7 +469,14 @@ mod tests {
         let id = "f0fe98ac-0000-4000-8000-000000000002";
         fs::create_dir_all(home.join("sessions")).unwrap();
         fs::create_dir_all(home.join("projects/-repo")).unwrap();
-        assert!(matches!(find(&terminal, &paths), Found::NotStarted));
+        assert!(matches!(
+            find(
+                &terminal,
+                &paths,
+                &tokio_util::sync::CancellationToken::new()
+            ),
+            Found::NotStarted
+        ));
         let session = |version: &str| {
             fs::write(
                 home.join("sessions/7.json"),
@@ -409,13 +485,31 @@ mod tests {
             .unwrap();
         };
         session("2.1.358");
-        assert!(matches!(find(&terminal, &paths), Found::NotStarted));
+        assert!(matches!(
+            find(
+                &terminal,
+                &paths,
+                &tokio_util::sync::CancellationToken::new()
+            ),
+            Found::NotStarted
+        ));
         fs::write(home.join(format!("projects/-repo/{id}.jsonl")), "").unwrap();
-        let Found::Open(found) = find(&terminal, &paths) else {
+        let Found::Open(found) = find(
+            &terminal,
+            &paths,
+            &tokio_util::sync::CancellationToken::new(),
+        ) else {
             panic!("the transcript is there");
         };
         assert_eq!((found.id.as_str(), found.started_at), (id, 5));
         session("3.0.0");
-        assert!(matches!(find(&terminal, &paths), Found::Unreadable(_)));
+        assert!(matches!(
+            find(
+                &terminal,
+                &paths,
+                &tokio_util::sync::CancellationToken::new()
+            ),
+            Found::Unreadable(_)
+        ));
     }
 }

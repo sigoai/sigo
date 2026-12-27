@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { parseResolvedDropZone } from "./pane-drag-parse.ts";
+import { resolveStageDropZone } from "./pane-drag-model.ts";
 
 test("the name drags its pane unless it is alone, zoomed or offline, one highlight serves every zone, and a layout change cancels", async () => {
   const app = await open("./PaneDrag.fixture.tsx", {
@@ -62,32 +62,42 @@ test("the name drags its pane unless it is alone, zoomed or offline, one highlig
   expect(app.shows("text:active:none")).toBe(true);
 });
 
-test("parseResolvedDropZone narrows native drop zone payloads and rejects malformed ones", () => {
-  const rect = { x: 1, y: 2, width: 30, height: 40 };
-  expect(
-    parseResolvedDropZone(
-      JSON.stringify({
-        target: { kind: "pane", paneId: "p1", zone: "left" },
-        highlightRect: rect,
-        isSwap: false,
-        isOuter: false,
-      }),
-    ),
-  ).toEqual({
-    target: { kind: "pane", paneId: "p1", zone: "left" },
-    highlightRect: rect,
-    isSwap: false,
-    isOuter: false,
+test("the native drop query returns a typed target only over another pane", () => {
+  const query = {
+    stageWidth: 640,
+    stageHeight: 320,
+    stagePanes: [
+      {
+        paneId: "p1",
+        x: 0,
+        y: 0,
+        width: 316,
+        height: 320,
+        visible: true,
+        zoomed: false,
+        alone: false,
+      },
+      {
+        paneId: "p2",
+        x: 324,
+        y: 0,
+        width: 316,
+        height: 320,
+        visible: true,
+        zoomed: false,
+        alone: false,
+      },
+    ],
+    sourcePaneId: "p1",
+    rootChildCount: 2,
+    x: 480,
+    y: 160,
+    previous: null,
+  };
+  expect(resolveStageDropZone(query)?.target).toEqual({
+    kind: "pane",
+    paneId: "p2",
+    zone: "center",
   });
-  expect(
-    parseResolvedDropZone(
-      JSON.stringify({ target: { kind: "outer", zone: "center" }, highlightRect: rect }),
-    ),
-  ).toBe(null);
-  expect(
-    parseResolvedDropZone(
-      JSON.stringify({ target: { kind: "tab", tabId: "t1" }, highlightRect: rect }),
-    ),
-  ).toBe(null);
-  expect(parseResolvedDropZone("[]")).toBe(null);
+  expect(resolveStageDropZone({ ...query, x: 150 })).toBe(null);
 });

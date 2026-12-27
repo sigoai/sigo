@@ -164,12 +164,14 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
     if (props.resizing()) return resizeWords() ? "Resizing" : "";
     const { name, computer } = props.around.space();
     const pane = props.pane();
-    const machine = pane.isRemoteMachine ? (pane.machineName?.trim() ?? "") : "";
+    const machine = pane.location.isRemoteMachine ? (pane.location.machineName?.trim() ?? "") : "";
     return [name, machine || computer].filter(Boolean).join(" · ");
   });
-  const agent = computed(() => props.pane().programKey ?? props.pane().programName ?? null);
+  const agent = computed(
+    () => props.pane().program.programKey ?? props.pane().program.programName ?? null,
+  );
   const quiet = computed(() => props.pane().exited || props.offline());
-  const needsYou = computed(() => !focused() && props.pane().agentState === "Needs you");
+  const needsYou = computed(() => !focused() && props.pane().program.agentState === "Needs you");
   const note = computed(() => (props.resizing() ? "" : paneNote(props.pane())));
   /** What belongs to the focused pane; Resize mode has only its two ways out there. */
   const tools = computed(() => focused() && !props.resizing());
@@ -199,7 +201,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
             <PaneDragGhost
               title={props.title()}
               agentKey={agent()}
-              isAgent={props.pane().isAgent}
+              isAgent={props.pane().program.isAgent}
             />
           }
         >
@@ -219,7 +221,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
             <AgentMark
               testID={`pane-agent-mark-${props.paneId}`}
               agent={agent()}
-              fallback={props.pane().isAgent ? "agent" : "shell"}
+              fallback={props.pane().program.isAgent ? "agent" : "shell"}
               size="md"
             />
             {() =>
@@ -359,7 +361,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
           ) : null
         }
         {() => {
-          if (!tools() || !props.pane().chatAvailable) return null;
+          if (!tools() || !props.pane().program.chatAvailable) return null;
           const chat = props.viewMode() === "chat";
           return (
             <TitleTool

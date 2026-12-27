@@ -1,6 +1,6 @@
 //! Domain error and its `DomainError` projection.
 
-use sigo_service_client::error::{DETAIL_REQUIRED_VERSION, ServiceError};
+use sigo_service_client::{DETAIL_REQUIRED_VERSION, ServiceError};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

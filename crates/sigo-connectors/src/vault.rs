@@ -5,6 +5,7 @@
 //! - Per-record random 32-byte DEK wrapped with the KEK using AES-256-GCM.
 //! - Secret payload encrypted with the DEK using AES-256-GCM and AAD
 //!   `sigo:conn:v1:<environment_id>:<connection_id>:<connector_id>`.
+use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId};
 
 use std::fs;
 use std::path::Path;
@@ -52,7 +53,11 @@ pub enum VaultError {
 }
 
 /// Builds the canonical AAD binding a credential blob to its Environment, Connection, and Connector.
-pub(crate) fn build_aad(environment_id: &str, connection_id: &str, connector_id: &str) -> String {
+pub(crate) fn build_aad(
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+    connector_id: &ConnectorId,
+) -> String {
     format!("sigo:conn:v1:{environment_id}:{connection_id}:{connector_id}")
 }
 
@@ -251,7 +256,12 @@ mod tests {
         let rendered = format!("{vault:?}");
         assert!(rendered.contains("[REDACTED]"), "{rendered}");
         assert!(!rendered.contains("167"), "{rendered}");
-        let aad = build_aad("env-1", "conn_abc", "github");
+        let aad = build_aad(
+            &"env-1".parse().unwrap(),
+            &"conn_abc".parse().unwrap(),
+            &"github".parse().unwrap(),
+        );
+        assert_eq!(aad, "sigo:conn:v1:env-1:conn_abc:github");
         let secret = r#"{"accessToken":"gho_secret_token_123","tokenType":"Bearer"}"#;
 
         let envelope = vault.encrypt(secret, &aad).unwrap();
@@ -262,7 +272,11 @@ mod tests {
         assert_eq!(decrypted.expose_secret(), secret);
 
         // Wrong AAD must fail closed.
-        let wrong_aad = build_aad("env-1", "conn_other", "github");
+        let wrong_aad = build_aad(
+            &"env-1".parse().unwrap(),
+            &"conn_other".parse().unwrap(),
+            &"github".parse().unwrap(),
+        );
         assert!(vault.decrypt(&envelope, &wrong_aad).is_err());
 
         // Tampered ciphertext must fail closed.

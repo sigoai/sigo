@@ -19,6 +19,8 @@ pub enum RpcError {
     DeadlineExceeded,
     #[error("RPC protocol error: {0}")]
     Protocol(String),
-    #[error(transparent)]
+    #[error("RPC protocol error: failed to decode response protobuf: {0}")]
+    Decode(#[source] prost::DecodeError),
+    #[error("{0}")]
     Mux(#[from] MuxError),
 }

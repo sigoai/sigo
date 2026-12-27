@@ -1,28 +1,23 @@
 //! Consumer-owned port traits and standard adapters for `sigo-account-client` (ADR-0087 §9).
 
-use std::future::Future;
-use std::pin::Pin;
+use sigo_types::id::{AccountId, PersonalAccessTokenId, SignInRequestId};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_platform::keychain::{KeychainBackend, KeychainError};
-use sigo_service_client::account::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
-use sigo_service_client::cloud::CloudUsageSummary;
-use sigo_service_client::environments::{
-    AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest,
-};
-use sigo_service_client::pat::{
+use sigo_platform::keychain::KeychainBackend;
+use sigo_service_client::CloudUsageSummary;
+use sigo_service_client::{AccountEnvironments, EnvironmentLinkOutcome, EnvironmentLinkRequest};
+use sigo_service_client::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
+use sigo_service_client::{
     CreatePersonalAccessTokenRequest, CreatedPersonalAccessToken, PersonalAccessTokenSummary,
 };
 use sigo_service_client::{ServiceClient, ServiceError};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 
 use crate::error::AccountError;
 use crate::lifecycle::{AccountProfile, CredentialSource};
-
-/// Boxed `Send` future alias used by object-safe async ports.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// macOS / OS Keychain service identifier for the Sigo Desktop app.
 pub const DESKTOP_KEYCHAIN_SERVICE: &str = "sh.sigo.desktop";
@@ -50,7 +45,7 @@ fn default_credential_source() -> CredentialSource {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingDesktopConfirmation {
-    pub request_id: String,
+    pub request_id: SignInRequestId,
     pub verifier: SecretString,
     pub expires_at: i64,
 }
@@ -58,7 +53,7 @@ pub struct PendingDesktopConfirmation {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PendingDesktopConfirmationWire<'a> {
-    request_id: &'a str,
+    request_id: &'a SignInRequestId,
     verifier: &'a str,
     expires_at: i64,
 }
@@ -152,17 +147,13 @@ impl<K: KeychainBackend> PlatformKeychainPort<K> {
             service_name: service_name.into(),
         }
     }
-
-    fn map_err(err: &KeychainError) -> AccountError {
-        AccountError::Keychain(err.to_string())
-    }
 }
 
 impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
     fn load_desktop_sign_in(&self) -> Result<Option<SecretString>, AccountError> {
         self.backend
             .get(&self.service_name, DESKTOP_SIGN_IN_KEY)
-            .map_err(|err| Self::map_err(&err))
+            .map_err(AccountError::KeychainFailure)
     }
 
     fn save_desktop_sign_in(&self, record: &SecretString) -> Result<(), AccountError> {
@@ -172,13 +163,13 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
                 DESKTOP_SIGN_IN_KEY,
                 record.expose_secret(),
             )
-            .map_err(|err| Self::map_err(&err))
+            .map_err(AccountError::KeychainFailure)
     }
 
     fn clear_desktop_sign_in(&self) -> Result<(), AccountError> {
         self.backend
             .delete(&self.service_name, DESKTOP_SIGN_IN_KEY)
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         Ok(())
     }
 
@@ -191,14 +182,14 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
         let current = self
             .backend
             .get(&self.service_name, &key)
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         let legacy = current.is_none();
         let raw = match current {
             Some(raw) => Some(raw),
             None => self
                 .backend
                 .get(&self.service_name, &legacy_key)
-                .map_err(|err| Self::map_err(&err))?,
+                .map_err(AccountError::KeychainFailure)?,
         };
         let Some(raw) = raw else {
             return Ok(None);
@@ -230,7 +221,7 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
             .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;
         self.backend
             .set(&self.service_name, &key, &encoded)
-            .map_err(|err| Self::map_err(&err))
+            .map_err(AccountError::KeychainFailure)
     }
 
     fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError> {
@@ -241,11 +232,11 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
                 &self.service_name,
                 &desktop_keychain_account_key(service_origin),
             )
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         let current = self
             .backend
             .delete(&self.service_name, &desktop_session_v2_key(service_origin))
-            .map_err(|err| Self::map_err(&err))?;
+            .map_err(AccountError::KeychainFailure)?;
         Ok(legacy || current)
     }
 }
@@ -301,7 +292,7 @@ pub trait ConfirmationPort: Send + Sync {
 #[serde(rename_all = "camelCase")]
 pub struct SignOutEvent {
     pub service_origin: String,
-    pub account_id: Option<String>,
+    pub account_id: Option<AccountId>,
     pub reason: String,
 }
 
@@ -359,7 +350,7 @@ pub trait ServiceAccountPort: Send + Sync {
     fn revoke_personal_access_token<'a>(
         &'a self,
         bearer: &'a str,
-        id: &'a str,
+        id: &'a PersonalAccessTokenId,
     ) -> BoxFuture<'a, Result<(), ServiceError>>;
 
     /// Ends every session of the account except the one of `bearer`.
@@ -474,7 +465,7 @@ impl ServiceAccountPort for HttpServiceAccountPort {
     fn revoke_personal_access_token<'a>(
         &'a self,
         bearer: &'a str,
-        id: &'a str,
+        id: &'a PersonalAccessTokenId,
     ) -> BoxFuture<'a, Result<(), ServiceError>> {
         Box::pin(async move { self.client.revoke_personal_access_token(bearer, id).await })
     }

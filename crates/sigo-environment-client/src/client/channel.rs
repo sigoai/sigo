@@ -16,13 +16,14 @@ use std::time::Duration;
 use sigo_environment_machine::{
     ConnectionAction, ConnectionEvent, ConnectionState, DisconnectReason,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{MutexGuard, Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::channel_log::ChannelLog;
 use super::{EnvironmentClient, RelayStateDetail, jitter_seed, snapshot_terminal_error};
 use crate::error::{ChannelError, EnvironmentClientError};
-use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
+use crate::transport::{ChannelClose, rpc::EnvironmentConnection};
 use crate::types::{
     EnvironmentClientOptions, RelayAccessInfo, TransportTarget, VersionMismatchInfo,
 };
@@ -36,7 +37,7 @@ impl EnvironmentClient {
     /// channel. An ambiguous failure goes back to the caller (ADR-0016).
     pub(crate) async fn call_once<T, Fut>(
         &self,
-        op: impl FnOnce(Arc<dyn EnvironmentConnectionPort>) -> Fut,
+        op: impl FnOnce(Arc<EnvironmentConnection>) -> Fut,
     ) -> Result<T, EnvironmentClientError>
     where
         Fut: Future<Output = Result<T, EnvironmentClientError>>,
@@ -53,7 +54,7 @@ impl EnvironmentClient {
     pub(crate) async fn call_replayable<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
     where
         F: Fn(
-            Arc<dyn EnvironmentConnectionPort>,
+            Arc<EnvironmentConnection>,
             EnvironmentClientOptions,
         ) -> BoxFuture<'static, Result<T, EnvironmentClientError>>,
     {
@@ -80,7 +81,7 @@ impl EnvironmentClient {
     /// call passes here, and no other answer touches the channel.
     pub(super) async fn heed_access_verdict<T>(
         &self,
-        conn: &Arc<dyn EnvironmentConnectionPort>,
+        conn: &Arc<EnvironmentConnection>,
         result: Result<T, EnvironmentClientError>,
     ) -> Result<T, EnvironmentClientError> {
         if let Err(EnvironmentClientError::Channel(ChannelError::DeviceRevoked)) = &result {
@@ -112,9 +113,7 @@ impl EnvironmentClient {
     ///
     /// The first dial after a channel ended is prompt. Once a dial failed too, calls wait for the
     /// next one of the backoff, so that many features cannot dial past it.
-    async fn ensure_channel(
-        &self,
-    ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
+    async fn ensure_channel(&self) -> Result<Arc<EnvironmentConnection>, EnvironmentClientError> {
         if self.inner.shutdown.is_cancelled() {
             return Err(EnvironmentClientError::Closed);
         }
@@ -200,11 +199,8 @@ impl EnvironmentClient {
     }
 
     /// Waits briefly for `conn` to report its own close, recording it when it does.
-    async fn channel_closed_within_settle(
-        &self,
-        conn: &Arc<dyn EnvironmentConnectionPort>,
-    ) -> bool {
-        match tokio::time::timeout(CHANNEL_CLOSE_SETTLE, conn.wait_closed()).await {
+    async fn channel_closed_within_settle(&self, conn: &Arc<EnvironmentConnection>) -> bool {
+        match tokio::time::timeout(CHANNEL_CLOSE_SETTLE, conn.transport.wait_closed()).await {
             Err(_elapsed) => false,
             Ok(None) => true,
             Ok(Some(closed)) => {
@@ -214,7 +210,7 @@ impl EnvironmentClient {
         }
     }
 
-    pub(super) async fn current_connection(&self) -> Option<Arc<dyn EnvironmentConnectionPort>> {
+    pub(super) async fn current_connection(&self) -> Option<Arc<EnvironmentConnection>> {
         self.inner.connection.lock().await.clone()
     }
 
@@ -222,14 +218,11 @@ impl EnvironmentClient {
         let old = self.inner.connection.lock().await.take();
         if let Some(conn) = old {
             self.channel_log().closed(reason);
-            conn.close();
+            conn.transport.close();
         }
     }
 
-    async fn close_connection_if_current(
-        &self,
-        expected: &Arc<dyn EnvironmentConnectionPort>,
-    ) -> bool {
+    async fn close_connection_if_current(&self, expected: &Arc<EnvironmentConnection>) -> bool {
         let taken = {
             let mut slot = self.inner.connection.lock().await;
             if slot
@@ -242,18 +235,14 @@ impl EnvironmentClient {
             }
         };
         if let Some(conn) = taken {
-            conn.close();
+            conn.transport.close();
             true
         } else {
             false
         }
     }
 
-    async fn channel_closed(
-        &self,
-        conn: &Arc<dyn EnvironmentConnectionPort>,
-        closed: ChannelClose,
-    ) {
+    async fn channel_closed(&self, conn: &Arc<EnvironmentConnection>, closed: ChannelClose) {
         self.end_generation(conn, &self.close_error(closed)).await;
     }
 
@@ -263,7 +252,7 @@ impl EnvironmentClient {
     /// The single caller of [`sigo_environment_machine::EnvironmentMachine::channel_closed_for_generation`];
     /// a channel that is no longer current leaves the active generation untouched. It takes a
     /// [`ChannelError`], so a failed call cannot get here.
-    async fn end_generation(&self, conn: &Arc<dyn EnvironmentConnectionPort>, err: &ChannelError) {
+    async fn end_generation(&self, conn: &Arc<EnvironmentConnection>, err: &ChannelError) {
         if !self.close_connection_if_current(conn).await {
             return;
         }
@@ -306,7 +295,7 @@ impl EnvironmentClient {
 
     /// Keeps the channel of a remote computer that refused this version, and connects again once
     /// it closes: an update restarts the Host daemon. Until then there is nothing to retry.
-    fn watch_refused_channel(&self, conn: Arc<dyn EnvironmentConnectionPort>) {
+    fn watch_refused_channel(&self, conn: Arc<EnvironmentConnection>) {
         let client = self.clone();
         let shutdown = self.inner.shutdown.clone();
         let superseded = self
@@ -320,9 +309,9 @@ impl EnvironmentClient {
             let closed = tokio::select! {
                 () = shutdown.cancelled() => None,
                 () = superseded.cancelled() => None,
-                reason = conn.wait_closed() => reason,
+                reason = conn.transport.wait_closed() => reason,
             };
-            conn.close();
+            conn.transport.close();
             let Some(closed) = closed else {
                 return;
             };
@@ -534,8 +523,8 @@ impl EnvironmentClient {
             return Err(self.stale_attempt_error());
         }
 
-        let conn: Arc<dyn EnvironmentConnectionPort> = match connect_result {
-            Ok(conn) => Arc::from(conn),
+        let conn: Arc<EnvironmentConnection> = match connect_result {
+            Ok(conn) => Arc::new(EnvironmentConnection::new(conn, &self.inner.target)),
             Err(err) => {
                 self.dial_failed(&err);
                 let reason = err.disconnect_reason();
@@ -559,14 +548,14 @@ impl EnvironmentClient {
             if !self.attempt_is_current(epoch, &cancel) || machine.generation() != generation_before
             {
                 drop(machine);
-                conn.close();
+                conn.transport.close();
                 return Err(self.stale_attempt_error());
             }
             let _ = machine.transition(ConnectionEvent::TransportOpened, now, 0);
             if !matches!(machine.state(), ConnectionState::Handshaking { .. }) {
                 self.publish_snapshot(&machine);
                 drop(machine);
-                conn.close();
+                conn.transport.close();
                 return Err(self.stale_attempt_error());
             }
             self.publish_snapshot(&machine);
@@ -590,7 +579,7 @@ impl EnvironmentClient {
             ) => result,
         };
         if !self.attempt_is_current(epoch, &cancel) {
-            conn.close();
+            conn.transport.close();
             return match hello_result {
                 Ok(_) => Err(self.stale_attempt_error()),
                 Err(err) => Err(err),
@@ -600,11 +589,7 @@ impl EnvironmentClient {
         match hello_result {
             Ok(hello) => {
                 let daemon_pid = hello.daemon.as_ref().map_or(0, |d| d.pid);
-                let environment_id = hello
-                    .daemon
-                    .as_ref()
-                    .map(|d| d.environment_id.clone())
-                    .unwrap_or_default();
+                let environment_id = hello.daemon.as_ref().map(|d| d.environment_id.clone());
                 let now = self.inner.clock.now();
                 let mut conn_slot = self.inner.connection.lock().await;
                 let mut machine = self.inner.machine.lock().await;
@@ -615,7 +600,7 @@ impl EnvironmentClient {
                 {
                     drop(machine);
                     drop(conn_slot);
-                    conn.close();
+                    conn.transport.close();
                     return Err(self.stale_attempt_error());
                 }
                 *conn_slot = Some(Arc::clone(&conn));
@@ -630,7 +615,7 @@ impl EnvironmentClient {
                     0,
                 );
                 self.channel_log()
-                    .established(machine.generation(), &environment_id, now);
+                    .established(machine.generation(), environment_id.as_ref(), now);
                 self.publish_snapshot(&machine);
                 drop(machine);
                 drop(conn_slot);
@@ -643,7 +628,7 @@ impl EnvironmentClient {
                 let watch = matches!(err, ChannelError::VersionMismatch { .. })
                     && matches!(self.inner.target, TransportTarget::Relay(_));
                 if !watch {
-                    conn.close();
+                    conn.transport.close();
                 }
                 self.dial_failed(&err);
                 let reason = err.disconnect_reason();
@@ -666,13 +651,13 @@ impl EnvironmentClient {
         }
     }
 
-    fn spawn_connection_close_watcher(&self, conn: Arc<dyn EnvironmentConnectionPort>) {
+    fn spawn_connection_close_watcher(&self, conn: Arc<EnvironmentConnection>) {
         let client = self.clone();
         let shutdown = self.inner.shutdown.clone();
         drop(self.inner.tracker.spawn(async move {
             let closed = tokio::select! {
                 () = shutdown.cancelled() => return,
-                closed = conn.wait_closed() => closed,
+                closed = conn.transport.wait_closed() => closed,
             };
             // `None` means this client closed the channel itself and already moved on.
             if let Some(closed) = closed {
@@ -692,7 +677,7 @@ impl Drop for NotifyOnDrop<'_> {
 
 /// Whether a failed call is worth a look at its channel. It never ends the generation by itself: a
 /// draining Host daemon, for example, answers `Unavailable` just before it closes the channel.
-const fn may_follow_channel_close(err: &EnvironmentClientError) -> bool {
+fn may_follow_channel_close(err: &EnvironmentClientError) -> bool {
     match err {
         EnvironmentClientError::Channel(ChannelError::Lost(_)) => true,
         EnvironmentClientError::Call(call) => call.is_unanswered(),

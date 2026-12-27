@@ -3,18 +3,19 @@
 //!
 //! Runs hardened `git --no-optional-locks diff --no-ext-diff --no-textconv --no-color -U3 HEAD -- <path>`,
 //! synthesizes untracked text files as a single all-added hunk, enforces the 512 KiB diff ceiling
-//! and binary suppression, and parses unified diffs strictly on the server into `FilesDiffHunk`s.
+//! and binary suppression, and parses unified diffs strictly on the server into `DiffHunk`s.
 
+use crate::RootHandle;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
-use sigo_protocol::files::v1::{
-    FilesChangeStatus, FilesDiffHunk, FilesDiffHunkLine, FilesDiffLineKind, FilesDiffStatus,
-    FilesFileDiffMeta, FilesFileKind, FilesRootKind,
+use crate::model::{
+    ChangeStatus, DiffHunk, DiffHunkLine, DiffLineKind, DiffStatus, FileDiffMeta, FileKind,
+    RootKind,
 };
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use tokio::sync::watch;
 
 use crate::classification::{FILES_TEXT_MAX_BYTES, byte_prefix, classify_file_bytes};
@@ -38,24 +39,24 @@ const SNIFF_BYTES: usize = 8 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ParsedUnifiedDiff {
-    pub hunks: Vec<FilesDiffHunk>,
+    pub hunks: Vec<DiffHunk>,
     pub added: u64,
     pub removed: u64,
     pub binary: bool,
-    pub detected_status: Option<FilesDiffStatus>,
+    pub detected_status: Option<DiffStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SynthesizedUntrackedDiff {
-    pub hunks: Vec<FilesDiffHunk>,
+    pub hunks: Vec<DiffHunk>,
     pub added: u64,
     pub removed: u64,
 }
 
 #[derive(Debug, Clone)]
 pub struct LocalFileDiffResult {
-    pub meta: FilesFileDiffMeta,
-    pub hunks: Vec<FilesDiffHunk>,
+    pub meta: FileDiffMeta,
+    pub hunks: Vec<DiffHunk>,
 }
 
 fn strip_trailing_cr(line: &str) -> &str {
@@ -90,7 +91,7 @@ fn parse_hunk_header(line: &str) -> Option<(u64, u64, u64, u64)> {
     Some((old_start, old_lines, new_start, new_lines))
 }
 
-/// Parses raw unified diff output into structured `FilesDiffHunk` values with 1-based line numbers.
+/// Parses raw unified diff output into structured `DiffHunk` values with 1-based line numbers.
 pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
     if stdout.is_empty() {
         return ParsedUnifiedDiff {
@@ -103,31 +104,31 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
     }
 
     let normalized = stdout.strip_suffix('\n').unwrap_or(stdout);
-    let mut hunks: Vec<FilesDiffHunk> = Vec::new();
+    let mut hunks: Vec<DiffHunk> = Vec::new();
     let mut total_added = 0u64;
     let mut total_removed = 0u64;
-    let mut detected_status: Option<FilesDiffStatus> = None;
+    let mut detected_status: Option<DiffStatus> = None;
 
     let mut current_header: Option<String> = None;
     let mut current_old_start = 0u64;
     let mut current_old_lines = 0u64;
     let mut current_new_start = 0u64;
     let mut current_new_lines = 0u64;
-    let mut current_lines: Vec<FilesDiffHunkLine> = Vec::new();
+    let mut current_lines: Vec<DiffHunkLine> = Vec::new();
     let mut old_cursor = 0u64;
     let mut new_cursor = 0u64;
     let mut old_remaining = 0u64;
     let mut new_remaining = 0u64;
 
-    let flush_hunk = |hunks: &mut Vec<FilesDiffHunk>,
+    let flush_hunk = |hunks: &mut Vec<DiffHunk>,
                       header: &mut Option<String>,
                       old_start: u64,
                       old_lines: u64,
                       new_start: u64,
                       new_lines: u64,
-                      lines: &mut Vec<FilesDiffHunkLine>| {
+                      lines: &mut Vec<DiffHunkLine>| {
         if let Some(hdr) = header.take() {
-            hunks.push(FilesDiffHunk {
+            hunks.push(DiffHunk {
                 header: hdr,
                 old_start,
                 old_lines,
@@ -161,11 +162,11 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
                 };
             }
             if line.starts_with("new file mode ") {
-                detected_status = Some(FilesDiffStatus::Added);
+                detected_status = Some(DiffStatus::Added);
                 continue;
             }
             if line.starts_with("deleted file mode ") {
-                detected_status = Some(FilesDiffStatus::Deleted);
+                detected_status = Some(DiffStatus::Deleted);
                 continue;
             }
         }
@@ -216,24 +217,20 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
 
         let first = line.as_bytes().first().copied();
         if first == Some(b'+') && new_remaining > 0 {
-            current_lines.push(FilesDiffHunkLine {
-                kind: FilesDiffLineKind::Add as i32,
-                old_line: 0,
-                has_old_line: false,
-                new_line: new_cursor,
-                has_new_line: true,
+            current_lines.push(DiffHunkLine {
+                kind: DiffLineKind::Add,
+                old_line: None,
+                new_line: Some(new_cursor),
                 text: line[1..].to_owned(),
             });
             new_cursor = new_cursor.saturating_add(1);
             new_remaining = new_remaining.saturating_sub(1);
             total_added = total_added.saturating_add(1);
         } else if first == Some(b'-') && old_remaining > 0 {
-            current_lines.push(FilesDiffHunkLine {
-                kind: FilesDiffLineKind::Remove as i32,
-                old_line: old_cursor,
-                has_old_line: true,
-                new_line: 0,
-                has_new_line: false,
+            current_lines.push(DiffHunkLine {
+                kind: DiffLineKind::Remove,
+                old_line: Some(old_cursor),
+                new_line: None,
                 text: line[1..].to_owned(),
             });
             old_cursor = old_cursor.saturating_add(1);
@@ -246,12 +243,10 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
             } else {
                 String::new()
             };
-            current_lines.push(FilesDiffHunkLine {
-                kind: FilesDiffLineKind::Context as i32,
-                old_line: old_cursor,
-                has_old_line: true,
-                new_line: new_cursor,
-                has_new_line: true,
+            current_lines.push(DiffHunkLine {
+                kind: DiffLineKind::Context,
+                old_line: Some(old_cursor),
+                new_line: Some(new_cursor),
                 text,
             });
             old_cursor = old_cursor.saturating_add(1);
@@ -301,15 +296,13 @@ pub(crate) fn synthesize_untracked_diff(text: &str) -> SynthesizedUntrackedDiff 
     }
     let normalized = text.replace("\r\n", "\n");
     let trimmed = normalized.strip_suffix('\n').unwrap_or(&normalized);
-    let lines: Vec<FilesDiffHunkLine> = trimmed
+    let lines: Vec<DiffHunkLine> = trimmed
         .split('\n')
         .enumerate()
-        .map(|(index, line_text)| FilesDiffHunkLine {
-            kind: FilesDiffLineKind::Add as i32,
-            old_line: 0,
-            has_old_line: false,
-            new_line: (index as u64).saturating_add(1),
-            has_new_line: true,
+        .map(|(index, line_text)| DiffHunkLine {
+            kind: DiffLineKind::Add,
+            old_line: None,
+            new_line: Some((index as u64).saturating_add(1)),
             text: line_text.to_owned(),
         })
         .collect();
@@ -324,7 +317,7 @@ pub(crate) fn synthesize_untracked_diff(text: &str) -> SynthesizedUntrackedDiff 
     SynthesizedUntrackedDiff {
         added: count,
         removed: 0,
-        hunks: vec![FilesDiffHunk {
+        hunks: vec![DiffHunk {
             header: format!("@@ -0,0 +1,{count} @@"),
             old_start: 0,
             old_lines: 0,
@@ -335,11 +328,11 @@ pub(crate) fn synthesize_untracked_diff(text: &str) -> SynthesizedUntrackedDiff 
     }
 }
 
-fn estimate_removed_bytes(hunks: &[FilesDiffHunk]) -> u64 {
+fn estimate_removed_bytes(hunks: &[DiffHunk]) -> u64 {
     let mut bytes = 0u64;
     for hunk in hunks {
         for line in &hunk.lines {
-            if line.kind == FilesDiffLineKind::Remove as i32 {
+            if line.kind == DiffLineKind::Remove {
                 bytes = bytes.saturating_add((line.text.len() as u64).saturating_add(1));
             }
         }
@@ -347,7 +340,7 @@ fn estimate_removed_bytes(hunks: &[FilesDiffHunk]) -> u64 {
     bytes
 }
 
-fn estimate_hunks_payload_bytes(hunks: &[FilesDiffHunk]) -> usize {
+fn estimate_hunks_payload_bytes(hunks: &[DiffHunk]) -> usize {
     let mut total = 0usize;
     for hunk in hunks {
         total = total.saturating_add(hunk.header.len().saturating_add(32));
@@ -385,24 +378,29 @@ fn verify_missing_ancestor_inside_root(
     Ok(())
 }
 
-fn read_head_bytes(path: &Path) -> Result<Vec<u8>, FilesError> {
-    let file = File::open(path).map_err(|e| match e.kind() {
+fn file_io_error(err: io::Error) -> FilesError {
+    match err.kind() {
         io::ErrorKind::NotFound => FilesError::not_found("File not found."),
         io::ErrorKind::PermissionDenied => FilesError::unavailable("Permission denied."),
-        _ => FilesError::internal_error(e.to_string()),
-    })?;
+        _ => FilesError::internal_error(err.to_string()),
+    }
+    .with_source(err)
+}
+
+fn read_head_bytes(path: &Path) -> Result<Vec<u8>, FilesError> {
+    let file = File::open(path).map_err(file_io_error)?;
     let mut buf = Vec::with_capacity(SNIFF_BYTES);
     file.take(SNIFF_BYTES as u64)
         .read_to_end(&mut buf)
-        .map_err(|e| FilesError::internal_error(e.to_string()))?;
+        .map_err(|e| FilesError::internal_error(e.to_string()).with_source(e))?;
     Ok(buf)
 }
 
-fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
+fn map_change_status_to_diff(status: ChangeStatus) -> DiffStatus {
     match status {
-        FilesChangeStatus::Added => FilesDiffStatus::Added,
-        FilesChangeStatus::Deleted => FilesDiffStatus::Deleted,
-        FilesChangeStatus::Modified | FilesChangeStatus::Unspecified => FilesDiffStatus::Modified,
+        ChangeStatus::Added => DiffStatus::Added,
+        ChangeStatus::Deleted => DiffStatus::Deleted,
+        ChangeStatus::Modified => DiffStatus::Modified,
     }
 }
 
@@ -411,25 +409,23 @@ fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
     reason = "parameter struct waits for a second use"
 )]
 fn build_diff_meta(
-    root: &str,
+    root: &RootHandle,
     path: &str,
-    status: FilesDiffStatus,
+    status: DiffStatus,
     added: u64,
     removed: u64,
     binary: bool,
     oversized: bool,
-    untracked: bool,
     revision: u64,
-) -> FilesFileDiffMeta {
-    FilesFileDiffMeta {
-        root: root.to_owned(),
+) -> FileDiffMeta {
+    FileDiffMeta {
+        root: root.clone(),
         path: path.to_owned(),
-        status: status as i32,
+        status,
         added,
         removed,
         binary,
         oversized,
-        untracked,
         sensitive: is_sensitive_file_path(path),
         revision,
     }
@@ -507,10 +503,59 @@ async fn run_hardened_file_diff(
     }
 }
 
+async fn inspect_target(
+    scans: &crate::scans::Scans,
+    root_real: std::path::PathBuf,
+    rel_owned: String,
+) -> Result<Option<(std::path::PathBuf, u64)>, FilesError> {
+    scans
+        .run(
+            move || -> Result<Option<(std::path::PathBuf, u64)>, FilesError> {
+                let candidate = root_real.join(&rel_owned);
+                if !is_inside_root(&root_real, &candidate) {
+                    return Err(FilesError::outside_root(
+                        "Target path escapes the Files root.",
+                    ));
+                }
+                match fs::symlink_metadata(&candidate) {
+                    Ok(_) => {
+                        let real_target = fs::canonicalize(&candidate).map_err(file_io_error)?;
+                        if !is_inside_root(&root_real, &real_target) {
+                            return Err(FilesError::outside_root(
+                                "Target realpath escapes the Files root.",
+                            ));
+                        }
+                        let meta = fs::metadata(&real_target).map_err(file_io_error)?;
+                        if meta.is_dir() {
+                            return Err(FilesError::not_file("Path is a directory."));
+                        }
+                        if meta.is_file() {
+                            Ok(Some((real_target, meta.len())))
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                        verify_missing_ancestor_inside_root(&root_real, &candidate)?;
+                        Ok(None)
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                        Err(FilesError::unavailable("Permission denied.").with_source(err))
+                    }
+                    Err(err) => Err(FilesError::internal_error("Failed to inspect target file.")
+                        .with_source(err)),
+                }
+            },
+        )
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to inspect target file."))?
+}
+
 /// Computes a structured unified diff relative to HEAD for a local Git worktree file.
 pub(crate) async fn compute_local_file_diff(
+    scans: &crate::scans::Scans,
     root: &ResolvedLocalRoot,
-    root_handle: &str,
+    root_handle: &RootHandle,
     revision: u64,
     relative_path: &str,
     deadline: Duration,
@@ -519,7 +564,7 @@ pub(crate) async fn compute_local_file_diff(
     if *cancel.borrow() {
         return Err(FilesError::cancelled());
     }
-    if root.kind != FilesRootKind::Git {
+    if root.kind != RootKind::Git {
         return Err(FilesError::unavailable(
             "Diff is only available inside a Git repository.",
         ));
@@ -531,57 +576,7 @@ pub(crate) async fn compute_local_file_diff(
 
     let root_real = root.root_path.clone();
     let rel_owned = checked.to_owned();
-    let local_file = tokio::task::spawn_blocking(
-        move || -> Result<Option<(std::path::PathBuf, u64)>, FilesError> {
-            let candidate = root_real.join(&rel_owned);
-            if !is_inside_root(&root_real, &candidate) {
-                return Err(FilesError::outside_root(
-                    "Target path escapes the Files root.",
-                ));
-            }
-            match fs::symlink_metadata(&candidate) {
-                Ok(_) => {
-                    let real_target = fs::canonicalize(&candidate).map_err(|e| match e.kind() {
-                        io::ErrorKind::NotFound => FilesError::not_found("File not found."),
-                        io::ErrorKind::PermissionDenied => {
-                            FilesError::unavailable("Permission denied.")
-                        }
-                        _ => FilesError::internal_error(e.to_string()),
-                    })?;
-                    if !is_inside_root(&root_real, &real_target) {
-                        return Err(FilesError::outside_root(
-                            "Target realpath escapes the Files root.",
-                        ));
-                    }
-                    let meta = fs::metadata(&real_target).map_err(|e| match e.kind() {
-                        io::ErrorKind::NotFound => FilesError::not_found("File not found."),
-                        io::ErrorKind::PermissionDenied => {
-                            FilesError::unavailable("Permission denied.")
-                        }
-                        _ => FilesError::internal_error(e.to_string()),
-                    })?;
-                    if meta.is_dir() {
-                        return Err(FilesError::not_file("Path is a directory."));
-                    }
-                    if meta.is_file() {
-                        Ok(Some((real_target, meta.len())))
-                    } else {
-                        Ok(None)
-                    }
-                }
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                    verify_missing_ancestor_inside_root(&root_real, &candidate)?;
-                    Ok(None)
-                }
-                Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
-                    Err(FilesError::unavailable("Permission denied."))
-                }
-                Err(_) => Err(FilesError::internal_error("Failed to inspect target file.")),
-            }
-        },
-    )
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to inspect target file."))??;
+    let local_file = inspect_target(scans, root_real, rel_owned).await?;
 
     let status_args = [
         "--no-optional-locks",
@@ -624,49 +619,43 @@ pub(crate) async fn compute_local_file_diff(
             return Err(FilesError::not_found("File not found."));
         };
         if size > FILES_DIFF_MAX_BYTES {
-            let sample = tokio::task::spawn_blocking(move || read_head_bytes(&real_path))
+            let sample = scans
+                .run(move || read_head_bytes(&real_path))
                 .await
-                .map_err(|_| FilesError::internal_error("Failed to sniff untracked file."))??;
+                .ok_or_else(|| FilesError::internal_error("Failed to sniff untracked file."))??;
             let classified = classify_file_bytes(&sample, size);
-            let is_binary = classified.kind != FilesFileKind::Text;
+            let is_binary = classified.kind != FileKind::Text;
             return Ok(LocalFileDiffResult {
                 meta: build_diff_meta(
                     root_handle,
                     checked,
-                    FilesDiffStatus::Untracked,
+                    DiffStatus::Untracked,
                     0,
                     0,
                     is_binary,
                     !is_binary,
-                    true,
                     revision,
                 ),
                 hunks: Vec::new(),
             });
         }
 
-        let bytes = tokio::task::spawn_blocking(move || {
-            fs::read(&real_path).map_err(|e| match e.kind() {
-                io::ErrorKind::NotFound => FilesError::not_found("File not found."),
-                io::ErrorKind::PermissionDenied => FilesError::unavailable("Permission denied."),
-                _ => FilesError::internal_error(e.to_string()),
-            })
-        })
-        .await
-        .map_err(|_| FilesError::internal_error("Failed to read untracked file."))??;
+        let bytes = scans
+            .run(move || fs::read(&real_path).map_err(file_io_error))
+            .await
+            .ok_or_else(|| FilesError::internal_error("Failed to read untracked file."))??;
 
         let classified = classify_file_bytes(byte_prefix(&bytes, SNIFF_BYTES), bytes.len() as u64);
-        if classified.kind != FilesFileKind::Text {
+        if classified.kind != FileKind::Text {
             return Ok(LocalFileDiffResult {
                 meta: build_diff_meta(
                     root_handle,
                     checked,
-                    FilesDiffStatus::Untracked,
+                    DiffStatus::Untracked,
                     0,
                     0,
                     true,
                     false,
-                    true,
                     revision,
                 ),
                 hunks: Vec::new(),
@@ -678,12 +667,11 @@ pub(crate) async fn compute_local_file_diff(
             meta: build_diff_meta(
                 root_handle,
                 checked,
-                FilesDiffStatus::Untracked,
+                DiffStatus::Untracked,
                 synthesized.added,
                 synthesized.removed,
                 false,
                 false,
-                true,
                 revision,
             ),
             hunks: synthesized.hunks,
@@ -695,21 +683,20 @@ pub(crate) async fn compute_local_file_diff(
         return Err(FilesError::not_found("File not found."));
     }
 
-    let fallback_status = status_entry
-        .as_ref()
-        .map_or(FilesDiffStatus::Unchanged, |e| {
-            map_change_status_to_diff(e.status)
-        });
+    let fallback_status = status_entry.as_ref().map_or(DiffStatus::Unchanged, |e| {
+        map_change_status_to_diff(e.status)
+    });
 
     // Case 3: Existing working-tree file exceeds 512 KiB -> skip running `git diff`.
     if let Some((real_path, size)) = local_file
         && size > FILES_DIFF_MAX_BYTES
     {
-        let sample = tokio::task::spawn_blocking(move || read_head_bytes(&real_path))
+        let sample = scans
+            .run(move || read_head_bytes(&real_path))
             .await
-            .map_err(|_| FilesError::internal_error("Failed to sniff file."))??;
+            .ok_or_else(|| FilesError::internal_error("Failed to sniff file."))??;
         let classified = classify_file_bytes(&sample, size);
-        let is_binary = classified.kind != FilesFileKind::Text;
+        let is_binary = classified.kind != FileKind::Text;
         return Ok(LocalFileDiffResult {
             meta: build_diff_meta(
                 root_handle,
@@ -719,7 +706,6 @@ pub(crate) async fn compute_local_file_diff(
                 0,
                 is_binary,
                 !is_binary,
-                false,
                 revision,
             ),
             hunks: Vec::new(),
@@ -730,23 +716,13 @@ pub(crate) async fn compute_local_file_diff(
     let (oversized_raw, diff_stdout) =
         run_hardened_file_diff(&root.root_path, checked, deadline, cancel).await?;
     if oversized_raw {
-        let status = if fallback_status == FilesDiffStatus::Unchanged {
-            FilesDiffStatus::Modified
+        let status = if fallback_status == DiffStatus::Unchanged {
+            DiffStatus::Modified
         } else {
             fallback_status
         };
         return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(
-                root_handle,
-                checked,
-                status,
-                0,
-                0,
-                false,
-                true,
-                false,
-                revision,
-            ),
+            meta: build_diff_meta(root_handle, checked, status, 0, 0, false, true, revision),
             hunks: Vec::new(),
         });
     }
@@ -757,9 +733,9 @@ pub(crate) async fn compute_local_file_diff(
         .map(|e| map_change_status_to_diff(e.status))
         .or(parsed.detected_status)
         .unwrap_or(if !parsed.hunks.is_empty() || parsed.binary {
-            FilesDiffStatus::Modified
+            DiffStatus::Modified
         } else {
-            FilesDiffStatus::Unchanged
+            DiffStatus::Unchanged
         });
 
     if parsed.binary {
@@ -772,14 +748,13 @@ pub(crate) async fn compute_local_file_diff(
                 0,
                 true,
                 false,
-                false,
                 revision,
             ),
             hunks: Vec::new(),
         });
     }
 
-    let too_large = (resolved_status == FilesDiffStatus::Deleted
+    let too_large = (resolved_status == DiffStatus::Deleted
         && estimate_removed_bytes(&parsed.hunks) > FILES_DIFF_MAX_BYTES)
         || parsed.hunks.len() > FILES_DIFF_MAX_HUNKS
         || estimate_hunks_payload_bytes(&parsed.hunks) > FILES_DIFF_MAX_PAYLOAD_BYTES;
@@ -793,7 +768,6 @@ pub(crate) async fn compute_local_file_diff(
                 0,
                 false,
                 true,
-                false,
                 revision,
             ),
             hunks: Vec::new(),
@@ -807,7 +781,6 @@ pub(crate) async fn compute_local_file_diff(
             resolved_status,
             parsed.added,
             parsed.removed,
-            false,
             false,
             false,
             revision,
@@ -846,22 +819,22 @@ index 111..222 100644
         assert_eq!(h.new_start, 1);
         assert_eq!(h.new_lines, 4);
         assert_eq!(h.lines.len(), 5);
-        assert_eq!(h.lines[0].kind, FilesDiffLineKind::Context as i32);
-        assert_eq!(h.lines[0].old_line, 1);
-        assert_eq!(h.lines[0].new_line, 1);
-        assert_eq!(h.lines[1].kind, FilesDiffLineKind::Remove as i32);
-        assert_eq!(h.lines[1].old_line, 2);
-        assert!(!h.lines[1].has_new_line);
-        assert_eq!(h.lines[2].kind, FilesDiffLineKind::Add as i32);
-        assert!(!h.lines[2].has_old_line);
-        assert_eq!(h.lines[2].new_line, 2);
-        assert_eq!(h.lines[3].new_line, 3);
-        assert_eq!(h.lines[4].old_line, 3);
-        assert_eq!(h.lines[4].new_line, 4);
+        assert_eq!(h.lines[0].kind, DiffLineKind::Context);
+        assert_eq!(h.lines[0].old_line, Some(1));
+        assert_eq!(h.lines[0].new_line, Some(1));
+        assert_eq!(h.lines[1].kind, DiffLineKind::Remove);
+        assert_eq!(h.lines[1].old_line, Some(2));
+        assert!(h.lines[1].new_line.is_none());
+        assert_eq!(h.lines[2].kind, DiffLineKind::Add);
+        assert!(h.lines[2].old_line.is_none());
+        assert_eq!(h.lines[2].new_line, Some(2));
+        assert_eq!(h.lines[3].new_line, Some(3));
+        assert_eq!(h.lines[4].old_line, Some(3));
+        assert_eq!(h.lines[4].new_line, Some(4));
 
         let bin = parse_unified_diff("Binary files a/img.png and b/img.png differ\n");
         assert!(bin.binary);
-        assert_eq!(bin.hunks, Vec::<FilesDiffHunk>::new());
+        assert_eq!(bin.hunks, Vec::<DiffHunk>::new());
     }
 
     #[test]
@@ -871,9 +844,9 @@ index 111..222 100644
         assert_eq!(syn.removed, 0);
         assert_eq!(syn.hunks.len(), 1);
         assert_eq!(syn.hunks[0].header, "@@ -0,0 +1,2 @@");
-        assert_eq!(syn.hunks[0].lines[0].new_line, 1);
+        assert_eq!(syn.hunks[0].lines[0].new_line, Some(1));
         assert_eq!(syn.hunks[0].lines[0].text, "line1");
-        assert_eq!(syn.hunks[0].lines[1].new_line, 2);
+        assert_eq!(syn.hunks[0].lines[1].new_line, Some(2));
         assert_eq!(syn.hunks[0].lines[1].text, "line2");
     }
 }

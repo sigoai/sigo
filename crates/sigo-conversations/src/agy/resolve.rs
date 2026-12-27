@@ -7,13 +7,19 @@
 //! `/clear` and `/resume` switch the held lock inside the same process while older brain/db fds
 //! remain open.
 
+use sigo_platform::process::{Signal, signal_process_group};
+use sigo_types::id::CliSessionId;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
+use tokio::io::AsyncReadExt as _;
+use tokio::process::Command;
+use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 
 use crate::proc_files::open_files_for_pid;
 
@@ -45,10 +51,10 @@ pub(crate) fn is_valid_conversation_id(id: &str) -> bool {
 }
 
 /// Returns `<agy_home>/brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl`.
-pub(crate) fn agy_transcript_path(agy_home: &Path, conversation_id: &str) -> PathBuf {
+pub(crate) fn agy_transcript_path(agy_home: &Path, conversation_id: &CliSessionId) -> PathBuf {
     agy_home
         .join("brain")
-        .join(conversation_id)
+        .join(conversation_id.as_str())
         .join(".system_generated")
         .join("logs")
         .join("transcript_full.jsonl")
@@ -172,7 +178,7 @@ fn is_agy_binary_name(path: &Path) -> bool {
 
 /// Runs `<binary> --version` with `AGY_CLI_DISABLE_AUTO_UPDATE=true`, caching the parsed version
 /// per `(canonical_path, mtime, size)`.
-pub(crate) fn detect_agy_version_from_binary(binary: &Path) -> Option<String> {
+fn detect_agy_version_from_binary(binary: &Path, stops: &CancellationToken) -> Option<String> {
     let canonical = fs::canonicalize(binary).unwrap_or_else(|_| binary.to_path_buf());
     let meta = fs::metadata(&canonical).ok()?;
     let key = VersionCacheKey {
@@ -187,7 +193,11 @@ pub(crate) fn detect_agy_version_from_binary(binary: &Path) -> Option<String> {
         return cached.clone();
     }
 
-    let parsed = probe_binary_version(&canonical);
+    let parsed = run_agy(&canonical, &["--version"], VERSION_PROBE_TIMEOUT, stops)
+        .and_then(|raw| parse_agy_version_output(&raw));
+    if stops.is_cancelled() {
+        return None;
+    }
     if let Ok(mut cache) = version_cache().lock() {
         cache.insert(key, parsed.clone());
     }
@@ -195,44 +205,55 @@ pub(crate) fn detect_agy_version_from_binary(binary: &Path) -> Option<String> {
 }
 
 /// Resolves the installed `agy` version from `argv` / `PATH`, returning `None` if `agy` is absent.
-pub(crate) fn detect_agy_version(argv: &[String]) -> Option<String> {
+pub(crate) fn detect_agy_version(argv: &[String], stops: &CancellationToken) -> Option<String> {
     let binary = resolve_agy_binary(argv)?;
-    detect_agy_version_from_binary(&binary)
+    detect_agy_version_from_binary(&binary, stops)
 }
 
-fn probe_binary_version(binary: &Path) -> Option<String> {
-    parse_agy_version_output(&run_agy(binary, &["--version"], VERSION_PROBE_TIMEOUT)?)
-}
-
-/// What `agy` prints when it is run once with these arguments and ends well.
-pub(crate) fn run_agy(binary: &Path, args: &[&str], timeout: Duration) -> Option<String> {
-    let mut child = Command::new(binary)
-        .args(args)
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let output = child.wait_with_output().ok()?;
-                return status
-                    .success()
-                    .then(|| String::from_utf8_lossy(&output.stdout).into_owned());
-            }
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Ok(None) | Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
+/// The synchronous adapter runs on a Conversations worker. Tokio wakes it on child exit,
+/// cancellation or timeout, while draining stdout so a full pipe cannot stall the child.
+pub(crate) fn run_agy(
+    binary: &Path,
+    args: &[&str],
+    timeout: Duration,
+    stops: &CancellationToken,
+) -> Option<String> {
+    Handle::current().block_on(async {
+        if stops.is_cancelled() {
+            return None;
         }
-    }
+        let mut child = Command::new(binary)
+            .args(args)
+            .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .ok()?;
+        let group = child.id()?;
+        let mut stdout = child.stdout.take()?;
+        let mut bytes = Vec::new();
+        let output = async {
+            let (status, _) = tokio::try_join!(child.wait(), stdout.read_to_end(&mut bytes))?;
+            Ok::<_, io::Error>(status)
+        };
+        let status = tokio::select! {
+            biased;
+            () = stops.cancelled() => None,
+            result = tokio::time::timeout(timeout, output) => result.ok().and_then(Result::ok),
+        };
+        if let Some(status) = status {
+            return status
+                .success()
+                .then(|| String::from_utf8_lossy(&bytes).into_owned());
+        }
+        // A descendant can still hold stdout after the direct child exits.
+        let _ = signal_process_group(group, Signal::Kill);
+        let _ = child.kill().await;
+        None
+    })
 }
 
 #[cfg(test)]
@@ -240,6 +261,23 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::time::Instant;
+
+    #[tokio::test]
+    async fn a_probe_can_print_more_than_a_pipe_holds() {
+        let output = crate::worker::run(&CancellationToken::new(), move |stops| {
+            run_agy(
+                Path::new("/bin/sh"),
+                &["-c", "head -c 262144 /dev/zero"],
+                Duration::from_secs(1),
+                stops,
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(output.as_deref().map(str::len), Some(262_144));
+    }
 
     #[test]
     fn parses_agy_version_outputs() {
@@ -271,8 +309,8 @@ mod tests {
         assert!(!is_valid_conversation_id("a.b"));
     }
 
-    #[test]
-    fn probes_binary_version_with_auto_update_disabled_and_caches() {
+    #[tokio::test]
+    async fn probes_binary_version_with_auto_update_disabled_and_caches() {
         let dir = std::env::temp_dir().join(format!("sigo-agy-ver-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         let script = dir.join("agy");
@@ -283,18 +321,27 @@ mod tests {
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let v1 = detect_agy_version_from_binary(&script);
+        let binary = script.clone();
+        let v1 = crate::worker::run(&CancellationToken::new(), move |stops| {
+            detect_agy_version_from_binary(&binary, stops)
+        })
+        .await
+        .unwrap();
         assert_eq!(v1.as_deref(), Some("1.5.32"));
 
         // Cached read still succeeds.
-        let v2 = detect_agy_version_from_binary(&script);
+        let v2 = crate::worker::run(&CancellationToken::new(), move |stops| {
+            detect_agy_version_from_binary(&script, stops)
+        })
+        .await
+        .unwrap();
         assert_eq!(v2.as_deref(), Some("1.5.32"));
 
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn resolves_live_presence_lock_and_distinguishes_two_processes() {
+    #[tokio::test]
+    async fn resolves_live_presence_lock_and_distinguishes_two_processes() {
         let dir = std::env::temp_dir().join(format!("sigo-agy-lock-{}", uuid::Uuid::new_v4()));
         let presence = dir.join("presence");
         fs::create_dir_all(&presence).unwrap();
@@ -335,7 +382,7 @@ mod tests {
             if found_a.is_some() && found_b.is_some() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(20));
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let found_none = find_agy_lock_for_pid(child_no_lock.id(), &dir).unwrap();
 

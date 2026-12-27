@@ -15,7 +15,7 @@ use herdr_client::types::TerminalRunParams;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::ensure_private_socket_dir;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     EndTerminalRequest, EndTerminalResponse, ListDirectoryRequest, ListDirectoryResponse,
@@ -133,7 +133,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
         .await
         .expect("connect core");
-    let core_id = core_session.core_id().to_owned();
+    let core_id = core_session.core_id().to_string();
 
     // 1. Spawn a finished terminal (exits with code 7 and prints CJK + styled text).
     let finished_addr = core_session
@@ -223,6 +223,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
@@ -598,12 +599,13 @@ async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     else {
         panic!("failed to start daemon")
     };
-    let environment_id = daemon.streams.local_environment_id();
+    let environment_id = daemon.streams.local_environment_id().await.to_string();
     let (session, rpc) = connect_rpc(&daemon.socket_path).await;
     let opts = RpcCallOptions {
         deadline_ms: 40_000,
@@ -617,7 +619,7 @@ async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
             &EndTerminalRequest {
                 reference: Some(TerminalRef {
                     environment_id: environment_id.clone(),
-                    core_id: core_session.core_id().to_owned(),
+                    core_id: core_session.core_id().to_string(),
                     terminal_id: terminal_id.clone(),
                 }),
             },
@@ -631,7 +633,7 @@ async fn ends_a_program_and_reconnects_and_forgets_a_machine_on_real_cores() {
     let machine_session = CoreSession::connect(&machine.socket, CoreSessionOptions::default())
         .await
         .expect("connect machine");
-    let machine_id = machine_session.core_id().to_owned();
+    let machine_id = machine_session.core_id().to_string();
     let reconnect = ReconnectMachineRequest {
         environment_id: environment_id.clone(),
         machine_id: machine_id.clone(),

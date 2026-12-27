@@ -2,14 +2,14 @@
 //!
 //! Enforces WAL mode, 1 dedicated writer thread, a `query_only` reader pool, explicit
 //! `PRAGMA cache_size` (`-2048` KiB writer, `-1024` KiB readers), and copy-rehearsal migrations.
+use sigo_store::{row_id, row_optional_id};
+use sigo_types::id::{BotId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId};
 
 use std::path::{Path, PathBuf};
 
+use crate::records::{BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::bots::v1::{
-    BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary,
-};
 use sigo_store::{
     Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
 };
@@ -447,7 +447,7 @@ pub fn verify_bots_ledger(path: &Path, conn: &Connection) -> Result<(), StoreErr
 
 /// Repairs a pre-Rust `bots.sqlite` in one transaction before the migration runner opens it, then
 /// records the current migration names so the repair runs once. Other databases are untouched.
-fn repair_pre_rust_bots_schema(path: &Path) -> Result<(), StoreError> {
+pub fn repair_bots_for_rehearsal(path: &Path) -> Result<(), StoreError> {
     if !path.exists() {
         return Ok(());
     }
@@ -486,75 +486,23 @@ pub(crate) const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StoredGuardrailRule {
-    id: String,
-    label: String,
-    description: String,
-    enabled: bool,
-    non_delegable: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    max_duration_ms: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pattern: Option<String>,
-}
-
-impl From<&BotGuardrailRule> for StoredGuardrailRule {
-    fn from(rule: &BotGuardrailRule) -> Self {
-        Self {
-            id: rule.id.clone(),
-            label: rule.label.clone(),
-            description: rule.description.clone(),
-            enabled: rule.enabled,
-            non_delegable: rule.non_delegable,
-            max_duration_ms: rule.has_max_duration_ms.then_some(rule.max_duration_ms),
-            pattern: (!rule.pattern.is_empty()).then(|| rule.pattern.clone()),
-        }
-    }
-}
-
-impl From<StoredGuardrailRule> for BotGuardrailRule {
-    fn from(rule: StoredGuardrailRule) -> Self {
-        Self {
-            id: rule.id,
-            label: rule.label,
-            description: rule.description,
-            enabled: rule.enabled,
-            non_delegable: rule.non_delegable,
-            has_max_duration_ms: rule.max_duration_ms.is_some(),
-            max_duration_ms: rule.max_duration_ms.unwrap_or(0),
-            pattern: rule.pattern.unwrap_or_default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredReplyPart {
-    id: String,
-    kind: String,
-    #[serde(default)]
-    text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct StoredItemPayload {
     kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    turn_id: Option<String>,
+    turn_id: Option<TurnId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    parts: Vec<StoredReplyPart>,
+    parts: Vec<BotReplyPart>,
 }
 
 /// Parameters for inserting a brand-new Bot along with its initial opening conversation items.
 #[derive(Debug, Clone)]
 pub struct InsertBotRecord {
-    pub id: String,
-    pub environment_id: String,
+    pub id: BotId,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub preset: String,
     pub avatar_seed: u32,
@@ -564,10 +512,10 @@ pub struct InsertBotRecord {
     pub agent_driver: String,
     pub now_ms: i64,
     pub memory_note_count: u32,
-    pub notice_item_id: String,
+    pub notice_item_id: ConversationItemId,
     pub created_notice_text: String,
-    pub greeting_item_id: String,
-    pub opening_turn_id: String,
+    pub greeting_item_id: ConversationItemId,
+    pub opening_turn_id: TurnId,
     pub opening_text: String,
     pub opening_preview: String,
 }
@@ -581,19 +529,20 @@ pub struct BotStore {
 impl BotStore {
     /// Opens `<state_dir>/bots.sqlite` with ADR-0072 WAL, single writer thread, `query_only`
     /// reader pool, explicit `cache_size`, and copy-rehearsed migrations.
-    pub fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
-        Self::open_path(state_dir.join(BOTS_SQLITE_FILE))
+    pub async fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
+        Self::open_path(state_dir.join(BOTS_SQLITE_FILE)).await
     }
 
-    pub fn open_path(path: PathBuf) -> Result<Self, StoreError> {
-        repair_pre_rust_bots_schema(&path)?;
+    pub async fn open_path(path: PathBuf) -> Result<Self, StoreError> {
+        let repair_path = path.clone();
+        sigo_store::run_sqlite_async(move || repair_bots_for_rehearsal(&repair_path)).await??;
         let config = StoreConfig {
             writer_cache_size_kib: -2048,
             reader_cache_size_kib: -1024,
             reader_pool_size: 2,
             ..StoreConfig::default()
         };
-        let sqlite = SqliteStore::open(path, Some(&BOTS_SCHEMA_PLAN), config)?;
+        let sqlite = SqliteStore::open_async(path, Some(&BOTS_SCHEMA_PLAN), config).await?;
         Ok(Self { sqlite })
     }
 
@@ -602,14 +551,15 @@ impl BotStore {
         &self.sqlite
     }
 
-    pub fn close(&self) {
-        self.sqlite.close();
+    pub async fn close(&self) {
+        self.sqlite.clone().close_async().await;
     }
 
-    pub fn list_bots(&self) -> Result<Vec<BotSummary>, StoreError> {
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
+    pub async fn list_bots(&self) -> Result<Vec<BotSummary>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
                         responsibility, runtime, agent_driver, status,
                         created_at, updated_at, last_activity_at, last_message_preview,
                         last_message_seq, read_seq, needs_you_count, in_progress_count,
@@ -618,36 +568,38 @@ impl BotStore {
                         autonomy_level, guardrails_json
                  FROM bot_bots
                  ORDER BY last_activity_at DESC, created_at DESC",
-            )?;
-            let rows = stmt.query_map([], map_bot_row)?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })
+                )?;
+                let rows = stmt.query_map([], map_bot_row)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row?);
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub fn get_bot(&self, bot_id: &str) -> Result<Option<BotSummary>, StoreError> {
+    pub async fn get_bot(&self, bot_id: &BotId) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.read(|conn| query_bot_by_id(conn, &bot_id))
+        self.sqlite
+            .read_async(move |conn| query_bot_by_id(conn, &bot_id))
+            .await
     }
 
-    pub fn list_items(&self, bot_id: &str) -> Result<Vec<BotConversationItem>, StoreError> {
+    pub async fn list_items(&self, bot_id: &BotId) -> Result<Vec<BotConversationItem>, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.read(|conn| query_items_by_bot(conn, &bot_id))
+        self.sqlite
+            .read_async(move |conn| query_items_by_bot(conn, &bot_id))
+            .await
     }
 
-    pub fn insert_bot_with_opening(
+    pub async fn insert_bot_with_opening(
         &self,
         input: InsertBotRecord,
     ) -> Result<(BotSummary, Vec<BotConversationItem>), StoreError> {
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
-            let guardrails: Vec<StoredGuardrailRule> = create_default_bot_guardrails()
-                .iter()
-                .map(StoredGuardrailRule::from)
-                .collect();
+            let guardrails = create_default_bot_guardrails();
             let guardrails_json = serde_json::to_string(&guardrails)
                 .map_err(|err| StoreError::Io(std::io::Error::other(err)))?;
 
@@ -670,8 +622,8 @@ impl BotStore {
                     ?13, ?14, 1
                 )",
                 params![
-                    input.id,
-                    input.environment_id,
+                    input.id.as_str(),
+                    input.environment_id.as_str(),
                     input.name,
                     input.preset,
                     input.avatar_seed,
@@ -699,7 +651,7 @@ impl BotStore {
             tx.execute(
                 "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
                  VALUES (?1, 1, ?2, 'system_notice', NULL, ?3, ?4)",
-                params![input.id, input.notice_item_id, notice_payload, input.now_ms],
+                params![input.id.as_str(), input.notice_item_id.as_str(), notice_payload, input.now_ms],
             )?;
 
             let greeting_payload = serde_json::to_string(&StoredItemPayload {
@@ -707,8 +659,8 @@ impl BotStore {
                 turn_id: Some(input.opening_turn_id.clone()),
                 code: None,
                 text: None,
-                parts: vec![StoredReplyPart {
-                    id: "reply".to_owned(),
+                parts: vec![BotReplyPart {
+                    id: ReplyPartId::from_static("reply"),
                     kind: "text".to_owned(),
                     text: input.opening_text,
                 }],
@@ -719,9 +671,9 @@ impl BotStore {
                 "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
                  VALUES (?1, 2, ?2, 'assistant_message', ?3, ?4, ?5)",
                 params![
-                    input.id,
-                    input.greeting_item_id,
-                    input.opening_turn_id,
+                    input.id.as_str(),
+                    input.greeting_item_id.as_str(),
+                    input.opening_turn_id.as_str(),
                     greeting_payload,
                     input.now_ms,
                 ],
@@ -733,53 +685,57 @@ impl BotStore {
             let items = query_items_by_bot(&tx, &input.id)?;
             tx.commit()?;
             Ok((bot, items))
-        })
+        }).await
     }
 
-    pub fn set_status(
+    pub async fn set_status(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         status: &str,
         now_ms: i64,
     ) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
         let status = status.to_owned();
         let paused_at = (status == "paused").then_some(now_ms);
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute(
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = conn.execute(
                 "UPDATE bot_bots SET status = ?1, paused_at = ?2, updated_at = ?3 WHERE id = ?4",
-                params![status, paused_at, now_ms, bot_id],
+                params![status, paused_at, now_ms, bot_id.as_str()],
             )?;
-            if changed == 0 {
-                return Ok(None);
-            }
-            query_bot_by_id(conn, &bot_id)
-        })
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
     }
 
-    pub fn rename_bot(
+    pub async fn rename_bot(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         name: &str,
         now_ms: i64,
     ) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
         let name = name.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute(
-                "UPDATE bot_bots SET name = ?1, updated_at = ?2 WHERE id = ?3",
-                params![name, now_ms, bot_id],
-            )?;
-            if changed == 0 {
-                return Ok(None);
-            }
-            query_bot_by_id(conn, &bot_id)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = conn.execute(
+                    "UPDATE bot_bots SET name = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![name, now_ms, bot_id.as_str()],
+                )?;
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
     }
 
-    pub fn record_document_saved(
+    pub async fn record_document_saved(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         updated_by: &str,
         now_ms: i64,
@@ -788,63 +744,72 @@ impl BotStore {
         let bot_id = bot_id.to_owned();
         let kind = kind.to_owned();
         let updated_by = updated_by.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = if kind == "soul" {
-                conn.execute(
-                    "UPDATE bot_bots
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = if kind == "soul" {
+                    conn.execute(
+                        "UPDATE bot_bots
                      SET soul_updated_at = ?1, soul_updated_by = ?2, updated_at = ?1
                      WHERE id = ?3",
-                    params![now_ms, updated_by, bot_id],
-                )?
-            } else {
-                conn.execute(
-                    "UPDATE bot_bots
+                        params![now_ms, updated_by, bot_id.as_str()],
+                    )?
+                } else {
+                    conn.execute(
+                        "UPDATE bot_bots
                      SET memory_updated_at = ?1,
                          memory_updated_by = ?2,
                          memory_note_count = COALESCE(?3, memory_note_count),
                          updated_at = ?1
                      WHERE id = ?4",
-                    params![now_ms, updated_by, memory_note_count, bot_id],
-                )?
-            };
-            if changed == 0 {
-                return Ok(None);
-            }
-            query_bot_by_id(conn, &bot_id)
-        })
+                        params![now_ms, updated_by, memory_note_count, bot_id.as_str()],
+                    )?
+                };
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
     }
 
-    pub fn delete_bot(&self, bot_id: &str) -> Result<bool, StoreError> {
+    pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let changed = conn.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
-            Ok(changed > 0)
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = conn.execute(
+                    "DELETE FROM bot_bots WHERE id = ?1",
+                    params![bot_id.as_str()],
+                )?;
+                Ok(changed > 0)
+            })
+            .await
     }
 
     /// Checks whether durable active turns or supervised runs prevent idle exit.
     /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
-    pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.sqlite.read(|conn| {
-            let running_turn: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting') LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if running_turn.is_some() {
-                return Ok(true);
-            }
-            let active_run: Option<i32> = conn
-                .query_row(
-                    "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(active_run.is_some())
-        })
+    pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let running_turn: Option<i32> = conn
+                    .query_row(
+                        "SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting') LIMIT 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if running_turn.is_some() {
+                    return Ok(true);
+                }
+                let active_run: Option<i32> = conn
+                    .query_row(
+                        "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                Ok(active_run.is_some())
+            })
+            .await
     }
 }
 
@@ -856,15 +821,15 @@ pub struct BotsStore {
 }
 
 impl BotsStore {
-    pub fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
+    pub async fn open_in_state_dir(state_dir: &Path) -> Result<Self, StoreError> {
         Ok(Self {
-            inner: BotStore::open_in_state_dir(state_dir)?,
+            inner: BotStore::open_in_state_dir(state_dir).await?,
         })
     }
 
-    pub fn open_path(path: PathBuf) -> Result<Self, StoreError> {
+    pub async fn open_path(path: PathBuf) -> Result<Self, StoreError> {
         Ok(Self {
-            inner: BotStore::open_path(path)?,
+            inner: BotStore::open_path(path).await?,
         })
     }
 
@@ -872,16 +837,14 @@ impl BotsStore {
         self.inner.sqlite()
     }
 
-    pub fn close(&self) {
-        self.inner.close();
+    pub async fn close(&self) {
+        self.inner.close().await;
     }
 
-    pub fn bot_exists(
-        &self,
-        bot_id: &sigo_types::id::BotId,
-    ) -> Result<bool, sigo_types::error::DomainError> {
+    pub async fn bot_exists(&self, bot_id: &BotId) -> Result<bool, sigo_types::error::DomainError> {
         self.inner
-            .get_bot(bot_id.as_str())
+            .get_bot(bot_id)
+            .await
             .map(|bot| bot.is_some())
             .map_err(|err| {
                 sigo_types::error::DomainError::new(
@@ -892,11 +855,11 @@ impl BotsStore {
             })
     }
 
-    pub fn is_bot_active(
+    pub async fn is_bot_active(
         &self,
-        bot_id: &sigo_types::id::BotId,
+        bot_id: &BotId,
     ) -> Result<bool, sigo_types::error::DomainError> {
-        let bot = self.inner.get_bot(bot_id.as_str()).map_err(|err| {
+        let bot = self.inner.get_bot(bot_id).await.map_err(|err| {
             sigo_types::error::DomainError::new(
                 sigo_types::error::ErrorKind::Internal,
                 "",
@@ -909,8 +872,8 @@ impl BotsStore {
         })
     }
 
-    pub fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.inner.has_pending_durable_work()
+    pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
+        self.inner.has_pending_durable_work().await
     }
 
     pub(crate) fn inner(&self) -> &BotStore {
@@ -920,7 +883,7 @@ impl BotsStore {
 
 pub(crate) fn query_bot_by_id(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Option<BotSummary>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, environment_id, name, preset, avatar_seed, avatar_tone,
@@ -933,13 +896,15 @@ pub(crate) fn query_bot_by_id(
          FROM bot_bots
          WHERE id = ?1",
     )?;
-    let bot = stmt.query_row(params![bot_id], map_bot_row).optional()?;
+    let bot = stmt
+        .query_row(params![bot_id.as_str()], map_bot_row)
+        .optional()?;
     Ok(bot)
 }
 
 pub(crate) fn query_items_by_bot(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
@@ -947,7 +912,7 @@ pub(crate) fn query_items_by_bot(
          WHERE bot_id = ?1
          ORDER BY seq ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], map_item_row)?;
+    let rows = stmt.query_map(params![bot_id.as_str()], map_item_row)?;
     let mut out = Vec::new();
     for row in rows {
         out.push(row?);
@@ -961,20 +926,17 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     let paused_at: Option<i64> = row.get(18)?;
     let guardrails_raw: String = row.get(25)?;
     let guardrails: Vec<BotGuardrailRule> =
-        serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw).map_or_else(
-            |_| create_default_bot_guardrails(),
-            |items| items.into_iter().map(BotGuardrailRule::from).collect(),
-        );
+        serde_json::from_str(&guardrails_raw).unwrap_or_else(|_| create_default_bot_guardrails());
 
     Ok(BotSummary {
-        id: row.get(0)?,
-        environment_id: row.get(1)?,
+        id: row_id(row, 0)?,
+        environment_id: row_id(row, 1)?,
         name: row.get(2)?,
         preset: row.get(3)?,
-        avatar: Some(BotAvatar {
+        avatar: BotAvatar {
             seed: row.get(4)?,
             tone: row.get(5)?,
-        }),
+        },
         responsibility: row.get(6)?,
         runtime: row.get(7)?,
         agent_driver: row.get(8)?,
@@ -988,8 +950,7 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         unread: last_message_seq > read_seq,
         needs_you_count: row.get(16)?,
         in_progress_count: row.get(17)?,
-        has_paused_at: paused_at.is_some(),
-        paused_at: paused_at.unwrap_or(0),
+        paused_at,
         soul_updated_at: row.get(19)?,
         soul_updated_by: row.get(20)?,
         memory_updated_at: row.get(21)?,
@@ -1001,11 +962,11 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
 }
 
 pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationItem> {
-    let id: String = row.get(0)?;
-    let bot_id: String = row.get(1)?;
+    let id = row_id(row, 0)?;
+    let bot_id = row_id(row, 1)?;
     let seq: u32 = row.get(2)?;
     let kind: String = row.get(3)?;
-    let turn_id: Option<String> = row.get(4)?;
+    let turn_id = row_optional_id::<TurnId>(row, 4)?;
     let payload_json: String = row.get(5)?;
     let created_at: i64 = row.get(6)?;
 
@@ -1020,20 +981,9 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         .unwrap_or_default();
     let parts = parsed
         .as_ref()
-        .map(|p| {
-            p.parts
-                .iter()
-                .map(|part| BotReplyPart {
-                    id: part.id.clone(),
-                    kind: part.kind.clone(),
-                    text: part.text.clone(),
-                })
-                .collect()
-        })
+        .map(|payload| payload.parts.clone())
         .unwrap_or_default();
-    let effective_turn_id = turn_id
-        .or_else(|| parsed.and_then(|p| p.turn_id))
-        .unwrap_or_default();
+    let effective_turn_id = turn_id.or_else(|| parsed.and_then(|payload| payload.turn_id));
 
     Ok(BotConversationItem {
         kind,
@@ -1056,10 +1006,10 @@ mod tests {
 
     use super::*;
 
-    fn bot_table_columns(store: &BotStore) -> Vec<(String, Vec<String>)> {
+    async fn bot_table_columns(store: &BotStore) -> Vec<(String, Vec<String>)> {
         store
             .sqlite()
-            .write(|conn| {
+            .write_async(|conn| {
                 let mut tables = conn.prepare(
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'bot_%' ORDER BY name",
                 )?;
@@ -1075,15 +1025,21 @@ mod tests {
                 }
                 Ok(out)
             })
+            .await
             .unwrap()
     }
 
-    #[test]
-    fn pre_rust_bots_database_is_repaired_to_the_current_schema() {
+    #[tokio::test]
+    async fn pre_rust_bots_database_is_repaired_to_the_current_schema() {
+        check_pre_rust_upgrade(false).await;
+        check_pre_rust_upgrade(true).await;
+    }
+
+    async fn check_pre_rust_upgrade(restart_after_repair: bool) {
         use std::os::unix::fs::DirBuilderExt;
 
         let fresh_dir = std::env::temp_dir().join(format!("sigo-bots-fresh-{}", Uuid::new_v4()));
-        let fresh = BotStore::open_in_state_dir(&fresh_dir).unwrap();
+        let fresh = BotStore::open_in_state_dir(&fresh_dir).await.unwrap();
 
         let legacy_dir = std::env::temp_dir().join(format!("sigo-bots-legacy-{}", Uuid::new_v4()));
         fs::DirBuilder::new()
@@ -1109,17 +1065,22 @@ mod tests {
         // The daemon must not report a ledger that the next Runtime start repairs.
         let legacy_db = legacy_dir.join(BOTS_SQLITE_FILE);
         verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
-        // A crash after the repair leaves the current names without checksums.
-        repair_pre_rust_bots_schema(&legacy_db).unwrap();
-        verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
+        if restart_after_repair {
+            // A crash after the repair leaves the current names without checksums.
+            repair_bots_for_rehearsal(&legacy_db).unwrap();
+            verify_bots_ledger(&legacy_db, &Connection::open(&legacy_db).unwrap()).unwrap();
+        }
 
-        let repaired = BotStore::open_in_state_dir(&legacy_dir).unwrap();
-        assert_eq!(bot_table_columns(&repaired), bot_table_columns(&fresh));
+        let repaired = BotStore::open_in_state_dir(&legacy_dir).await.unwrap();
+        assert_eq!(
+            bot_table_columns(&repaired).await,
+            bot_table_columns(&fresh).await
+        );
 
         let (applied, bot_kept, stale_reason_readable): (Vec<(String, String)>, i64, i64) =
             repaired
                 .sqlite()
-                .write(|conn| {
+                .write_async(|conn| {
                     let mut stmt = conn.prepare(
                         "SELECT name, checksum FROM schema_migrations
                      WHERE namespace = 'bots' ORDER BY version",
@@ -1135,6 +1096,7 @@ mod tests {
                     )?;
                     Ok((applied, kept, stale))
                 })
+                .await
                 .unwrap();
         let planned: Vec<(String, String)> = BOTS_MIGRATIONS
             .iter()
@@ -1143,10 +1105,14 @@ mod tests {
         assert_eq!(applied, planned);
         assert_eq!(bot_kept, 1);
         assert_eq!(stale_reason_readable, 0);
+        repaired.close().await;
+        fresh.close().await;
+        fs::remove_dir_all(legacy_dir).unwrap();
+        fs::remove_dir_all(fresh_dir).unwrap();
     }
 
-    #[test]
-    fn upgrade_taints_existing_connector_turns_and_their_checkpoints() {
+    #[tokio::test]
+    async fn upgrade_taints_existing_connector_turns_and_their_checkpoints() {
         const BEFORE_CONTEXT_TAINT: SchemaPlan = SchemaPlan {
             namespace: "bots",
             migrations: BOTS_MIGRATIONS.split_at(4).0,
@@ -1155,8 +1121,10 @@ mod tests {
         sigo_store::ensure_private_dir(&dir).unwrap();
         let path = dir.join(BOTS_SQLITE_FILE);
         let old =
-            SqliteStore::open(path, Some(&BEFORE_CONTEXT_TAINT), StoreConfig::default()).unwrap();
-        old.write(|conn| {
+            SqliteStore::open_async(path, Some(&BEFORE_CONTEXT_TAINT), StoreConfig::default())
+                .await
+                .unwrap();
+        old.write_async(|conn| {
             for (bot, tool) in [
                 ("used", "linear_list_issues"),
                 ("unused", "bot_create_task"),
@@ -1191,13 +1159,14 @@ mod tests {
             }
             Ok(())
         })
+        .await
         .unwrap();
-        old.close();
+        old.close_async().await;
 
-        let upgraded = BotStore::open_in_state_dir(&dir).unwrap();
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
         let tainted: Vec<(String, i64, i64)> = upgraded
             .sqlite()
-            .read(|conn| {
+            .read_async(|conn| {
                 let mut stmt = conn.prepare(
                     "SELECT t.bot_id, t.tainted, m.tainted FROM bot_turns t
                      JOIN bot_compaction_mirror m ON m.bot_id = t.bot_id ORDER BY t.bot_id",
@@ -1205,49 +1174,55 @@ mod tests {
                 let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })
+            .await
             .unwrap();
         assert_eq!(
             tainted,
             [("unused".to_owned(), 0, 0), ("used".to_owned(), 1, 1)]
         );
-        upgraded.close();
+        upgraded.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn bot_store_enforces_wal_explicit_cache_size_and_query_only_readers() {
+    #[tokio::test]
+    async fn bot_store_enforces_wal_explicit_cache_size_and_query_only_readers() {
         let dir = std::env::temp_dir().join(format!("sigo-runtime-store-{}", Uuid::new_v4()));
-        let store = BotStore::open_in_state_dir(&dir).unwrap();
+        let store = BotStore::open_in_state_dir(&dir).await.unwrap();
 
         let (writer_mode, writer_cache): (String, i32) = store
             .sqlite()
-            .write(|conn| {
+            .write_async(|conn| {
                 let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
                 let cache: i32 = conn.query_row("PRAGMA cache_size", [], |r| r.get(0))?;
                 Ok((mode, cache))
             })
+            .await
             .unwrap();
         assert_eq!(writer_mode.to_ascii_lowercase(), "wal");
         assert_eq!(writer_cache, -2048);
 
         let (reader_qo, reader_cache): (i32, i32) = store
             .sqlite()
-            .read(|conn| {
+            .read_async(|conn| {
                 let qo: i32 = conn.query_row("PRAGMA query_only", [], |r| r.get(0))?;
                 let cache: i32 = conn.query_row("PRAGMA cache_size", [], |r| r.get(0))?;
                 Ok((qo, cache))
             })
+            .await
             .unwrap();
         assert_eq!(reader_qo, 1);
         assert_eq!(reader_cache, -1024);
 
-        let write_on_reader = store.sqlite().read(|conn| {
-            conn.execute("DELETE FROM bot_bots", [])?;
-            Ok(())
-        });
+        let write_on_reader = store
+            .sqlite()
+            .read_async(|conn| {
+                conn.execute("DELETE FROM bot_bots", [])?;
+                Ok(())
+            })
+            .await;
         assert!(write_on_reader.is_err());
 
-        store.close();
+        store.close().await;
         let _ = fs::remove_dir_all(&dir);
     }
 }

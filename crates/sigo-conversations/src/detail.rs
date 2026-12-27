@@ -1,8 +1,9 @@
 //! What a row or a step opens to (ADR-0102).
 
+use sigo_types::id::ProviderToolId;
 use std::collections::HashMap;
 
-use sigo_protocol::chat::v1::{ChatDetail, ChatLine, ChatLineKind, ChatStep, ChatWorkState};
+use crate::chat::{ChatDetail, ChatLine, ChatLineKind, ChatStep, ChatWorkState};
 
 use crate::model::{Entry, MessageKind, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry};
 use crate::words;
@@ -11,13 +12,13 @@ use crate::words;
 pub(crate) fn detail(
     id: &str,
     entries: &[Entry],
-    nested: &HashMap<String, &[Entry]>,
-    groups: &HashMap<String, Vec<ChatStep>>,
+    nested: &HashMap<ProviderToolId, &[Entry]>,
+    groups: &HashMap<sigo_types::id::ChatRowId, Vec<ChatStep>>,
 ) -> Option<ChatDetail> {
     if let Some(steps) = groups.get(id) {
         // A row of one step opens to that step.
         if let [only] = steps.as_slice() {
-            return detail(&only.id, entries, nested, &HashMap::new());
+            return detail(only.id.as_str(), entries, nested, &HashMap::new());
         }
         return Some(ChatDetail {
             steps: steps.clone(),
@@ -78,7 +79,7 @@ fn agent(
     nested: &[Entry],
 ) -> ChatDetail {
     let ended = scope.iter().find_map(|entry| match entry {
-        Entry::Notice(notice) if notice.tool_use_id.as_deref() == Some(&call.tool_use_id) => {
+        Entry::Notice(notice) if notice.tool_use_id.as_ref() == Some(&call.tool_use_id) => {
             Some(notice.result.clone().unwrap_or_default())
         }
         _ => None,
@@ -99,7 +100,12 @@ fn agent(
                     }
                     _ => None,
                 });
-                Some(words::step(call, result, words::state_of(result, live)))
+                Some(words::step(
+                    call.id.parse().ok()?,
+                    call,
+                    result,
+                    words::state_of(result, live),
+                ))
             }
             _ => None,
         })
@@ -242,7 +248,7 @@ fn line(text: &str, number: u32, kind: ChatLineKind) -> ChatLine {
     ChatLine {
         text: text.to_owned(),
         number,
-        kind: kind as i32,
+        kind,
     }
 }
 
@@ -302,12 +308,12 @@ mod tests {
     fn open(call: ToolCallEntry, result: Option<ToolResultEntry>) -> ChatDetail {
         let mut entries = vec![Entry::ToolCall(ToolCallEntry {
             id: "c".into(),
-            tool_use_id: "u".into(),
+            tool_use_id: "u".parse().unwrap(),
             ..call
         })];
         entries.extend(result.map(|result| {
             Entry::ToolResult(ToolResultEntry {
-                tool_use_id: "u".into(),
+                tool_use_id: "u".parse().unwrap(),
                 ..result
             })
         }));

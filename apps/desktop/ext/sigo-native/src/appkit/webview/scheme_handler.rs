@@ -75,6 +75,7 @@ fn shared_ns_data(bytes: Arc<[u8]>) -> Retained<NSData> {
 }
 
 pub(crate) struct SchemeHandlerIvars {
+    ports: super::Registration,
     root: PathBuf,
     csp: Arc<RwLock<String>>,
 }
@@ -104,8 +105,14 @@ define_class!(
 );
 
 impl SigoSchemeHandler {
-    pub(crate) fn new(mtm: MainThreadMarker, root: PathBuf, csp: String) -> Retained<Self> {
+    pub(crate) fn new(
+        mtm: MainThreadMarker,
+        root: PathBuf,
+        csp: String,
+        ports: super::Registration,
+    ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(SchemeHandlerIvars {
+            ports,
             root,
             csp: Arc::new(RwLock::new(csp)),
         });
@@ -177,9 +184,12 @@ impl SigoSchemeHandler {
             });
         };
 
-        if let Ok((spawner, _)) = crate::web_surface_handles() {
-            spawner.spawn_blocking_tracked(work);
-        } else {
+        if !self
+            .ivars()
+            .ports
+            .web()
+            .is_some_and(|port| port.submit_asset(Box::new(work)))
+        {
             SCHEME_TASKS.with(|map| {
                 let _ = map.borrow_mut().remove(&key);
             });

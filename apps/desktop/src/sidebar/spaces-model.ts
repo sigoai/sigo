@@ -163,7 +163,7 @@ export function listedParentKey(
   space: SidebarSpaceSliceVm,
   spaces: readonly SidebarSpaceSliceVm[],
 ): string | null {
-  if (!space.nested || !space.parentSpaceId) return null;
+  if (!space.worktree.nested || !space.parentSpaceId) return null;
   // Two cores can use the same Space id.
   const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId });
   return spaces.some((other) => spaceRefKey(other) === key) ? key : null;
@@ -189,7 +189,7 @@ export function worktreeOf(
   space: SidebarSpaceSliceVm,
   computer: Pick<ComputerGroupSliceVm, "spaces">,
 ): string | null {
-  if (!space.linked && !space.nested) return null;
+  if (!space.worktree.linked && !space.worktree.nested) return null;
   const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId ?? "" });
   return computer.spaces.find((other) => spaceRefKey(other) === key)?.displayName ?? "";
 }

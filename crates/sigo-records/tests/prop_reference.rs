@@ -6,6 +6,7 @@ use proptest::collection::{btree_map, vec};
 use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::select;
+use sigo_records::WireId;
 use sigo_records::reference::*;
 use sigo_types::test_support::PropTier;
 
@@ -34,11 +35,11 @@ fn location() -> impl Strategy<Value = (ReferenceLocation, ResourceKind)> {
                 let has_target =
                     kind == ResourceKind::Target || (with_target && kind != ResourceKind::Computer);
                 let location = ReferenceLocation {
-                    computer_id: computer,
-                    target_id: has_target.then_some(target),
-                    space_id: (kind >= ResourceKind::Space).then_some(space),
-                    tab_id: (kind >= ResourceKind::Tab).then_some(tab),
-                    pane_id: (kind >= ResourceKind::Pane).then_some(pane),
+                    computer_id: computer.into(),
+                    target_id: has_target.then_some(target.into()),
+                    space_id: (kind >= ResourceKind::Space).then_some(space.into()),
+                    tab_id: (kind >= ResourceKind::Tab).then_some(tab.into()),
+                    pane_id: (kind >= ResourceKind::Pane).then_some(pane.into()),
                     terminal_address: None,
                 };
                 (location, kind)
@@ -95,22 +96,26 @@ fn catalog() -> impl Strategy<Value = Vec<ReferenceComputer>> {
         panes
             .into_iter()
             .map(|(id, (name, terminal_address))| ReferencePane {
-                id,
+                id: id.into(),
                 name,
-                terminal_address,
+                terminal_address: terminal_address.map(Into::into),
             })
             .collect::<Vec<_>>()
     });
     let tabs = siblings((name(), panes)).prop_map(|tabs| {
         tabs.into_iter()
-            .map(|(id, (name, panes))| ReferenceTab { id, name, panes })
+            .map(|(id, (name, panes))| ReferenceTab {
+                id: id.into(),
+                name,
+                panes,
+            })
             .collect::<Vec<_>>()
     });
     let spaces = siblings((name(), path(), tabs)).prop_map(|spaces| {
         spaces
             .into_iter()
             .map(|(id, (name, checkout_directory, tabs))| ReferenceSpace {
-                id,
+                id: id.into(),
                 name,
                 checkout_directory,
                 tabs,
@@ -122,7 +127,7 @@ fn catalog() -> impl Strategy<Value = Vec<ReferenceComputer>> {
             .into_iter()
             .map(
                 |(id, (name, default, socket_path, spaces))| ReferenceTarget {
-                    id,
+                    id: id.into(),
                     name,
                     default,
                     socket_path,
@@ -134,7 +139,11 @@ fn catalog() -> impl Strategy<Value = Vec<ReferenceComputer>> {
     siblings((name(), targets)).prop_map(|computers| {
         computers
             .into_iter()
-            .map(|(id, (name, targets))| ReferenceComputer { id, name, targets })
+            .map(|(id, (name, targets))| ReferenceComputer {
+                id: id.into(),
+                name,
+                targets,
+            })
             .collect()
     })
 }
@@ -143,7 +152,7 @@ fn context() -> impl Strategy<Value = Option<ReferenceContext>> {
     let path = || select(vec!["/one".to_owned(), "/two".to_owned()]);
     let pane = (path(), path()).prop_map(|(socket_path, terminal_address)| ReferenceContextPane {
         socket_path,
-        terminal_address,
+        terminal_address: terminal_address.into(),
     });
     option::of(
         (option::of(pane), option::of(path())).prop_map(|(pane, checkout_directory)| {
@@ -206,11 +215,11 @@ proptest! {
         prop_assert_eq!(
             parts,
             Some(ReferenceParts {
-                computer: Some(location.computer_id),
-                target: location.target_id,
-                space: location.space_id,
-                tab: location.tab_id,
-                pane: location.pane_id,
+                computer: Some(location.computer_id.into_inner()),
+                target: location.target_id.map(WireId::into_inner),
+                space: location.space_id.map(WireId::into_inner),
+                tab: location.tab_id.map(WireId::into_inner),
+                pane: location.pane_id.map(WireId::into_inner),
             })
         );
     }

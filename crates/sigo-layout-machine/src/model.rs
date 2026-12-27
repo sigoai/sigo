@@ -9,6 +9,9 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sigo_types::id::{
+    GroupId, IdError, LayoutIntentId, PaneId, SpaceId, SplitChildId, SplitId, TabId, TerminalId,
+};
 use thiserror::Error;
 
 /// Canonical shared layout document name stored in `herdr-core`.
@@ -130,7 +133,7 @@ pub enum MovePaneZone {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MovePaneTarget {
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub zone: MovePaneZone,
 }
 
@@ -138,7 +141,7 @@ pub struct MovePaneTarget {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitChildSize {
-    pub id: String,
+    pub id: SplitChildId,
     pub weight: f64,
 }
 
@@ -146,7 +149,7 @@ pub struct SplitChildSize {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PaneContent {
-    Terminal { terminal_id: String },
+    Terminal { terminal_id: TerminalId },
     File { path: String },
     Empty,
 }
@@ -155,7 +158,7 @@ pub enum PaneContent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneNode {
-    pub id: String,
+    pub id: PaneId,
     pub title: Option<String>,
     pub weight: f64,
     pub content: PaneContent,
@@ -164,9 +167,9 @@ pub struct PaneNode {
 impl PaneNode {
     /// Returns the backing terminal address if this pane hosts a terminal.
     #[must_use]
-    pub fn terminal_id(&self) -> Option<&str> {
+    pub fn terminal_id(&self) -> Option<&TerminalId> {
         match &self.content {
-            PaneContent::Terminal { terminal_id } => Some(terminal_id.as_str()),
+            PaneContent::Terminal { terminal_id } => Some(terminal_id),
             PaneContent::File { .. } | PaneContent::Empty => None,
         }
     }
@@ -178,7 +181,7 @@ impl PaneNode {
 pub enum SplitNode {
     Pane(PaneNode),
     Split {
-        id: String,
+        id: SplitId,
         axis: SplitAxis,
         title: Option<String>,
         weight: f64,
@@ -186,7 +189,7 @@ pub enum SplitNode {
     },
     /// Unknown forward-compatible node type preserved untouched in the raw JSON document.
     Unknown {
-        id: String,
+        id: SplitChildId,
         node_type: String,
         weight: f64,
     },
@@ -195,10 +198,11 @@ pub enum SplitNode {
 impl SplitNode {
     /// Stable node identifier.
     #[must_use]
-    pub fn id(&self) -> &str {
+    pub fn id(&self) -> SplitChildId {
         match self {
-            Self::Pane(p) => &p.id,
-            Self::Split { id, .. } | Self::Unknown { id, .. } => id,
+            Self::Pane(p) => (&p.id).into(),
+            Self::Split { id, .. } => id.into(),
+            Self::Unknown { id, .. } => id.clone(),
         }
     }
 
@@ -226,9 +230,9 @@ impl SplitNode {
 
     /// Finds a leaf pane by ID anywhere in this subtree.
     #[must_use]
-    pub fn find_pane(&self, pane_id: &str) -> Option<&PaneNode> {
+    pub fn find_pane(&self, pane_id: &PaneId) -> Option<&PaneNode> {
         match self {
-            Self::Pane(pane) => (pane.id == pane_id).then_some(pane),
+            Self::Pane(pane) => (pane.id == *pane_id).then_some(pane),
             Self::Split { children, .. } => children.iter().find_map(|c| c.find_pane(pane_id)),
             Self::Unknown { .. } => None,
         }
@@ -245,7 +249,7 @@ impl SplitNode {
     }
 
     /// Computes normalized `[x, y, width, height]` rects in `[0.0, 1.0]` for every leaf pane.
-    pub fn layout_rects(&self, bounds: NormalizedRect, out: &mut Vec<(String, NormalizedRect)>) {
+    pub fn layout_rects(&self, bounds: NormalizedRect, out: &mut Vec<(PaneId, NormalizedRect)>) {
         match self {
             Self::Pane(pane) => out.push((pane.id.clone(), bounds)),
             Self::Split { axis, children, .. } => {
@@ -312,7 +316,7 @@ impl NormalizedRect {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabModel {
-    pub id: String,
+    pub id: TabId,
     pub name: Option<String>,
     pub root: SplitNode,
 }
@@ -337,7 +341,7 @@ impl TabModel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpaceModel {
-    pub id: String,
+    pub id: SpaceId,
     pub name: Option<String>,
     pub folder: Option<String>,
     pub tabs: Vec<TabModel>,
@@ -354,19 +358,19 @@ pub struct LayoutModel {
 impl LayoutModel {
     /// Finds a space by ID.
     #[must_use]
-    pub fn space(&self, space_id: &str) -> Option<&SpaceModel> {
-        self.spaces.iter().find(|s| s.id == space_id)
+    pub fn space(&self, space_id: &SpaceId) -> Option<&SpaceModel> {
+        self.spaces.iter().find(|s| s.id == *space_id)
     }
 
     /// Finds a tab by space and tab ID.
     #[must_use]
-    pub fn tab(&self, space_id: &str, tab_id: &str) -> Option<&TabModel> {
-        self.space(space_id)?.tabs.iter().find(|t| t.id == tab_id)
+    pub fn tab(&self, space_id: &SpaceId, tab_id: &TabId) -> Option<&TabModel> {
+        self.space(space_id)?.tabs.iter().find(|t| t.id == *tab_id)
     }
 
     /// Finds `(space_id, tab_id, pane)` for a given `pane_id`.
     #[must_use]
-    pub fn locate_pane(&self, pane_id: &str) -> Option<(&SpaceModel, &TabModel, &PaneNode)> {
+    pub fn locate_pane(&self, pane_id: &PaneId) -> Option<(&SpaceModel, &TabModel, &PaneNode)> {
         for space in &self.spaces {
             for tab in &space.tabs {
                 if let Some(pane) = tab.root.find_pane(pane_id) {
@@ -379,17 +383,17 @@ impl LayoutModel {
 
     /// Finds the Space that holds the Tab `tab_id`.
     #[must_use]
-    pub fn space_of_tab(&self, tab_id: &str) -> Option<&SpaceModel> {
+    pub fn space_of_tab(&self, tab_id: &TabId) -> Option<&SpaceModel> {
         self.spaces
             .iter()
-            .find(|space| space.tabs.iter().any(|tab| tab.id == tab_id))
+            .find(|space| space.tabs.iter().any(|tab| tab.id == *tab_id))
     }
 
     /// Finds `(space_id, tab_id, pane)` for the first pane hosting `terminal_id`.
     #[must_use]
     pub fn locate_terminal(
         &self,
-        terminal_id: &str,
+        terminal_id: &TerminalId,
     ) -> Option<(&SpaceModel, &TabModel, &PaneNode)> {
         for space in &self.spaces {
             for tab in &space.tabs {
@@ -476,21 +480,21 @@ impl VersionedLayoutDocument {
 /// Deterministic layout IDs derived from an intent UUID (identical to `herdr-client::layout_ids`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutIds {
-    pub space_id: String,
-    pub tab_id: String,
-    pub pane_id: String,
-    pub group_id: String,
+    pub space_id: SpaceId,
+    pub tab_id: TabId,
+    pub pane_id: PaneId,
+    pub group_id: GroupId,
 }
 
 #[must_use]
-pub fn layout_ids(intent_id: &str) -> LayoutIds {
-    let suffix = intent_id.replace('-', "");
-    LayoutIds {
-        space_id: format!("sp{suffix}"),
-        tab_id: format!("tb{suffix}"),
-        pane_id: format!("p{suffix}"),
-        group_id: format!("g{suffix}"),
-    }
+pub fn layout_ids(intent_id: &LayoutIntentId) -> Option<LayoutIds> {
+    let suffix = intent_id.as_str().replace('-', "");
+    Some(LayoutIds {
+        space_id: format!("sp{suffix}").parse().ok()?,
+        tab_id: format!("tb{suffix}").parse().ok()?,
+        pane_id: format!("p{suffix}").parse().ok()?,
+        group_id: format!("g{suffix}").parse().ok()?,
+    })
 }
 
 /// Creates a canonical empty `herdr-app` JSON document (`{"spaces": []}`).
@@ -524,7 +528,7 @@ pub fn parse_layout_document(version: u64, doc: &Value) -> Result<LayoutModel, L
                 path: sp_path.clone(),
                 reason: String::from("space must be an object"),
             })?;
-        let id = require_non_empty_string(sp.get("id"), &format!("{sp_path}.id"))?;
+        let id = parse_id(sp.get("id"), &format!("{sp_path}.id"))?;
         let name = optional_string(sp.get("name"), &format!("{sp_path}.name"))?;
         let folder = optional_string(sp.get("folder"), &format!("{sp_path}.folder"))?;
         let tabs_val = sp.get("tabs").and_then(Value::as_array).ok_or_else(|| {
@@ -542,7 +546,7 @@ pub fn parse_layout_document(version: u64, doc: &Value) -> Result<LayoutModel, L
                     path: tb_path.clone(),
                     reason: String::from("tab must be an object"),
                 })?;
-            let tab_id = require_non_empty_string(tb.get("id"), &format!("{tb_path}.id"))?;
+            let tab_id = parse_id(tb.get("id"), &format!("{tb_path}.id"))?;
             let tab_name = optional_string(tb.get("name"), &format!("{tb_path}.name"))?;
             let root_val = tb
                 .get("root")
@@ -574,7 +578,7 @@ fn parse_node(node: &Value, path: &str) -> Result<SplitNode, LayoutMachineError>
             path: path.to_owned(),
             reason: String::from("node must be an object"),
         })?;
-    let id = require_non_empty_string(obj.get("id"), &format!("{path}.id"))?;
+    let id_path = format!("{path}.id");
     let node_type = obj.get("type").and_then(Value::as_str).ok_or_else(|| {
         LayoutMachineError::InvalidDocument {
             path: format!("{path}.type"),
@@ -587,7 +591,7 @@ fn parse_node(node: &Value, path: &str) -> Result<SplitNode, LayoutMachineError>
             let title = optional_string(obj.get("title"), &format!("{path}.title"))?;
             let content = parse_content(obj.get("content"), &format!("{path}.content"))?;
             Ok(SplitNode::Pane(PaneNode {
-                id,
+                id: parse_id(obj.get("id"), &id_path)?,
                 title,
                 weight,
                 content,
@@ -612,7 +616,7 @@ fn parse_node(node: &Value, path: &str) -> Result<SplitNode, LayoutMachineError>
                 children.push(parse_node(child_val, &format!("{path}.children[{ci}]"))?);
             }
             Ok(SplitNode::Split {
-                id,
+                id: parse_id(obj.get("id"), &id_path)?,
                 axis,
                 title,
                 weight,
@@ -620,7 +624,7 @@ fn parse_node(node: &Value, path: &str) -> Result<SplitNode, LayoutMachineError>
             })
         }
         other => Ok(SplitNode::Unknown {
-            id,
+            id: parse_id(obj.get("id"), &id_path)?,
             node_type: other.to_owned(),
             weight,
         }),
@@ -675,7 +679,7 @@ fn parse_content(
             reason: String::from("content must be an object or null"),
         })?;
     if let Some(term) = obj.get("terminal") {
-        let terminal_id = require_non_empty_string(Some(term), &format!("{path}.terminal"))?;
+        let terminal_id = parse_id(Some(term), &format!("{path}.terminal"))?;
         return Ok(PaneContent::Terminal { terminal_id });
     }
     if let Some(file) = obj.get("file") {
@@ -689,6 +693,19 @@ fn parse_content(
         return Ok(PaneContent::File { path: file_path });
     }
     Ok(PaneContent::Empty)
+}
+
+fn parse_id<T: core::str::FromStr<Err = IdError>>(
+    val: Option<&Value>,
+    path: &str,
+) -> Result<T, LayoutMachineError> {
+    val.and_then(Value::as_str)
+        .unwrap_or_default()
+        .parse()
+        .map_err(|err: IdError| LayoutMachineError::InvalidDocument {
+            path: path.to_owned(),
+            reason: err.to_string(),
+        })
 }
 
 fn require_non_empty_string(val: Option<&Value>, path: &str) -> Result<String, LayoutMachineError> {
@@ -724,5 +741,38 @@ pub(crate) fn normalize_weight(weight: f64) -> f64 {
         weight
     } else {
         1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_types::id::{LayoutIntentId, PaneId, SpaceId, SplitChildId, TabId, TerminalId};
+
+    #[test]
+    fn parses_typed_layout_without_changing_the_raw_document() {
+        let raw = r#"{"spaces":[{"id":"s","tabs":[{"id":"t","root":{"type":"row","id":"g","children":[{"type":"block","id":"p","content":{"terminal":"term"}},{"type":"future","id":"future","extra":true}]}}]}]}"#;
+        let doc = VersionedLayoutDocument::from_json(1, Some(raw)).unwrap();
+        let tab = doc
+            .model
+            .tab(&SpaceId::from_static("s"), &TabId::from_static("t"))
+            .unwrap();
+        let pane = tab.root.find_pane(&PaneId::from_static("p")).unwrap();
+        assert_eq!(pane.terminal_id(), Some(&TerminalId::from_static("term")));
+        let SplitNode::Split { children, .. } = &tab.root else {
+            panic!("expected a split")
+        };
+        assert_eq!(children[1].id(), SplitChildId::from_static("future"));
+        assert_eq!(doc.to_json_string().unwrap().as_deref(), Some(raw));
+    }
+
+    #[test]
+    fn generated_layout_ids_keep_the_existing_prefix_and_reject_overflow() {
+        let ids = layout_ids(&LayoutIntentId::from_static("a-b")).unwrap();
+        assert_eq!(ids.space_id.as_str(), "spab");
+        assert_eq!(ids.tab_id.as_str(), "tbab");
+        assert_eq!(ids.pane_id.as_str(), "pab");
+        assert_eq!(ids.group_id.as_str(), "gab");
+        assert!(layout_ids(&"a".repeat(256).parse().unwrap()).is_none());
     }
 }

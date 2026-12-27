@@ -1,5 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -9,10 +7,11 @@ use sigo_records::records::{
     ClientInstanceId, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
     InputRejection, PasteResult, TakeResult, TerminalGrid, TerminalReference,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::task::TaskTracker;
 
-use super::super::attach::{AttachFuture, AttachTerminal, BoxLeaseIo, DynLeaseIo, GridFuture};
+use super::super::attach::{AttachTerminal, BoxLeaseIo, DynLeaseIo};
 use super::super::core::{ControlCore, Viewer, ViewerId};
 use super::super::{CONTROL_GRACE, Client, ControlRegistry, ControllerId, Departure, PtyInstance};
 use super::{ActorHooks, ControlTake, TerminalControl, ViewerRuntime};
@@ -64,7 +63,11 @@ impl Counters {
 struct FakeAttach(Arc<Counters>);
 
 impl AttachTerminal for FakeAttach {
-    fn attach(self: Box<Self>, grid: TerminalGrid, _display: CoreDisplay) -> AttachFuture {
+    fn attach(
+        self: Box<Self>,
+        grid: TerminalGrid,
+        _display: CoreDisplay,
+    ) -> BoxFuture<'static, Option<BoxLeaseIo>> {
         Box::pin(async move {
             *self.0.pty.lock().unwrap() = grid;
             self.0.attaches.fetch_add(1, Ordering::SeqCst);
@@ -92,7 +95,7 @@ impl DynLeaseIo for FakeIo {
 
     fn apply_display(&mut self, _display: &CoreDisplay) {}
 
-    fn actual_grid(&self) -> GridFuture {
+    fn actual_grid(&self) -> BoxFuture<'static, Option<TerminalGrid>> {
         let counters = Arc::clone(&self.0);
         Box::pin(async move {
             let silent = counters
@@ -115,11 +118,11 @@ impl DynLeaseIo for FakeIo {
 struct NoLanding;
 
 impl MountLandingCallbacks for NoLanding {
-    fn holds(&self, _epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+    fn holds(&self, _epoch: u32) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
 
-    fn write(&self, _epoch: u32, _bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+    fn write(&self, _epoch: u32, _bytes: &[u8]) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
 
@@ -136,7 +139,7 @@ const PTY: PtyInstance = PtyInstance {
 fn phone() -> Client {
     Client {
         caller: ControllerId::Device {
-            device_id: "phone".into(),
+            device_id: "a".repeat(64).parse().unwrap(),
             enrollment: 1,
         },
         instance: ClientInstanceId([1; 16]),
@@ -157,12 +160,8 @@ fn mounting(
     id: u64,
     client: Client,
     tasks: &TaskTracker,
-) -> (
-    Viewer,
-    ViewerRuntime,
-    mpsc::UnboundedReceiver<DownstreamRecord>,
-) {
-    let (control_tx, control_rx) = mpsc::unbounded_channel();
+) -> (Viewer, ViewerRuntime, mpsc::Receiver<DownstreamRecord>) {
+    let (control_tx, control_rx) = mpsc::channel(64);
     let holder = match client.caller {
         ControllerId::Device { .. } => ControlHolder::Device {
             name: Some("Phone".into()),
@@ -179,6 +178,7 @@ fn mounting(
     let runtime = ViewerRuntime {
         mount_id: u32::try_from(id).unwrap_or(0),
         control_tx,
+        overflow: tokio_util::sync::CancellationToken::new(),
         images: Arc::new(StdMutex::new(MountImages::new(
             Arc::new(NoLanding),
             tasks.clone(),
@@ -233,7 +233,7 @@ impl Harness {
         }
     }
 
-    async fn mount(&self, id: u64, client: Client) -> mpsc::UnboundedReceiver<DownstreamRecord> {
+    async fn mount(&self, id: u64, client: Client) -> mpsc::Receiver<DownstreamRecord> {
         let (viewer, runtime, control_rx) = mounting(id, client, &self.tasks);
         self.control
             .connect(viewer, runtime)
@@ -273,7 +273,7 @@ impl Harness {
     }
 }
 
-fn last_owner(rx: &mut mpsc::UnboundedReceiver<DownstreamRecord>) -> Option<ControlOwner> {
+fn last_owner(rx: &mut mpsc::Receiver<DownstreamRecord>) -> Option<ControlOwner> {
     let mut owner = None;
     while let Ok(record) = rx.try_recv() {
         if let DownstreamRecord::Control { owner: next, .. } = record {
@@ -471,7 +471,11 @@ async fn a_resume_states_the_grid_core_has_now() {
 struct LateAttach(Arc<Counters>, Arc<tokio::sync::Notify>);
 
 impl AttachTerminal for LateAttach {
-    fn attach(self: Box<Self>, grid: TerminalGrid, display: CoreDisplay) -> AttachFuture {
+    fn attach(
+        self: Box<Self>,
+        grid: TerminalGrid,
+        display: CoreDisplay,
+    ) -> BoxFuture<'static, Option<BoxLeaseIo>> {
         Box::pin(async move {
             self.1.notified().await;
             Box::new(FakeAttach(self.0)).attach(grid, display).await
@@ -540,7 +544,7 @@ async fn a_correction_core_did_not_answer_is_read_again() {
 }
 
 /// The sizes a holder was told about, each with the resize it follows.
-fn sizes_told(rx: &mut mpsc::UnboundedReceiver<DownstreamRecord>) -> Vec<(u32, u16)> {
+fn sizes_told(rx: &mut mpsc::Receiver<DownstreamRecord>) -> Vec<(u32, u16)> {
     let mut told = Vec::new();
     while let Ok(record) = rx.try_recv() {
         if let DownstreamRecord::Moved { seq, cols, .. } = record {
@@ -650,7 +654,8 @@ async fn the_last_holder_outlives_an_idle_group_and_the_host_daemon() {
         TakeResult::Conflict
     );
 
-    // A Host daemon that stops waits for what it still writes.
+    // The last holder must be durable before another daemon can adopt the terminals.
+    before.flush().await;
     tasks.close();
     tasks.wait().await;
     tasks.reopen();

@@ -1,0 +1,29 @@
+[package]
+name = "sigo-environment-store"
+description = "Environment identity, account links, and local state in environment.sqlite."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sigo-host-state.workspace = true
+sigo-service-client.workspace = true
+sigo-store.workspace = true
+sigo-types.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+sigo-platform = { workspace = true, features = ["host"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

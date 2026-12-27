@@ -29,9 +29,14 @@ export interface TerminalPeekBodyProps {
 /** The peeked screen: skeleton until the first frame, then the terminal with its search bar. */
 export function TerminalPeekBody(props: TerminalPeekBodyProps) {
   // Every peeked terminal uses the same pane ID, so its terminal ID decides when to mount anew.
-  const screen = computed(() => (props.peek().loading ? null : props.peek().terminalId));
+  const screen = computed(() =>
+    props.peek().terminal.kind === "loading" ? null : props.peek().terminalId,
+  );
   const canFit = computed(
-    () => screen() !== null && !props.peek().exited && props.peek().controlMode !== "Controlled",
+    () =>
+      screen() !== null &&
+      props.peek().terminal.kind !== "exited" &&
+      props.peek().controlMode !== "Controlled",
   );
   const fitLabel = computed(() => (props.peek().fitMode === "fitted" ? "Actual size" : "Fit view"));
 

@@ -1,3 +1,4 @@
+use sigo_types::id::{AccountId, EnvironmentId, ReceiptId};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::{self, File, Metadata};
@@ -59,8 +60,8 @@ struct TargetRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionScope {
     pub service: String,
-    pub account_id: String,
-    pub receipt_id: String,
+    pub account_id: AccountId,
+    pub receipt_id: ReceiptId,
     pub local_link_at: Option<i64>,
 }
 
@@ -72,8 +73,8 @@ struct CompletionScopeStamp {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ScopeFile {
-    account_id: String,
-    receipt_id: String,
+    account_id: AccountId,
+    receipt_id: ReceiptId,
 }
 
 #[derive(Debug, Deserialize)]
@@ -101,7 +102,7 @@ struct ComputersFile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CachedComputer {
-    pub id: String,
+    pub id: EnvironmentId,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<String>,
@@ -177,7 +178,7 @@ pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn W
 }
 
 fn cli_state_dir() -> PathBuf {
-    sigo_host_core::default_state_dir()
+    sigo_host_state::default_state_dir()
 }
 
 fn parse_target(words: &[String]) -> Option<TargetRequest> {
@@ -311,7 +312,11 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
             .into_iter()
             .map(|computer| {
                 let unique = counts.get(&computer.name.to_lowercase()).copied() == Some(1);
-                let raw = if unique { &computer.name } else { &computer.id };
+                let raw = if unique {
+                    &computer.name
+                } else {
+                    computer.id.as_str()
+                };
                 Candidate {
                     value: encode_selector(raw, CompletionKind::Computer),
                     label: computer.name,
@@ -324,7 +329,7 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
             Some(selected) => computers
                 .iter()
                 .filter(|c| {
-                    selected == c.id
+                    selected == c.id.as_str()
                         || selected == encode_selector(&c.name, CompletionKind::Computer)
                 })
                 .collect(),
@@ -369,7 +374,8 @@ fn active_completion_scope(state: &Path) -> Option<(CompletionScope, CompletionS
     }
 
     let (mut scope, stamp) = read_completion_scope_snapshot(state, &service)?;
-    let link = sigo_host_core::EnvironmentStore::new(state).read_account_link_snapshot_fast()?;
+    let link =
+        sigo_environment_store::EnvironmentStore::new(state).read_account_link_snapshot_fast()?;
     let Some(link) = link else {
         return Some((scope, stamp));
     };
@@ -398,10 +404,7 @@ fn read_completion_scope_snapshot(
     let file = hashed_cache_file("scope", &[service]);
     let (saved, path, meta): (ScopeFile, PathBuf, Metadata) =
         read_cli_cache_json_snapshot(state, &file)?;
-    if saved.account_id.is_empty()
-        || saved.account_id.len() > 256
-        || !is_valid_receipt_id(&saved.receipt_id)
-    {
+    if !is_valid_receipt_id(saved.receipt_id.as_str()) {
         return None;
     }
     let scope = CompletionScope {
@@ -478,7 +481,11 @@ fn read_local_agents(state: &Path) -> Vec<String> {
 fn read_completion_computers(state: &Path, scope: &CompletionScope) -> Vec<CachedComputer> {
     let file = hashed_cache_file(
         "computers",
-        &[&scope.service, &scope.account_id, &scope.receipt_id],
+        &[
+            &scope.service,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
+        ],
     );
     let Some(parsed): Option<ComputersFile> = read_cli_cache_json(state, &file) else {
         return Vec::new();
@@ -487,7 +494,7 @@ fn read_completion_computers(state: &Path, scope: &CompletionScope) -> Vec<Cache
         return Vec::new();
     }
     let valid = parsed.computers.iter().all(|c| {
-        is_valid_cached_name(&c.id)
+        is_valid_cached_name(c.id.as_str())
             && is_valid_cached_name(&c.name)
             && c.generation.as_deref().is_none_or(is_valid_cached_name)
     });
@@ -516,10 +523,10 @@ fn read_remote_agents(
         "remote-agents",
         &[
             &scope.service,
-            &scope.account_id,
-            &scope.receipt_id,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
             &link_at_str,
-            &computer.id,
+            computer.id.as_str(),
             generation,
         ],
     );
@@ -541,7 +548,10 @@ fn read_remote_agents(
 fn completion_receipt_revoked(state: &Path, scope: &CompletionScope) -> bool {
     sigo_workspace_replica::completion_receipt_revoked(
         state,
-        workspace_scope_key(scope),
+        Some(sigo_workspace_replica::workspace_scope_key(
+            &scope.service,
+            &scope.account_id,
+        )),
         &scope.receipt_id,
     )
 }
@@ -552,9 +562,7 @@ fn read_task_completion(
     prefix_lower: &str,
     workspace: Option<&str>,
 ) -> Vec<Candidate> {
-    let Some(scope_id) = workspace_scope_key(scope) else {
-        return Vec::new();
-    };
+    let scope_id = sigo_workspace_replica::workspace_scope_key(&scope.service, &scope.account_id);
     sigo_workspace_replica::completion_task_candidates(
         state,
         &scope_id,
@@ -570,8 +578,13 @@ fn read_task_completion(
     .collect()
 }
 
-pub fn publish_completion_scope(state: &Path, service: &str, account_id: &str, receipt_id: &str) {
-    if account_id.is_empty() || account_id.len() > 256 || !is_valid_receipt_id(receipt_id) {
+pub fn publish_completion_scope(
+    state: &Path,
+    service: &str,
+    account_id: &AccountId,
+    receipt_id: &ReceiptId,
+) {
+    if !is_valid_receipt_id(receipt_id.as_str()) {
         return;
     }
     let file = hashed_cache_file("scope", &[service]);
@@ -588,7 +601,11 @@ pub fn clear_completion_scope(state: &Path, service: &str) {
     if let Some(saved) = read_cli_cache_json::<ScopeFile>(state, &scope_file) {
         let computers_file = hashed_cache_file(
             "computers",
-            &[service, &saved.account_id, &saved.receipt_id],
+            &[
+                service,
+                saved.account_id.as_str(),
+                saved.receipt_id.as_str(),
+            ],
         );
         remove_cli_cache_file(state, &computers_file);
     }
@@ -607,12 +624,16 @@ pub fn save_completion_computers(
     }
     let file = hashed_cache_file(
         "computers",
-        &[&scope.service, &scope.account_id, &scope.receipt_id],
+        &[
+            &scope.service,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
+        ],
     );
     let trimmed: Vec<CachedComputer> = computers
         .iter()
         .filter(|c| {
-            is_valid_cached_name(&c.id)
+            is_valid_cached_name(c.id.as_str())
                 && is_valid_cached_name(&c.name)
                 && c.generation.as_deref().is_none_or(is_valid_cached_name)
         })
@@ -630,13 +651,13 @@ pub fn save_completion_computers(
 pub fn save_remote_agent_names(
     state: &Path,
     scope: &CompletionScope,
-    computer_id: &str,
+    computer_id: &EnvironmentId,
     generation: &str,
     agents: &[CachedRemoteAgent],
     observed_at_ms: u64,
 ) {
     if !same_completion_scope(state, scope)
-        || !is_valid_cached_name(computer_id)
+        || !is_valid_cached_name(computer_id.as_str())
         || !is_valid_cached_name(generation)
     {
         return;
@@ -645,9 +666,9 @@ pub fn save_remote_agent_names(
         "remote-agents",
         &[
             &scope.service,
-            &scope.account_id,
-            &scope.receipt_id,
-            computer_id,
+            scope.account_id.as_str(),
+            scope.receipt_id.as_str(),
+            computer_id.as_str(),
             generation,
         ],
     );
@@ -831,10 +852,6 @@ fn hashed_cache_file(prefix: &str, key: &[&str]) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     format!("{prefix}-{hex}.json")
-}
-
-fn workspace_scope_key(scope: &CompletionScope) -> Option<String> {
-    serde_json::to_string(&[scope.service.as_str(), scope.account_id.as_str()]).ok()
 }
 
 fn is_valid_cached_name(value: &str) -> bool {

@@ -5,64 +5,27 @@
 //! short-lived Account JWTs and BootstrapGrants exclusively through the consumer-owned
 //! [`RelayCredentialPort`] trait wired in `sigo-native` (zero Cargo edge to `sigo-account-client`).
 
+use sigo_types::id::EnvironmentId;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::session::{MuxSession, MuxStream};
-use sigo_protocol::METHOD_TERMINAL_RECORDS;
-use sigo_protocol::access::v1::{
-    ApproveDeviceRequest, DenyDeviceRequest, DeviceAccessServiceClient, ListDevicesRequest,
-    RevokeDeviceRequest,
-};
-use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
-use sigo_protocol::terminals::v1::{
-    GetInboxRequest, InboxServiceClient, ReconnectMachineRequest, RemoveMachineRequest,
-    StreamInboxDisplayResponse, TerminalDirectoryServiceClient, WorktreeServiceClient,
-};
+use sigo_channel::session::MuxSession;
 use sigo_relay_initiator::{
     ApprovalPollOutcome, BootstrapGrantProvider, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome,
     InitiatorTarget, RelayCarrierOpener, RelayInitiatorError, WebsocketRelayCarrierOpener,
     connect_and_enroll, poll_approval_status, sanitize_computer_label,
 };
-use sigo_rpc::{
-    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, ServerResponseStream, encode_open_header,
-    new_trace_id,
-};
-use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_rpc::RpcClient;
+use sigo_service_client::{DeviceKeyJwk, EnvironmentSigner};
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
-use crate::error::{ChannelError, EnvironmentClientError};
-use crate::inbox_handoff::{
-    InboxCursorInfo, InboxDisplayStreamEvent, InboxDisplayStreamPort,
-    OperationApprovalDecisionKind, OperationApprovalInfo, build_decide_operation_approval_request,
-    build_stream_inbox_display_request, map_decide_operation_approval_response,
-    map_stream_inbox_display_response,
-};
-use crate::proto_edge::{
-    build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
-    build_rerun_terminal_request, map_catalog, map_diagnostics, map_edit_layout, map_hello,
-    map_hello_error, map_inbox, map_mux_error, map_read_layout, map_remote_devices, map_rpc_error,
-    map_status,
-};
-use crate::transport::records::MuxRecordsStream;
-use crate::transport::{
-    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
-    RecordsStreamPort, RpcResponseStreamPort,
-};
-use crate::types::{
-    CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    TerminalStreamPriority, TransportTarget,
-};
-use crate::worktree::{
-    AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, WorktreeRemovalInfo,
-    WorktreeRemovalStep, WorktreeSourceInfo, build_enter_worktree_request,
-    build_get_agent_availability_request, build_remove_worktree_request,
-    map_enter_worktree_response, map_get_agent_availability_response, map_remove_worktree_response,
-};
+use super::mux::MuxConnection;
+use super::{EnvironmentConnectionPort, EnvironmentConnector};
+use crate::error::ChannelError;
+use crate::types::TransportTarget;
 
 /// Consumer-owned credential port for [`RelayConnector`].
 ///
@@ -77,7 +40,7 @@ pub trait RelayCredentialPort: Send + Sync {
     /// `environment_id`.
     fn bootstrap_grant<'a>(
         &'a self,
-        environment_id: &'a str,
+        environment_id: &'a EnvironmentId,
         device_key: &'a DeviceKeyJwk,
     ) -> BoxFuture<'a, Result<SecretString, ChannelError>>;
 
@@ -95,9 +58,9 @@ struct PortGrantProvider {
 impl BootstrapGrantProvider for PortGrantProvider {
     fn request_bootstrap_grant<'a>(
         &'a self,
-        environment_id: &'a str,
+        environment_id: &'a EnvironmentId,
         device_key: &'a DeviceKeyJwk,
-    ) -> sigo_relay_initiator::BoxFuture<'a, Result<SecretString, RelayInitiatorError>> {
+    ) -> BoxFuture<'a, Result<SecretString, RelayInitiatorError>> {
         Box::pin(async move {
             self.credentials
                 .bootstrap_grant(environment_id, device_key)
@@ -123,7 +86,7 @@ pub struct RelayConnector {
     credentials: Arc<dyn RelayCredentialPort>,
     carrier_opener: Arc<dyn RelayCarrierOpener>,
     clock: Arc<dyn Clock>,
-    pending: Mutex<HashMap<String, PendingRelaySession>>,
+    pending: Mutex<HashMap<EnvironmentId, PendingRelaySession>>,
 }
 
 impl RelayConnector {
@@ -154,7 +117,7 @@ impl RelayConnector {
     }
 
     /// Drops and closes any open pending-approval session for `environment_id`.
-    pub fn clear_pending(&self, environment_id: &str) {
+    pub fn clear_pending(&self, environment_id: &EnvironmentId) {
         let removed = self
             .pending
             .lock()
@@ -214,7 +177,7 @@ impl EnvironmentConnector for RelayConnector {
                 match poll_approval_status(&pending.rpc, timeout).await {
                     Ok(ApprovalPollOutcome::Approved) => {
                         return Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(
-                            RelayMuxConnection::new(pending.session),
+                            MuxConnection::relay(pending.session),
                         ));
                     }
                     Ok(ApprovalPollOutcome::Pending { expires_at_ms }) => {
@@ -266,7 +229,7 @@ impl EnvironmentConnector for RelayConnector {
             .await
             {
                 Ok(InitiatorOutcome::Trusted { session, .. }) => {
-                    Ok(Box::new(RelayMuxConnection::new(session)))
+                    Ok(Box::new(MuxConnection::relay(session)))
                 }
                 Ok(InitiatorOutcome::PendingApproval {
                     session,
@@ -293,656 +256,6 @@ impl EnvironmentConnector for RelayConnector {
                 Err(err) => Err(map_initiator_error(err)),
             }
         })
-    }
-}
-
-struct RelayMuxConnection {
-    session: Mutex<Option<(MuxSession, RpcClient)>>,
-}
-
-impl RelayMuxConnection {
-    fn new(session: MuxSession) -> Self {
-        let rpc = RpcClient::new(session.clone());
-        Self {
-            session: Mutex::new(Some((session, rpc))),
-        }
-    }
-
-    fn rpc(&self) -> Result<RpcClient, EnvironmentClientError> {
-        let guard = self
-            .session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard
-            .as_ref()
-            .map(|(_, rpc)| rpc.clone())
-            .ok_or(EnvironmentClientError::Closed)
-    }
-
-    fn session(&self) -> Result<MuxSession, EnvironmentClientError> {
-        let guard = self
-            .session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard
-            .as_ref()
-            .map(|(session, _)| session.clone())
-            .ok_or(EnvironmentClientError::Closed)
-    }
-}
-
-fn rpc_options(timeout: Duration) -> RpcCallOptions {
-    RpcCallOptions {
-        deadline_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
-        ..Default::default()
-    }
-}
-
-impl EnvironmentConnectionPort for RelayMuxConnection {
-    fn hello<'a>(
-        &'a self,
-        app_version: &'a str,
-        features: &'a [String],
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let app_version = app_version.to_owned();
-        let features = features.to_vec();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let req = sigo_protocol::environment::v1::HelloRequest {
-                protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
-                app_version,
-                features,
-            };
-            let resp: sigo_protocol::environment::v1::HelloResponse = rpc
-                .unary(
-                    sigo_protocol::environment::v1::environment_service::methods::HELLO,
-                    &req,
-                    rpc_options(timeout),
-                )
-                .await
-                .map_err(map_hello_error)?;
-            Ok(map_hello(resp))
-        })
-    }
-
-    fn status(
-        &self,
-        timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp: sigo_protocol::environment::v1::StatusResponse = rpc
-                .unary(
-                    sigo_protocol::environment::v1::environment_service::methods::STATUS,
-                    &sigo_protocol::environment::v1::StatusRequest {},
-                    rpc_options(timeout),
-                )
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_status(resp))
-        })
-    }
-
-    fn diagnostics(
-        &self,
-        timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp: sigo_protocol::environment::v1::DiagnosticsResponse = rpc
-                .unary(
-                    sigo_protocol::environment::v1::environment_service::methods::DIAGNOSTICS,
-                    &sigo_protocol::environment::v1::DiagnosticsRequest {},
-                    rpc_options(timeout),
-                )
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_diagnostics(resp))
-        })
-    }
-
-    fn get_catalog(
-        &self,
-        timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = sigo_protocol::terminals::v1::WorkbenchServiceClient::new(rpc)
-                .get_catalog(
-                    &sigo_protocol::terminals::v1::GetCatalogRequest {},
-                    rpc_options(timeout),
-                )
-                .await
-                .map_err(map_rpc_error)?;
-            map_catalog(resp)
-        })
-    }
-
-    fn get_inbox(
-        &self,
-        timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentInbox, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = InboxServiceClient::new(rpc)
-                .get_inbox(&GetInboxRequest {}, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_inbox(resp))
-        })
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        core_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let core_id = core_id.to_owned();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = LayoutServiceClient::new(rpc)
-                .read_layout(
-                    &ReadLayoutRequest {
-                        core_id,
-                        create_operation_id: None,
-                    },
-                    rpc_options(timeout),
-                )
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_read_layout(resp))
-        })
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        core_id: &'a str,
-        version: u64,
-        spec: CreateTerminalSpec,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_create_terminal_request(core_id, version, spec);
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = LayoutServiceClient::new(rpc)
-                .edit_layout(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            map_edit_layout(resp)
-        })
-    }
-
-    fn end_terminal<'a>(
-        &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_end_terminal_request(environment_id, core_id, terminal_id);
-        Box::pin(async move {
-            TerminalDirectoryServiceClient::new(rpc?)
-                .end_terminal(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(())
-        })
-    }
-
-    fn reconnect_machine<'a>(
-        &'a self,
-        environment_id: &'a str,
-        machine_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = ReconnectMachineRequest {
-            environment_id: environment_id.to_owned(),
-            machine_id: machine_id.to_owned(),
-        };
-        Box::pin(async move {
-            TerminalDirectoryServiceClient::new(rpc?)
-                .reconnect_machine(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(())
-        })
-    }
-
-    fn remove_machine<'a>(
-        &'a self,
-        environment_id: &'a str,
-        machine_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = RemoveMachineRequest {
-            environment_id: environment_id.to_owned(),
-            machine_id: machine_id.to_owned(),
-        };
-        Box::pin(async move {
-            TerminalDirectoryServiceClient::new(rpc?)
-                .remove_machine(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(())
-        })
-    }
-
-    fn remove_worktree<'a>(
-        &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
-        step: &'a WorktreeRemovalStep,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
-        let req = build_remove_worktree_request(core_id, space_id, step);
-        let rpc = self.rpc();
-        Box::pin(async move {
-            let resp = WorktreeServiceClient::new(rpc?)
-                .remove_worktree(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_remove_worktree_response(resp))
-        })
-    }
-
-    fn rerun_terminal<'a>(
-        &'a self,
-        environment_id: &'a str,
-        core_id: &'a str,
-        terminal_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_rerun_terminal_request(environment_id, core_id, terminal_id);
-        Box::pin(async move {
-            let resp = TerminalDirectoryServiceClient::new(rpc?)
-                .rerun_terminal(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(resp.terminal_id)
-        })
-    }
-
-    fn rename_space<'a>(
-        &'a self,
-        core_id: &'a str,
-        version: u64,
-        space_id: &'a str,
-        name: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_rename_space_request(core_id, version, space_id, name);
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = LayoutServiceClient::new(rpc)
-                .edit_layout(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            map_edit_layout(resp)
-        })
-    }
-
-    fn list_devices(
-        &self,
-        timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentDevicesInfo, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = DeviceAccessServiceClient::new(rpc)
-                .list_devices(&ListDevicesRequest {}, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_remote_devices(resp))
-        })
-    }
-
-    fn approve_device<'a>(
-        &'a self,
-        device_id: &'a str,
-        expected_code: Option<&'a str>,
-        expected_expires_at_ms: Option<i64>,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = ApproveDeviceRequest {
-            device_id: device_id.to_owned(),
-            code: expected_code.unwrap_or_default().to_owned(),
-            expires_at_ms: expected_expires_at_ms.unwrap_or_default(),
-        };
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = DeviceAccessServiceClient::new(rpc)
-                .approve_device(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(resp.approved)
-        })
-    }
-
-    fn deny_device<'a>(
-        &'a self,
-        device_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = DenyDeviceRequest {
-            device_id: device_id.to_owned(),
-        };
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = DeviceAccessServiceClient::new(rpc)
-                .deny_device(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(resp.denied)
-        })
-    }
-
-    fn revoke_device<'a>(
-        &'a self,
-        device_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = RevokeDeviceRequest {
-            device_id: device_id.to_owned(),
-        };
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = DeviceAccessServiceClient::new(rpc)
-                .revoke_device(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(resp.revoked)
-        })
-    }
-
-    fn decide_operation_approval<'a>(
-        &'a self,
-        request_id: &'a str,
-        decision: OperationApprovalDecisionKind,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<OperationApprovalInfo, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_decide_operation_approval_request(request_id, decision);
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = InboxServiceClient::new(rpc)
-                .decide_operation_approval(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            map_decide_operation_approval_response(resp)
-        })
-    }
-
-    fn stream_inbox_display(
-        &self,
-        resume_cursor: Option<InboxCursorInfo>,
-        timeout: Duration,
-    ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_stream_inbox_display_request(resume_cursor);
-        Box::pin(async move {
-            let rpc = rpc?;
-            let stream = InboxServiceClient::new(rpc)
-                .stream_inbox_display(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok::<Box<dyn InboxDisplayStreamPort>, _>(Box::new(RelayInboxDisplayStream {
-                stream: Some(stream),
-            }))
-        })
-    }
-
-    fn enter_worktree<'a>(
-        &'a self,
-        core_id: &'a str,
-        space_id: &'a str,
-        source: &'a WorktreeSourceInfo,
-        choice: &'a EnterWorktreeChoice,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<EnterWorktreeInfo, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_enter_worktree_request(core_id, space_id, source, choice);
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = WorktreeServiceClient::new(rpc)
-                .enter_worktree(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_enter_worktree_response(resp))
-        })
-    }
-
-    fn get_agent_availability<'a>(
-        &'a self,
-        core_id: &'a str,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<AgentAvailabilityInfo, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let req = build_get_agent_availability_request(core_id);
-        Box::pin(async move {
-            let rpc = rpc?;
-            let resp = WorktreeServiceClient::new(rpc)
-                .get_agent_availability(&req, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)?;
-            Ok(map_get_agent_availability_response(resp))
-        })
-    }
-
-    fn open_terminal_records_stream(
-        &self,
-        priority: TerminalStreamPriority,
-    ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        let session = self.session()?;
-        let mux_priority = match priority {
-            TerminalStreamPriority::Interactive => StreamPriority::InteractiveTerminal,
-            TerminalStreamPriority::Background => StreamPriority::BackgroundTerminal,
-        };
-        let header = OpenHeader {
-            method: METHOD_TERMINAL_RECORDS.to_owned(),
-            deadline_ms: 0,
-            trace_id: new_trace_id(),
-        };
-        let metadata = encode_open_header(&header);
-        let stream = session
-            .open_stream(
-                &StreamOptions::new(mux_priority)
-                    .with_compressible(false)
-                    .with_metadata(metadata),
-            )
-            .map_err(|err| map_mux_error(&err))?;
-        Ok(Box::new(MuxRecordsStream::new(stream)))
-    }
-
-    fn unary_rpc_bytes<'a>(
-        &'a self,
-        method: &'a str,
-        request: Vec<u8>,
-        timeout: Duration,
-    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let method = method.to_owned();
-        Box::pin(async move {
-            let rpc = rpc?;
-            rpc.unary_bytes(method, request, rpc_options(timeout))
-                .await
-                .map_err(map_rpc_error)
-        })
-    }
-
-    fn open_server_stream_bytes<'a>(
-        &'a self,
-        method: &'a str,
-        request: Vec<u8>,
-    ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
-        let rpc = self.rpc();
-        let method = method.to_owned();
-        Box::pin(async move {
-            let rpc = rpc?;
-            let call = rpc
-                .open_call(method, RpcCallOptions::default())
-                .map_err(map_rpc_error)?;
-            call.send_request_bytes(request)
-                .await
-                .map_err(map_rpc_error)?;
-            call.close_requests();
-            Ok::<Box<dyn RpcResponseStreamPort>, _>(Box::new(RelayRpcResponseStream { call }))
-        })
-    }
-
-    fn open_raw_mux_stream(
-        &self,
-        priority: CarrierStreamPriority,
-        compressible: bool,
-        open_header: Vec<u8>,
-    ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
-        let session = self.session()?;
-        let mux_priority = match priority {
-            CarrierStreamPriority::Control => StreamPriority::Control,
-            CarrierStreamPriority::InteractiveTerminal => StreamPriority::InteractiveTerminal,
-            CarrierStreamPriority::Metadata => StreamPriority::Metadata,
-            CarrierStreamPriority::BackgroundTerminal => StreamPriority::BackgroundTerminal,
-            CarrierStreamPriority::Bulk => StreamPriority::Bulk,
-        };
-        let allow_compress = compressible
-            && !matches!(
-                mux_priority,
-                StreamPriority::InteractiveTerminal | StreamPriority::BackgroundTerminal
-            );
-        let stream = session
-            .open_stream(
-                &StreamOptions::new(mux_priority)
-                    .with_compressible(allow_compress)
-                    .with_metadata(open_header),
-            )
-            .map_err(|err| map_mux_error(&err))?;
-        Ok(Box::new(RelayCarrierStream { stream }))
-    }
-
-    fn close(&self) {
-        let old = self
-            .session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some((session, _)) = old {
-            session.close("environment client closed");
-        }
-    }
-
-    fn wait_closed(&self) -> BoxFuture<'_, Option<ChannelClose>> {
-        let session = self.session().ok();
-        Box::pin(async move {
-            let Some(session) = session else {
-                return Some(ChannelClose::Lost(
-                    "relay session already closed".to_owned(),
-                ));
-            };
-            Some(channel_close(&session.closed().await.to_string()))
-        })
-    }
-}
-
-/// The Relay passes on only words when a computer ends a channel.
-fn channel_close(reason: &str) -> ChannelClose {
-    let lower = reason.to_lowercase();
-    if lower.contains("revoked") || lower.contains("permission_denied") {
-        ChannelClose::DeviceRevoked
-    } else {
-        ChannelClose::Lost(reason.to_owned())
-    }
-}
-
-struct RelayInboxDisplayStream {
-    stream: Option<ServerResponseStream<StreamInboxDisplayResponse>>,
-}
-
-impl InboxDisplayStreamPort for RelayInboxDisplayStream {
-    fn next_event(
-        &mut self,
-    ) -> BoxFuture<'_, Result<Option<InboxDisplayStreamEvent>, EnvironmentClientError>> {
-        Box::pin(async move {
-            let Some(stream) = self.stream.as_mut() else {
-                return Ok(None);
-            };
-            loop {
-                match stream.recv().await {
-                    Ok(Some(resp)) => {
-                        if let Some(event) = map_stream_inbox_display_response(resp) {
-                            return Ok(Some(event));
-                        }
-                    }
-                    Ok(None) => {
-                        self.stream = None;
-                        return Ok(None);
-                    }
-                    Err(err) => {
-                        self.stream = None;
-                        return Err(map_rpc_error(err));
-                    }
-                }
-            }
-        })
-    }
-
-    fn close(&mut self) {
-        self.stream = None;
-    }
-}
-
-struct RelayRpcResponseStream {
-    call: RpcCallStream,
-}
-
-impl RpcResponseStreamPort for RelayRpcResponseStream {
-    fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move { self.call.recv_response_bytes().await.map_err(map_rpc_error) })
-    }
-
-    fn cancel(&self) {
-        self.call.cancel();
-    }
-}
-
-struct RelayCarrierStream {
-    stream: MuxStream,
-}
-
-impl CarrierStreamPort for RelayCarrierStream {
-    fn send(&self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
-        Box::pin(async move {
-            self.stream
-                .send(bytes)
-                .await
-                .map_err(|err| map_mux_error(&err))
-        })
-    }
-
-    fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
-        Box::pin(async move { self.stream.recv().await.map_err(|err| map_mux_error(&err)) })
-    }
-
-    fn close(&self) {
-        self.stream.close();
-    }
-
-    fn reset(&self) {
-        self.stream.reset();
     }
 }
 
@@ -980,7 +293,7 @@ mod tests {
     use sigo_relay_initiator::CHANNEL_ENROLLMENT_INTENT;
     use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, RpcRouter, StatusCode, Trailer};
     use sigo_service_client::ServiceOrigin;
-    use sigo_service_client::signing::{
+    use sigo_service_client::{
         CHANNEL_KEY_PROTOCOL_VERSION, ChannelKeyCertificate, channel_key_certificate_message,
     };
     use sigo_types::error::codes;
@@ -991,6 +304,9 @@ mod tests {
     use super::*;
     use crate::types::{EnvironmentConnectionSnapshot, RelayAccessInfo, VersionMismatchInfo};
     use crate::{EnvironmentClient, EnvironmentClientOptions, RelayTarget};
+    use sigo_protocol::access::v1::{
+        ApproveDeviceRequest, DenyDeviceRequest, ListDevicesRequest, RevokeDeviceRequest,
+    };
 
     struct FakeCredentials {
         signer: Arc<EnvironmentSigner>,
@@ -1007,7 +323,7 @@ mod tests {
 
         fn bootstrap_grant<'a>(
             &'a self,
-            _environment_id: &'a str,
+            _environment_id: &'a EnvironmentId,
             _device_key: &'a DeviceKeyJwk,
         ) -> BoxFuture<'a, Result<SecretString, ChannelError>> {
             Box::pin(async { Ok(SecretString::new("fake-bootstrap-grant".to_owned())) })
@@ -1050,12 +366,11 @@ mod tests {
         fn open_carrier<'a>(
             &'a self,
             _relay_origin: &'a ServiceOrigin,
-            _target_environment_id: &'a str,
+            _target_environment_id: &'a EnvironmentId,
             _account_jwt: &'a str,
             _origin_header: &'a str,
             _timeout: Duration,
-        ) -> sigo_relay_initiator::BoxFuture<'a, Result<CarrierParts, RelayInitiatorError>>
-        {
+        ) -> BoxFuture<'a, Result<CarrierParts, RelayInitiatorError>> {
             let next = self.steps.lock().unwrap().pop_front();
             Box::pin(async move {
                 match next {
@@ -1180,7 +495,7 @@ mod tests {
                 app_version: "0.1.0".to_owned(),
                 features: vec!["diagnostics".to_owned()],
                 daemon: Some(DaemonDescriptor {
-                    environment_id: self.env_id.clone(),
+                    environment_id: self.env_id.parse().unwrap(),
                     app_version: "0.1.0".to_owned(),
                     protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
                     features: vec![],
@@ -1282,7 +597,7 @@ mod tests {
         ) -> impl Future<Output = Result<GetCatalogResponse, Trailer>> + Send {
             std::future::ready(Ok(GetCatalogResponse {
                 catalog: Some(ProtoCatalog {
-                    environment_id: self.env_id.clone(),
+                    environment_id: self.env_id.parse().unwrap(),
                     name: "vps-tokyo".to_owned(),
                     targets: vec![CatalogTarget {
                         id: "core-remote".to_owned(),
@@ -1358,7 +673,7 @@ mod tests {
         ) -> impl Future<Output = Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer>> + Send
         {
             std::future::ready(Ok(sigo_protocol::access::v1::ListDevicesResponse {
-                current_device_id: "dev-self".to_owned(),
+                current_device_id: "a".repeat(64),
                 ..Default::default()
             }))
         }
@@ -1448,14 +763,14 @@ mod tests {
     ) -> ChannelKeyCertificate {
         let pub_b64 = URL_SAFE_NO_PAD.encode(channel_pub);
         let msg = channel_key_certificate_message(
-            env_id,
+            &EnvironmentId::try_from(env_id).unwrap(),
             CHANNEL_KEY_PROTOCOL_VERSION,
             &pub_b64,
             999_999,
         );
         let sig = env_signer.sign_raw(msg.as_bytes()).unwrap();
         ChannelKeyCertificate {
-            environment_id: env_id.to_owned(),
+            environment_id: env_id.parse().unwrap(),
             protocol_version: CHANNEL_KEY_PROTOCOL_VERSION,
             public_key: pub_b64,
             not_after: 999_999,
@@ -1474,7 +789,7 @@ mod tests {
     ) {
         tokio::spawn(async move {
             let static_key = StaticEnvironmentKey {
-                environment_id: env_id,
+                environment_id: env_id.parse().unwrap(),
                 public_key: pub_point,
                 private_scalar: SecretKey32::new(priv_scalar),
             };
@@ -1571,7 +886,7 @@ mod tests {
         ));
 
         let target = TransportTarget::Relay(Box::new(RelayTarget {
-            environment_id: env_id.clone(),
+            environment_id: env_id.parse().unwrap(),
             environment_name: "vps-tokyo".to_owned(),
             relay_origin: relay_origin.clone(),
             public_key: env_signer.public_key_b64u().to_owned(),
@@ -1628,7 +943,13 @@ mod tests {
         .unwrap();
         let connected_snap = client.snapshot();
         assert!(connected_snap.connected);
-        assert_eq!(connected_snap.environment_id, env_id);
+        assert_eq!(
+            connected_snap
+                .environment_id
+                .as_ref()
+                .map(EnvironmentId::as_str),
+            Some(env_id.as_str())
+        );
         assert_eq!(connected_snap.relay_access, RelayAccessInfo::Clear);
 
         let catalog = client.get_catalog().await.unwrap();
@@ -1673,7 +994,7 @@ mod tests {
         ));
         let client2 = EnvironmentClient::start_with_ports(
             TransportTarget::Relay(Box::new(RelayTarget {
-                environment_id: env_id.clone(),
+                environment_id: env_id.parse().unwrap(),
                 environment_name: "vps-tokyo".to_owned(),
                 relay_origin,
                 public_key: env_signer.public_key_b64u().to_owned(),
@@ -1702,7 +1023,7 @@ mod tests {
 
         // Signing out asks the Environment to revoke the device it sees, not one this side names.
         client2.end_own_trust().await.unwrap();
-        assert_eq!(*revoked.lock().unwrap(), ["dev-self"]);
+        assert_eq!(*revoked.lock().unwrap(), ["a".repeat(64)]);
         client2.shutdown().await;
     }
 
@@ -1751,7 +1072,7 @@ mod tests {
             );
             EnvironmentClient::start_with_ports(
                 TransportTarget::Relay(Box::new(RelayTarget {
-                    environment_id: TRUSTED_ENV.to_owned(),
+                    environment_id: EnvironmentId::from_static(TRUSTED_ENV),
                     environment_name: "vps-tokyo".to_owned(),
                     relay_origin: ServiceOrigin::parse("https://relay.example.test").unwrap(),
                     public_key: self.env_signer.public_key_b64u().to_owned(),

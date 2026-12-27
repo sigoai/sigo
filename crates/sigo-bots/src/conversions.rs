@@ -1,0 +1,121 @@
+//! Project domain records to the existing Bots wire contract.
+
+use sigo_protocol::bots::v1 as wire;
+
+use crate::records as domain;
+
+impl From<domain::BotAvatar> for wire::BotAvatar {
+    fn from(value: domain::BotAvatar) -> Self {
+        Self {
+            seed: value.seed,
+            tone: value.tone,
+        }
+    }
+}
+
+impl From<domain::BotGuardrailRule> for wire::BotGuardrailRule {
+    fn from(value: domain::BotGuardrailRule) -> Self {
+        Self {
+            id: value.id.into_inner(),
+            label: value.label,
+            description: value.description,
+            enabled: value.enabled,
+            non_delegable: value.non_delegable,
+            has_max_duration_ms: value.max_duration_ms.is_some(),
+            max_duration_ms: value.max_duration_ms.unwrap_or_default(),
+            pattern: value.pattern.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<domain::BotSummary> for wire::BotSummary {
+    fn from(value: domain::BotSummary) -> Self {
+        Self {
+            id: value.id.into_inner(),
+            environment_id: value.environment_id.into_inner(),
+            name: value.name,
+            preset: value.preset,
+            avatar: Some(value.avatar.into()),
+            responsibility: value.responsibility,
+            runtime: value.runtime,
+            agent_driver: value.agent_driver,
+            status: value.status,
+            created_at: value.created_at,
+            updated_at: value.updated_at,
+            last_activity_at: value.last_activity_at,
+            last_message_preview: value.last_message_preview,
+            last_message_seq: value.last_message_seq,
+            read_seq: value.read_seq,
+            unread: value.unread,
+            needs_you_count: value.needs_you_count,
+            in_progress_count: value.in_progress_count,
+            has_paused_at: value.paused_at.is_some(),
+            paused_at: value.paused_at.unwrap_or_default(),
+            soul_updated_at: value.soul_updated_at,
+            soul_updated_by: value.soul_updated_by,
+            memory_updated_at: value.memory_updated_at,
+            memory_updated_by: value.memory_updated_by,
+            memory_note_count: value.memory_note_count,
+            autonomy_level: value.autonomy_level,
+            guardrails: value.guardrails.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<domain::BotDocument> for wire::BotDocument {
+    fn from(value: domain::BotDocument) -> Self {
+        Self {
+            kind: value.kind,
+            file_name: value.file_name,
+            content: value.content,
+            updated_at: value.updated_at,
+            updated_by: value.updated_by,
+        }
+    }
+}
+
+impl From<domain::BotReplyPart> for wire::BotReplyPart {
+    fn from(value: domain::BotReplyPart) -> Self {
+        Self {
+            id: value.id.into_inner(),
+            kind: value.kind,
+            text: value.text,
+        }
+    }
+}
+
+impl From<domain::BotConversationItem> for wire::BotConversationItem {
+    fn from(value: domain::BotConversationItem) -> Self {
+        Self {
+            kind: value.kind,
+            id: value.id.into_inner(),
+            bot_id: value.bot_id.into_inner(),
+            seq: value.seq,
+            turn_id: value
+                .turn_id
+                .map(sigo_types::id::TurnId::into_inner)
+                .unwrap_or_default(),
+            code: value.code,
+            text: value.text,
+            parts: value.parts.into_iter().map(Into::into).collect(),
+            created_at: value.created_at,
+            payload_json: value.payload_json,
+        }
+    }
+}
+
+impl TryFrom<wire::BotGuardrailRule> for domain::BotGuardrailRule {
+    type Error = sigo_types::id::IdError;
+
+    fn try_from(value: wire::BotGuardrailRule) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: value.id.parse()?,
+            label: value.label,
+            description: value.description,
+            enabled: value.enabled,
+            non_delegable: value.non_delegable,
+            max_duration_ms: value.has_max_duration_ms.then_some(value.max_duration_ms),
+            pattern: (!value.pattern.is_empty()).then_some(value.pattern),
+        })
+    }
+}

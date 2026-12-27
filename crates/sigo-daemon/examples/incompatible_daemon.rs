@@ -39,6 +39,7 @@ async fn main() {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         },
         protocol_versions,
     )

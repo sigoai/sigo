@@ -59,11 +59,17 @@ pub(crate) fn dispatch(
     DispatchResult::Handled(result)
 }
 
-fn require_pane_id(params: &Value) -> Result<&str, (i32, String)> {
+fn require_pane_id(params: &Value) -> Result<sigo_types::id::PaneId, (i32, String)> {
     params
         .get("paneId")
         .and_then(Value::as_str)
-        .ok_or_else(|| (-32602, String::from("missing string param: paneId")))
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| {
+            (
+                -32602,
+                String::from("Refresh the workbench and select the pane again."),
+            )
+        })
 }
 
 fn map_shell_err(err: &ShellError) -> (i32, String) {
@@ -101,8 +107,8 @@ fn require_pane(
 ) -> Result<std::sync::Arc<sigo_terminal_client::TerminalPane>, (i32, String)> {
     let pane_id = require_pane_id(params)?;
     workbench
-        .terminal_pane(pane_id)
-        .ok_or_else(|| map_shell_err(&ShellError::PaneNotFound(pane_id.to_owned())))
+        .terminal_pane(&pane_id)
+        .ok_or_else(|| map_shell_err(&ShellError::PaneNotFound(pane_id.to_string())))
 }
 
 fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
@@ -371,7 +377,18 @@ fn handle_file_peek(params: &Value, workbench: &WorkbenchManager) -> Value {
         workbench.interactions().close_file_peek();
         let _ = workbench.sync_store_snapshot();
     }
-    json!({ "peek": workbench.interactions().file_peek() })
+    let peek = workbench.interactions().file_peek();
+    json!({ "peek": {
+        "open": peek.open,
+        "paneId": peek.pane_id.as_ref().map_or("", |id| id.as_str()),
+        "environmentId": peek.environment_id.as_ref().map_or("", |id| id.as_str()),
+        "coreId": peek.core_id.as_ref().map_or("", |id| id.as_str()),
+        "terminalId": peek.terminal_id.as_ref().map_or("", |id| id.as_str()),
+        "rawPath": peek.raw_path,
+        "resolvedPath": peek.resolved_path,
+        "line": peek.line,
+        "column": peek.column,
+    } })
 }
 
 fn handle_mouse_event(
@@ -427,7 +444,7 @@ fn handle_mouse_event(
     Ok(match outcome {
         MouseRouteOutcome::ReportToPty(bytes) => json!({
             "outcome": "reportToPty",
-            "bytesHex": bytes_to_hex(&bytes),
+            "bytesHex": sigo_types::hex_lower(&bytes),
             "text": String::from_utf8_lossy(&bytes),
         }),
         MouseRouteOutcome::HandleLocally => json!({ "outcome": "handleLocally" }),
@@ -493,8 +510,8 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .set_terminal_font(family, size_px)
                 .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
-                "family": snapshot.terminal_font_family,
-                "sizePx": snapshot.terminal_font_size_px,
+                "family": snapshot.terminal.terminal_font_family,
+                "sizePx": snapshot.terminal.terminal_font_size_px,
             }))
         }
         "zoom" => {
@@ -503,8 +520,8 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .step_terminal_font_size(direction)
                 .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
-                "family": snapshot.terminal_font_family,
-                "sizePx": snapshot.terminal_font_size_px,
+                "family": snapshot.terminal.terminal_font_family,
+                "sizePx": snapshot.terminal.terminal_font_size_px,
             }))
         }
         _ => {
@@ -525,7 +542,7 @@ fn handle_option_as_alt(
         let snapshot = workbench
             .set_terminal_option_as_alt(mode)
             .map_err(|err| map_shell_err(&err))?;
-        return Ok(json!({ "mode": snapshot.terminal_option_as_alt }));
+        return Ok(json!({ "mode": snapshot.terminal.terminal_option_as_alt }));
     }
     Ok(json!({
         "mode": workbench.interactions().settings().option_as_alt,
@@ -624,7 +641,14 @@ fn handle_secure_input(params: &Value, workbench: &WorkbenchManager) -> Value {
         }
         _ => workbench.interactions().secure_input_snapshot(),
     };
-    json!(snap)
+    json!({
+        "manualEnabled": snap.manual_enabled,
+        "passwordPromptActive": snap.password_prompt_active,
+        "osActive": snap.os_active(),
+        "osReportedEnabled": snap.os_reported_enabled(),
+        "enableCount": snap.enable_count,
+        "disableCount": snap.disable_count,
+    })
 }
 
 fn handle_accessibility(
@@ -784,13 +808,4 @@ fn link_to_json(link: sigo_terminal_client::DetectedLink) -> Value {
             "column": column,
         }),
     }
-}
-
-fn bytes_to_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
 }

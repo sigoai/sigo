@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::types::TerminalReadParams;
 use sigo_access::AccessManager;
@@ -13,14 +14,14 @@ use sigo_inbox::{
 };
 use sigo_notifications::{
     AccessEvent, DeviceAccessPort, DeviceObserveCallback, InboxPort, InboxPublishListener,
-    LinkedEnvironment, LinkedEnvironmentPort, NotificationsManager, PortFuture, TerminalPort,
+    LinkedEnvironment, LinkedEnvironmentPort, NotificationsManager, TerminalPort,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::DomainError;
-use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
+use sigo_types::id::{CoreId, DeviceId, TerminalId};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::task::TaskTracker;
 
-use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 
 /// Inbox port backed by daemon-owned `sigo-inbox` handles.
@@ -57,7 +58,7 @@ impl InboxPort for DaemonInboxPort {
         self.agents.subscribe_version()
     }
 
-    fn ensure_projected(&self) -> PortFuture<'_, ()> {
+    fn ensure_projected(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             self.agents.ensure_projected().await;
         })
@@ -71,19 +72,19 @@ impl InboxPort for DaemonInboxPort {
         self.handoff.subscribe()
     }
 
-    fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox {
-        self.marks.decorate(inbox)
+    fn decorate<'a>(&'a self, inbox: &'a TerminalInbox) -> BoxFuture<'a, TerminalInbox> {
+        Box::pin(self.marks.decorate(inbox))
     }
 
-    fn mark(
-        &self,
+    fn mark<'a>(
+        &'a self,
         action: PersistedMarkAction,
-        identity: &InboxEntryIdentity,
-    ) -> Result<(), DomainError> {
-        self.marks.mark(action, identity)
+        identity: &'a InboxEntryIdentity,
+    ) -> BoxFuture<'a, Result<(), DomainError>> {
+        Box::pin(self.marks.mark(action, identity))
     }
 
-    fn read_inbox_fresh(&self) -> PortFuture<'_, Option<ProjectedInbox>> {
+    fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>> {
         Box::pin(async move {
             self.agents
                 .read_inbox_fresh()
@@ -93,7 +94,7 @@ impl InboxPort for DaemonInboxPort {
     }
 
     fn handoff_opened(&self, core_id: &CoreId, terminal_id: &TerminalId) {
-        self.handoff.opened(core_id.as_str(), terminal_id.as_str());
+        self.handoff.opened(core_id, terminal_id);
     }
 
     fn handoff_focus(&self, target: Option<HandoffTarget>, since: sigo_types::time::UnixMs) {
@@ -129,12 +130,12 @@ impl TerminalPort for DaemonTerminalPort {
         &'a self,
         reference: &'a TerminalReference,
         max_lines: usize,
-    ) -> PortFuture<'a, Vec<String>> {
+    ) -> BoxFuture<'a, Vec<String>> {
         Box::pin(async move {
             let cores = self.streams.list_core_sessions().await;
             let Some((_, _, session)) = cores
                 .into_iter()
-                .find(|(id, _, _)| id == reference.core_id.as_str())
+                .find(|(id, _, _)| id.as_str() == reference.core_id.as_str())
             else {
                 return Vec::new();
             };
@@ -166,29 +167,20 @@ impl TerminalPort for DaemonTerminalPort {
     fn is_observed_by_device<'a>(
         &'a self,
         reference: &'a TerminalReference,
-    ) -> PortFuture<'a, bool> {
+    ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             self.streams
                 .is_observed_by_device(
-                    reference.environment_id.as_str(),
-                    reference.core_id.as_str(),
-                    reference.address.as_str(),
+                    &reference.environment_id,
+                    &reference.core_id,
+                    &reference.address,
                 )
                 .await
         })
     }
 
     fn set_on_device_observe(&self, callback: DeviceObserveCallback) {
-        self.streams
-            .set_on_device_observe(Arc::new(move |core_id, address| {
-                let Ok(core_id) = CoreId::try_from(core_id.to_owned()) else {
-                    return;
-                };
-                let Ok(terminal_id) = TerminalId::try_from(address.to_owned()) else {
-                    return;
-                };
-                callback(&core_id, &terminal_id);
-            }));
+        self.streams.set_on_device_observe(callback);
     }
 }
 
@@ -196,14 +188,14 @@ impl TerminalPort for DaemonTerminalPort {
 pub(crate) struct DaemonDeviceAccessPort {
     access: AccessManager,
     tasks: TaskTracker,
-    shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 }
 
 impl DaemonDeviceAccessPort {
     pub(crate) fn new(
         access: AccessManager,
         tasks: TaskTracker,
-        shutdown: watch::Receiver<bool>,
+        shutdown: CancellationToken,
     ) -> Self {
         Self {
             access,
@@ -214,50 +206,41 @@ impl DaemonDeviceAccessPort {
 }
 
 impl DeviceAccessPort for DaemonDeviceAccessPort {
-    fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.access.trusted_device_ids()
+    fn trusted_device_ids(&self) -> BoxFuture<'_, Vec<DeviceId>> {
+        Box::pin(self.access.trusted_device_ids())
     }
 
-    fn is_trusted(&self, device_id: &DeviceId) -> bool {
-        self.access.is_trusted(device_id)
+    fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool> {
+        Box::pin(self.access.is_trusted_async(device_id))
     }
 
-    fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {
-        let (tx, rx) = mpsc::unbounded_channel();
-        if *self.shutdown.borrow() {
+    fn subscribe_access_events(&self) -> mpsc::Receiver<AccessEvent> {
+        // Preserve revocations. When this queue fills, the upstream broadcast
+        // reports lag and the next event requests a full trust resync.
+        let (tx, rx) = mpsc::channel(64);
+        if self.shutdown.is_cancelled() {
             return rx;
         }
         let mut events = self.access.subscribe_events();
-        let mut shutdown = self.shutdown.clone();
+        let shutdown = self.shutdown.clone();
         self.tasks.spawn(async move {
             loop {
                 let event = tokio::select! {
                     biased;
-                    changed = shutdown.changed() => {
-                        match changed {
-                            Ok(()) => {
-                                if *shutdown.borrow() {
-                                    break;
-                                }
-                                continue;
-                            }
-                            Err(_) => break,
-                        }
-                    }
+                    () = shutdown.cancelled() => break,
                     event = events.recv() => event,
                 };
-                match event {
+                let event = match event {
                     Ok(sigo_access::AccessEvent::DeviceRevoked(device)) => {
-                        if tx.send(AccessEvent::DeviceRevoked(device)).is_err() {
-                            break;
-                        }
+                        AccessEvent::DeviceRevoked(device)
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        if tx.send(AccessEvent::Resync).is_err() {
-                            break;
-                        }
-                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => AccessEvent::Resync,
                     Err(broadcast::error::RecvError::Closed) => break,
+                };
+                tokio::select! {
+                    biased;
+                    () = shutdown.cancelled() => break,
+                    result = tx.send(event) => if result.is_err() { break; },
                 }
             }
         });
@@ -277,16 +260,21 @@ impl DaemonLinkedEnvironmentPort {
 }
 
 impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        let snapshot = read_environment_snapshot(&self.state_dir).ok()??;
-        let environment_id = EnvironmentId::try_from(snapshot.environment_id).ok()?;
-        Some(LinkedEnvironment {
-            environment_id,
-            service_origin: snapshot.service_origin,
-            unlinked_at: snapshot
-                .ended
-                .map(|ended| sigo_types::time::UnixMs(ended.at)),
-            identity_pkcs8: snapshot.identity_pkcs8,
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move {
+            let snapshot = sigo_environment_store::EnvironmentStore::new(&self.state_dir)
+                .read_link_snapshot()
+                .await
+                .ok()??;
+
+            Some(LinkedEnvironment {
+                environment_id: snapshot.environment_id,
+                service_origin: snapshot.service_origin,
+                unlinked_at: snapshot
+                    .ended
+                    .map(|ended| sigo_types::time::UnixMs(ended.at)),
+                identity_pkcs8: snapshot.identity_pkcs8,
+            })
         })
     }
 }
@@ -299,14 +287,16 @@ impl LinkedEnvironmentPort for DaemonLinkedEnvironmentPort {
 pub(crate) fn build_notifications_manager(
     state_dir: &std::path::Path,
     tasks: TaskTracker,
-    shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
     agents: AgentProjectionManager,
     marks: InboxMarksStore,
     access: AccessManager,
     streams: TerminalStreamManager,
     handoff: DesktopHandoffTracker,
+    bot_push: Option<sigo_notifications::BotPushFeed>,
 ) -> NotificationsManager {
-    let config = sigo_notifications::Config::new(state_dir.to_path_buf(), tasks.clone());
+    let mut config = sigo_notifications::Config::new(state_dir.to_path_buf(), tasks.clone());
+    config.bot_push = bot_push;
     NotificationsManager::new(
         config,
         Arc::new(DaemonInboxPort::new(agents, marks, handoff)),

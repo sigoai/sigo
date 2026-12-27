@@ -86,7 +86,7 @@ test.each([
 
 // Runs against this repository, so renaming or splitting a mapped crate fails here.
 test.each([
-  ["proto/sigo/rpc/v1/rpc.proto", ["sigo-protocol", "sigo-rpc", "sigo-types"], ["herdr-client"]],
+  ["proto/sigo/rpc/v1/rpc.proto", ["sigo-protocol", "sigo-rpc", "sigo-types", "herdr-client"], []],
   ["herdr.lock.toml", ["herdr-client"], ["sigo-channel", "sigo-types"]],
   [
     "packages/golden-vectors/vectors/layout/intents.json",

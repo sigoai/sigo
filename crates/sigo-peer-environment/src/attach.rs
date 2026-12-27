@@ -1,33 +1,30 @@
 //! Local `AttachTerminal` raw stream handshake and bidirectional records tunnel.
 
-use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use prost::Message;
 use sigo_channel::session::MuxStream;
-use sigo_protocol::environment::v1::{
-    PeerEnvironmentOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
-};
 use sigo_records::records::{
     DownstreamRecord, RecordDecoder, TakeResult, UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::RpcContext;
 use sigo_types::error::codes;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::sync::MutexExt;
 use tokio::sync::oneshot;
 
 use crate::config::Config;
-use crate::peer::PrepareOutcome;
+use crate::peer::{PrepareFailure, PrepareOutcome};
 use crate::pool::PeerEnvironmentPool;
 use crate::ports::{
     ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalGatePort,
     ApprovalResponse, PeerIdentityPort,
 };
 use crate::prepare::is_valid_target;
+use crate::rpc::{decode_attach, ready_reply, send_attach_reply};
 
-use sigo_host_core::ATTACH_NOTICE_SENTINEL;
+use sigo_records::ATTACH_NOTICE_SENTINEL;
 
 fn encode_attach_notice(payload: &serde_json::Value) -> Vec<u8> {
     let json = payload.to_string();
@@ -52,29 +49,6 @@ impl Drop for DeferredApprovalDropGuard {
     }
 }
 
-async fn send_attach_reply(
-    stream: &MuxStream,
-    outcome: PeerEnvironmentOutcome,
-    writable: bool,
-    verification_code: String,
-    pending_expires_at_ms: i64,
-    error_code: String,
-) {
-    let _ = stream
-        .send(
-            RemoteTerminalAttachReply {
-                outcome: outcome as i32,
-                writable,
-                verification_code,
-                pending_expires_at_ms,
-                error_code,
-            }
-            .encode_to_vec(),
-        )
-        .await;
-    stream.close();
-}
-
 #[expect(
     clippy::too_many_arguments,
     reason = "parameter struct waits for a second use"
@@ -85,125 +59,185 @@ pub(crate) async fn handle_attach_stream(
     identity: Arc<dyn PeerIdentityPort>,
     approval: Arc<dyn ApprovalGatePort>,
     client_stream: Arc<MuxStream>,
-    caller_identity: Arc<dyn Any + Send + Sync>,
+    caller_identity: PeerCredentials,
     ctx: RpcContext,
     handshake_timeout: Duration,
 ) {
-    type PendingAttachTake = Arc<StdMutex<Option<(u32, oneshot::Sender<bool>)>>>;
-
-    let init_bytes = tokio::select! {
-        biased;
-        () = ctx.cancelled() => {
-            client_stream.reset();
-            return;
-        }
-        res = tokio::time::timeout(handshake_timeout, client_stream.recv()) => {
-            if let Ok(Ok(Some(bytes))) = res { bytes } else {
-                client_stream.reset();
-                return;
-            }
-        }
-    };
-    let Ok(init) = RemoteTerminalAttachInit::decode(init_bytes.as_slice()) else {
-        client_stream.reset();
-        return;
-    };
-    let Some(target) = init.target else {
-        send_attach_reply(
-            &client_stream,
-            PeerEnvironmentOutcome::Error,
-            false,
-            String::new(),
-            0,
-            "failed".to_owned(),
-        )
-        .await;
-        return;
-    };
-    let target_label = format!(
-        "{} / {} / {}",
-        init.environment_id, init.core_id, init.terminal_id
-    );
-
-    let ready = if is_valid_target(&target) {
-        pool.prepare(target.clone(), handshake_timeout).await
-    } else {
-        PrepareOutcome::Error("failed")
-    };
-    let ready = match ready {
-        PrepareOutcome::Ready(r) => r,
-        PrepareOutcome::Pending {
-            code,
-            expires_at_ms,
-        } => {
-            send_attach_reply(
-                &client_stream,
-                PeerEnvironmentOutcome::Pending,
-                false,
-                code,
-                expires_at_ms,
-                String::new(),
-            )
-            .await;
-            return;
-        }
-        PrepareOutcome::Error(code) => {
-            send_attach_reply(
-                &client_stream,
-                PeerEnvironmentOutcome::Error,
-                false,
-                String::new(),
-                0,
-                code.to_owned(),
-            )
-            .await;
-            return;
-        }
-    };
-
-    let Ok(remote_stream) = ready.peer.open_target_terminal_records_stream() else {
-        send_attach_reply(
-            &client_stream,
-            PeerEnvironmentOutcome::Error,
-            false,
-            String::new(),
-            0,
-            "computer_offline".to_owned(),
-        )
-        .await;
-        return;
-    };
-
     let _ = identity;
-    let writable = config.allow_remote_writes && ready.status.allow_remote_writes;
-    let reply = RemoteTerminalAttachReply {
-        outcome: PeerEnvironmentOutcome::Ready as i32,
-        writable,
-        verification_code: String::new(),
-        pending_expires_at_ms: 0,
-        error_code: String::new(),
-    };
-    if client_stream.send(reply.encode_to_vec()).await.is_err() {
-        remote_stream.reset();
+    let Some((remote_stream, writable, target_label)) =
+        prepare_attach(config, pool, &client_stream, &ctx, handshake_timeout).await
+    else {
         return;
-    }
+    };
 
-    let client_arc = client_stream;
     let remote_arc = Arc::new(remote_stream);
     let admitted = Arc::new(AtomicBool::new(false));
     let closed = Arc::new(AtomicBool::new(false));
     let pending_take: PendingAttachTake = Arc::new(StdMutex::new(None));
 
-    let tasks = config.tasks.clone();
-    let up_client = Arc::clone(&client_arc);
-    let up_remote = Arc::clone(&remote_arc);
-    let up_admitted = Arc::clone(&admitted);
-    let up_closed = Arc::clone(&closed);
-    let up_pending_take = Arc::clone(&pending_take);
-    let up_approval = Arc::clone(&approval);
-    let up_caller = Arc::clone(&caller_identity);
+    let mut up_task = spawn_upstream(
+        config,
+        Upstream {
+            client: Arc::clone(&client_stream),
+            remote: Arc::clone(&remote_arc),
+            admitted: Arc::clone(&admitted),
+            closed: Arc::clone(&closed),
+            pending_take: Arc::clone(&pending_take),
+            approval,
+            caller: caller_identity,
+            writable,
+            target_label,
+        },
+    );
+
+    let down_client = Arc::clone(&client_stream);
+    let down_remote = Arc::clone(&remote_arc);
+    let down_admitted = Arc::clone(&admitted);
+    let down_closed = Arc::clone(&closed);
+    let down_pending_take = Arc::clone(&pending_take);
+    let mut down_task = config.tasks.spawn(async move {
+        let mut decoder = RecordDecoder::downstream();
+        while let Ok(Some(bytes)) = down_remote.recv().await {
+            if let Ok(records) = decoder.push(&bytes) {
+                for rec in records {
+                    if let DownstreamRecord::Control { take_id, take, .. } = rec
+                        && take_id != 0
+                    {
+                        let resolved = {
+                            let mut guard = down_pending_take.lock_unpoisoned();
+                            if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
+                                guard.take().map(|(_, tx)| tx)
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(tx) = resolved {
+                            let taken = take == TakeResult::Taken;
+                            if taken {
+                                down_admitted.store(true, Ordering::Release);
+                            }
+                            let _ = tx.send(taken);
+                        }
+                    }
+                }
+            }
+            if down_client.send(bytes).await.is_err() {
+                break;
+            }
+        }
+        down_closed.store(true, Ordering::Release);
+        cancel_pending_take(&down_pending_take);
+        down_client.close();
+    });
+
+    tokio::select! {
+        () = ctx.cancelled() => {
+            closed.store(true, Ordering::Release);
+            up_task.abort();
+            down_task.abort();
+            cancel_pending_take(&pending_take);
+        }
+        () = async {
+            let _ = tokio::join!(&mut up_task, &mut down_task);
+        } => {}
+    }
+    client_stream.close();
+    remote_arc.close();
+}
+
+type PendingAttachTake = Arc<StdMutex<Option<(u32, oneshot::Sender<bool>)>>>;
+
+fn cancel_pending_take(pending_take: &PendingAttachTake) {
+    if let Some((_, tx)) = pending_take.lock_unpoisoned().take() {
+        let _ = tx.send(false);
+    }
+}
+
+async fn prepare_attach(
+    config: &Config,
+    pool: &PeerEnvironmentPool,
+    client_stream: &MuxStream,
+    ctx: &RpcContext,
+    handshake_timeout: Duration,
+) -> Option<(MuxStream, bool, String)> {
+    let init_bytes = tokio::select! {
+        biased;
+        () = ctx.cancelled() => {
+            client_stream.reset();
+            return None;
+        }
+        res = tokio::time::timeout(handshake_timeout, client_stream.recv()) => {
+            if let Ok(Ok(Some(bytes))) = res { bytes } else {
+                client_stream.reset();
+                return None;
+            }
+        }
+    };
+    let Ok(init) = decode_attach(&init_bytes) else {
+        client_stream.reset();
+        return None;
+    };
+    let Some((target, target_label)) = init else {
+        send_attach_reply(client_stream, PrepareOutcome::Error(PrepareFailure::Failed)).await;
+        return None;
+    };
+    let ready = if is_valid_target(&target) {
+        pool.prepare(target, handshake_timeout).await
+    } else {
+        PrepareOutcome::Error(PrepareFailure::Failed)
+    };
+    let ready = match ready {
+        PrepareOutcome::Ready(r) => r,
+        other => {
+            send_attach_reply(client_stream, other).await;
+            return None;
+        }
+    };
+
+    let Ok(remote_stream) = ready.peer.open_target_terminal_records_stream() else {
+        send_attach_reply(
+            client_stream,
+            PrepareOutcome::Error(PrepareFailure::Offline),
+        )
+        .await;
+        return None;
+    };
+
+    let writable = config.allow_remote_writes && ready.status.allow_remote_writes;
+    if client_stream.send(ready_reply(writable)).await.is_err() {
+        remote_stream.reset();
+        return None;
+    }
+
+    Some((remote_stream, writable, target_label))
+}
+
+struct Upstream {
+    client: Arc<MuxStream>,
+    remote: Arc<MuxStream>,
+    admitted: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
+    pending_take: PendingAttachTake,
+    approval: Arc<dyn ApprovalGatePort>,
+    caller: PeerCredentials,
+    writable: bool,
+    target_label: String,
+}
+
+fn spawn_upstream(config: &Config, upstream: Upstream) -> tokio::task::JoinHandle<()> {
+    let Upstream {
+        client: up_client,
+        remote: up_remote,
+        admitted: up_admitted,
+        closed: up_closed,
+        pending_take: up_pending_take,
+        approval: up_approval,
+        caller: up_caller,
+        writable,
+        target_label,
+    } = upstream;
     let reject_tasks = config.tasks.clone();
-    let up_task = tasks.spawn(async move {
+    config.tasks.spawn(async move {
         let mut decoder = RecordDecoder::upstream();
         while let Ok(Some(bytes)) = up_client.recv().await {
             let Ok(records) = decoder.push(&bytes) else {
@@ -253,7 +287,7 @@ pub(crate) async fn handle_attach_stream(
 
                         let admit_res = up_approval
                             .admit(
-                                Arc::clone(&up_caller),
+                                up_caller.clone(),
                                 facts,
                                 Box::new(move || {
                                     Box::pin(async move {
@@ -389,65 +423,5 @@ pub(crate) async fn handle_attach_stream(
         }
         up_closed.store(true, Ordering::Release);
         up_remote.close();
-    });
-
-    let down_client = Arc::clone(&client_arc);
-    let down_remote = Arc::clone(&remote_arc);
-    let down_admitted = Arc::clone(&admitted);
-    let down_closed = Arc::clone(&closed);
-    let down_pending_take = Arc::clone(&pending_take);
-    let down_task = config.tasks.spawn(async move {
-        let mut decoder = RecordDecoder::downstream();
-        while let Ok(Some(bytes)) = down_remote.recv().await {
-            if let Ok(records) = decoder.push(&bytes) {
-                for rec in records {
-                    if let DownstreamRecord::Control { take_id, take, .. } = rec
-                        && take_id != 0
-                    {
-                        let resolved = {
-                            let mut guard = down_pending_take.lock_unpoisoned();
-                            if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
-                                guard.take().map(|(_, tx)| tx)
-                            } else {
-                                None
-                            }
-                        };
-                        if let Some(tx) = resolved {
-                            let taken = take == TakeResult::Taken;
-                            if taken {
-                                down_admitted.store(true, Ordering::Release);
-                            }
-                            let _ = tx.send(taken);
-                        }
-                    }
-                }
-            }
-            if down_client.send(bytes).await.is_err() {
-                break;
-            }
-        }
-        down_closed.store(true, Ordering::Release);
-        if let Some((_, tx)) = down_pending_take.lock_unpoisoned().take() {
-            let _ = tx.send(false);
-        }
-        down_client.close();
-    });
-
-    let mut up_task = up_task;
-    let mut down_task = down_task;
-    tokio::select! {
-        () = ctx.cancelled() => {
-            closed.store(true, Ordering::Release);
-            up_task.abort();
-            down_task.abort();
-            if let Some((_, tx)) = pending_take.lock_unpoisoned().take() {
-                let _ = tx.send(false);
-            }
-        }
-        () = async {
-            let _ = tokio::join!(&mut up_task, &mut down_task);
-        } => {}
-    }
-    client_arc.close();
-    remote_arc.close();
+    })
 }

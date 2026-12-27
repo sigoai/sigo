@@ -135,7 +135,7 @@ function SideWords(props: {
   const mark = () => {
     if (state() === WORK.done) return <Icon name="check" size="sm" tone="muted" />;
     if (running()) return <View class="w-[7px] h-[7px] rounded-(--radius-capsule) bg-fg" />;
-    if (state() !== 0) return null;
+    if (state() !== "unspecified") return null;
     return (
       <View class="w-[7px] h-[7px] rounded-(--radius-capsule) border-[1.5px] border-line-control" />
     );

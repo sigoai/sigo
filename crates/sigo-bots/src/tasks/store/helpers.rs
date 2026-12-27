@@ -4,6 +4,11 @@ use super::{
     OptionalExtension, Row, StoreError, TaskPatch, Uuid, Value, map_item_row, params,
     query_bot_by_id,
 };
+use sigo_store::{row_id, row_optional_id};
+use sigo_types::id::{
+    BotId, ConversationItemId, CoreId, DecisionCardId, DelegatedAnswerId, EnvironmentId, RunId,
+    SpaceId, TaskId, TurnId,
+};
 use sigo_types::patch::Patch;
 
 /// Projects active BotTasks into single-row Inbox entries in canonical group order
@@ -15,12 +20,12 @@ pub(crate) fn project_bot_tasks_to_inbox(
 ) -> Vec<BotTaskInboxEntry> {
     let bot_by_id: HashMap<&str, &BotSummary> =
         bots.iter().map(|bot| (bot.id.as_str(), bot)).collect();
-    let mut card_by_task_id: HashMap<&str, &DecisionCardView> = HashMap::new();
+    let mut card_by_task_id: HashMap<&TaskId, &DecisionCardView> = HashMap::new();
     for card in pending_cards {
         if card.status == "pending"
             && let Some(ref tid) = card.task_id
         {
-            card_by_task_id.entry(tid.as_str()).or_insert(card);
+            card_by_task_id.entry(tid).or_insert(card);
         }
     }
 
@@ -32,19 +37,20 @@ pub(crate) fn project_bot_tasks_to_inbox(
         let Some(bot) = bot_by_id.get(task.bot_id.as_str()) else {
             continue;
         };
-        let avatar = bot.avatar.as_ref();
-        let pending_card = card_by_task_id.get(task.id.as_str()).copied().cloned();
+        let environment_id = bot.environment_id.clone();
+        let avatar = bot.avatar;
+        let pending_card = card_by_task_id.get(&task.id).copied().cloned();
         let since = pending_card
             .as_ref()
             .map_or(task.updated_at, |card| card.created_at);
         entries.push(BotTaskInboxEntry {
             kind: "bot_task".to_owned(),
-            environment_id: bot.environment_id.clone(),
-            bot_id: bot.id.clone(),
+            environment_id,
+            bot_id: task.bot_id.clone(),
             bot_name: bot.name.clone(),
             bot_avatar: BotInboxAvatar {
-                seed: avatar.map_or(1, |a| a.seed),
-                tone: avatar.map_or(1, |a| a.tone),
+                seed: avatar.seed,
+                tone: avatar.tone,
             },
             task_id: task.id.clone(),
             task_number: task.number,
@@ -88,31 +94,31 @@ pub(crate) fn inbox_group_order(group: &str) -> u8 {
 }
 
 /// Recomputes `bot_bots.needs_you_count` and `in_progress_count` inside an existing transaction.
-pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result<(), StoreError> {
+pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Result<(), StoreError> {
     let task_needs: u32 = conn
         .query_row(
             "SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?1 AND status = 'needs_you'",
-            params![bot_id],
+            params![bot_id.as_str()],
             |r| r.get(0),
         )
         .unwrap_or(0);
     let card_needs: u32 = conn.query_row(
         "SELECT COUNT(*) FROM bot_decision_cards
          WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'",
-        params![bot_id],
+        params![bot_id.as_str()],
         |r| r.get(0),
     )?;
     let in_progress: u32 = conn
         .query_row(
             "SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?1 AND status IN ('in_progress', 'waiting')",
-            params![bot_id],
+            params![bot_id.as_str()],
             |r| r.get(0),
         )
         .unwrap_or(0);
     let needs_you = task_needs.max(card_needs);
     conn.execute(
         "UPDATE bot_bots SET needs_you_count = ?1, in_progress_count = ?2 WHERE id = ?3",
-        params![needs_you, in_progress, bot_id],
+        params![needs_you, in_progress, bot_id.as_str()],
     )?;
     Ok(())
 }
@@ -121,7 +127,7 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &str) -> Result
 /// the caller's CAS transaction.
 pub(crate) fn apply_decision_answer_to_task_tx(
     conn: &Connection,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     card: &DecisionCardView,
     now_ms: i64,
 ) -> Result<Option<BotTask>, StoreError> {
@@ -139,7 +145,7 @@ pub(crate) fn apply_decision_answer_to_task_tx(
             "UPDATE bot_runs
              SET status = 'canceled', finished_at = ?1, exit_summary = 'Canceled by user'
              WHERE task_id = ?2 AND status IN ('running', 'blocked')",
-            params![now_ms, task_id],
+            params![now_ms, task_id.as_str()],
         )?;
         TaskPatch {
             status: Some("canceled".to_owned()),
@@ -176,27 +182,27 @@ pub(crate) fn apply_decision_answer_to_task_tx(
 
 pub(crate) fn update_task_tx(
     conn: &Connection,
-    task_id: &str,
+    task_id: &TaskId,
     patch: &TaskPatch,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
 ) -> Result<Option<BotTask>, StoreError> {
     let Some(existing) = query_task_by_id(conn, task_id, environment_id)? else {
         return Ok(None);
     };
     conn.execute(
         "UPDATE bot_tasks SET updated_at = ?1 WHERE id = ?2",
-        params![patch.updated_at, task_id],
+        params![patch.updated_at, task_id.as_str()],
     )?;
     if let Some(ref status) = patch.status {
         conn.execute(
             "UPDATE bot_tasks SET status = ?1 WHERE id = ?2",
-            params![status, task_id],
+            params![status, task_id.as_str()],
         )?;
     }
     if let Patch::Set(ref waiting) = patch.waiting_reason {
         conn.execute(
             "UPDATE bot_tasks SET waiting_reason = ?1 WHERE id = ?2",
-            params![waiting, task_id],
+            params![waiting, task_id.as_str()],
         )?;
     }
     if let Patch::Set(ref term_opt) = patch.active_terminal {
@@ -204,7 +210,7 @@ pub(crate) fn update_task_tx(
             Some(t) => (
                 Some(t.core_id.as_str()),
                 Some(t.address.as_str()),
-                t.space_id.as_deref(),
+                t.space_id.as_ref(),
             ),
             None => (None, None, None),
         };
@@ -212,37 +218,42 @@ pub(crate) fn update_task_tx(
             "UPDATE bot_tasks
              SET active_core_id = ?1, active_terminal_address = ?2, active_space_id = ?3
              WHERE id = ?4",
-            params![core_id, address, space_id, task_id],
+            params![
+                core_id,
+                address,
+                space_id.map(SpaceId::as_str),
+                task_id.as_str()
+            ],
         )?;
     }
     if let Some(attempt_count) = patch.attempt_count {
         conn.execute(
             "UPDATE bot_tasks SET attempt_count = ?1 WHERE id = ?2",
-            params![attempt_count, task_id],
+            params![attempt_count, task_id.as_str()],
         )?;
     }
     if let Some(retry_count) = patch.retry_count {
         conn.execute(
             "UPDATE bot_tasks SET retry_count = ?1 WHERE id = ?2",
-            params![retry_count, task_id],
+            params![retry_count, task_id.as_str()],
         )?;
     }
     if let Some(read) = patch.read {
         conn.execute(
             "UPDATE bot_tasks SET read = ?1 WHERE id = ?2",
-            params![i32::from(read), task_id],
+            params![i32::from(read), task_id.as_str()],
         )?;
     }
     if let Patch::Set(ref pr_url) = patch.pr_url {
         conn.execute(
             "UPDATE bot_tasks SET pr_url = ?1 WHERE id = ?2",
-            params![pr_url, task_id],
+            params![pr_url, task_id.as_str()],
         )?;
     }
     if let Patch::Set(ref pr_label) = patch.pr_label {
         conn.execute(
             "UPDATE bot_tasks SET pr_label = ?1 WHERE id = ?2",
-            params![pr_label, task_id],
+            params![pr_label, task_id.as_str()],
         )?;
     }
     if let Some(ref criteria) = patch.acceptance_criteria {
@@ -250,13 +261,13 @@ pub(crate) fn update_task_tx(
             .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
         conn.execute(
             "UPDATE bot_tasks SET acceptance_criteria_json = ?1 WHERE id = ?2",
-            params![json, task_id],
+            params![json, task_id.as_str()],
         )?;
     }
     if let Patch::Set(completed_at) = patch.completed_at {
         conn.execute(
             "UPDATE bot_tasks SET completed_at = ?1 WHERE id = ?2",
-            params![completed_at, task_id],
+            params![completed_at, task_id.as_str()],
         )?;
     }
 
@@ -266,8 +277,8 @@ pub(crate) fn update_task_tx(
 
 pub(crate) fn invalidate_task_pending_cards_tx(
     conn: &Connection,
-    bot_id: &str,
-    task_id: &str,
+    bot_id: &BotId,
+    task_id: &TaskId,
     stale_reason: &str,
     now_ms: i64,
 ) -> Result<Vec<DecisionCardView>, StoreError> {
@@ -278,13 +289,13 @@ pub(crate) fn invalidate_task_pending_cards_tx(
          WHERE scope_id = ?1 AND status = 'pending'",
     )?;
     let cards: Vec<DecisionCardView> = stmt
-        .query_map(params![bot_id], map_card_row_local)?
+        .query_map(params![bot_id.as_str()], map_card_row_local)?
         .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
 
     let mut expired = Vec::new();
     for card in cards {
-        if card.task_id.as_deref() != Some(task_id) {
+        if card.task_id.as_ref() != Some(task_id) {
             continue;
         }
         let changed = conn.execute(
@@ -293,7 +304,7 @@ pub(crate) fn invalidate_task_pending_cards_tx(
                  superseded_by = ?1, stale_reason = ?1,
                  updated_at = ?2, settled_at = ?2
              WHERE id = ?3 AND status = 'pending' AND version = ?4",
-            params![stale_reason, now_ms, card.id, card.version],
+            params![stale_reason, now_ms, card.id.as_str(), card.version],
         )?;
         if changed == 1
             && let Some(updated) = query_card_by_id_local(conn, &card.id)?
@@ -307,7 +318,7 @@ pub(crate) fn invalidate_task_pending_cards_tx(
 
 pub(crate) fn create_or_dedupe_task_card_tx(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     kind: &str,
     intent_hash: &str,
     payload: &Value,
@@ -320,7 +331,7 @@ pub(crate) fn create_or_dedupe_task_card_tx(
                     answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
              FROM bot_decision_cards
              WHERE scope_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
-            params![bot_id, intent_hash],
+            params![bot_id.as_str(), intent_hash],
             map_card_row_local,
         )
         .optional()?;
@@ -330,14 +341,16 @@ pub(crate) fn create_or_dedupe_task_card_tx(
                 "UPDATE bot_decision_cards
                  SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
                  WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                params![now_ms, card.id, card.version],
+                params![now_ms, card.id.as_str(), card.version],
             )?;
         } else {
             return Ok((false, card));
         }
     }
 
-    let id = format!("card_{}", short_hex_12());
+    let id: DecisionCardId = format!("card_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
@@ -346,8 +359,8 @@ pub(crate) fn create_or_dedupe_task_card_tx(
             created_at, updated_at, expires_at
          ) VALUES (?1, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
         params![
-            id,
-            bot_id,
+            id.as_str(),
+            bot_id.as_str(),
             kind,
             intent_hash,
             payload_json,
@@ -362,8 +375,8 @@ pub(crate) fn create_or_dedupe_task_card_tx(
 
 pub(crate) fn patch_delegated_in_activity_items_tx(
     conn: &Connection,
-    bot_id: &str,
-    delegated_answer_id: &str,
+    bot_id: &BotId,
+    delegated_answer_id: &DelegatedAnswerId,
     correction_text: &str,
 ) -> Result<Option<BotConversationItem>, StoreError> {
     let mut stmt = conn.prepare(
@@ -372,7 +385,7 @@ pub(crate) fn patch_delegated_in_activity_items_tx(
          ORDER BY seq DESC",
     )?;
     let rows: Vec<(u32, String)> = stmt
-        .query_map(params![bot_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![bot_id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
 
@@ -385,7 +398,7 @@ pub(crate) fn patch_delegated_in_activity_items_tx(
             for entry in entries {
                 if entry.get("kind").and_then(Value::as_str) == Some("delegated_answer")
                     && entry.get("delegatedAnswerId").and_then(Value::as_str)
-                        == Some(delegated_answer_id)
+                        == Some(delegated_answer_id.as_str())
                     && let Some(obj) = entry.as_object_mut()
                 {
                     obj.insert("corrected".to_owned(), Value::Bool(true));
@@ -404,13 +417,13 @@ pub(crate) fn patch_delegated_in_activity_items_tx(
             .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
         conn.execute(
             "UPDATE bot_conversation_items SET payload_json = ?1 WHERE bot_id = ?2 AND seq = ?3",
-            params![updated_json, bot_id, seq],
+            params![updated_json, bot_id.as_str(), seq],
         )?;
         let item = conn.query_row(
             "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
              FROM bot_conversation_items
              WHERE bot_id = ?1 AND seq = ?2",
-            params![bot_id, seq],
+            params![bot_id.as_str(), seq],
             map_item_row,
         )?;
         return Ok(Some(item));
@@ -424,9 +437,9 @@ pub(crate) fn patch_delegated_in_activity_items_tx(
 )]
 pub(crate) fn append_item_tx(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     kind: &str,
-    turn_id: Option<&str>,
+    turn_id: Option<&TurnId>,
     payload: &Value,
     created_at: i64,
     preview: Option<&str>,
@@ -434,17 +447,19 @@ pub(crate) fn append_item_tx(
 ) -> Result<(BotConversationItem, BotSummary), StoreError> {
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE bot_id = ?1",
-        params![bot_id],
+        params![bot_id.as_str()],
         |r| r.get(0),
     )?;
-    let item_id = format!("item_{}", short_hex_12());
+    let item_id: ConversationItemId = format!("item_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
 
     conn.execute(
         "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![bot_id, next_seq, item_id, kind, turn_id, payload_json, created_at],
+        params![bot_id.as_str(), next_seq, item_id.as_str(), kind, turn_id.as_ref().map(|id| id.as_str()), payload_json, created_at],
     )?;
 
     if let Some(preview_text) = preview {
@@ -457,7 +472,7 @@ pub(crate) fn append_item_tx(
                      last_activity_at = MAX(last_activity_at, ?3),
                      updated_at = ?3
                  WHERE id = ?4",
-                params![next_seq, preview_text, created_at, bot_id],
+                params![next_seq, preview_text, created_at, bot_id.as_str()],
             )?;
         } else {
             conn.execute(
@@ -467,7 +482,7 @@ pub(crate) fn append_item_tx(
                      last_activity_at = MAX(last_activity_at, ?3),
                      updated_at = ?3
                  WHERE id = ?4",
-                params![next_seq, preview_text, created_at, bot_id],
+                params![next_seq, preview_text, created_at, bot_id.as_str()],
             )?;
         }
     } else if mark_read {
@@ -478,7 +493,7 @@ pub(crate) fn append_item_tx(
                  last_activity_at = MAX(last_activity_at, ?2),
                  updated_at = ?2
              WHERE id = ?3",
-            params![next_seq, created_at, bot_id],
+            params![next_seq, created_at, bot_id.as_str()],
         )?;
     } else {
         conn.execute(
@@ -487,7 +502,7 @@ pub(crate) fn append_item_tx(
                  last_activity_at = MAX(last_activity_at, ?2),
                  updated_at = ?2
              WHERE id = ?3",
-            params![next_seq, created_at, bot_id],
+            params![next_seq, created_at, bot_id.as_str()],
         )?;
     }
 
@@ -495,7 +510,7 @@ pub(crate) fn append_item_tx(
         "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
          FROM bot_conversation_items
          WHERE bot_id = ?1 AND seq = ?2",
-        params![bot_id, next_seq],
+        params![bot_id.as_str(), next_seq],
         map_item_row,
     )?;
     let bot = query_bot_by_id(conn, bot_id)?
@@ -505,8 +520,8 @@ pub(crate) fn append_item_tx(
 
 pub(crate) fn query_task_by_id(
     conn: &Connection,
-    task_id: &str,
-    environment_id: &str,
+    task_id: &TaskId,
+    environment_id: &EnvironmentId,
 ) -> Result<Option<BotTask>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, number, title, source, acceptance_criteria_json,
@@ -515,7 +530,7 @@ pub(crate) fn query_task_by_id(
                 pr_url, pr_label, read, created_at, updated_at, completed_at
          FROM bot_tasks
          WHERE id = ?1",
-        params![task_id],
+        params![task_id.as_str()],
         |r| map_task_row(r, environment_id),
     )
     .optional()
@@ -524,7 +539,7 @@ pub(crate) fn query_task_by_id(
 
 pub(crate) fn query_run_by_id(
     conn: &Connection,
-    run_id: &str,
+    run_id: &RunId,
 ) -> Result<Option<BotRunRow>, StoreError> {
     conn.query_row(
         "SELECT id, task_id, bot_id, attempt, status, core_id, terminal_address,
@@ -532,7 +547,7 @@ pub(crate) fn query_run_by_id(
                 started_at, finished_at, exit_summary, last_prompt_key
          FROM bot_runs
          WHERE id = ?1",
-        params![run_id],
+        params![run_id.as_str()],
         map_run_row,
     )
     .optional()
@@ -541,14 +556,14 @@ pub(crate) fn query_run_by_id(
 
 pub(crate) fn query_delegated_by_id(
     conn: &Connection,
-    id: &str,
+    id: &DelegatedAnswerId,
 ) -> Result<Option<BotDelegatedAnswer>, StoreError> {
     conn.query_row(
         "SELECT id, bot_id, task_id, task_number, run_id, question, answer,
                 policy_reason, corrected, correction_text, corrected_at, created_at
          FROM bot_delegated_answers
          WHERE id = ?1",
-        params![id],
+        params![id.as_str()],
         map_delegated_row,
     )
     .optional()
@@ -557,39 +572,42 @@ pub(crate) fn query_delegated_by_id(
 
 pub(crate) fn query_card_by_id_local(
     conn: &Connection,
-    card_id: &str,
+    card_id: &DecisionCardId,
 ) -> Result<Option<DecisionCardView>, StoreError> {
     conn.query_row(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
          FROM bot_decision_cards
          WHERE id = ?1",
-        params![card_id],
+        params![card_id.as_str()],
         map_card_row_local,
     )
     .optional()
     .map_err(StoreError::from)
 }
 
-pub(crate) fn map_task_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Result<BotTask> {
+pub(crate) fn map_task_row(
+    row: &Row<'_>,
+    environment_id: &EnvironmentId,
+) -> rusqlite::Result<BotTask> {
     let criteria_raw: String = row.get(5)?;
     let acceptance_criteria: Vec<BotTaskCriterion> =
         serde_json::from_str(&criteria_raw).unwrap_or_default();
-    let core_id: Option<String> = row.get(11)?;
+    let core_id = row_optional_id::<CoreId>(row, 11)?;
     let address: Option<String> = row.get(12)?;
-    let space_id: Option<String> = row.get(13)?;
+    let space_id = row_optional_id::<SpaceId>(row, 13)?;
     let active_terminal = match (core_id, address) {
-        (Some(c), Some(a)) if !c.is_empty() && !a.is_empty() => Some(BotTerminalRef {
+        (Some(c), Some(a)) if !a.is_empty() => Some(BotTerminalRef {
             environment_id: environment_id.to_owned(),
             core_id: c,
             address: a,
-            space_id: space_id.filter(|s| !s.is_empty()),
+            space_id,
         }),
         _ => None,
     };
     Ok(BotTask {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
+        id: row_id::<TaskId>(row, 0)?,
+        bot_id: row_id(row, 1)?,
         number: row.get(2)?,
         title: row.get(3)?,
         source: row.get(4)?,
@@ -611,14 +629,14 @@ pub(crate) fn map_task_row(row: &Row<'_>, environment_id: &str) -> rusqlite::Res
 
 pub(crate) fn map_run_row(row: &Row<'_>) -> rusqlite::Result<BotRunRow> {
     Ok(BotRunRow {
-        id: row.get(0)?,
-        task_id: row.get(1)?,
-        bot_id: row.get(2)?,
+        id: row_id::<RunId>(row, 0)?,
+        task_id: row_id(row, 1)?,
+        bot_id: row_id(row, 2)?,
         attempt: row.get(3)?,
         status: row.get(4)?,
-        core_id: row.get(5)?,
+        core_id: row_id(row, 5)?,
         terminal_address: row.get(6)?,
-        space_id: row.get(7)?,
+        space_id: row_optional_id(row, 7)?,
         worktree_path: row.get(8)?,
         repo_root: row.get(9)?,
         branch: row.get(10)?,
@@ -632,11 +650,11 @@ pub(crate) fn map_run_row(row: &Row<'_>) -> rusqlite::Result<BotRunRow> {
 
 pub(crate) fn map_delegated_row(row: &Row<'_>) -> rusqlite::Result<BotDelegatedAnswer> {
     Ok(BotDelegatedAnswer {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
-        task_id: row.get(2)?,
+        id: row_id::<DelegatedAnswerId>(row, 0)?,
+        bot_id: row_id(row, 1)?,
+        task_id: row_id(row, 2)?,
         task_number: row.get(3)?,
-        run_id: row.get(4)?,
+        run_id: row_optional_id(row, 4)?,
         question: row.get(5)?,
         answer: row.get(6)?,
         policy_reason: row.get(7)?,
@@ -655,14 +673,14 @@ pub(crate) fn map_card_row_local(row: &Row<'_>) -> rusqlite::Result<DecisionCard
     let task_id = payload
         .get("taskId")
         .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
+        .and_then(|id| id.parse().ok());
     let task_number = payload
         .get("taskNumber")
         .and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok());
     Ok(DecisionCardView {
-        id: row.get(0)?,
-        bot_id: row.get(1)?,
+        id: row_id::<DecisionCardId>(row, 0)?,
+        bot_id: row_id(row, 1)?,
         task_id,
         task_number,
         kind: row.get(2)?,

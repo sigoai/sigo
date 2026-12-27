@@ -3,6 +3,7 @@
 //! Drives the generated RPC services through `RpcRouter` over in-memory mux sessions with
 //! constructor-injected fake ports, `FakeClock`, and a temporary state directory/SQLite store.
 
+use sigo_types::BoxFuture;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use serde_json::json;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::layout::v1::{
     EditLayoutRequest, ReadLayoutRequest, layout_service::methods as layout_methods,
@@ -25,7 +26,8 @@ use sigo_protocol::terminals::v1::{
     ReconnectMachineRequest, ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
     RemoveScratchRequest, RemoveWorktreeRequest, RemoveWorktreeResponse, RerunTerminalRequest,
     StageScreenshotRequest, SummonScratchRequest, TerminalDirectoryServiceServer,
-    WorktreeServiceServer, terminal_directory_service::methods as dir_methods,
+    WorkbenchServiceServer, WorktreeServiceServer,
+    terminal_directory_service::methods as dir_methods,
     worktree_service::methods as worktree_methods,
 };
 use sigo_rpc::{
@@ -38,8 +40,8 @@ use sigo_types::time::{Clock, FakeClock, UnixMs};
 use sigo_workbench::{
     AgentLaunchHookPort, AgentProjectionPort, Config, CoreStatePort, DocInvalidatedEvent,
     EnvironmentProjectionHub, EnvironmentScopePort, LayoutManager, LayoutRpcService,
-    LocalEnvironment, TerminalDirectoryManager, TerminalDirectoryRpcService, WorktreeManager,
-    WorktreeRpcService,
+    LocalEnvironment, TerminalDirectoryManager, TerminalDirectoryRpcService, WorkbenchRpcService,
+    WorktreeManager, WorktreeRpcService,
 };
 use tokio::sync::{broadcast, watch};
 use tokio_util::task::TaskTracker;
@@ -101,11 +103,11 @@ struct FakeEnvironmentScope {
 }
 
 impl EnvironmentScopePort for FakeEnvironmentScope {
-    fn local_environment(&self) -> LocalEnvironment {
-        self.environment.clone()
+    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
+        Box::pin(async move { self.environment.clone() })
     }
-    fn environment_id(&self) -> String {
-        self.environment.id.clone()
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(async move { self.environment.id.clone() })
     }
 }
 
@@ -124,7 +126,7 @@ impl AgentProjectionPort for FakeAgents {
     fn subscribe_doc_invalidations(&self) -> broadcast::Receiver<DocInvalidatedEvent> {
         self.doc_tx.subscribe()
     }
-    fn terminal_cwds(&self, _core_id: &str) -> HashMap<String, String> {
+    fn terminal_cwds(&self, _core_id: &sigo_types::id::CoreId) -> HashMap<String, String> {
         HashMap::new()
     }
 }
@@ -169,8 +171,8 @@ impl WorkbenchCall for Capability {
         &self.context
     }
     fn record_activity(&self) {}
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 
@@ -260,10 +262,11 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 }
 
 impl Harness {
-    fn new(local_owner: bool, allow_remote_writes: bool) -> Self {
+    async fn new(local_owner: bool, allow_remote_writes: bool) -> Self {
         let state_dir = temp_state_dir("sigo-workbench-contract");
         let environment_id = EnvironmentStore::new(&state_dir)
             .load_or_create_environment_id()
+            .await
             .unwrap();
         assert!(state_dir.join("environment.sqlite").exists());
         let clock = Arc::new(FakeClock::new(UnixMs(1_735_000_000_000)));
@@ -292,7 +295,11 @@ impl Harness {
             sigo_terminal_streams::Config::new(state_dir.clone()),
             Arc::new(FakeHost),
         );
-        let hub = EnvironmentProjectionHub::new(Arc::clone(&core_state), Arc::clone(&scope));
+        let hub = EnvironmentProjectionHub::new(
+            Arc::clone(&core_state),
+            Arc::clone(&scope),
+            &tokio_util::sync::CancellationToken::new(),
+        );
         let layout = LayoutManager::new(config.clone(), streams.clone());
         let directory = TerminalDirectoryManager::new(
             config.clone(),
@@ -303,6 +310,10 @@ impl Harness {
         let worktree = WorktreeManager::new(config, streams.clone(), layout.clone());
         let router = Arc::new(
             RpcRouter::new(TestAuthorizer)
+                .with_service(WorkbenchServiceServer::new(WorkbenchRpcService::new(
+                    streams.clone(),
+                    scope,
+                )))
                 .with_service(LayoutServiceServer::new(LayoutRpcService::new(layout)))
                 .with_service(TerminalDirectoryServiceServer::new(
                     TerminalDirectoryRpcService::new(directory),
@@ -325,7 +336,7 @@ impl Harness {
         let dispatch = router.spawn_dispatch(server_session, Arc::new(TestCaller { local_owner }));
         Self {
             state_dir,
-            environment_id,
+            environment_id: environment_id.into_inner(),
             streams,
             hub,
             tasks,
@@ -356,8 +367,50 @@ fn domain_code(err: RpcError) -> (i32, String) {
 }
 
 #[tokio::test]
+async fn workbench_catalog_and_screen_reads_are_scoped_to_this_environment() {
+    use sigo_protocol::terminals::v1::{
+        GetCatalogRequest, GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, TerminalRef,
+        workbench_service::methods,
+    };
+
+    let harness = Harness::new(false, false).await;
+    let catalog = harness
+        .rpc
+        .unary::<_, GetCatalogResponse>(
+            methods::GET_CATALOG,
+            &GetCatalogRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap()
+        .catalog
+        .unwrap();
+    assert_eq!(catalog.environment_id, harness.environment_id);
+    assert_eq!(catalog.name, "test-env");
+    assert!(catalog.targets.is_empty());
+    let error = harness
+        .rpc
+        .unary::<_, ReadScreenResponse>(
+            methods::READ_SCREEN,
+            &ReadScreenRequest {
+                reference: Some(TerminalRef {
+                    environment_id: "another-environment".into(),
+                    core_id: "core".into(),
+                    terminal_id: "terminal".into(),
+                }),
+                lines: 1,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(domain_code(error).1, codes::TERMINAL_UNAVAILABLE);
+    harness.finish().await;
+}
+
+#[tokio::test]
 async fn layout_and_directory_services_reject_missing_core_and_invalid_requests() {
-    let harness = Harness::new(true, false);
+    let harness = Harness::new(true, false).await;
     assert_eq!(harness.environment_id.len(), 36);
 
     let read_err = harness
@@ -441,7 +494,7 @@ async fn layout_and_directory_services_reject_missing_core_and_invalid_requests(
 
     let hub_subscribe = harness
         .hub
-        .subscribe_with_resume(&harness.streams, "env-test", None)
+        .subscribe_with_resume(&harness.streams, &"env-test".parse().unwrap(), None)
         .await;
     assert!(hub_subscribe.is_none());
     harness.finish().await;
@@ -449,7 +502,7 @@ async fn layout_and_directory_services_reject_missing_core_and_invalid_requests(
 
 #[tokio::test]
 async fn worktree_service_requires_control_permission_for_non_owner() {
-    let harness = Harness::new(false, false);
+    let harness = Harness::new(false, false).await;
     let err = harness
         .rpc
         .unary::<_, sigo_protocol::terminals::v1::SummonScratchResponse>(
@@ -565,7 +618,7 @@ async fn worktree_service_requires_control_permission_for_non_owner() {
 
 #[tokio::test]
 async fn worktree_catalog_validates_requests_without_waking_runtime() {
-    let harness = Harness::new(true, false);
+    let harness = Harness::new(true, false).await;
 
     let catalog_err = harness
         .rpc
@@ -643,7 +696,7 @@ fn herdr_app_layout_roundtrip_preserves_unknown_fields_and_keys() {
         Some(&document),
         1,
         &LayoutIntent::Rename {
-            space_id: "sp1".to_owned(),
+            space_id: "sp1".parse().unwrap(),
             tab_id: None,
             name: "renamed".to_owned(),
         },

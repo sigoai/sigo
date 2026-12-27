@@ -1,6 +1,7 @@
 //! Pure domain types and private protobuf edge adapters for `sigo.terminals.v1.WorktreeService`
 //! (`DP-078` worktree entry, `DP-091` / `DP-112` Scratch terminal lifecycle).
 
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 use std::time::Duration;
 
 use sigo_protocol::terminals::v1::{
@@ -30,7 +31,7 @@ pub struct WorktreeSourceInfo {
 /// Space already open on a worktree checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeSpaceRefInfo {
-    pub id: String,
+    pub id: SpaceId,
     pub name: String,
 }
 
@@ -127,7 +128,7 @@ pub struct AgentAvailabilityInfo {
 /// Result of `WorktreeService/EnterWorktree` (`DP-078`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterWorktreeInfo {
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub checkout: String,
     pub snapshot_version: u64,
     pub snapshot_value_json: Option<String>,
@@ -137,18 +138,18 @@ pub struct EnterWorktreeInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScratchSummonTarget {
     Terminal {
-        environment_id: String,
-        core_id: String,
-        terminal_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
+        terminal_id: TerminalId,
     },
     Space {
-        environment_id: String,
-        core_id: String,
-        space_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
+        space_id: SpaceId,
     },
     File {
-        environment_id: String,
-        core_id: String,
+        environment_id: EnvironmentId,
+        core_id: CoreId,
         path: String,
     },
 }
@@ -156,22 +157,22 @@ pub enum ScratchSummonTarget {
 /// Summoned Scratch terminal reference and resolved Git root (`DP-091`, `DP-112`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScratchTerminalInfo {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub root: String,
     pub name: String,
 }
 
 pub(crate) fn build_get_worktree_catalog_request(
-    core_id: &str,
-    space_id: &str,
+    core_id: &CoreId,
+    space_id: &SpaceId,
     source: Option<&WorktreeSourceInfo>,
     branch: Option<&str>,
 ) -> GetWorktreeCatalogRequest {
     GetWorktreeCatalogRequest {
-        core_id: core_id.to_owned(),
-        space_id: space_id.to_owned(),
+        core_id: core_id.to_string(),
+        space_id: space_id.to_string(),
         source: source.map(|s| WorktreeSource {
             common_dir: s.common_dir.clone(),
             checkout: s.checkout.clone(),
@@ -182,7 +183,7 @@ pub(crate) fn build_get_worktree_catalog_request(
 
 pub(crate) fn map_get_worktree_catalog_response(
     resp: GetWorktreeCatalogResponse,
-) -> WorktreeCatalogInfo {
+) -> Result<WorktreeCatalogInfo, EnvironmentClientError> {
     let kind = match WorktreeCatalogKind::try_from(resp.kind) {
         Ok(WorktreeCatalogKind::NotGit) => WorktreeCatalogKindInfo::NotGit,
         Ok(WorktreeCatalogKind::Repository) => WorktreeCatalogKindInfo::Repository,
@@ -202,7 +203,7 @@ pub(crate) fn map_get_worktree_catalog_response(
             path: i.path,
         }
     });
-    WorktreeCatalogInfo {
+    Ok(WorktreeCatalogInfo {
         kind,
         source: resp.source.map(|s| WorktreeSourceInfo {
             common_dir: s.common_dir,
@@ -212,23 +213,30 @@ pub(crate) fn map_get_worktree_catalog_response(
         checkouts: resp
             .checkouts
             .into_iter()
-            .map(|c| WorktreeCheckoutInfo {
-                path: c.path,
-                branch: c.branch,
-                head: c.head,
-                space: c.space.map(|sp| WorktreeSpaceRefInfo {
-                    id: sp.id,
-                    name: sp.name,
-                }),
+            .map(|c| {
+                Ok(WorktreeCheckoutInfo {
+                    path: c.path,
+                    branch: c.branch,
+                    head: c.head,
+                    space: c
+                        .space
+                        .map(|sp| {
+                            Ok::<_, EnvironmentClientError>(WorktreeSpaceRefInfo {
+                                id: sp.id.parse()?,
+                                name: sp.name,
+                            })
+                        })
+                        .transpose()?,
+                })
             })
-            .collect(),
+            .collect::<Result<_, EnvironmentClientError>>()?,
         intent,
-    }
+    })
 }
 
 pub(crate) fn build_enter_worktree_request(
-    core_id: &str,
-    space_id: &str,
+    core_id: &CoreId,
+    space_id: &SpaceId,
     source: &WorktreeSourceInfo,
     choice: &EnterWorktreeChoice,
 ) -> EnterWorktreeRequest {
@@ -254,8 +262,8 @@ pub(crate) fn build_enter_worktree_request(
         }
     };
     EnterWorktreeRequest {
-        core_id: core_id.to_owned(),
-        space_id: space_id.to_owned(),
+        core_id: core_id.to_string(),
+        space_id: space_id.to_string(),
         source: Some(WorktreeSource {
             common_dir: source.common_dir.clone(),
             checkout: source.checkout.clone(),
@@ -264,9 +272,11 @@ pub(crate) fn build_enter_worktree_request(
     }
 }
 
-pub(crate) fn build_get_agent_availability_request(core_id: &str) -> GetAgentAvailabilityRequest {
+pub(crate) fn build_get_agent_availability_request(
+    core_id: &CoreId,
+) -> GetAgentAvailabilityRequest {
     GetAgentAvailabilityRequest {
-        core_id: core_id.to_owned(),
+        core_id: core_id.to_string(),
     }
 }
 
@@ -289,13 +299,15 @@ pub(crate) fn map_get_agent_availability_response(
     }
 }
 
-pub(crate) fn map_enter_worktree_response(resp: EnterWorktreeResponse) -> EnterWorktreeInfo {
-    EnterWorktreeInfo {
-        space_id: resp.space_id,
+pub(crate) fn map_enter_worktree_response(
+    resp: EnterWorktreeResponse,
+) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
+    Ok(EnterWorktreeInfo {
+        space_id: resp.space_id.parse()?,
         checkout: resp.checkout,
         snapshot_version: resp.snapshot_version,
         snapshot_value_json: resp.snapshot_value_json,
-    }
+    })
 }
 
 pub(crate) fn build_summon_scratch_request(target: ScratchSummonTarget) -> SummonScratchRequest {
@@ -306,9 +318,9 @@ pub(crate) fn build_summon_scratch_request(target: ScratchSummonTarget) -> Summo
             terminal_id,
         } => summon_scratch_request::Target::Terminal(ScratchTerminalTarget {
             reference: Some(TerminalRef {
-                environment_id,
-                core_id,
-                terminal_id,
+                environment_id: environment_id.into_inner(),
+                core_id: core_id.into_inner(),
+                terminal_id: terminal_id.into_inner(),
             }),
         }),
         ScratchSummonTarget::Space {
@@ -316,17 +328,17 @@ pub(crate) fn build_summon_scratch_request(target: ScratchSummonTarget) -> Summo
             core_id,
             space_id,
         } => summon_scratch_request::Target::Space(ScratchSpaceTarget {
-            environment_id,
-            core_id,
-            space_id,
+            environment_id: environment_id.into_inner(),
+            core_id: core_id.into_inner(),
+            space_id: space_id.into_inner(),
         }),
         ScratchSummonTarget::File {
             environment_id,
             core_id,
             path,
         } => summon_scratch_request::Target::File(ScratchFileTarget {
-            environment_id,
-            core_id,
+            environment_id: environment_id.into_inner(),
+            core_id: core_id.into_inner(),
             path,
         }),
     };
@@ -335,19 +347,19 @@ pub(crate) fn build_summon_scratch_request(target: ScratchSummonTarget) -> Summo
     }
 }
 
-pub(crate) fn map_summon_scratch_response(resp: SummonScratchResponse) -> ScratchTerminalInfo {
-    let reference = resp.reference.unwrap_or(TerminalRef {
-        environment_id: String::new(),
-        core_id: String::new(),
-        terminal_id: String::new(),
-    });
-    ScratchTerminalInfo {
-        environment_id: reference.environment_id,
-        core_id: reference.core_id,
-        terminal_id: reference.terminal_id,
+pub(crate) fn map_summon_scratch_response(
+    resp: SummonScratchResponse,
+) -> Result<ScratchTerminalInfo, EnvironmentClientError> {
+    let reference = resp.reference.ok_or_else(|| {
+        crate::error::CallError::invalid_response("Missing scratch terminal reference")
+    })?;
+    Ok(ScratchTerminalInfo {
+        environment_id: reference.environment_id.parse()?,
+        core_id: reference.core_id.parse()?,
+        terminal_id: reference.terminal_id.parse()?,
         root: resp.root,
         name: resp.name,
-    }
+    })
 }
 
 /// How long Git may need to look for changes in a large checkout.
@@ -393,8 +405,8 @@ pub struct WorktreeRemovalInfo {
 }
 
 pub(crate) fn build_remove_worktree_request(
-    core_id: &str,
-    space_id: &str,
+    core_id: &CoreId,
+    space_id: &SpaceId,
     step: &WorktreeRemovalStep,
 ) -> RemoveWorktreeRequest {
     let (check_only, discard_changes, expected_path) = match step {
@@ -405,8 +417,8 @@ pub(crate) fn build_remove_worktree_request(
         } => (false, *discard_changes, Some(expected_path.clone())),
     };
     RemoveWorktreeRequest {
-        core_id: core_id.to_owned(),
-        space_id: space_id.to_owned(),
+        core_id: core_id.to_string(),
+        space_id: space_id.to_string(),
         check_only,
         discard_changes,
         expected_path,
@@ -434,15 +446,15 @@ pub(crate) fn map_remove_worktree_response(resp: RemoveWorktreeResponse) -> Work
 }
 
 pub(crate) fn build_remove_scratch_request(
-    environment_id: &str,
-    core_id: &str,
-    terminal_id: &str,
+    environment_id: &EnvironmentId,
+    core_id: &CoreId,
+    terminal_id: &TerminalId,
 ) -> RemoveScratchRequest {
     RemoveScratchRequest {
         reference: Some(TerminalRef {
-            environment_id: environment_id.to_owned(),
-            core_id: core_id.to_owned(),
-            terminal_id: terminal_id.to_owned(),
+            environment_id: environment_id.to_string(),
+            core_id: core_id.to_string(),
+            terminal_id: terminal_id.to_string(),
         }),
     }
 }
@@ -451,13 +463,13 @@ impl EnvironmentClient {
     /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).
     pub async fn get_worktree_catalog(
         &self,
-        core_id: &str,
-        space_id: &str,
+        core_id: &CoreId,
+        space_id: &SpaceId,
         source: Option<WorktreeSourceInfo>,
         branch: Option<String>,
     ) -> Result<WorktreeCatalogInfo, EnvironmentClientError> {
-        let core_id = core_id.to_owned();
-        let space_id = space_id.to_owned();
+        let core_id = core_id.clone();
+        let space_id = space_id.clone();
         self.call_replayable(move |conn, opts| {
             let core_id = core_id.clone();
             let space_id = space_id.clone();
@@ -481,8 +493,8 @@ impl EnvironmentClient {
     /// branch plan (`Branch`, including creating a new branch).
     pub async fn enter_worktree(
         &self,
-        core_id: &str,
-        space_id: &str,
+        core_id: &CoreId,
+        space_id: &SpaceId,
         source: &WorktreeSourceInfo,
         choice: &EnterWorktreeChoice,
     ) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
@@ -497,8 +509,8 @@ impl EnvironmentClient {
     /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
     pub async fn enter_worktree_open(
         &self,
-        core_id: &str,
-        space_id: &str,
+        core_id: &CoreId,
+        space_id: &SpaceId,
         source: &WorktreeSourceInfo,
         path: &str,
     ) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
@@ -512,9 +524,9 @@ impl EnvironmentClient {
     /// Executes `WorktreeService/GetAgentAvailability`.
     pub async fn get_agent_availability(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Result<AgentAvailabilityInfo, EnvironmentClientError> {
-        let core_id = core_id.to_owned();
+        let core_id = core_id.clone();
         self.call_replayable(move |conn, opts| {
             let core_id = core_id.clone();
             Box::pin(async move {
@@ -537,9 +549,9 @@ impl EnvironmentClient {
     /// Executes `WorktreeService/RemoveScratch`.
     pub async fn remove_scratch(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Result<bool, EnvironmentClientError> {
         self.call_once(|conn| async move {
             conn.remove_scratch(environment_id, core_id, terminal_id, self.rpc_timeout())
@@ -552,10 +564,10 @@ impl EnvironmentClient {
     /// Changes nothing.
     pub async fn check_worktree_removal(
         &self,
-        core_id: &str,
-        space_id: &str,
+        core_id: &CoreId,
+        space_id: &SpaceId,
     ) -> Result<WorktreeRemovalInfo, EnvironmentClientError> {
-        let ids = (core_id.to_owned(), space_id.to_owned());
+        let ids = (core_id.clone(), space_id.clone());
         self.call_replayable(move |conn, _| {
             let (core_id, space_id) = ids.clone();
             Box::pin(async move {
@@ -575,8 +587,8 @@ impl EnvironmentClient {
     /// auto-replayed.
     pub async fn remove_worktree(
         &self,
-        core_id: &str,
-        space_id: &str,
+        core_id: &CoreId,
+        space_id: &SpaceId,
         expected_path: &str,
         discard_changes: bool,
     ) -> Result<WorktreeRemovalInfo, EnvironmentClientError> {
@@ -605,8 +617,8 @@ mod tests {
             checkout: String::from("/repo"),
         };
         let req = build_enter_worktree_request(
-            "core-1",
-            "sp-1",
+            &CoreId::from_static("core-1"),
+            &SpaceId::from_static("sp-1"),
             &source,
             &EnterWorktreeChoice::Branch {
                 branch: String::from("feat/new"),
@@ -636,7 +648,7 @@ mod tests {
                 path: Some(String::from("/repo/.worktrees/feat-new")),
             }),
         });
-        let intent = catalog.intent.expect("intent mapped");
+        let intent = catalog.unwrap().intent.expect("intent mapped");
         assert_eq!(intent.kind, WorktreeIntentKindInfo::NewBranch);
         assert_eq!(intent.path.as_deref(), Some("/repo/.worktrees/feat-new"));
 

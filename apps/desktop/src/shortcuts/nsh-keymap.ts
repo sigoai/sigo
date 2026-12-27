@@ -7,10 +7,8 @@ import {
   desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
-  isShortcutId,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
-  keyboardPreferencesSchema,
   resolveShortcutBindings,
   shortcutTriggerLabel,
   triggerFromDefault,
@@ -39,13 +37,12 @@ export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   apple: true,
 };
 
-export const DEFAULT_DESKTOP_KEYBOARD_PREFERENCES: KeyboardPreferences = {
-  version: 3,
-  host: "desktop",
-  platform: "macos",
-  autoCopy: false,
-  bindings: [],
-};
+export {
+  DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  desktopPreferences,
+  parseDesktopKeyboardPreferences,
+  sameShortcutValues,
+} from "./keyboard-preferences.ts";
 
 /**
  * Editor keys that MUST NEVER be bound with `{ when: "always" }` so TipTap in `sigo.webview`
@@ -283,24 +280,6 @@ export function nshWhenForBinding(
   if (scope === "workbench" || isEditorProtectedKeystroke(keystroke)) return "notEditing";
   if (ALWAYS_WHEN_ACTIONS.has(action)) return "always";
   return "notEditing";
-}
-
-export function parseDesktopKeyboardPreferences(rawJson: string): KeyboardPreferences {
-  try {
-    // A saved key of a Command that is gone is left out, so the other keys still load.
-    const stored: unknown = JSON.parse(rawJson, (key, value) =>
-      key === "bindings" && Array.isArray(value)
-        ? value.filter((entry: { action?: unknown } | null) => isShortcutId(entry?.action))
-        : value,
-    );
-    const parsed = keyboardPreferencesSchema.safeParse(stored);
-    if (parsed.success && parsed.data.host === "desktop") {
-      return parsed.data;
-    }
-  } catch {
-    // Fallback to defaults when stored JSON is empty or unreadable.
-  }
-  return DEFAULT_DESKTOP_KEYBOARD_PREFERENCES;
 }
 
 export function resolveDesktopBindings(

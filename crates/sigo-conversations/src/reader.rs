@@ -1,12 +1,13 @@
 //! What the files of an agent say about the conversation in its terminal (ADR-0102). Everything here blocks.
 
+use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sigo_protocol::chat::v1::{ChatDetail, ChatStep};
+use crate::chat::{ChatDetail, ChatStep};
 
 use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
 use crate::claude::subagent_source;
@@ -38,12 +39,12 @@ pub(crate) struct Reader {
 }
 
 struct Open {
-    id: String,
+    id: CliSessionId,
     started_at: i64,
     log: Log,
     permission: Option<PermissionReport>,
     list_subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
-    subagents: HashMap<String, Log>,
+    subagents: HashMap<ProviderToolId, Log>,
     seed: Seed,
     watch: Vec<PathBuf>,
 }
@@ -67,8 +68,12 @@ impl Reader {
     }
 
     /// Finds the conversation and reads what is new in it. An error is one sentence that says why it cannot be read.
-    pub(crate) fn read(&mut self, terminal: &TerminalFacts) -> Result<(), &'static str> {
-        let found = match (self.adapter.find)(terminal, &self.paths) {
+    pub(crate) fn read(
+        &mut self,
+        terminal: &TerminalFacts,
+        stops: &tokio_util::sync::CancellationToken,
+    ) -> Result<(), &'static str> {
+        let found = match (self.adapter.find)(terminal, &self.paths, stops) {
             Found::Open(found) => *found,
             Found::NotStarted => {
                 self.close();
@@ -150,8 +155,8 @@ impl Reader {
     }
 
     /// Empty before the first message.
-    pub(crate) fn conversation(&self) -> &str {
-        self.open.as_ref().map_or("", |open| &open.id)
+    pub(crate) fn conversation(&self) -> Option<CliSessionId> {
+        self.open.as_ref().map(|open| open.id.clone())
     }
 
     pub(crate) fn transcript(&self) -> Option<&Path> {
@@ -183,7 +188,10 @@ impl Reader {
         if open.log.start() > 0
             && let Some(first) =
                 first_turn(open.log.entries()).and_then(|at| open.log.entries().get(at))
-            && let Some(at) = folded.rows.iter().position(|row| row.id == first.id())
+            && let Some(at) = folded
+                .rows
+                .iter()
+                .position(|row| row.id.as_str() == first.id())
         {
             folded.rows.drain(..at);
         }
@@ -193,7 +201,7 @@ impl Reader {
     pub(crate) fn detail(
         &self,
         id: &str,
-        groups: &HashMap<String, Vec<ChatStep>>,
+        groups: &HashMap<sigo_types::id::ChatRowId, Vec<ChatStep>>,
     ) -> Option<ChatDetail> {
         let open = self.open.as_ref()?;
         crate::detail::detail(id, open.log.entries(), &open.nested(), groups)
@@ -218,9 +226,9 @@ impl Reader {
         })
     }
 
-    pub(crate) fn plant(&mut self, conversation: &str, seed: Seed) {
+    pub(crate) fn plant(&mut self, conversation: &CliSessionId, seed: Seed) {
         if let Some(open) = &mut self.open
-            && open.id == conversation
+            && &open.id == conversation
         {
             open.seed = seed;
             self.version += 1;
@@ -229,7 +237,7 @@ impl Reader {
 }
 
 impl Open {
-    fn nested(&self) -> HashMap<String, &[Entry]> {
+    fn nested(&self) -> HashMap<ProviderToolId, &[Entry]> {
         self.subagents
             .iter()
             .map(|(id, log)| (id.clone(), log.entries()))
@@ -281,7 +289,7 @@ impl Before {
         let Ok(file) = File::open(&self.path) else {
             return seed;
         };
-        let mut calls: HashMap<String, ToolCallEntry> = HashMap::new();
+        let mut calls: HashMap<ProviderToolId, ToolCallEntry> = HashMap::new();
         for line in BufReader::new(file.take(self.until)).split(b'\n') {
             let Ok(line) = line else { break };
             let Line::Entries { entries, .. } =
