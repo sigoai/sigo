@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 use sigo_connectors::{
-    AccountService, AccountServicePort, ActivityLease, ActivityPort, AddedServerPlan, CatalogEntry,
-    Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState, PlanPort, ToolSearch,
-    WorkbenchCall,
+    AccessStanding, AccountService, AccountServicePort, ActivityLease, ActivityPort,
+    AddedServerPlan, CatalogEntry, Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState,
+    MissingAccess, PlanPort, ToolSearch, WantedAccess, WorkbenchCall,
 };
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
@@ -331,6 +331,39 @@ impl Fixture {
         let found = self.find(bot_id, query).await;
         let name = |tool: &Value| tool["toolName"].as_str().unwrap().to_owned();
         found.iter().map(name).collect()
+    }
+
+    pub(crate) async fn missing(
+        &self,
+        bot_id: &str,
+        wanted: WantedAccess,
+    ) -> Option<MissingAccess> {
+        let bot_id = bot_id.parse().unwrap();
+        self.state.missing_access(&bot_id, &wanted).await.unwrap()
+    }
+
+    /// Whether the owner did for [`BOT`] what was missing.
+    pub(crate) async fn standing(&self, missing: &MissingAccess) -> AccessStanding {
+        self.standing_for(BOT, missing).await
+    }
+
+    pub(crate) async fn standing_for(
+        &self,
+        bot_id: &str,
+        missing: &MissingAccess,
+    ) -> AccessStanding {
+        let bot_id = bot_id.parse().unwrap();
+        self.state.access_standing(&bot_id, missing).await.unwrap()
+    }
+
+    /// Counts the changes that the Runtime is told of from now on.
+    pub(crate) fn count_changes(&self) -> Arc<AtomicUsize> {
+        let changes = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&changes);
+        self.state.set_on_change(Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }));
+        changes
     }
 
     pub(crate) fn database(&self) -> PathBuf {

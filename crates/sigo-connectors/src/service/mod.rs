@@ -166,6 +166,7 @@ fn invalid_request(message: impl Into<String>) -> ConnectorsError {
     ConnectorsError::InvalidRequest(message.into())
 }
 
+mod access;
 mod add_server;
 mod connections;
 mod credentials;
@@ -179,6 +180,7 @@ mod tools;
 
 use add_server::host_of;
 
+pub use access::{AccessStanding, AccessStep, MissingAccess, WantedAccess};
 pub(crate) use add_server::{AddMcpServer, ServerOutcome, ServerSignIn};
 pub(crate) use connections::{ConnectToken, ConnectorList, GrantChange};
 pub(crate) use credentials::{Disconnected, ManualRevocation};
