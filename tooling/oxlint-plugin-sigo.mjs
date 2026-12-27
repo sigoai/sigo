@@ -16,6 +16,7 @@
 // - terminology: block names retired by the Workspace / Space / Document rename (ADR-0056; logic and allowlists in
 //   terminology-rule.mjs).
 // - no-function-style: NativeWind drops a function `style` (logic in no-function-style-rule.mjs).
+// - web-text-size: Web text takes its size from a token (design decision 0215, logic in web-text-size-rule.mjs).
 // - sqlite-reader: production SQLite reads go through openSqliteReader (ADR-0068, logic in sqlite-reader-rule.mjs).
 import { relative, sep } from "node:path";
 
@@ -29,6 +30,7 @@ import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
 import { noTestDoublesRule } from "./test-double-rule.mjs";
+import { webTextSizeRule } from "./web-text-size-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -263,6 +265,7 @@ export default {
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,
+    "web-text-size": webTextSizeRule,
     ...designDecisionRules,
   },
 };
