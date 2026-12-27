@@ -123,4 +123,5 @@ It is accepted when: (1) "fix this bug in repository X", then a restart of the d
 - `crates/sigo-bots/src/tasks/` and `proofs/` are rewritten around Attempts; the keyword rules in `guardrails.rs` go, and the guardrail matcher stays. Its sign-in rule matches a sign-in action, not the word in a path or file name: `go test ./internal/login/...` hit it in the prototype. `bot_runs`, `bot_delivery_proofs` and `bot_delegated_answers` are rebuilt by a one-time migration, with ended Attempts kept as history.
 - The turn document gains wakes from Attempt events and loses the conflict between an expired card at runtime and at start.
 - The two numbers are recorded from the first version: decisions put to a person per accepted Task, and corrected answers out of delegated answers.
+- The calls and fields for the earlier Tasks leave `sigo.bots.v1`, which Desktop 0.1.32 still uses, so the Environment protocol goes from 3 to 4 ([ADR-0108](./0108-one-answer-to-compatibility.md)). Desktop is released before Web and Mobile.
 - GLOSSARY.md is updated with this ADR.

@@ -84,11 +84,11 @@ export const environmentHelloReplySchema: z.ZodObject<{
 export type EnvironmentHelloReply = z.infer<typeof environmentHelloReplySchema>;
 
 /**
- * The application identifies its build separately from wire compatibility. Version 3 carries terminal records
- * revision 10; keep it equal to `SUPPORTED_PROTOCOL_VERSIONS` in `crates/sigo-protocol` (ADR-0095).
+ * The application identifies its build separately from wire compatibility. Version 4 carries Bots that work on
+ * Local Tasks (ADR-0104); keep it equal to `SUPPORTED_PROTOCOL_VERSIONS` in `crates/sigo-protocol` (ADR-0108).
  */
 export function environmentHello(appVersion: string): EnvironmentHello {
-  return { appVersion, protocolVersion: [3], features: [] };
+  return { appVersion, protocolVersion: [4], features: [] };
 }
 
 export function negotiateEnvironmentProtocol(
