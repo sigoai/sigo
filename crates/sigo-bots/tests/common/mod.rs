@@ -3,6 +3,9 @@
     reason = "shared by several test targets; each target uses a different subset"
 )]
 
+#[cfg(unix)]
+pub(crate) mod connector_bot;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

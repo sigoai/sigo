@@ -3,6 +3,7 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 
 mod cards;
+mod connections;
 mod helpers;
 mod machine;
 mod recovery;
@@ -10,6 +11,7 @@ mod tools;
 mod turns;
 mod types;
 
+pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;

@@ -167,20 +167,6 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                 "required": ["routineId"]
             }),
         },
-        BrainToolSpec {
-            name: "connectors_open_settings_card".to_owned(),
-            description: "Show an inline Connect services SettingsCard in the Bot conversation so the user can connect a service.".to_owned(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "connectorIds": {
-                        "type": "array",
-                        "items": { "type": "string", "enum": sigo_connectors::catalog_ids().collect::<Vec<_>>() }
-                    },
-                    "preset": { "type": "string" }
-                }
-            }),
-        },
     ];
     specs.extend(crate::foreman::tool_specs());
     specs
@@ -189,14 +175,8 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
 /// Returns the side-effect class for a registered tool, or `None` if the tool is unknown.
 pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
-        "bot_read_materials"
-        | "bot_read_result"
-        | "bot_read_tasks"
-        | "bot_read_terminals"
-        | "read_skill"
-        | "list_routines"
-        | "connectors_open_settings_card"
-        | SEARCH_TOOLS => Some(ToolEffect::Read),
+        "bot_read_materials" | "bot_read_result" | "bot_read_tasks" | "bot_read_terminals"
+        | "read_skill" | "list_routines" | SEARCH_TOOLS => Some(ToolEffect::Read),
         "bot_create_task"
         | "bot_dispatch_task"
         | "bot_present_result"

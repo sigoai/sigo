@@ -407,6 +407,14 @@ pub enum TurnEvent {
         answer: Value,
         answered_by: String,
     },
+    /// A connector call, or a request for a service, that needs the owner first.
+    WaitForConnection(ConnectionWait),
+    /// What a card about a connection asked for was done, or will not be.
+    EndConnectionWait {
+        card_id: DecisionCardId,
+        expected_version: u32,
+        end: ConnectionWaitEnd,
+    },
     AdvanceClock,
     CompactionRequired {
         turn_id: TurnId,
@@ -432,6 +440,41 @@ pub enum TurnEvent {
         summary: String,
         retry_item_id: Option<ConversationItemId>,
     },
+}
+
+/// A call that cannot run until the owner connects a service, and the card that asks for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectionWait {
+    pub turn_id: TurnId,
+    pub call_id: ToolCallId,
+    pub tool_name: String,
+    pub effect: ToolEffect,
+    pub args: Value,
+    /// The same for every call that needs this connection.
+    pub intent_hash: String,
+    pub card_payload: Value,
+}
+
+/// How a wait for a connection ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ConnectionWaitEnd {
+    /// The connection works for the Bot.
+    Granted,
+    NotNow {
+        answered_by: String,
+    },
+    /// The owner decided otherwise in another place. `reason` is a sentence for them.
+    Withdrawn {
+        reason: String,
+    },
+}
+
+/// A turn that goes on after its wait. A call without an answer runs now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WokenTurn {
+    pub turn: TurnProgress,
+    pub answered: Option<(ToolCallState, TurnMessageState)>,
 }
 
 /// Atomic durable transition (or external tool execution boundary) emitted by the pure machine.
@@ -497,6 +540,11 @@ pub enum TurnEffect {
         card: DecisionCardState,
         parked_turn: Option<TurnProgress>,
         expired_tool_call: Option<ToolCallState>,
+        now: i64,
+    },
+    EndConnectionWait {
+        card: DecisionCardState,
+        woken: Vec<WokenTurn>,
         now: i64,
     },
     SetTurnStatus {

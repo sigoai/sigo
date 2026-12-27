@@ -1191,7 +1191,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     assert_eq!(
         for_connectors,
         [
-            &"connectors_open_settings_card",
+            &"connectors_request_connection",
             &"connectors_search_tools",
             &"connectors_call_tool"
         ]
@@ -1232,7 +1232,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         tainted_write["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("Guardrail approval required")
+            .contains("waits for the owner")
     );
 
     // Guardrail DecisionCard was opened and MEMORY.md was NOT modified!

@@ -1,13 +1,14 @@
+use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
     ToolExecutionResult, ToolIdempotencyRecord, TurnContextError, TurnEngine, Value,
     bot_item_to_json, bot_summary_to_json, builtin_tool_specs, execute_builtin_tool,
-    render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools,
+    render_compaction_mirror_section, tool_effect_for_name, tools,
 };
 use crate::foreman;
-use sigo_types::id::{BotId, ConnectorId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, ToolCallId, TurnId};
 
 impl TurnEngine {
     pub(super) async fn execute_registered_tool(
@@ -61,9 +62,6 @@ impl TurnEngine {
         }
         if tool_name == SEARCH_TOOLS {
             return self.search_connector_tools(bot_id, args).await;
-        }
-        if tool_name == "connectors_open_settings_card" {
-            return self.execute_connect_services_card_tool(bot_id, args).await;
         }
         if matches!(
             tool_name,
@@ -314,88 +312,6 @@ impl TurnEngine {
         }
     }
 
-    pub(super) async fn execute_connect_services_card_tool(
-        &self,
-        bot_id: &BotId,
-        args: &Value,
-    ) -> tools::ExecutedToolOutcome {
-        let allowed: Vec<&str> = sigo_connectors::catalog_ids().collect();
-        let requested: Vec<ConnectorId> = args
-            .get("connectorIds")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .filter(|s| allowed.contains(s))
-                    .filter_map(|id| id.parse().ok())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let connector_ids: Vec<ConnectorId> = if requested.is_empty() {
-            allowed.into_iter().map(ConnectorId::from_static).collect()
-        } else {
-            requested
-        };
-        let preset = args.get("preset").and_then(Value::as_str);
-        let mut details = serde_json::Map::new();
-        details.insert(
-            "connectorIds".to_owned(),
-            Value::Array(
-                connector_ids
-                    .iter()
-                    .map(|s| Value::String(s.to_string()))
-                    .collect(),
-            ),
-        );
-        if let Some(p) = preset {
-            details.insert("preset".to_owned(), Value::String(p.to_owned()));
-        }
-        details.insert(
-            "requestedBy".to_owned(),
-            Value::String("conversation".to_owned()),
-        );
-        let payload = serde_json::json!({
-            "title": "Connect services",
-            "prompt": "Connect the external services you want this Bot to access. Credentials stay encrypted on this computer.",
-            "settingKind": "connect",
-            "primaryLabel": "Done",
-            "secondaryLabel": "Later",
-            "details": Value::Object(details),
-        });
-        let intent_key = format!("conversation:connect:{bot_id}:{}", short_hex_12());
-        let names = connector_ids
-            .iter()
-            .map(ConnectorId::as_str)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let result = match self
-            .open_decision_card(bot_id, "setting", &intent_key, &payload, false)
-            .await
-        {
-            Ok(Some(card)) => ToolExecutionResult {
-                text: format!("Opened Connect services card ({}) for: {names}.", card.id),
-                is_error: false,
-                details: None,
-            },
-            Ok(None) => ToolExecutionResult {
-                text: format!("Prepared Connect services prompt for: {names}."),
-                is_error: false,
-                details: None,
-            },
-            Err(err) => ToolExecutionResult {
-                text: format!("Failed to open Connect services card: {err}"),
-                is_error: true,
-                details: None,
-            },
-        };
-        tools::ExecutedToolOutcome {
-            result,
-            memory_receipt: None,
-            documents_updated: false,
-            tainted_output: false,
-        }
-    }
-
     /// The conversation up to the item `through_seq`, as the next turn will read it. What comes after
     /// it, such as a message that the owner sent meanwhile, no model has seen yet.
     pub(super) async fn build_completed_history_prompt(
@@ -494,7 +410,7 @@ impl TurnEngine {
         }
         if let Some(connectors) = &self.ports.connectors {
             sys_sections.push(format!(
-                "<connections>\nServices this Bot may use. Find a tool with {SEARCH_TOOLS}, then run it with {CALL_TOOL}. For a service that is not here, connectors_open_settings_card asks the owner to connect it.\n{}\n</connections>",
+                "<connections>\nServices this Bot may use. Find a tool with {SEARCH_TOOLS}, then run it with {CALL_TOOL}. For a service that is not here, {REQUEST_CONNECTION} asks the owner for it.\n{}\n</connections>",
                 connectors.describe_connections(bot_id).await?
             ));
         }
@@ -525,7 +441,7 @@ impl TurnEngine {
             Ok(ToolCallFlow::Parked) => {
                 *parked = true;
                 bridge_error(format!(
-                    "Guardrail approval required for \"{name}\". A Decision card is open for the user. End your reply now; the result arrives after they answer."
+                    "\"{name}\" waits for the owner. A Decision card is open for them. End your reply now; the result arrives after they answer."
                 ))
             }
             Ok(ToolCallFlow::Continue) => {

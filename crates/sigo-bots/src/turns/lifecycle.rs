@@ -41,12 +41,34 @@ impl TurnEngine {
         &self,
         bot_id: &BotId,
     ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
-        self.core
+        let started = self
+            .core
             .turn_store
             .start_clean_context(bot_id, self.core.now_ms())
             .await?
             .ok_or(super::TurnCommandError::BotNotFound)?
-            .map_err(super::TurnCommandError::TurnActive)
+            .map_err(super::TurnCommandError::TurnActive)?;
+        for item in &started.items {
+            let rev = self.next_revision();
+            self.emit_event(
+                "conversation_item",
+                rev,
+                Some(bot_id),
+                &serde_json::json!({
+                    "kind": "conversation_item",
+                    "revision": rev,
+                    "botId": bot_id,
+                    "item": bot_item_to_json(item),
+                }),
+            );
+        }
+        for card in &started.cards {
+            self.emit_card_updated(card, &started.bot);
+        }
+        if !started.cards.is_empty() {
+            self.emit_bots_updated().await;
+        }
+        Ok(started.checkpoint)
     }
 
     pub(super) async fn compact_bot_context(

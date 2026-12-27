@@ -134,6 +134,8 @@ export {
   BOT_TURN_FAILURE_CODES,
   canRetryTurn,
   isTurnErrorCard,
+  connectorCardLine,
+  connectorCardText,
   formatDecisionResolvedLine,
   guardrailDecisionAnswerSchema,
   guardrailDecisionPayloadSchema,
@@ -163,6 +165,9 @@ export {
   type QuestionDecisionPayload,
   type SettingDecisionAnswer,
   type SettingDecisionPayload,
+  type ConnectorAsk,
+  type ConnectorDecisionAnswer,
+  type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
 export {
   BOT_CODING_PLANS,
