@@ -47,7 +47,10 @@ function crossOriginIsolation(): Plugin {
 
 export interface ViteDevOptions {
   port: number;
-  environmentId: string;
+  /** This instance's Host daemon environment; omitted when no Host daemon runs. */
+  environmentId?: string;
+  /** Dependency cache; set it so that two dev servers of one worktree do not rewrite each other's cache. */
+  cacheDir?: string;
   /** Instance name: shown in page title and status bar. */
   instance: string;
   branch: string;
@@ -74,7 +77,8 @@ export async function startViteDev(options: ViteDevOptions): Promise<RunningVite
   // Vite exposes VITE_* variables from process.env to the page; read only in the dev server (see dev-instance.ts).
   process.env["VITE_SIGO_DEV_INSTANCE"] = options.instance;
   process.env["VITE_SIGO_DEV_BRANCH"] = options.branch;
-  process.env["VITE_SIGO_DEV_LOCAL_ENVIRONMENT"] = options.environmentId;
+  if (options.environmentId) process.env["VITE_SIGO_DEV_LOCAL_ENVIRONMENT"] = options.environmentId;
+  else delete process.env["VITE_SIGO_DEV_LOCAL_ENVIRONMENT"];
   const web = join(repositoryRoot, "apps/web");
   for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
     const port = options.port + attempt;
@@ -91,6 +95,7 @@ export async function startViteDev(options: ViteDevOptions): Promise<RunningVite
     const server = await createServer({
       configFile: join(web, "vite.config.ts"),
       root: web,
+      ...(options.cacheDir && { cacheDir: options.cacheDir }),
       clearScreen: false,
       plugins: [workspaceSources(), crossOriginIsolation()],
       server: {
