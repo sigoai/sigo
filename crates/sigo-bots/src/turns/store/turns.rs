@@ -248,9 +248,6 @@ impl TurnStore {
             .await
     }
 
-    /// Inserts a turn that adds no message to the conversation: a retry, or a wake-up.
-    ///
-    /// The `operation_id` starts one turn at most, also after a restart.
     /// Whether no turn of `bot` runs or waits for a decision, and no card of it about `task` is open.
     pub(crate) async fn is_through_with(
         &self,
@@ -273,6 +270,9 @@ impl TurnStore {
             .await
     }
 
+    /// Inserts a turn that adds no message to the conversation: a retry, or a wake-up.
+    ///
+    /// The `operation_id` starts one turn at most, also after a restart.
     pub async fn insert_quiet_turn(
         &self,
         input: InsertQuietTurnInput,
