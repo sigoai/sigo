@@ -78,27 +78,27 @@ export function useUnfinishedTaskComments(
     for (const comment of drafts.sending())
       sendTaskComment(to, drafts, { id: accountId, name: null }, comment, { resume: true });
   });
-  /**
-   * The browser writes drafts to disk some seconds late. When it is killed, the next start can find the
-   * draft of a comment that was posted, so a draft goes when the comment of its name is there.
-   */
-  const forgetPosted = useEffectEvent((from: WorkspaceSyncSession) => {
-    const comments = from.getCollection(taskCommentsCollectionDescriptor);
+  const discardDraftsOf = useEffectEvent((posted: (id: string) => boolean) => {
     for (const [target, { id }] of Object.entries(drafts.getState()))
-      if (comments.get(id)) drafts.discard(target);
+      if (posted(id)) drafts.discard(target);
   });
+  const hasDrafts = useEffectEvent(() => Object.keys(drafts.getState()).length > 0);
 
   useEffect(() => {
     if (!session || accountId === null) return;
     let over = false;
+    let stop = () => {};
     void session.localReady.then(() => {
       if (over) return;
       resume(session);
-      forgetPosted(session);
+      // The browser writes drafts to disk some seconds late. When it was killed, the draft of a comment that
+      // was posted can still be there. It goes when the comment of its name is known.
+      if (!hasDrafts()) return;
+      const comments = session.getCollection(taskCommentsCollectionDescriptor);
+      const forgetPosted = () => discardDraftsOf((id) => comments.has(id));
+      stop = comments.subscribe(forgetPosted);
+      forgetPosted();
     });
-    const stop = session
-      .getCollection(taskCommentsCollectionDescriptor)
-      .subscribe(() => forgetPosted(session));
     return () => {
       over = true;
       stop();
