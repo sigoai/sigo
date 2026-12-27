@@ -1,12 +1,17 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Info, Loader2, XOctagon } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import * as React from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 /** Viewport margins: 18px left/right, 12px top/bottom; mobileOffset governs Sonner's built-in <=600px full-width mode. */
 const TOASTER_OFFSET = { top: 12, right: 18, bottom: 12, left: 18 } as const;
 
+/** The size, corners and room around it are in `styles/sonner.css`: they depend on what the toast holds. */
+const BUTTON =
+  "!m-0 !h-7 !rounded-capsule !bg-transparent !px-3 !text-label !font-medium hover:!bg-fill-hover focus-visible:!ring-2 focus-visible:!ring-line-focus";
+
+/** What just happened, with the look of a notice (`NoticeCard`, decision 0223). Several stack in the corner. */
 const Toaster = ({ containerAriaLabel = "Notifications", ...props }: ToasterProps) => {
   return (
     <Sonner
@@ -21,54 +26,30 @@ const Toaster = ({ containerAriaLabel = "Notifications", ...props }: ToasterProp
       closeButton
       hotkey={[]}
       containerAriaLabel={containerAriaLabel}
+      // The sentence says how it went; only what still goes on has a mark.
       icons={{
-        success: <CheckCircle2 className="size-5" />,
-        info: <Info className="size-5" />,
-        warning: <AlertTriangle className="size-5" />,
-        error: <XOctagon className="size-5" />,
-        loading: <Loader2 className="size-5 animate-spin" />,
+        success: null,
+        info: null,
+        warning: null,
+        error: null,
+        loading: <Loader2 className="size-4 animate-spin" />,
       }}
       toastOptions={{
+        closeButtonAriaLabel: "Close message",
         classNames: {
           toast:
-            "!bg-surface-card !border !border-solid !border-line !rounded-card !p-4 !shadow-overlay !gap-2",
-          content: "!pr-8 !gap-[2px]",
-          title: "!text-body !font-medium !leading-5.5 !text-fg flex gap-2 items-center ",
-          description: "!text-body !font-normal !leading-5.5 !text-fg-muted",
+            "!mx-auto !min-h-9 !w-fit !max-w-full !gap-1 !border-0 !bg-surface-popover !pl-4 !text-fg-on-popover !shadow-composer-focus",
+          content: "!mr-1 !gap-px",
+          title: "!text-body !font-medium",
+          description: "!text-label !font-normal !text-fg-muted",
           closeButton:
-            "!absolute !right-2.75 !top-2.75 !left-auto !bottom-auto !transform-none !size-6.5 !rounded-capsule !border-none !bg-transparent !text-fg-muted hover:!text-fg [&_svg]:!size-5 !opacity-100",
-          icon: "!w-5.5 !h-5.5 !shrink-0 !flex !items-center !justify-center",
-          actionButton:
-            "!bg-fg !text-surface-canvas !rounded-capsule !px-1.5 !py-1 !text-label !font-medium !leading-4.5 !border-none !h-auto !min-h-0 !ml-0 !w-auto",
-          cancelButton:
-            "!bg-fill-regular !text-fg !rounded-capsule !px-1.5 !py-1 !text-label !font-medium !leading-4.5 !border-none !h-auto !min-h-0 !ml-0 !w-auto",
-          error:
-            "[&_[data-title]]:!text-danger [&_[data-description]]:!text-danger [&_[data-icon]]:!text-danger",
-          warning:
-            "[&_[data-title]]:!text-status-attention [&_[data-description]]:!text-status-attention [&_[data-icon]]:!text-status-attention",
+            "!static !order-1 !size-7 !shrink-0 !transform-none !rounded-capsule !border-none !bg-transparent !text-fg-muted hover:!bg-fill-hover hover:!text-fg focus-visible:!ring-2 focus-visible:!ring-line-focus [&_svg]:!size-3",
+          icon: "!m-0 !mr-1.5 !text-fg-muted",
+          actionButton: `${BUTTON} !text-fg`,
+          cancelButton: `${BUTTON} !text-fg-muted`,
         },
       }}
-      style={
-        {
-          "--normal-bg": "var(--color-surface-card)",
-          "--normal-text": "var(--color-fg)",
-          "--normal-border": "var(--color-line)",
-          "--success-bg": "var(--color-surface-card)",
-          "--success-text": "var(--color-fg)",
-          "--success-border": "var(--color-line)",
-          "--error-bg": "var(--color-surface-card)",
-          "--error-text": "var(--color-danger)",
-          "--error-border": "var(--color-line)",
-          "--warning-bg": "var(--color-surface-card)",
-          "--warning-text": "var(--color-status-attention)",
-          "--warning-border": "var(--color-line)",
-          "--info-bg": "var(--color-surface-card)",
-          "--info-text": "var(--color-fg)",
-          "--info-border": "var(--color-line)",
-          "--border-radius": "var(--radius-card)",
-          "--width": "308px",
-        } as React.CSSProperties
-      }
+      style={{ "--width": "560px" } as React.CSSProperties}
       {...props}
     />
   );

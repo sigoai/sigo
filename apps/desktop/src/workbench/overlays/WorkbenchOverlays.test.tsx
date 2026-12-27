@@ -346,7 +346,7 @@ test("floating workbench overlays open and close without changing pane stage or 
   expect(app.shows("text:stage:960x760")).toBe(true);
   expect(app.shows("text:pty:120x36")).toBe(true);
 
-  // 6. The close notice has one button, with its key.
+  // 6. The close notice shows the key of its button.
   await app.press("id:harness-open-undo-toast");
   await app.waitFor("id:workbench-undo-toast");
   expect(app.shows("⇧⌘T")).toBe(true);
@@ -404,4 +404,13 @@ test("undo-close notice hides itself after 5 seconds, paused while hovered", asy
   expect(app.shows(toast)).toBe(true);
   await app.wait(200);
   expect(app.shows(toast)).toBe(false);
+});
+
+test("undo-close notice can be closed at once by hand", async () => {
+  const app = await open("./WorkbenchOverlays.fixture.tsx", { platform: "macos", clock: {} });
+  await app.press("id:harness-open-undo-toast");
+  await app.waitFor("id:workbench-undo-toast");
+  await app.press("label:Close message");
+  expect(app.shows("id:workbench-undo-toast")).toBe(false);
+  expect(app.shows('text:intent:{"type":"dismissUndoToast","seq":1}')).toBe(true);
 });

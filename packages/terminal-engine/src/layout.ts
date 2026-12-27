@@ -191,7 +191,8 @@ export const PLACEMENT_WORDS = 16;
 /**
  * Packed kitty placement fields (must match zig/sigo_vt.zig `Placement`). `col` / `row` / `z` are i32 stored as u32; `row` is relative to the
  * first screen row (negative once scrolled into history). Pixel fields are device pixels at the cell size given with the VT resize.
- * `sourceX..sourceHeight` are in original image pixels (`imageWidth` x `imageHeight`).
+ * `sourceX..sourceHeight` are in original image pixels (`imageWidth` x `imageHeight`). `cellScaled` (0 or 1) marks placements shown by
+ * Unicode placeholder cells: their pixel fields stretch with the painted cell when it is a fractional number of device pixels.
  */
 export const PLACEMENT = {
   image: 0,
@@ -207,7 +208,7 @@ export const PLACEMENT = {
   sourceWidth: 10,
   sourceHeight: 11,
   z: 12,
-  gridRows: 13,
+  cellScaled: 13,
   imageWidth: 14,
   imageHeight: 15,
 } as const;
@@ -227,7 +228,7 @@ export interface KittyPlacement {
   readonly sourceWidth: number;
   readonly sourceHeight: number;
   readonly z: number;
-  readonly gridRows: number;
+  readonly cellScaled: boolean;
   readonly imageWidth: number;
   readonly imageHeight: number;
 }
@@ -252,7 +253,7 @@ export function decodePlacements(words: Uint32Array, count: number, offset = 0):
       sourceWidth: word(PLACEMENT.sourceWidth),
       sourceHeight: word(PLACEMENT.sourceHeight),
       z: word(PLACEMENT.z) | 0,
-      gridRows: word(PLACEMENT.gridRows),
+      cellScaled: word(PLACEMENT.cellScaled) !== 0,
       imageWidth: word(PLACEMENT.imageWidth),
       imageHeight: word(PLACEMENT.imageHeight),
     });

@@ -14,6 +14,7 @@ export const FIXTURE_STATES = [
   { platform: "desk", requestMode: "several" },
   { platform: "desk", requestMode: "longList" },
   { platform: "desk", requestMode: "permission" },
+  { platform: "desk", requestMode: "longPermission" },
   { platform: "desk", requestMode: "approval" },
   { platform: "desk", requestMode: "approval-expired" },
   { platform: "desk", requestMode: "approval-unavailable" },

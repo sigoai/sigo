@@ -139,6 +139,7 @@ function ExplainersContent({
             item={deleted}
             pending={recover.isPending}
             onUndo={() => restore(deleted)}
+            onClose={() => setDeleted(undefined)}
           />
         )}
     </section>

@@ -163,7 +163,8 @@ impl TerminalInteractionController {
         }
         match plan_file_drop(paths, pane.is_remote_machine()) {
             FileDropPlan::InsertLocalPaths { text, .. } => {
-                let _ = pane.send_text(&text);
+                // A paste, not typing: agents attach a dropped image only when its path is pasted.
+                let _ = pane.paste_text(&text);
                 Ok(DropOutcome {
                     mode: String::from("localPath"),
                     inserted_text: text,

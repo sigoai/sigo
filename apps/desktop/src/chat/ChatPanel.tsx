@@ -1,4 +1,4 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, computed, effect, type ScrollRef, signal, Text, View } from "nsh";
 
 import { CapsuleButton, Icon, type IconName, openLink, Scroll } from "../ui/index.ts";
 import type { ChatPanel as Panel, ChatPanelKey, ChatSpan } from "./chat-state.ts";
@@ -37,6 +37,12 @@ export function ChatPanel(props: ChatPanelProps) {
     line: props.panel().screen?.cursorLine ?? -1,
     column: props.panel().screen?.cursorColumn ?? -1,
   });
+  const scroll = signal<ScrollRef | null>(null);
+  // An agent asks at the end of its screen.
+  const id = computed(() => props.panel().id);
+  effect(() => {
+    if (id() !== "") scroll()?.scrollToEnd({ animated: false });
+  });
   return (
     <View
       testID="chat-panel"
@@ -58,6 +64,7 @@ export function ChatPanel(props: ChatPanelProps) {
       </If>
       <Scroll
         testID="chat-panel-screen"
+        ref={(view) => scroll.set(view)}
         class={props.whole ? "min-h-0 flex-1" : "max-h-[270px]"}
         contentClass={props.whole ? "min-h-full justify-end" : ""}
       >

@@ -22,7 +22,7 @@ What an agent asks, on top of the card of `ChatComposer` ([RequestCard](../../..
 ## States
 
 - `platform`: desk / ios / android
-- `requestMode`: options / longOptions / question / many / several / longList / permission / notSent / approval / approval-expired / approval-unavailable
+- `requestMode`: options / longOptions / question / many / several / longList / permission / longPermission / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 ## Props mapping
@@ -54,7 +54,7 @@ What an agent asks, on top of the card of `ChatComposer` ([RequestCard](../../..
 
 - The card is a `region` named `Waiting for reply`. Options that can be combined are `checkbox`es, the others `button`s.
 - No option has the focus at first. The arrows move to one, and only then does `Return` pick it (rule A6).
-- Numbers are shown only while they work (rule A6).
+- The numbers always show, at 55% while they do not work (rule A6, decision 0224). The name of an option has its key only while it works.
 
 ## Do not
 

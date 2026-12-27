@@ -3,7 +3,7 @@
 # Component · TaskActivity comments of a Task (TaskActivity)
 
 - Source: [TaskActivity.dc.html](../TaskActivity.dc.html)
-- Source hash: `sha256:d940098ccdf82da7`
+- Source hash: `sha256:a6bd4732bd36f588`
 - Page title: Component · TaskActivity comments of a Task
 - Group: Shared components
 - Preview size: 728 × 720
@@ -78,7 +78,7 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-float`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer-focus`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
@@ -231,6 +231,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button type=“button”
       - “Undo”
       - kbd “⌘Z”
+    - button aria-label=“Close message” type=“button”
+      - svg
 
 ## Copy
 
@@ -257,6 +259,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “People”
 - “Undo”
 - “⌘Z”
+- “Close message”
 
 ### Script (default data and state-switched copy)
 

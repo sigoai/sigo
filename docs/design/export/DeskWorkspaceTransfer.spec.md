@@ -3,7 +3,7 @@
 # Desktop · Transfer a Workspace (DeskWorkspaceTransfer)
 
 - Source: [DeskWorkspaceTransfer.dc.html](../DeskWorkspaceTransfer.dc.html)
-- Source hash: `sha256:0c38342cfb0ee09d`
+- Source hash: `sha256:aeb490c9fc822f64`
 - Page title: Desktop · Transfer a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -57,7 +57,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceTransfer` into `docs/des
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

@@ -3,7 +3,7 @@
 # Web · Public Explainer (WebExplainerPublic)
 
 - Source: [WebExplainerPublic.dc.html](../WebExplainerPublic.dc.html)
-- Source hash: `sha256:c6e2b2e41911ff5d`
+- Source hash: `sha256:e712251b43332f75`
 - Page title: Web - Public Explainer page
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -48,7 +48,7 @@ State screenshots (run `pnpm design:render WebExplainerPublic` into `docs/design
 
 ## Token
 
-`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-popover`
+`--elevation-composer-focus`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-popover`
 
 ## Structure
 
@@ -84,7 +84,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “Send report”
       - kbd “⌘⏎”
 - if `{{reported}}`
-  - div role=“status” “Thank you. We will look at it.”
+  - div role=“status”
+    - “Thank you. We will look at it.”
+    - button aria-label=“Close message” type=“button”
+      - svg
 
 ## Copy
 
@@ -101,6 +104,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Send report”
 - “⌘⏎”
 - “Thank you. We will look at it.”
+- “Close message”
 
 ### Script (default data and state-switched copy)
 

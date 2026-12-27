@@ -21,11 +21,10 @@ test("包边界拦截私有路径、反向依赖和领域层 React", () => {
   assert.equal(checkBoundary(root, web, "@sigo/access/contract"), null);
 });
 
-test("ADR-0093 release scripts may import the Desktop benchmark evidence contract", () => {
-  const script = resolve(root, "apps/desktop/scripts/publish-nsh-idle-gate.ts");
-  assert.equal(
+test("package scripts may not import repository tooling", () => {
+  const script = resolve(root, "apps/desktop/scripts/publish-nsh-update-lib.ts");
+  assert.ok(
     checkBoundary(root, script, "../../../tooling/bench/desktop-nsh/lib/release-evidence.ts"),
-    null,
   );
   assert.ok(checkBoundary(root, script, "../../../tooling/check/check.mjs"));
 });

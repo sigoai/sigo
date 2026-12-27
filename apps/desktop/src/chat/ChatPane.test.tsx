@@ -14,6 +14,7 @@ import {
   item,
   line,
   options,
+  panel,
   PHASE,
   reply,
   request,
@@ -136,6 +137,42 @@ test("a number that is typed answers nothing, and the words answer instead", asy
   expect(app.value(FIELD)).toBe("");
 });
 
+test("options keep their numbers and their place while the numbers do not work", async () => {
+  const { app } = await openChat([{ view: asking("longPermission") }]);
+  await app.waitFor("Yes, proceed");
+  await leaveField(app);
+  await app.waitFor("label:Yes, proceed, key 1");
+  const left = app.layout("text:Yes, proceed")?.x;
+  await app.type(FIELD, "x");
+  await app.waitUntil(() => !app.shows("label:Yes, proceed, key 1"));
+  expect(app.shows("text:1")).toBe(true);
+  expect(app.layout("text:Yes, proceed")?.x).toBe(left);
+});
+
+test("the numbers of a question work in a chat that opened before it was read", async () => {
+  const loading = { rows: [], view: view(null, { connection: "waiting" }) };
+  const { app, done } = await openChat([loading, { view: asking("options") }]);
+  await app.wait(READ);
+  await app.keyboard.press("cmd+shift+g");
+  await app.waitFor("label:Mark as unverified, key 1");
+  await app.wait(READ);
+  await app.keyboard.press("2");
+  await app.waitUntil(() => done().length === 1);
+  expect(app.value(FIELD)).toBe("");
+});
+
+test("a question leaves the keyboard to words that were typed while the chat opened", async () => {
+  const loading = { rows: [], view: view(null, { connection: "waiting" }) };
+  const { app, done } = await openChat([loading, { view: asking("options") }]);
+  await app.type(FIELD, "x");
+  await app.keyboard.press("cmd+shift+g");
+  await app.waitFor("id:chat-request-card");
+  await app.wait(READ);
+  await app.keyboard.press("2");
+  expect(done()).toEqual([]);
+  expect(app.shows("label:Mark as unverified, key 1")).toBe(false);
+});
+
 test("questions come one by one, go back, and are answered together", async () => {
   const { app, done } = await openChat([{ view: asking("several") }]);
   expect(app.shows("Question 1 of 2")).toBe(true);
@@ -182,6 +219,29 @@ test("an answer from another device says where and what, and one from here says 
   expect(app.shows("Yes")).toBe(true);
   await app.press("Go on");
   expect(app.shows("Answered on iPhone")).toBe(false);
+});
+
+test("a long screen of the agent opens at its end, where it asks", async () => {
+  const lines = Array.from({ length: 40 }, (_, at) => `line ${at}`);
+  const { app } = await openChat([
+    { view: view(status(PHASE.panel(panel([...lines, "Send input?"])))) },
+  ]);
+  await app.waitFor("Send input?");
+  const box = app.layout("chat-panel-screen");
+  const end = app.layout("text:Send input?");
+  if (!box || !end) throw new Error("the screen is not laid out");
+  expect(end.y).toBeGreaterThan(box.y);
+  expect(end.y + end.height <= box.y + box.height).toBe(true);
+});
+
+test("a message stands above the work it began, and one sent during it below", async () => {
+  const message = (id: string, at: number) => ({ id, text: `message ${id}`, images: [], at });
+  const sent = [message("s1", NOW - 66_000), message("s2", NOW - 1000)];
+  const { app } = await openChat([{ view: { ...WORKING, sent } }]);
+  await app.waitFor("message s2");
+  const top = (selector: string) => app.layout(selector)?.y ?? Number.NaN;
+  expect(top("chat-sent-s1")).toBeLessThan(top("chat-now"));
+  expect(top("chat-now")).toBeLessThan(top("chat-sent-s2"));
 });
 
 test("the agent's own screen takes its keys and the words that are typed", async () => {

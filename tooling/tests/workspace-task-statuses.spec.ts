@@ -134,6 +134,8 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
       .poll(async () => (await readTask(fixture, second)).statusId)
       .toBe("status_accepted");
     await expect(notice).toContainText("Status changed on 2 Tasks");
+    // A picker that is still closing takes the Escape that should clear the selection.
+    await expect(bulkMenu).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(bar).toHaveCount(0);
   } finally {

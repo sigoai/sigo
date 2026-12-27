@@ -13,6 +13,7 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../shell/fixture-snapshots.ts";
+import { FILES_WIDTH } from "../shell/narrow-window.ts";
 import { NO_RIGHT_PANEL } from "../shortcuts/index.ts";
 import { Button, ToastViewport } from "../ui/index.ts";
 import { makeFixtureFilePeekSlice, makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
@@ -70,6 +71,9 @@ mount(() => (
     </View>
     <DeskRightRailHost
       mode={() => "inline"}
+      width={() => FILES_WIDTH}
+      maxWidth={() => FILES_WIDTH}
+      onResize={() => undefined}
       pageLeft={() => 0}
       onClose={() => {}}
       {...(slot && { slot })}

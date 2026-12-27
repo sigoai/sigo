@@ -60,8 +60,10 @@ body{margin:0}
 .xs-dialog p{margin:6px 0 0;color:var(--fg-muted)}
 .xs-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
 /* One notice at the bottom center: a sentence and at most one button (rule M8) */
-.xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
-.xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;min-height:36px;box-sizing:border-box;padding:4px 4px 4px 16px;border-radius:var(--radius-capsule);background:var(--surface-popover);box-shadow:var(--elevation-composer-focus);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.xs-toast button{height:28px;flex:none;display:flex;align-items:center;gap:6px;margin:0;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:500;white-space:nowrap}
+.xs-toast button.x{width:28px;justify-content:center;padding:0;color:var(--fg-muted)}
+.xs-toast kbd{font:inherit;font-size:11px;font-weight:400;color:var(--fg-subtle)}
 /* An agent asks or has something to show: a card at the bottom of its own pane, one look for every such card (rule M7) */
 .xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
 .xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}

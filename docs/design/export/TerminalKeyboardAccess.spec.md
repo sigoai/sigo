@@ -3,7 +3,7 @@
 # Web · Terminal keyboard entry and exit (TerminalKeyboardAccess)
 
 - Source: [TerminalKeyboardAccess.dc.html](../TerminalKeyboardAccess.dc.html)
-- Source hash: `sha256:b4438a39dc6b80a2`
+- Source hash: `sha256:2181c793ed24ca44`
 - Page title: Desktop · Leave a terminal by keyboard
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -41,7 +41,7 @@ State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/de
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-on-popover`, `--font-sans`, `--line-focus`, `--line-overlay`, `--radius-card`, `--surface-ground`, `--surface-popover`
+`--elevation-composer-focus`, `--fg`, `--fg-on-popover`, `--font-sans`, `--line-focus`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

@@ -88,7 +88,8 @@ fn main() -> ExitCode {
         "tooling/ghostty/ghostty.ts",
         "tooling/ghostty/patches/search-case-sensitive.patch",
         "tooling/ghostty/patches/wasm-output-cwd.patch",
-        "tooling/ghostty/patches/macos-sigo-vt.patch",
+        "tooling/ghostty/patches/sigo-vt.patch",
+        "tooling/ghostty/zig/sigo_vt.zig",
     ] {
         println!("cargo:rerun-if-changed={}", root.join(rel).display());
     }

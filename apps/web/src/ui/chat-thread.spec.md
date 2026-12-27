@@ -65,4 +65,4 @@ Connection and access: `failed` shows `This conversation did not load`, ten seco
 ## Deviations
 
 - A queued message has no `Take back`: `ChatService` has no call for it.
-- The numbers of the options show only while they work, with the focus on the card (rule A6).
+- The numbers of the options always show, and are fainter while they do not work, without the focus on the card (rule A6).

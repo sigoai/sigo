@@ -1,34 +1,35 @@
-//! Sigo 的 wasm 扩展（SIGO-283，ADR-0028）：编进 wasm 版 libghostty-vt，只用库自己的 C API。
+//! Sigo's extension to libghostty-vt (ADR-0028, ADR-0087), compiled into the native library and the browser wasm module.
 //!
-//! - 按行打包导出屏幕：每格 4 个 u32（码位、前景、背景、样式），每行一段附加区（多码位字素、超链接），
-//!   逐格读取留在 wasm 内部，JS 一次拷走脏行，避免逐格跨边界。
-//! - 回调（响铃、标题、OSC 52 写剪贴板）写进本终端的事件缓冲，JS 写完后取走。
-//! - write_pty keeps only kitty graphics answers (`ESC _ G ... ESC \`, SIGO-353) in a per-terminal answer buffer that JS drains after
-//!   every write; core answers every other query (DA, DSR, sizes), so all other local answers are dropped.
-//! - 历史读取与搜索也在这里完成坐标换算，JS 只收打包好的结果。
-//! - kitty 图片（SIGO-304）：只收直接传输，PNG 由 wuffs 在 wasm 里解码；每次读屏顺带打包放置（见下），像素按需取。
+//! Exports a compact packed-buffer C ABI alongside Ghostty's own C API:
+//! - Row-packed screen capture, so dirty rows cross the FFI or wasm boundary in bulk instead of cell by cell.
+//! - Event buffer for terminal callbacks (bell, title, OSC 52 clipboard write).
+//! - Answer buffer that keeps only Kitty graphics answers (`ESC _ G ... ESC \`): herdr-core answers every other query
+//!   (DA, DSR, sizes).
+//! - Scrollback history reader and case-sensitive or case-insensitive search.
+//! - Kitty graphics: placement packing and RGBA pixel readback (PNG decodes through the bundled wuffs module).
+//! - `sigo_vt_abi_info`, so Rust FFI tests check constants and C struct layouts against the compiled library.
 //!
-//! 打包格式（与 `src/layout.ts` 一致，改动两边同步）：
-//! - 码位：首码位，空格子为 0。
-//! - 颜色：bit 24–25 为来源（0 默认、1 调色板、2 真彩色），低 24 位为序号或 0xRRGGBB。
-//! - 样式：bit 0–7 粗体/斜体/下划线/删除线/反显/隐藏/闪烁/暗淡；bit 8–9 宽度（0 窄、1 宽、2 宽字尾格、
-//!   3 行尾占位）；bit 10 有超链接；bit 11 有附加码位；bit 12 上划线；bit 13–15 下划线样式。
-//! - 行附加区：word0 低 30 位为已用 word 数（不含 word0），bit 31 表示放不下而丢弃过记录，bit 30 表示本行
-//!   软换行（下一行是它的延续）；
-//!   记录 = [kind<<24 | len, x | x_end<<16, payload...]。kind 1 字素：len 个附加码位；
-//!   Kind 2 stores a hyperlink URI and kind 3 stores an output directory URI, each as len UTF-8 bytes across x..x_end (inclusive).
-//! - kitty 放置：每个 PLACEMENT_WORDS 个 u32，字段顺序见 `Placement` 常量（与 `src/layout.ts` 的 `PLACEMENT` 一致）；
-//!   行以当前屏幕首行为 0，滚进历史的放置为负。像素尺寸按 resize 给的格子像素换算。
+//! Packed format (`packages/terminal-engine/src/layout.ts`, `sigo-vt-sys`, and `sigo-terminal-renderer` read it; change them together):
+//! - Cell: codepoint (0 when empty), foreground, background, style.
+//! - Color: bits 24-25 are the source (0 default, 1 palette, 2 truecolor); the low 24 bits are the index or 0xRRGGBB.
+//! - Style: bits 0-7 bold, italic, underline, strikethrough, inverse, invisible, blink, faint; bits 8-9 width (0 narrow, 1 wide,
+//!   2 wide spacer tail, 3 end-of-line spacer); bit 10 hyperlink; bit 11 extra codepoints; bit 12 overline; bits 13-15 underline style.
+//! - Row extras: the low 30 bits of word 0 count the used words after it; bit 31 means records were dropped for lack of space; bit 30
+//!   means the row soft-wraps into the next one. Records are `[kind << 24 | len, x | x_end << 16, payload...]`: kind 1 holds `len` extra
+//!   codepoints; kinds 2 and 3 hold a hyperlink or output directory URI of `len` UTF-8 bytes for columns `x..=x_end`.
+//! - Kitty placement: PLACEMENT_WORDS words in the order of `Placement`. Row 0 is the first active row; history rows are negative.
+//!   Pixel sizes follow the cell size given to `sigo_vt_resize`.
 
 const std = @import("std");
 const terminal = @import("terminal/main.zig");
 const build_options = @import("terminal_options");
 const kitty_storage = @import("terminal/kitty/graphics_storage.zig");
 const KittyImage = @import("terminal/kitty/graphics_image.zig").Image;
+const kitty_unicode = @import("terminal/kitty/graphics_unicode.zig");
 const c = terminal.c_api;
 const lib = @import("terminal/lib.zig");
 
-const alloc = std.heap.wasm_allocator;
+const alloc = lib.alloc.default(null);
 
 pub const CELL_WORDS: u32 = 4;
 pub const EXTRA_WORDS: u32 = 256;
@@ -39,17 +40,17 @@ const TRUNCATED_BIT: u32 = 0x8000_0000;
 const MAX_URI: usize = 2048;
 const MAX_EVENTS: usize = 4 << 20;
 const MAX_CLIPBOARD: usize = 1 << 20;
-/// Largest single kitty answer kept (the library encodes them into a 1 KiB buffer).
+/// Largest single Kitty answer retained (libghostty encodes answers into a 1 KiB buffer).
 const MAX_ANSWER: usize = 4 << 10;
-/// Pending answer bytes per terminal before newer answers are dropped (JS drains after every write).
+/// Pending answer bytes per terminal before newer answers are dropped.
 const MAX_ANSWERS: usize = 64 << 10;
 
-/// 每个终端的 kitty 图片存储上限（字节）；超出时库按 LRU 淘汰未放置的图片。
+/// Per-terminal Kitty image storage cap in bytes; Ghostty evicts unplaced images LRU beyond this cap.
 const KITTY_STORAGE_LIMIT: u64 = 64 << 20;
 pub const MAX_PLACEMENTS: u32 = 64;
 pub const PLACEMENT_WORDS: u32 = 16;
 
-/// 放置字段（与 `src/layout.ts` 的 `PLACEMENT` 一致）。
+/// Packed placement field offsets (must match `sigo-vt-sys` and `sigo-terminal-renderer`).
 const Placement = struct {
     const image = 0;
     const generation = 1;
@@ -64,16 +65,16 @@ const Placement = struct {
     const source_width = 10;
     const source_height = 11;
     const z = 12;
-    const grid_rows = 13;
+    const cell_scaled = 13;
     const image_width = 14;
     const image_height = 15;
 };
 
-/// 取像素时的元数据（与 `src/vt.ts` 一致）：导出宽高、原图宽高、图片 generation 低 32 位。
-const IMAGE_INFO_LEN = 5;
+/// Image readback metadata: exported width, exported height, original width, original height, generation low 32 bits.
+const IMAGE_INFO_LEN: u32 = 5;
 
-const INFO_LEN = 32;
-/// info 槽位（与 `src/layout.ts` 的 `INFO` 一致）。
+const INFO_LEN: u32 = 32;
+/// Packed info array slot indices (must match `sigo-vt-sys`).
 const Info = struct {
     const cols = 0;
     const rows = 1;
@@ -94,13 +95,13 @@ const Info = struct {
     const scrollback_trimmed = 16;
 };
 
-/// info.key_flags 的位：按键编码要看、但不是 DEC 模式的终端状态。
+/// Non-DEC key-encoding state bits exposed in `info[Info.key_flags]`.
 const KeyFlags = struct {
-    /// xterm modifyOtherKeys 第 2 级（CSI > 4 ; 2 m）。
+    /// xterm modifyOtherKeys level 2 (`CSI > 4 ; 2 m`).
     const modify_other_keys_2: u32 = 1;
 };
 
-/// 输入层与渲染需要的 DEC 私有模式，按位放进 info.modes（顺序与 `src/layout.ts` 的 `TRACKED_MODES` 一致）。
+/// DEC private modes packed into `info[Info.modes]` in bit order.
 const TRACKED_MODES = [_]u16{ 1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67, 1035, 1036, 1007 };
 
 const Event = struct {
@@ -108,6 +109,47 @@ const Event = struct {
     const title = 2;
     const clipboard = 3;
 };
+
+/// ABI metadata exported for Rust FFI layout verification tests.
+pub const SigoVtAbiInfo = extern struct {
+    struct_size: u32,
+    cell_words: u32,
+    extra_words: u32,
+    info_len: u32,
+    placement_words: u32,
+    max_placements: u32,
+    image_info_len: u32,
+    tracked_modes_len: u32,
+    scrollbar_size: u32,
+    scrollbar_align: u32,
+    scroll_viewport_size: u32,
+    scroll_viewport_align: u32,
+    mouse_encoder_size_size: u32,
+    mouse_encoder_size_align: u32,
+    mouse_position_size: u32,
+    mouse_position_align: u32,
+};
+
+export fn sigo_vt_abi_info(out: *SigoVtAbiInfo) callconv(.c) void {
+    out.* = .{
+        .struct_size = @sizeOf(SigoVtAbiInfo),
+        .cell_words = CELL_WORDS,
+        .extra_words = EXTRA_WORDS,
+        .info_len = INFO_LEN,
+        .placement_words = PLACEMENT_WORDS,
+        .max_placements = MAX_PLACEMENTS,
+        .image_info_len = IMAGE_INFO_LEN,
+        .tracked_modes_len = TRACKED_MODES.len,
+        .scrollbar_size = @sizeOf(c.terminal.TerminalScrollbar),
+        .scrollbar_align = @alignOf(c.terminal.TerminalScrollbar),
+        .scroll_viewport_size = @sizeOf(c.terminal.ScrollViewport),
+        .scroll_viewport_align = @alignOf(c.terminal.ScrollViewport),
+        .mouse_encoder_size_size = @sizeOf(c.mouse_encode.Size),
+        .mouse_encoder_size_align = @alignOf(c.mouse_encode.Size),
+        .mouse_position_size = @sizeOf(c.mouse_event.Position),
+        .mouse_position_align = @alignOf(c.mouse_event.Position),
+    };
+}
 
 const Pack = struct {
     state: c.render.RenderState = null,
@@ -160,6 +202,9 @@ const Pack = struct {
         if (self.cell_buf.len > 0) alloc.free(self.cell_buf);
         if (self.extra_buf.len > 0) alloc.free(self.extra_buf);
         if (self.dirty.len > 0) alloc.free(self.dirty);
+        @memset(cell_buf, 0);
+        @memset(extra_buf, 0);
+        @memset(dirty, 0);
         self.cell_buf = cell_buf;
         self.extra_buf = extra_buf;
         self.dirty = dirty;
@@ -178,7 +223,7 @@ const Term = struct {
     scrollback: u32 = 0,
     /// Maximum scrollback page memory in bytes (0 disables scrollback).
     scrollback_bytes: u32 = 0,
-    /// Tracked pin at row 0 of the primary screen's PageList; Ghostty marks it `garbage = true` on byte- or line-cap eviction.
+    /// Tracked pin at row 0 of the primary screen's PageList; Ghostty marks it `garbage = true` on eviction.
     oldest_pin: ?*terminal.Pin = null,
     scrollback_trimmed: bool = false,
     events: []u8 = &.{},
@@ -229,7 +274,7 @@ fn termOf(userdata: ?*anyopaque) ?*Term {
     return @ptrCast(@alignCast(ptr));
 }
 
-/// Whether `data` is one complete kitty graphics answer: `ESC _ G ... ESC \`.
+/// Whether `data` is one complete Kitty graphics answer: `ESC _ G ... ESC \`.
 fn isKittyAnswer(data: []const u8) bool {
     return data.len >= 5 and data.len <= MAX_ANSWER and
         std.mem.startsWith(u8, data, "\x1b_G") and std.mem.endsWith(u8, data, "\x1b\\");
@@ -377,7 +422,7 @@ fn onClipboardWrite(_: c.terminal.Terminal, userdata: ?*anyopaque, write: *const
     write.reply(write, &reply);
 }
 
-/// PNG 解码（kitty 图片 f=100）：与库自带的 wuffs 实现相同，`.lib` 产物默认不装，这里装上。
+/// PNG decoder for Kitty graphics (`f=100`) using the bundled wuffs module.
 fn decodePng(a: std.mem.Allocator, data: []const u8) terminal.sys.DecodeError!terminal.sys.Image {
     const wuffs = @import("wuffs");
     const result = wuffs.png.decode(a, data) catch |err| switch (err) {
@@ -394,7 +439,7 @@ export fn sigo_vt_new(
     scrollback: u32,
     scrollback_bytes: u32,
     track_output_cwd: bool,
-) ?*Term {
+) callconv(.c) ?*Term {
     terminal.sys.decode_png = &decodePng;
     const t = alloc.create(Term) catch return null;
     t.* = .{};
@@ -413,7 +458,7 @@ export fn sigo_vt_new(
     _ = c.terminal.set(t.raw, .reset, @ptrCast(&onReset));
     _ = c.terminal.set(t.raw, .title_changed, @ptrCast(&onTitle));
     _ = c.terminal.set(t.raw, .clipboard_write, @ptrCast(&onClipboardWrite));
-    // 只收直接传输：文件、临时文件、共享内存都指向写程序那台机器的文件系统，浏览器里读不到也不该读。
+    // Direct transmission only: file, temp-file, and shm media belong to the remote host filesystem.
     const off = false;
     _ = c.terminal.set(t.raw, .kitty_image_storage_limit, @ptrCast(&KITTY_STORAGE_LIMIT));
     _ = c.terminal.set(t.raw, .kitty_image_medium_file, @ptrCast(&off));
@@ -423,7 +468,7 @@ export fn sigo_vt_new(
     return t;
 }
 
-export fn sigo_vt_free(t: *Term) void {
+export fn sigo_vt_free(t: *Term) callconv(.c) void {
     untrackOldestPin(t);
     if (t.search != null) c.search.free(t.search);
     if (t.raw != null) c.terminal.free(t.raw);
@@ -436,9 +481,9 @@ export fn sigo_vt_free(t: *Term) void {
 }
 
 /// Configure dual scrollback caps (lines and bytes).
-/// Ghostty prunes scrollback by whole pages, so when scrollback is enabled we add one standard page of line slack
-/// (scaled to the current column count) while enforcing the explicit byte cap simultaneously.
-export fn sigo_vt_set_scrollback(t: *Term, lines: u32, max_bytes: u32) void {
+/// Ghostty prunes scrollback by whole pages, so the line limit gets one standard page of slack (scaled to the column count) while the
+/// byte limit applies as given.
+export fn sigo_vt_set_scrollback(t: *Term, lines: u32, max_bytes: u32) callconv(.c) void {
     t.scrollback = lines;
     t.scrollback_bytes = max_bytes;
     applyScrollback(t);
@@ -462,11 +507,11 @@ fn applyScrollback(t: *Term) void {
     _ = c.terminal.set(t.raw, .scrollback_max_lines, @ptrCast(&max_lines));
 }
 
-export fn sigo_vt_raw(t: *Term) c.terminal.Terminal {
+export fn sigo_vt_raw(t: *Term) callconv(.c) c.terminal.Terminal {
     return t.raw;
 }
 
-export fn sigo_vt_write(t: *Term, ptr: [*]const u8, len: usize) void {
+export fn sigo_vt_write(t: *Term, ptr: [*]const u8, len: usize) callconv(.c) void {
     if (len == 0) return;
     if (t.oldest_pin == null) syncPrimaryTrim(t);
     var data = ptr[0..len];
@@ -479,7 +524,7 @@ export fn sigo_vt_write(t: *Term, ptr: [*]const u8, len: usize) void {
                 if (consumed >= data.len) return;
                 data = data[consumed..];
             },
-            // The whole slice was consumed without reaching ground (e.g. the middle of a long kitty APC payload).
+            // The whole slice was consumed without reaching ground (e.g. mid-sequence Kitty APC payload).
             // Feeding it again would duplicate the bytes inside the unfinished sequence.
             .no_value => {
                 syncPrimaryTrim(t);
@@ -506,44 +551,44 @@ export fn sigo_vt_write(t: *Term, ptr: [*]const u8, len: usize) void {
     }
 }
 
-/// `cell_width` / `cell_height`：格子的设备像素（0 为未知）；kitty 放置按它换算占几格、画多大。
-export fn sigo_vt_resize(t: *Term, cols: u16, rows: u16, cell_width: u32, cell_height: u32) bool {
+/// Resize terminal grid and update device-pixel cell dimensions used for Kitty graphics placement sizing.
+export fn sigo_vt_resize(t: *Term, cols: u16, rows: u16, cell_width: u32, cell_height: u32) callconv(.c) bool {
     const ok = c.terminal.resize(t.raw, @max(cols, 1), @max(rows, 1), cell_width, cell_height) == .success;
     applyScrollback(t);
     syncPrimaryTrim(t);
     return ok;
 }
 
-export fn sigo_vt_info(t: *Term) [*]u32 {
+export fn sigo_vt_info(t: *Term) callconv(.c) [*]u32 {
     return &t.info;
 }
 
-export fn sigo_vt_events(t: *Term) [*]u8 {
+export fn sigo_vt_events(t: *Term) callconv(.c) [*]u8 {
     return t.events.ptr;
 }
 
-export fn sigo_vt_events_len(t: *Term) usize {
+export fn sigo_vt_events_len(t: *Term) callconv(.c) usize {
     return t.events_len;
 }
 
-export fn sigo_vt_events_clear(t: *Term) void {
+export fn sigo_vt_events_clear(t: *Term) callconv(.c) void {
     t.events_len = 0;
 }
 
-export fn sigo_vt_answers(t: *Term) [*]u8 {
+export fn sigo_vt_answers(t: *Term) callconv(.c) [*]u8 {
     return t.answers.ptr;
 }
 
-export fn sigo_vt_answers_len(t: *Term) usize {
+export fn sigo_vt_answers_len(t: *Term) callconv(.c) usize {
     return t.answers_len;
 }
 
-export fn sigo_vt_answers_clear(t: *Term) void {
+export fn sigo_vt_answers_clear(t: *Term) callconv(.c) void {
     t.answers_len = 0;
 }
 
-/// 0 格子、1 行附加区、2 行脏位（每行 1 字节）。`history` 为真时取历史读取的缓冲。
-export fn sigo_vt_buffer(t: *Term, which: u32, history: bool) usize {
+/// Buffer address selector: 0 = cells, 1 = row extras, 2 = row dirty flags.
+export fn sigo_vt_buffer(t: *Term, which: u32, history: bool) callconv(.c) usize {
     const pack = if (history) &t.history else &t.screen;
     return switch (which) {
         0 => @intFromPtr(pack.cell_buf.ptr),
@@ -566,7 +611,6 @@ fn pushExtra(extra: []u32, kind: u32, x: u32, x_end: u32, len: u32, payload_word
     extra[0] = (extra[0] & ~USED_MASK) | @as(u32, @intCast(used + need));
 }
 
-/// 当前行的超链接目标写进 `t.uri`，返回字节数；没有或读失败为 0。
 fn linkAt(t: *Term, x: u32, y: u32) usize {
     var ref: c.grid_ref.CGridRef = .{};
     if (c.terminal.grid_ref(t.raw, .{ .tag = .viewport, .value = .{ .viewport = .{ .x = @intCast(x), .y = y } } }, &ref) != .success) return 0;
@@ -590,7 +634,6 @@ fn appendDirectories(extra: []u32, directories: []const u32) void {
     const used = extra[0] & USED_MASK;
     const directory_words = directories[0] & USED_MASK;
     if (used + directory_words >= extra.len or directories[0] & TRUNCATED_BIT != 0) {
-        // Leave the entire row's cwd unknown and keep the ordinary extras intact.
         return;
     }
     if (directory_words == 0) return;
@@ -606,17 +649,16 @@ fn styleColor(color: terminal.Style.Color) u32 {
     };
 }
 
-/// 把行迭代器当前所在行打包到第 `y` 行的位置。
+/// Pack the current iterator row into `pack` at row index `y`.
 ///
-/// 热路径：整屏 240×70 每批都可能全脏，逐格走 C API（每格七八次调用）每批要几毫秒。这里直接读 render_state
-/// 已经解析好的格子、样式与字素切片（row_get(.cells) 填好的 RowCells），与 C API 的 row_cells_get 读同一份
-/// 数据，只是省掉逐格分派。依赖锁定提交的内部结构，升级 Ghostty 时由 core-parity / vt 测试兜底。
+/// Hot path: it reads the cells, styles, and grapheme slices that the render state already resolved instead of making several C API
+/// calls per cell. That depends on internals of the pinned Ghostty commit, which the VT tests cover on an upgrade.
 fn packRow(t: *Term, pack: *Pack, y: u32, viewport_y: u32) void {
     const cols = pack.cols;
     const out = pack.cell_buf[y * cols * CELL_WORDS ..][0 .. cols * CELL_WORDS];
     const extra = pack.extra_buf[y * EXTRA_WORDS ..][0..EXTRA_WORDS];
     @memset(out, 0);
-    extra[0] = 0;
+    @memset(extra, 0);
     var directories: [EXTRA_WORDS]u32 = undefined;
     directories[0] = 0;
     var row: c.row.CRow = 0;
@@ -650,7 +692,6 @@ fn packRow(t: *Term, pack: *Pack, y: u32, viewport_y: u32) void {
             o[1] = styleColor(style.fg_color);
             bg = styleColor(style.bg_color);
         }
-        // 只有底色、没有文字的格子（带底色擦除）把颜色记在格子内容里。
         switch (cell.content_tag) {
             .bg_color_palette => bg = (1 << 24) | @as(u32, cell.content.color_palette.data),
             .bg_color_rgb => {
@@ -660,6 +701,17 @@ fn packRow(t: *Term, pack: *Pack, y: u32, viewport_y: u32) void {
             else => {},
         }
         o[2] = bg;
+
+        // Kitty placeholder cells only position an image: colors and diacritics encode ids, so nothing but the background is text.
+        if (cell.codepoint() == kitty_unicode.placeholder) {
+            o[1] = 0;
+            o[3] = @as(u32, @intFromEnum(cell.wide)) << 8;
+            if (link_len > 0) {
+                flushLink(t, extra, &directories, link_start, x - 1, link_len);
+                link_len = 0;
+            }
+            continue;
+        }
 
         if (cell.wide != .spacer_tail and cell.wide != .spacer_head and cell.hasText()) {
             o[0] = cell.codepoint();
@@ -723,7 +775,6 @@ fn fillInfo(t: *Term, cols: u32, rows: u32) void {
     var kitty: u8 = 0;
     _ = c.terminal.get(t.raw, .kitty_keyboard_flags, @ptrCast(&kitty));
     t.info[Info.kitty] = kitty;
-    // modifyOtherKeys 不是 DEC 模式，C API 没有读口；与库自己的 key encoder（fromTerminal）读同一个字段。
     var key_flags: u32 = 0;
     if (t.raw) |wrapper| {
         if (wrapper.terminal.flags.modify_other_keys_2) key_flags |= KeyFlags.modify_other_keys_2;
@@ -738,8 +789,9 @@ fn fillInfo(t: *Term, cols: u32, rows: u32) void {
     t.info[Info.scrollback_trimmed] = @intFromBool(t.scrollback_trimmed);
 }
 
-/// 读一次屏幕：`force_full` 时整屏，否则只打包脏行。返回打包的行数（info.dirty_rows），-1 为内存不足。
-export fn sigo_vt_capture(t: *Term, force_full: bool) i32 {
+/// Capture the visible viewport: all rows when `force_full`, otherwise dirty rows only.
+/// Returns the packed row count, or -1 on allocation failure.
+export fn sigo_vt_capture(t: *Term, force_full: bool) callconv(.c) i32 {
     const pack = &t.screen;
     if (c.render.update(pack.state, t.raw) != .success) return -1;
     var cols: u16 = 0;
@@ -781,14 +833,13 @@ export fn sigo_vt_capture(t: *Term, force_full: bool) i32 {
     return @intCast(count);
 }
 
-export fn sigo_vt_has_history_state(t: *Term) bool {
+export fn sigo_vt_has_history_state(t: *Term) callconv(.c) bool {
     return t.history.isReady();
 }
 
-/// Pack up to one screen of scrollback rows starting at `start` (0 = oldest) into the history buffer and return the packed row count.
-/// The history RenderState is lazily allocated on the first non-empty scrollback read. Both RenderStates share terminal dirty flags,
-/// so pending screen dirty rows are absorbed into `t.screen` before scrolling the viewport, and scroll-back dirty flags are absorbed into `t.history`.
-export fn sigo_vt_history(t: *Term, start: u32, count: u32) i32 {
+/// Pack up to one screen of scrollback rows starting at `start` (0 = oldest) into the history buffer. Both render states share the
+/// terminal's dirty flags, so pending screen changes go into `t.screen` before the viewport scrolls.
+export fn sigo_vt_history(t: *Term, start: u32, count: u32) callconv(.c) i32 {
     var total: usize = 0;
     _ = c.terminal.get(t.raw, .scrollback_rows, @ptrCast(&total));
     if (start >= total or count == 0) return 0;
@@ -802,6 +853,8 @@ export fn sigo_vt_history(t: *Term, start: u32, count: u32) i32 {
     if (!pack.ensure(cols, rows)) return -1;
     _ = c.render.update(t.screen.state, t.raw);
     t.info[Info.history_cols] = cols;
+    var saved_scrollbar: c.terminal.TerminalScrollbar = .{ .total = 0, .offset = 0, .len = 0 };
+    const had_scrollbar = c.terminal.get(t.raw, .scrollbar, @ptrCast(&saved_scrollbar)) == .success;
     c.terminal.scroll_viewport(t.raw, .{ .tag = .row, .value = .{ .row = start } });
     var n: u32 = 0;
     if (c.render.update(pack.state, t.raw) == .success) {
@@ -810,15 +863,19 @@ export fn sigo_vt_history(t: *Term, start: u32, count: u32) i32 {
             packRow(t, pack, n, n);
         }
     }
-    c.terminal.scroll_viewport(t.raw, .{ .tag = .bottom, .value = .{ .bottom = {} } });
+    if (had_scrollbar and saved_scrollbar.offset + saved_scrollbar.len < saved_scrollbar.total) {
+        c.terminal.scroll_viewport(t.raw, .{ .tag = .row, .value = .{ .row = @intCast(saved_scrollbar.offset) } });
+    } else {
+        c.terminal.scroll_viewport(t.raw, .{ .tag = .bottom, .value = .{ .bottom = {} } });
+    }
     _ = c.render.update(pack.state, t.raw);
     _ = c.render.clean(pack.state);
     return @intCast(n);
 }
 
-/// 搜索：`needle` 为空时清除。匹配按整屏坐标写进 `out`（每个 4 个 u32：起点行、起点列、终点行、终点列，
-/// 最多 `cap` 个），返回匹配总数；失败为 -1。
-export fn sigo_vt_search(t: *Term, needle: [*]const u8, len: usize, case_sensitive: bool, out: [*]u32, cap: u32) i32 {
+/// Search screen and scrollback; empty `needle` clears the active search.
+/// Writes up to `cap` matches as 4 u32s `(start_row, start_col, end_row, end_col)` in screen coordinates.
+export fn sigo_vt_search(t: *Term, needle: [*]const u8, len: usize, case_sensitive: bool, out: [*]u32, cap: u32) callconv(.c) i32 {
     if (t.search == null and c.search.new(null, &t.search, t.raw) != .success) return -1;
     if (len == 0) {
         _ = c.search.set(t.search, .needle, null);
@@ -857,15 +914,15 @@ export fn sigo_vt_search(t: *Term, needle: [*]const u8, len: usize, case_sensiti
     return @intCast(@min(total, std.math.maxInt(i32)));
 }
 
-export fn sigo_vt_placements(t: *Term) [*]u32 {
+export fn sigo_vt_placements(t: *Term) callconv(.c) [*]u32 {
     return &t.placements;
 }
 
-export fn sigo_vt_image_info(t: *Term) [*]u32 {
+export fn sigo_vt_image_info(t: *Term) callconv(.c) [*]u32 {
     return &t.image_info;
 }
 
-/// 放置的起点：钉在格子上的直接用，相对放置沿父链找到根再加偏移；虚拟放置（Unicode 占位符）没有位置。
+/// Where a placement starts. Virtual placements have no position of their own: placeholder cells show them.
 const Origin = struct { pin: *const terminal.Pin, col: i32 = 0, row: i32 = 0 };
 
 fn placementOrigin(storage: *const kitty_storage.ImageStorage, p: *const kitty_storage.ImageStorage.Placement) ?Origin {
@@ -882,8 +939,67 @@ fn placementOrigin(storage: *const kitty_storage.ImageStorage, p: *const kitty_s
     };
 }
 
-/// 把当前屏幕与历史里的放置打包进 `t.placements`，返回个数。超出 MAX_PLACEMENTS 时留离屏幕底部最近的。
-/// 行相对当前屏幕（active）首行：本地 VT 的视口平时就在底部，历史读取结束也会滚回底部。
+/// One placement ready to pack; `row` is relative to the first active screen row (negative in history).
+const PackedPlacement = struct {
+    image: *const KittyImage,
+    col: i32,
+    row: i64,
+    x_offset: u32,
+    y_offset: u32,
+    width: u32,
+    height: u32,
+    source_x: u32,
+    source_y: u32,
+    source_width: u32,
+    source_height: u32,
+    z: i32,
+    /// Pixel fields stretch with the painted cell (placements over placeholder cells).
+    cell_scaled: bool,
+};
+
+/// Fills `t.placements`; beyond MAX_PLACEMENTS the ones closest to the screen bottom are kept.
+const PlacementPacker = struct {
+    t: *Term,
+    len: u32 = 0,
+
+    fn rowAt(self: *const PlacementPacker, slot: u32) i32 {
+        return @bitCast(self.t.placements[slot * PLACEMENT_WORDS + Placement.row]);
+    }
+
+    fn push(self: *PlacementPacker, p: PackedPlacement) void {
+        const row: i32 = @intCast(std.math.clamp(p.row, std.math.minInt(i32), std.math.maxInt(i32)));
+        var slot = self.len;
+        if (self.len == MAX_PLACEMENTS) {
+            // Full: replace the topmost placement if the new one is lower.
+            slot = 0;
+            var i: u32 = 1;
+            while (i < MAX_PLACEMENTS) : (i += 1) {
+                if (self.rowAt(i) < self.rowAt(slot)) slot = i;
+            }
+            if (row <= self.rowAt(slot)) return;
+        } else self.len += 1;
+        const o = self.t.placements[slot * PLACEMENT_WORDS ..][0..PLACEMENT_WORDS];
+        o[Placement.image] = p.image.id;
+        o[Placement.generation] = @truncate(p.image.generation);
+        o[Placement.col] = @bitCast(p.col);
+        o[Placement.row] = @bitCast(row);
+        o[Placement.x_offset] = p.x_offset;
+        o[Placement.y_offset] = p.y_offset;
+        o[Placement.width] = p.width;
+        o[Placement.height] = p.height;
+        o[Placement.source_x] = p.source_x;
+        o[Placement.source_y] = p.source_y;
+        o[Placement.source_width] = p.source_width;
+        o[Placement.source_height] = p.source_height;
+        o[Placement.z] = @bitCast(p.z);
+        o[Placement.cell_scaled] = @intFromBool(p.cell_scaled);
+        o[Placement.image_width] = p.image.width;
+        o[Placement.image_height] = p.image.height;
+    }
+};
+
+/// Pack the placements of the active screen and its history into `t.placements` and return their count.
+/// Rows count from the first active row wherever the viewport is scrolled.
 fn packPlacements(t: *Term) u32 {
     if (comptime !build_options.kitty_graphics) return 0;
     const wrapper = t.raw orelse return 0;
@@ -894,58 +1010,106 @@ fn packPlacements(t: *Term) u32 {
     const pages = &screen.pages;
     const top = pages.pointFromPin(.screen, pages.getTopLeft(.active)) orelse return 0;
     const top_y: i64 = @intCast(top.screen.y);
-    var n: u32 = 0;
+    var packer: PlacementPacker = .{ .t = t };
+    var has_virtual = false;
     var it = storage.placements.iterator();
     while (it.next()) |entry| {
         const p = entry.value_ptr;
+        if (p.location == .virtual) has_virtual = true;
         const image = storage.imageById(entry.key_ptr.image_id) orelse continue;
         const origin = placementOrigin(storage, p) orelse continue;
         if (origin.pin.garbage) continue;
         const at = pages.pointFromPin(.screen, origin.pin.*) orelse continue;
-        const row64 = @as(i64, @intCast(at.screen.y)) - top_y + origin.row;
-        const col64 = @as(i64, @intCast(at.screen.x)) + origin.col;
+        const row = @as(i64, @intCast(at.screen.y)) - top_y + origin.row;
+        const col = @as(i64, @intCast(at.screen.x)) + origin.col;
         const grid = p.gridSize(image, term);
-        // 整块在屏幕下方或左右之外的放置不画。
-        if (row64 >= term.rows or col64 >= term.cols or col64 + grid.cols <= 0) continue;
-        const row: i32 = @intCast(std.math.clamp(row64, std.math.minInt(i32), std.math.maxInt(i32)));
-        var slot = n;
-        if (n == MAX_PLACEMENTS) {
-            // 满了：替换行最靠上的那个（若新放置更靠下）。
-            var lowest: u32 = 0;
-            var i: u32 = 1;
-            while (i < MAX_PLACEMENTS) : (i += 1) {
-                if (@as(i32, @bitCast(t.placements[i * PLACEMENT_WORDS + Placement.row])) <
-                    @as(i32, @bitCast(t.placements[lowest * PLACEMENT_WORDS + Placement.row]))) lowest = i;
-            }
-            if (row <= @as(i32, @bitCast(t.placements[lowest * PLACEMENT_WORDS + Placement.row]))) continue;
-            slot = lowest;
-        } else n += 1;
+        // Skip placements entirely below or beside the screen.
+        if (row >= term.rows or col >= term.cols or col + grid.cols <= 0) continue;
         const size = p.pixelSize(image, term);
         const source = p.sourceRect(image);
-        const o = t.placements[slot * PLACEMENT_WORDS ..][0..PLACEMENT_WORDS];
-        o[Placement.image] = image.id;
-        o[Placement.generation] = @truncate(image.generation);
-        o[Placement.col] = @bitCast(@as(i32, @intCast(col64)));
-        o[Placement.row] = @bitCast(row);
-        o[Placement.x_offset] = p.x_offset;
-        o[Placement.y_offset] = p.y_offset;
-        o[Placement.width] = size.width;
-        o[Placement.height] = size.height;
-        o[Placement.source_x] = source.x;
-        o[Placement.source_y] = source.y;
-        o[Placement.source_width] = source.width;
-        o[Placement.source_height] = source.height;
-        o[Placement.z] = @bitCast(p.z);
-        o[Placement.grid_rows] = grid.rows;
-        o[Placement.image_width] = image.width;
-        o[Placement.image_height] = image.height;
+        packer.push(.{
+            .image = &image,
+            .col = @intCast(col),
+            .row = row,
+            .x_offset = p.x_offset,
+            .y_offset = p.y_offset,
+            .width = size.width,
+            .height = size.height,
+            .source_x = source.x,
+            .source_y = source.y,
+            .source_width = source.width,
+            .source_height = source.height,
+            .z = p.z,
+            .cell_scaled = false,
+        });
     }
-    return n;
+    if (has_virtual) packVirtualPlacements(&packer, term, top_y);
+    return packer.len;
 }
 
-/// 取图片 `id` 的像素，转成 8 位 RGBA（RGB、灰度在这里展开），超过 `max_side` 边长或 `max_bytes` 字节时按整数步长抽样缩小。
-/// 返回像素指针（`image_info[0] * image_info[1] * 4` 字节，下次调用前有效），没有这张图或内存不足为 0。
-export fn sigo_vt_image(t: *Term, id: u32, max_side: u32, max_bytes: u32) usize {
+/// Placeholder rows merged into one rectangle of cells; `y` is the screen row of its first line.
+const PlaceholderBlock = struct {
+    run: kitty_unicode.Placement,
+    y: i64,
+
+    /// Extend the block by `run` if it continues the same image columns on the next line.
+    fn append(self: *PlaceholderBlock, run: *const kitty_unicode.Placement, y: i64) bool {
+        const b = &self.run;
+        if (y != self.y + b.height or run.row != b.row + b.height or
+            run.pin.x != b.pin.x or run.col != b.col or run.width != b.width or
+            run.image_id != b.image_id or run.placement_id != b.placement_id) return false;
+        b.height += 1;
+        return true;
+    }
+};
+
+/// Pack virtual placements where Unicode placeholder cells show them. Ghostty yields one run per line; lines of the same image are
+/// merged first, so an image is one quad without seams between rows and takes one slot of MAX_PLACEMENTS.
+fn packVirtualPlacements(packer: *PlacementPacker, term: *terminal.Terminal, top_y: i64) void {
+    const cell_width = term.width_px / term.cols;
+    const cell_height = term.height_px / term.rows;
+    if (cell_width == 0 or cell_height == 0) return;
+    const screen = term.screens.active;
+    const pages = &screen.pages;
+    // Ring of the latest blocks: a block leaves once MAX_PLACEMENTS newer ones exist.
+    var blocks: [MAX_PLACEMENTS]PlaceholderBlock = undefined;
+    var count: usize = 0;
+    var it = kitty_unicode.placementIterator(pages.getTopLeft(.screen), null);
+    next: while (it.next()) |run| {
+        const at = pages.pointFromPin(.screen, run.pin) orelse continue;
+        const y: i64 = @intCast(at.screen.y);
+        for (blocks[0..@min(count, blocks.len)]) |*block| {
+            if (block.append(&run, y)) continue :next;
+        }
+        blocks[count % blocks.len] = .{ .run = run, .y = y };
+        count += 1;
+    }
+    for (blocks[0..@min(count, blocks.len)]) |*block| {
+        const run = &block.run;
+        const image = screen.kitty_images.imageById(run.image_id) orelse continue;
+        const placed = run.renderPlacement(&screen.kitty_images, &image, cell_width, cell_height) catch continue;
+        if (placed.dest_width == 0 or placed.dest_height == 0) continue;
+        packer.push(.{
+            .image = &image,
+            .col = run.pin.x,
+            .row = block.y - top_y,
+            .x_offset = placed.offset_x,
+            .y_offset = placed.offset_y,
+            .width = placed.dest_width,
+            .height = placed.dest_height,
+            .source_x = placed.source_x,
+            .source_y = placed.source_y,
+            .source_width = placed.source_width,
+            .source_height = placed.source_height,
+            // Placeholder cells hold no text; like Ghostty, ignore the placement's own z and stay under the cursor.
+            .z = -1,
+            .cell_scaled = true,
+        });
+    }
+}
+
+/// Export Kitty image `id` as straight-alpha 8-bit RGBA, downsampling by integer stride if exceeding `max_side` or `max_bytes`.
+export fn sigo_vt_image(t: *Term, id: u32, max_side: u32, max_bytes: u32) callconv(.c) usize {
     if (comptime !build_options.kitty_graphics) return 0;
     const wrapper = t.raw orelse return 0;
     const storage = &wrapper.terminal.screens.active.kitty_images;

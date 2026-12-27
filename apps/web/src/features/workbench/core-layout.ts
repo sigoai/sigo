@@ -270,6 +270,13 @@ export class CoreLayout {
     this.#startTimer(this.store.getState().notice);
   };
 
+  /** Closed by hand, a notice ends as it does after its time (decision 0223). */
+  readonly closeNotice = (): void => {
+    const { notice } = this.store.getState();
+    // What is being brought back must not end.
+    if (notice && this.#undoing === 0) this.#expire(notice.seq);
+  };
+
   #create(run: "shell" | AgentPreset, placement: TerminalPlacement): Promise<TabPlace> {
     return this.#serial(async () => {
       const id = crypto.randomUUID();

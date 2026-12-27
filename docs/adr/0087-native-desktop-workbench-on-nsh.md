@@ -104,6 +104,7 @@ Layer 4:
 - **One ghostty commit, one patch set per target.** Sigo, herdr-core, and Mobile build the same ghostty commit. Patches are per target (`wasm`, `ios`, `android`), and Desktop adds a `macos` target with its own list. No third-party ghostty fork is used.
   - The pin, the patches, and the Zig toolchain move from `packages/terminal-vt` to `tooling/ghostty`, because Mobile's native build and `sigo-vt-sys` both consume them after the wasm package is cut down.
   - Target differences are patches or build options. No build step rewrites sources with `sed` or scripts, as the PoC did.
+  - Sigo's own extension, `tooling/ghostty/zig/sigo_vt.zig`, is one source file for the `wasm` and `macos` targets. The build copies it next to `lib_vt.zig`, and `sigo-vt.patch` imports it.
   - `sigo-vt-sys` sets `links = "ghostty-vt"` and links the static library built for the Cargo target triple, cached by the pin's hash. A test checks the handwritten FFI against the adapter's exported symbols and struct layouts.
 
 ### 4. Terminal rendering and input

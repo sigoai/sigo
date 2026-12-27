@@ -20,16 +20,16 @@ function showNotice(layout: CoreLayout, environmentId: string, coreId: string) {
         closeNoticeStore.setState({ notice: undefined });
       return;
     }
-    const { text, detail, variant, canUndo } = notice;
+    const { text, detail, canUndo } = notice;
     closeNoticeStore.setState({
       notice: {
         environmentId,
         coreId,
         text,
         detail,
-        failed: variant === "failed" || variant === "stuck",
         undo: canUndo ? layout.undo : undefined,
         hold: layout.holdNotice,
+        close: layout.closeNotice,
       },
     });
   };

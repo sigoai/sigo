@@ -22,7 +22,7 @@ body{margin:0}
   <sc-if value="{{title}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.head}}"><p style="{{s.title}}">{{title}}</p><p style="{{s.text}}">{{text}}</p></div>
   </sc-if>
-  <!-- The lines keep the agent's own columns. Where the screen is wider than the panel, they move sideways together; they never wrap, because a wrapped table cannot be read -->
+  <!-- The lines keep the agent's own columns. Where the screen is wider than the panel, they move sideways together. An agent asks at the end of its screen, so a long one opens there; they never wrap, because a wrapped table cannot be read -->
   <div role="log" aria-label="{{screenLabel}}" tabindex="0" style="{{s.screen}}">
     <sc-for list="{{lines}}" as="l" hint-placeholder-count="6"><div style="{{l.style}}"><sc-for list="{{l.parts}}" as="p" hint-placeholder-count="1"><span style="{{p.style}}">{{p.text}}</span></sc-for></div></sc-for>
   </div>

@@ -1,7 +1,13 @@
 // The Chat view on a phone and a tablet (IOSChat and IPadPortrait boards, decisions 0198 and 0199): the conversation,
 // which follows its latest row while the reader is at the end, and one card at the bottom for whatever needs the
 // person. It draws the state the Host daemon computed and holds only what this device adds (ADR-0102).
-import { dayLabel, type ChatSnapshot, type ChatTerminal } from "@sigo/conversations/client";
+import {
+  type ChatSent,
+  type ChatSnapshot,
+  type ChatTerminal,
+  dayLabel,
+  startsWork,
+} from "@sigo/conversations/client";
 import type { ChatRequest, ChatStatus } from "@sigo/daemon-protocol";
 import type { SearchChatFiles } from "@sigo/files/client";
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
@@ -165,8 +171,14 @@ export function ChatThread({
     return <ChatLoading layout={layout} />;
   }
 
+  const bubble = ({ id, text, images }: ChatSent) => (
+    <ChatYouBubble key={id} text={text} images={images} readPicture={readPicture} />
+  );
+
   function list(layout: ChatSurfaceLayout): ReactNode {
     const clock = state?.clock ?? 0;
+    const since = phase?.case === "working" ? phase.value.since : undefined;
+    const began = sent.filter((message) => startsWork(message, since, clock));
     return (
       // Observe taps without taking the responder from links, buttons, or selectable text.
       <View className="flex-1" {...follow.messageTap}>
@@ -208,6 +220,7 @@ export function ChatThread({
               </Fragment>
             );
           })}
+          {began.map(bubble)}
           {phase?.case === "working" && <ChatWorkingLine working={phase.value} clock={clock} />}
           {status?.queued.map(({ id, text }) => (
             <View key={id} className="gap-[8px]">
@@ -215,9 +228,7 @@ export function ChatThread({
               <Text className="self-end text-body text-fg-muted">Waits for this turn to end</Text>
             </View>
           ))}
-          {sent.map(({ id, text, images }) => (
-            <ChatYouBubble key={id} text={text} images={images} readPicture={readPicture} />
-          ))}
+          {sent.filter((message) => !began.includes(message)).map(bubble)}
           {phase?.case === "unavailable" && (
             <Text className="text-body text-fg-muted">{phase.value.text}</Text>
           )}

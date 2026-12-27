@@ -56,6 +56,8 @@ constexpr uint16_t kFlagBgNone = 1 << 10;
 constexpr size_t kHeaderBytes = 13 * sizeof(int32_t);
 constexpr size_t kRowHeaderBytes = 4 * sizeof(int32_t);
 constexpr size_t kCellRecordBytes = 16;
+// Unicode placeholder of the Kitty graphics protocol. This view draws no images, so its cells stay blank.
+constexpr uint32_t kKittyPlaceholder = 0x10EEEE;
 // Cap per-cell grapheme text; anything longer is truncated (degenerate input).
 constexpr uint32_t kMaxCellTextUnits = 32;
 
@@ -625,6 +627,11 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
         ghostty_render_state_row_cells_get(session->cells,
                                            GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF,
                                            codepoints);
+        if (codepoints[0] == kKittyPlaceholder) {
+          // The cell positions an image, and its style encodes ids: draw no text and no lines.
+          graphemeLen = 0;
+          flags &= static_cast<uint16_t>(~(kFlagUnderline | kFlagStrikethrough));
+        }
         for (uint32_t i = 0; i < graphemeLen && cellUnits < kMaxCellTextUnits; i++) {
           const uint32_t written =
               appendUtf16(codepoints[i], textBlob, textUnits + cellUnits, textCapUnits);

@@ -26,8 +26,8 @@ use sigo_terminal_machine::{
     TerminalMachine, ViewerPresence,
 };
 use sigo_vt::{
-    InputModes, KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState,
-    ScrollbackConfig, Terminal, TerminalEvent as VtEvent,
+    InputModes, KeyEncoder, KeyInput, KittyImageData, MouseInput, MouseModes, OptionAsAlt,
+    RenderState, ScrollbackConfig, Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -48,9 +48,9 @@ use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
 use crate::search::{SearchController, TerminalSearchSnapshot};
 use crate::selection::{AbsCellPos, SelectionMode, SelectionState, VtRows, extract_selection_text};
 use crate::types::{
-    AboveViewportRow, KeyboardAccessMode, KittyImageUpload, PaneAccessibilitySnapshot,
-    PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
-    TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
+    AboveViewportRow, KeyboardAccessMode, PaneAccessibilitySnapshot, PaneFrameExtras, PaneGridText,
+    TerminalAddress, TerminalClientError, TerminalFontSettings, TerminalPaneConfig,
+    TerminalViewModel, UploadReceipt, WakeSink,
 };
 use crate::wheel::{WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
 
@@ -107,7 +107,6 @@ struct PaneCore {
     unmounted_reason: Option<UnmountReason>,
     /// Scope of the next capture: the renderer repacks every row after a reset, resize or scroll.
     next_capture: CaptureScope,
-    kitty_generations: HashMap<u32, u32>,
     kitty_placement_count: usize,
     pending_file_insert_ids: HashSet<u32>,
     /// Uploads that wait for control. Without it they are refused, and never sent later.
@@ -283,7 +282,6 @@ impl TerminalPane {
                 vt_modes,
                 unmounted_reason: None,
                 next_capture: CaptureScope::Full,
-                kitty_generations: HashMap::new(),
                 kitty_placement_count: 0,
                 pending_file_insert_ids: HashSet::new(),
                 waiting_uploads: Vec::new(),

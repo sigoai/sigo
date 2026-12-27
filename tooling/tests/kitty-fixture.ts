@@ -42,13 +42,36 @@ export function magentaPng(size: number): Buffer {
   ]);
 }
 
+/** Kitty's first row and column diacritics (rowcolumn-diacritics.txt): the index is the encoded number. */
+const DIACRITICS = ["\u0305", "\u030D", "\u030E", "\u0310", "\u0312", "\u033D", "\u033E", "\u033F"];
+
+/**
+ * A preview the way Claude Code draws it: a square magenta PNG with a virtual placement (`id` from 1 to 255), then `cols` x `rows`
+ * (at most 8 each) Unicode placeholder cells that say where it shows.
+ */
+export function placeholderPreview(id: number, cols: number, rows: number): string {
+  const png = magentaPng(64).toString("base64");
+  const lines = DIACRITICS.slice(0, rows).map(
+    (row) =>
+      `\x1b[38;2;0;0;${id}m${DIACRITICS.slice(0, cols)
+        .map((col) => `\u{10EEEE}${row}${col}`)
+        .join("")}\x1b[39m\r\n`,
+  );
+  return `\x1b_Ga=T,U=1,i=${id},f=100,c=${cols},r=${rows},q=2;${png}\x1b\\${lines.join("")}`;
+}
+
 const isMagenta = ([r, g, b]: readonly [number, number, number]) => r > 230 && g < 30 && b > 230;
 
 /** Top edge and height of the painted magenta area on the page, or undefined when none is painted. */
 export async function magentaArea(
   page: Page,
 ): Promise<{ top: number; height: number } | undefined> {
-  const shot = decodePng(await page.screenshot());
+  return magentaAreaIn(await page.screenshot());
+}
+
+/** {@link magentaArea} of a PNG screenshot. */
+export function magentaAreaIn(png: Buffer): { top: number; height: number } | undefined {
+  const shot = decodePng(png);
   let [top, bottom] = [Infinity, -1];
   for (let y = 0; y < shot.height; y++)
     for (let x = 0; x < shot.width; x += 2)

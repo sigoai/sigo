@@ -137,4 +137,20 @@ export const REQUESTS = {
       command: "gh pr merge 45 --squash --delete-branch",
     },
   ),
+  longPermission: request(
+    [
+      {
+        text: "Would you like to run the following command?",
+        options: options(
+          "Yes, proceed",
+          "Yes, and don't ask again for commands that start like this one",
+          "No, and tell Codex what to do differently",
+        ),
+      },
+    ],
+    {
+      about: "Allow a read-only check of the containers and the free disk space on the server?",
+      command: `ssh -o BatchMode=yes -o ConnectTimeout=8 deploy@example.com 'hostname; date -Is; docker ps --filter name=app --format "{{.ID}} {{.Image}} {{.Status}} {{.Names}}"; docker compose version; df -h / /var/lib/docker'`,
+    },
+  ),
 } as const;

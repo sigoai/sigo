@@ -45,9 +45,10 @@ body{margin:0}
 .dlg-btn.main{min-width:104px;justify-content:center;background:var(--fill-primary);color:var(--fg-on-primary);font-weight:500}
 .dlg-btn.main[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
 .dlg-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
-.dlg-toast{position:absolute;z-index:4;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.dlg-toast{position:absolute;z-index:4;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:8px 8px 8px 16px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-composer-focus);color:var(--fg-on-popover);white-space:nowrap}
 .dlg-toast b{display:block;font-weight:500}
-.dlg-toast button{height:28px;margin:0;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-weight:500}
+.dlg-toast button{height:28px;flex:none;display:flex;align-items:center;gap:6px;margin:0;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:500;white-space:nowrap}
+.dlg-toast button.x{width:28px;justify-content:center;padding:0;color:var(--fg-muted)}
 </style>
 </helmet>
 <!-- Invite people: one field, one role, one button. It opens from the menu of people and from Members in the settings. Who is in and who was invited is on that page, not here -->
@@ -63,7 +64,7 @@ body{margin:0}
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="color: var(--danger); margin-top: 18px">{{problem}}</p></sc-if>
     <div class="dlg-actions"><button type="button" class="dlg-btn lead"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>{{copy}}</button><button type="button" class="dlg-btn">Cancel</button><button type="submit" class="dlg-btn main" style="{{actionStyle}}" aria-disabled="{{waits}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6"></path></svg>Inviting…</sc-if><sc-if value="{{idle}}" hint-placeholder-val="{{ true }}">{{action}}<kbd aria-hidden="true">⌘⏎</kbd></sc-if></button></div>
   </form></sc-if>
-  <sc-if value="{{sent}}" hint-placeholder-val="{{ false }}"><div class="dlg-toast" role="status" aria-live="polite" style="padding-right: 8px"><span><b>2 people are invited</b><span class="dlg-help">Their invitations end in 7 days</span></span><button type="button">See members</button></div></sc-if>
+  <sc-if value="{{sent}}" hint-placeholder-val="{{ false }}"><div class="dlg-toast" role="status" aria-live="polite"><span><b>2 people are invited</b><span class="dlg-help">Their invitations end in 7 days</span></span><button type="button">See members</button><button type="button" class="x" aria-label="Close message"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","typing","several","problem","inviting","notSent","copied","sent"],"default":"blank"},"$preview":{"width":1440,"height":900}}'>

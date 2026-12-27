@@ -2,7 +2,7 @@
 
 use super::{GridPadding, PaneViewport};
 use crate::numeric::{f32_from_u32, f32_from_u64};
-use sigo_terminal_client::{KittyImageUpload, TerminalPane};
+use sigo_terminal_client::TerminalPane;
 use sigo_terminal_renderer::gpu::GpuRenderer;
 use sigo_terminal_renderer::gpu_kitty::ImageStamp;
 use sigo_terminal_renderer::grid::Grid;
@@ -12,8 +12,6 @@ use sigo_terminal_renderer::scene::Metrics;
 
 struct KittyFrame {
     placements: Vec<u32>,
-    uploads: Vec<KittyImageUpload>,
-    cleared: bool,
     offset: i32,
 }
 
@@ -39,13 +37,11 @@ pub(super) fn capture(
     let mut alternate_screen = false;
     let mut captured_cursor = (0_u16, 0_u16, grid.cols(), grid.rows());
     let mut captured_kitty_placements: Vec<u32> = Vec::new();
-    let mut captured_kitty_uploads = Vec::new();
-    let mut captured_kitty_cleared = false;
     let mut captured_kitty_offset = 0_i32;
     let mut captured_sub_row_px = 0.0_f32;
     let mut captured_password_input = false;
     let prev_overlay = overlay.clone();
-    let capture_ok = pane.with_render_frame(force_full, |state, extras| {
+    pane.with_render_frame(force_full, |state, extras| {
         sync_active = state.modes.synchronized_output();
         alternate_screen = state.screen.is_alternate();
         captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
@@ -160,21 +156,15 @@ pub(super) fn capture(
         }
 
         captured_kitty_placements = state.raw_placements.to_vec();
-        captured_kitty_uploads.clone_from(&extras.kitty_uploads);
-        captured_kitty_cleared = extras.kitty_cleared;
         captured_kitty_offset = extras.kitty_scroll_offset;
-    });
-    if capture_ok.is_err() {
-        return None;
-    }
+    })
+    .ok()?;
     Some(Frame {
         sync_active,
         alternate_screen,
         captured_cursor,
         kitty: KittyFrame {
             placements: captured_kitty_placements,
-            uploads: captured_kitty_uploads,
-            cleared: captured_kitty_cleared,
             offset: captured_kitty_offset,
         },
         captured_sub_row_px,
@@ -185,27 +175,28 @@ pub(super) fn capture(
 impl Frame {
     pub(super) fn upload(
         &self,
+        pane: &TerminalPane,
         renderer: &mut GpuRenderer,
         kitty_frame: u32,
         cell_metrics: &Metrics,
         metrics_changed: bool,
     ) {
-        if self.kitty.cleared {
-            renderer.clear_kitty();
-        }
-        for upload in &self.kitty.uploads {
+        renderer.set_kitty_placements(&self.kitty.placements, kitty_frame);
+        for id in renderer.missing_kitty_images() {
+            let Some(image) = pane.kitty_image(id) else {
+                continue;
+            };
             renderer.set_kitty_image(
-                upload.image_id,
+                id,
                 ImageStamp {
-                    generation: upload.generation,
+                    generation: image.generation,
                     frame: kitty_frame,
                 },
-                upload.data.width,
-                upload.data.height,
-                &upload.data.rgba,
+                image.width,
+                image.height,
+                &image.rgba,
             );
         }
-        renderer.set_kitty_placements(&self.kitty.placements, kitty_frame);
         renderer.set_kitty_offset(self.kitty.offset);
         renderer.upload_kitty(cell_metrics, metrics_changed);
         renderer.set_scroll(self.captured_sub_row_px);

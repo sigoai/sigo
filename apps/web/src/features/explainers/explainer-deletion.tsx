@@ -14,6 +14,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  NoticeButton,
+  NoticeCard,
 } from "../../ui/index.ts";
 
 export function ExplainerDeleteDialog({
@@ -200,19 +202,23 @@ export function ExplainerUndoNotice({
   item,
   pending,
   onUndo,
+  onClose,
 }: {
   item: ExplainerSummary;
   pending: boolean;
   onUndo: () => void;
+  onClose: () => void;
 }) {
   return (
-    <div className="pointer-events-auto absolute bottom-6 left-1/2 z-(--z-overlay) flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-capsule bg-surface-popover py-2 pr-2 pl-4 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay">
-      <span role="status" className="truncate">
-        Deleted “{item.title}”
-      </span>
-      <Button type="button" size="small" disabled={pending} onClick={onUndo}>
+    <NoticeCard
+      role="status"
+      text={`Deleted \u201c${item.title}\u201d`}
+      onClose={onClose}
+      className="pointer-events-auto absolute bottom-6 left-1/2 z-(--z-overlay) -translate-x-1/2"
+    >
+      <NoticeButton disabled={pending} onClick={onUndo}>
         Undo
-      </Button>
-    </div>
+      </NoticeButton>
+    </NoticeCard>
   );
 }

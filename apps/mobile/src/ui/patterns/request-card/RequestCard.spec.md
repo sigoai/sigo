@@ -26,7 +26,7 @@ It takes `ChatRequest` from `sigo.chat.v1`. `useChatAnswer` holds what is ticked
 ## States
 
 - `platform`: desk / ios / android
-- `requestMode`: options / longOptions / question / many / several / longList / permission / notSent / approval / approval-expired / approval-unavailable
+- `requestMode`: options / longOptions / question / many / several / longList / permission / longPermission / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 `settled` is `AnsweredRequest`: the question in `fg-muted`, `Answered on MacBook Pro` and the answer. It takes no tap, and only shows an answer from another device (rule A13).

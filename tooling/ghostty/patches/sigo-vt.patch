@@ -1,0 +1,13 @@
+diff --git a/src/lib_vt.zig b/src/lib_vt.zig
+--- a/src/lib_vt.zig
++++ b/src/lib_vt.zig
+@@ -425,6 +425,9 @@ comptime {
+         @export(&c.alloc_alloc, .{ .name = "ghostty_alloc" });
+         @export(&c.alloc_free, .{ .name = "ghostty_free" });
+ 
++        // Sigo extension (tooling/ghostty/zig/sigo_vt.zig), copied next to this file by the build.
++        _ = @import("sigo_vt.zig");
++
+         // On Wasm we need to export our allocator convenience functions.
+         if (builtin.target.cpu.arch.isWasm()) {
+             const alloc = @import("lib/allocator/wasm.zig");

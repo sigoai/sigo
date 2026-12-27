@@ -109,7 +109,8 @@ body{margin:0}
           <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{toast.text}}</span>
           <sc-if value="{{toast.detail}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{toast.detail}}</span></sc-if>
         </span>
-        <sc-if value="{{toast.undo}}" hint-placeholder-val="{{ true }}"><button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button></sc-if>
+        <sc-if value="{{toast.undo}}" hint-placeholder-val="{{ true }}"><button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button></sc-if>
+        <button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
     </sc-if>
   </main>
@@ -198,7 +199,7 @@ class Component extends DCLogic {
       history: { title: 'This is how it was 2 hours ago', text: 'Mei and Leen edited it. Restoring keeps the versions after it.', buttons: [btn('Restore this version', true), btn('Back to now')] }
     }[state];
     const quiet = (on) => 'height: 28px; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; white-space: nowrap; font-size: 12px; color: ' + (on ? 'var(--fg); background: var(--fill-selected);' : 'var(--fg-muted);');
-    const toastStyle = (bottom) => 'position: absolute; z-index: 8; bottom: ' + bottom + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);';
+    const toastStyle = (bottom, detail) => 'position: absolute; z-index: 8; bottom: ' + bottom + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 4px; min-height: 36px; ' + (detail ? 'padding: 8px 8px 8px 16px; border-radius: var(--radius-panel);' : 'padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule);') + ' background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover);';
     // narrow: a 720px window (rule M15). The Document has the whole card; the tree lies over it, below the row with its button, and leaves when a Document is chosen
     const width = this.props.width ?? 'wide', narrow = width === 'narrow';
     return {
@@ -219,7 +220,7 @@ class Component extends DCLogic {
       trashStyle: 'height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); font: inherit; text-align: left; ' + (is('trash') ? 'background: var(--fill-selected); color: var(--fg); font-weight: 500;' : 'background: transparent; color: var(--fg-muted);'),
       empty: is('empty'), loading: is('loading') ? [[44, 24], [94, 12], [82, 12], [30, 16], [52, 12], [46, 12], [58, 12]].map(([w, h]) => 'width: ' + w + '%; height: ' + h + 'px; border-radius: var(--radius-capsule); background: var(--fill-faint);') : null,
       // Its old place was deleted too, so it comes back at the top, and says so
-      toast: is('trash') ? { text: 'Release checklist is back', detail: 'It is at the top now. Q4 launch, where it was, is deleted.', undo: false, style: toastStyle(20).replace('left: 0;', 'left: 232px;') } : null
+      toast: is('trash') ? { text: 'Release checklist is back', detail: 'It is at the top now. Q4 launch, where it was, is deleted.', undo: false, style: toastStyle(20, true).replace('left: 0;', 'left: 232px;') } : null
     };
   }
 }
