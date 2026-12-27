@@ -1,16 +1,14 @@
 //! Local filesystem + hardened read-only Git source for Files (ADR-0038, SIGO-420, SIGO-421).
 
+use crate::RootHandle;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
-use sigo_protocol::files::v1::{
-    FilesDirEntry, FilesEntryKind, FilesFileKind, FilesFileReadMeta, FilesFileReadPurpose,
-    FilesRootKind,
-};
+use crate::model::{DirEntry, EntryKind, FileKind, FileReadMeta, ReadPurpose, RootKind};
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
@@ -34,13 +32,13 @@ const OVERSIZED_PREVIEW_MAX_BYTES: usize = 2 * 1024 * 1024;
 pub struct ResolvedLocalRoot {
     pub root_path: PathBuf,
     pub name: String,
-    pub kind: FilesRootKind,
+    pub kind: RootKind,
     pub branch: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct LocalDirListResult {
-    pub entries: Vec<FilesDirEntry>,
+    pub entries: Vec<DirEntry>,
     pub truncated: bool,
 }
 
@@ -54,12 +52,12 @@ pub enum LocalFileBody {
 }
 
 pub struct LocalFileReadPrepared {
-    pub meta: FilesFileReadMeta,
+    pub meta: FileReadMeta,
     pub partial: bool,
     pub body: LocalFileBody,
 }
 
-fn map_io_error(err: &io::Error, dir_context: bool) -> FilesError {
+fn map_io_error(err: io::Error, dir_context: bool) -> FilesError {
     match err.kind() {
         io::ErrorKind::NotFound => FilesError::not_found(if dir_context {
             "Path not found."
@@ -71,6 +69,7 @@ fn map_io_error(err: &io::Error, dir_context: bool) -> FilesError {
         io::ErrorKind::PermissionDenied => FilesError::unavailable("Permission denied."),
         _ => FilesError::internal_error(err.to_string()),
     }
+    .with_source(err)
 }
 
 fn check_cancelled(cancel: &watch::Receiver<bool>) -> Result<(), FilesError> {
@@ -104,7 +103,7 @@ pub(crate) async fn run_readonly_git(
 pub(crate) struct ResolvedLocalRootPath {
     pub root_path: PathBuf,
     pub name: String,
-    pub kind: FilesRootKind,
+    pub kind: RootKind,
 }
 
 /// Resolves the canonical Files root path for `cwd` without reading extra Git metadata.
@@ -113,21 +112,23 @@ pub(crate) async fn resolve_local_root_path(
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<ResolvedLocalRootPath, FilesError> {
-    let resolved = sigo_host_core::resolve_local_root_path(cwd, timeout, cancel)
+    let resolved = sigo_git::resolve_local_root_path(cwd, timeout, cancel)
         .await
         .map_err(|err| match err.kind() {
-            io::ErrorKind::Interrupted => FilesError::cancelled(),
-            io::ErrorKind::TimedOut => FilesError::timeout("Git operation timed out."),
-            _ => map_io_error(&err, true),
+            io::ErrorKind::Interrupted => FilesError::cancelled().with_source(err),
+            io::ErrorKind::TimedOut => {
+                FilesError::timeout("Git operation timed out.").with_source(err)
+            }
+            _ => map_io_error(err, true),
         })?
         .ok_or_else(|| FilesError::not_directory("Working directory is not a directory."))?;
     Ok(ResolvedLocalRootPath {
         root_path: resolved.root_path,
         name: resolved.name,
         kind: if resolved.is_git {
-            FilesRootKind::Git
+            RootKind::Git
         } else {
-            FilesRootKind::Directory
+            RootKind::Directory
         },
     })
 }
@@ -139,7 +140,7 @@ pub(crate) async fn resolve_local_root(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<ResolvedLocalRoot, FilesError> {
     let resolved = resolve_local_root_path(cwd, timeout, cancel).await?;
-    let branch = if resolved.kind == FilesRootKind::Git {
+    let branch = if resolved.kind == RootKind::Git {
         match run_readonly_git(
             &["symbolic-ref", "--quiet", "--short", "HEAD"],
             &resolved.root_path,
@@ -170,12 +171,12 @@ pub(crate) async fn resolve_local_root(
 struct RawDirEntry {
     name: String,
     rel_path: String,
-    kind: FilesEntryKind,
+    kind: EntryKind,
 }
 
 fn compare_raw_entries(left: &RawDirEntry, right: &RawDirEntry) -> std::cmp::Ordering {
-    let left_dir = u8::from(left.kind != FilesEntryKind::Dir);
-    let right_dir = u8::from(right.kind != FilesEntryKind::Dir);
+    let left_dir = u8::from(left.kind != EntryKind::Dir);
+    let right_dir = u8::from(right.kind != EntryKind::Dir);
     left_dir
         .cmp(&right_dir)
         .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
@@ -257,6 +258,7 @@ fn compact_single_child_chain_sync(
 /// Lists a directory inside `root`, enforcing symlink/realpath confinement, `.git` exclusion,
 /// Git ignore marking, and single-child folder chain compaction (up to 10 levels).
 pub(crate) async fn list_local_dir(
+    scans: &crate::scans::Scans,
     root: &ResolvedLocalRoot,
     relative_path: &str,
     timeout: Duration,
@@ -268,8 +270,8 @@ pub(crate) async fn list_local_dir(
     let rel_owned = checked.to_owned();
     let cancel_blocking = cancel.clone();
 
-    let (bounded, truncated) =
-        tokio::task::spawn_blocking(move || -> Result<(Vec<RawDirEntry>, bool), FilesError> {
+    let (bounded, truncated) = scans
+        .run(move || -> Result<(Vec<RawDirEntry>, bool), FilesError> {
             check_cancelled(&cancel_blocking)?;
             let candidate = if rel_owned.is_empty() {
                 root_real.clone()
@@ -281,35 +283,35 @@ pub(crate) async fn list_local_dir(
                     "Target path escapes the Files root.",
                 ));
             }
-            let _lstat = fs::symlink_metadata(&candidate).map_err(|e| map_io_error(&e, true))?;
-            let real_target = fs::canonicalize(&candidate).map_err(|e| map_io_error(&e, true))?;
+            let _lstat = fs::symlink_metadata(&candidate).map_err(|e| map_io_error(e, true))?;
+            let real_target = fs::canonicalize(&candidate).map_err(|e| map_io_error(e, true))?;
             if !is_inside_root(&root_real, &real_target) {
                 return Err(FilesError::outside_root(
                     "Target realpath escapes the Files root.",
                 ));
             }
-            let meta = fs::metadata(&real_target).map_err(|e| map_io_error(&e, true))?;
+            let meta = fs::metadata(&real_target).map_err(|e| map_io_error(e, true))?;
             if !meta.is_dir() {
                 return Err(FilesError::not_directory("Target path is not a directory."));
             }
 
             let mut raw = Vec::new();
             let mut truncated = false;
-            let read_dir = fs::read_dir(&real_target).map_err(|e| map_io_error(&e, true))?;
+            let read_dir = fs::read_dir(&real_target).map_err(|e| map_io_error(e, true))?;
             for entry_res in read_dir {
                 check_cancelled(&cancel_blocking)?;
-                let entry = entry_res.map_err(|e| map_io_error(&e, true))?;
+                let entry = entry_res.map_err(|e| map_io_error(e, true))?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name == ".git" {
                     continue;
                 }
-                let ft = entry.file_type().map_err(|e| map_io_error(&e, true))?;
+                let ft = entry.file_type().map_err(|e| map_io_error(e, true))?;
                 let kind = if ft.is_symlink() {
-                    FilesEntryKind::Symlink
+                    EntryKind::Symlink
                 } else if ft.is_dir() {
-                    FilesEntryKind::Dir
+                    EntryKind::Dir
                 } else {
-                    FilesEntryKind::File
+                    EntryKind::File
                 };
                 let rel_path = if rel_owned.is_empty() {
                     name.clone()
@@ -333,9 +335,9 @@ pub(crate) async fn list_local_dir(
             Ok((raw, truncated))
         })
         .await
-        .map_err(|_| FilesError::internal_error("Failed to list directory."))??;
+        .ok_or_else(|| FilesError::internal_error("Failed to list directory."))??;
 
-    let ignored: HashSet<String> = if root.kind == FilesRootKind::Git && !bounded.is_empty() {
+    let ignored: HashSet<String> = if root.kind == RootKind::Git && !bounded.is_empty() {
         let mut stdin = Vec::new();
         for item in &bounded {
             stdin.extend_from_slice(item.rel_path.as_bytes());
@@ -364,46 +366,41 @@ pub(crate) async fn list_local_dir(
     let root_real = root.root_path.clone();
     let parent_rel = checked.to_owned();
     let cancel_compact = cancel.clone();
-    let entries = tokio::task::spawn_blocking(move || -> Result<Vec<FilesDirEntry>, FilesError> {
-        let mut out = Vec::with_capacity(bounded.len());
-        for item in bounded {
-            check_cancelled(&cancel_compact)?;
-            let is_ignored = ignored.contains(&item.rel_path);
-            if item.kind == FilesEntryKind::Dir && !is_ignored {
-                let (name, path, chain) = compact_single_child_chain_sync(
-                    &root_real,
-                    &parent_rel,
-                    &item.name,
-                    FILES_DIR_LIST_MAX_CHAIN_DEPTH,
-                    &cancel_compact,
-                )?;
-                out.push(FilesDirEntry {
-                    name,
-                    path,
-                    kind: FilesEntryKind::Dir as i32,
-                    chain,
-                    size: 0,
-                    has_size: false,
-                    ignored: false,
-                    has_ignored: false,
-                });
-            } else {
-                out.push(FilesDirEntry {
-                    name: item.name,
-                    path: item.rel_path,
-                    kind: item.kind as i32,
-                    chain: Vec::new(),
-                    size: 0,
-                    has_size: false,
-                    ignored: is_ignored,
-                    has_ignored: is_ignored,
-                });
+    let entries = scans
+        .run(move || -> Result<Vec<DirEntry>, FilesError> {
+            let mut out = Vec::with_capacity(bounded.len());
+            for item in bounded {
+                check_cancelled(&cancel_compact)?;
+                let is_ignored = ignored.contains(&item.rel_path);
+                if item.kind == EntryKind::Dir && !is_ignored {
+                    let (name, path, chain) = compact_single_child_chain_sync(
+                        &root_real,
+                        &parent_rel,
+                        &item.name,
+                        FILES_DIR_LIST_MAX_CHAIN_DEPTH,
+                        &cancel_compact,
+                    )?;
+                    out.push(DirEntry {
+                        name,
+                        path,
+                        kind: EntryKind::Dir,
+                        chain,
+                        ignored: false,
+                    });
+                } else {
+                    out.push(DirEntry {
+                        name: item.name,
+                        path: item.rel_path,
+                        kind: item.kind,
+                        chain: Vec::new(),
+                        ignored: is_ignored,
+                    });
+                }
             }
-        }
-        Ok(out)
-    })
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to compact directory entries."))??;
+            Ok(out)
+        })
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to compact directory entries."))??;
 
     Ok(LocalDirListResult { entries, truncated })
 }
@@ -428,7 +425,7 @@ fn read_up_to_sync(
     let mut remaining = limit;
     while remaining > 0 {
         check_cancelled(cancel)?;
-        let chunk = read_at_most(file, &mut buf, remaining).map_err(|e| map_io_error(&e, false))?;
+        let chunk = read_at_most(file, &mut buf, remaining).map_err(|e| map_io_error(e, false))?;
         if chunk.is_empty() {
             break;
         }
@@ -454,7 +451,7 @@ fn read_oversized_text_preview_sync(
     loop {
         check_cancelled(cancel)?;
         let chunk = read_at_most(file, &mut read_buf, FILES_CHUNK_BYTES)
-            .map_err(|e| map_io_error(&e, false))?;
+            .map_err(|e| map_io_error(e, false))?;
         if chunk.is_empty() {
             break;
         }
@@ -502,52 +499,100 @@ fn read_oversized_text_preview_sync(
     Ok((preview, line_count, total_line_count))
 }
 
-fn spawn_streaming_file_reader(
-    path: PathBuf,
-    limit: u64,
-    parent_cancel: watch::Receiver<bool>,
-    tasks: &TaskTracker,
-) -> (
+struct StreamReader {
+    stop: tokio_util::sync::CancellationToken,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+impl Drop for StreamReader {
+    fn drop(&mut self) {
+        self.stop.cancel();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+type FileStream = (
     mpsc::Receiver<Result<Vec<u8>, FilesError>>,
     watch::Sender<bool>,
-) {
-    // Bounded channel (4 * 64 KiB = 256 KiB max buffered) keeps peak memory well under budget.
-    let (tx, rx) = mpsc::channel(4);
-    let (cancel_tx, cancel_rx) = watch::channel(false);
+);
 
-    tasks.spawn_blocking(move || {
-        let mut file = match File::open(&path) {
-            Ok(f) => f,
-            Err(err) => {
-                let _ = tx.blocking_send(Err(map_io_error(&err, false)));
-                return;
-            }
-        };
-        let mut sent = 0u64;
-        let mut buf = vec![0u8; FILES_CHUNK_BYTES];
-        while sent < limit {
-            if *parent_cancel.borrow() || *cancel_rx.borrow() {
-                return;
-            }
-            let to_read = usize::try_from(limit.saturating_sub(sent))
-                .map_or(FILES_CHUNK_BYTES, |left| left.min(FILES_CHUNK_BYTES));
-            match read_at_most(&mut file, &mut buf, to_read) {
-                Ok([]) => break,
-                Ok(chunk) => {
-                    sent = sent.saturating_add(chunk.len() as u64);
-                    if tx.blocking_send(Ok(chunk.to_vec())).is_err() {
+fn spawn_streaming_file_reader(
+    scans: &crate::scans::Scans,
+    path: PathBuf,
+    limit: u64,
+    mut parent_cancel: watch::Receiver<bool>,
+    tasks: &TaskTracker,
+) -> Result<FileStream, FilesError> {
+    // Every reader owns its thread so a slow client cannot stall directory scans or another
+    // stream. The four slots bound buffered data to 256 KiB. Cancellation also interrupts a
+    // send waiting for space, even if the receiver is still alive.
+    let slot = scans.stream_slot()?;
+    let (tx, rx) = mpsc::channel(4);
+    let (cancel_tx, mut cancel_rx) = watch::channel(false);
+    let (done, finished) = tokio::sync::oneshot::channel::<()>();
+    let runtime = tokio::runtime::Handle::current();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let stopping = stop.clone();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the tracked stream owns and joins its reader"
+    )]
+    let thread = std::thread::Builder::new()
+        .name("sigo-file-reader".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _done = done;
+            let mut send = |chunk| {
+                runtime.block_on(async {
+                    tokio::select! {
+                        biased;
+                        () = stopping.cancelled() => false,
+                        _ = parent_cancel.wait_for(|cancelled| *cancelled) => false,
+                        _ = cancel_rx.wait_for(|cancelled| *cancelled) => false,
+                        result = tx.send(chunk) => result.is_ok(),
+                    }
+                })
+            };
+            let mut file = match File::open(&path) {
+                Ok(f) => f,
+                Err(err) => {
+                    send(Err(map_io_error(err, false)));
+                    return;
+                }
+            };
+            let mut sent = 0u64;
+            let mut buf = vec![0u8; FILES_CHUNK_BYTES];
+            while sent < limit {
+                let to_read = usize::try_from(limit.saturating_sub(sent))
+                    .map_or(FILES_CHUNK_BYTES, |left| left.min(FILES_CHUNK_BYTES));
+                match read_at_most(&mut file, &mut buf, to_read) {
+                    Ok([]) => break,
+                    Ok(chunk) => {
+                        sent = sent.saturating_add(chunk.len() as u64);
+                        if !send(Ok(chunk.to_vec())) {
+                            return;
+                        }
+                    }
+                    Err(err) => {
+                        send(Err(map_io_error(err, false)));
                         return;
                     }
                 }
-                Err(err) => {
-                    let _ = tx.blocking_send(Err(map_io_error(&err, false)));
-                    return;
-                }
             }
-        }
-    });
+        })
+        .map_err(|err| {
+            FilesError::internal_error("Failed to start file reader.").with_source(err)
+        })?;
 
-    (rx, cancel_tx)
+    let reader = StreamReader {
+        stop,
+        thread: Some(thread),
+    };
+    tasks.spawn(async move {
+        let _ = finished.await;
+        drop(reader);
+    });
+    Ok((rx, cancel_tx))
 }
 
 /// Inspects, classifies, and prepares a local file read (enforcing path safety, realpath
@@ -558,19 +603,20 @@ fn spawn_streaming_file_reader(
     reason = "parameter struct waits for a second use"
 )]
 pub(crate) async fn prepare_local_file_read(
+    scans: &crate::scans::Scans,
     root: &ResolvedLocalRoot,
-    root_handle: &str,
+    root_handle: &RootHandle,
     revision: u64,
     relative_path: &str,
     max_bytes: Option<u64>,
-    purpose: FilesFileReadPurpose,
+    purpose: ReadPurpose,
     tasks: &TaskTracker,
     cancel: &watch::Receiver<bool>,
 ) -> Result<LocalFileReadPrepared, FilesError> {
     enum PreparedSync {
-        Empty(FilesFileReadMeta, bool),
-        Buffered(FilesFileReadMeta, bool, Vec<u8>),
-        Stream(FilesFileReadMeta, bool, PathBuf, u64),
+        Empty(FileReadMeta, bool),
+        Buffered(FileReadMeta, bool, Vec<u8>),
+        Stream(FileReadMeta, bool, PathBuf, u64),
     }
 
     check_cancelled(cancel)?;
@@ -579,213 +625,200 @@ pub(crate) async fn prepare_local_file_read(
         return Err(FilesError::not_file("Path is a directory."));
     }
     let sensitive = is_sensitive_file_path(checked);
-    if purpose == FilesFileReadPurpose::Prefetch && sensitive {
+    if purpose == ReadPurpose::Prefetch && sensitive {
         return Err(FilesError::sensitive_prefetch_denied());
     }
 
     let root_real = root.root_path.clone();
     let rel_owned = checked.to_owned();
-    let root_handle_owned = root_handle.to_owned();
+    let root_handle_owned = root_handle.clone();
     let cancel_blocking = cancel.clone();
     let read_tasks = tasks.clone();
 
-    let sync_result = tokio::task::spawn_blocking(move || -> Result<PreparedSync, FilesError> {
-        check_cancelled(&cancel_blocking)?;
-        let candidate = root_real.join(&rel_owned);
-        if !is_inside_root(&root_real, &candidate) {
-            return Err(FilesError::outside_root(
-                "Target path escapes the Files root.",
-            ));
-        }
-        let _lstat = fs::symlink_metadata(&candidate).map_err(|e| map_io_error(&e, false))?;
-        let real_target = fs::canonicalize(&candidate).map_err(|e| map_io_error(&e, false))?;
-        if !is_inside_root(&root_real, &real_target) {
-            return Err(FilesError::outside_root(
-                "Target realpath escapes the Files root.",
-            ));
-        }
-        let info = fs::metadata(&real_target).map_err(|e| map_io_error(&e, false))?;
-        if info.is_dir() {
-            return Err(FilesError::not_file("Path is a directory."));
-        }
-        if !info.is_file() {
-            return Err(FilesError::not_file("Path is not a regular file."));
-        }
+    let sync_result = scans
+        .run(move || -> Result<PreparedSync, FilesError> {
+            check_cancelled(&cancel_blocking)?;
+            let candidate = root_real.join(&rel_owned);
+            if !is_inside_root(&root_real, &candidate) {
+                return Err(FilesError::outside_root(
+                    "Target path escapes the Files root.",
+                ));
+            }
+            let _lstat = fs::symlink_metadata(&candidate).map_err(|e| map_io_error(e, false))?;
+            let real_target = fs::canonicalize(&candidate).map_err(|e| map_io_error(e, false))?;
+            if !is_inside_root(&root_real, &real_target) {
+                return Err(FilesError::outside_root(
+                    "Target realpath escapes the Files root.",
+                ));
+            }
+            let info = fs::metadata(&real_target).map_err(|e| map_io_error(e, false))?;
+            if info.is_dir() {
+                return Err(FilesError::not_file("Path is a directory."));
+            }
+            if !info.is_file() {
+                return Err(FilesError::not_file("Path is not a regular file."));
+            }
 
-        let size = info.len();
-        let mtime_ms = info
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+            let size = info.len();
+            let mtime_ms = info
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
 
-        if size == 0 {
-            return Ok(PreparedSync::Empty(
-                FilesFileReadMeta {
-                    root: root_handle_owned,
-                    path: rel_owned,
-                    size: 0,
-                    kind: FilesFileKind::Text as i32,
-                    mime: "text/plain".to_owned(),
-                    line_count: 0,
-                    has_line_count: true,
-                    total_line_count: 0,
-                    has_total_line_count: true,
-                    truncated: false,
-                    git_state: String::new(),
-                    revision,
-                    mtime_ms,
-                    sensitive,
-                },
-                false,
-            ));
-        }
+            if size == 0 {
+                return Ok(PreparedSync::Empty(
+                    FileReadMeta {
+                        root: root_handle_owned,
+                        path: rel_owned,
+                        size: 0,
+                        kind: FileKind::Text,
+                        mime: "text/plain".to_owned(),
+                        line_count: Some(0),
+                        total_line_count: Some(0),
+                        truncated: false,
+                        revision,
+                        mtime_ms,
+                        sensitive,
+                    },
+                    false,
+                ));
+            }
 
-        let mut file = File::open(&real_target).map_err(|e| map_io_error(&e, false))?;
-        check_cancelled(&cancel_blocking)?;
+            let mut file = File::open(&real_target).map_err(|e| map_io_error(e, false))?;
+            check_cancelled(&cancel_blocking)?;
 
-        let sniff_size = usize::try_from(size).map_or(SNIFF_BYTES, |size| size.min(SNIFF_BYTES));
-        let mut sniff_buf = Vec::with_capacity(sniff_size);
-        (&mut file)
-            .take(sniff_size as u64)
-            .read_to_end(&mut sniff_buf)
-            .map_err(|e| map_io_error(&e, false))?;
-        let classified = classify_file_bytes(&sniff_buf, size);
-        check_cancelled(&cancel_blocking)?;
+            let sniff_size =
+                usize::try_from(size).map_or(SNIFF_BYTES, |size| size.min(SNIFF_BYTES));
+            let mut sniff_buf = Vec::with_capacity(sniff_size);
+            (&mut file)
+                .take(sniff_size as u64)
+                .read_to_end(&mut sniff_buf)
+                .map_err(|e| map_io_error(e, false))?;
+            let classified = classify_file_bytes(&sniff_buf, size);
+            check_cancelled(&cancel_blocking)?;
 
-        if classified.kind == FilesFileKind::Binary {
-            return Ok(PreparedSync::Empty(
-                FilesFileReadMeta {
+            if classified.kind == FileKind::Binary {
+                return Ok(PreparedSync::Empty(
+                    FileReadMeta {
+                        root: root_handle_owned,
+                        path: rel_owned,
+                        size,
+                        kind: FileKind::Binary,
+                        mime: classified.mime.to_owned(),
+                        line_count: None,
+                        total_line_count: None,
+                        truncated: false,
+                        revision,
+                        mtime_ms,
+                        sensitive,
+                    },
+                    false,
+                ));
+            }
+
+            if classified.kind == FileKind::Image {
+                let limit = max_bytes.map_or(size, |m| size.min(m));
+                let partial = max_bytes.is_some_and(|m| m < size);
+                return Ok(PreparedSync::Stream(
+                    FileReadMeta {
+                        root: root_handle_owned,
+                        path: rel_owned,
+                        size,
+                        kind: FileKind::Image,
+                        mime: classified.mime.to_owned(),
+                        line_count: None,
+                        total_line_count: None,
+                        truncated: false,
+                        revision,
+                        mtime_ms,
+                        sensitive,
+                    },
+                    partial,
+                    real_target,
+                    limit,
+                ));
+            }
+
+            // Rewind to read text cleanly from offset 0.
+            drop(file);
+            let mut file = File::open(&real_target).map_err(|e| map_io_error(e, false))?;
+
+            if size <= FILES_TEXT_MAX_BYTES {
+                let limit =
+                    usize::try_from(max_bytes.map_or(size, |m| size.min(m))).unwrap_or(usize::MAX);
+                let partial = max_bytes.is_some_and(|m| m < size);
+                let content = read_up_to_sync(&mut file, limit, &cancel_blocking)?;
+                let lines = count_text_lines(&content);
+                return Ok(PreparedSync::Buffered(
+                    FileReadMeta {
+                        root: root_handle_owned,
+                        path: rel_owned,
+                        size,
+                        kind: FileKind::Text,
+                        mime: classified.mime.to_owned(),
+                        line_count: Some(lines),
+                        total_line_count: (!partial).then_some(lines),
+                        truncated: false,
+                        revision,
+                        mtime_ms,
+                        sensitive,
+                    },
+                    partial,
+                    content,
+                ));
+            }
+
+            if purpose == ReadPurpose::Prefetch
+                && let Some(max_b) = max_bytes
+            {
+                let limit = usize::try_from(size.min(max_b)).unwrap_or(usize::MAX);
+                let content = read_up_to_sync(&mut file, limit, &cancel_blocking)?;
+                let lines = count_text_lines(&content);
+                return Ok(PreparedSync::Buffered(
+                    FileReadMeta {
+                        root: root_handle_owned,
+                        path: rel_owned,
+                        size,
+                        kind: FileKind::Text,
+                        mime: classified.mime.to_owned(),
+                        line_count: Some(lines),
+                        total_line_count: None,
+                        truncated: true,
+                        revision,
+                        mtime_ms,
+                        sensitive,
+                    },
+                    true,
+                    content,
+                ));
+            }
+
+            let (preview, line_count, total_line_count) = read_oversized_text_preview_sync(
+                &mut file,
+                FILES_TEXT_MAX_LINES,
+                &cancel_blocking,
+            )?;
+            Ok(PreparedSync::Buffered(
+                FileReadMeta {
                     root: root_handle_owned,
                     path: rel_owned,
                     size,
-                    kind: FilesFileKind::Binary as i32,
+                    kind: FileKind::Text,
                     mime: classified.mime.to_owned(),
-                    line_count: 0,
-                    has_line_count: false,
-                    total_line_count: 0,
-                    has_total_line_count: false,
-                    truncated: false,
-                    git_state: String::new(),
-                    revision,
-                    mtime_ms,
-                    sensitive,
-                },
-                false,
-            ));
-        }
-
-        if classified.kind == FilesFileKind::Image {
-            let limit = max_bytes.map_or(size, |m| size.min(m));
-            let partial = max_bytes.is_some_and(|m| m < size);
-            return Ok(PreparedSync::Stream(
-                FilesFileReadMeta {
-                    root: root_handle_owned,
-                    path: rel_owned,
-                    size,
-                    kind: FilesFileKind::Image as i32,
-                    mime: classified.mime.to_owned(),
-                    line_count: 0,
-                    has_line_count: false,
-                    total_line_count: 0,
-                    has_total_line_count: false,
-                    truncated: false,
-                    git_state: String::new(),
-                    revision,
-                    mtime_ms,
-                    sensitive,
-                },
-                partial,
-                real_target,
-                limit,
-            ));
-        }
-
-        // Rewind to read text cleanly from offset 0.
-        drop(file);
-        let mut file = File::open(&real_target).map_err(|e| map_io_error(&e, false))?;
-
-        if size <= FILES_TEXT_MAX_BYTES {
-            let limit =
-                usize::try_from(max_bytes.map_or(size, |m| size.min(m))).unwrap_or(usize::MAX);
-            let partial = max_bytes.is_some_and(|m| m < size);
-            let content = read_up_to_sync(&mut file, limit, &cancel_blocking)?;
-            let lines = count_text_lines(&content);
-            return Ok(PreparedSync::Buffered(
-                FilesFileReadMeta {
-                    root: root_handle_owned,
-                    path: rel_owned,
-                    size,
-                    kind: FilesFileKind::Text as i32,
-                    mime: classified.mime.to_owned(),
-                    line_count: lines,
-                    has_line_count: true,
-                    total_line_count: if partial { 0 } else { lines },
-                    has_total_line_count: !partial,
-                    truncated: false,
-                    git_state: String::new(),
-                    revision,
-                    mtime_ms,
-                    sensitive,
-                },
-                partial,
-                content,
-            ));
-        }
-
-        if purpose == FilesFileReadPurpose::Prefetch
-            && let Some(max_b) = max_bytes
-        {
-            let limit = usize::try_from(size.min(max_b)).unwrap_or(usize::MAX);
-            let content = read_up_to_sync(&mut file, limit, &cancel_blocking)?;
-            let lines = count_text_lines(&content);
-            return Ok(PreparedSync::Buffered(
-                FilesFileReadMeta {
-                    root: root_handle_owned,
-                    path: rel_owned,
-                    size,
-                    kind: FilesFileKind::Text as i32,
-                    mime: classified.mime.to_owned(),
-                    line_count: lines,
-                    has_line_count: true,
-                    total_line_count: 0,
-                    has_total_line_count: false,
+                    line_count: Some(line_count),
+                    total_line_count: Some(total_line_count),
                     truncated: true,
-                    git_state: String::new(),
                     revision,
                     mtime_ms,
                     sensitive,
                 },
-                true,
-                content,
-            ));
-        }
-
-        let (preview, line_count, total_line_count) =
-            read_oversized_text_preview_sync(&mut file, FILES_TEXT_MAX_LINES, &cancel_blocking)?;
-        Ok(PreparedSync::Buffered(
-            FilesFileReadMeta {
-                root: root_handle_owned,
-                path: rel_owned,
-                size,
-                kind: FilesFileKind::Text as i32,
-                mime: classified.mime.to_owned(),
-                line_count,
-                has_line_count: true,
-                total_line_count,
-                has_total_line_count: true,
-                truncated: true,
-                git_state: String::new(),
-                revision,
-                mtime_ms,
-                sensitive,
-            },
-            false,
-            preview,
-        ))
-    })
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to read file."))??;
+                false,
+                preview,
+            ))
+        })
+        .await
+        .ok_or_else(|| FilesError::internal_error("Failed to read file."))??;
 
     Ok(match sync_result {
         PreparedSync::Empty(meta, partial) => LocalFileReadPrepared {
@@ -811,7 +844,7 @@ pub(crate) async fn prepare_local_file_read(
                 }
             } else {
                 let (rx, cancel_tx) =
-                    spawn_streaming_file_reader(path, limit, cancel.clone(), &read_tasks);
+                    spawn_streaming_file_reader(scans, path, limit, cancel.clone(), &read_tasks)?;
                 LocalFileReadPrepared {
                     meta,
                     partial,
@@ -834,6 +867,37 @@ mod tests {
         let dir = PathBuf::from("/tmp").join(format!("{prefix}-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_stalled_stream_releases_the_reader_before_the_receiver_drops() {
+        let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let bytes = 8 * FILES_CHUNK_BYTES;
+        fs::write(&path, vec![0; bytes]).unwrap();
+        let tasks = TaskTracker::new();
+        let (parent, cancel) = watch::channel(false);
+        let (rx, _stream) = spawn_streaming_file_reader(
+            &crate::scans::Scans::default(),
+            path.clone(),
+            bytes as u64,
+            cancel,
+            &tasks,
+        )
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while rx.len() < 4 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        parent.send_replace(true);
+        tasks.close();
+        tokio::time::timeout(Duration::from_secs(2), tasks.wait())
+            .await
+            .unwrap();
+        assert_eq!(rx.len(), 4);
+        fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]
@@ -875,13 +939,19 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(root.kind, FilesRootKind::Git);
+        assert_eq!(root.kind, RootKind::Git);
         assert_eq!(root.name, "repo");
         assert_eq!(root.branch.as_deref(), Some("main"));
 
-        let listed = list_local_dir(&root, "", Duration::from_secs(5), &mut cancel)
-            .await
-            .unwrap();
+        let listed = list_local_dir(
+            &crate::scans::Scans::default(),
+            &root,
+            "",
+            Duration::from_secs(5),
+            &mut cancel,
+        )
+        .await
+        .unwrap();
         assert!(!listed.truncated);
         assert!(!listed.entries.iter().any(|e| e.name == ".git"));
         let compacted = listed
@@ -911,6 +981,7 @@ mod tests {
         #[cfg(unix)]
         {
             let err = list_local_dir(
+                &crate::scans::Scans::default(),
                 &root,
                 "links/outside-dir",
                 Duration::from_secs(5),
@@ -918,47 +989,50 @@ mod tests {
             )
             .await
             .unwrap_err();
-            assert_eq!(err.code, "outside_root");
+            assert_eq!(err.code(), "outside_root");
 
             let read_err = prepare_local_file_read(
+                &crate::scans::Scans::default(),
                 &root,
-                "h1",
+                &"h1".parse().unwrap(),
                 1,
                 "links/to-outside",
                 None,
-                FilesFileReadPurpose::Open,
+                ReadPurpose::Open,
                 &TaskTracker::new(),
                 &cancel,
             )
             .await
             .err()
             .expect("must reject outside symlink");
-            assert_eq!(read_err.code, "outside_root");
+            assert_eq!(read_err.code(), "outside_root");
         }
 
         // Sensitive prefetch denied, explicit open allowed.
         let prefetch_err = prepare_local_file_read(
+            &crate::scans::Scans::default(),
             &root,
-            "h1",
+            &"h1".parse().unwrap(),
             1,
             ".env",
             Some(64 * 1024),
-            FilesFileReadPurpose::Prefetch,
+            ReadPurpose::Prefetch,
             &TaskTracker::new(),
             &cancel,
         )
         .await
         .err()
         .expect("must refuse sensitive prefetch");
-        assert_eq!(prefetch_err.code, "sensitive_prefetch_denied");
+        assert_eq!(prefetch_err.code(), "sensitive_prefetch_denied");
 
         let open_env = prepare_local_file_read(
+            &crate::scans::Scans::default(),
             &root,
-            "h1",
+            &"h1".parse().unwrap(),
             1,
             ".env",
             None,
-            FilesFileReadPurpose::Open,
+            ReadPurpose::Open,
             &TaskTracker::new(),
             &cancel,
         )

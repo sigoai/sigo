@@ -6,7 +6,7 @@
 //! submit and present with zero coalescing delay; unfocused-pane jobs batch within a 1 ms window
 //! into a single `queue.submit`.
 
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use sigo_terminal_renderer::shared_atlas::DeviceGlyphPool;
 use sigo_terminal_renderer::wgpu;
 use thiserror::Error;
 
-use crate::workbench::PaneRenderMetrics;
+use crate::appkit::ports::FrameMetrics;
 
 /// Typed errors produced by native Metal pane rendering and queue submission.
 #[derive(Debug, Clone, Error)]
@@ -92,12 +92,41 @@ pub(crate) struct SubmitJob {
     pub(crate) immediate: bool,
     pub(crate) viewport: Option<(Arc<super::render_thread::PaneRenderShared>, u64)>,
     pub(crate) started_at: Instant,
-    pub(crate) metrics: Arc<PaneRenderMetrics>,
+    pub(crate) metrics: Arc<dyn FrameMetrics>,
 }
 
-enum SubmitterMessage {
-    Frame(SubmitJob),
-    Shutdown,
+/// The queue holds at most one batch. Only dedicated render threads wait for capacity.
+/// Closing the input drains admitted frames, so a late producer cannot lose an acknowledgement.
+struct SubmitQueue<T> {
+    sender: Mutex<Option<SyncSender<T>>>,
+}
+
+impl<T> SubmitQueue<T> {
+    fn new() -> (Self, Receiver<T>) {
+        let (sender, receiver) = mpsc::sync_channel(MAX_UNFOCUSED_BATCH);
+        (
+            Self {
+                sender: Mutex::new(Some(sender)),
+            },
+            receiver,
+        )
+    }
+
+    fn enqueue(&self, job: T) -> bool {
+        let sender = self
+            .sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        sender.is_some_and(|sender| sender.send(job).is_ok())
+    }
+
+    fn close(&self) {
+        self.sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
 }
 
 /// Process-wide Metal/wgpu device, shared pipelines/glyph pool, and single queue submitter.
@@ -105,7 +134,7 @@ pub(crate) struct GpuContext {
     instance: wgpu::Instance,
     pool: DeviceGlyphPool,
     submission: Arc<Mutex<()>>,
-    submit_tx: Sender<SubmitterMessage>,
+    submit_tx: SubmitQueue<SubmitJob>,
     submit_thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -124,7 +153,7 @@ impl GpuContext {
     /// Gracefully stops and joins the process-wide queue submitter thread on app shutdown.
     pub(crate) fn shutdown_global() {
         if let Some(Ok(ctx)) = GPU_CONTEXT.get() {
-            let _ = ctx.submit_tx.send(SubmitterMessage::Shutdown);
+            ctx.submit_tx.close();
             let handle = ctx
                 .submit_thread
                 .lock()
@@ -169,7 +198,7 @@ impl GpuContext {
 
         let submission = Arc::new(Mutex::new(()));
         let queue_submission = Arc::clone(&submission);
-        let (submit_tx, submit_rx) = mpsc::channel::<SubmitterMessage>();
+        let (submit_tx, submit_rx) = SubmitQueue::new();
         #[expect(
             clippy::disallowed_methods,
             reason = "ADR-0087 section 4: the single wgpu queue submitter thread; its owner joins it on drop"
@@ -211,59 +240,39 @@ impl GpuContext {
 
     /// Enqueues a rendered pane frame on the single process-wide queue submitter.
     pub(crate) fn enqueue(&self, job: SubmitJob) -> bool {
-        self.submit_tx.send(SubmitterMessage::Frame(job)).is_ok()
+        self.submit_tx.enqueue(job)
     }
 }
 
-fn submit_loop(queue: &wgpu::Queue, rx: &Receiver<SubmitterMessage>, submission: &Mutex<()>) {
+fn submit_loop(queue: &wgpu::Queue, rx: &Receiver<SubmitJob>, submission: &Mutex<()>) {
     // Submitter handles focused immediate frames as well as unfocused batches, so run at
     // USER_INTERACTIVE QoS to guarantee zero scheduling delay on the echo path.
     set_current_thread_qos(true);
-    while let Ok(first_msg) = rx.recv() {
-        let first = match first_msg {
-            SubmitterMessage::Frame(job) => job,
-            SubmitterMessage::Shutdown => break,
-        };
+    while let Ok(first) = rx.recv() {
         let mut batch = Vec::with_capacity(MAX_UNFOCUSED_BATCH);
         let immediate = first.immediate;
         batch.push(first);
 
         if !immediate {
-            let coalesce_until = Instant::now() + UNFOCUSED_COALESCE_WINDOW;
-            loop {
-                match rx.try_recv() {
-                    Ok(SubmitterMessage::Frame(more)) => {
-                        let is_imm = more.immediate;
-                        batch.push(more);
-                        if is_imm || batch.len() >= MAX_UNFOCUSED_BATCH {
-                            break;
-                        }
-                    }
-                    Ok(SubmitterMessage::Shutdown) => {
-                        flush_batch(queue, batch, submission);
-                        return;
-                    }
-                    Err(mpsc::TryRecvError::Empty) => {
-                        let now = Instant::now();
-                        if now >= coalesce_until {
-                            break;
-                        }
-                        match rx.recv_timeout(coalesce_until - now) {
-                            Ok(SubmitterMessage::Frame(more)) => {
-                                let is_imm = more.immediate;
-                                batch.push(more);
-                                if is_imm || batch.len() >= MAX_UNFOCUSED_BATCH {
-                                    break;
-                                }
-                            }
-                            Ok(SubmitterMessage::Shutdown) => {
-                                flush_batch(queue, batch, submission);
-                                return;
-                            }
-                            Err(_) => break,
-                        }
-                    }
+            let deadline = Instant::now() + UNFOCUSED_COALESCE_WINDOW;
+            while batch.len() < MAX_UNFOCUSED_BATCH {
+                let next = match rx.try_recv() {
+                    Ok(job) => job,
                     Err(mpsc::TryRecvError::Disconnected) => break,
+                    Err(mpsc::TryRecvError::Empty) => {
+                        let Some(wait) = deadline.checked_duration_since(Instant::now()) else {
+                            break;
+                        };
+                        let Ok(job) = rx.recv_timeout(wait) else {
+                            break;
+                        };
+                        job
+                    }
+                };
+                let immediate = next.immediate;
+                batch.push(next);
+                if immediate {
+                    break;
                 }
             }
         }
@@ -299,5 +308,24 @@ fn flush_batch(queue: &wgpu::Queue, batch: Vec<SubmitJob>, submission: &Mutex<()
         let elapsed_us = u32::try_from(started_at.elapsed().as_micros()).unwrap_or(u32::MAX);
         metrics.record_present(elapsed_us);
         ack.complete_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_drains_accepted_frames_and_rejects_late_submissions() {
+        let (queue, rx) = SubmitQueue::new();
+        for frame in 0..MAX_UNFOCUSED_BATCH {
+            assert!(queue.enqueue(frame));
+        }
+        queue.close();
+        assert!(!queue.enqueue(MAX_UNFOCUSED_BATCH));
+        assert_eq!(
+            rx.into_iter().collect::<Vec<_>>(),
+            (0..MAX_UNFOCUSED_BATCH).collect::<Vec<_>>()
+        );
     }
 }

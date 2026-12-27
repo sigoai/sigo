@@ -5,7 +5,7 @@ package sigo.connectors.v2;
 import "sigo/rpc/v1/rpc.proto";
 
 // Connectors: the catalog of remote MCP servers, the owner's connections and the grants of each Bot
-// (ADR-0107). Replaces sigo.connectors.v1; the Environment hello stops a client that still speaks it
+// (ADR-0110). Replaces sigo.connectors.v1; the Environment hello stops a client that still speaks it
 // (ADR-0108).
 service ConnectorsService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;

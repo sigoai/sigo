@@ -95,14 +95,14 @@
     },
     {
       "name": "open_live_preview_intent",
-      "wireHex": "9a01330a0c656e762d72656d6f74652d311205626f742d371a0870726f6f662d343122105361666172692070617920636c69636b2801",
-      "wireBase64": "mgEzCgxlbnYtcmVtb3RlLTESBWJvdC03Gghwcm9vZi00MSIQU2FmYXJpIHBheSBjbGljaygB",
+      "wireHex": "9a01350a0c656e762d72656d6f74652d311205626f742d3722105361666172692070617920636c69636b2801320a617474656d70742d3431",
+      "wireBase64": "mgE1CgxlbnYtcmVtb3RlLTESBWJvdC03IhBTYWZhcmkgcGF5IGNsaWNrKAEyCmF0dGVtcHQtNDE=",
       "expected": {
         "requestId": "",
         "payloadCase": "openLivePreview",
         "environmentId": "env-remote-1",
         "botId": "bot-7",
-        "proofId": "proof-41",
+        "attemptId": "attempt-41",
         "title": "Safari pay click",
         "wake": true
       }

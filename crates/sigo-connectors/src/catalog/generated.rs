@@ -2,14 +2,17 @@
 // Do not edit by hand; run `pnpm connectors:generate`.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use sigo_types::id::{ConnectorId, OAuthClientId};
 
 use super::{AccountTool, CatalogEntry, DeviceSignIn};
 
-/// Every connector that ships with this release (ADR-0107).
+/// Every connector that ships with this release (ADR-0110).
 #[rustfmt::skip]
-pub(super) const CATALOG: &[CatalogEntry] = &[
+pub(super) static CATALOG: LazyLock<Vec<CatalogEntry>> = LazyLock::new(|| vec![
     CatalogEntry {
-        id: "github",
+        id: ConnectorId::from_static("github"),
         name: "GitHub",
         description: "Read code and issues, open pull requests",
         category: "development",
@@ -27,7 +30,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         ],
         secret_read_tools: &[],
         device_sign_in: Some(DeviceSignIn {
-            client_id: "Iv23liaWb7D5YXBzadsQ",
+            client_id: OAuthClientId::from_static("Iv23liaWb7D5YXBzadsQ"),
             code_url: Cow::Borrowed("https://github.com/login/device/code"),
             token_url: Cow::Borrowed("https://github.com/login/oauth/access_token"),
             installations_url: Cow::Borrowed("https://api.github.com/user/installations"),
@@ -41,7 +44,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         manage_url: Some("https://github.com/settings/apps/authorizations"),
     },
     CatalogEntry {
-        id: "linear",
+        id: ConnectorId::from_static("linear"),
         name: "Linear",
         description: "Find, write and update issues",
         category: "planning",
@@ -71,7 +74,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         manage_url: Some("https://linear.app/settings/account/security"),
     },
     CatalogEntry {
-        id: "sentry",
+        id: ConnectorId::from_static("sentry"),
         name: "Sentry",
         description: "Look into errors and settle them",
         category: "monitoring",
@@ -90,7 +93,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         manage_url: None,
     },
     CatalogEntry {
-        id: "notion",
+        id: ConnectorId::from_static("notion"),
         name: "Notion",
         description: "Read and write pages and databases",
         category: "knowledge",
@@ -117,7 +120,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         manage_url: None,
     },
     CatalogEntry {
-        id: "vercel",
+        id: ConnectorId::from_static("vercel"),
         name: "Vercel",
         description: "Follow deployments and read their logs",
         category: "infrastructure",
@@ -141,7 +144,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         manage_url: None,
     },
     CatalogEntry {
-        id: "cloudflare",
+        id: ConnectorId::from_static("cloudflare"),
         name: "Cloudflare",
         description: "Look after Workers, domains and storage",
         category: "infrastructure",
@@ -159,4 +162,4 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         }),
         manage_url: None,
     },
-];
+]);

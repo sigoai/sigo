@@ -5,7 +5,6 @@ import {
   type Modifiers,
   type Point,
   signal,
-  Text,
   untracked,
   View,
   type ViewRef,
@@ -16,6 +15,7 @@ import type {
   ComputerGroupSliceVm,
   ComputersSnapshot,
   LayoutShellSnapshot,
+  MachineFoldVm,
   ScratchSnapshot,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
@@ -33,8 +33,9 @@ import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts"
 import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { hiddenNeeds, isListed } from "./sidebar-filter.ts";
 import { createRowOpener } from "./sidebar-open-row.ts";
-import { buildPlaceRows } from "./sidebar-places.ts";
+import { buildPlaceRows, machineOf } from "./sidebar-places.ts";
 import { createRowMenus } from "./sidebar-row-menus.ts";
 import {
   computerKey,
@@ -47,8 +48,9 @@ import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
 import { SidebarBotsGroup } from "./SidebarBotsGroup.tsx";
-import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
+import { SidebarNoAgents } from "./SidebarNoAgents.tsx";
 import { SidebarSays } from "./SidebarSays.tsx";
+import { SidebarSpacesHead } from "./SidebarSpacesHead.tsx";
 import { type RevealedRow, SidebarTreeRow } from "./SidebarTreeRow.tsx";
 import { SidebarUnavailable } from "./SidebarUnavailable.tsx";
 import { setSpaceIcon, spaceIcons } from "./space-icons.ts";
@@ -58,6 +60,7 @@ import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
 export interface DeskSidebarProps {
   readonly spaces: Accessor<SidebarSpacesSliceVm>;
   readonly computerFolds?: Accessor<readonly ComputerFoldVm[]>;
+  readonly machineFolds?: Accessor<readonly MachineFoldVm[]>;
   readonly inbox?: Accessor<SidebarInboxSliceVm | undefined>;
   readonly bots?: Accessor<SidebarBotsSliceVm>;
   readonly account?: Accessor<AccountSnapshot>;
@@ -94,9 +97,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const given: SidebarActions = { ...nativeSidebarActions, ...props.actions };
   const actions: SidebarActions = {
     ...given,
-    // A new Space would be out of sight under a folded computer.
+    // A new Space would be out of sight under a folded computer or machine.
     createSpace: (...args) => {
-      given.setComputerOpen(args[0], true);
+      const [environmentId, machineId] = args;
+      given.setComputerOpen(environmentId, true);
+      if (machineId !== undefined) given.setMachineOpen(environmentId, machineId, true);
       given.createSpace(...args);
     },
   };
@@ -141,8 +146,12 @@ export function DeskSidebar(props: DeskSidebarProps) {
       closing: closing(),
     }),
   );
+  const listedAgents = computed(() =>
+    agents().filter(({ target }) => isListed(props.spaces(), target.target.environmentId)),
+  );
+  const needsElsewhere = computed(() => hiddenNeeds(props.spaces(), agents()).length);
   const groups = computed(() =>
-    buildAgentGroups(agents(), {
+    buildAgentGroups(listedAgents(), {
       sort: sort(),
       current: current(),
       folds: folds(),
@@ -152,7 +161,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const selection = createAgentSelection(() => groups().flatMap((group) => group.rows));
   const botRows = computed(() => {
     const bots = props.bots?.();
-    return bots ? buildBotRows(bots, current()) : [];
+    return bots ? buildBotRows(bots, current(), props.spaces()) : [];
   });
   const noSpace = computed(() => {
     const layout = props.layout?.();
@@ -164,6 +173,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       agents: agents(),
       current: current(),
       computerFolds: props.computerFolds?.() ?? [],
+      machineFolds: props.machineFolds?.() ?? [],
       icons: spaceIcons(),
       reconnecting: reconnecting(),
       verificationCodes: verificationCodes(props.computers?.().computers ?? []),
@@ -172,7 +182,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
     }),
   );
   const signedIn = computed(() => Boolean(props.bots?.().signedIn));
-  const hasAgents = computed(() => agents().length > 0);
+  const hasAgents = computed(() => listedAgents().length > 0);
 
   const setFold = (key: string, open: boolean) => {
     const { unfolded, folded } = folds();
@@ -183,8 +193,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
     );
   };
   const foldRow = (row: SidebarRow, open: boolean) => {
-    if (row.target.kind === "computer" && row.expanded !== null && row.expanded !== open) {
-      actions.setComputerOpen(row.target.computer.environmentId, open);
+    const { target } = row;
+    if (row.expanded === null || row.expanded === open) return;
+    if (target.kind === "computer") actions.setComputerOpen(target.computer.environmentId, open);
+    if (target.kind === "machine") {
+      actions.setMachineOpen(target.machine.environmentId, target.machine.id, open);
     }
   };
   const newBot = () => {
@@ -199,6 +212,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   };
 
   const revealRow = (row: RevealedRow, environmentId: string) => {
+    if (!isListed(props.spaces(), environmentId)) actions.showComputer(environmentId);
     actions.setComputerOpen(environmentId, true);
     props.onReveal?.();
     revealed.set(row);
@@ -211,7 +225,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
         retryUnreachable(computer);
         const key = computerKey(environmentId);
         // Without a row it would take the keyboard later, when its first Space is made.
-        if (placeRows().some((row) => row.key === key)) {
+        const comes = !isListed(props.spaces(), environmentId);
+        if (comes || placeRows().some((row) => row.key === key)) {
           revealRow({ key, focus: true }, environmentId);
         } else props.onReveal?.();
       });
@@ -227,6 +242,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
     });
     if (key !== targetKey) return false;
     untracked(() => {
+      const machine = machineOf(props.spaces(), key);
+      if (machine) actions.setMachineOpen(machine.environmentId, machine.id, true);
       revealRow({ key, focus: false }, activeEnvironmentId);
       renamingKey.set(key);
     });
@@ -237,6 +254,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
     actions,
     nowMs: now,
     spaces: props.spaces,
+    agents,
     bots: () => ({ signedIn: signedIn(), hidden: props.bots?.().hiddenBotIds.length ?? 0 }),
     scratch: () => props.scratch?.(),
     serviceOrigin: () => (signedIn() ? (props.webSurface?.().serviceOrigin ?? "") : ""),
@@ -251,7 +269,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const openRow = createRowOpener({
     actions,
     spaces: props.spaces,
-    inbox: () => props.inbox?.(),
     onRetry: retryUnreachable,
     onFold: foldRow,
     onMenu: menus.context,
@@ -331,15 +348,12 @@ export function DeskSidebar(props: DeskSidebarProps) {
             accessibilityLabel="Spaces"
             class="shrink-0 flex-col gap-px"
           >
-            <View class={SIDEBAR_HEAD}>
-              <Text class={`flex-1 ${SIDEBAR_HEAD_NAME}`}>Spaces</Text>
-              <SidebarHeadButton
-                testID="sidebar-group-add-spaces"
-                icon="plus"
-                label="New Space or computer"
-                onPress={menus.addPlace}
-              />
-            </View>
+            <SidebarSpacesHead
+              spaces={props.spaces}
+              hiddenNeeds={needsElsewhere}
+              onFilter={menus.filter}
+              onAdd={menus.addPlace}
+            />
             <SidebarSays
               when={() => noSpace() && placeRows().length === 0}
               text="The folders you work in."
@@ -359,7 +373,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
         {() =>
           hasAgents() ? (
             <SidebarAgentList
-              agents={agents}
+              agents={listedAgents}
               groups={groups}
               sort={sort}
               onGroupBy={() => menus.groupBy(sort(), (next) => sort.set(next))}
@@ -370,17 +384,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
               onDelete={menus.remove}
             />
           ) : (
-            <View
-              testID="sidebar-no-agents"
-              role="region"
-              accessibilityLabel="Agents"
-              class="shrink-0 px-2.5 flex-col gap-px"
-            >
-              <View class={SIDEBAR_HEAD}>
-                <Text class={SIDEBAR_HEAD_NAME}>Agents</Text>
-              </View>
-              <SidebarSays when={() => true} text="Whoever works in your Spaces." />
-            </View>
+            <SidebarNoAgents />
           )
         }
       </View>

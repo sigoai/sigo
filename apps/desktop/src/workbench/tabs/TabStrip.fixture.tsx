@@ -102,6 +102,8 @@ mount(() => (
               apply(intent);
             },
             markAgent: (target, mark) => last.set(`${mark} ${terminalKey(target)}`),
+            lend: ({ title }) => last.set(`lend ${title}`),
+            takeBack: ({ title }) => last.set(`takeBack ${title}`),
             toggleScratch: async () => last.set("toggleScratch"),
             agentAvailability: async () => ({
               claude: "available",

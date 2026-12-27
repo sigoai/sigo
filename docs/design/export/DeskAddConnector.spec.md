@@ -3,7 +3,7 @@
 # Desktop · Add a connector (DeskAddConnector)
 
 - Source: [DeskAddConnector.dc.html](../DeskAddConnector.dc.html)
-- Source hash: `sha256:72b1857b2a5c1692`
+- Source hash: `sha256:b8359fa9f364ae18`
 - Page title: Desktop · Add a connector
 - Group: Desktop / Web
 - Preview size: 1440 × 900

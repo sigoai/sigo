@@ -22,9 +22,9 @@ export function TerminalHistoryBoundary(props: TerminalHistoryBoundaryProps) {
     <>
       {() => {
         const current = props.pane();
-        const copy = current && BOUNDARY_COPY.get(current.historyBoundary);
+        const copy = current && BOUNDARY_COPY.get(current.viewport.historyBoundary);
         if (!current || !copy) return null;
-        const offset = current.searchOpen ? "top-14" : props.belowStatus?.() ? "top-9" : "top-2";
+        const offset = current.search.open ? "top-14" : props.belowStatus?.() ? "top-9" : "top-2";
         return (
           <View
             testID={`terminal-history-boundary-${current.paneId}`}

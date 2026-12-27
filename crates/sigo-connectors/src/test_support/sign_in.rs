@@ -7,6 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sigo_types::id::OAuthClientId;
 use url::Url;
 
 use super::{HttpReply, HttpRequest};
@@ -121,7 +122,7 @@ pub struct FakeReturn {
 
 /// A code that was issued and not exchanged yet.
 struct IssuedCode {
-    client_id: String,
+    client_id: OAuthClientId,
     redirect_uri: String,
     challenge: String,
     resource: String,
@@ -129,7 +130,7 @@ struct IssuedCode {
 
 /// A sign-in that can be refreshed.
 struct LiveSignIn {
-    client_id: String,
+    client_id: OAuthClientId,
     access_token: String,
 }
 
@@ -209,7 +210,7 @@ impl AuthorizationServer {
         self.codes.insert(
             code.clone(),
             IssuedCode {
-                client_id,
+                client_id: client_id.parse().expect("a valid client id"),
                 redirect_uri: of("redirect_uri"),
                 challenge: of("code_challenge"),
                 resource: of("resource"),
@@ -290,7 +291,10 @@ impl AuthorizationServer {
     }
 
     /// The form of a request, and the client that sent it when the server knows that client.
-    fn authenticate(&self, request: &HttpRequest) -> (BTreeMap<String, String>, Option<String>) {
+    fn authenticate(
+        &self,
+        request: &HttpRequest,
+    ) -> (BTreeMap<String, String>, Option<OAuthClientId>) {
         let form = form_of(request);
         let (client_id, secret) = request
             .header("authorization")
@@ -303,7 +307,7 @@ impl AuthorizationServer {
             .unwrap_or_else(|| (field(&form, "client_id").to_owned(), String::new()));
         let known = self.clients.get(&client_id) == Some(&secret)
             || self.offer.client_documents.contains(&client_id);
-        (form, known.then_some(client_id))
+        (form, client_id.parse().ok().filter(|_| known))
     }
 
     fn issue_tokens(&mut self, request: &HttpRequest, tokens: &mut BTreeSet<String>) -> HttpReply {
@@ -321,7 +325,7 @@ impl AuthorizationServer {
     fn exchange(
         &mut self,
         form: &BTreeMap<String, String>,
-        client_id: String,
+        client_id: OAuthClientId,
         tokens: &mut BTreeSet<String>,
     ) -> HttpReply {
         let of = |name: &str| field(form, name);
@@ -344,7 +348,7 @@ impl AuthorizationServer {
     fn refresh(
         &mut self,
         form: &BTreeMap<String, String>,
-        client_id: String,
+        client_id: OAuthClientId,
         tokens: &mut BTreeSet<String>,
     ) -> HttpReply {
         let refresh_token = field(form, "refresh_token");
@@ -364,7 +368,7 @@ impl AuthorizationServer {
     /// Issues an access token, with a new refresh token unless `kept` stays good.
     fn sign_in(
         &mut self,
-        client_id: String,
+        client_id: OAuthClientId,
         kept: Option<String>,
         tokens: &mut BTreeSet<String>,
     ) -> HttpReply {

@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { BotAvatar, cn, Skeleton } from "../../../ui/index.ts";
 import { botLink } from "../../bots/bot-links.ts";
 
-// The parts of `Connectors` in Settings that are not a computer (DeskConnectors board, decision 0209).
+// The parts of `Connectors` in Settings that are not a computer (DeskConnectors board, decision 0213).
 
 const PAGE_BUTTON =
   "inline-flex h-7 flex-none cursor-pointer items-center justify-center rounded-capsule border-0 px-3 text-body whitespace-nowrap no-underline transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus";

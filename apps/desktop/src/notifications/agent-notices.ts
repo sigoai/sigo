@@ -21,7 +21,7 @@ const BODIES: Readonly<Record<string, { kind: keyof NotificationSettings; body: 
 
 /** Same rule as phone alerts: a muted, read, or snoozed entry stays quiet (ADR-0007). */
 function noticeOf(entry: InboxEntrySliceVm) {
-  if (entry.muted || entry.snoozed || !entry.unread) return undefined;
+  if (entry.attention.muted || entry.attention.snoozed || !entry.unread) return undefined;
   return BODIES[entry.state];
 }
 
@@ -62,9 +62,10 @@ export function collectAgentNotices(
       body: notice.body,
     });
   }
-  // A finished Bot task leaves Inbox once read, so its row cannot withdraw the notice itself.
+  // A Local Task leaves Inbox once answered, so the row cannot withdraw the notice itself.
   for (const id of announced.keys()) {
-    if (listed.has(id) || noticeTarget(id)?.kind !== "botTask") continue;
+    const kind = noticeTarget(id)?.kind;
+    if (listed.has(id) || !kind || kind === "terminal") continue;
     announced.delete(id);
     withdraw.push(id);
   }

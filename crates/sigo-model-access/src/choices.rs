@@ -6,9 +6,30 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use sigo_protocol::model_access::v1::{CodingPlanChoice, CodingPlanChoices, CodingPlanModelChoice};
 
 use super::catalog::{CODING_PLAN_DEFAULT_MODEL_ID, is_valid_effort};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CodingPlanChoice {
+    pub value: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CodingPlanModelChoice {
+    pub value: String,
+    pub name: String,
+    pub description: String,
+    pub efforts: Option<Vec<CodingPlanChoice>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CodingPlanChoices {
+    pub coding_plan: String,
+    pub models: Vec<CodingPlanModelChoice>,
+    pub efforts: Vec<CodingPlanChoice>,
+}
 
 const MAX_CLAUDE_EXTRA_MODELS: usize = 50;
 const MAX_CODEX_CATALOG_MODELS: usize = 200;
@@ -109,8 +130,7 @@ fn read_claude_choices(claude_home: &Path) -> CodingPlanChoices {
             value: value.to_owned(),
             name: name.to_owned(),
             description: description.to_owned(),
-            has_efforts: false,
-            efforts: Vec::new(),
+            efforts: None,
         })
         .collect();
 
@@ -186,8 +206,7 @@ fn read_claude_extra_models(claude_home: &Path) -> Vec<CodingPlanModelChoice> {
             value: value.to_owned(),
             name: label.to_owned(),
             description,
-            has_efforts: false,
-            efforts: Vec::new(),
+            efforts: None,
         });
     }
     out
@@ -341,8 +360,7 @@ fn read_codex_choices(codex_home: &Path) -> CodingPlanChoices {
             name: model.display_name.unwrap_or_else(|| model.slug.clone()),
             value: model.slug,
             description: model.description.unwrap_or_default(),
-            has_efforts: true,
-            efforts: model.supported_reasoning_levels,
+            efforts: Some(model.supported_reasoning_levels),
         })
         .collect();
 
@@ -450,7 +468,7 @@ mod tests {
         let choices = read_coding_plan_choices_from(claude_dir.path(), codex_dir.path());
         assert_eq!(choices.len(), 3);
 
-        let claude = &choices[0];
+        let claude = &choices.first().unwrap();
         assert_eq!(claude.coding_plan, "claude-code");
         let claude_model_values: Vec<&str> =
             claude.models.iter().map(|m| m.value.as_str()).collect();
@@ -458,28 +476,36 @@ mod tests {
             claude_model_values,
             vec!["opus", "sonnet", "haiku", "claude-fable-5-2[1m]"]
         );
-        assert_eq!(claude.models[3].description, "Most capable for long work");
-        assert!(claude.models.iter().all(|m| !m.has_efforts));
+        assert_eq!(
+            claude.models.get(3).unwrap().description,
+            "Most capable for long work"
+        );
+        assert!(claude.models.iter().all(|m| m.efforts.is_none()));
         let claude_efforts: Vec<&str> = claude.efforts.iter().map(|e| e.value.as_str()).collect();
         assert_eq!(
             claude_efforts,
             vec!["low", "medium", "high", "xhigh", "max"]
         );
 
-        let codex = &choices[1];
+        let codex = &choices.get(1).unwrap();
         assert_eq!(codex.coding_plan, "codex");
         assert_eq!(codex.models.len(), 2);
-        assert_eq!(codex.models[0].name, "GPT A");
-        assert!(codex.models[0].has_efforts);
+        assert_eq!(codex.models.first().unwrap().name, "GPT A");
+        assert!(codex.models.first().unwrap().efforts.is_some());
         assert_eq!(
-            codex.models[0]
+            codex
+                .models
+                .first()
+                .unwrap()
                 .efforts
+                .as_ref()
+                .unwrap()
                 .iter()
                 .map(|e| e.value.as_str())
                 .collect::<Vec<_>>(),
             vec!["low", "high"]
         );
-        assert_eq!(codex.models[1].name, "gpt-b");
+        assert_eq!(codex.models.get(1).unwrap().name, "gpt-b");
         assert_eq!(
             codex
                 .efforts
@@ -489,7 +515,7 @@ mod tests {
             vec!["low"]
         );
 
-        let agy = &choices[2];
+        let agy = &choices.get(2).unwrap();
         assert_eq!(agy.coding_plan, "antigravity");
         assert_eq!(agy.models, Vec::<CodingPlanModelChoice>::new());
         assert_eq!(
@@ -513,6 +539,13 @@ mod tests {
         .unwrap();
 
         let choices = read_coding_plan_choices_from(&dot_claude, root.path());
-        assert!(choices[0].models.iter().any(|m| m.value == "custom-1"));
+        assert!(
+            choices
+                .first()
+                .unwrap()
+                .models
+                .iter()
+                .any(|m| m.value == "custom-1")
+        );
     }
 }

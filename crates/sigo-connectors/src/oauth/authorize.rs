@@ -51,7 +51,7 @@ impl Authorization {
         let mut page: Url = assert_allowed_connector_url(&server.authorization_endpoint)?;
         page.query_pairs_mut()
             .append_pair("response_type", "code")
-            .append_pair("client_id", &client.client_id)
+            .append_pair("client_id", client.client_id.as_str())
             .append_pair("redirect_uri", &redirect_uri)
             .append_pair("state", state)
             .append_pair("code_challenge", &challenge)

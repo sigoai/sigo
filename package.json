@@ -71,6 +71,7 @@
     "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
     "dev:desktop": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts --desktop --no-open",
+    "dev:workspace": "node --import ./tooling/dev/src/source-hooks.ts tooling/tests/workspace-site.ts",
     "dev:mobile": "node tooling/dev/src/mobile-cli.ts",
     "dev:core": "node tooling/dev/src/core-cli.ts",
     "start": "cargo run --locked -p sigo --",

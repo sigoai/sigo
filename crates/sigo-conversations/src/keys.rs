@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use sigo_protocol::chat::v1::ChatChoice;
-use sigo_protocol::terminals::v1::TerminalRef;
+use crate::ChatTerminal;
+use crate::chat::ChatChoice;
 use tokio::time::{Instant, sleep};
 
 use crate::adapter::{Adapter, Change};
@@ -87,6 +87,8 @@ const LOOK_EVERY: Duration = Duration::from_millis(15);
 const DRAWS_WITHIN: Duration = Duration::from_millis(1500);
 /// Longer than core watches for a turn after it typed something.
 const RUNS_WITHIN: Duration = Duration::from_secs(8);
+/// How the row for own words begins while nothing is typed there: `Type something else`.
+const EMPTY_OWN_WORDS: &str = "Type something";
 /// `Next`, `Submit answers`: the rows that go on when all is chosen.
 const GO_ON: &[&str] = &["Next", "Submit", "Submit answers"];
 
@@ -172,7 +174,7 @@ pub(crate) fn asks(list: &List, question: &str) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) struct Seat<'a> {
     pub port: &'a dyn TerminalPort,
-    pub terminal: &'a TerminalRef,
+    pub terminal: &'a ChatTerminal,
     pub adapter: &'static Adapter,
 }
 
@@ -287,6 +289,28 @@ impl Seat<'_> {
             })
             .await?;
         Ok(gone.is_some())
+    }
+
+    /// What somebody typed on the row for own words and did not send. Only an agent that takes them on a row of its
+    /// list shows them there.
+    pub(crate) async fn words_typed(
+        &self,
+        questions: &[AskQuestion],
+    ) -> Result<Option<String>, Miss> {
+        if self.adapter.keys.own_words != OwnWords::AfterChoices {
+            return Ok(None);
+        }
+        let Look::List(list) = self.look().await? else {
+            return Ok(None);
+        };
+        let Some(question) = questions.iter().find(|ask| asks(&list, &ask.question)) else {
+            return Ok(None);
+        };
+        let place = u32::try_from(question.options.len() + 1).ok();
+        let row = list.rows.into_iter().find(|row| row.number == place);
+        Ok(row
+            .map(|row| row.label)
+            .filter(|words| !words.is_empty() && !words.starts_with(EMPTY_OWN_WORDS)))
     }
 
     /// Answers every question of a request from its record, one after the other.

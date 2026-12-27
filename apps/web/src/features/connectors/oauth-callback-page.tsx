@@ -43,7 +43,7 @@ function completeOnce(returned: NonNullable<ReturnType<typeof takeReturnedSignIn
 const HAND_OVER_MS = 3_000;
 
 /**
- * Where the browser comes back to after the sign-in to a connector (`/oauth/callback`, ADR-0107).
+ * Where the browser comes back to after the sign-in to a connector (`/oauth/callback`, ADR-0110).
  * The account service puts the answer into the fragment. The tab that started the sign-in waits for
  * it and gets it from here; where the browser had only one tab, this page ends the sign-in itself.
  */

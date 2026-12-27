@@ -467,4 +467,8 @@ fn paths_and_audit_metadata_are_generated() {
         fixture_service::APPROVAL_GUARDED_METHODS,
         ["/sigo.fixture.v1.FixtureService/Owner"]
     );
+    assert_eq!(
+        fixture_service::PERSON_ONLY_METHODS,
+        ["/sigo.fixture.v1.FixtureService/RemoteWrite"]
+    );
 }

@@ -96,7 +96,7 @@ pub(crate) async fn sign_in_to(
 #[tokio::test]
 async fn the_owner_signs_in_and_the_bot_reads_and_writes() {
     let service = linear(FakeSignIn::registering()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
 
     let started = start(&fixture, request()).await.unwrap();
     assert_eq!(started.redirect_uri, format!("{SERVICE}/oauth/callback"));
@@ -151,7 +151,7 @@ fn client_of(started: &StartConnectorOAuthResponse) -> String {
 async fn a_service_that_reads_client_documents_gets_no_registration() {
     let offer = FakeSignIn::registering().reading_client_document(CLIENT_DOCUMENT);
     let service = linear(offer.clone()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let started = start(&fixture, request()).await.unwrap();
     assert_eq!(client_of(&started), CLIENT_DOCUMENT);
     let back = service.allow(&started.authorize_url);
@@ -160,7 +160,7 @@ async fn a_service_that_reads_client_documents_gets_no_registration() {
 
     // The services an owner signs in to may not reach a self-hosted account service.
     let service = linear(offer).await;
-    let fixture = Fixture::self_hosted(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::self_hosted(catalog_at(&[("linear", &service)])).await;
     sign_in(&fixture, &service).await;
     assert_eq!(service.registrations().len(), 1);
 }
@@ -168,7 +168,7 @@ async fn a_service_that_reads_client_documents_gets_no_registration() {
 #[tokio::test]
 async fn a_registration_is_used_again_with_its_secret() {
     let service = linear(FakeSignIn::registering().with_client_secrets()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let first = sign_in(&fixture, &service).await.connection.unwrap();
     let second = sign_in(&fixture, &service).await.connection.unwrap();
     assert_ne!(first.id, second.id);
@@ -179,7 +179,7 @@ async fn a_registration_is_used_again_with_its_secret() {
 #[tokio::test]
 async fn a_registration_that_the_service_forgot_is_replaced() {
     let service = linear(FakeSignIn::registering()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
 
     // The service says so when the code is exchanged.
     let started = start(&fixture, request()).await.unwrap();
@@ -206,7 +206,7 @@ async fn a_registration_that_the_service_forgot_is_replaced() {
 #[tokio::test]
 async fn a_sign_in_that_does_not_finish_connects_nothing_and_says_what_to_do() {
     let service = linear(FakeSignIn::registering()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
 
     // Cancelled or refused on the page of the service.
     for (error, words) in [
@@ -279,7 +279,7 @@ async fn a_sign_in_that_does_not_finish_connects_nothing_and_says_what_to_do() {
 #[tokio::test]
 async fn an_expired_connection_is_signed_in_again_in_place() {
     let service = linear(FakeSignIn::registering()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let id = sign_in(&fixture, &service).await.connection.unwrap().id;
     service.end_sign_ins();
     let expired = fixture.execute(&id, "list_issues", json!({})).await;
@@ -315,7 +315,7 @@ async fn an_expired_connection_is_signed_in_again_in_place() {
 #[tokio::test]
 async fn no_secret_of_a_sign_in_is_readable_on_disk() {
     let service = linear(FakeSignIn::registering().with_client_secrets()).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     sign_in(&fixture, &service).await;
     // One more that is still open, so its verifier is saved too.
     let open = start(&fixture, request()).await.unwrap();
@@ -354,7 +354,7 @@ async fn a_service_that_sigo_cannot_sign_in_to_asks_for_a_token() {
         offer().without_registration(),
     ] {
         let service = linear(offer).await;
-        let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+        let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
         let refused = start(&fixture, request()).await.unwrap_err();
         assert_eq!(refused.domain_code, codes::UNSUPPORTED);
         assert!(
@@ -364,7 +364,7 @@ async fn a_service_that_sigo_cannot_sign_in_to_asks_for_a_token() {
         );
     }
 
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let github = StartConnectorOAuthRequest {
         connector_id: "github".to_owned(),
         ..request()
@@ -379,7 +379,7 @@ async fn a_service_out_of_reach_is_not_an_answer() {
     let catalog = catalog_at(&[("linear", &service)]);
     drop(service);
     tokio::task::yield_now().await;
-    let fixture = Fixture::new(catalog);
+    let fixture = Fixture::new(catalog).await;
     let failed = start(&fixture, request()).await.unwrap_err();
     assert_eq!(failed.status, StatusCode::Unavailable as i32);
     assert!(failed.message.contains("Check its connection"));

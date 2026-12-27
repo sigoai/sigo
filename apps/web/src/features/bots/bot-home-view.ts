@@ -20,7 +20,11 @@ export interface BotHomeRequest {
 export type BotHomeView =
   | { readonly tab: "tasks" }
   | { readonly tab: "materials"; readonly page?: BotMaterialsPage }
-  | { readonly tab: "settings"; readonly connectors?: BotConnectorsRequest };
+  | {
+      readonly tab: "settings";
+      readonly page?: "guarantees";
+      readonly connectors?: BotConnectorsRequest;
+    };
 
 export type BotHomeTab = BotHomeView["tab"];
 

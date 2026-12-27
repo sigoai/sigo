@@ -1,0 +1,65 @@
+pub(crate) mod snapshot;
+
+use super::signals::watch_signal;
+use crate::{MenuSelectionRequest, ShellError, menu_probe};
+use nsh_core::prelude::{ModuleCx, Signal, module};
+use snapshot::{MenuProbeSnapshot, PopupMenu};
+
+/// Native popup menu automation probe bridge exposed to TSX via `import { SigoMenuProbe } from "sigo-native"`.
+#[module]
+pub struct SigoMenuProbe;
+
+#[module]
+impl SigoMenuProbe {
+    /// Returns the reactive pending selection request signal driven by `test.menu.select`.
+    pub fn pending_selection(_cx: &mut ModuleCx) -> Signal<MenuSelectionRequest> {
+        let probe = menu_probe::shared();
+        watch_signal(probe.pending_selection(), probe.subscribe_selection())
+    }
+
+    /// Records the most recently opened popup menu model when `automation` is enabled.
+    pub fn record_popup(payload: PopupMenu) -> Result<(), ShellError> {
+        #[cfg(feature = "automation")]
+        {
+            menu_probe::shared().record_popup(payload.menu_id, payload.items)?;
+            Ok(())
+        }
+        #[cfg(not(feature = "automation"))]
+        {
+            drop(payload);
+            Ok(())
+        }
+    }
+
+    /// Records a native alert when `automation` is enabled. AppKit draws it, so no tree shows it.
+    pub fn record_alert(title: String, description: String) -> Result<(), ShellError> {
+        #[cfg(feature = "automation")]
+        menu_probe::shared().record_alert(title, description)?;
+        #[cfg(not(feature = "automation"))]
+        drop((title, description));
+        Ok(())
+    }
+
+    /// Marks the active popup menu closed while preserving its recorded model.
+    pub fn mark_closed() -> Result<(), ShellError> {
+        #[cfg(feature = "automation")]
+        {
+            menu_probe::shared().mark_closed()?;
+            Ok(())
+        }
+        #[cfg(not(feature = "automation"))]
+        {
+            Ok(())
+        }
+    }
+
+    /// Returns the last recorded popup menu snapshot.
+    pub fn snapshot() -> Result<MenuProbeSnapshot, ShellError> {
+        menu_probe::shared().snapshot()
+    }
+
+    /// Acknowledges that TSX processed the selection request for `revision`.
+    pub fn ack_selection(revision: u64) -> Result<(), ShellError> {
+        menu_probe::shared().ack_selection(revision)
+    }
+}

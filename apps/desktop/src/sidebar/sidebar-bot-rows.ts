@@ -1,10 +1,6 @@
-import type {
-  InboxEntrySliceVm,
-  InboxTargetVm,
-  SidebarBotItemSliceVm,
-  SidebarBotsSliceVm,
-} from "sigo-native";
+import type { SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
 
+import { isListed } from "./sidebar-filter.ts";
 import { PLAIN_ROW, type SidebarCurrent, type SidebarRow } from "./sidebar-row.ts";
 
 /** Its computer cannot be reached, or it does not run now. */
@@ -13,30 +9,18 @@ export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
 }
 
 /**
- * The Bots group: every Bot in use. What a Bot works on is in the list of agents, so its row has
+ * The Bots group: every Bot in use on the computers that are listed. What a Bot works on is in the list of agents, so its row has
  * no mark.
  */
 export function buildBotRows(
   bots: SidebarBotsSliceVm,
   current: SidebarCurrent,
+  filter: Parameters<typeof isListed>[0],
 ): readonly SidebarRow[] {
   const listed = [...bots.activeBots, ...bots.pausedBots.filter((bot) => bot.quotaExhausted)];
-  return listed.map((bot) => botRow(bot, current));
-}
-
-/** The newest result of a Bot that nobody has seen. Opening it marks it read. */
-export function unseenResultOf(
-  bot: SidebarBotItemSliceVm,
-  entries: readonly InboxEntrySliceVm[],
-): InboxTargetVm | undefined {
-  return entries.find(
-    ({ target, state, unread }) =>
-      target.kind === "botTask" &&
-      target.botId === bot.botId &&
-      target.environmentId === bot.environmentId &&
-      state === "Done" &&
-      unread,
-  )?.target;
+  return listed
+    .filter((bot) => isListed(filter, bot.environmentId))
+    .map((bot) => botRow(bot, current));
 }
 
 function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow {

@@ -4,6 +4,7 @@
 //! Reuses `sigo-service-client`'s `reqwest` + `rustls` (`aws-lc-rs`) stack with redirects disabled
 //! so `sigo-daemon` never pulls a second HTTP/TLS implementation.
 
+use sigo_types::id::EnvironmentId;
 use std::time::Duration;
 
 pub use reqwest::Method as HttpMethod;
@@ -23,10 +24,10 @@ use crate::signing::{EnvironmentSigner, format_environment_auth_header};
 pub const DEFAULT_EXPO_ORIGIN: &str = "https://exp.host";
 
 /// Push gateway URL prefix on Sigo Service.
-pub const PUSH_GATEWAY_PREFIX: &str = "/v1/push/environments/";
+pub(crate) const PUSH_GATEWAY_PREFIX: &str = "/v1/push/environments/";
 
 /// Push credential route prefix on the official gateway.
-pub const PUSH_CREDENTIAL_PATH: &str = "/v1/push/credential";
+pub(crate) const PUSH_CREDENTIAL_PATH: &str = "/v1/push/credential";
 
 const PUSH_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -47,19 +48,25 @@ pub enum PushError {
     #[error("Invalid Expo Push origin.")]
     InvalidExpoOrigin,
 
+    #[error("Invalid Expo Push origin.")]
+    ExpoOriginParse(#[source] url::ParseError),
+
     #[error("Invalid push gateway origin.")]
     InvalidGatewayOrigin,
 
-    #[error(transparent)]
+    #[error("Invalid push gateway origin.")]
+    GatewayOriginParse(#[source] url::ParseError),
+
+    #[error("{0}")]
     InvalidUrl(#[from] url::ParseError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Http(#[from] reqwest::Error),
 
     #[error("Expo Push request failed ({0})")]
     ExpoStatus(reqwest::StatusCode),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Signing(#[from] ServiceError),
 }
 
@@ -67,9 +74,11 @@ impl IntoDomainError for PushError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
             Self::Signing(err) => return err.into_domain_error(),
-            Self::InvalidExpoOrigin | Self::InvalidGatewayOrigin | Self::InvalidUrl(_) => {
-                (ErrorKind::InvalidArgument, codes::PUSH_ORIGIN_INVALID)
-            }
+            Self::InvalidExpoOrigin
+            | Self::ExpoOriginParse(_)
+            | Self::InvalidGatewayOrigin
+            | Self::GatewayOriginParse(_)
+            | Self::InvalidUrl(_) => (ErrorKind::InvalidArgument, codes::PUSH_ORIGIN_INVALID),
             Self::Http(_) | Self::ExpoStatus(_) => {
                 (ErrorKind::Unavailable, codes::PUSH_PROVIDER_UNAVAILABLE)
             }
@@ -92,14 +101,14 @@ pub enum GatewayHttpReply {
 
 /// Validates an Expo Push origin: accepts only `https://exp.host` or `http://127.0.0.1[:port]`.
 pub fn validate_expo_origin(raw: &str) -> Result<Url, PushError> {
-    let url = Url::parse(raw).map_err(|_| PushError::InvalidExpoOrigin)?;
+    let url = Url::parse(raw).map_err(PushError::ExpoOriginParse)?;
     let origin = url.origin().ascii_serialization();
     let is_official = origin == DEFAULT_EXPO_ORIGIN;
     let is_loopback = url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
     if (!is_official && !is_loopback) || !url.username().is_empty() || url.password().is_some() {
         return Err(PushError::InvalidExpoOrigin);
     }
-    Url::parse(&origin).map_err(|_| PushError::InvalidExpoOrigin)
+    Url::parse(&origin).map_err(PushError::ExpoOriginParse)
 }
 
 /// Validates a gateway origin attached to a push credential: exact `https://...` or
@@ -108,7 +117,7 @@ pub fn validate_gateway_origin(raw: &str) -> Result<Url, PushError> {
     if raw.len() > 256 {
         return Err(PushError::InvalidGatewayOrigin);
     }
-    let url = Url::parse(raw).map_err(|_| PushError::InvalidGatewayOrigin)?;
+    let url = Url::parse(raw).map_err(PushError::GatewayOriginParse)?;
     let origin = url.origin().ascii_serialization();
     let allowed =
         url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
@@ -125,8 +134,11 @@ fn encode_segment(segment: &str) -> String {
 }
 
 /// Builds `/v1/push/environments/<environmentId>/<rest...>`.
-pub fn push_gateway_path(environment_id: &str, segments: &[&str]) -> String {
-    let mut path = format!("{PUSH_GATEWAY_PREFIX}{}", encode_segment(environment_id));
+pub fn push_gateway_path(environment_id: &EnvironmentId, segments: &[&str]) -> String {
+    let mut path = format!(
+        "{PUSH_GATEWAY_PREFIX}{}",
+        encode_segment(environment_id.as_str())
+    );
     for seg in segments {
         path.push('/');
         path.push_str(&encode_segment(seg));
@@ -302,11 +314,14 @@ mod tests {
     #[test]
     fn formats_gateway_and_credential_paths() {
         assert_eq!(
-            push_gateway_path("env-1", &["registrations", "dev_1"]),
+            push_gateway_path(
+                &EnvironmentId::from_static("env-1"),
+                &["registrations", "dev_1"]
+            ),
             "/v1/push/environments/env-1/registrations/dev_1"
         );
         assert_eq!(
-            push_gateway_path("env-1", &["send"]),
+            push_gateway_path(&EnvironmentId::from_static("env-1"), &["send"]),
             "/v1/push/environments/env-1/send"
         );
         assert_eq!(push_credential_path(None), "/v1/push/credential");

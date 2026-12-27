@@ -36,7 +36,7 @@ export function liveActivityAssociatedData(installation: string): string {
   return `Sigo live activity v1\n${installation}`;
 }
 
-/** Bot task summary sealed inside Live Activity for IOSLockScreen `scene=bots` (Decision 0053). */
+/** Counts of the Local Tasks of all Bots, sealed inside Live Activity for IOSLockScreen `scene=bots` (Decision 0053). */
 export interface LiveActivityBotSummary {
   running: number;
   waiting: number;

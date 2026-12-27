@@ -1,6 +1,10 @@
 //! Environment-authenticated Explainer follow-up delivery.
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sigo_types::id::{
+    CoreId, EnvironmentId, ExplainerEntryId, ExplainerId, ExplainerPublishId, ExplainerThreadId,
+    FollowUpId, TerminalId, WorkspaceId,
+};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::signing::{DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header};
@@ -24,9 +28,9 @@ pub struct FollowUpCommentMessageQuote {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowUpCommentQuote {
-    pub workspace_id: String,
-    pub entry_id: String,
-    pub thread_id: String,
+    pub workspace_id: WorkspaceId,
+    pub entry_id: ExplainerEntryId,
+    pub thread_id: ExplainerThreadId,
     pub author_name: String,
     pub anchor_quote: String,
     pub messages: Vec<FollowUpCommentMessageQuote>,
@@ -35,11 +39,11 @@ pub struct FollowUpCommentQuote {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowUpIntent {
-    pub id: String,
-    pub follow_up_id: String,
+    pub id: ExplainerId,
+    pub follow_up_id: FollowUpId,
     pub revision: u64,
     pub version: u64,
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub html_digest: String,
     pub source_note_digest: String,
     pub anchor: FollowUpAnchor,
@@ -84,17 +88,17 @@ pub enum AnchorLocation {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowUpClaim {
-    pub id: String,
-    pub follow_up_id: String,
+    pub id: ExplainerId,
+    pub follow_up_id: FollowUpId,
     pub revision: u64,
-    pub attempt: String,
+    pub attempt: ExplainerPublishId,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowUpTerminal {
-    pub core_id: String,
-    pub address: String,
+    pub core_id: CoreId,
+    pub address: TerminalId,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -174,7 +178,7 @@ struct Decision {
 impl ServiceClient {
     pub async fn pull_explainer_follow_up(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         signer: &EnvironmentSigner,
     ) -> ServiceResult<Option<FollowUpJob>> {
         let pending: PendingJob = self
@@ -185,7 +189,7 @@ impl ServiceClient {
 
     pub async fn claim_explainer_follow_up(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         signer: &EnvironmentSigner,
         claim: &FollowUpClaim,
     ) -> ServiceResult<bool> {
@@ -197,7 +201,7 @@ impl ServiceClient {
 
     pub async fn report_explainer_follow_up(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         signer: &EnvironmentSigner,
         claim: &FollowUpClaim,
         outcome: &FollowUpOutcome,
@@ -215,14 +219,14 @@ impl ServiceClient {
 
     async fn explainer_delivery<T: DeserializeOwned>(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         signer: &EnvironmentSigner,
         operation: &str,
         body: &impl Serialize,
     ) -> ServiceResult<T> {
-        if environment_id.is_empty()
-            || environment_id.len() > 128
+        if environment_id.as_str().len() > 128
             || !environment_id
+                .as_str()
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
         {
@@ -232,7 +236,7 @@ impl ServiceClient {
         }
         let path = format!("/v1/explainers/delivery/{environment_id}/{operation}");
         let body = serde_json::to_vec(body)
-            .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))?;
+            .map_err(|err| ServiceError::invalid_payload("Invalid follow-up message", err))?;
         let timestamp = SystemClock.now().0;
         let header = format_environment_auth_header(signer, "POST", &path, &body, timestamp)?;
         let mut response = self
@@ -257,7 +261,7 @@ impl ServiceClient {
                     bytes.extend_from_slice(&chunk);
                 }
                 serde_json::from_slice(&bytes)
-                    .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))
+                    .map_err(|err| ServiceError::invalid_payload("Invalid follow-up message", err))
             }
             401 => Err(ServiceError::Unauthorized),
             429 => Err(ServiceError::RateLimited),

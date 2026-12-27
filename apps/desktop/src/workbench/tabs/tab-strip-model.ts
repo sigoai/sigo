@@ -50,7 +50,7 @@ export function splitTabs(
 
 /** The mark at the end of a tab. The front one is in view, so only its work is worth a mark. */
 export function tabMark(tab: TabItemSliceVm): AgentMarkState | null {
-  const state = agentMarkState(tab.agentState);
+  const state = agentMarkState(tab.program.agentState);
   if (state === "idle" || (tab.active && state !== "working")) return null;
   return state;
 }

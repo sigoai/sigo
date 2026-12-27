@@ -1,4 +1,4 @@
-// `Connectors` in mobile Bot settings (ADR-0107): the owner's connections, their state, and what this
+// `Connectors` in mobile Bot settings (ADR-0110): the owner's connections, their state, and what this
 // Bot may do with each. Signing in happens on the web or desktop.
 import {
   CONNECTION_STATE_COPY,

@@ -7,12 +7,10 @@ use crate::ProcessCommandRunner;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
-use crate::open_place::OpenFlags;
 use crate::output::{CliError, OutputWriter};
-use crate::{
-    account, agent, api, computer, daemon, device, doctor, document, explainer, explainer_answer,
-    inbox, project, status, task, terminal, terminal_attach, update, version, workbench, workspace,
-};
+use crate::{attempt_report, daemon, status, version};
+
+mod dispatch;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -85,6 +83,11 @@ enum Command {
     Agent {
         #[command(subcommand)]
         command: AgentCommand,
+    },
+    /// Report on work that Sigo gave to a coding agent.
+    Attempt {
+        #[command(subcommand)]
+        command: AttemptCommand,
     },
     /// Call a typed native procedure with JSON input on stdin.
     Api {
@@ -650,6 +653,13 @@ enum ProjectCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum AttemptCommand {
+    /// Tell Sigo that you finished the Task it gave you, or that you cannot finish it.
+    #[command(long_about = attempt_report::LONG_HELP)]
+    Report(attempt_report::ReportArgs),
+}
+
 #[derive(Serialize)]
 struct HelpRecord<'a> {
     #[serde(rename = "type")]
@@ -726,7 +736,14 @@ pub fn dispatch(
     let cmd = Cli::command().color(color);
     let matches = match cmd.try_get_matches_from(args) {
         Ok(matches) => matches,
-        Err(err) => return handle_clap_error(&err, output),
+        Err(err) => {
+            if err.use_stderr()
+                && let Some(error) = attempt_report::unreadable(args, &err)
+            {
+                return output.failure(&error);
+            }
+            return handle_clap_error(&err, output);
+        }
     };
 
     let parsed = match <Cli as clap::FromArgMatches>::from_arg_matches(&matches) {
@@ -735,446 +752,19 @@ pub fn dispatch(
     };
 
     match parsed.command.unwrap_or(Command::Overview) {
-        Command::Login {
-            token,
-            token_stdin,
-            no_browser,
-        } => account::run_login(token, token_stdin, no_browser, output),
-        Command::Whoami => account::run_whoami(output),
-        Command::Logout => account::run_logout(output),
-        Command::Computer { command } => match command {
-            ComputerCommand::List => computer::run_list(output),
-            ComputerCommand::View {
-                computer: target,
-                open,
-                web,
-            } => computer::run_view(target.as_deref(), open_flags(open, web), output),
-            ComputerCommand::Rename {
-                computer_or_name,
-                name,
-            } => computer::run_rename(&computer_or_name, name.as_deref(), output),
-            ComputerCommand::Unlink {
-                computer: target,
-                yes,
-            } => computer::run_computer_unlink(target.as_deref(), yes, output),
-            ComputerCommand::Link {
-                token,
-                token_stdin,
-                device_code,
-                replace,
-            } => computer::run_link(token, token_stdin, device_code, replace, output),
-            ComputerCommand::Connect { computer } => computer::run_connect(&computer, output),
-            ComputerCommand::Update { computer } => computer::run_update_remote(&computer, output),
-        },
-        Command::Unlink { yes } => computer::run_unlink(yes, output),
-        Command::Device { command } => match command {
-            DeviceCommand::List { computer: target } => {
-                device::run_device_list(target.as_deref(), output)
-            }
-            DeviceCommand::Approve {
-                device: target,
-                yes,
-                computer: comp,
-            } => device::run_device_change(
-                "approve",
-                target.as_deref(),
-                yes,
-                comp.as_deref(),
-                output,
-            ),
-            DeviceCommand::Revoke {
-                device: target,
-                yes,
-                computer: comp,
-            } => {
-                device::run_device_change("revoke", target.as_deref(), yes, comp.as_deref(), output)
-            }
-            DeviceCommand::Confirm {
-                device: target,
-                yes,
-                computer: comp,
-            } => device::run_device_change(
-                "confirm",
-                target.as_deref(),
-                yes,
-                comp.as_deref(),
-                output,
-            ),
-            DeviceCommand::Deny {
-                device: target,
-                yes,
-                computer: comp,
-            } => device::run_device_change("deny", target.as_deref(), yes, comp.as_deref(), output),
-            DeviceCommand::Restore {
-                device: target,
-                yes,
-                computer: comp,
-            } => device::run_device_change(
-                "restore",
-                target.as_deref(),
-                yes,
-                comp.as_deref(),
-                output,
-            ),
-            DeviceCommand::Approval { policy, yes } => {
-                device::run_device_approval(&policy, yes, output)
-            }
-        },
         Command::Version => {
             version::run(output);
             ExitCode::Success
         }
-        Command::Update {
-            bootstrap,
-            install_command,
-            bin_dir,
-            computer,
-        } => update::run_update(bootstrap, install_command, bin_dir, computer, output),
         Command::Completion { shell } => {
             completion_scripts::run(shell, output);
             ExitCode::Success
         }
-        Command::Terminal { command } => match command {
-            TerminalCommand::List { computer } => {
-                workbench::run_terminal_list(computer.as_deref(), output)
-            }
-            TerminalCommand::Attach { reference } => {
-                terminal_attach::run_attach(reference.as_deref(), output)
-            }
-            TerminalCommand::View {
-                reference,
-                open,
-                web,
-            } => workbench::run_terminal_view(reference.as_deref(), open_flags(open, web), output),
-            TerminalCommand::Send { reference, text } => {
-                terminal::run_send(&reference, text, output)
-            }
-            TerminalCommand::Exec { args } => terminal::run_exec(&args, output),
-        },
-        Command::Space { command } => match command {
-            SpaceCommand::List { computer } => {
-                workbench::run_space_list(computer.as_deref(), output)
-            }
-            SpaceCommand::Open {
-                reference,
-                web,
-                print,
-            } => workbench::run_space_open(reference.as_deref(), OpenFlags { web, print }, output),
-        },
-        Command::Api { procedure, yes } => api::run_api(&procedure, yes, output),
-        Command::Workspace { command } => match command {
-            WorkspaceCommand::List => workspace::run_list(output),
-            WorkspaceCommand::Use {
-                workspace_arg,
-                workspace,
-            } => workspace::run_use(workspace_arg.as_deref(), workspace.as_deref(), output),
-            WorkspaceCommand::View {
-                workspace_arg,
-                workspace,
-                web,
-            } => workspace::run_view(workspace_arg.as_deref(), workspace.as_deref(), web, output),
-        },
-        Command::Task { command } => match command {
-            TaskCommand::List {
-                workspace,
-                status,
-                priority,
-                owner,
-                search,
-            } => task::run_list(
-                task::TaskListOptions {
-                    workspace,
-                    status,
-                    priority,
-                    owner,
-                    search,
-                },
-                output,
-            ),
-            TaskCommand::View {
-                task: selector,
-                workspace,
-                web,
-            } => task::run_view(selector.as_deref(), workspace.as_deref(), web, output),
-            TaskCommand::Create {
-                title,
-                workspace,
-                no_wait,
-                status,
-                priority,
-                owner,
-                due_date,
-            } => task::run_create(
-                title,
-                task::TaskCreateOptions {
-                    workspace,
-                    no_wait,
-                    status,
-                    priority,
-                    owner,
-                    due_date,
-                },
-                output,
-            ),
-            TaskCommand::Edit {
-                task: selector,
-                workspace,
-                no_wait,
-                title,
-                status,
-                priority,
-                owner,
-                due_date,
-            } => task::run_edit(
-                selector,
-                task::TaskEditOptions {
-                    workspace,
-                    no_wait,
-                    title,
-                    status,
-                    priority,
-                    owner,
-                    due_date,
-                },
-                output,
-            ),
-            TaskCommand::Done {
-                task: selector,
-                workspace,
-                no_wait,
-            } => task::run_done(selector, workspace.as_deref(), no_wait, output),
-            TaskCommand::Comment {
-                task: selector,
-                text,
-                workspace,
-                no_wait,
-            } => task::run_comment(selector, text, workspace.as_deref(), no_wait, output),
-        },
-        Command::Document { command } => match command {
-            DocumentCommand::List { workspace } => document::run_list(workspace.as_deref(), output),
-            DocumentCommand::View {
-                document: selector,
-                workspace,
-                web,
-            } => document::run_view(selector.as_deref(), workspace.as_deref(), web, output),
-            DocumentCommand::Create {
-                title,
-                workspace,
-                no_wait,
-                parent,
-            } => document::run_create(
-                title,
-                document::DocumentCreateOptions {
-                    workspace,
-                    no_wait,
-                    parent,
-                },
-                output,
-            ),
-            DocumentCommand::Edit {
-                document: selector,
-                workspace,
-                stdin,
-            } => document::run_edit(
-                &selector,
-                document::DocumentEditOptions { workspace, stdin },
-                output,
-            ),
-        },
-        Command::Explainer { command } => match command {
-            ExplainerCommand::List => crate::explainer_access::run(
-                sigo_protocol::conversations::v1::NativeExplainerAction::List,
-                None,
-                None,
-                None,
-                false,
-                output,
-            ),
-            ExplainerCommand::View { reference, version } => crate::explainer_access::run(
-                sigo_protocol::conversations::v1::NativeExplainerAction::View,
-                Some(&reference),
-                version,
-                None,
-                false,
-                output,
-            ),
-            ExplainerCommand::Share {
-                reference,
-                workspace,
-                public,
-            } => crate::explainer_access::run(
-                if public {
-                    sigo_protocol::conversations::v1::NativeExplainerAction::Public
-                } else {
-                    sigo_protocol::conversations::v1::NativeExplainerAction::Share
-                },
-                Some(&reference),
-                None,
-                workspace,
-                false,
-                output,
-            ),
-            ExplainerCommand::Delete { reference, yes } => crate::explainer_access::run(
-                sigo_protocol::conversations::v1::NativeExplainerAction::Delete,
-                Some(&reference),
-                None,
-                None,
-                yes,
-                output,
-            ),
-            ExplainerCommand::Answer {
-                needs_you,
-                choices,
-                checked,
-                ..
-            } => explainer_answer::run(needs_you, choices, checked, output),
-            ExplainerCommand::Publish {
-                file,
-                source_note,
-                source_files,
-                source_commit,
-                title,
-                id,
-            } => explainer::run_publish(
-                &file,
-                source_note.as_deref(),
-                title.as_deref(),
-                id.as_deref(),
-                explainer::PublishSources {
-                    files: &source_files,
-                    commit: source_commit.as_deref(),
-                },
-                output,
-            ),
-        },
-        Command::Project { command } => match command {
-            ProjectCommand::List { workspace } => project::run_list(workspace.as_deref(), output),
-            ProjectCommand::View {
-                project: selector,
-                workspace,
-                web,
-            } => project::run_view(selector.as_deref(), workspace.as_deref(), web, output),
-            ProjectCommand::Create {
-                name,
-                workspace,
-                no_wait,
-                summary,
-                icon,
-                color,
-                status,
-                lead,
-                target_date,
-                repository,
-            } => project::run_create(
-                name,
-                project::ProjectFieldOptions {
-                    workspace,
-                    no_wait,
-                    summary,
-                    icon,
-                    color,
-                    status,
-                    lead,
-                    target_date,
-                    repository,
-                },
-                output,
-            ),
-            ProjectCommand::Edit {
-                project: selector,
-                workspace,
-                no_wait,
-                name,
-                summary,
-                icon,
-                color,
-                status,
-                lead,
-                target_date,
-                repository,
-            } => project::run_edit(
-                &selector,
-                project::ProjectEditOptions {
-                    fields: project::ProjectFieldOptions {
-                        workspace,
-                        no_wait,
-                        summary,
-                        icon,
-                        color,
-                        status,
-                        lead,
-                        target_date,
-                        repository,
-                    },
-                    name,
-                },
-                output,
-            ),
-            ProjectCommand::Delete {
-                project: selector,
-                workspace,
-                no_wait,
-                yes,
-            } => project::run_delete(&selector, workspace.as_deref(), no_wait, yes, output),
-            ProjectCommand::Restore {
-                project: selector,
-                workspace,
-                no_wait,
-            } => project::run_restore(&selector, workspace.as_deref(), no_wait, output),
-        },
-        Command::Agent { command } => match command {
-            AgentCommand::List { computer } => agent::run_list(computer.as_deref(), output),
-            AgentCommand::View {
-                agent: selector,
-                computer,
-                open,
-                web,
-            } => agent::run_view(
-                selector.as_deref(),
-                computer.as_deref(),
-                open_flags(open, web),
-                output,
-            ),
-            AgentCommand::Reply {
-                agent: selector,
-                text_arg,
-                computer,
-                text,
-                key,
-            } => agent::run_reply(
-                selector.as_deref(),
-                text_arg,
-                computer.as_deref(),
-                text,
-                key,
-                output,
-            ),
-            AgentCommand::Stop {
-                agent: selector,
-                computer,
-                yes,
-            } => agent::run_stop(selector.as_deref(), computer.as_deref(), yes, output),
-            AgentCommand::Wait {
-                agent: selector,
-                computer,
-                until,
-                timeout,
-            } => agent::run_wait(
-                selector.as_deref(),
-                computer.as_deref(),
-                &until,
-                &timeout,
-                output,
-            ),
-        },
-        Command::Inbox { computer } => inbox::run_inbox(computer.as_deref(), output),
-        Command::Status => status::run_status(output),
-        Command::Doctor { offline } => doctor::run_doctor(offline, output),
         Command::Overview => {
             status::run_overview(output);
             ExitCode::Success
         }
-        Command::Open { web, print } => daemon::run_open(OpenFlags { web, print }, output),
+        Command::Status => status::run_status(output),
         Command::Start => runner.run_foreground(output),
         Command::Daemon { command } => match command {
             DaemonCommand::Run => runner.run_foreground(output),
@@ -1194,12 +784,9 @@ pub fn dispatch(
             }
             DaemonCommand::Logs => daemon::run_service_action(DaemonServiceAction::Logs, output),
         },
+        command => crate::run_async(dispatch::run(command, output))
+            .unwrap_or_else(|err| output.failure(&err)),
     }
-}
-
-/// What `--open` and `--web` ask a view command for; without either it prints.
-fn open_flags(open: bool, web: bool) -> Option<OpenFlags> {
-    (open || web).then_some(OpenFlags { web, print: false })
 }
 
 fn handle_clap_error(err: &clap::Error, output: &mut OutputWriter<'_>) -> ExitCode {

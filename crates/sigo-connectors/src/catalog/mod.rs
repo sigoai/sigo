@@ -1,10 +1,10 @@
 //! The connectors that ship with this release: remote MCP servers from `contexts/connectors/catalog.json`
-//! (ADR-0107). `pnpm connectors:generate` writes the Rust and TypeScript copies of that file.
+//! (ADR-0110). `pnpm connectors:generate` writes the Rust and TypeScript copies of that file.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use sigo_protocol::connectors::v2::ConnectorCatalogEntry;
+use sigo_types::id::{ConnectorId, OAuthClientId};
 use url::Url;
 
 use crate::mcp_manifest::McpLiveTool;
@@ -19,7 +19,7 @@ const ENV_SERVER_URLS: &str = "SIGO_CONNECTOR_SERVER_URLS";
 /// One service of the catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogEntry {
-    pub id: &'static str,
+    pub id: ConnectorId,
     pub name: &'static str,
     pub description: &'static str,
     pub category: &'static str,
@@ -43,7 +43,7 @@ pub struct CatalogEntry {
 /// Sigo's registration with a service that signs in with a code. It has no secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceSignIn {
-    pub client_id: &'static str,
+    pub client_id: OAuthClientId,
     pub code_url: Cow<'static, str>,
     pub token_url: Cow<'static, str>,
     /// Lists the accounts where the owner installed Sigo's app, to a caller with a token.
@@ -104,35 +104,18 @@ impl CatalogEntry {
     }
 }
 
-impl From<&CatalogEntry> for ConnectorCatalogEntry {
-    fn from(entry: &CatalogEntry) -> Self {
-        let owned = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
-        Self {
-            id: entry.id.to_owned(),
-            name: entry.name.to_owned(),
-            description: entry.description.to_owned(),
-            category: entry.category.to_owned(),
-            mark: entry.mark.to_owned(),
-            server_url: entry.server_url.clone().into_owned(),
-            sign_in: owned(entry.sign_in),
-            own_write_tools: owned(entry.own_write_tools),
-            access_url: entry.access_url.clone().map(Cow::into_owned),
-        }
-    }
-}
-
 /// Ids of the services an owner can connect in this release.
 pub fn catalog_ids() -> impl Iterator<Item = &'static str> {
-    generated::CATALOG.iter().map(|entry| entry.id)
+    generated::CATALOG.iter().map(|entry| entry.id.as_str())
 }
 
 /// The catalog of this release. In test mode, `SIGO_CONNECTOR_SERVER_URLS` moves servers to this
 /// computer; an address that is not on it is ignored.
 pub(crate) fn bundled() -> Vec<CatalogEntry> {
-    let mut catalog = generated::CATALOG.to_vec();
+    let mut catalog = generated::CATALOG.clone();
     let overrides = test_server_urls();
     for entry in &mut catalog {
-        if let Some(url) = overrides.get(entry.id) {
+        if let Some(url) = overrides.get(entry.id.as_str()) {
             entry.move_to(url);
         }
     }

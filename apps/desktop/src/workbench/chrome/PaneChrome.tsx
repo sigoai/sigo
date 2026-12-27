@@ -1,9 +1,10 @@
 import { type Accessor, cleanup, computed, effect, type Point, signal, untracked, View } from "nsh";
+import type { ShellCommand } from "sigo-native";
+import type { LayoutCommand } from "sigo-native";
 import {
   type LayoutShellSnapshot,
   type PaneChromeSliceVm,
   type PaneSummarySnapshot,
-  type ShellSnapshot,
   type SidebarInboxSliceVm,
   SigoChat,
   SigoLayout,
@@ -11,6 +12,9 @@ import {
   SigoShell,
 } from "sigo-native";
 
+import { watchInbox } from "../../inbox/watch-inbox.ts";
+import { entryOf, loanRow, nativeLendActions } from "../../lending/index.ts";
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { handleTargetedCommand, registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { CARD_CLASS, keepNoticesAboveField, popupMenu, toast } from "../../ui/index.ts";
@@ -56,7 +60,7 @@ const ALONE: PaneSurroundings = {
 export interface PaneChromeProps {
   readonly paneId: string;
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly snapshot?: Accessor<ShellSnapshot>;
+  readonly snapshot?: ShellSignals;
   readonly stageHidden?: Accessor<boolean>;
   /** Optional per-pane slice override (for isolated fixtures/tests). Defaults to `SigoProjection.paneChrome(paneId)`. */
   readonly paneSlice?: Accessor<PaneChromeSliceVm>;
@@ -74,14 +78,14 @@ export interface PaneChromeProps {
   readonly dragSourceOverride?: Accessor<boolean>;
 }
 
-function dispatchLayout(intent: Record<string, unknown>): void {
-  void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
+function dispatchLayout(intent: LayoutCommand): void {
+  void SigoLayout.dispatch(intent).catch(() => {
     // Non-fatal in standalone fixtures without a connected core.
   });
 }
 
-function dispatchShell(intent: Record<string, unknown>): void {
-  void SigoShell.dispatch(JSON.stringify(intent)).catch(() => {
+function dispatchShell(intent: ShellCommand): void {
+  void SigoShell.dispatch(intent).catch(() => {
     // Non-fatal in standalone fixtures without a connected core.
   });
 }
@@ -123,17 +127,17 @@ export function PaneChrome(props: PaneChromeProps) {
       return projected;
     }
     const layoutPane = props.layout().panes.find((entry) => entry.paneId === props.paneId);
-    const livePane = props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId);
+    const livePane = props.snapshot?.panes().find((entry) => entry.paneId === props.paneId);
     return fallbackPaneSliceFromLegacy(props.paneId, layoutPane, livePane);
   });
 
   const livePane = computed<PaneSummarySnapshot | undefined>(() =>
-    props.snapshot?.().panes.find((entry) => entry.paneId === props.paneId),
+    props.snapshot?.panes().find((entry) => entry.paneId === props.paneId),
   );
 
   const terminalId = computed(() => slice().terminalId);
   const fontSizePx = computed(
-    () => livePane()?.fontSizePx ?? props.snapshot?.().terminalFontSizePx ?? 13,
+    () => livePane()?.fontSizePx ?? props.snapshot?.terminal().terminalFontSizePx ?? 13,
   );
   const offline = computed(() => {
     if (props.offline) return props.offline();
@@ -141,7 +145,7 @@ export function PaneChrome(props: PaneChromeProps) {
     return computer !== "" && !computerOnline;
   });
 
-  const chatAvailable = computed(() => slice().chatAvailable);
+  const chatAvailable = computed(() => slice().program.chatAvailable);
   const viewMode = usePaneViewMode(props.paneId, terminalId, chatAvailable);
 
   const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
@@ -155,7 +159,7 @@ export function PaneChrome(props: PaneChromeProps) {
   effect(() => (showChat() ? keepNoticesAboveField() : undefined));
 
   const focused = computed(() => slice().focused);
-  const solo = computed(() => slice().solo);
+  const solo = computed(() => slice().split.solo);
   const exited = computed(() => slice().exited);
   const exitCode = computed<number | null>(() => slice().exitCode ?? null);
   // Sigo opens panes without taking control; a terminal that nobody controls needs no notice.
@@ -197,8 +201,15 @@ export function PaneChrome(props: PaneChromeProps) {
     return paneKeyboardStatus(livePane(), terminalId());
   });
   const otherHolder = computed(() => slice().otherHolder);
-  const isAgent = computed(() => slice().isAgent);
-  const agentKey = computed<string | null>(() => slice().programKey ?? slice().programName ?? null);
+  const agentEntry = entryOf(watchInbox(props.inbox), () => ({
+    environmentId: environmentId(),
+    coreId: coreId(),
+    terminalId: terminalId(),
+  }));
+  const isAgent = computed(() => slice().program.isAgent);
+  const agentKey = computed<string | null>(
+    () => slice().program.programKey ?? slice().program.programName ?? null,
+  );
   const title = computed(() => {
     const current = slice();
     if (current.title.length > 0) return current.title;
@@ -288,10 +299,11 @@ export function PaneChrome(props: PaneChromeProps) {
   const openPaneMenu = (at?: Point) => {
     if (resize.active()) return;
     const current = slice();
+    const agent = agentEntry();
     const copyableTerminalId = formatCopyTerminalId(
       current.terminalId,
-      current.isRemoteMachine,
-      current.machineName,
+      current.location.isRemoteMachine,
+      current.location.machineName,
     );
     const items = buildPaneTitleMenu(
       {
@@ -300,9 +312,10 @@ export function PaneChrome(props: PaneChromeProps) {
         terminalId: current.terminalId,
         copyableTerminalId,
         fontSizePx: fontSizePx(),
-        split: current.solo ? "none" : current.zoomed ? "hidden" : "shown",
+        split: current.split.solo ? "none" : current.split.zoomed ? "hidden" : "shown",
         canShowChanges: around.files !== null,
         changes: around.files?.changes() ?? null,
+        loan: agent ? loanRow(agent, nativeLendActions) : null,
       },
       {
         show: (paneId) => dispatchLayout({ type: "focusPane", paneId }),
@@ -332,13 +345,12 @@ export function PaneChrome(props: PaneChromeProps) {
   };
 
   const handleRerun = () => {
-    void SigoLayout.dispatch(JSON.stringify({ type: "rerunPane", paneId: props.paneId })).catch(
-      (error: unknown) =>
-        toast({
-          tone: "danger",
-          title: `Could not run ${title()} again`,
-          description: error instanceof Error ? error.message : "Open a new terminal instead.",
-        }),
+    void SigoLayout.dispatch({ type: "rerunPane", paneId: props.paneId }).catch((error: unknown) =>
+      toast({
+        tone: "danger",
+        title: `Could not run ${title()} again`,
+        description: error instanceof Error ? error.message : "Open a new terminal instead.",
+      }),
     );
   };
 
@@ -378,6 +390,8 @@ export function PaneChrome(props: PaneChromeProps) {
         onRenameDraftChange={(value) => renameDraft.set(value)}
         onCommitRename={commitRename}
         onCancelRename={cancelRename}
+        entry={agentEntry}
+        onTakeBack={nativeLendActions.takeBack}
         onFocus={focusThisPane}
         onSetViewMode={setViewMode}
         onOpenMenu={openPaneMenu}
@@ -399,7 +413,7 @@ export function PaneChrome(props: PaneChromeProps) {
         focused={focused}
         livePane={livePane}
         terminalId={terminalId}
-        computer={() => around.space().computer || slice().machineName || ""}
+        computer={() => around.space().computer || slice().location.machineName || ""}
         folder={() => slice().cwd || around.space().folder}
         onViewChanges={around.files ? around.files.showChanges : null}
         onSurfaceRef={(node) => surfaceRef.set(node)}

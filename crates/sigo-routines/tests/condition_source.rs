@@ -1,5 +1,5 @@
 //! A `Condition` watches a repository only. A Routine that watched a service is off, says why, and
-//! runs again once its owner gives it another trigger (ADR-0107).
+//! runs again once its owner gives it another trigger (ADR-0110).
 
 use std::collections::HashMap;
 use std::fs;
@@ -11,18 +11,23 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 use sigo_protocol::routines::v1::{
     CheckConditionsRequest, ConditionSource, ConditionTrigger, CreateRoutineRequest,
-    GetRoutineRequest, ListRoutinesRequest, RoutineSummary, RoutineTriggerInput, ScheduleTrigger,
-    ToggleRoutineRequest, UpdateRoutineRequest, routine_trigger::Trigger as TriggerOneof,
-    routine_trigger_input::Trigger as InputTrigger,
+    GetRoutineRequest, ListRoutinesRequest, RoutineSummary, RoutineTriggerInput,
+    RoutinesServiceClient, ScheduleTrigger, ToggleRoutineRequest, UpdateRoutineRequest,
+    routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as InputTrigger,
 };
 use sigo_routines::{
     ActivityLease, BotDirectoryPort, BotRoutinesMigrationBundle, Config, RoutinesServiceState,
 };
+use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_store::{SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::BotId;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use uuid::Uuid;
+
+mod support;
+use support::{Unlinked, rpc_client};
 
 const REASON: &str = "A condition can only watch a repository, not a service. Edit this routine \
                       and choose Schedule or Webhook, then turn it on.";
@@ -40,8 +45,8 @@ impl sigo_routines::RoutineActivityPort for NoActivity {
 struct ActiveBots;
 
 impl BotDirectoryPort for ActiveBots {
-    fn is_bot_active(&self, _bot_id: &BotId) -> Result<bool, DomainError> {
-        Ok(true)
+    fn is_bot_active<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(async { Ok(true) })
     }
 }
 
@@ -84,18 +89,20 @@ impl TestStore {
         Connection::open(self.dir.join("bots.sqlite")).unwrap()
     }
 
-    fn open(&self) -> RoutinesServiceState {
+    async fn open(&self) -> RoutinesServiceState {
         let sqlite = self.sqlite(&sigo_routines::schema_plan()).unwrap();
         RoutinesServiceState::open(
             Config::new(
                 self.dir.clone(),
-                "01234567-89ab-4cde-8012-3456789abcde",
+                "01234567-89ab-4cde-8012-3456789abcde".parse().unwrap(),
                 sqlite,
                 Arc::new(NoActivity),
                 Arc::new(ActiveBots),
+                Arc::new(Unlinked),
             )
             .with_clock(Arc::<FakeClock>::clone(&self.clock)),
         )
+        .await
         .unwrap()
     }
 
@@ -174,11 +181,25 @@ fn hourly() -> RoutineTriggerInput {
     }
 }
 
-fn get(state: &RoutinesServiceState, id: &str) -> RoutineSummary {
-    state
-        .get_routine(&GetRoutineRequest {
-            routine_id: id.to_owned(),
-        })
+/// The code and the message that a refused call answers with.
+fn refusal<T: std::fmt::Debug>(answer: Result<T, RpcError>) -> (String, String) {
+    match answer.unwrap_err() {
+        RpcError::Status {
+            domain_code,
+            message,
+            ..
+        } => (domain_code, message),
+        other => panic!("expected a status, got {other:?}"),
+    }
+}
+
+async fn get(client: &RoutinesServiceClient, id: &str) -> RoutineSummary {
+    let request = GetRoutineRequest {
+        routine_id: id.to_owned(),
+    };
+    client
+        .get_routine(&request, RpcCallOptions::default())
+        .await
         .unwrap()
         .routine
         .unwrap()
@@ -201,7 +222,8 @@ fn assert_off_with_reason(routine: &RoutineSummary) {
 #[tokio::test]
 async fn a_condition_on_a_service_is_rejected_and_names_the_next_step() {
     let store = TestStore::new();
-    let state = store.open();
+    let state = store.open().await;
+    let client = rpc_client(&state);
     let create = |trigger| CreateRoutineRequest {
         bot_id: "bot_test1".to_owned(),
         name: "Watch".to_owned(),
@@ -210,34 +232,39 @@ async fn a_condition_on_a_service_is_rejected_and_names_the_next_step() {
         ..CreateRoutineRequest::default()
     };
 
-    let rejected = state
-        .create_routine(create(condition("connector")))
-        .await
-        .unwrap_err();
-    assert_eq!(rejected.domain_code, codes::INVALID_REQUEST);
+    let (code, message) = refusal(
+        client
+            .create_routine(&create(condition("connector")), RpcCallOptions::default())
+            .await,
+    );
+    assert_eq!(code, codes::INVALID_REQUEST);
     assert_eq!(
-        rejected.message,
+        message,
         "A condition can only watch a repository. To follow a service, use a Schedule or Webhook \
          trigger."
     );
 
-    let routine = state
-        .create_routine(create(condition("repository")))
+    let routine = client
+        .create_routine(&create(condition("repository")), RpcCallOptions::default())
         .await
         .unwrap()
         .routine
         .unwrap();
     assert!(!routine.has_disabled_reason);
-    let rejected = state
-        .update_routine(UpdateRoutineRequest {
-            routine_id: routine.id.clone(),
-            trigger: Some(condition("connector")),
-            ..UpdateRoutineRequest::default()
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(rejected.domain_code, codes::INVALID_REQUEST);
-    assert_eq!(get(&state, &routine.id), routine);
+    let (code, _) = refusal(
+        client
+            .update_routine(
+                &UpdateRoutineRequest {
+                    routine_id: routine.id.clone(),
+                    trigger: Some(condition("connector")),
+                    ..UpdateRoutineRequest::default()
+                },
+                RpcCallOptions::default(),
+            )
+            .await,
+    );
+    assert_eq!(code, codes::INVALID_REQUEST);
+    assert_eq!(get(&client, &routine.id).await, routine);
 }
 
 #[tokio::test]
@@ -246,18 +273,20 @@ async fn the_upgrade_turns_off_conditions_on_a_service_and_leaves_repository_con
     store.insert_condition("rtn_service1", &service_source());
     store.insert_condition("rtn_repo1", &repository_source());
 
-    let state = store.open();
-    let listed = state
-        .list_routines(&ListRoutinesRequest::default())
+    let state = store.open().await;
+    let client = rpc_client(&state);
+    let listed = client
+        .list_routines(&ListRoutinesRequest::default(), RpcCallOptions::default())
+        .await
         .unwrap()
         .routines;
     assert_eq!(listed.len(), 2);
 
-    let service = get(&state, "rtn_service1");
+    let service = get(&client, "rtn_service1").await;
     assert_off_with_reason(&service);
     assert_eq!(service.version, 5);
 
-    let repository = get(&state, "rtn_repo1");
+    let repository = get(&client, "rtn_repo1").await;
     assert!(repository.enabled);
     assert!(!repository.has_disabled_reason);
     assert_eq!(repository.next_run_at, 1);
@@ -313,35 +342,47 @@ async fn a_failed_upgrade_changes_nothing() {
 async fn a_turned_off_routine_runs_again_only_with_another_trigger() {
     let store = TestStore::before_the_removal();
     store.insert_condition("rtn_service1", &service_source());
-    let state = store.open();
+    let state = store.open().await;
+    let client = rpc_client(&state);
 
     let toggle = ToggleRoutineRequest {
         routine_id: "rtn_service1".to_owned(),
         enabled: true,
         ..ToggleRoutineRequest::default()
     };
-    let rejected = state.toggle_routine(&toggle).unwrap_err();
-    assert_eq!(rejected.domain_code, codes::INVALID_REQUEST);
-    assert_eq!(rejected.message, REASON);
-    let rejected = state
-        .update_routine(UpdateRoutineRequest {
-            routine_id: "rtn_service1".to_owned(),
-            has_enabled: true,
-            enabled: true,
-            ..UpdateRoutineRequest::default()
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(rejected.message, REASON);
+    let (code, message) = refusal(
+        client
+            .toggle_routine(&toggle, RpcCallOptions::default())
+            .await,
+    );
+    assert_eq!(code, codes::INVALID_REQUEST);
+    assert_eq!(message, REASON);
+    let (_, message) = refusal(
+        client
+            .update_routine(
+                &UpdateRoutineRequest {
+                    routine_id: "rtn_service1".to_owned(),
+                    has_enabled: true,
+                    enabled: true,
+                    ..UpdateRoutineRequest::default()
+                },
+                RpcCallOptions::default(),
+            )
+            .await,
+    );
+    assert_eq!(message, REASON);
 
     // A new name does not give it a trigger.
-    let renamed = state
-        .update_routine(UpdateRoutineRequest {
-            routine_id: "rtn_service1".to_owned(),
-            has_name: true,
-            name: "Linear watch".to_owned(),
-            ..UpdateRoutineRequest::default()
-        })
+    let renamed = client
+        .update_routine(
+            &UpdateRoutineRequest {
+                routine_id: "rtn_service1".to_owned(),
+                has_name: true,
+                name: "Linear watch".to_owned(),
+                ..UpdateRoutineRequest::default()
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap()
         .routine
@@ -349,19 +390,27 @@ async fn a_turned_off_routine_runs_again_only_with_another_trigger() {
     assert_eq!(renamed.name, "Linear watch");
     assert_off_with_reason(&renamed);
 
-    let saved = state
-        .update_routine(UpdateRoutineRequest {
-            routine_id: "rtn_service1".to_owned(),
-            trigger: Some(hourly()),
-            ..UpdateRoutineRequest::default()
-        })
+    let saved = client
+        .update_routine(
+            &UpdateRoutineRequest {
+                routine_id: "rtn_service1".to_owned(),
+                trigger: Some(hourly()),
+                ..UpdateRoutineRequest::default()
+            },
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap()
         .routine
         .unwrap();
     assert!(!saved.has_disabled_reason);
     assert!(!saved.enabled);
-    let enabled = state.toggle_routine(&toggle).unwrap().routine.unwrap();
+    let enabled = client
+        .toggle_routine(&toggle, RpcCallOptions::default())
+        .await
+        .unwrap()
+        .routine
+        .unwrap();
     assert!(enabled.enabled);
     assert!(enabled.has_next_run_at);
 }
@@ -371,24 +420,29 @@ async fn a_turned_off_routine_runs_again_only_with_another_trigger() {
 #[tokio::test]
 async fn a_condition_on_a_service_that_an_older_release_turned_on_is_turned_off_when_due() {
     let store = TestStore::new();
-    let state = store.open();
+    let state = store.open().await;
+    let client = rpc_client(&state);
     store.insert_condition("rtn_service1", &service_source());
 
-    let checked = state
-        .check_conditions(CheckConditionsRequest::default())
+    let checked = client
+        .check_conditions(
+            &CheckConditionsRequest::default(),
+            RpcCallOptions::default(),
+        )
         .await
         .unwrap()
         .checked;
     assert_eq!(checked, vec![]);
-    assert_off_with_reason(&get(&state, "rtn_service1"));
+    assert_off_with_reason(&get(&client, "rtn_service1").await);
     store.clock.advance(Duration::from_hours(1));
-    assert!(!state.runtime_snapshot(store.clock.now().0).due_now);
+    assert!(!state.runtime_snapshot(store.clock.now().0).await.due_now);
 }
 
 #[tokio::test]
 async fn a_moved_bot_brings_a_condition_on_a_service_turned_off() {
     let store = TestStore::new();
-    let state = store.open();
+    let state = store.open().await;
+    let client = rpc_client(&state);
     let entry = |id: &str, source: serde_json::Value| {
         json!({
             "id": id,
@@ -411,8 +465,9 @@ async fn a_moved_bot_brings_a_condition_on_a_service_turned_off() {
         "notificationsMuted": false,
         "routines": [
             entry("rtn_service1", service_source()),
-            // A computer of this release writes a condition without a source like this.
-            entry("rtn_blank1", json!({ "sourceKind": "repository", "repoPath": "", "metric": "" })),
+            // How a computer of this release writes a condition without a source.
+            entry("rtn_removed1", json!({ "sourceKind": "removed" })),
+            entry("rtn_blank1", json!({ "sourceKind": "repository" })),
             entry("rtn_repo1", repository_source()),
         ],
     }))
@@ -420,17 +475,18 @@ async fn a_moved_bot_brings_a_condition_on_a_service_turned_off() {
     state
         .import_migration_routines_tx(
             &store.conn(),
-            "env",
-            "bot_test1",
+            &"env".parse().unwrap(),
+            &"bot_test1".parse().unwrap(),
             &bundle,
             &HashMap::new(),
             store.clock.now().0,
         )
         .unwrap();
 
-    assert_off_with_reason(&get(&state, "rtn_service1"));
-    assert_off_with_reason(&get(&state, "rtn_blank1"));
-    let repository = get(&state, "rtn_repo1");
+    assert_off_with_reason(&get(&client, "rtn_service1").await);
+    assert_off_with_reason(&get(&client, "rtn_removed1").await);
+    assert_off_with_reason(&get(&client, "rtn_blank1").await);
+    let repository = get(&client, "rtn_repo1").await;
     assert!(repository.enabled);
     assert!(!repository.has_disabled_reason);
 }

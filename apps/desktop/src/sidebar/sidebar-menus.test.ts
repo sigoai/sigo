@@ -26,7 +26,7 @@ const [local] = makeFixtureSidebarSpaces().computers as [ComputerGroupSliceVm];
 const [git] = local.spaces as [SidebarSpaceSliceVm];
 const notGit = { ...git, spaceId: "space-notes", branch: null, checkoutPath: null };
 const other = { ...local, environmentId: "tokyo", name: "vps-tokyo", isSelf: false };
-const off = { status: "offline", online: false, lastSeenAtMs: NOW_MS - 12 * 60_000 };
+const off = { status: "offline" as const, online: false, lastSeenAtMs: NOW_MS - 12 * 60_000 };
 
 function recordingActions() {
   const calls: unknown[][] = [];
@@ -55,6 +55,7 @@ const computerRows = (computer: ComputerGroupSliceVm) =>
     computerMenu({ kind: "computer", computer }, recordingActions().actions, {
       serviceOrigin: "https://sigo.test",
       nowMs: NOW_MS,
+      shownAlone: null,
     }),
   );
 const spaceTarget = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) => ({
@@ -83,7 +84,12 @@ const agent = (terminalId: string, over: Partial<SidebarAgentTarget> = {}): Side
   return { target: entry.target, entry, placed: true, ...over };
 };
 const ofBot = (taskId: string): SidebarAgentTarget => {
-  const target = { kind: "botTask", environmentId: "local", botId: "iris", taskId } as const;
+  const target = {
+    kind: "botConversation",
+    environmentId: "local",
+    botId: "iris",
+    taskId,
+  } as const;
   return { target, entry: makeFixtureInboxEntry({ target }), placed: false };
 };
 
@@ -111,11 +117,19 @@ test("a computer menu: this computer, another online, offline, and not reachable
 
 test("a computer that cannot work with this version says which side to update", () => {
   const { calls, actions } = recordingActions();
-  const menuOf = (status: string) =>
+  const menuOf = (status: ComputerGroupSliceVm["status"]) =>
     computerMenu(
-      { kind: "computer", computer: { ...other, status, online: false, canCreate: false } },
+      {
+        kind: "computer",
+        computer: {
+          ...other,
+          status,
+          online: false,
+          permissions: { ...other.permissions, canCreate: false },
+        },
+      },
       actions,
-      { serviceOrigin: "", nowMs: NOW_MS },
+      { serviceOrigin: "", nowMs: NOW_MS, shownAlone: null },
     );
   expect(rows(menuOf("update_computer"))).toEqual([
     "Try again",
@@ -237,8 +251,7 @@ test("a Space can change its icon and close, and a worktree can be removed", () 
   const worktree = {
     ...git,
     spaceId: "pay",
-    linked: true,
-    nested: true,
+    worktree: { ...git.worktree, linked: true, nested: true },
     parentSpaceId: git.spaceId,
     branch: "fix/pay",
   };
@@ -291,6 +304,42 @@ test("the + of Spaces says why no Space can be made", () => {
   pick(menu, "New Space");
   expect(calls).toEqual([["createSpace", "tokyo"]]);
   expect(rows(createPlaceMenu({ ...other, ...off }, actions))[0]).toBe("New Space (offline) (off)");
+});
+
+test("an agent is lent and taken back from its menu", () => {
+  const { calls, actions } = recordingActions();
+  const options = { onRename: NOTHING, onDelete: NOTHING };
+  const menuOf = (over: Parameters<typeof makeFixtureInboxEntry>[0]) => {
+    const entry = makeFixtureInboxEntry(over);
+    return {
+      entry,
+      menu: agentMenu({ target: entry.target, entry, placed: true }, actions, options),
+    };
+  };
+  const loan = {
+    botId: "pr",
+    botName: "PR acceptance",
+    avatar: { seed: 4111, tone: 1 },
+    answering: false,
+  };
+
+  const own = menuOf({});
+  expect(rows(own.menu).slice(-4)).toEqual([
+    "Mute (push only)",
+    "Lend to a Bot…",
+    "---",
+    "Delete…",
+  ]);
+  pick(own.menu, "Lend to a Bot…");
+  const lent = menuOf({ loan });
+  pick(lent.menu, "Take back");
+  expect(calls).toEqual([
+    ["lend", own.entry],
+    ["takeBack", lent.entry],
+  ]);
+
+  expect(rows(menuOf({ computerOffline: true }).menu)).toContain("Lend to a Bot (offline) (off)");
+  expect(rows(menuOf({ agent: "" }).menu).join()).not.toContain("Lend");
 });
 
 test("an agent is deleted from its menu, what a Bot works on is not", () => {
@@ -368,7 +417,7 @@ test("a Remote machine out of reach says why and can be tried again or removed",
     sinceMs: NOW_MS - 3_600_000,
     host: null,
     online: false,
-    freshness: "live",
+    freshness: "fresh",
     terminalCount: 0,
     spaceCount: 0,
   };
@@ -420,7 +469,12 @@ test("a question says what is lost and what stays", () => {
 });
 
 test("closing names the agent it would end", () => {
-  const asks = (working: string[], waiting: string[], kind = "tab", name = "") => {
+  const asks = (
+    working: string[],
+    waiting: string[],
+    kind: "tab" | "pane" | "space" = "tab",
+    name = "",
+  ) => {
     const { title, description, action } = closeQuestion(
       { seq: 1, kind, name, working, waiting },
       async () => undefined,
@@ -447,4 +501,21 @@ test("a picked icon wins over the one of the turn", () => {
     color: "label-violet",
     shape: "bottom-left",
   });
+});
+
+test("a computer is shown alone from its menu, and so are all of them again", () => {
+  const { calls, actions } = recordingActions();
+  const filterRow = (shownAlone: boolean | null, computer = other) =>
+    computerMenu({ kind: "computer", computer }, actions, {
+      serviceOrigin: "",
+      nowMs: NOW_MS,
+      shownAlone,
+    }).flatMap((item) => (item && "id" in item && item.id === "computer-filter" ? [item] : []))[0];
+  expect(filterRow(null)).toBe(undefined);
+  expect(filterRow(false, { ...other, isSelf: true })?.label).toBe("Show only this computer");
+  expect(filterRow(false)?.label).toBe(`Show only ${other.name}`);
+  expect(filterRow(true)?.label).toBe("Show all computers");
+  filterRow(false)?.onSelect?.();
+  filterRow(true)?.onSelect?.();
+  expect(calls).toEqual([["showComputer", other.environmentId], ["showAllComputers"]]);
 });

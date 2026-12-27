@@ -73,7 +73,7 @@ async fn come_back(
 async fn a_server_that_says_how_to_sign_in_is_used_only_after_the_review() {
     let service = wiki().await;
     service.offer_sign_in(FakeSignIn::registering());
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
 
     let started = page(&fixture, &service).await;
     assert_eq!(fixture.list().await.connections, []);
@@ -97,7 +97,7 @@ async fn a_server_that_says_how_to_sign_in_is_used_only_after_the_review() {
     );
 
     // Not even with an approval of the call itself.
-    assert_eq!(fixture.tools(BOT).len(), 0);
+    assert_eq!(fixture.tools(BOT).await.len(), 0);
     let early = fixture
         .execute_request(ExecuteConnectorToolRequest {
             bot_id: BOT.to_owned(),
@@ -138,7 +138,7 @@ async fn a_server_that_says_how_to_sign_in_is_used_only_after_the_review() {
 async fn a_server_that_does_not_say_how_takes_a_token_or_nobody() {
     let closed = wiki().await;
     closed.accept_only(&["t0ken"]);
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     for (sign_in, code) in [
         (discover(), codes::TOKEN_REQUIRED),
         (NOBODY, codes::SIGN_IN_REQUIRED),
@@ -175,7 +175,7 @@ async fn a_server_that_opens_its_door_and_asks_later_is_signed_in_to() {
         let service = wiki().await;
         service.offer_sign_in(FakeSignIn::registering());
         service.guard_only(guard);
-        let fixture = Fixture::new(catalog_at(&[]));
+        let fixture = Fixture::new(catalog_at(&[])).await;
         let started = page(&fixture, &service).await;
         assert_eq!(fixture.list().await.connections, []);
         come_back(&fixture, &service, &started).await.unwrap();
@@ -195,7 +195,7 @@ async fn a_server_that_refused_a_call_is_signed_in_to_when_it_is_reconnected() {
     let service = wiki().await;
     service.offer_sign_in(FakeSignIn::registering());
     service.guard_only(FakeGuard::KnownTools);
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let first = added(fixture.ask_to_add(service.url(), discover()).await.unwrap());
     fixture.allow_tools(&first).await;
     let read = async || {
@@ -220,7 +220,7 @@ async fn a_server_that_refused_a_call_is_signed_in_to_when_it_is_reconnected() {
 #[tokio::test]
 async fn two_addresses_are_two_connectors() {
     let (first, second) = (wiki().await, wiki().await);
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let one = fixture.add_server(first.url(), BOT).await;
     let two = fixture.add_server(second.url(), BOT).await;
     assert_ne!(one, two);
@@ -249,7 +249,7 @@ async fn two_addresses_are_two_connectors() {
 async fn an_address_that_is_added_again_keeps_its_review_and_takes_the_new_credential() {
     let service = wiki().await;
     service.accept_only(&["old", "new"]);
-    let fixture = Fixture::with_places(1, catalog_at(&[]));
+    let fixture = Fixture::with_places(1, catalog_at(&[])).await;
     let first = added(
         fixture
             .ask_to_add(service.url(), token("old"))
@@ -288,7 +288,7 @@ async fn a_full_plan_refuses_a_new_server_but_not_a_catalog_service() {
     let github = FakeService::start(vec![FakeTool::read("list_issues", "")]).await;
     let (first, second) = (wiki().await, wiki().await);
     second.offer_sign_in(FakeSignIn::registering());
-    let fixture = Fixture::with_places(1, catalog_at(&[("github", &github)]));
+    let fixture = Fixture::with_places(1, catalog_at(&[("github", &github)])).await;
     fixture
         .connect_token(paste_token("github", "ghp"))
         .await
@@ -325,7 +325,7 @@ async fn a_full_plan_refuses_a_new_server_but_not_a_catalog_service() {
 
 #[tokio::test]
 async fn what_is_wrong_with_an_address_is_said_with_the_next_step() {
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let gone = {
         let service = wiki().await;
         service.url().to_owned()

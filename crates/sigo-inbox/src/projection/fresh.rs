@@ -6,14 +6,16 @@ use std::time::Duration;
 use herdr_client::session::CoreSession;
 use herdr_client::types::{Terminal as CoreTerminal, TerminalListParams};
 
-use crate::inbox::{CoreTerminals, ProjectedInbox, project_inbox};
+use crate::inbox::{CoreTerminals, ProjectedInbox};
 
 use super::AgentProjectionManager;
 
 impl AgentProjectionManager {
     /// Reads fresh terminal lists directly from all reachable local `herdr-core` sessions,
     /// independent of event subscription lag (used for authoritative verification in `reply`/`stop`).
-    pub async fn read_inbox_fresh(&self) -> Option<(ProjectedInbox, HashMap<String, CoreSession>)> {
+    pub async fn read_inbox_fresh(
+        &self,
+    ) -> Option<(ProjectedInbox, HashMap<sigo_types::id::CoreId, CoreSession>)> {
         let cores = self.inner.core.list_core_sessions().await;
         if cores.is_empty() {
             return None;
@@ -48,8 +50,8 @@ impl AgentProjectionManager {
         if targets.is_empty() {
             return None;
         }
-        let env_id = self.inner.core.local_environment_id();
-        Some((project_inbox(&env_id, &targets), sessions))
+        let env_id = self.inner.core.local_environment_id().await;
+        Some((self.project(&env_id, &targets), sessions))
     }
 
     /// Waits briefly for the background event watcher to publish its first snapshot, or falls back

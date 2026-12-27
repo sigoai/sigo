@@ -1,6 +1,8 @@
 import type {
   ComputerEntrySnapshot,
   ComputersSnapshot,
+  ConnectionUseVm,
+  ConnectionVm,
   SidebarBotItemSliceVm,
   SidebarBotsSliceVm,
   SigoConnectorsModule,
@@ -74,9 +76,14 @@ export function makeConnectorsComputers(miniOnline: boolean): ComputersSnapshot 
   };
 }
 
-type Use = readonly [botId: string, level: "read" | "write"];
+type Use = readonly [botId: string, level: ConnectionUseVm["level"]];
 
-const signIn = (id: string, name: string, account: string, ...uses: readonly Use[]) => ({
+const signIn = (
+  id: string,
+  name: string,
+  account: string,
+  ...uses: readonly Use[]
+): ConnectionVm => ({
   id,
   name,
   mark: name.toLowerCase(),
@@ -89,7 +96,7 @@ const signIn = (id: string, name: string, account: string, ...uses: readonly Use
   uses: uses.map(([botId, level]) => ({ botId, level })),
 });
 
-function rowsOf(environmentId: string, broken: boolean) {
+function rowsOf(environmentId: string, broken: boolean): readonly ConnectionVm[] {
   if (environmentId === MINI)
     return [
       signIn("mini-linear", "Linear", "Payments", ["on-call", "read"]),
@@ -114,7 +121,7 @@ function rowsOf(environmentId: string, broken: boolean) {
   ];
 }
 
-const never = () => new Promise<string>(() => undefined);
+const never = () => new Promise<never>(() => undefined);
 
 /** Answers as the computers of a board view would, and remembers what was asked. */
 export function createConnectorsSource(
@@ -127,12 +134,12 @@ export function createConnectorsSource(
     list(environmentId) {
       if (view === "loading" || view === "slow") return never();
       if (view === "error") return Promise.reject(new Error("offline"));
-      if (view === "empty") return Promise.resolve(JSON.stringify({ connections: [] }));
+      if (view === "empty") return Promise.resolve({ connections: [] });
       const connections = rowsOf(environmentId, view === "broken").filter(
         ({ id }) => !ended.has(id),
       );
       setTimeout(() => onListed(environmentId), 0);
-      return Promise.resolve(JSON.stringify({ connections }));
+      return Promise.resolve({ connections });
     },
     disconnect(environmentId, connectionId) {
       onCall(`disconnect:${environmentId}:${connectionId}`);
@@ -144,9 +151,9 @@ export function createConnectorsSource(
           "Linear did not confirm that the sign-in ended. To be sure, remove Sigo in the settings of Linear.",
         url: "https://linear.app/settings/account/security",
       };
-      return Promise.resolve(
-        JSON.stringify(view === "notConfirmed" ? { manualRevocation } : { manualRevocation: null }),
-      );
+      return Promise.resolve({
+        manualRevocation: view === "notConfirmed" ? manualRevocation : null,
+      });
     },
   };
 }

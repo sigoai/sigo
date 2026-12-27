@@ -191,10 +191,10 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
         .probe_now(HeartbeatTrigger::Manual)
         .await
         .expect("manual liveness probe");
-    assert_eq!(probe.id, session.core_id());
+    assert_eq!(&probe.id, session.core_id());
 
     let status = session.server_status().await.expect("server.status");
-    assert_eq!(status.core.id, session.core_id());
+    assert_eq!(status.core.id, session.core_id().as_str());
 
     let initial_list = session
         .terminal_list(TerminalListParams::default())
@@ -259,7 +259,7 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     while tokio::time::Instant::now() < deadline {
         if let Ok(Some(Ok(CoreEventNotification::Event {
-            event_type: CoreEventType::Created,
+            event_type: CoreEventType::Created { .. },
             terminal,
             ..
         }))) = tokio::time::timeout(Duration::from_millis(500), term_sub.next_event()).await
@@ -365,7 +365,7 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
     let doc_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     while tokio::time::Instant::now() < doc_deadline {
         if let Ok(Some(Ok(CoreEventNotification::Event {
-            event_type: CoreEventType::Doc,
+            event_type: CoreEventType::Doc { .. },
             ..
         }))) = tokio::time::timeout(Duration::from_millis(400), sub.next_event()).await
         {
@@ -388,7 +388,7 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
         Some(&doc1.value),
         1,
         &LayoutIntent::Rename {
-            space_id: "sp1".into(),
+            space_id: "sp1".parse().unwrap(),
             tab_id: None,
             name: "Renamed".into(),
         },

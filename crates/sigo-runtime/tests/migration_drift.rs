@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_host_state::DegradedCode;
 use sigo_protocol::bots::v1::{
     BotAvatar, BotSnapshotsServiceClient, BotsServiceClient, CreateBotRequest,
     ExportMigrationRequest, GetBotInboxRequest, GetSnapshotKeyRequest, ListBotsRequest,
-    StreamBotsRequest,
+    ListLocalTasksRequest, StreamBotsRequest,
 };
 use sigo_protocol::connectors::v2::{ConnectorsServiceClient, ListConnectorsRequest};
-use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::model_access::v1::{GetOverviewRequest, ModelAccessServiceClient};
 use sigo_protocol::routines::v1::{
     CreateRoutineRequest, ListRoutinesRequest, RoutineTriggerInput, RoutinesServiceClient,
@@ -29,7 +29,14 @@ use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-const NAMESPACES: [&str; 5] = ["bots", "routines", "skills", "model-access", "connectors"];
+const NAMESPACES: [&str; 6] = [
+    "bots",
+    "routines",
+    "skills",
+    "model-access",
+    "connectors",
+    "tasks",
+];
 
 struct StateDir(PathBuf);
 
@@ -88,7 +95,7 @@ impl Runtime {
             server,
             RuntimeHostConfig {
                 state_dir: state_dir.to_path_buf(),
-                environment_id: "env-drift".to_owned(),
+                environment_id: "env-drift".parse().unwrap(),
                 environment_name: Some("Drift Mac".to_owned()),
             },
         ));
@@ -140,6 +147,15 @@ impl Runtime {
                 .map(|_| ()),
             "connectors" => ConnectorsServiceClient::new(rpc)
                 .list_connectors(&ListConnectorsRequest::default(), options)
+                .await
+                .map(|_| ()),
+            "tasks" => BotsServiceClient::new(rpc)
+                .list_local_tasks(
+                    &ListLocalTasksRequest {
+                        bot_id: "bot_any".to_owned(),
+                    },
+                    options,
+                )
                 .await
                 .map(|_| ()),
             other => panic!("unknown namespace {other}"),
@@ -219,7 +235,8 @@ async fn drift_in_one_namespace_fails_only_its_own_service() {
         let runtime = Runtime::start(&state.0);
         for namespace in NAMESPACES {
             let result = runtime.read(namespace).await;
-            if namespace == drifted {
+            // The Bots service answers for Local Tasks, so its own drift closes both.
+            if namespace == drifted || (namespace, drifted) == ("tasks", "bots") {
                 assert_drift(&result.unwrap_err(), drifted);
             } else {
                 result.unwrap_or_else(|err| panic!("{namespace} with {drifted} drifted: {err:?}"));
@@ -230,10 +247,7 @@ async fn drift_in_one_namespace_fails_only_its_own_service() {
         let degraded = sigo_runtime::degraded_capabilities(&state.0);
         assert_eq!(degraded.len(), 1, "{degraded:?}");
         assert_eq!(degraded[0].module, format!("{drifted}_store"));
-        assert_eq!(
-            degraded[0].code,
-            DegradedCapabilityCode::StoreDegraded as i32
-        );
+        assert_eq!(degraded[0].code, DegradedCode::StoreDegraded);
         assert!(degraded[0].recovery_action.contains("bots.sqlite"));
 
         state.rename(drifted, "from_another_build", &original);
@@ -353,8 +367,19 @@ fn an_upgrade_rehearsal_reports_drift_without_failing() {
     let state = StateDir::new();
     let path = state.0.join("bots.sqlite");
     assert_eq!(sigo_runtime::rehearse_bots_store(&path).unwrap(), vec![]);
+    state.drift("bots");
     state.drift("skills");
     let drifts = sigo_runtime::rehearse_bots_store(&path).unwrap();
-    assert_eq!(drifts.len(), 1);
-    assert_eq!(drifts[0].namespace, "skills");
+    assert_eq!(drifts.len(), 2);
+    assert_eq!(drifts[0].namespace, "bots");
+    assert_eq!(drifts[1].namespace, "skills");
+    let unchanged: i64 = state
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM schema_migrations WHERE name = 'from_another_build'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(unchanged, 2);
 }

@@ -102,7 +102,7 @@ export function handleOAuthCallback(request: Request, webOrigin: string | undefi
   });
 }
 
-/** Public, static client ID metadata document of this Service (ADR-0107). */
+/** Public, static client ID metadata document of this Service (ADR-0110). */
 export function handleOAuthClientMetadata(
   request: Request,
   serviceOrigin: string,

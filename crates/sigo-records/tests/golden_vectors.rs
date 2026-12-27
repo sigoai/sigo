@@ -75,9 +75,9 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 reference: TerminalReference {
-                    environment_id: v["reference"]["environmentId"].as_str()?.to_owned(),
-                    core_id: v["reference"]["coreId"].as_str()?.to_owned(),
-                    address: v["reference"]["terminalId"].as_str()?.to_owned(),
+                    environment_id: v["reference"]["environmentId"].as_str()?.to_owned().into(),
+                    core_id: v["reference"]["coreId"].as_str()?.to_owned().into(),
+                    address: v["reference"]["terminalId"].as_str()?.to_owned().into(),
                 },
                 grid: TerminalGrid {
                     cols: u16::try_from(v["grid"]["cols"].as_u64()?).ok()?,

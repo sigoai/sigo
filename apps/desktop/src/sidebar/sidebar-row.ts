@@ -77,6 +77,8 @@ export interface SidebarRow {
   readonly icon: IconName | null;
   /** A Bot, or an agent that works for one. */
   readonly bot: SidebarBotMark | null;
+  /** The Bot that looks after a Lent terminal, before the time. */
+  readonly lender: (SidebarBotMark & { readonly label: string }) | null;
   /** The dots of a Space, and whether they move. */
   readonly space: { readonly icon: SpaceIcon; readonly working: boolean } | null;
   readonly program: string;
@@ -107,6 +109,7 @@ export const PLAIN_ROW = {
   lead: "",
   icon: null,
   bot: null,
+  lender: null,
   space: null,
   program: "",
   selected: false,
@@ -142,6 +145,11 @@ export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
 }
 
+/** Row key of a Remote machine. */
+export function machineKey(machine: Pick<RemoteMachineGroupSliceVm, "environmentId" | "id">) {
+  return `machine:${machine.environmentId}:${machine.id}`;
+}
+
 /** Row key of a Space, and the key its icon is kept under. */
 export function spaceKey(space: SpaceRef): string {
   return `space:${spaceRefKey(space)}`;
@@ -149,7 +157,7 @@ export function spaceKey(space: SpaceRef): string {
 
 export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
   return (
-    !entry.snoozed &&
+    !entry.attention.snoozed &&
     !entry.computerOffline &&
     (entry.state === "Needs you" || entry.state === "Error")
   );

@@ -1,13 +1,11 @@
 //! What the owner entered as the address of a server. Sigo connects to remote servers only
-//! (ADR-0107), so a command, request headers and a configuration for another app are told apart from
+//! (ADR-0110), so a command, request headers and a configuration for another app are told apart from
 //! a mistyped address.
 
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
 use url::Url;
 
-use super::invalid_request;
-use crate::http::{ConnectorHttpError, assert_allowed_connector_url};
+use super::{ConnectorsError, invalid_request};
+use crate::http::assert_allowed_connector_url;
 
 const MAX_ADDRESS_CHARS: usize = 1024;
 
@@ -22,30 +20,36 @@ const LAUNCHERS: &[&str] = &[
     "python3", "docker", "podman", "go", "cargo", "sh", "bash",
 ];
 
-pub(super) fn parse_server_address(entered: &str) -> Result<Url, Trailer> {
+pub(crate) fn parse_server_address(entered: &str) -> Result<Url, ConnectorsError> {
     let entered = entered.trim();
     if entered.is_empty() {
         return Err(invalid_request("Enter the address of the server."));
     }
     if entered.starts_with(['{', '[', '"']) {
-        return Err(unsupported(if entered.contains("\"headers\"") {
-            HEADERS
-        } else if entered.contains("\"command\"") {
-            COMMAND
-        } else {
-            CONFIGURATION
-        }));
+        return Err(ConnectorsError::UnsupportedAddress(
+            if entered.contains("\"headers\"") {
+                HEADERS
+            } else if entered.contains("\"command\"") {
+                COMMAND
+            } else {
+                CONFIGURATION
+            },
+        ));
     }
     let mut words = entered.split_whitespace();
     let first = words.next().unwrap_or_default();
     let has_scheme = first.contains("://");
     if words.next().is_some() {
-        return Err(unsupported(if has_scheme { HEADERS } else { COMMAND }));
+        return Err(ConnectorsError::UnsupportedAddress(if has_scheme {
+            HEADERS
+        } else {
+            COMMAND
+        }));
     }
     if first.starts_with("stdio:")
         || (!has_scheme && (first.starts_with(['/', '.', '~']) || LAUNCHERS.contains(&first)))
     {
-        return Err(unsupported(COMMAND));
+        return Err(ConnectorsError::UnsupportedAddress(COMMAND));
     }
 
     let mut url = if has_scheme {
@@ -53,14 +57,7 @@ pub(super) fn parse_server_address(entered: &str) -> Result<Url, Trailer> {
     } else {
         assert_allowed_connector_url(&format!("https://{first}"))
     }
-    .map_err(|error| {
-        invalid_request(match error {
-            ConnectorHttpError::InvalidUrl(reason) => {
-                format!("{reason} Enter an address that starts with https://.")
-            }
-            other => other.to_string(),
-        })
-    })?;
+    .map_err(ConnectorsError::InvalidAddress)?;
     url.set_fragment(None);
     if url.as_str().len() > MAX_ADDRESS_CHARS {
         return Err(invalid_request(format!(
@@ -70,12 +67,10 @@ pub(super) fn parse_server_address(entered: &str) -> Result<Url, Trailer> {
     Ok(url)
 }
 
-fn unsupported(message: &str) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::UNSUPPORTED, message)
-}
-
 #[cfg(test)]
 mod tests {
+    use sigo_types::error::{IntoDomainError, codes};
+
     use super::*;
 
     #[test]
@@ -105,8 +100,10 @@ mod tests {
             ("https://wiki.example/mcp -H 'X-Key: 1'", HEADERS),
             (r#"{"url": "https://wiki.example/mcp"}"#, CONFIGURATION),
         ] {
-            let refused = parse_server_address(entered).unwrap_err();
-            assert_eq!(refused.domain_code, codes::UNSUPPORTED, "{entered}");
+            let refused = parse_server_address(entered)
+                .unwrap_err()
+                .into_domain_error();
+            assert_eq!(refused.code, codes::UNSUPPORTED, "{entered}");
             assert_eq!(refused.message, message, "{entered}");
         }
         for entered in [
@@ -117,8 +114,10 @@ mod tests {
             "https://",
             &format!("https://wiki.example/{}", "x".repeat(1024)),
         ] {
-            let refused = parse_server_address(entered).unwrap_err();
-            assert_eq!(refused.domain_code, codes::INVALID_REQUEST, "{entered}");
+            let refused = parse_server_address(entered)
+                .unwrap_err()
+                .into_domain_error();
+            assert_eq!(refused.code, codes::INVALID_REQUEST, "{entered}");
             assert!(refused.message.contains("Enter"), "{}", refused.message);
         }
     }

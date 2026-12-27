@@ -1,6 +1,6 @@
 use sigo_environment_client::OperationApprovalDecisionKind;
 
-use super::decide;
+use super::{ApprovalRequestId, EnvironmentId, decide};
 use crate::account::AccountController;
 use crate::computers::{ComputerStatus, ComputersManager};
 use crate::fake_host::FakeHost;
@@ -25,9 +25,19 @@ fn a_decision_goes_to_the_computer_that_asked() {
         let local = FakeHost::connect("env-local").await;
         let remote = FakeHost::connect("env-remote").await;
         workbench.bind_environment(local.client);
-        computers.add_remote_for_test("env-remote", ComputerStatus::Online, Some(remote.client));
+        computers.add_remote_for_test(
+            &EnvironmentId::from_static("env-remote"),
+            ComputerStatus::Online,
+            Some(remote.client),
+        );
 
-        let state = decide(&computers, "env-remote", "op-1", "approve").await;
+        let state = decide(
+            &computers,
+            &EnvironmentId::from_static("env-remote"),
+            &ApprovalRequestId::from_static("op-1"),
+            "approve",
+        )
+        .await;
         assert_eq!(state.expect("decided"), "approved");
         assert_eq!(
             remote.host.decisions(),
@@ -35,7 +45,13 @@ fn a_decision_goes_to_the_computer_that_asked() {
         );
         assert_eq!(local.host.decisions(), []);
 
-        let state = decide(&computers, "env-local", "op-2", "decline").await;
+        let state = decide(
+            &computers,
+            &EnvironmentId::from_static("env-local"),
+            &ApprovalRequestId::from_static("op-2"),
+            "decline",
+        )
+        .await;
         assert_eq!(state.expect("decided"), "declined");
         assert_eq!(
             local.host.decisions(),
@@ -52,30 +68,54 @@ fn a_decision_without_a_connection_to_its_computer_goes_nowhere() {
     runtime.handle().block_on(async {
         // Nothing is connected yet, this computer included.
         assert!(
-            decide(&computers, "env-local", "op", "approve")
-                .await
-                .is_err()
+            decide(
+                &computers,
+                &EnvironmentId::from_static("env-local"),
+                &ApprovalRequestId::from_static("op"),
+                "approve"
+            )
+            .await
+            .is_err()
         );
 
         let local = FakeHost::connect("env-local").await;
         let offline = FakeHost::connect("env-offline").await;
         workbench.bind_environment(local.client);
-        computers.add_remote_for_test("env-offline", ComputerStatus::Offline, Some(offline.client));
-        computers.add_remote_for_test("env-connecting", ComputerStatus::Connecting, None);
-        for environment_id in ["env-offline", "env-connecting", "env-unknown", "local", ""] {
+        computers.add_remote_for_test(
+            &EnvironmentId::from_static("env-offline"),
+            ComputerStatus::Offline,
+            Some(offline.client),
+        );
+        computers.add_remote_for_test(
+            &EnvironmentId::from_static("env-connecting"),
+            ComputerStatus::Connecting,
+            None,
+        );
+        assert!("".parse::<EnvironmentId>().is_err());
+        for environment_id in ["env-offline", "env-connecting", "env-unknown", "local"] {
             assert!(
-                decide(&computers, environment_id, "op", "approve")
-                    .await
-                    .is_err(),
+                decide(
+                    &computers,
+                    &environment_id.parse().unwrap(),
+                    &ApprovalRequestId::from_static("op"),
+                    "approve"
+                )
+                .await
+                .is_err(),
                 "{environment_id}"
             );
         }
         // Only the two exact words are decisions.
         for decision in ["", "approved", "Approve", "yes"] {
             assert!(
-                decide(&computers, "env-local", "op", decision)
-                    .await
-                    .is_err(),
+                decide(
+                    &computers,
+                    &EnvironmentId::from_static("env-local"),
+                    &ApprovalRequestId::from_static("op"),
+                    decision
+                )
+                .await
+                .is_err(),
                 "{decision}"
             );
         }

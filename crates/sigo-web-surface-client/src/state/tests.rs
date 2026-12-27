@@ -1,0 +1,236 @@
+use super::*;
+#[test]
+fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
+    let mut state = State::new(Snapshot::default());
+    let tab = TabId::from_static("bot:b-1");
+    state.open_tab(Some(tab.clone()), "/?bot=b-1", None);
+    let previous = state.tab_requests.get(&tab).unwrap().clone();
+    state.apply(Command::BeginFocus);
+    let old = state.settle().0;
+    state.close_tab(&tab);
+    state.open_tab(Some(tab.clone()), "/?bot=b-2", None);
+    state.apply(Command::BeginFocus);
+    assert!(!state.report_web_route(Some(&previous), &tab, "/".into(), String::new(), false));
+    assert!(!state.apply(Command::FocusedWeb {
+        generation: old.focus_generation,
+        epoch: old.navigation_epoch,
+        tab_id: tab,
+        route: old.active_route,
+        restore_caret: true,
+    }));
+    assert_eq!(state.settle().0.active_route, "/?bot=b-2");
+}
+
+#[test]
+fn pending_frames_are_bounded_and_account_changes_discard_secrets() {
+    let mut state = State::new(Snapshot::default());
+    for number in 0..50 {
+        state.enqueue_frame(number.to_string());
+    }
+    assert_eq!(state.pending_outgoing.len(), MAX_PENDING_OUTGOING_FRAMES);
+    assert_eq!(state.pending_outgoing.front().unwrap(), "18");
+    state.apply(Command::Account {
+        service_origin: String::new(),
+        id: Some(AccountId::from_static("account-1")),
+    });
+    assert!(state.pending_outgoing.is_empty());
+    state.transition(None, WebHostEvent::Demanded);
+    let old = state.settle().0.host_generation;
+    state.transition(None, WebHostEvent::Replaced);
+    assert!(!state.apply(Command::Jwt {
+        generation: old,
+        frame: "secret".into()
+    }));
+    assert!(state.pending_outgoing.is_empty());
+}
+
+#[test]
+fn a_connector_sign_in_reaches_a_loaded_page_behind_the_terminals() {
+    let returned = || Command::ConnectorSignInReturned("code=one-time&state=s".to_owned().into());
+    let mut web = State::new(Snapshot::default());
+
+    // Without a page it waits for one.
+    web.apply(returned());
+    assert!(web.settle().1.is_empty());
+    assert_eq!(web.pending_outgoing.len(), 1);
+
+    web.transition(None, WebHostEvent::Demanded);
+    web.transition(None, WebHostEvent::BridgeReady);
+    web.settle();
+    web.apply(returned());
+    let (snapshot, effects) = web.settle();
+    assert_eq!(snapshot.presentation, Presentation::Workbench);
+    assert!(matches!(effects.as_slice(), [Effect::Deliver(_)]));
+}
+
+#[test]
+fn only_a_visible_page_or_peek_zooms() {
+    let mut state = State::new(Snapshot::default());
+    assert!(!state.apply(Command::Zoom(PageZoom::In)));
+    assert_eq!(state.settle().0.page_zoom.percent(), 100);
+    state.open_explainer_peek("/?explainers=exp-1", None);
+    assert!(state.apply(Command::Zoom(PageZoom::In)));
+    assert!(state.apply(Command::Zoom(PageZoom::In)));
+    assert_eq!(state.settle().0.page_zoom.percent(), 120);
+}
+#[test]
+fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
+    const BOT: &str = "/?bot=b-1&env=e-1";
+    const NEW_BOT: &str = "/?bot=new&env=e-1";
+    let mut web = State::new(Snapshot::default());
+    let report = |web: &mut State, tab_id: &str, route: &str| {
+        let tab_id = tab_id.parse::<TabId>().unwrap();
+        let request_id = web.tab_requests.get(&tab_id).unwrap().clone();
+        web.report_web_route(
+            Some(&request_id),
+            &tab_id,
+            route.to_owned(),
+            String::new(),
+            false,
+        );
+        web.settle().0
+    };
+
+    // Over the terminals.
+    web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
+    let open = report(&mut web, "bot:new", NEW_BOT);
+    assert_eq!(open.active_route, NEW_BOT);
+    assert!(open.dialog);
+    assert_eq!(open.behind_route, "");
+    let closed = report(&mut web, "bot:new", "/");
+    assert_eq!(closed.presentation, Presentation::Workbench);
+    assert_eq!(closed.open_tabs, []);
+    assert!(!closed.dialog);
+
+    // Over the page of another Bot.
+    assert!({
+        web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None);
+        !web.settle().0.dialog
+    });
+    web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
+    let open = web.settle().0;
+    assert!(open.dialog);
+    assert_eq!(open.behind_route, BOT);
+    let closed = report(&mut web, "bot:new", "/");
+    assert_eq!(closed.presentation, Presentation::Page);
+    assert_eq!(closed.active_route, BOT);
+
+    // A page that asks for Settings stays in front.
+    let bot = TabId::from_static("bot:b-1");
+    let request = web.tab_requests.get(&bot).cloned();
+    let asked = "/?bot=b-1&env=e-1&settings=connectors";
+    assert!(!web.report_web_route(request.as_ref(), &bot, asked.into(), String::new(), false));
+    let (stayed, effects) = web.settle();
+    assert_eq!(stayed.active_route, BOT);
+    assert!(
+        effects.iter().any(
+            |effect| matches!(effect, Effect::OpenSettings(section) if section == "connectors")
+        )
+    );
+
+    // Signing in to a connector again is a dialog too.
+    let connector = TabId::from_static("connector");
+    web.open_tab(Some(connector), "/?connector=conn-1&env=e-1", None);
+    assert!(web.settle().0.dialog);
+    assert_eq!(report(&mut web, "connector", "/").active_route, BOT);
+
+    // One that was opened there stays.
+    web.open_tab(Some(TabId::from_static("home")), "/", None);
+    assert_eq!(report(&mut web, "home", "/").active_route, "/");
+    web.close_tab(&TabId::from_static("home"));
+
+    // The Bot made in New Bot is deleted again.
+    web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
+    report(&mut web, "bot:new", "/?bot=b-2&env=e-1");
+    web.close_bot_pages(&BotId::from_static("b-2"));
+    assert_eq!(web.settle().0.active_route, BOT);
+}
+
+#[test]
+fn the_right_panel_follows_the_page_in_front() {
+    const BOT: &str = "/?bot=b-1&env=e-1";
+    const NEW_BOT: &str = "/?bot=new&env=e-1";
+    const WORKSPACES: &str = "/?workspaces=ws-1";
+    let mut web = State::new(Snapshot::default());
+    let start_page = |web: &mut State| {
+        web.transition(None, WebHostEvent::Demanded);
+        web.transition(None, WebHostEvent::BridgeReady);
+        web.settle();
+    };
+    let front = |web: &mut State| web.settle().0.right_panel;
+    let report_route = |web: &mut State, tab_id: &str, route: &str| {
+        let tab_id = tab_id.parse::<TabId>().unwrap();
+        let request_id = web.tab_requests.get(&tab_id).unwrap().clone();
+        web.report_web_route(
+            Some(&request_id),
+            &tab_id,
+            route.to_owned(),
+            String::new(),
+            false,
+        );
+    };
+    let open = BridgeRightPanel::BotHomeOpen;
+    let closed = BridgeRightPanel::BotHomeClosed;
+    start_page(&mut web);
+
+    web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None);
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    assert!(!web.toggle_right_panel());
+    assert!(web.report_right_panel(&TabId::from_static("bot:b-1"), open));
+    assert_eq!(front(&mut web), open);
+    assert!(web.toggle_right_panel());
+
+    // A tab that is not open cannot report.
+    assert!(!web.report_right_panel(&TabId::from_static("bot:b-9"), closed));
+    assert_eq!(front(&mut web), open);
+
+    // Another page, New Bot and the terminals each hide it, and it is there again afterwards.
+    web.open_tab(Some(TabId::from_static("workspaces")), WORKSPACES, None);
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    assert_eq!(
+        {
+            web.select_tab(&TabId::from_static("bot:b-1"));
+            web.settle().0.right_panel
+        },
+        open
+    );
+    web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    assert_eq!(
+        {
+            web.hide();
+            web.settle().0.right_panel
+        },
+        BridgeRightPanel::None
+    );
+    assert!(!web.toggle_right_panel());
+    web.select_tab(&TabId::from_static("bot:new"));
+
+    // New Bot becomes the page of its Bot, whose report can come before the route.
+    assert!(web.report_right_panel(&TabId::from_static("bot:new"), closed));
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    report_route(&mut web, "bot:new", "/?bot=b-2&env=e-1");
+    assert_eq!(front(&mut web), closed);
+
+    // The page of the tab turns into one without a panel.
+    report_route(&mut web, "bot:new", WORKSPACES);
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    report_route(&mut web, "bot:new", "/?bot=b-2&env=e-1");
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+
+    // A closed tab and a Web process that ended take their state with them.
+    web.close_tab(&TabId::from_static("bot:new"));
+    web.select_tab(&TabId::from_static("bot:b-1"));
+    assert_eq!(front(&mut web), open);
+    web.close_tab(&TabId::from_static("bot:b-1"));
+    web.open_tab(Some(TabId::from_static("bot:b-1")), BOT, None);
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    assert!(web.report_right_panel(&TabId::from_static("bot:b-1"), open));
+    let at = std::time::Instant::now();
+    web.transition(None, WebHostEvent::ProcessCrashed { at });
+    web.settle();
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+    web.transition(None, WebHostEvent::BridgeReady);
+    web.settle();
+    assert_eq!(front(&mut web), BridgeRightPanel::None);
+}

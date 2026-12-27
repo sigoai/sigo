@@ -102,6 +102,15 @@ export interface InboxPermissionPrompt {
   escape?: string | undefined;
 }
 
+/** The Bot that looks after a Lent terminal (ADR-0104). */
+export interface InboxLoan {
+  botId: string;
+  botName: string;
+  avatar: { seed: number; tone: number };
+  /** The agent asked something and the Bot answers it. `state` is `in_progress` meanwhile. */
+  answering: boolean;
+}
+
 /** Inbox entry for a reporting terminal; fields come directly from core `terminal.get`. */
 export interface InboxEntry {
   reference: TerminalReference;
@@ -134,6 +143,8 @@ export interface InboxEntry {
   mark: InboxMark;
   /** Structured permission command and numbered options parsed from the terminal screen (ADR-0086, SIGO-1036). */
   permission?: InboxPermissionPrompt | undefined;
+  /** Set while a Bot looks after this terminal. */
+  loan?: InboxLoan | undefined;
 }
 
 /** Live terminal that can be opened directly during fallback mode. */
@@ -175,6 +186,13 @@ export const inboxPermissionPromptSchema: z.ZodType<InboxPermissionPrompt> = z.o
   escape: text.optional(),
 });
 
+export const inboxLoanSchema: z.ZodType<InboxLoan> = z.object({
+  botId: z.string().min(1),
+  botName: text,
+  avatar: z.object({ seed: z.number().int().nonnegative(), tone: z.number().int().min(1).max(5) }),
+  answering: z.boolean(),
+});
+
 export const inboxEntrySchema: z.ZodType<InboxEntry> = z.object({
   reference: terminalReferenceSchema,
   createdAt: timestamp.nullable(),
@@ -194,6 +212,7 @@ export const inboxEntrySchema: z.ZodType<InboxEntry> = z.object({
   request: inboxRequestSchema.nullable(),
   mark: inboxMarkSchema,
   permission: inboxPermissionPromptSchema.optional(),
+  loan: inboxLoanSchema.optional(),
 });
 
 /**

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { LayoutCommand } from "sigo-native";
 
 const openDialog = async (state: string, modules = {}) => {
   const app = await open("./DeskNewTerminalDialog.fixture.tsx", {
@@ -44,8 +45,8 @@ test("the menu of places can make a worktree of the chosen Space", async () => {
   const intents: unknown[] = [];
   const app = await openDialog("ready", {
     "sigo-native": {
-      "SigoLayout.dispatch": (intent: string) => {
-        intents.push(JSON.parse(intent));
+      "SigoLayout.dispatch": (intent: LayoutCommand) => {
+        intents.push(intent);
         return {};
       },
     },

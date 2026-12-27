@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_connectors::test_support::{FakeService, FakeTool};
-use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
@@ -303,7 +303,7 @@ async fn connectors_token_mcp_drift_and_remove_cascade_work_end_to_end() {
         "ADR-0072 zero-boot violated: Runtime booted before any request"
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .expect("connect to daemon");
 
@@ -623,7 +623,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
             ("SIGO_CONNECTOR_SERVER_URLS", &servers),
         ],
     );
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
 
@@ -930,7 +930,7 @@ async fn adding_a_server_holds_active_lease_across_idle_timeout() {
     });
 
     let daemon = SpawnedDaemon::start(&root, &state_dir, &[("SIGO_RUNTIME_IDLE_MS", "350")]);
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
 

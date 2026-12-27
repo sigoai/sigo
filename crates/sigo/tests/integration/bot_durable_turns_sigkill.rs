@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::Value;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_connectors::test_support::{FakeService, FakeTool};
-use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CompactBotContextRequest,
@@ -59,7 +59,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
     dir
 }
 
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -234,7 +234,7 @@ async fn start_external_sink() -> (String, Arc<AtomicUsize>, tokio::task::JoinHa
     (format!("http://127.0.0.1:{port}/sink"), hits, task)
 }
 
-async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
+pub(crate) async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
@@ -263,13 +263,17 @@ async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
         .await
         .unwrap();
     let bot_id = created.bot.expect("created bot").id;
+    use_codex_brain(client, &bot_id).await;
+    bot_id
+}
 
+pub(crate) async fn use_codex_brain(client: &CliDaemonClient, bot_id: &str) {
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
             model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
-                bot_id: bot_id.clone(),
+                bot_id: bot_id.to_owned(),
                 brain: Some(ModelSlotTarget {
                     mode: "subscription_cli".to_owned(),
                     provider: "codex-app-server".to_owned(),
@@ -284,7 +288,6 @@ async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
         )
         .await
         .unwrap();
-    bot_id
 }
 
 async fn poll_bot(
@@ -294,14 +297,14 @@ async fn poll_bot(
 ) -> GetBotResponse {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
-        if let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(2)).await {
+        if let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_secs(2)).await {
             let res: Result<GetBotResponse, _> = client
                 .rpc()
                 .unary(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 2,
+                        protocol_version: 3,
                     },
                     RpcCallOptions::default(),
                 )
@@ -364,7 +367,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             &[("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap())],
         );
 
-        let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
             .await
             .unwrap();
         let bot_id = setup_bot_with_codex(&client).await;
@@ -503,7 +506,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             &[("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap())],
         );
 
-        let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
             .await
             .unwrap();
         let bot_id = setup_bot_with_codex(&client).await;
@@ -635,7 +638,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         &[("SIGO_RUNTIME_IDLE_MS", "600")],
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let bot_id = setup_bot_with_codex(&client).await;
@@ -720,7 +723,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
     // 4. Approve the first card -> executes `call_tainted_mem_1` ONCE, then model attempts
     //    `call_tainted_mem_2` -> taint MUST NOT ESCAPE, so a SECOND guardrail card parks!
-    let client2 = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client2 = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let approved: AnswerDecisionCardResponse = client2
@@ -842,7 +845,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         &[("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap())],
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let bot_id = setup_bot_with_codex(&client).await;
@@ -880,7 +883,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let state_dir_compact = state_dir.clone();
     let bid_compact = bot_id.clone();
     let compact_call = tokio::spawn(async move {
-        let c = LocalDaemonClient::connect(&state_dir_compact, Duration::from_secs(5))
+        let c = CliDaemonClient::connect(&state_dir_compact, Duration::from_secs(5))
             .await
             .unwrap();
         let res = c
@@ -916,7 +919,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     assert_eq!(after_mid_crash.items.len(), item_count_before);
 
     // 4. Run compaction to completion -> verify epoch=1, tainted=true, verbatim constraint=1.
-    let client2 = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client2 = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let compacted: CompactBotContextResponse = client2
@@ -949,7 +952,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     wait_for_runtime_exit(rt_pids[0]).await;
     tokio::time::sleep(Duration::from_millis(120)).await;
 
-    let client3 = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client3 = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let _: SendBotMessageResponse = client3
@@ -992,7 +995,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 }
 
 async fn answer_card(
-    client: &LocalDaemonClient,
+    client: &CliDaemonClient,
     bot_id: &str,
     card_id: &str,
 ) -> AnswerDecisionCardResponse {
@@ -1053,7 +1056,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
             ),
         ],
     );
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let bot_id = setup_bot_with_codex(&client).await;
@@ -1150,7 +1153,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     };
 
     // The restarted Runtime must not run the action again when a device repeats the approval.
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     assert!(!answer_card(&client, &bot_id, &card_id).await.ok);
@@ -1213,7 +1216,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     );
     install_fake_codex(&root, &script);
     let daemon = SpawnedDaemon::start(&root, &state_dir, &root.join("absent-core.sock"), &[]);
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let bot_id = setup_bot_with_codex(&client).await;

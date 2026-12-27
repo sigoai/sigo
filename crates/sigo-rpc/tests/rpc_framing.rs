@@ -98,6 +98,34 @@ fn open_header_and_trailer_wire_framing_round_trip() {
     );
 }
 
+#[test]
+fn domain_kind_projects_to_the_same_status_with_or_without_a_trailer() {
+    use sigo_types::error::{DomainError, ErrorKind};
+
+    for (kind, status) in ErrorKind::ALL.into_iter().zip([
+        StatusCode::Cancelled,
+        StatusCode::InvalidArgument,
+        StatusCode::DeadlineExceeded,
+        StatusCode::NotFound,
+        StatusCode::AlreadyExists,
+        StatusCode::PermissionDenied,
+        StatusCode::Unauthenticated,
+        StatusCode::FailedPrecondition,
+        StatusCode::Conflict,
+        StatusCode::Unimplemented,
+        StatusCode::Internal,
+        StatusCode::Unavailable,
+    ]) {
+        assert_eq!(StatusCode::from(kind), status);
+        let domain = DomainError::new(kind, "example", "Example.").with_detail("key", "value");
+        assert_eq!(
+            Trailer::from(domain),
+            Trailer::error(status, "example", "Example.")
+                .with_details(HashMap::from([("key".into(), "value".into())]))
+        );
+    }
+}
+
 #[tokio::test]
 async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() {
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
@@ -124,7 +152,7 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
         TestService::new(SERVICE)
             // 1. Unary echo + trace_id verification.
             .handle_unary_bytes("Echo", |req, ctx| async move {
-                assert_eq!(ctx.trace_id, "trace-echo");
+                assert_eq!(ctx.trace_id.as_str(), "trace-echo");
                 assert_eq!(ctx.deadline_ms, 5000);
                 let mut out = b"echo:".to_vec();
                 out.extend_from_slice(&req);
@@ -308,6 +336,47 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
     );
     assert!(received_push.recv_response_bytes().await.unwrap().is_none());
     push_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn routed_sessions_can_call_back_before_replying() {
+    let (host, runtime) = support::session_pair();
+    let client = RpcClient::for_routed_session(host.clone());
+    let callback = RpcClient::for_routed_session(runtime.clone());
+    let host_router = test_router(
+        TestService::new(SERVICE).handle_unary_bytes("Echo", |req, _| async move { Ok(req) }),
+    );
+    let runtime_router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |req, _| {
+            let callback = callback.clone();
+            async move {
+                callback
+                    .unary_bytes("/sigo.test.v1.Test/Echo", req, RpcCallOptions::default())
+                    .await
+                    .map_err(|_| {
+                        Trailer::error(StatusCode::Unavailable, "callback", "Callback failed.")
+                    })
+            }
+        },
+    ));
+    let host_task = host_router.spawn_dispatch(host.clone(), Arc::new("host"));
+    let runtime_task = runtime_router.spawn_dispatch(runtime, Arc::new("runtime"));
+    let result = tokio::time::timeout(
+        Duration::from_secs(2),
+        client.unary_bytes(
+            support::METHOD,
+            b"reverse".to_vec(),
+            RpcCallOptions::default(),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(result, b"reverse");
+    host.close("test complete");
+    host_task.await.unwrap();
+    runtime_task.await.unwrap();
 }
 
 #[tokio::test]

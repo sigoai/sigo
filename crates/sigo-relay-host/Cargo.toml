@@ -1,0 +1,37 @@
+[package]
+name = "sigo-relay-host"
+description = "Host Relay control link, secure channels and Cloud lifecycle (ADR-0107)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+prost.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sigo-access.workspace = true
+sigo-channel.workspace = true
+sigo-environment-store.workspace = true
+sigo-host-state.workspace = true
+sigo-live-preview.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-service-client.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+sigo-platform = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

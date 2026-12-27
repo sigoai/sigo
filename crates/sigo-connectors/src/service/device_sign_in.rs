@@ -1,18 +1,16 @@
-//! Signing in with a code that the owner enters on a page of the service, on any device (ADR-0107).
+//! Signing in with a code that the owner enters on a page of the service, on any device (ADR-0110).
 //! Clients ask how it goes; the service is asked at most as often as it allows.
 
-use super::sign_in::{Service, begin_failed, cannot_sign_in, invalid_state, sign_in_failed};
+use sigo_types::id::{BotId, ConnectionId};
+
+use super::sign_in::{Service, begin_failed, cannot_sign_in, invalid_state, sign_in_failed_by};
 use super::{
-    CatalogEntry, ConnectionGrant, ConnectionView, ConnectorDeviceSignInDone,
-    ConnectorDeviceSignInWaiting, ConnectorsServiceState, DeviceSignInState, Outcome,
-    PendingDeviceSignIn, PollConnectorDeviceSignInRequest, PollConnectorDeviceSignInResponse,
-    SignInTarget, StartConnectorDeviceSignInRequest, StartConnectorDeviceSignInResponse, Trailer,
-    internal_err,
+    CatalogEntry, Connected, ConnectorsError, ConnectorsServiceState, DeviceSignInState,
+    PendingDeviceSignIn, SignInRequest, SignInTarget,
 };
 use crate::oauth::{
     DeviceAnswer, DeviceAuthorization, DeviceCode, OAuthError, generate_secret, request_device_code,
 };
-use crate::service::connections::sign_in_request;
 
 /// Time between two looks at what the owner chose on the page of the service.
 const LOOK_INTERVAL_MS: i64 = 5000;
@@ -20,18 +18,33 @@ const LOOK_INTERVAL_MS: i64 = 5000;
 const CODE_EXPIRED: &str =
     "The code was not entered in time. Nothing was changed. Get a new code to try again.";
 
+/// A code for the owner to enter.
+pub(crate) struct DeviceSignInStart {
+    /// Names the sign-in when a client asks how it goes.
+    pub key: String,
+    pub user_code: String,
+    pub verification_url: String,
+    pub expires_at: i64,
+    pub retry_after_ms: i64,
+}
+
+pub(crate) enum DeviceSignInProgress {
+    Waiting {
+        retry_after_ms: i64,
+    },
+    Done {
+        connected: Box<Connected>,
+        /// Set while the owner has not chosen what Sigo may see, as far as the service says.
+        choose_access_retry_after_ms: Option<i64>,
+    },
+}
+
 impl ConnectorsServiceState {
-    pub async fn start_device_sign_in(
+    pub(crate) async fn start_device_sign_in(
         &self,
-        req: StartConnectorDeviceSignInRequest,
-    ) -> Result<StartConnectorDeviceSignInResponse, Trailer> {
-        let entry = self.require_catalog_entry(&req.connector_id)?;
-        let request = sign_in_request(
-            req.connector_id,
-            req.bot_id,
-            req.grant_level.as_deref(),
-            req.reconnect_connection_id,
-        )?;
+        request: SignInRequest,
+    ) -> Result<DeviceSignInStart, ConnectorsError> {
+        let entry = self.require_catalog_entry(&request.connector_id)?;
         let service = entry
             .device_sign_in
             .as_ref()
@@ -46,9 +59,9 @@ impl ConnectorsServiceState {
             lasts_ms,
         } = request_device_code(&self.http, service)
             .await
-            .map_err(|error| begin_failed(Service::Catalog(entry), &error))?;
+            .map_err(|error| begin_failed(Service::Catalog(entry), error))?;
 
-        let sign_in_id = format!("device_{}", generate_secret().map_err(internal_err)?);
+        let key = format!("device_{}", generate_secret()?);
         let now_ms = self.clock.now().0;
         let expires_at = now_ms.saturating_add(lasts_ms);
         let retry_after_ms = authorization.interval_ms;
@@ -60,11 +73,11 @@ impl ConnectorsServiceState {
                 authorization,
             },
         };
-        let key = sign_in_id.clone();
-        self.on_store(move |store| store.add_device_sign_in(&key, &pending, now_ms))
+        self.store
+            .add_device_sign_in(&key, &pending, now_ms)
             .await?;
-        Ok(StartConnectorDeviceSignInResponse {
-            sign_in_id,
+        Ok(DeviceSignInStart {
+            key,
             user_code,
             verification_url,
             expires_at,
@@ -72,20 +85,15 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub async fn poll_device_sign_in(
+    pub(crate) async fn poll_device_sign_in(
         &self,
-        req: PollConnectorDeviceSignInRequest,
-    ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
+        key: String,
+    ) -> Result<DeviceSignInProgress, ConnectorsError> {
         // One at a time: a code brings one token, and whoever asks second gets the saved answer.
         let _asking = self.device_sign_ins.lock().await;
-        let id = req.sign_in_id;
-        let key = id.clone();
-        let mut pending = self
-            .on_store(move |store| store.device_sign_in(&key))
-            .await?
-            .ok_or_else(|| {
-                invalid_state("This sign-in has ended. Get a new code to sign in again.")
-            })?;
+        let mut pending = self.store.device_sign_in(&key).await?.ok_or_else(|| {
+            invalid_state("This sign-in has ended. Get a new code to sign in again.")
+        })?;
         let (mut authorization, next_ask_at) = match pending.state {
             DeviceSignInState::Done {
                 ref connection_id,
@@ -95,7 +103,7 @@ impl ConnectorsServiceState {
                 let bot_id = pending.request.bot_id.clone();
                 let next_look_at = match next_look_at {
                     Some(at) if at <= self.clock.now().0 => {
-                        self.look_again(id, pending, &connection_id).await?
+                        self.look_again(&key, pending, &connection_id).await?
                     }
                     not_yet => not_yet,
                 };
@@ -111,7 +119,7 @@ impl ConnectorsServiceState {
         let entry = self.require_catalog_entry(&pending.request.connector_id)?;
         let now_ms = self.clock.now().0;
         if now_ms >= pending.expires_at {
-            self.end_device_sign_in(id).await?;
+            self.store.end_device_sign_in(&key).await?;
             return Err(invalid_state(CODE_EXPIRED));
         }
         if now_ms < next_ask_at {
@@ -133,58 +141,60 @@ impl ConnectorsServiceState {
                         Vec::new(),
                     )
                     .await;
-                let (connection, grant) = match saved {
+                let connected = match saved {
                     Ok(saved) => saved,
                     Err(error) => {
-                        self.end_device_sign_in(id).await?;
+                        self.store.end_device_sign_in(&key).await?;
                         return Err(error);
                     }
                 };
-                let nothing_chosen = self.has_no_installation(entry, &connection.id).await;
+                let nothing_chosen = self
+                    .has_no_installation(entry, &connected.connection.id)
+                    .await;
                 let next_look_at = (nothing_chosen == Some(true))
                     .then(|| self.clock.now().0.saturating_add(LOOK_INTERVAL_MS));
                 pending.state = DeviceSignInState::Done {
-                    connection_id: connection.id.clone(),
+                    connection_id: connected.connection.id.clone(),
                     next_look_at,
                 };
-                self.save_device_sign_in(id, pending).await?;
-                return Ok(done(
-                    connection,
-                    grant,
-                    next_look_at.map(|_| LOOK_INTERVAL_MS),
-                ));
+                self.store.save_device_sign_in(&key, &pending).await?;
+                return Ok(done(connected, next_look_at.map(|_| LOOK_INTERVAL_MS)));
             }
             Err(error) => {
-                self.end_device_sign_in(id).await?;
-                return Err(refused(entry, &error));
+                self.store.end_device_sign_in(&key).await?;
+                return Err(refused(entry, error));
             }
         };
         pending.state = waiting_state(authorization, self.clock.now().0, retry_after_ms);
-        self.save_device_sign_in(id, pending).await?;
+        self.store.save_device_sign_in(&key, &pending).await?;
         Ok(waiting(retry_after_ms))
     }
 
     /// Looks whether the owner has chosen what Sigo may see. Returns when to look next.
     async fn look_again(
         &self,
-        id: String,
+        key: &str,
         mut pending: PendingDeviceSignIn,
-        connection_id: &str,
-    ) -> Result<Option<i64>, Trailer> {
+        connection_id: &ConnectionId,
+    ) -> Result<Option<i64>, ConnectorsError> {
         let entry = self.require_catalog_entry(&pending.request.connector_id)?;
         let chosen = self.has_no_installation(entry, connection_id).await == Some(false);
         let next_look_at = (!chosen).then(|| self.clock.now().0.saturating_add(LOOK_INTERVAL_MS));
         pending.state = DeviceSignInState::Done {
-            connection_id: connection_id.to_owned(),
+            connection_id: connection_id.clone(),
             next_look_at,
         };
-        self.save_device_sign_in(id, pending).await?;
+        self.store.save_device_sign_in(key, &pending).await?;
         Ok(next_look_at)
     }
 
     /// Whether Sigo's app is installed nowhere that the owner of the connection can reach. `None`
     /// when the service does not say.
-    async fn has_no_installation(&self, entry: &CatalogEntry, connection_id: &str) -> Option<bool> {
+    async fn has_no_installation(
+        &self,
+        entry: &CatalogEntry,
+        connection_id: &ConnectionId,
+    ) -> Option<bool> {
         let url = &entry.device_sign_in.as_ref()?.installations_url;
         let connection = self.require_connection(connection_id).await.ok()?;
         let installations = self
@@ -198,34 +208,17 @@ impl ConnectorsServiceState {
 
     async fn finished_device_sign_in(
         &self,
-        connection_id: String,
-        bot_id: Option<String>,
+        connection_id: ConnectionId,
+        bot_id: Option<BotId>,
         next_look_at: Option<i64>,
-    ) -> Result<PollConnectorDeviceSignInResponse, Trailer> {
+    ) -> Result<DeviceSignInProgress, ConnectorsError> {
         let connection = self.require_connection(&connection_id).await?;
         let grant = match bot_id {
-            Some(bot_id) => {
-                self.on_store(move |store| store.get_grant(&bot_id, &connection_id))
-                    .await?
-            }
+            Some(bot_id) => self.store.get_grant(&bot_id, &connection_id).await?,
             None => None,
         };
         let look_after_ms = next_look_at.map(|at| at.saturating_sub(self.clock.now().0).max(0));
-        Ok(done(connection, grant, look_after_ms))
-    }
-
-    async fn save_device_sign_in(
-        &self,
-        id: String,
-        pending: PendingDeviceSignIn,
-    ) -> Result<(), Trailer> {
-        self.on_store(move |store| store.save_device_sign_in(&id, &pending))
-            .await
-    }
-
-    async fn end_device_sign_in(&self, id: String) -> Result<(), Trailer> {
-        self.on_store(move |store| store.end_device_sign_in(&id))
-            .await
+        Ok(done(Connected { connection, grant }, look_after_ms))
     }
 }
 
@@ -240,39 +233,29 @@ fn waiting_state(
     }
 }
 
-fn waiting(retry_after_ms: i64) -> PollConnectorDeviceSignInResponse {
-    PollConnectorDeviceSignInResponse {
-        outcome: Some(Outcome::Waiting(ConnectorDeviceSignInWaiting {
-            retry_after_ms,
-        })),
-    }
+fn waiting(retry_after_ms: i64) -> DeviceSignInProgress {
+    DeviceSignInProgress::Waiting { retry_after_ms }
 }
 
-fn done(
-    connection: ConnectionView,
-    grant: Option<ConnectionGrant>,
-    choose_access_retry_after_ms: Option<i64>,
-) -> PollConnectorDeviceSignInResponse {
-    PollConnectorDeviceSignInResponse {
-        outcome: Some(Outcome::Done(Box::new(ConnectorDeviceSignInDone {
-            connection: Some(connection),
-            grant,
-            choose_access_retry_after_ms,
-        }))),
+fn done(connected: Connected, choose_access_retry_after_ms: Option<i64>) -> DeviceSignInProgress {
+    DeviceSignInProgress::Done {
+        connected: Box::new(connected),
+        choose_access_retry_after_ms,
     }
 }
 
 /// Why the service ended a sign-in, with the next step.
-fn refused(entry: &CatalogEntry, error: &OAuthError) -> Trailer {
-    match error {
-        OAuthError::Refused(code) if code == "expired_token" => invalid_state(CODE_EXPIRED),
-        OAuthError::Refused(code) if code == "access_denied" => sign_in_failed(
+fn refused(entry: &CatalogEntry, error: OAuthError) -> ConnectorsError {
+    let message = match &error {
+        OAuthError::Refused(code) if code == "expired_token" => return invalid_state(CODE_EXPIRED),
+        OAuthError::Refused(code) if code == "access_denied" => {
             "The sign-in was cancelled. Nothing was changed. Try again when you are ready."
-                .to_owned(),
-        ),
-        _ => sign_in_failed(format!(
+                .to_owned()
+        }
+        _ => format!(
             "{} did not finish the sign-in. {error} Nothing was changed. Try again.",
             entry.name
-        )),
-    }
+        ),
+    };
+    sign_in_failed_by(message, error)
 }

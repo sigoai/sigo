@@ -1,174 +1,26 @@
 use super::{
-    ConditionSource, ConditionStateSnapshot, ConditionTrigger, Connection, Deserialize,
-    InboundDeliveryRecord, OptionalExtension, RoutineOutputRecord, RoutineSummary, RoutineTrigger,
-    RoutineVault, Row, ScheduleTrigger, Serialize, StoreError, TriggerOneof, UpsertWebhookEndpoint,
-    WebhookEndpointRecord, WebhookTrigger, create_uninitialized_condition_state, params,
+    ConditionStateSnapshot, Connection, InboundDeliveryRecord, OptionalExtension,
+    RoutineOutputRecord, RoutineSummary, RoutineTrigger, RoutineVault, Row, StoreError,
+    UpsertWebhookEndpoint, WebhookEndpointRecord, create_uninitialized_condition_state, params,
 };
-
-/// JSON-serialized trigger representation stored in `routine_routines.trigger_json` (compatible with TS).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub(super) enum StoredTrigger {
-    #[serde(rename = "schedule", rename_all = "camelCase")]
-    Schedule {
-        schedule_kind: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        interval_ms: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cron: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        timezone: Option<String>,
-    },
-    #[serde(rename = "condition", rename_all = "camelCase")]
-    Condition {
-        source: StoredConditionSource,
-        operator: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        threshold: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rearm_threshold: Option<f64>,
-        poll_interval_ms: i64,
-    },
-    #[serde(rename = "webhook", rename_all = "camelCase")]
-    Webhook {
-        route_id: String,
-        masked_url: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        hmac_header: Option<String>,
-        hmac_algorithm: String,
-        has_hmac_secret: bool,
-        relay_registered: bool,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "sourceKind", rename_all = "camelCase")]
-pub(super) enum StoredConditionSource {
-    #[serde(rename = "repository", rename_all = "camelCase")]
-    Repository { repo_path: String, metric: String },
-    /// Something a condition no longer watches; the Routine is off.
-    #[serde(other)]
-    Removed,
-}
-
-impl StoredConditionSource {
-    /// `None` also for a blank repository, which is how a Bot bundle writes a missing source.
-    fn into_source(self) -> Option<ConditionSource> {
-        match self {
-            Self::Repository { repo_path, metric } if !repo_path.is_empty() => {
-                Some(ConditionSource {
-                    source_kind: "repository".to_owned(),
-                    repo_path,
-                    metric,
-                })
-            }
-            Self::Repository { .. } | Self::Removed => None,
-        }
-    }
-}
-
-pub(super) fn trigger_kind_str(trigger: &RoutineTrigger) -> &'static str {
-    match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Condition(_)) => "condition",
-        Some(TriggerOneof::Webhook(_)) => "webhook",
-        Some(TriggerOneof::Schedule(_)) | None => "schedule",
-    }
-}
+use crate::ConditionSource;
+use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
 
 pub(super) fn encode_trigger_json(trigger: &RoutineTrigger) -> Result<String, StoreError> {
-    let stored = match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Schedule(s)) => StoredTrigger::Schedule {
-            schedule_kind: s.schedule_kind.clone(),
-            interval_ms: s.has_interval_ms.then_some(s.interval_ms),
-            cron: (!s.cron.is_empty()).then(|| s.cron.clone()),
-            timezone: (!s.timezone.is_empty()).then(|| s.timezone.clone()),
-        },
-        Some(TriggerOneof::Condition(c)) => {
-            let src = c
-                .source
-                .as_ref()
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("missing condition source")))?;
-            StoredTrigger::Condition {
-                source: StoredConditionSource::Repository {
-                    repo_path: src.repo_path.clone(),
-                    metric: src.metric.clone(),
-                },
-                operator: c.operator.clone(),
-                threshold: c.has_threshold.then_some(c.threshold),
-                rearm_threshold: c.has_rearm_threshold.then_some(c.rearm_threshold),
-                poll_interval_ms: c.poll_interval_ms,
-            }
-        }
-        Some(TriggerOneof::Webhook(w)) => StoredTrigger::Webhook {
-            route_id: w.route_id.clone(),
-            masked_url: w.masked_url.clone(),
-            hmac_header: (!w.hmac_header.is_empty()).then(|| w.hmac_header.clone()),
-            hmac_algorithm: if w.hmac_algorithm.is_empty() {
-                "sha256".to_owned()
-            } else {
-                w.hmac_algorithm.clone()
-            },
-            has_hmac_secret: w.has_hmac_secret,
-            relay_registered: w.relay_registered,
-        },
-        None => {
-            return Err(StoreError::Io(std::io::Error::other("missing trigger")));
-        }
-    };
-    serde_json::to_string(&stored).map_err(|e| StoreError::Io(std::io::Error::other(e)))
+    serde_json::to_string(trigger).map_err(|err| StoreError::Io(std::io::Error::other(err)))
 }
 
-pub(super) fn decode_trigger_json(raw: &str) -> Result<RoutineTrigger, rusqlite::Error> {
-    let parsed: StoredTrigger = serde_json::from_str(raw).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+fn decode_trigger_json(raw: &str) -> Result<RoutineTrigger, rusqlite::Error> {
+    let mut trigger = serde_json::from_str(raw).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
     })?;
-    let oneof = match parsed {
-        StoredTrigger::Schedule {
-            schedule_kind,
-            interval_ms,
-            cron,
-            timezone,
-        } => TriggerOneof::Schedule(ScheduleTrigger {
-            schedule_kind,
-            has_interval_ms: interval_ms.is_some(),
-            interval_ms: interval_ms.unwrap_or(0),
-            cron: cron.unwrap_or_default(),
-            timezone: timezone.unwrap_or_default(),
-        }),
-        StoredTrigger::Condition {
-            source,
-            operator,
-            threshold,
-            rearm_threshold,
-            poll_interval_ms,
-        } => TriggerOneof::Condition(ConditionTrigger {
-            source: source.into_source(),
-            operator,
-            has_threshold: threshold.is_some(),
-            threshold: threshold.unwrap_or(0.0),
-            has_rearm_threshold: rearm_threshold.is_some(),
-            rearm_threshold: rearm_threshold.unwrap_or(0.0),
-            poll_interval_ms,
-        }),
-        StoredTrigger::Webhook {
-            route_id,
-            masked_url,
-            hmac_header,
-            hmac_algorithm,
-            has_hmac_secret,
-            relay_registered,
-        } => TriggerOneof::Webhook(WebhookTrigger {
-            route_id,
-            masked_url,
-            hmac_header: hmac_header.unwrap_or_default(),
-            hmac_algorithm,
-            has_hmac_secret,
-            relay_registered,
-        }),
-    };
-    Ok(RoutineTrigger {
-        trigger: Some(oneof),
-    })
+    // How a Bot import stores a missing source.
+    if let RoutineTrigger::Condition(condition) = &mut trigger
+        && matches!(&condition.source, ConditionSource::Repository { repo_path, .. } if repo_path.is_empty())
+    {
+        condition.source = ConditionSource::Removed;
+    }
+    Ok(trigger)
 }
 
 pub(super) fn upsert_webhook_tx(
@@ -179,7 +31,7 @@ pub(super) fn upsert_webhook_tx(
 ) -> Result<(), StoreError> {
     conn.execute(
         "DELETE FROM routine_webhook_endpoints WHERE routine_id = ?1",
-        params![wh.routine_id],
+        params![wh.routine_id.as_str()],
     )?;
     conn.execute(
         "INSERT INTO routine_webhook_endpoints (
@@ -188,10 +40,10 @@ pub(super) fn upsert_webhook_tx(
             hmac_algorithm, relay_registered, created_at, updated_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
         params![
-            wh.route_id,
-            wh.routine_id,
-            wh.bot_id,
-            wh.environment_id,
+            wh.route_id.as_str(),
+            wh.routine_id.as_str(),
+            wh.bot_id.as_str(),
+            wh.environment_id.as_str(),
             wh.token_hash,
             wh.url_origin,
             wh.ingress_public_key,
@@ -208,7 +60,7 @@ pub(super) fn upsert_webhook_tx(
 
 pub(super) fn invalidate_proposals_tx(
     conn: &Connection,
-    routine_id: &str,
+    routine_id: &RoutineId,
     now_ms: i64,
 ) -> Result<(), StoreError> {
     conn.execute(
@@ -217,14 +69,14 @@ pub(super) fn invalidate_proposals_tx(
              stale_reason = 'Stale request · already changed in Bot settings',
              settled_at = ?1
          WHERE target_routine_id = ?2 AND status = 'pending'",
-        params![now_ms, routine_id],
+        params![now_ms, routine_id.as_str()],
     )?;
     Ok(())
 }
 
 pub(super) fn query_routine_by_id(
     conn: &Connection,
-    routine_id: &str,
+    routine_id: &RoutineId,
 ) -> Result<Option<RoutineSummary>, StoreError> {
     let mut routine = conn
         .query_row(
@@ -233,7 +85,7 @@ pub(super) fn query_routine_by_id(
                     last_fired_at, next_run_at, version, created_at, updated_at, disabled_reason
              FROM routine_routines
              WHERE id = ?1",
-            params![routine_id],
+            params![routine_id.as_str()],
             map_routine_row,
         )
         .optional()?;
@@ -247,10 +99,7 @@ pub(super) fn attach_condition_state_if_needed(
     conn: &Connection,
     routine: &mut RoutineSummary,
 ) -> Result<(), StoreError> {
-    if matches!(
-        routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
-        Some(TriggerOneof::Condition(condition)) if condition.source.is_some()
-    ) {
+    if matches!(routine.trigger, RoutineTrigger::Condition(_)) && !routine.trigger.lacks_source() {
         let state = query_condition_state(conn, &routine.id)?
             .unwrap_or_else(create_uninitialized_condition_state);
         routine.condition_state = Some(state);
@@ -260,7 +109,7 @@ pub(super) fn attach_condition_state_if_needed(
 
 pub(super) fn query_condition_state(
     conn: &Connection,
-    routine_id: &str,
+    routine_id: &RoutineId,
 ) -> Result<Option<ConditionStateSnapshot>, StoreError> {
     let state = conn
         .query_row(
@@ -268,7 +117,7 @@ pub(super) fn query_condition_state(
                     last_checked_at, triggered_at, rearmed_at, consecutive_errors, last_error
              FROM routine_condition_states
              WHERE routine_id = ?1",
-            params![routine_id],
+            params![routine_id.as_str()],
             map_condition_state_row,
         )
         .optional()?;
@@ -276,10 +125,10 @@ pub(super) fn query_condition_state(
 }
 
 pub(super) struct RawWebhookRow {
-    route_id: String,
-    routine_id: String,
-    bot_id: String,
-    environment_id: String,
+    route_id: WebhookRouteId,
+    routine_id: RoutineId,
+    bot_id: BotId,
+    environment_id: EnvironmentId,
     token_hash: String,
     url_origin: String,
     ingress_public_key: String,
@@ -292,10 +141,10 @@ pub(super) struct RawWebhookRow {
 
 pub(super) fn map_raw_webhook_row(row: &Row<'_>) -> rusqlite::Result<RawWebhookRow> {
     Ok(RawWebhookRow {
-        route_id: row.get(0)?,
-        routine_id: row.get(1)?,
-        bot_id: row.get(2)?,
-        environment_id: row.get(3)?,
+        route_id: sigo_store::row_id(row, 0)?,
+        routine_id: sigo_store::row_id(row, 1)?,
+        bot_id: sigo_store::row_id(row, 2)?,
+        environment_id: sigo_store::row_id(row, 3)?,
         token_hash: row.get(4)?,
         url_origin: row.get(5)?,
         ingress_public_key: row.get(6)?,
@@ -357,68 +206,45 @@ pub(super) fn map_routine_row(row: &Row<'_>) -> rusqlite::Result<RoutineSummary>
     let trigger_json: String = row.get(6)?;
     let trigger = decode_trigger_json(&trigger_json)?;
     let enabled: i32 = row.get(8)?;
-    let last_notified_at: Option<i64> = row.get(10)?;
-    let last_fired_at: Option<i64> = row.get(11)?;
-    let next_run_at: Option<i64> = row.get(12)?;
-    let disabled_reason: Option<String> = row.get(16)?;
     Ok(RoutineSummary {
-        id: row.get(0)?,
-        environment_id: row.get(1)?,
-        bot_id: row.get(2)?,
+        id: sigo_store::row_id(row, 0)?,
+        environment_id: sigo_store::row_id(row, 1)?,
+        bot_id: sigo_store::row_id(row, 2)?,
         name: row.get(3)?,
         instructions: row.get(4)?,
-        trigger: Some(trigger),
+        trigger,
         model_slot: row.get(7)?,
         enabled: enabled == 1,
         cooldown_ms: row.get(9)?,
-        has_last_notified_at: last_notified_at.is_some(),
-        last_notified_at: last_notified_at.unwrap_or(0),
-        has_last_fired_at: last_fired_at.is_some(),
-        last_fired_at: last_fired_at.unwrap_or(0),
-        has_next_run_at: next_run_at.is_some(),
-        next_run_at: next_run_at.unwrap_or(0),
+        last_notified_at: row.get(10)?,
+        last_fired_at: row.get(11)?,
+        next_run_at: row.get(12)?,
         version: row.get(13)?,
         condition_state: None,
         created_at: row.get(14)?,
         updated_at: row.get(15)?,
-        has_disabled_reason: disabled_reason.is_some(),
-        disabled_reason: disabled_reason.unwrap_or_default(),
+        disabled_reason: row.get(16)?,
     })
 }
 
 pub(super) fn map_condition_state_row(row: &Row<'_>) -> rusqlite::Result<ConditionStateSnapshot> {
-    let baseline_value: Option<f64> = row.get(1)?;
-    let last_value: Option<f64> = row.get(2)?;
-    let last_fingerprint: Option<String> = row.get(3)?;
-    let last_checked_at: Option<i64> = row.get(4)?;
-    let triggered_at: Option<i64> = row.get(5)?;
-    let rearmed_at: Option<i64> = row.get(6)?;
-    let consecutive_errors: u32 = row.get(7)?;
-    let last_error: Option<String> = row.get(8)?;
     Ok(ConditionStateSnapshot {
         state: row.get(0)?,
-        has_baseline_value: baseline_value.is_some(),
-        baseline_value: baseline_value.unwrap_or(0.0),
-        has_last_value: last_value.is_some(),
-        last_value: last_value.unwrap_or(0.0),
-        has_last_fingerprint: last_fingerprint.is_some(),
-        last_fingerprint: last_fingerprint.unwrap_or_default(),
-        has_last_checked_at: last_checked_at.is_some(),
-        last_checked_at: last_checked_at.unwrap_or(0),
-        has_triggered_at: triggered_at.is_some(),
-        triggered_at: triggered_at.unwrap_or(0),
-        has_rearmed_at: rearmed_at.is_some(),
-        rearmed_at: rearmed_at.unwrap_or(0),
-        consecutive_errors,
-        has_last_error: last_error.is_some(),
-        last_error: last_error.unwrap_or_default(),
+        baseline_value: row.get(1)?,
+        last_value: row.get(2)?,
+        last_fingerprint: row.get(3)?,
+        last_checked_at: row.get(4)?,
+        triggered_at: row.get(5)?,
+        rearmed_at: row.get(6)?,
+        consecutive_errors: row.get(7)?,
+        last_error: row.get(8)?,
     })
 }
 
 pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliveryRecord> {
     Ok(InboundDeliveryRecord {
-        delivery_id: row.get(0)?,
-        routine_id: row.get(1)?,
+        delivery_id: sigo_store::row_id(row, 0)?,
+        routine_id: sigo_store::row_id(row, 1)?,
         received_at: row.get(2)?,
         coalesced_count: row.get(3)?,
         payload_summary: row.get(4)?,
@@ -426,22 +252,18 @@ pub(super) fn map_delivery_row(row: &Row<'_>) -> rusqlite::Result<InboundDeliver
 }
 
 pub(super) fn map_output_row(row: &Row<'_>) -> rusqlite::Result<RoutineOutputRecord> {
-    let turn_id: Option<String> = row.get(3)?;
     let tainted: i32 = row.get(8)?;
-    let push_suppressed_reason: Option<String> = row.get(9)?;
     Ok(RoutineOutputRecord {
-        id: row.get(0)?,
-        routine_id: row.get(1)?,
-        bot_id: row.get(2)?,
-        has_turn_id: turn_id.is_some(),
-        turn_id: turn_id.unwrap_or_default(),
+        id: sigo_store::row_id(row, 0)?,
+        routine_id: sigo_store::row_id(row, 1)?,
+        bot_id: sigo_store::row_id(row, 2)?,
+        turn_id: sigo_store::row_optional_id(row, 3)?,
         trigger_kind: row.get(4)?,
         trigger_summary: row.get(5)?,
         output_text: row.get(6)?,
         model_slot: row.get(7)?,
         tainted: tainted == 1,
-        has_push_suppressed_reason: push_suppressed_reason.is_some(),
-        push_suppressed_reason: push_suppressed_reason.unwrap_or_default(),
+        push_suppressed_reason: row.get(9)?,
         created_at: row.get(10)?,
     })
 }

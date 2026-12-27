@@ -1,0 +1,195 @@
+import {
+  BotsService,
+  NoPatchReason as ProtoNoPatchReason,
+  type DaemonRpcClient,
+} from "@sigo/daemon-protocol";
+
+import type {
+  AcceptDeliveryRequest,
+  AnswerAgentRequestRequest,
+  AnswerTaskFailureRequest,
+  CancelLocalTaskRequest,
+  CorrectAgentAnswerRequest,
+  DecideAgentGuardrailRequest,
+  DeliveryChange,
+  DiscardKeptWorktreeRequest,
+  EditLocalTaskRequest,
+  LocalTask,
+  OpenFollowUpTaskRequest,
+  ReadDeliveryChangeRequest,
+  RequestDeliveryChangesRequest,
+} from "../contract.ts";
+import { BotConversationError } from "./bot-conversation-protocol.ts";
+import { decodeLocalTask, known } from "./local-task-codec.ts";
+
+const NO_PATCH: ReadonlyMap<
+  ProtoNoPatchReason,
+  Extract<DeliveryChange, { noPatch: unknown }>["noPatch"]
+> = new Map([
+  [ProtoNoPatchReason.NOT_TEXT, "not_text"],
+  [ProtoNoPatchReason.TOO_LONG, "too_long"],
+  [ProtoNoPatchReason.GONE, "gone"],
+]);
+
+export async function listLocalTasks(
+  rpc: DaemonRpcClient,
+  botId: string,
+  signal?: AbortSignal,
+): Promise<LocalTask[]> {
+  const reply = await rpc.unary(BotsService.method.listLocalTasks, { botId }, signal && { signal });
+  return reply.tasks.map(decodeLocalTask);
+}
+
+/** Fails with `version_conflict` when the Task was edited after the version the person saw. */
+export async function editLocalTask(
+  rpc: DaemonRpcClient,
+  request: EditLocalTaskRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.editLocalTask,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+/** Accepts one Delivery revision. Fails with `version_conflict` when it is not the current one. */
+export async function acceptDelivery(
+  rpc: DaemonRpcClient,
+  request: AcceptDeliveryRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.acceptDelivery,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function requestDeliveryChanges(
+  rpc: DaemonRpcClient,
+  request: RequestDeliveryChangesRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.requestDeliveryChanges,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function cancelLocalTask(
+  rpc: DaemonRpcClient,
+  request: CancelLocalTaskRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.cancelLocalTask,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function answerTaskFailure(
+  rpc: DaemonRpcClient,
+  request: AnswerTaskFailureRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.answerTaskFailure,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function openFollowUpTask(
+  rpc: DaemonRpcClient,
+  request: OpenFollowUpTaskRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.openFollowUpTask,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function answerAgentRequest(
+  rpc: DaemonRpcClient,
+  { answers, ...request }: AnswerAgentRequestRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.answerAgentRequest,
+    { ...request, answers: answers.map(({ options, text }) => ({ options: [...options], text })) },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function decideAgentGuardrail(
+  rpc: DaemonRpcClient,
+  request: DecideAgentGuardrailRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.decideAgentGuardrail,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+/** Fails with `version_conflict` when something in the Worktree changed since the Task was read. */
+export async function discardKeptWorktree(
+  rpc: DaemonRpcClient,
+  request: DiscardKeptWorktreeRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.discardKeptWorktree,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+export async function correctAgentAnswer(
+  rpc: DaemonRpcClient,
+  request: CorrectAgentAnswerRequest,
+  signal?: AbortSignal,
+): Promise<LocalTask> {
+  const reply = await rpc.unary(
+    BotsService.method.correctAgentAnswer,
+    { ...request },
+    signal && { signal },
+  );
+  return decodeLocalTask(reply.task);
+}
+
+/** The change of one file in the result of an Attempt. */
+export async function readDeliveryChange(
+  rpc: DaemonRpcClient,
+  request: ReadDeliveryChangeRequest,
+  signal?: AbortSignal,
+): Promise<DeliveryChange> {
+  const { result } = await rpc.unary(
+    BotsService.method.readDeliveryChange,
+    { ...request },
+    signal && { signal },
+  );
+  switch (result.case) {
+    case "patch":
+      return { patch: result.value };
+    case "noPatch":
+      return { noPatch: known(NO_PATCH.get(result.value)) };
+    case undefined:
+      throw new BotConversationError("invalid_response");
+  }
+}

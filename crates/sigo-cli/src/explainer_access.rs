@@ -1,15 +1,17 @@
+use sigo_types::id::{ExplainerId, WorkspaceId};
 use std::io::{self, IsTerminal};
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde_json::{Value, json};
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerServiceExecuteRequest,
 };
 use url::Url;
 use uuid::Uuid;
 
-use crate::account::{build_runtime, resolve_account};
+use crate::account::resolve_account;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
@@ -18,78 +20,87 @@ use crate::workspace::resolve_service_web_origin;
 
 const TIMEOUT: Duration = Duration::from_secs(45);
 
-pub(crate) fn run(
+pub(crate) async fn run(
     action: NativeExplainerAction,
     reference: Option<&str>,
     version: Option<u32>,
-    workspace_id: Option<String>,
+    workspace: Option<String>,
     confirmed: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
-    let result = build_runtime().and_then(|runtime| {
-        runtime.block_on(async {
-            let state_dir = cli_state_dir();
-            let account = resolve_account(&state_dir, false).await?;
-            let web = if action == NativeExplainerAction::Public
-                || reference
-                    .as_ref()
-                    .is_some_and(|value| Uuid::parse_str(value).is_err())
-            {
-                resolve_service_web_origin(&account.service)
-                    .await
-                    .and_then(|origin| Url::parse(&origin).ok())
-            } else {
-                None
-            };
-            let id = reference
-                .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
-                .transpose()?;
-            let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)
+    let result = async {
+        let state_dir = cli_state_dir();
+        let account = resolve_account(&state_dir, false).await?;
+        let web = if action == NativeExplainerAction::Public
+            || reference
+                .as_ref()
+                .is_some_and(|value| Uuid::parse_str(value).is_err())
+        {
+            resolve_service_web_origin(&account.service)
                 .await
-                .map_err(cli_error)?;
-            let mut request = NativeExplainerServiceExecuteRequest {
-                action: action as i32,
-                id,
-                version,
-                workspace_id,
-                confirmed,
-                account_id: account.account.id,
-                service_origin: account.service.as_str().to_owned(),
-            };
-            let operation = async {
-                let mut result = call(&client, &request).await?;
-                if result.get("confirmationRequired") == Some(&Value::Bool(true)) {
-                    if !io::stdin().is_terminal() || output.is_json() {
-                        return Err(CliError::new(
-                            ErrorCode::Usage,
-                            "Deleting this Explainer requires confirmation.",
-                            "Run sigo explainer delete with --yes.",
-                        ));
-                    }
-                    output.progress("Delete this Explainer? [y/N]");
-                    let mut confirmation = String::new();
-                    if io::stdin().read_line(&mut confirmation).is_err()
-                        || !matches!(
-                            confirmation.trim().to_ascii_lowercase().as_str(),
-                            "y" | "yes"
-                        )
-                    {
-                        return Ok(());
-                    }
-                    request.confirmed = true;
-                    request.version = result
-                        .get("version")
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok());
-                    result = call(&client, &request).await?;
+                .and_then(|origin| Url::parse(&origin).ok())
+        } else {
+            None
+        };
+        let id = reference
+            .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
+            .transpose()?;
+        let client = CliDaemonClient::connect(&state_dir, TIMEOUT)
+            .await
+            .map_err(cli_error)?;
+        let workspace_id = workspace
+            .map(|id| id.parse::<WorkspaceId>())
+            .transpose()
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Usage,
+                    "Use a Workspace ID.",
+                    "sigo explainer share --help",
+                )
+            })?;
+        let mut request = NativeExplainerServiceExecuteRequest {
+            action: action as i32,
+            id: id.map(ExplainerId::into_inner),
+            version,
+            workspace_id: workspace_id.map(WorkspaceId::into_inner),
+            confirmed,
+            account_id: account.account.id.to_string(),
+            service_origin: account.service.as_str().to_owned(),
+        };
+        let operation = async {
+            let mut result = call(&client, &request).await?;
+            if result.get("confirmationRequired") == Some(&Value::Bool(true)) {
+                if !io::stdin().is_terminal() || output.is_json() {
+                    return Err(CliError::new(
+                        ErrorCode::Usage,
+                        "Deleting this Explainer requires confirmation.",
+                        "Run sigo explainer delete with --yes.",
+                    ));
                 }
-                write_result(action, &result, web, &request.service_origin, output)
+                output.progress("Delete this Explainer? [y/N]");
+                let mut confirmation = String::new();
+                if io::stdin().read_line(&mut confirmation).is_err()
+                    || !matches!(
+                        confirmation.trim().to_ascii_lowercase().as_str(),
+                        "y" | "yes"
+                    )
+                {
+                    return Ok(());
+                }
+                request.confirmed = true;
+                request.version = result
+                    .get("version")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok());
+                result = call(&client, &request).await?;
             }
-            .await;
-            client.close();
-            operation
-        })
-    });
+            write_result(action, &result, web, &request.service_origin, output)
+        }
+        .await;
+        client.close();
+        operation
+    }
+    .await;
     match result {
         Ok(()) => ExitCode::Success,
         Err(error) => output.failure(&error),
@@ -97,7 +108,7 @@ pub(crate) fn run(
 }
 
 async fn call(
-    client: &LocalDaemonClient,
+    client: &CliDaemonClient,
     request: &NativeExplainerServiceExecuteRequest,
 ) -> Result<Value, CliError> {
     let response = client
@@ -113,9 +124,20 @@ async fn call(
     })
 }
 
-fn explainer_id(reference: &str, web: Option<&Url>, service: &str) -> Result<String, CliError> {
+fn explainer_id(
+    reference: &str,
+    web: Option<&Url>,
+    service: &str,
+) -> Result<ExplainerId, CliError> {
+    let invalid = || {
+        CliError::new(
+            ErrorCode::Usage,
+            "Use an Explainer ID or a private Explainer link for this Service.",
+            "sigo explainer view --help",
+        )
+    };
     if let Ok(id) = Uuid::parse_str(reference) {
-        return Ok(id.to_string());
+        return id.to_string().parse().map_err(|_| invalid());
     }
     if let Ok(url) = Url::parse(reference)
         && web.is_some_and(|web| web.origin() == url.origin())
@@ -133,14 +155,10 @@ fn explainer_id(reference: &str, web: Option<&Url>, service: &str) -> Result<Str
             && explainers.next().is_none()
             && let Ok(id) = Uuid::parse_str(&id)
         {
-            return Ok(id.to_string());
+            return id.to_string().parse().map_err(|_| invalid());
         }
     }
-    Err(CliError::new(
-        ErrorCode::Usage,
-        "Use an Explainer ID or a private Explainer link for this Service.",
-        "sigo explainer view --help",
-    ))
+    Err(invalid())
 }
 
 fn write_result(
@@ -271,11 +289,18 @@ mod tests {
         let id = "11111111-1111-4111-8111-111111111111";
         let web = Url::parse("https://app.sigo.sh").expect("web url");
         let service = "https://api.sigo.sh";
-        assert_eq!(explainer_id(id, Some(&web), service).expect("uuid"), id);
+        assert_eq!(
+            explainer_id(id, Some(&web), service)
+                .expect("uuid")
+                .as_str(),
+            id
+        );
         let link =
             format!("https://app.sigo.sh/?explainers={id}&service=https%3A%2F%2Fapi.sigo.sh");
         assert_eq!(
-            explainer_id(&link, Some(&web), service).expect("private link"),
+            explainer_id(&link, Some(&web), service)
+                .expect("private link")
+                .as_str(),
             id
         );
         let wrong_service =

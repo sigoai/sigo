@@ -11,7 +11,7 @@ use crate::support::{BOT, Fixture, paste_token};
 
 /// A connection to Linear that two Bots use and a third one does not.
 async fn used_by_two_bots(service: &FakeService) -> (Fixture, String) {
-    let fixture = Fixture::new(catalog_at(&[("linear", service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", service)])).await;
     let id = sign_in(&fixture, service).await.connection.unwrap().id;
     fixture.set_level("bot_beta", &id, "read").await;
     fixture.set_level("bot_gamma", &id, "off").await;
@@ -46,7 +46,7 @@ async fn disconnecting_ends_the_sign_in_at_the_service_and_for_every_bot() {
 
     let left = fixture.list().await;
     assert_eq!((left.connections, left.grants), (Vec::new(), Vec::new()));
-    assert!(fixture.tools(BOT).is_empty());
+    assert!(fixture.tools(BOT).await.is_empty());
     let refused = fixture.execute(&id, "list_issues", json!({})).await;
     assert_eq!(refused.code, "connection_not_found");
     assert_eq!(service.calls(), []);
@@ -89,7 +89,7 @@ async fn a_service_that_does_not_confirm_is_named_and_the_sign_in_is_deleted_all
 #[tokio::test]
 async fn a_pasted_token_is_the_owners_to_delete() {
     let service = FakeService::start(vec![FakeTool::read("list_issues", "ok")]).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let connected = fixture.connect_token(paste_token("linear", "lin-token"));
     let id = connected.await.unwrap().connection.unwrap().id;
     let by_hand = fixture
@@ -105,7 +105,7 @@ async fn a_pasted_token_is_the_owners_to_delete() {
 #[tokio::test]
 async fn an_added_server_without_a_sign_in_leaves_nothing_to_do() {
     let service = FakeService::start(vec![FakeTool::read("search", "ok")]).await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let id = fixture.add_server(service.url(), BOT).await;
     let ended = fixture.disconnect(&id).await.unwrap();
     assert_eq!(ended.manual_revocation, None);

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_rpc::RpcCapability;
+use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::task::TaskTracker;
@@ -39,9 +40,9 @@ pub struct AccountService {
 }
 
 /// Narrow port for the account service of this computer, which changes when the owner links it to
-/// another one. Called on a thread that may block.
+/// another one.
 pub trait AccountServicePort: Send + Sync {
-    fn current(&self) -> AccountService;
+    fn current(&self) -> BoxFuture<'_, AccountService>;
 }
 
 /// The limit that the plan of the owner sets (ADR-0046).
@@ -53,18 +54,18 @@ pub struct AddedServerPlan {
     pub servers: u32,
 }
 
-/// Narrow port for the plan of the owner. Called on a thread that may block.
+/// Narrow port for the plan of the owner.
 pub trait PlanPort: Send + Sync {
     /// `None` sets no limit.
-    fn added_servers(&self) -> Option<AddedServerPlan>;
+    fn added_servers(&self) -> BoxFuture<'_, Option<AddedServerPlan>>;
 }
 
 /// Allows everything, as Workspaces do, until there are subscriptions that set a plan.
 struct NoPlan;
 
 impl PlanPort for NoPlan {
-    fn added_servers(&self) -> Option<AddedServerPlan> {
-        None
+    fn added_servers(&self) -> BoxFuture<'_, Option<AddedServerPlan>> {
+        Box::pin(std::future::ready(None))
     }
 }
 

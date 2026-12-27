@@ -19,9 +19,8 @@ use tokio::sync::Notify;
 
 use crate::config::Config;
 use crate::crypto::{PushAlertState, reminder_key, request_key, terminal_alert_key};
-use crate::ports::{
-    BotPushSnapshotPort, DeviceAccessPort, InboxPort, LinkedEnvironmentPort, TerminalPort,
-};
+use crate::ids::{AlertKey, DeliveryId};
+use crate::ports::{DeviceAccessPort, InboxPort, LinkedEnvironmentPort, TerminalPort};
 use crate::store::{
     DeliveryRecord, NotificationsStore, NotificationsStoreError, OpenTarget, PushRegistrationInput,
 };
@@ -37,14 +36,14 @@ pub struct OpenInboxResult {
 #[derive(Debug, Clone)]
 pub(crate) struct Alert {
     pub(crate) state: PushAlertState,
-    pub(crate) key: String,
+    pub(crate) key: AlertKey,
     pub(crate) target: OpenTarget,
 }
 
 #[derive(Default)]
 pub(crate) struct BaselineState {
-    pub(crate) snapshot_baseline: HashSet<String>,
-    pub(crate) confirmed_event_keys: HashSet<String>,
+    pub(crate) snapshot_baseline: HashSet<AlertKey>,
+    pub(crate) confirmed_event_keys: HashSet<AlertKey>,
 }
 
 pub(crate) struct NotificationsInner {
@@ -55,8 +54,7 @@ pub(crate) struct NotificationsInner {
     pub(crate) access: Arc<dyn DeviceAccessPort>,
     pub(crate) terminals: Arc<dyn TerminalPort>,
     pub(crate) baseline: Mutex<BaselineState>,
-    pub(crate) bot_source: Mutex<Option<Arc<dyn BotPushSnapshotPort>>>,
-    pub(crate) wake: Notify,
+    pub(crate) wake: Arc<Notify>,
 }
 
 fn base_alert(entry: &InboxEntry) -> Option<Alert> {
@@ -157,6 +155,11 @@ impl NotificationsManager {
             Arc::clone(&store),
             environment_link,
         ));
+        let wake = config
+            .bot_push
+            .as_ref()
+            .map(|feed| Arc::clone(&feed.changed))
+            .unwrap_or_default();
         let mgr = Self {
             inner: Arc::new(NotificationsInner {
                 config,
@@ -166,8 +169,7 @@ impl NotificationsManager {
                 access,
                 terminals,
                 baseline: Mutex::new(BaselineState::default()),
-                bot_source: Mutex::new(None),
-                wake: Notify::new(),
+                wake,
             }),
         };
 
@@ -200,17 +202,6 @@ impl NotificationsManager {
         mgr
     }
 
-    /// Registers the Bot push alert & Live Activity snapshot port (`SIGO-867` / ADR-0082).
-    pub fn set_bot_push_source(&self, source: Arc<dyn BotPushSnapshotPort>) {
-        *self.inner.bot_source.lock_unpoisoned() = Some(source);
-        self.inner.wake.notify_one();
-    }
-
-    /// Wakes the push loop when Bot alerts or Live Activity counts change (`SIGO-867` hook).
-    pub fn notify_bots_changed(&self) {
-        self.inner.wake.notify_one();
-    }
-
     /// Wakes the push loop (e.g. after device trust change or registration update).
     pub fn sync(&self) {
         self.inner.wake.notify_one();
@@ -223,9 +214,7 @@ impl NotificationsManager {
         input: &PushRegistrationInput,
     ) -> Result<(), NotificationsStoreError> {
         let store_creds = self.inner.transport.gateway_credentials_enabled();
-        self.inner
-            .store
-            .register(device.as_str(), input, store_creds)?;
+        self.inner.store.register(device, input, store_creds)?;
         self.inner.wake.notify_one();
         Ok(())
     }
@@ -233,7 +222,7 @@ impl NotificationsManager {
     /// Records that `device` answered `request` via Quick reply so it will not receive
     /// "Handled elsewhere" when the request subsequently transitions to handled.
     pub fn record_replied(&self, device: &DeviceId, request: &InboxRequest) {
-        self.inner.store.record_replied(device.as_str(), request);
+        self.inner.store.record_replied(device, request);
     }
 
     /// Reports the last focused terminal and focus start timestamp for Desktop handoff.
@@ -251,14 +240,14 @@ impl NotificationsManager {
     pub async fn open_inbox(
         &self,
         device: Option<&DeviceId>,
-        delivery_id: Option<&str>,
+        delivery_id: Option<&DeliveryId>,
         explicit_target: Option<OpenTarget>,
     ) -> Result<OpenInboxResult, &'static str> {
         let (target, is_delivery) = if let Some(del_id) = delivery_id {
             let Some(dev) = device else {
                 return Err("delivery_unavailable");
             };
-            let Some(stored) = self.inner.store.open(dev.as_str(), del_id) else {
+            let Some(stored) = self.inner.store.open(dev, del_id) else {
                 return Err("delivery_unavailable");
             };
             (stored, true)
@@ -284,7 +273,7 @@ impl NotificationsManager {
 
         // Re-check device trust after async core read (matches `inbox-api.ts:234`).
         if let Some(dev) = device
-            && !self.inner.access.is_trusted(dev)
+            && !self.inner.access.is_trusted(dev).await
         {
             return Err("session_required");
         }
@@ -301,15 +290,17 @@ impl NotificationsManager {
                 state: Some(AgentState::Blocked),
                 since: Some(req.blocked_at),
             };
-            let _ = self.inner.inbox.mark(PersistedMarkAction::Read, &identity);
+            let _ = self
+                .inner
+                .inbox
+                .mark(PersistedMarkAction::Read, &identity)
+                .await;
         }
 
         let delivery = if let (Some(dev), Some(del_id)) = (device, delivery_id) {
-            self.inner.store.record_read(
-                dev.as_str(),
-                del_id,
-                resolution == InboxResolution::Handled,
-            )
+            self.inner
+                .store
+                .record_read(dev, del_id, resolution == InboxResolution::Handled)
         } else {
             None
         };
@@ -331,17 +322,17 @@ impl NotificationsManager {
         self.inner.store.now_ms()
     }
 
-    pub(crate) fn trusted_devices(&self) -> HashSet<String> {
+    pub(crate) async fn trusted_devices(&self) -> HashSet<DeviceId> {
         self.inner
             .access
             .trusted_device_ids()
+            .await
             .into_iter()
-            .map(DeviceId::into_inner)
             .collect()
     }
 
     fn sync_projection_baseline(&self, projected: &ProjectedInbox, origin: ProjectionOrigin) {
-        let active_keys: HashSet<String> = projected
+        let active_keys: HashSet<AlertKey> = projected
             .inbox
             .entries
             .iter()

@@ -111,7 +111,7 @@ test("the full tier and a separate schedule share the macOS checks (ADR-0041)", 
   assert.match(scheduled, /label: ci-macos\n/);
 });
 
-test("the connector probe runs weekly without secrets, and nothing waits for it (ADR-0107)", () => {
+test("the connector probe runs weekly without secrets, and nothing waits for it (ADR-0110)", () => {
   const probe = source("connector-probe.yml");
   assert.match(probe, /^ {4}- cron: "\d+ \d+ \* \* \d"$/m);
   assert.match(probe, /^ {2}workflow_dispatch:$/m);

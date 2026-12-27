@@ -7,9 +7,11 @@
 
 mod condition;
 mod config;
+mod conversion;
 mod crypto;
 mod error;
 mod migration;
+mod model;
 mod relay_http;
 mod schedule;
 mod service;
@@ -20,10 +22,15 @@ pub use crypto::{
     GeneratedWebhookCrypto, RoutineCryptoError, SealedBoxWire, WebhookPlaintextEnvelope,
     generate_webhook_crypto_material, scrub_webhook_tokens, seal_webhook_payload,
 };
-pub use error::{AutomationError, RoutinesOpenError};
+pub use error::{AutomationError, RoutineError, RoutinesOpenError};
 pub use migration::{
     BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute, RoutineMigrationEntry,
     WebhookRouteMigrationRecord,
+};
+pub use model::{
+    ConditionSource, ConditionStateSnapshot, ConditionTrigger, RelayDelivery, RelaySync,
+    RoutineOutputRecord, RoutineSummary, RoutineTrigger, ScheduleTrigger, WebhookOutcome,
+    WebhookTrigger,
 };
 pub use schedule::{
     DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS,

@@ -10,10 +10,19 @@ use std::fmt::Display;
 use std::io::Write;
 
 use serde::Serialize;
+use sigo_types::id::{ApprovalRequestId, WorkspaceMutationId};
 
 use crate::codes::{ErrorCode, ExitCode};
 
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// The CLI reports approval requests and unconfirmed Workspace mutations in the same field.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum RequestId {
+    Approval(ApprovalRequestId),
+    Mutation(WorkspaceMutationId),
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +31,7 @@ pub struct CliError {
     pub message: String,
     pub next: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<String>,
+    pub request_id: Option<RequestId>,
     /// Workspace sync contract version the Service requires, with `sync_contract_mismatch`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub required_version: Option<u32>,
@@ -133,6 +142,13 @@ impl<'a> OutputWriter<'a> {
         if !message.is_empty() {
             let _ = writeln!(self.stderr, "{}", message.trim_end_matches('\n'));
             let _ = self.stderr.flush();
+        }
+    }
+
+    pub(crate) fn finish(&mut self, result: Result<(), CliError>) -> ExitCode {
+        match result {
+            Ok(()) => ExitCode::Success,
+            Err(err) => self.failure(&err),
         }
     }
 

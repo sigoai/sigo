@@ -28,7 +28,7 @@ const NOTHING: Moment = { changes: new Map(), failed: undefined, said: "" };
 
 /**
  * Changes of what a Bot may do with the connections of its computer. Each happens at once and its
- * row offers `Undo` (decision 0209).
+ * row offers `Undo` (decision 0213).
  */
 export function useConnectorChanges(
   api: ConnectorsApi,

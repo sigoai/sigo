@@ -27,6 +27,7 @@ use sigo_bots::{
 };
 use sigo_bots::{BotStore, InsertBotRecord, TurnStore};
 use sigo_store::ensure_private_dir;
+use sigo_types::id::{BotId, DecisionCardId, OperationId, ToolCallId, TurnId};
 use sigo_types::test_support::PropTier;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use uuid::Uuid;
@@ -39,6 +40,7 @@ enum SimOp {
     SendMessage { tainted: bool },
     SteerMessage { tainted: bool },
     ToolRead,
+    ToolForeman,
     ToolOwnWrite { expires_ms: Option<u64> },
     ToolExternalSend { expires_ms: Option<u64> },
     ToolCallApproved,
@@ -61,6 +63,7 @@ fn op_strategy() -> impl Strategy<Value = SimOp> {
         3 => any::<bool>().prop_map(|tainted| SimOp::SendMessage { tainted }),
         2 => any::<bool>().prop_map(|tainted| SimOp::SteerMessage { tainted }),
         2 => Just(SimOp::ToolRead),
+        2 => Just(SimOp::ToolForeman),
         3 => prop::option::of(100u64..=900)
             .prop_map(|expires_ms| SimOp::ToolOwnWrite { expires_ms }),
         3 => prop::option::of(100u64..=900)
@@ -103,14 +106,14 @@ enum StepOutcome {
 }
 
 struct SimDriver {
-    bot_id: String,
+    bot_id: BotId,
     state_dir: PathBuf,
     bot_store: BotStore,
     turn_store: TurnStore,
     inspect: Connection,
     oracle: BotDurableState,
     clock: FakeClock,
-    sink: HashMap<(String, String), u32>,
+    sink: HashMap<(BotId, ToolCallId), u32>,
     /// Whether any turn became tainted since the last clean context start.
     untrusted_since_clean_start: bool,
     next_turn: u32,
@@ -120,15 +123,17 @@ struct SimDriver {
 }
 
 impl SimDriver {
-    fn new() -> Self {
+    async fn new() -> Self {
         let state_dir =
             std::env::temp_dir().join(format!("sigo-sim-turn-crash-{}", Uuid::new_v4()));
         ensure_private_dir(&state_dir).expect("create state dir");
-        let bot_store = BotStore::open_in_state_dir(&state_dir).expect("open bots store");
+        let bot_store = BotStore::open_in_state_dir(&state_dir)
+            .await
+            .expect("open bots store");
         bot_store
             .insert_bot_with_opening(InsertBotRecord {
-                id: BOT_ID.to_owned(),
-                environment_id: "env_sim".to_owned(),
+                id: BOT_ID.parse().unwrap(),
+                environment_id: "env_sim".parse().unwrap(),
                 name: "SimBot".to_owned(),
                 preset: "blank".to_owned(),
                 avatar_seed: 1,
@@ -138,39 +143,43 @@ impl SimDriver {
                 agent_driver: "claude-code".to_owned(),
                 now_ms: BASE_NOW,
                 memory_note_count: 0,
-                notice_item_id: "item_seed_notice".to_owned(),
+                notice_item_id: "item_seed_notice".parse().unwrap(),
                 created_notice_text: "Created".to_owned(),
-                greeting_item_id: "item_seed_greeting".to_owned(),
-                opening_turn_id: "turn_opening".to_owned(),
+                greeting_item_id: "item_seed_greeting".parse().unwrap(),
+                opening_turn_id: "turn_opening".parse().unwrap(),
                 opening_text: "Hello!".to_owned(),
                 opening_preview: "Hello!".to_owned(),
             })
+            .await
             .expect("seed bot");
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
         turn_store
             .upsert_cli_cursor_state(&CliCursorState {
-                bot_id: BOT_ID.to_owned(),
+                bot_id: BOT_ID.parse().unwrap(),
                 adapter: "sim-adapter-a".to_owned(),
                 compaction_epoch: 0,
-                cli_session_id: "sess_epoch_0".to_owned(),
+                cli_session_id: "sess_epoch_0".parse().unwrap(),
                 synced_message_count: 1,
                 prefix_hash: "hash_epoch_0".to_owned(),
                 updated_at: BASE_NOW,
             })
+            .await
             .expect("seed cursor epoch 0");
         turn_store
             .upsert_cli_cursor_state(&CliCursorState {
-                bot_id: BOT_ID.to_owned(),
+                bot_id: BOT_ID.parse().unwrap(),
                 adapter: "sim-adapter-b".to_owned(),
                 compaction_epoch: 1,
-                cli_session_id: "sess_epoch_1".to_owned(),
+                cli_session_id: "sess_epoch_1".parse().unwrap(),
                 synced_message_count: 2,
                 prefix_hash: "hash_epoch_1".to_owned(),
                 updated_at: BASE_NOW,
             })
+            .await
             .expect("seed cursor epoch 1");
         let mut oracle = turn_store
-            .load_bot_durable_state(BOT_ID)
+            .load_bot_durable_state(&BOT_ID.parse().unwrap())
+            .await
             .expect("load state")
             .expect("seeded bot state");
         "Sim Mac".clone_into(&mut oracle.computer_name);
@@ -188,7 +197,7 @@ impl SimDriver {
                 .any(|cursor| cursor.compaction_epoch == 0)
         );
         Self {
-            bot_id: BOT_ID.to_owned(),
+            bot_id: BOT_ID.parse().unwrap(),
             state_dir,
             bot_store,
             turn_store,
@@ -204,16 +213,16 @@ impl SimDriver {
         }
     }
 
-    fn next_turn_id(&mut self) -> String {
+    fn next_turn_id(&mut self) -> TurnId {
         let id = format!("turn_sim_{}", self.next_turn);
         self.next_turn += 1;
-        id
+        id.parse().unwrap()
     }
 
-    fn next_op_id(&mut self) -> String {
+    fn next_op_id(&mut self) -> OperationId {
         let id = format!("op_sim_{}", self.next_op);
         self.next_op += 1;
-        id
+        id.parse().unwrap()
     }
 
     fn next_text(&mut self) -> String {
@@ -226,10 +235,11 @@ impl SimDriver {
         }
     }
 
-    fn assert_parity(&self) {
+    async fn assert_parity(&self) {
         let mut loaded = self
             .turn_store
             .load_bot_durable_state(&self.bot_id)
+            .await
             .expect("load durable state")
             .expect("bot state exists");
         loaded.computer_name.clone_from(&self.oracle.computer_name);
@@ -305,7 +315,7 @@ impl SimDriver {
             .oracle
             .turns
             .iter()
-            .any(|turn| turn.status.holds_lease());
+            .any(|turn| turn.progress.status.holds_lease());
         assert_eq!(
             loaded.has_pending_durable_work(),
             expected_pending,
@@ -314,6 +324,7 @@ impl SimDriver {
         assert_eq!(
             self.bot_store
                 .has_pending_durable_work()
+                .await
                 .expect("store pending durable work"),
             expected_pending,
             "BotStore::has_pending_durable_work matches lease discipline"
@@ -364,27 +375,27 @@ impl SimDriver {
                 "SELECT scope_id, intent_hash FROM bot_decision_cards WHERE status = 'pending'",
             )
             .expect("prepare pending query");
-        let sqlite_counts: Vec<(String, String)> = pending_stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        let sqlite_counts: Vec<(BotId, String)> = pending_stmt
+            .query_map([], |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?)))
             .expect("pending rows")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect pending");
-        let mut sqlite_map: HashMap<(String, String), usize> = HashMap::new();
+        let mut sqlite_map: HashMap<(BotId, String), usize> = HashMap::new();
         for key in sqlite_counts {
             *sqlite_map.entry(key).or_insert(0) += 1;
         }
         assert_eq!(sqlite_map, expected_counts, "pending intent parity");
     }
 
-    fn terminal_snapshot(&self) -> BTreeMap<String, sigo_bots::TurnState> {
+    fn terminal_snapshot(&self) -> BTreeMap<TurnId, sigo_bots::TurnState> {
         let mut map = BTreeMap::new();
         for turn in &self.oracle.turns {
-            if turn.status.is_terminal() {
+            if turn.progress.status.is_terminal() {
                 assert!(
-                    turn.finished_at.is_some(),
+                    turn.progress.finished_at.is_some(),
                     "terminal turn missing finished_at"
                 );
-                map.insert(turn.id.clone(), turn.clone());
+                map.insert(turn.progress.id.clone(), turn.clone());
             }
         }
         map
@@ -392,11 +403,11 @@ impl SimDriver {
 
     fn apply_oracle_checked(&mut self, effect: &TurnEffect) {
         let terminal_before = self.terminal_snapshot();
-        let taint_before: BTreeMap<String, bool> = self
+        let taint_before: BTreeMap<TurnId, bool> = self
             .oracle
             .turns
             .iter()
-            .map(|turn| (turn.id.clone(), turn.tainted))
+            .map(|turn| (turn.progress.id.clone(), turn.progress.tainted))
             .collect();
         let mirror_taint_before = self
             .oracle
@@ -445,7 +456,7 @@ impl SimDriver {
             .oracle
             .turns
             .iter()
-            .any(|turn| turn.tainted && taint_before.get(&turn.id) != Some(&true))
+            .any(|turn| turn.progress.tainted && taint_before.get(&turn.progress.id) != Some(&true))
         {
             self.untrusted_since_clean_start = true;
         }
@@ -458,17 +469,20 @@ impl SimDriver {
             assert_eq!(after, before, "terminal turn {turn_id} was mutated");
         }
         for turn in &self.oracle.turns {
-            if turn.status.is_terminal() {
+            if turn.progress.status.is_terminal() {
                 assert!(
-                    turn.finished_at.is_some(),
+                    turn.progress.finished_at.is_some(),
                     "terminal turn {} missing finished_at",
-                    turn.id
+                    turn.progress.id
                 );
             }
         }
         for (turn_id, tainted) in &taint_before {
             if *tainted {
-                let after = self.oracle.turn(turn_id).is_some_and(|turn| turn.tainted);
+                let after = self
+                    .oracle
+                    .turn(turn_id)
+                    .is_some_and(|turn| turn.progress.tainted);
                 assert!(after, "taint cleared on turn {turn_id}");
             }
         }
@@ -523,38 +537,39 @@ impl SimDriver {
         }
     }
 
-    fn apply_effect_checked(&mut self, effect: &TurnEffect) {
+    async fn apply_effect_checked(&mut self, effect: &TurnEffect) {
         self.apply_oracle_checked(effect);
         self.turn_store
             .apply_turn_effect(effect)
+            .await
             .expect("apply effect to SQLite");
-        self.assert_parity();
+        self.assert_parity().await;
     }
 
-    fn crash_and_reconcile(&mut self) {
+    async fn crash_and_reconcile(&mut self) {
         let now = self.clock.now();
-        let parked_before: Vec<(String, String, u32, Option<i64>)> = self
+        let parked_before: Vec<(TurnId, DecisionCardId, u32, Option<i64>)> = self
             .oracle
             .turns
             .iter()
-            .filter(|turn| turn.status == TurnStatus::ParkedDecision)
+            .filter(|turn| turn.progress.status == TurnStatus::ParkedDecision)
             .filter_map(|turn| {
-                let card_id = turn.parked_card_id.clone()?;
+                let card_id = turn.progress.parked_card_id.clone()?;
                 let card = self.oracle.card(&card_id)?;
                 let expires_at = card.expires_at;
                 (card.status == CardStatus::Pending).then_some((
-                    turn.id.clone(),
+                    turn.progress.id.clone(),
                     card_id,
                     card.version,
                     expires_at,
                 ))
             })
             .collect();
-        let taint_before: BTreeMap<String, bool> = self
+        let taint_before: BTreeMap<TurnId, bool> = self
             .oracle
             .turns
             .iter()
-            .map(|turn| (turn.id.clone(), turn.tainted))
+            .map(|turn| (turn.progress.id.clone(), turn.progress.tainted))
             .collect();
         let mirror_taint_before = self
             .oracle
@@ -566,6 +581,7 @@ impl SimDriver {
         let report = self
             .turn_store
             .reconcile_on_startup(now.0, "Sim Mac")
+            .await
             .expect("startup reconciliation");
 
         // In-memory oracle reconciliation derives from the pure function.
@@ -604,12 +620,12 @@ impl SimDriver {
             report.uncertain_tools, expected_uncertain,
             "uncertain tool report"
         );
-        let parked_after: Vec<String> = self
+        let parked_after: Vec<TurnId> = self
             .oracle
             .turns
             .iter()
-            .filter(|turn| turn.status == TurnStatus::ParkedDecision)
-            .map(|turn| turn.id.clone())
+            .filter(|turn| turn.progress.status == TurnStatus::ParkedDecision)
+            .map(|turn| turn.progress.id.clone())
             .collect();
         assert_eq!(
             report.preserved_parked_turns, parked_after,
@@ -617,7 +633,7 @@ impl SimDriver {
         );
 
         // SQLite / oracle parity after independent reconciliation.
-        self.assert_parity();
+        self.assert_parity().await;
 
         // Invariant 3: non-expired parked turns and their cards survive crashes intact.
         for (turn_id, card_id, version, expires_at) in parked_before {
@@ -626,8 +642,8 @@ impl SimDriver {
                     .oracle
                     .turn(&turn_id)
                     .expect("parked turn disappeared after crash");
-                assert_eq!(turn.status, TurnStatus::ParkedDecision);
-                assert_eq!(turn.parked_card_id.as_deref(), Some(card_id.as_str()));
+                assert_eq!(turn.progress.status, TurnStatus::ParkedDecision);
+                assert_eq!(turn.progress.parked_card_id.as_ref(), Some(&card_id));
                 let card = self
                     .oracle
                     .card(&card_id)
@@ -641,8 +657,8 @@ impl SimDriver {
                 .oracle
                 .turns
                 .iter()
-                .any(|turn| turn.status == TurnStatus::ParkedDecision
-                    && turn.parked_card_id.is_none()),
+                .any(|turn| turn.progress.status == TurnStatus::ParkedDecision
+                    && turn.progress.parked_card_id.is_none()),
             "parked turn lost its card id"
         );
 
@@ -650,7 +666,9 @@ impl SimDriver {
         for (turn_id, tainted) in &taint_before {
             if *tainted {
                 assert!(
-                    self.oracle.turn(turn_id).is_some_and(|turn| turn.tainted),
+                    self.oracle
+                        .turn(turn_id)
+                        .is_some_and(|turn| turn.progress.tainted),
                     "taint cleared across crash on {turn_id}"
                 );
             }
@@ -701,7 +719,7 @@ impl SimDriver {
                 "replayed uncertain tool must return outcome_unknown"
             );
             for effect in &replay_effects {
-                self.apply_effect_checked(effect);
+                self.apply_effect_checked(effect).await;
             }
             assert_eq!(
                 self.sink, sink_before,
@@ -722,7 +740,7 @@ impl SimDriver {
         }
     }
 
-    fn execute_event(&mut self, event: TurnEvent, crash_pick: Option<u8>) -> StepOutcome {
+    async fn execute_event(&mut self, event: TurnEvent, crash_pick: Option<u8>) -> StepOutcome {
         let sink_before = self.sink.clone();
         let gate_check = match &event {
             TurnEvent::ToolCall {
@@ -765,10 +783,10 @@ impl SimDriver {
         let crash_at = crash_pick.map(|pick| usize::from(pick) % (effects.len() + 1));
         let apply_count = crash_at.unwrap_or(effects.len());
         for effect in &effects[..apply_count] {
-            self.apply_effect_checked(effect);
+            self.apply_effect_checked(effect).await;
         }
         if crash_at.is_some() {
-            self.crash_and_reconcile();
+            self.crash_and_reconcile().await;
             StepOutcome::Crashed
         } else {
             assert_eq!(self.oracle, next, "pure next snapshot mismatch");
@@ -776,19 +794,20 @@ impl SimDriver {
         }
     }
 
-    fn latest_turn_with_status(&self, statuses: &[TurnStatus]) -> Option<String> {
+    fn latest_turn_with_status(&self, statuses: &[TurnStatus]) -> Option<TurnId> {
         let mut turns: Vec<&sigo_bots::TurnState> = self
             .oracle
             .turns
             .iter()
-            .filter(|turn| statuses.contains(&turn.status))
+            .filter(|turn| statuses.contains(&turn.progress.status))
             .collect();
         turns.sort_by(|a, b| {
-            a.started_at
-                .cmp(&b.started_at)
-                .then_with(|| a.id.cmp(&b.id))
+            a.origin
+                .started_at
+                .cmp(&b.origin.started_at)
+                .then_with(|| a.progress.id.cmp(&b.progress.id))
         });
-        turns.last().map(|turn| turn.id.clone())
+        turns.last().map(|turn| turn.progress.id.clone())
     }
 
     fn first_pending_guardrail(&self) -> Option<DecisionCardState> {
@@ -806,7 +825,7 @@ impl SimDriver {
         cards.first().map(|card| (*card).clone())
     }
 
-    fn run_op(&mut self, op: SimOp, crash_pick: Option<u8>) -> StepOutcome {
+    async fn run_op(&mut self, op: SimOp, crash_pick: Option<u8>) -> StepOutcome {
         let now_ms = self.clock.now().0;
         match op {
             SimOp::SendMessage { tainted } => {
@@ -826,7 +845,7 @@ impl SimDriver {
                     tainted,
                     taint_source: tainted.then(|| "webhook:sim".to_owned()),
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::SteerMessage { tainted } => {
                 let turn_id = self.next_turn_id();
@@ -840,23 +859,34 @@ impl SimDriver {
                     tainted,
                     taint_source: tainted.then(|| "webhook:steer".to_owned()),
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::ToolRead => {
                 self.run_new_tool_call("read_file", ToolEffect::Read, None, crash_pick)
+                    .await
             }
-            SimOp::ToolOwnWrite { expires_ms } => self.run_new_tool_call(
-                "bot_update_memory",
-                ToolEffect::OwnWrite,
-                expires_ms,
-                crash_pick,
-            ),
-            SimOp::ToolExternalSend { expires_ms } => self.run_new_tool_call(
-                "sim_external_send",
-                ToolEffect::ExternalSend,
-                expires_ms,
-                crash_pick,
-            ),
+            SimOp::ToolOwnWrite { expires_ms } => {
+                self.run_new_tool_call(
+                    "bot_update_memory",
+                    ToolEffect::OwnWrite,
+                    expires_ms,
+                    crash_pick,
+                )
+                .await
+            }
+            SimOp::ToolExternalSend { expires_ms } => {
+                self.run_new_tool_call(
+                    "sim_external_send",
+                    ToolEffect::ExternalSend,
+                    expires_ms,
+                    crash_pick,
+                )
+                .await
+            }
+            SimOp::ToolForeman => {
+                self.run_new_tool_call("bot_restart_task", ToolEffect::Foreman, None, crash_pick)
+                    .await
+            }
             SimOp::ToolCallApproved => {
                 let mut calls: Vec<ToolCallState> = self
                     .oracle
@@ -867,8 +897,8 @@ impl SimDriver {
                             && self
                                 .oracle
                                 .turn(&call.turn_id)
-                                .is_some_and(|turn| turn.status == TurnStatus::Running)
-                            && call.card_id.as_deref().is_some_and(|card_id| {
+                                .is_some_and(|turn| turn.progress.status == TurnStatus::Running)
+                            && call.card_id.as_ref().is_some_and(|card_id| {
                                 self.oracle.card(card_id).is_some_and(|card| {
                                     card.status == CardStatus::Answered
                                         && card
@@ -893,7 +923,7 @@ impl SimDriver {
                 if let Some(crash_at) = crash_pick {
                     // Inject a crash before processing the approval execution when requested.
                     if crash_at == 255 {
-                        self.crash_and_reconcile();
+                        self.crash_and_reconcile().await;
                         return StepOutcome::Crashed;
                     }
                 }
@@ -907,7 +937,7 @@ impl SimDriver {
                     approved_for_call: true,
                     expires_at: None,
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::ToolCallCommitted { tainted_output } => {
                 let mut calls: Vec<ToolCallState> = self
@@ -936,7 +966,7 @@ impl SimDriver {
                     },
                     tainted_output,
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::ToolCallReplayExisting => {
                 let mut calls: Vec<ToolCallState> = self.oracle.tool_calls.clone();
@@ -954,7 +984,7 @@ impl SimDriver {
                     approved_for_call: false,
                     expires_at: None,
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::AnswerApprove | SimOp::AnswerReject => {
                 let Some(card) = self.first_pending_guardrail() else {
@@ -976,7 +1006,7 @@ impl SimDriver {
                     answer,
                     answered_by: "sim-device".to_owned(),
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::AnswerStaleVersion => {
                 let Some(card) = self.first_pending_guardrail() else {
@@ -1000,7 +1030,7 @@ impl SimDriver {
                 self.clock.advance(Duration::from_millis(advance_ms));
                 let event = TurnEvent::AdvanceClock;
                 let before_epoch = self.oracle.cards.len();
-                let outcome = self.execute_event(event, crash_pick);
+                let outcome = self.execute_event(event, crash_pick).await;
                 assert!(self.oracle.cards.len() >= before_epoch);
                 outcome
             }
@@ -1009,7 +1039,7 @@ impl SimDriver {
                     return StepOutcome::Skipped;
                 };
                 let event = TurnEvent::CompactionRequired { turn_id };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::CompactionCommit { unquoted_candidate } => {
                 let turn_id = self.latest_turn_with_status(&[TurnStatus::Compacting]);
@@ -1027,10 +1057,11 @@ impl SimDriver {
                     instructions: Some("sim compaction".to_owned()),
                     candidates,
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::StartCleanContext => {
                 self.execute_event(TurnEvent::StartCleanContext, crash_pick)
+                    .await
             }
             SimOp::ModelCompleted => {
                 let Some(turn_id) = self.latest_turn_with_status(&[TurnStatus::Running]) else {
@@ -1041,7 +1072,7 @@ impl SimDriver {
                     turn_id,
                     reply_text,
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::StopTurn => {
                 let Some(turn_id) = self
@@ -1057,7 +1088,7 @@ impl SimDriver {
                         "partial reply".to_owned()
                     },
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
             SimOp::ModelError => {
                 let Some(turn_id) =
@@ -1072,12 +1103,12 @@ impl SimDriver {
                     summary: "simulated model failure".to_owned(),
                     retry_item_id: None,
                 };
-                self.execute_event(event, crash_pick)
+                self.execute_event(event, crash_pick).await
             }
         }
     }
 
-    fn run_new_tool_call(
+    async fn run_new_tool_call(
         &mut self,
         tool_name: &str,
         effect: ToolEffect,
@@ -1087,13 +1118,14 @@ impl SimDriver {
         let Some(turn_id) = self.latest_turn_with_status(&[TurnStatus::Running]) else {
             return StepOutcome::Skipped;
         };
-        let call_id = format!("call_sim_{}", self.next_call);
+        let call_id = format!("call_sim_{}", self.next_call).parse().unwrap();
         self.next_call += 1;
         let args = match effect {
             ToolEffect::Read => serde_json::json!({ "path": "src/lib.rs", "n": self.next_call }),
             ToolEffect::OwnWrite => {
                 serde_json::json!({ "entry": format!("note {}", self.next_call) })
             }
+            ToolEffect::Foreman => serde_json::json!({ "taskId": format!("t{}", self.next_call) }),
             ToolEffect::ExternalSend => {
                 serde_json::json!({ "target": "#sim", "body": format!("body {}", self.next_call) })
             }
@@ -1108,23 +1140,23 @@ impl SimDriver {
             approved_for_call: false,
             expires_at,
         };
-        self.execute_event(event, crash_pick)
+        self.execute_event(event, crash_pick).await
     }
 
-    fn assert_terminal_rejects_transitions(&mut self) {
+    async fn assert_terminal_rejects_transitions(&mut self) {
         let now = self.clock.now();
-        let terminals: Vec<String> = self
+        let terminals: Vec<TurnId> = self
             .oracle
             .turns
             .iter()
-            .filter(|turn| turn.status.is_terminal())
-            .map(|turn| turn.id.clone())
+            .filter(|turn| turn.progress.status.is_terminal())
+            .map(|turn| turn.progress.id.clone())
             .collect();
         for turn_id in terminals {
             let events = vec![
                 TurnEvent::ToolCall {
                     turn_id: turn_id.clone(),
-                    call_id: "call_terminal_probe".to_owned(),
+                    call_id: "call_terminal_probe".parse().unwrap(),
                     tool_name: "read_file".to_owned(),
                     effect: ToolEffect::Read,
                     args: serde_json::json!({ "path": "late" }),
@@ -1165,65 +1197,159 @@ impl SimDriver {
             let loaded = self
                 .turn_store
                 .load_bot_durable_state(&self.bot_id)
+                .await
                 .expect("load")
                 .expect("state");
             let turn = loaded
                 .turn(&turn_id)
                 .expect("terminal turn exists in SQLite");
-            assert_eq!(turn.status, self.oracle.turn(&turn_id).unwrap().status);
+            assert_eq!(
+                turn.progress.status,
+                self.oracle.turn(&turn_id).unwrap().progress.status
+            );
         }
     }
 }
 
 impl Drop for SimDriver {
     fn drop(&mut self) {
-        self.bot_store.close();
         let _ = std::fs::remove_dir_all(&self.state_dir);
     }
 }
 
-#[test]
-fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
-    let mut driver = SimDriver::new();
+#[tokio::test]
+async fn clock_expires_cards_once_in_deadline_order_and_replays_to_the_same_state() {
+    let mut driver = SimDriver::new().await;
+    let mut cards = Vec::new();
+    for deadline in [400, 200] {
+        assert_eq!(
+            driver
+                .run_op(SimOp::SendMessage { tainted: true }, None)
+                .await,
+            StepOutcome::Applied
+        );
+        assert_eq!(
+            driver
+                .run_new_tool_call("send", ToolEffect::ExternalSend, Some(deadline), None)
+                .await,
+            StepOutcome::Applied
+        );
+        cards.push(driver.oracle.cards.last().unwrap().id.clone());
+    }
+
+    let snapshot = driver.oracle.clone();
+    let prompt = snapshot
+        .turns
+        .last()
+        .unwrap()
+        .origin
+        .prompt_text
+        .as_ref()
+        .unwrap()
+        .as_ptr();
+    let (unchanged, effects) = step(snapshot, TurnEvent::AdvanceClock, driver.clock.now()).unwrap();
+    assert_eq!(
+        unchanged
+            .turns
+            .last()
+            .unwrap()
+            .origin
+            .prompt_text
+            .as_ref()
+            .unwrap()
+            .as_ptr(),
+        prompt
+    );
+    assert_eq!(effects.len(), 0);
+    assert_eq!(unchanged, driver.oracle);
+
+    let now = UnixMs(BASE_NOW + 500);
+    let (next, effects) = step(unchanged, TurnEvent::AdvanceClock, now).unwrap();
+    assert_eq!(
+        next.turns
+            .last()
+            .unwrap()
+            .origin
+            .prompt_text
+            .as_ref()
+            .unwrap()
+            .as_ptr(),
+        prompt
+    );
+    let [
+        TurnEffect::ExpireDecisionCard { card: first, .. },
+        TurnEffect::ExpireDecisionCard { card: second, .. },
+    ] = effects.as_slice()
+    else {
+        panic!("expected exactly two expirations");
+    };
+    assert_eq!(first.id, cards[1]);
+    assert_eq!(second.id, cards[0]);
+    for effect in &effects {
+        driver.apply_effect_checked(effect).await;
+    }
+    assert_eq!(next, driver.oracle);
+    assert_eq!(next.needs_you_count, 0);
+    assert!(
+        next.cards
+            .iter()
+            .all(|card| card.status == CardStatus::Expired && card.version == 2)
+    );
+    assert!(
+        next.tool_calls
+            .iter()
+            .all(|call| call.status == ToolCallStatus::Committed)
+    );
+    assert!(driver.sink.is_empty());
+    assert_eq!(step(next, TurnEvent::AdvanceClock, now).unwrap().1.len(), 0);
+}
+
+#[tokio::test]
+async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
+    let mut driver = SimDriver::new().await;
 
     // Send a tainted message; the turn starts tainted and holds the active lease.
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: true }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: true }, None)
+            .await,
         StepOutcome::Applied
     );
     let turn_id = driver
         .latest_turn_with_status(&[TurnStatus::Running])
         .expect("running turn");
-    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(driver.oracle.turn(&turn_id).unwrap().progress.tainted);
     assert!(driver.oracle.has_pending_durable_work());
 
     // Tainted own_write parks behind a single-use guardrail card.
-    let call_1 = driver.run_new_tool_call("bot_update_memory", ToolEffect::OwnWrite, None, None);
+    let call_1 = driver
+        .run_new_tool_call("bot_update_memory", ToolEffect::OwnWrite, None, None)
+        .await;
     assert_eq!(call_1, StepOutcome::Applied);
     let parked_card = driver.first_pending_guardrail().expect("guardrail card");
     assert_eq!(parked_card.version, 1);
     assert_eq!(
-        driver.oracle.turn(&turn_id).unwrap().status,
+        driver.oracle.turn(&turn_id).unwrap().progress.status,
         TurnStatus::ParkedDecision
     );
     assert!(!driver.oracle.has_pending_durable_work());
     assert!(driver.sink.is_empty());
 
     // Crash while parked: the non-expired parked decision and card survive intact.
-    driver.crash_and_reconcile();
+    driver.crash_and_reconcile().await;
     let card_after_crash = driver.oracle.card(&parked_card.id).expect("card survived");
     assert_eq!(card_after_crash.status, CardStatus::Pending);
     assert_eq!(card_after_crash.version, 1);
-    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(driver.oracle.turn(&turn_id).unwrap().progress.tainted);
     assert!(!driver.oracle.has_pending_durable_work());
 
     // Stale version is rejected; approval unlocks exactly one execution of this call.
     assert_eq!(
-        driver.run_op(SimOp::AnswerStaleVersion, None),
+        driver.run_op(SimOp::AnswerStaleVersion, None).await,
         StepOutcome::Rejected
     );
     assert_eq!(
-        driver.run_op(SimOp::AnswerApprove, None),
+        driver.run_op(SimOp::AnswerApprove, None).await,
         StepOutcome::Applied
     );
     let parked_call = driver.oracle.tool_calls[0].clone();
@@ -1250,7 +1376,7 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
     ));
     assert!(driver.sink.is_empty());
     assert_eq!(
-        driver.run_op(SimOp::ToolCallApproved, None),
+        driver.run_op(SimOp::ToolCallApproved, None).await,
         StepOutcome::Applied
     );
     // Replaying the same tool call again never executes the side effect a second time.
@@ -1276,28 +1402,30 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
     );
     let executed_once = driver
         .sink
-        .get(&(BOT_ID.to_owned(), parked_call.call_id.clone()))
+        .get(&(BOT_ID.parse().unwrap(), parked_call.call_id.clone()))
         .copied()
         .unwrap_or(0);
     assert_eq!(executed_once, 1);
     assert_eq!(
-        driver.run_op(
-            SimOp::ToolCallCommitted {
-                tainted_output: false
-            },
-            None
-        ),
+        driver
+            .run_op(
+                SimOp::ToolCallCommitted {
+                    tainted_output: false
+                },
+                None
+            )
+            .await,
         StepOutcome::Applied
     );
     assert_eq!(
         driver
             .oracle
-            .tool_call(BOT_ID, &parked_call.call_id)
+            .tool_call(&driver.bot_id, &parked_call.call_id)
             .map(|call| call.status),
         Some(ToolCallStatus::Committed)
     );
     // Crash after execution before commit: in_flight becomes uncertain, no re-execution.
-    let call_2 = "call_sim_boundary_after_exec".to_owned();
+    let call_2: ToolCallId = "call_sim_boundary_after_exec".parse().unwrap();
     let tool_event = TurnEvent::ToolCall {
         turn_id: turn_id.clone(),
         call_id: call_2.clone(),
@@ -1307,7 +1435,10 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         approved_for_call: false,
         expires_at: None,
     };
-    assert_eq!(driver.execute_event(tool_event, None), StepOutcome::Applied);
+    assert_eq!(
+        driver.execute_event(tool_event, None).await,
+        StepOutcome::Applied
+    );
     let card_2 = driver
         .first_pending_guardrail()
         .expect("new guardrail card");
@@ -1316,7 +1447,7 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         "taint did not escape to a reused card"
     );
     assert_eq!(
-        driver.run_op(SimOp::AnswerApprove, None),
+        driver.run_op(SimOp::AnswerApprove, None).await,
         StepOutcome::Applied
     );
     let approved_event = TurnEvent::ToolCall {
@@ -1330,37 +1461,39 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
     };
     // Crash after ExecuteTool (effects: RecordToolInFlight + ExecuteTool, boundary 2).
     assert_eq!(
-        driver.execute_event(approved_event, Some(2)),
+        driver.execute_event(approved_event, Some(2)).await,
         StepOutcome::Crashed
     );
     assert_eq!(
         driver
             .sink
-            .get(&(BOT_ID.to_owned(), call_2.clone()))
+            .get(&(BOT_ID.parse().unwrap(), call_2.clone()))
             .copied(),
         Some(1),
         "external sink executed exactly once before crash"
     );
     let uncertain_call = driver
         .oracle
-        .tool_call(BOT_ID, &call_2)
+        .tool_call(&driver.bot_id, &call_2)
         .expect("uncertain call exists");
     assert_eq!(uncertain_call.status, ToolCallStatus::Uncertain);
     assert_eq!(
-        driver.oracle.turn(&turn_id).unwrap().status,
+        driver.oracle.turn(&turn_id).unwrap().progress.status,
         TurnStatus::Interrupted
     );
-    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(driver.oracle.turn(&turn_id).unwrap().progress.tainted);
 
     // Crash during a fresh turn new external call BEFORE ExecuteTool: zero sink calls.
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: false }, None)
+            .await,
         StepOutcome::Applied
     );
     let untainted_turn = driver
         .latest_turn_with_status(&[TurnStatus::Running])
         .expect("running turn");
-    let before_exec_call = "call_sim_boundary_before_exec".to_owned();
+    let before_exec_call: ToolCallId = "call_sim_boundary_before_exec".parse().unwrap();
     let before_event = TurnEvent::ToolCall {
         turn_id: untainted_turn.clone(),
         call_id: before_exec_call.clone(),
@@ -1371,12 +1504,12 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         expires_at: None,
     };
     assert_eq!(
-        driver.execute_event(before_event, None),
+        driver.execute_event(before_event, None).await,
         StepOutcome::Applied
     );
     let card_3 = driver.first_pending_guardrail().expect("guardrail card");
     assert_eq!(
-        driver.run_op(SimOp::AnswerApprove, None),
+        driver.run_op(SimOp::AnswerApprove, None).await,
         StepOutcome::Applied
     );
     let before_approved = TurnEvent::ToolCall {
@@ -1390,19 +1523,19 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
     };
     // Boundary 1: RecordToolInFlight applied, crash before ExecuteTool.
     assert_eq!(
-        driver.execute_event(before_approved, Some(1)),
+        driver.execute_event(before_approved, Some(1)).await,
         StepOutcome::Crashed
     );
     assert!(
         !driver
             .sink
-            .contains_key(&(BOT_ID.to_owned(), before_exec_call.clone())),
+            .contains_key(&(BOT_ID.parse().unwrap(), before_exec_call.clone())),
         "boundary #1 crash must execute zero external calls"
     );
     assert_eq!(
         driver
             .oracle
-            .tool_call(BOT_ID, &before_exec_call)
+            .tool_call(&driver.bot_id, &before_exec_call)
             .map(|call| call.status),
         Some(ToolCallStatus::Uncertain)
     );
@@ -1411,22 +1544,26 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
     // Compaction crash boundaries before/after atomic commit, with stale cursors and
     // fabricated constraint candidates dropped.
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: false }, None)
+            .await,
         StepOutcome::Applied
     );
     assert_eq!(
-        driver.run_op(SimOp::CompactionRequired, None),
+        driver.run_op(SimOp::CompactionRequired, None).await,
         StepOutcome::Applied
     );
     // Crash before commit (boundary 0): turn remains compacting and reconciles interrupted;
     // mirror/items stay untouched.
     assert_eq!(
-        driver.run_op(
-            SimOp::CompactionCommit {
-                unquoted_candidate: true
-            },
-            Some(0)
-        ),
+        driver
+            .run_op(
+                SimOp::CompactionCommit {
+                    unquoted_candidate: true
+                },
+                Some(0)
+            )
+            .await,
         StepOutcome::Crashed
     );
     assert!(driver.oracle.compaction_mirror.is_none());
@@ -1440,20 +1577,24 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
 
     // Fresh turn compaction commit after barrier succeeds with epoch 1 and deletes epoch 0 cursor.
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: false }, None)
+            .await,
         StepOutcome::Applied
     );
     assert_eq!(
-        driver.run_op(SimOp::CompactionRequired, None),
+        driver.run_op(SimOp::CompactionRequired, None).await,
         StepOutcome::Applied
     );
     assert_eq!(
-        driver.run_op(
-            SimOp::CompactionCommit {
-                unquoted_candidate: true
-            },
-            None
-        ),
+        driver
+            .run_op(
+                SimOp::CompactionCommit {
+                    unquoted_candidate: true
+                },
+                None
+            )
+            .await,
         StepOutcome::Applied
     );
     let mirror = driver
@@ -1472,7 +1613,7 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         "epoch 0 cursor deleted atomically"
     );
     // Crash immediately after commit leaves new checkpoint visible.
-    driver.crash_and_reconcile();
+    driver.crash_and_reconcile().await;
     assert_eq!(
         driver
             .oracle
@@ -1484,21 +1625,27 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
 
     // Decision expiry via clock advance.
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: false }, None)
+            .await,
         StepOutcome::Applied
     );
     assert_eq!(
-        driver.run_op(
-            SimOp::ToolExternalSend {
-                expires_ms: Some(100)
-            },
-            None
-        ),
+        driver
+            .run_op(
+                SimOp::ToolExternalSend {
+                    expires_ms: Some(100)
+                },
+                None
+            )
+            .await,
         StepOutcome::Applied
     );
     let expiring = driver.first_pending_guardrail().expect("expiring card");
     assert_eq!(
-        driver.run_op(SimOp::AdvanceClock { advance_ms: 200 }, None),
+        driver
+            .run_op(SimOp::AdvanceClock { advance_ms: 200 }, None)
+            .await,
         StepOutcome::Applied
     );
     let expired = driver.oracle.card(&expiring.id).expect("expired card");
@@ -1507,41 +1654,55 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
 
     // Stop advances to terminal aborted; terminal turns reject all later transitions.
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: false }, None)
+            .await,
         StepOutcome::Applied
     );
-    assert_eq!(driver.run_op(SimOp::StopTurn, None), StepOutcome::Applied);
-    driver.assert_terminal_rejects_transitions();
+    assert_eq!(
+        driver.run_op(SimOp::StopTurn, None).await,
+        StepOutcome::Applied
+    );
+    driver.assert_terminal_rejects_transitions().await;
 }
 
-#[test]
-fn sim_turn_crash_model_error_and_reject_do_not_execute() {
-    let mut driver = SimDriver::new();
+#[tokio::test]
+async fn sim_turn_crash_model_error_and_reject_do_not_execute() {
+    let mut driver = SimDriver::new().await;
     assert_eq!(
-        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        driver
+            .run_op(SimOp::SendMessage { tainted: false }, None)
+            .await,
         StepOutcome::Applied
     );
     let turn_id = driver
         .latest_turn_with_status(&[TurnStatus::Running])
         .expect("running turn");
-    assert!(!driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(!driver.oracle.turn(&turn_id).unwrap().progress.tainted);
 
     // An untrusted tool output latches taint monotonically on the turn.
-    assert_eq!(driver.run_op(SimOp::ToolRead, None), StepOutcome::Applied);
     assert_eq!(
-        driver.run_op(
-            SimOp::ToolCallCommitted {
-                tainted_output: true
-            },
-            None
-        ),
+        driver.run_op(SimOp::ToolRead, None).await,
         StepOutcome::Applied
     );
-    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert_eq!(
+        driver
+            .run_op(
+                SimOp::ToolCallCommitted {
+                    tainted_output: true
+                },
+                None
+            )
+            .await,
+        StepOutcome::Applied
+    );
+    assert!(driver.oracle.turn(&turn_id).unwrap().progress.tainted);
 
     // Park and reject: side effect executes zero times.
     assert_eq!(
-        driver.run_op(SimOp::ToolExternalSend { expires_ms: None }, None),
+        driver
+            .run_op(SimOp::ToolExternalSend { expires_ms: None }, None)
+            .await,
         StepOutcome::Applied
     );
     let call = driver
@@ -1552,34 +1713,37 @@ fn sim_turn_crash_model_error_and_reject_do_not_execute() {
         .cloned()
         .expect("external tool call");
     assert_eq!(
-        driver.run_op(SimOp::AnswerReject, None),
+        driver.run_op(SimOp::AnswerReject, None).await,
         StepOutcome::Applied
     );
     assert!(
         !driver
             .sink
-            .contains_key(&(BOT_ID.to_owned(), call.call_id.clone())),
+            .contains_key(&(BOT_ID.parse().unwrap(), call.call_id.clone())),
         "rejected tool must not execute"
     );
     assert_eq!(
         driver
             .oracle
-            .tool_call(BOT_ID, &call.call_id)
+            .tool_call(&driver.bot_id, &call.call_id)
             .map(|c| c.status),
         Some(ToolCallStatus::Committed)
     );
     assert_eq!(
-        driver.oracle.turn(&turn_id).unwrap().status,
+        driver.oracle.turn(&turn_id).unwrap().progress.status,
         TurnStatus::Running
     );
     // Taint stays latched after rejection.
-    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(driver.oracle.turn(&turn_id).unwrap().progress.tainted);
 
     // Model error settles failed with an Error Decision card and finished_at.
-    assert_eq!(driver.run_op(SimOp::ModelError, None), StepOutcome::Applied);
+    assert_eq!(
+        driver.run_op(SimOp::ModelError, None).await,
+        StepOutcome::Applied
+    );
     let failed = driver.oracle.turn(&turn_id).unwrap();
-    assert_eq!(failed.status, TurnStatus::Failed);
-    assert!(failed.finished_at.is_some());
+    assert_eq!(failed.progress.status, TurnStatus::Failed);
+    assert!(failed.progress.finished_at.is_some());
     assert!(
         driver
             .oracle
@@ -1589,7 +1753,7 @@ fn sim_turn_crash_model_error_and_reject_do_not_execute() {
         "model error opens Error Decision card"
     );
     assert!(!driver.oracle.has_pending_durable_work());
-    driver.assert_terminal_rejects_transitions();
+    driver.assert_terminal_rejects_transitions().await;
     let _ = sorted_turns(&driver.oracle);
     let _ = sorted_cards(&driver.oracle);
     let _ = sorted_tool_calls(&driver.oracle);
@@ -1599,14 +1763,18 @@ proptest! {
     #![proptest_config(sigo_types::proptest_config!(PropTier::Sim))]
     #[test]
     fn sim_turn_crash_random_traces_preserve_invariants(trace in trace_strategy()) {
-        let mut driver = SimDriver::new();
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(async {
+        let mut driver = SimDriver::new().await;
         for (op, crash_pick) in trace {
-            let _ = driver.run_op(op, crash_pick);
+            let _ = driver.run_op(op, crash_pick).await;
         }
-        driver.assert_terminal_rejects_transitions();
-        driver.assert_parity();
+        driver.assert_terminal_rejects_transitions().await;
+        driver.assert_parity().await;
         for count in driver.sink.values() {
             prop_assert!(*count <= 1, "silent double execution count {}", count);
         }
+        Ok(())
+        })?;
     }
 }

@@ -50,7 +50,7 @@ impl Default for ViewerOptions {
 pub struct TerminalViewer {
     channel: CoreTerminalChannel,
     pending_resize: Option<Grid>,
-    poll_rx: Option<mpsc::UnboundedReceiver<Grid>>,
+    poll_rx: Option<mpsc::Receiver<Grid>>,
     poll_set: Option<JoinSet<()>>,
     has_grid: bool,
     active: bool,
@@ -96,7 +96,8 @@ impl TerminalViewer {
         };
 
         let (pending_resize, poll_rx, poll_set, has_grid) = if tracks_grid {
-            let (tx, rx) = mpsc::unbounded_channel();
+            // A slow viewer pauses its own poller until it consumes the pending grid.
+            let (tx, rx) = mpsc::channel(1);
             let poll_session = session.clone();
             let initial_grid = attached_grid;
             let initial_interval = options.poll_initial_interval.max(Duration::from_millis(1));
@@ -267,7 +268,7 @@ async fn poll_terminal_grid_loop(
     mut last_grid: Option<Grid>,
     initial_interval: Duration,
     max_interval: Duration,
-    tx: mpsc::UnboundedSender<Grid>,
+    tx: mpsc::Sender<Grid>,
 ) {
     let mut delay = initial_interval;
     while !tx.is_closed() && session.is_open() {
@@ -286,7 +287,7 @@ async fn poll_terminal_grid_loop(
                 } else {
                     last_grid = Some(grid);
                     delay = initial_interval;
-                    if tx.send(grid).is_err() {
+                    if tx.send(grid).await.is_err() {
                         break;
                     }
                 }

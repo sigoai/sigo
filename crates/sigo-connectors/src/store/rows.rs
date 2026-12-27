@@ -3,28 +3,28 @@
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use sigo_protocol::connectors::v2::{
-    ConnectionGrant, ConnectionView, McpFrozenManifest, McpFrozenTool,
-};
-use sigo_store::StoreError;
+use sigo_store::{StoreError, row_id};
+use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId, ExternalAccountId};
 use sigo_types::secret::SecretString;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::mcp_manifest::{McpLiveTool, NEVER_APPROVED, live_manifest_hash};
-
+use crate::mcp_manifest::{
+    McpFrozenManifest, McpFrozenTool, McpLiveTool, NEVER_APPROVED, live_manifest_hash,
+};
 use crate::policy::GrantLevel;
 
+use super::credentials::ConnectionSecretPayload;
 use super::{
-    ConnectionSecretPayload, ConnectorStoreError, ConnectorVault, EncryptedSecretEnvelope,
-    SetGrantInput, SignInGrant, SignedInConnection, StoredConnectionSecret, StoredMcpFrozenTool,
-    build_aad,
+    ConnectorStoreError, SetGrantInput, SignInGrant, SignedInConnection, StoredConnection,
+    StoredConnectionSecret, StoredGrant, StoredMcpFrozenTool,
 };
+use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, build_aad};
 
 pub(super) struct SecretRow {
-    pub(super) id: String,
-    pub(super) environment_id: String,
-    pub(super) connector_id: String,
+    pub(super) id: ConnectionId,
+    pub(super) environment_id: EnvironmentId,
+    pub(super) connector_id: ConnectorId,
     pub(super) key_version: Option<i64>,
     pub(super) wrapped_dek: Option<String>,
     pub(super) dek_iv: Option<String>,
@@ -40,9 +40,9 @@ pub(super) const SECRET_COLUMNS: &str = "id, environment_id, connector_id, key_v
 
 pub(super) fn read_secret_columns(row: &Row<'_>) -> rusqlite::Result<SecretRow> {
     Ok(SecretRow {
-        id: row.get(0)?,
-        environment_id: row.get(1)?,
-        connector_id: row.get(2)?,
+        id: row_id(row, 0)?,
+        environment_id: row_id(row, 1)?,
+        connector_id: row_id(row, 2)?,
         key_version: row.get(3)?,
         wrapped_dek: row.get(4)?,
         dek_iv: row.get(5)?,
@@ -111,9 +111,9 @@ pub(super) fn decrypt_secret_row(
 
 pub(super) fn encrypt_secret(
     vault: &ConnectorVault,
-    environment_id: &str,
-    connection_id: &str,
-    connector_id: &str,
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+    connector_id: &ConnectorId,
     secret: &StoredConnectionSecret,
 ) -> Result<EncryptedSecretEnvelope, StoreError> {
     let payload = ConnectionSecretPayload {
@@ -145,13 +145,13 @@ pub(super) fn encrypt_secret(
 pub(super) fn save_connection_tx(
     conn: &Connection,
     vault: &ConnectorVault,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     input: &SignedInConnection,
-) -> Result<ConnectionView, StoreError> {
-    let id = input
-        .reconnect
-        .clone()
-        .unwrap_or_else(|| format!("conn_{}", short_hex_12()));
+) -> Result<StoredConnection, StoreError> {
+    let id = match &input.reconnect {
+        Some(id) => id.clone(),
+        None => new_connection_id()?,
+    };
     let secret = input
         .secret
         .as_ref()
@@ -188,9 +188,9 @@ pub(super) fn save_connection_tx(
             authorized_at = excluded.authorized_at,
             updated_at = excluded.updated_at",
         params![
-            id,
-            environment_id,
-            input.connector_id,
+            id.as_str(),
+            environment_id.as_str(),
+            input.connector_id.as_str(),
             input.kind.as_str(),
             input.display_name,
             account.map(|account| account.id.as_str()),
@@ -213,12 +213,12 @@ pub(super) fn save_connection_tx(
 /// How many servers the owner added.
 pub(super) fn count_added_servers(
     conn: &Connection,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
 ) -> Result<u32, StoreError> {
     conn.query_row(
         "SELECT COUNT(*) FROM conn_connections
          WHERE environment_id = ?1 AND kind = 'owner_added'",
-        params![environment_id],
+        params![environment_id.as_str()],
         |row| row.get(0),
     )
     .map_err(StoreError::from)
@@ -227,14 +227,14 @@ pub(super) fn count_added_servers(
 /// The connection of an address that the owner added.
 pub(super) fn find_added_server(
     conn: &Connection,
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     server_url: &str,
-) -> Result<Option<String>, StoreError> {
+) -> Result<Option<ConnectionId>, StoreError> {
     conn.query_row(
         "SELECT id FROM conn_connections
          WHERE environment_id = ?1 AND server_url = ?2",
-        params![environment_id, server_url],
-        |row| row.get(0),
+        params![environment_id.as_str(), server_url],
+        |row| row_id(row, 0),
     )
     .optional()
     .map_err(StoreError::from)
@@ -243,9 +243,9 @@ pub(super) fn find_added_server(
 /// A connection that this transaction just wrote.
 pub(super) fn require_connection(
     conn: &Connection,
-    environment_id: &str,
-    connection_id: &str,
-) -> Result<ConnectionView, StoreError> {
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+) -> Result<StoredConnection, StoreError> {
     query_connection_by_id(conn, environment_id, connection_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("Connection missing after save")))
 }
@@ -253,7 +253,7 @@ pub(super) fn require_connection(
 /// Does nothing for a connection that the owner disconnected meanwhile.
 pub(super) fn save_tool_list_tx(
     conn: &Connection,
-    connection_id: &str,
+    connection_id: &ConnectionId,
     tools: &[McpLiveTool],
     now_ms: i64,
 ) -> Result<(), StoreError> {
@@ -265,17 +265,17 @@ pub(super) fn save_tool_list_tx(
          ON CONFLICT (connection_id) DO UPDATE SET
            tools_json = excluded.tools_json,
            listed_at = excluded.listed_at",
-        params![connection_id, tools_json, now_ms],
+        params![connection_id.as_str(), tools_json, now_ms],
     )?;
     Ok(())
 }
 
 pub(super) fn grant_sign_in_tx(
     conn: &Connection,
-    connection_id: &str,
+    connection_id: &ConnectionId,
     grant: Option<SignInGrant>,
     now_ms: i64,
-) -> Result<Option<ConnectionGrant>, StoreError> {
+) -> Result<Option<StoredGrant>, StoreError> {
     let Some(grant) = grant else {
         return Ok(None);
     };
@@ -286,7 +286,7 @@ pub(super) fn grant_sign_in_tx(
             .query_row(
                 "SELECT level FROM conn_grants
              WHERE bot_id = ?1 AND connection_id = ?2 AND level != 'off'",
-                params![grant.bot_id, connection_id],
+                params![grant.bot_id.as_str(), connection_id.as_str()],
                 |row| row.get(0),
             )
             .optional()?;
@@ -297,7 +297,7 @@ pub(super) fn grant_sign_in_tx(
         conn,
         SetGrantInput {
             bot_id: grant.bot_id,
-            connection_id: connection_id.to_owned(),
+            connection_id: connection_id.clone(),
             level,
             now_ms,
         },
@@ -310,13 +310,17 @@ pub(super) fn grant_sign_in_tx(
 pub(crate) fn upsert_grant_tx(
     conn: &Connection,
     input: SetGrantInput,
-) -> Result<ConnectionGrant, StoreError> {
+) -> Result<StoredGrant, StoreError> {
     if input.level != GrantLevel::Off {
         conn.execute(
             "UPDATE conn_grants SET level = 'off', updated_at = ?3
              WHERE bot_id = ?1 AND connection_id != ?2 AND level != 'off'
                AND connector_key = (SELECT connector_key FROM conn_connections WHERE id = ?2)",
-            params![input.bot_id, input.connection_id, input.now_ms],
+            params![
+                input.bot_id.as_str(),
+                input.connection_id.as_str(),
+                input.now_ms
+            ],
         )?;
     }
     conn.execute(
@@ -326,13 +330,13 @@ pub(crate) fn upsert_grant_tx(
            level = excluded.level,
            updated_at = excluded.updated_at",
         params![
-            input.bot_id,
-            input.connection_id,
+            input.bot_id.as_str(),
+            input.connection_id.as_str(),
             input.level.as_str(),
             input.now_ms
         ],
     )?;
-    Ok(ConnectionGrant {
+    Ok(StoredGrant {
         bot_id: input.bot_id,
         connection_id: input.connection_id,
         level: input.level.as_str().to_owned(),
@@ -361,7 +365,7 @@ pub(super) fn save_manifest_check_tx(
          SET tools_json = ?4, has_drift = ?5, last_checked_at = ?6, updated_at = ?7
          WHERE connection_id = ?1 AND manifest_hash = ?2 AND approved_at = ?3",
         params![
-            checked.connection_id,
+            checked.connection_id.as_str(),
             checked.manifest_hash,
             checked.approved_at,
             tools_json(checked)?,
@@ -396,7 +400,7 @@ pub(super) fn save_mcp_manifest_tx(
             last_checked_at = excluded.last_checked_at,
             updated_at = excluded.updated_at",
         params![
-            manifest.connection_id,
+            manifest.connection_id.as_str(),
             manifest.server_url,
             manifest.server_name,
             manifest.manifest_hash,
@@ -413,9 +417,9 @@ pub(super) fn save_mcp_manifest_tx(
 
 pub(super) fn query_connection_by_id(
     conn: &Connection,
-    environment_id: &str,
-    connection_id: &str,
-) -> Result<Option<ConnectionView>, StoreError> {
+    environment_id: &EnvironmentId,
+    connection_id: &ConnectionId,
+) -> Result<Option<StoredConnection>, StoreError> {
     let manifest = query_manifest_by_id(conn, connection_id)?;
     let mut manifests = HashMap::new();
     if let Some(m) = manifest {
@@ -427,7 +431,7 @@ pub(super) fn query_connection_by_id(
                 scopes_json, status, last_error, authorized_at, updated_at
          FROM conn_connections
          WHERE id = ?1 AND environment_id = ?2",
-        params![connection_id, environment_id],
+        params![connection_id.as_str(), environment_id.as_str()],
         |row| map_connection_row(row, &manifests),
     )
     .optional()
@@ -436,14 +440,14 @@ pub(super) fn query_connection_by_id(
 
 pub(super) fn query_manifest_by_id(
     conn: &Connection,
-    connection_id: &str,
+    connection_id: &ConnectionId,
 ) -> Result<Option<McpFrozenManifest>, StoreError> {
     conn.query_row(
         "SELECT connection_id, server_url, server_name, manifest_hash, tools_json,
                 has_drift, approved_at, approved_by, last_checked_at
          FROM conn_mcp_manifests
          WHERE connection_id = ?1",
-        params![connection_id],
+        params![connection_id.as_str()],
         map_manifest_row,
     )
     .optional()
@@ -452,7 +456,7 @@ pub(super) fn query_manifest_by_id(
 
 pub(super) fn load_all_manifests(
     conn: &Connection,
-) -> Result<HashMap<String, McpFrozenManifest>, StoreError> {
+) -> Result<HashMap<ConnectionId, McpFrozenManifest>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT connection_id, server_url, server_name, manifest_hash, tools_json,
                 has_drift, approved_at, approved_by, last_checked_at
@@ -475,7 +479,7 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
         .unwrap_or_default();
     Ok(McpFrozenManifest {
         live_manifest_hash: live_manifest_hash(&tools),
-        connection_id: row.get(0)?,
+        connection_id: row_id(row, 0)?,
         server_url: row.get(1)?,
         server_name: row.get(2)?,
         manifest_hash: row.get(3)?,
@@ -489,9 +493,9 @@ pub(super) fn map_manifest_row(row: &Row<'_>) -> rusqlite::Result<McpFrozenManif
 
 pub(super) fn map_connection_row(
     row: &Row<'_>,
-    manifests: &HashMap<String, McpFrozenManifest>,
-) -> rusqlite::Result<ConnectionView> {
-    let id: String = row.get(0)?;
+    manifests: &HashMap<ConnectionId, McpFrozenManifest>,
+) -> rusqlite::Result<StoredConnection> {
+    let id: ConnectionId = row_id(row, 0)?;
     let scopes_raw: String = row.get(8)?;
     let scopes: Vec<String> = serde_json::from_str(&scopes_raw).unwrap_or_default();
     let mcp_manifest = manifests.get(&id).cloned();
@@ -505,13 +509,13 @@ pub(super) fn map_connection_row(
         }
     });
     let status: String = row.get(9)?;
-    Ok(ConnectionView {
+    Ok(StoredConnection {
         id,
-        environment_id: row.get(1)?,
-        connector_id: row.get(2)?,
+        environment_id: row_id(row, 1)?,
+        connector_id: row_id(row, 2)?,
         kind: row.get(3)?,
         display_name: row.get(4)?,
-        external_account_id: row.get(5)?,
+        external_account_id: row_account_id(row, 5)?,
         external_account_label: row.get(6)?,
         server_url: row.get(7)?,
         scopes,
@@ -526,13 +530,30 @@ pub(super) fn map_connection_row(
     })
 }
 
-pub(super) fn map_grant_row(row: &Row<'_>) -> rusqlite::Result<ConnectionGrant> {
-    Ok(ConnectionGrant {
-        bot_id: row.get(0)?,
-        connection_id: row.get(1)?,
+pub(super) fn map_grant_row(row: &Row<'_>) -> rusqlite::Result<StoredGrant> {
+    Ok(StoredGrant {
+        bot_id: row_id(row, 0)?,
+        connection_id: row_id(row, 1)?,
         level: row.get(2)?,
         updated_at: row.get(3)?,
     })
+}
+
+/// The account of a connection, or `None` for the empty text that stands for an unknown one.
+pub(crate) fn row_account_id(
+    row: &Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<ExternalAccountId>> {
+    if row.get_ref(index)?.as_str()?.is_empty() {
+        return Ok(None);
+    }
+    row_id(row, index).map(Some)
+}
+
+pub(crate) fn new_connection_id() -> Result<ConnectionId, StoreError> {
+    Ok(format!("conn_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?)
 }
 
 pub(super) fn short_hex_12() -> String {

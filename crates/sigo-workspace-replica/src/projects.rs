@@ -1,3 +1,5 @@
+use crate::short_id::ProjectShortId;
+use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -89,9 +91,9 @@ fn default_project_color() -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceProject {
-    pub id: String,
+    pub id: ProjectId,
     #[serde(default)]
-    pub short_id: String,
+    pub short_id: ProjectShortId,
     pub name: String,
     pub summary: String,
     pub icon: Option<String>,
@@ -100,11 +102,11 @@ pub struct WorkspaceProject {
     #[serde(default)]
     pub brief_markdown: String,
     pub status: ProjectStatus,
-    pub lead_account_id: Option<String>,
+    pub lead_account_id: Option<AccountId>,
     pub target_date: Option<String>,
     pub repositories: Vec<String>,
     #[serde(default)]
-    pub created_by: Option<String>,
+    pub created_by: Option<AccountId>,
     pub created_at: i64,
     #[serde(default)]
     pub started_at: Option<i64>,
@@ -113,7 +115,7 @@ pub struct WorkspaceProject {
     #[serde(default)]
     pub deleted_at: Option<i64>,
     #[serde(default)]
-    pub deleted_by: Option<String>,
+    pub deleted_by: Option<AccountId>,
     #[serde(default)]
     pub deleted_by_name: Option<String>,
     pub updated_at: i64,
@@ -150,8 +152,8 @@ pub struct ProjectProgress {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectLinkLookup {
-    Id(String),
-    ShortId(String),
+    Id(ProjectId),
+    ShortId(ProjectShortId),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -161,7 +163,7 @@ pub struct ProjectUpdateFields {
     pub icon: Option<Option<String>>,
     pub color: Option<String>,
     pub status: Option<ProjectStatus>,
-    pub lead_account_id: Option<Option<String>>,
+    pub lead_account_id: Option<Option<AccountId>>,
     pub target_date: Option<Option<String>>,
     pub repositories: Option<Vec<String>>,
 }
@@ -187,7 +189,7 @@ pub enum ProjectOverlay {
     },
     Delete {
         now: i64,
-        actor_id: Option<String>,
+        actor_id: Option<AccountId>,
         actor_name: Option<String>,
     },
     Restore {
@@ -322,11 +324,11 @@ pub fn apply_project_overlay(
 pub fn parse_project_link_reference(reference: &str) -> Option<ProjectLinkLookup> {
     let normalized = reference.to_lowercase();
     if is_strict_uuid(&normalized) {
-        return Some(ProjectLinkLookup::Id(normalized));
+        return Some(ProjectLinkLookup::Id(normalized.parse().ok()?));
     }
     let short_id = normalized.rsplit('-').next()?;
     if is_valid_short_id(short_id) {
-        return Some(ProjectLinkLookup::ShortId(short_id.to_owned()));
+        return Some(ProjectLinkLookup::ShortId(short_id.to_owned().into()));
     }
     None
 }
@@ -370,7 +372,7 @@ fn is_combining_mark(ch: char) -> bool {
 
 /// Builds a canonical `<slug>-<shortId>` link reference with `fallback` when the slug is empty
 /// or the combined string is UUID-shaped.
-pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str) -> String {
+pub(crate) fn slugify_link_reference(name: &str, alias: &str, fallback: &str) -> String {
     let mut slug = String::new();
     let mut prev_hyphen = true;
     for ch in name.chars() {
@@ -386,7 +388,7 @@ pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str)
         }
     }
     let slug = slug.trim_matches('-');
-    let short_lower = short_id.to_ascii_lowercase();
+    let short_lower = alias.to_ascii_lowercase();
     let reference = if slug.is_empty() {
         format!("{fallback}-{short_lower}")
     } else {
@@ -400,8 +402,8 @@ pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str)
 }
 
 /// Builds the canonical URL/CLI link reference matching `projectLinkReference` in `project-links.ts`.
-pub fn project_link_reference(name: &str, short_id: &str) -> String {
-    slugify_link_reference(name, short_id, "project")
+pub fn project_link_reference(name: &str, short_id: &ProjectShortId) -> String {
+    slugify_link_reference(name, short_id.as_str(), "project")
 }
 
 pub fn find_linked_project<'a>(
@@ -487,7 +489,7 @@ where
 }
 
 pub fn task_project_progress(
-    project_id: &str,
+    project_id: &ProjectId,
     tasks: &[TaskRow],
     statuses: &[TaskStatusRow],
 ) -> ProjectProgress {
@@ -502,7 +504,7 @@ pub fn task_project_progress(
     calculate_project_progress(
         tasks
             .iter()
-            .filter(|t| t.project_id.as_deref() == Some(project_id) && t.deleted_at.is_none())
+            .filter(|t| t.project_id.as_ref() == Some(project_id) && t.deleted_at.is_none())
             .map(|t| {
                 categories
                     .get(t.status_id.as_str())

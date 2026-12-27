@@ -1,6 +1,4 @@
-use super::{
-    MAX_ID_LEN, MAX_PATH_LEN, Path, PathKind, StatusCode, TerminalRef, Trailer, codes, fs,
-};
+use super::{DomainError, ErrorKind, MAX_ID_LEN, MAX_PATH_LEN, Path, PathKind, codes, fs};
 
 // ---------------------------------------------------------------------------
 // Path, validation, and OS helpers
@@ -84,35 +82,28 @@ pub(super) fn login_shell() -> String {
     "/bin/sh".to_owned()
 }
 
-pub(super) fn invalid_req(msg: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
+pub(super) fn invalid_req(msg: impl Into<String>) -> DomainError {
+    DomainError::new(ErrorKind::InvalidArgument, codes::INVALID_REQUEST, msg)
 }
 
-pub(super) fn terminal_unavailable() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
+pub(super) fn terminal_unavailable() -> DomainError {
+    DomainError::new(
+        ErrorKind::NotFound,
         codes::TERMINAL_UNAVAILABLE,
         "Terminal unavailable.",
     )
 }
 
-pub(super) fn validate_id(value: &str, field: &str) -> Result<(), Trailer> {
+pub(super) fn validate_id(value: &str, field: &str) -> Result<(), DomainError> {
     if value.is_empty() || value.len() > MAX_ID_LEN {
         return Err(invalid_req(format!("Invalid {field}.")));
     }
     Ok(())
 }
 
-pub(super) fn validate_path(value: &str, field: &str) -> Result<(), Trailer> {
+pub(super) fn validate_path(value: &str, field: &str) -> Result<(), DomainError> {
     if value.is_empty() || value.len() > MAX_PATH_LEN {
         return Err(invalid_req(format!("Invalid {field}.")));
     }
-    Ok(())
-}
-
-pub(super) fn validate_scratch_ref(reference: &TerminalRef) -> Result<(), Trailer> {
-    validate_id(&reference.environment_id, "reference.environment_id")?;
-    validate_id(&reference.core_id, "reference.core_id")?;
-    validate_id(&reference.terminal_id, "reference.terminal_id")?;
     Ok(())
 }

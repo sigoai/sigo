@@ -22,6 +22,8 @@ import {
   groupByMenu,
   requestMenu,
 } from "./sidebar-agent-menus.ts";
+import type { SidebarAgent } from "./sidebar-agents.ts";
+import { canFilterComputers, computerFilterMenu } from "./sidebar-filter.ts";
 import {
   computerMenu,
   createInSpaceMenu,
@@ -35,6 +37,8 @@ export interface RowMenusOptions {
   readonly actions: SidebarActions;
   readonly nowMs: () => number;
   readonly spaces: () => SidebarSpacesSliceVm;
+  /** Those on every computer, listed or not. */
+  readonly agents: () => readonly SidebarAgent[];
   readonly bots: () => { readonly signedIn: boolean; readonly hidden: number };
   readonly scratch: () => ScratchSnapshot | undefined;
   /** Empty while signed out. */
@@ -186,6 +190,9 @@ export function createRowMenus(options: RowMenusOptions) {
           computerMenu(target, actions, {
             serviceOrigin: options.serviceOrigin(),
             nowMs: options.nowMs(),
+            shownAlone: canFilterComputers(options.spaces())
+              ? options.spaces().shownEnvironmentId === target.computer.environmentId
+              : null,
           }),
           at,
         );
@@ -242,12 +249,20 @@ export function createRowMenus(options: RowMenusOptions) {
 
   /** The `+` of Spaces. */
   const addPlace = () => {
-    const { computers, activeEnvironmentId } = options.spaces();
+    const { computers, activeEnvironmentId, shownEnvironmentId } = options.spaces();
+    const listed = shownEnvironmentId ?? activeEnvironmentId;
     const inUse =
-      computers.find((computer) => computer.environmentId === activeEnvironmentId) ??
+      computers.find((computer) => computer.environmentId === listed) ??
       computers.find((computer) => computer.isSelf);
     show("sidebar-create-place", createPlaceMenu(inUse, actions));
   };
+
+  /** The filter button at the end of Spaces. */
+  const filter = () =>
+    show(
+      "sidebar-computer-filter",
+      computerFilterMenu(options.spaces(), options.agents(), actions),
+    );
 
   const group = (of: SidebarAgentGroup, at: Point) =>
     show(
@@ -263,5 +278,5 @@ export function createRowMenus(options: RowMenusOptions) {
   const groupBy = (sort: SidebarSort, onPick: (sort: SidebarSort) => void) =>
     show("sidebar-group-by", groupByMenu(sort, onPick));
 
-  return { context, several, remove, add, addPlace, bots, group, groupBy, rename };
+  return { context, several, remove, add, addPlace, filter, bots, group, groupBy, rename };
 }

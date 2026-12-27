@@ -112,7 +112,6 @@ export const layoutSnapshotSchema = z.object({
   connected: z.boolean(),
   coreId: z.string(),
   version: z.number(),
-  revision: z.number(),
   windowTitle: z.string(),
   theme: z.string(),
   fullScreen: z.boolean(),
@@ -129,7 +128,7 @@ export const layoutSnapshotSchema = z.object({
   spaces: z.array(spaceSummarySchema),
   tabs: z.array(tabSummarySchema),
   panes: z.array(paneChromeSchema),
-  activeTreeJson: z.string(),
+
   stagePanes: z.array(stagePaneRectSchema).optional(),
   stageDividers: z.array(stageDividerRectSchema).optional(),
   stageGap: z.number().optional(),
@@ -165,6 +164,9 @@ export const sidebarChromeSchema = z.object({
   sidebarCollapsed: z.boolean(),
   filesRailOpen: z.boolean(),
   computerFolds: z.array(z.object({ environmentId: z.string(), open: z.boolean() })),
+  machineFolds: z.array(
+    z.object({ environmentId: z.string(), machineId: z.string(), open: z.boolean() }),
+  ),
 });
 export type SidebarChromeSnapshot = z.infer<typeof sidebarChromeSchema>;
 

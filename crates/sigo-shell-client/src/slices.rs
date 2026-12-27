@@ -4,8 +4,43 @@
 //! equality-checked signals emit zero QuickJS notifications when a slice is unchanged.
 
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{
+    ApprovalRequestId, BotId, CoreId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId, TaskId,
+    TerminalId, WorkspaceEntityId, WorkspaceId,
+};
 
 use crate::features::FeatureProblem;
+
+/// The shell wire format uses an empty string for an absent selection.
+pub(crate) mod optional_id {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::str::FromStr;
+
+    #[expect(
+        clippy::ref_option,
+        reason = "serde with passes the field by reference"
+    )]
+    pub(crate) fn serialize<T: AsRef<str>, S: Serializer>(
+        value: &Option<T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(value.as_ref().map_or("", AsRef::as_ref))
+    }
+
+    pub(crate) fn deserialize<
+        'de,
+        T: FromStr<Err = sigo_types::id::IdError>,
+        D: Deserializer<'de>,
+    >(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        let value = Option::<String>::deserialize(deserializer)?.unwrap_or_default();
+        (!value.is_empty())
+            .then(|| value.parse())
+            .transpose()
+            .map_err(serde::de::Error::custom)
+    }
+}
 
 /// Persisted appearance theme preference (`appearance.json` and slice JSON contract: `"system"`,
 /// `"light"`, `"dark"`).
@@ -106,12 +141,16 @@ impl Density {
 #[serde(rename_all = "camelCase")]
 pub struct WindowChromeSlice {
     pub window_title: String,
-    pub active_environment_id: String,
+    #[serde(default, with = "optional_id")]
+    pub active_environment_id: Option<EnvironmentId>,
     pub active_computer_name: String,
-    pub active_space_id: String,
+    #[serde(default, with = "optional_id")]
+    pub active_space_id: Option<SpaceId>,
     pub active_space_name: String,
-    pub active_tab_id: String,
-    pub active_pane_id: String,
+    #[serde(default, with = "optional_id")]
+    pub active_tab_id: Option<TabId>,
+    #[serde(default, with = "optional_id")]
+    pub active_pane_id: Option<PaneId>,
     pub connection_state: String,
     pub directory_freshness: String,
     pub viewer_presence: String,
@@ -129,12 +168,12 @@ impl Default for WindowChromeSlice {
     fn default() -> Self {
         Self {
             window_title: String::from("Sigo"),
-            active_environment_id: String::new(),
+            active_environment_id: None,
             active_computer_name: String::new(),
-            active_space_id: String::new(),
+            active_space_id: None,
             active_space_name: String::new(),
-            active_tab_id: String::new(),
-            active_pane_id: String::new(),
+            active_tab_id: None,
+            active_pane_id: None,
             connection_state: String::from("disconnected"),
             directory_freshness: String::from("fresh"),
             viewer_presence: String::new(),
@@ -148,11 +187,11 @@ impl Default for WindowChromeSlice {
 }
 
 /// One agent or terminal of a Space, in layout order (Decision 0168).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarTerminalSlice {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
     /// The name a person gave it: that of its pane, else that of its tab when it is alone there.
     pub given_name: Option<String>,
@@ -164,21 +203,21 @@ pub struct SidebarTerminalSlice {
 
 /// One Space row inside a Computer group in the sidebar, with canonical naming and linked worktree
 /// nesting metadata.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct SidebarSpaceSlice {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     /// The core whose layout has this Space. Space ids can repeat across cores.
-    pub core_id: String,
-    pub space_id: String,
+    pub core_id: CoreId,
+    pub space_id: SpaceId,
     pub display_name: String,
     /// `true` when rendered indented beneath `parent_space_id` as a linked worktree.
     pub nested: bool,
-    pub parent_space_id: Option<String>,
+    pub parent_space_id: Option<SpaceId>,
     /// Branch name (or short HEAD SHA when detached); `None` when unknown.
     pub branch: Option<String>,
     /// `true` when `branch` is `"main"` or `"master"`.
@@ -203,11 +242,11 @@ pub struct SidebarSpaceSlice {
 }
 
 /// One Remote machine (`hc machine` target) grouped under its host Computer in the sidebar.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteMachineGroupSlice {
-    pub environment_id: String,
-    pub id: String,
+    pub environment_id: EnvironmentId,
+    pub id: CoreId,
     pub name: String,
     pub state: String,
     pub why: Option<String>,
@@ -222,14 +261,14 @@ pub struct RemoteMachineGroupSlice {
 }
 
 /// One Computer group in the sidebar Spaces section.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct ComputerGroupSlice {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub is_self: bool,
     /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
@@ -248,24 +287,41 @@ pub struct ComputerGroupSlice {
     pub remote_machines: Vec<RemoteMachineGroupSlice>,
 }
 
+/// Which Computers the sidebar lists, as the person chose it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerFilter {
+    /// The Computer that this app runs on, whatever its Environment ID becomes.
+    #[default]
+    This,
+    All,
+    /// One other Computer.
+    Computer(EnvironmentId),
+}
+
 /// Sidebar Spaces slice grouped by Computer and Remote machine with linked-worktree nesting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarSpacesSlice {
     pub signed_in: bool,
-    pub active_environment_id: String,
-    pub active_core_id: String,
-    pub active_space_id: String,
+    #[serde(default, with = "optional_id")]
+    pub active_environment_id: Option<EnvironmentId>,
+    #[serde(default, with = "optional_id")]
+    pub active_core_id: Option<CoreId>,
+    #[serde(default, with = "optional_id")]
+    pub active_space_id: Option<SpaceId>,
+    /// The only Computer that the sidebar lists. `None` lists every one.
+    pub shown_environment_id: Option<EnvironmentId>,
     pub computers: Vec<ComputerGroupSlice>,
 }
 
 /// Active agent reply request metadata preserved on an Inbox entry.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxAgentRequestSlice {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub created_at: u64,
     pub turn: u64,
     pub blocked_at: u64,
@@ -290,10 +346,10 @@ pub struct InboxPermissionPromptSlice {
 }
 
 /// Explainer metadata attached to an Inbox operation approval.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainerOperationApprovalSlice {
-    pub id: String,
+    pub id: ExplainerId,
     pub version: u32,
     pub thumbnail: bool,
     pub workspace_name: Option<String>,
@@ -301,17 +357,20 @@ pub struct ExplainerOperationApprovalSlice {
 }
 
 /// Operation approval item preserved in the unified Inbox slice.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperationApprovalSlice {
-    pub id: String,
+    pub id: ApprovalRequestId,
     pub origin: String,
     pub agent: String,
-    pub environment_id: String,
+    #[serde(default, with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub core_id: String,
-    pub terminal_id: String,
+    #[serde(default, with = "optional_id")]
+    pub core_id: Option<CoreId>,
+    #[serde(default, with = "optional_id")]
+    pub terminal_id: Option<TerminalId>,
     pub action: String,
     pub target: String,
     pub created_at: u64,
@@ -338,35 +397,38 @@ pub struct InboxGroupSlice {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalTarget {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
-/// Bot task an Inbox item belongs to.
+/// Local Task that waits for its owner.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BotTaskTarget {
-    pub environment_id: String,
-    pub bot_id: String,
-    pub task_id: String,
+pub struct LocalTaskTarget {
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
+    pub task_id: TaskId,
 }
 
-/// What an Inbox item opens. Terminal marks take a [`TerminalTarget`], so they cannot reach a Bot
-/// task.
+/// What an Inbox item opens. Terminal marks take a [`TerminalTarget`], so they cannot reach a
+/// Local Task.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum InboxTarget {
     Terminal(TerminalTarget),
-    BotTask(BotTaskTarget),
+    /// A Local Task that is answered in the conversation of its Bot.
+    BotConversation(LocalTaskTarget),
+    /// A Local Task that has a card of its own.
+    LocalTask(LocalTaskTarget),
 }
 
 impl InboxTarget {
     #[must_use]
-    pub fn environment_id(&self) -> &str {
+    pub const fn environment_id(&self) -> &EnvironmentId {
         match self {
             Self::Terminal(target) => &target.environment_id,
-            Self::BotTask(target) => &target.environment_id,
+            Self::BotConversation(target) | Self::LocalTask(target) => &target.environment_id,
         }
     }
 
@@ -374,12 +436,12 @@ impl InboxTarget {
     pub const fn as_terminal(&self) -> Option<&TerminalTarget> {
         match self {
             Self::Terminal(target) => Some(target),
-            Self::BotTask(_) => None,
+            Self::BotConversation(_) | Self::LocalTask(_) => None,
         }
     }
 }
 
-/// Avatar of the Bot that owns a Bot task row.
+/// Avatar of the Bot that works the Local Task of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotAvatarSlice {
@@ -397,12 +459,12 @@ pub struct BotAvatarSlice {
 )]
 pub struct InboxEntrySlice {
     pub target: InboxTarget,
-    /// Set on Bot task rows only.
+    /// Set on the rows of Local Tasks only.
     pub bot_avatar: Option<BotAvatarSlice>,
     pub computer_name: String,
     /// `true` when this entry comes from a preserved snapshot of an offline Computer.
     pub computer_offline: bool,
-    /// Space name of a terminal row, or Bot name of a Bot task row.
+    /// Space name of a terminal row, or Bot name of the row of a Local Task.
     pub space_name: String,
     /// Canonical group label: `"Pinned"`, `"Needs you"`, `"Done"`, `"In progress"`, `"Idle"`,
     /// or `"Snoozed"`.
@@ -416,8 +478,8 @@ pub struct InboxEntrySlice {
     pub message: Option<String>,
     pub progress: Option<u32>,
     pub cwd: String,
-    pub parent_core_id: Option<String>,
-    pub parent_terminal_id: Option<String>,
+    pub parent_core_id: Option<CoreId>,
+    pub parent_terminal_id: Option<TerminalId>,
     /// Nesting depth (`0` for top-level, `1` for direct helper, `2+` for nested helper).
     pub depth: u32,
     pub unread: bool,
@@ -428,27 +490,40 @@ pub struct InboxEntrySlice {
     pub turn: u64,
     pub request: Option<InboxAgentRequestSlice>,
     pub permission: Option<InboxPermissionPromptSlice>,
+    /// Set on the row of a Lent terminal only.
+    pub loan: Option<InboxLoanSlice>,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxLoanSlice {
+    pub bot_id: BotId,
+    pub bot_name: String,
+    pub avatar: BotAvatarSlice,
+    /// The agent asked something and the Bot answers it.
+    pub answering: bool,
 }
 
 /// Fallback terminal listed when no terminal on a Computer has reported agent status yet.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxFallbackSlice {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
 }
 
 /// Active Desktop handoff item preserved in the Inbox slice.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxHandoffSlice {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
     pub left_at: u64,
     pub expires_at: u64,
@@ -474,14 +549,14 @@ pub struct SidebarInboxSlice {
 }
 
 /// One tab of the active Space in the tab strip.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct TabItemSlice {
-    pub id: String,
+    pub id: TabId,
     pub title: String,
     /// The name a person gave it, or `None` while it follows its program.
     pub explicit_name: Option<String>,
@@ -495,17 +570,20 @@ pub struct TabItemSlice {
     /// An agent in it finished and nobody has looked yet.
     pub unread: bool,
     /// The terminals of its panes: the one that leads the tab, then the others in layout order.
-    pub terminal_ids: Vec<String>,
+    pub terminal_ids: Vec<TerminalId>,
 }
 
 /// The tabs of the active Space, in layout order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabBarSlice {
-    pub environment_id: String,
+    #[serde(default, with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
     /// The core whose layout is in front. Terminal IDs repeat across cores.
-    pub core_id: String,
-    pub space_id: String,
+    #[serde(default, with = "optional_id")]
+    pub core_id: Option<CoreId>,
+    #[serde(default, with = "optional_id")]
+    pub space_id: Option<SpaceId>,
     pub space_name: String,
     pub tabs: Vec<TabItemSlice>,
 }
@@ -518,10 +596,14 @@ pub struct TabBarSlice {
     reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct PaneChromeSlice {
-    pub pane_id: String,
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    #[serde(default, with = "optional_id")]
+    pub pane_id: Option<PaneId>,
+    #[serde(default, with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
+    #[serde(default, with = "optional_id")]
+    pub core_id: Option<CoreId>,
+    #[serde(default, with = "optional_id")]
+    pub terminal_id: Option<TerminalId>,
     pub title: String,
     pub cwd: Option<String>,
     pub progress: Option<u32>,
@@ -554,10 +636,10 @@ pub struct PaneChromeSlice {
 }
 
 /// Computer item indexed for the Command palette.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteComputerItem {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub is_self: bool,
     pub status: String,
@@ -567,31 +649,31 @@ pub struct PaletteComputerItem {
 }
 
 /// Space item indexed for the Command palette.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteSpaceItem {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     pub computer_name: String,
     pub machine_name: Option<String>,
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub display_name: String,
     pub branch: Option<String>,
     pub nested: bool,
-    pub parent_space_id: Option<String>,
+    pub parent_space_id: Option<SpaceId>,
     pub folder: String,
 }
 
 /// Terminal item indexed for the Command palette.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteTerminalItem {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub computer_name: String,
-    pub core_id: String,
-    pub terminal_id: String,
-    pub pane_id: Option<String>,
-    pub space_id: Option<String>,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+    pub pane_id: Option<PaneId>,
+    pub space_id: Option<SpaceId>,
     pub space_name: Option<String>,
     pub title: String,
     pub program_key: Option<String>,
@@ -617,11 +699,11 @@ pub struct PaletteInboxItem {
 }
 
 /// One Bot row projected for the native Desktop sidebar Bots section (`SIGO-1106`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarBotItemSlice {
-    pub bot_id: String,
-    pub environment_id: String,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub avatar_seed: u32,
     pub avatar_tone: u32,
@@ -637,10 +719,10 @@ pub struct SidebarBotItemSlice {
 }
 
 /// One Workspace summary sourced from `sigo-service-client` (`SIGO-1106`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarWorkspaceItemSlice {
-    pub workspace_id: String,
+    pub workspace_id: WorkspaceId,
     pub name: String,
     pub shared: bool,
     pub route: String,
@@ -663,7 +745,7 @@ pub struct SidebarBotsSlice {
     pub problem: Option<FeatureProblem>,
     pub active_bots: Vec<SidebarBotItemSlice>,
     pub paused_bots: Vec<SidebarBotItemSlice>,
-    pub hidden_bot_ids: Vec<String>,
+    pub hidden_bot_ids: Vec<BotId>,
     /// Web surface route that opens New Bot on this computer.
     pub new_bot_route: String,
     pub has_workspaces_entry: bool,
@@ -675,11 +757,11 @@ pub struct SidebarBotsSlice {
 }
 
 /// Bot item indexed for the Command palette (`SIGO-1106`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteBotItem {
-    pub bot_id: String,
-    pub environment_id: String,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub status: String,
     pub unread: bool,
@@ -689,10 +771,10 @@ pub struct PaletteBotItem {
 }
 
 /// Workspace item indexed for the Command palette (`SIGO-1106`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteWorkspaceItem {
-    pub workspace_id: String,
+    pub workspace_id: WorkspaceId,
     pub name: String,
     pub shared: bool,
     pub route: String,
@@ -700,16 +782,17 @@ pub struct PaletteWorkspaceItem {
 
 /// Web-owned entity (Task, Project, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
 /// Command palette (`SIGO-1106`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteWebResultItem {
     /// `"task"` | `"project"` | `"document"` | `"explainer"`.
     pub kind: String,
-    pub id: String,
+    pub id: WorkspaceEntityId,
     pub title: String,
     pub subtitle: String,
     pub route: String,
-    pub workspace_id: String,
+    #[serde(default, with = "optional_id")]
+    pub workspace_id: Option<WorkspaceId>,
     pub workspace_name: String,
     pub unread: bool,
 }

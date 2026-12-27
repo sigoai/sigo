@@ -1,5 +1,7 @@
 //! Read-only completion queries over a private `workspace-replica.sqlite` snapshot.
 
+use crate::types::WorkspaceScopeKey;
+use sigo_types::id::ReceiptId;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -123,8 +125,8 @@ fn read_sqlite_snapshot<T>(
 /// when the replica exists but cannot be read safely, and returns `false` when absent.
 pub fn completion_receipt_revoked(
     state_dir: &Path,
-    scope_key: Option<String>,
-    receipt_id: &str,
+    scope_key: Option<WorkspaceScopeKey>,
+    receipt_id: &ReceiptId,
 ) -> bool {
     if !state_dir.join(REPLICA_DATABASE_FILE).exists() {
         return false;
@@ -136,7 +138,7 @@ pub fn completion_receipt_revoked(
         let found: bool = conn
             .query_row(
                 "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ?1 AND receipt_id = ?2",
-                rusqlite::params![scope_id, receipt_id],
+                rusqlite::params![scope_id, receipt_id.as_str()],
                 |_| Ok(true),
             )
             .unwrap_or(false);
@@ -266,8 +268,8 @@ fn raw_json_may_match_ascii_title_prefix(data: &[u8], prefix_lower: &[u8]) -> bo
 /// Reads matching task completion candidates from the cached replica without mutating it.
 pub fn completion_task_candidates(
     state_dir: &Path,
-    scope_id: &str,
-    receipt_id: &str,
+    scope_id: &WorkspaceScopeKey,
+    receipt_id: &ReceiptId,
     prefix_lower: &str,
     workspace_filter: Option<&str>,
 ) -> Vec<CompletionTaskCandidate> {
@@ -277,7 +279,7 @@ pub fn completion_task_candidates(
         let revoked: bool = conn
             .query_row(
                 "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ?1 AND receipt_id = ?2 LIMIT 1",
-                rusqlite::params![scope_id, receipt_id],
+                rusqlite::params![scope_id, receipt_id.as_str()],
                 |_| Ok(true),
             )
             .unwrap_or(false);

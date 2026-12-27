@@ -9,6 +9,8 @@ pub const AGENT_CHANGED: &str = "agent_changed";
 pub const AGENT_GONE: &str = "agent_gone";
 pub const APPROVAL_REQUIRED: &str = "approval_required";
 pub const APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
+pub const ATTEMPT_REPORT_CLOSED: &str = "attempt_report_closed";
+pub const ATTEMPT_REPORT_UNKNOWN: &str = "attempt_report_unknown";
 pub const AUTH_FAILED: &str = "auth_failed";
 pub const BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const BOT_NOT_FOUND: &str = "bot_not_found";
@@ -32,7 +34,6 @@ pub const CONTROL_DENIED: &str = "control_denied";
 pub const CORE_UNAVAILABLE: &str = "core_unavailable";
 pub const DECISION_NOT_FOUND: &str = "decision_not_found";
 pub const DECRYPTION_FAILED: &str = "decryption_failed";
-pub const DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
 pub const DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
 pub const DEVICE_ONLY: &str = "device_only";
 pub const DEVICE_REVOKED: &str = "device_revoked";
@@ -78,7 +79,6 @@ pub const OUTSIDE_ROOT: &str = "outside_root";
 pub const OWNER_ONLY: &str = "owner_only";
 pub const PERMISSION_DENIED: &str = "permission_denied";
 pub const PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
-pub const PROOF_NOT_FOUND: &str = "proof_not_found";
 pub const PROPOSAL_NOT_FOUND: &str = "proposal_not_found";
 pub const PUSH_ORIGIN_INVALID: &str = "push_origin_invalid";
 pub const PUSH_PROVIDER_UNAVAILABLE: &str = "push_provider_unavailable";
@@ -122,6 +122,7 @@ pub const STORE_MIGRATION_FAILED: &str = "store_migration_failed";
 pub const STORE_PERMISSIONS_INVALID: &str = "store_permissions_invalid";
 pub const SYNC_CONTRACT_MISMATCH: &str = "sync_contract_mismatch";
 pub const SYNC_PENDING: &str = "sync_pending";
+pub const TASK_CLOSED: &str = "task_closed";
 pub const TASK_NOT_FOUND: &str = "task_not_found";
 pub const TERMINAL_NOT_FOUND: &str = "terminal_not_found";
 pub const TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
@@ -163,6 +164,8 @@ pub const ALL: &[&str] = &[
     AGENT_GONE,
     APPROVAL_REQUIRED,
     APPROVAL_UNAVAILABLE,
+    ATTEMPT_REPORT_CLOSED,
+    ATTEMPT_REPORT_UNKNOWN,
     AUTH_FAILED,
     BOT_CONVERSATION_VERSION_MISMATCH,
     BOT_NOT_FOUND,
@@ -186,7 +189,6 @@ pub const ALL: &[&str] = &[
     CORE_UNAVAILABLE,
     DECISION_NOT_FOUND,
     DECRYPTION_FAILED,
-    DELEGATED_ANSWER_NOT_FOUND,
     DELIVERY_UNAVAILABLE,
     DEVICE_ONLY,
     DEVICE_REVOKED,
@@ -232,7 +234,6 @@ pub const ALL: &[&str] = &[
     OWNER_ONLY,
     PERMISSION_DENIED,
     PREVIEW_UNAVAILABLE,
-    PROOF_NOT_FOUND,
     PROPOSAL_NOT_FOUND,
     PUSH_ORIGIN_INVALID,
     PUSH_PROVIDER_UNAVAILABLE,
@@ -276,6 +277,7 @@ pub const ALL: &[&str] = &[
     STORE_PERMISSIONS_INVALID,
     SYNC_CONTRACT_MISMATCH,
     SYNC_PENDING,
+    TASK_CLOSED,
     TASK_NOT_FOUND,
     TERMINAL_NOT_FOUND,
     TERMINAL_UNAVAILABLE,

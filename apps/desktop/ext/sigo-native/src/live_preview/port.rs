@@ -1,12 +1,13 @@
 //! Connects Live Preview windows to the computers, the native views and the browser.
 
-#[cfg(target_os = "macos")]
+use sigo_types::id::{EnvironmentId, PreviewSessionId, PreviewWindowId};
 use std::sync::Arc;
 
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, ErrorKind, LivePreviewOffer, LivePreviewRenewal,
     TransportTarget,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::watch;
 
 use super::controller::{PreviewLink, PreviewPort, PreviewRequest, ViewCommand, ViewEvents};
@@ -14,20 +15,20 @@ use super::machine::{NoLink, Renewal};
 use super::{PreviewEntry, PreviewHost};
 use crate::computers::ComputersManager;
 use crate::runtime::RuntimeSpawner;
-use crate::web_surface::WebSurfaceController;
+use crate::state::{ShellIntent, ShellStore};
 
 pub(crate) struct DesktopPreviewPort {
     pub computers: ComputersManager,
     pub spawner: RuntimeSpawner,
-    pub web_surface: WebSurfaceController,
+    pub store: ShellStore,
 }
 
 impl PreviewPort for DesktopPreviewPort {
-    fn computer_name(&self, environment_id: &str) -> String {
+    fn computer_name(&self, environment_id: &EnvironmentId) -> String {
         self.computers.name(environment_id).unwrap_or_default()
     }
 
-    fn connection(&self, environment_id: &str) -> watch::Receiver<bool> {
+    fn connection(&self, environment_id: &EnvironmentId) -> watch::Receiver<bool> {
         let connected = self
             .computers
             .connected_client(environment_id)
@@ -46,16 +47,16 @@ impl PreviewPort for DesktopPreviewPort {
         &self,
         request: &PreviewRequest,
         wake: bool,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<PreviewLink, NoLink>> + Send>> {
+    ) -> BoxFuture<'static, Result<PreviewLink, NoLink>> {
         let computers = self.computers.clone();
         let request = request.clone();
         Box::pin(async move {
             let (client, _) = computers
-                .resolve_environment_client(&request.environment_id)
+                .resolve_environment_client(Some(&request.environment_id))
                 .await
                 .map_err(|_| NoLink::Offline)?;
             let offer = client
-                .open_live_preview(&request.bot_id, &request.proof_id, wake)
+                .open_live_preview(&request.bot_id, &request.attempt_id, wake)
                 .await
                 .map_err(|error| why_no_link(&error))?;
             match offer {
@@ -81,9 +82,9 @@ impl PreviewPort for DesktopPreviewPort {
 
     fn renew(
         &self,
-        environment_id: &str,
-        session: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Renewal> + Send>> {
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, Renewal> {
         let client = self.computers.connected_client(environment_id);
         let session = session.to_owned();
         Box::pin(async move {
@@ -101,9 +102,9 @@ impl PreviewPort for DesktopPreviewPort {
 
     fn end(
         &self,
-        environment_id: &str,
-        session: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+        environment_id: &EnvironmentId,
+        session: &PreviewSessionId,
+    ) -> BoxFuture<'static, ()> {
         let client = self.computers.connected_client(environment_id);
         let session = session.to_owned();
         Box::pin(async move {
@@ -116,7 +117,7 @@ impl PreviewPort for DesktopPreviewPort {
         })
     }
 
-    fn view(&self, id: &str, command: ViewCommand, events: &ViewEvents) {
+    fn view(&self, id: &PreviewWindowId, command: ViewCommand, events: &ViewEvents) {
         #[cfg(target_os = "macos")]
         crate::appkit::live_preview_host::run(id.to_owned(), command, Arc::clone(events));
         #[cfg(not(target_os = "macos"))]
@@ -124,7 +125,15 @@ impl PreviewPort for DesktopPreviewPort {
     }
 
     fn open_in_browser(&self, url: &str) {
-        if self.web_surface.handle_external_navigation(url).is_err() {
+        if crate::web_surface::open_outside(
+            &self.store,
+            ShellIntent::OpenExternal {
+                url: url.to_owned(),
+            },
+            url,
+        )
+        .is_err()
+        {
             tracing::warn!("a link of a Live Preview was not opened");
         }
     }
@@ -153,7 +162,7 @@ fn checked_entry(client: &EnvironmentClient, origin: &str, path: &str) -> Option
 fn why_no_link(error: &EnvironmentClientError) -> NoLink {
     match error {
         EnvironmentClientError::Channel(err) if err.is_access_refusal() => NoLink::Refused,
-        EnvironmentClientError::Call(call) if call.kind == ErrorKind::PermissionDenied => {
+        EnvironmentClientError::Call(call) if call.domain.kind == ErrorKind::PermissionDenied => {
             NoLink::Refused
         }
         EnvironmentClientError::Call(_) => NoLink::Failed,
@@ -165,7 +174,7 @@ fn why_no_link(error: &EnvironmentClientError) -> NoLink {
 /// over, when the person signs in again for example, so it is looked up on every loss.
 async fn follow_connection(
     computers: ComputersManager,
-    environment_id: String,
+    environment_id: EnvironmentId,
     tx: watch::Sender<bool>,
     shutdown: tokio_util::sync::CancellationToken,
 ) {
@@ -176,7 +185,9 @@ async fn follow_connection(
     };
     loop {
         list.borrow_and_update();
-        let client = computers.resolve_environment_client(&environment_id).await;
+        let client = computers
+            .resolve_environment_client(Some(&environment_id))
+            .await;
         let mut connection = client.ok().map(|(client, _)| client.subscribe());
         loop {
             let connected = connection

@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:990015c753d30b69`
+- Source hash: `sha256:63e00498dba87109`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / note / notSent / question / delivery / deliveryEnd / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / model / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | "guardrail" |
+| `state` | enum | guardrail / note / notSent / question / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / menu / tasks / model / modelProblem / answers / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | "guardrail" |
 | `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -26,15 +26,16 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, state=guardrail / answered / answeredElsewhere / tasks | ios | partial | 0 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
-| platform=ios, state=delivery / deliveryEnd | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelProblem | ios | partial | 0 |
 | platform=ios, state=question / note / notSent / working / typing / modelError / interrupted / first / menu | ios | not-started | 0 |
 | platform=ios, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | ios | partial | 1 |
 | platform=ios, state=freshDone | ios | partial | 0 |
-| platform=android, state=guardrail / delivery / question | android | not-started | 0 |
 | platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | not-started | 0 |
 | platform=android, state=reconnect / turnOn / connect | android | not-started | 0 |
+| platform=android, state=guardrail / question | android | not-started | 0 |
+| platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | ios | not-started | 0 |
+| platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
@@ -62,10 +63,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=update | light | `IOSBotChat/platform-ios__state-update.light.png` |
 | platform=ios, state=gone | dark | `IOSBotChat/platform-ios__state-gone.dark.png` |
 | platform=ios, state=gone | light | `IOSBotChat/platform-ios__state-gone.light.png` |
-| platform=ios, state=delivery | dark | `IOSBotChat/platform-ios__state-delivery.dark.png` |
-| platform=ios, state=delivery | light | `IOSBotChat/platform-ios__state-delivery.light.png` |
-| platform=ios, state=deliveryEnd | dark | `IOSBotChat/platform-ios__state-deliveryEnd.dark.png` |
-| platform=ios, state=deliveryEnd | light | `IOSBotChat/platform-ios__state-deliveryEnd.light.png` |
 | platform=ios, state=noModel | dark | `IOSBotChat/platform-ios__state-noModel.dark.png` |
 | platform=ios, state=noModel | light | `IOSBotChat/platform-ios__state-noModel.light.png` |
 | platform=ios, state=signIn | dark | `IOSBotChat/platform-ios__state-signIn.dark.png` |
@@ -112,12 +109,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=freshUnconfirmed | light | `IOSBotChat/platform-ios__state-freshUnconfirmed.light.png` |
 | platform=ios, state=freshDone | dark | `IOSBotChat/platform-ios__state-freshDone.dark.png` |
 | platform=ios, state=freshDone | light | `IOSBotChat/platform-ios__state-freshDone.light.png` |
-| platform=android, state=guardrail | dark | `IOSBotChat/platform-android__state-guardrail.dark.png` |
-| platform=android, state=guardrail | light | `IOSBotChat/platform-android__state-guardrail.light.png` |
-| platform=android, state=delivery | dark | `IOSBotChat/platform-android__state-delivery.dark.png` |
-| platform=android, state=delivery | light | `IOSBotChat/platform-android__state-delivery.light.png` |
-| platform=android, state=question | dark | `IOSBotChat/platform-android__state-question.dark.png` |
-| platform=android, state=question | light | `IOSBotChat/platform-android__state-question.light.png` |
 | platform=ios, state=reconnect | dark | `IOSBotChat/platform-ios__state-reconnect.dark.png` |
 | platform=ios, state=reconnect | light | `IOSBotChat/platform-ios__state-reconnect.light.png` |
 | platform=ios, state=reconnectWaiting | dark | `IOSBotChat/platform-ios__state-reconnectWaiting.dark.png` |
@@ -138,10 +129,47 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=turnOn | light | `IOSBotChat/platform-android__state-turnOn.light.png` |
 | platform=android, state=connect | dark | `IOSBotChat/platform-android__state-connect.dark.png` |
 | platform=android, state=connect | light | `IOSBotChat/platform-android__state-connect.light.png` |
+| platform=android, state=guardrail | dark | `IOSBotChat/platform-android__state-guardrail.dark.png` |
+| platform=android, state=guardrail | light | `IOSBotChat/platform-android__state-guardrail.light.png` |
+| platform=android, state=question | dark | `IOSBotChat/platform-android__state-question.dark.png` |
+| platform=android, state=question | light | `IOSBotChat/platform-android__state-question.light.png` |
+| platform=ios, state=review | dark | `IOSBotChat/platform-ios__state-review.dark.png` |
+| platform=ios, state=review | light | `IOSBotChat/platform-ios__state-review.light.png` |
+| platform=ios, state=reviewEnd | dark | `IOSBotChat/platform-ios__state-reviewEnd.dark.png` |
+| platform=ios, state=reviewEnd | light | `IOSBotChat/platform-ios__state-reviewEnd.light.png` |
+| platform=ios, state=reviewNote | dark | `IOSBotChat/platform-ios__state-reviewNote.dark.png` |
+| platform=ios, state=reviewNote | light | `IOSBotChat/platform-ios__state-reviewNote.light.png` |
+| platform=ios, state=reviewOffline | dark | `IOSBotChat/platform-ios__state-reviewOffline.dark.png` |
+| platform=ios, state=reviewOffline | light | `IOSBotChat/platform-ios__state-reviewOffline.light.png` |
+| platform=ios, state=superseded | dark | `IOSBotChat/platform-ios__state-superseded.dark.png` |
+| platform=ios, state=superseded | light | `IOSBotChat/platform-ios__state-superseded.light.png` |
+| platform=ios, state=leftover | dark | `IOSBotChat/platform-ios__state-leftover.dark.png` |
+| platform=ios, state=leftover | light | `IOSBotChat/platform-ios__state-leftover.light.png` |
+| platform=ios, state=failure | dark | `IOSBotChat/platform-ios__state-failure.dark.png` |
+| platform=ios, state=failure | light | `IOSBotChat/platform-ios__state-failure.light.png` |
+| platform=ios, state=answers | dark | `IOSBotChat/platform-ios__state-answers.dark.png` |
+| platform=ios, state=answers | light | `IOSBotChat/platform-ios__state-answers.light.png` |
+| platform=android, state=review | dark | `IOSBotChat/platform-android__state-review.dark.png` |
+| platform=android, state=review | light | `IOSBotChat/platform-android__state-review.light.png` |
+| platform=android, state=reviewEnd | dark | `IOSBotChat/platform-android__state-reviewEnd.dark.png` |
+| platform=android, state=reviewEnd | light | `IOSBotChat/platform-android__state-reviewEnd.light.png` |
+| platform=android, state=reviewNote | dark | `IOSBotChat/platform-android__state-reviewNote.dark.png` |
+| platform=android, state=reviewNote | light | `IOSBotChat/platform-android__state-reviewNote.light.png` |
+| platform=android, state=reviewOffline | dark | `IOSBotChat/platform-android__state-reviewOffline.dark.png` |
+| platform=android, state=reviewOffline | light | `IOSBotChat/platform-android__state-reviewOffline.light.png` |
+| platform=android, state=superseded | dark | `IOSBotChat/platform-android__state-superseded.dark.png` |
+| platform=android, state=superseded | light | `IOSBotChat/platform-android__state-superseded.light.png` |
+| platform=android, state=leftover | dark | `IOSBotChat/platform-android__state-leftover.dark.png` |
+| platform=android, state=leftover | light | `IOSBotChat/platform-android__state-leftover.light.png` |
+| platform=android, state=failure | dark | `IOSBotChat/platform-android__state-failure.dark.png` |
+| platform=android, state=failure | light | `IOSBotChat/platform-android__state-failure.light.png` |
+| platform=android, state=answers | dark | `IOSBotChat/platform-android__state-answers.dark.png` |
+| platform=android, state=answers | light | `IOSBotChat/platform-android__state-answers.light.png` |
 
 ## Shared components
 
 - **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
+- **ReviewCard** (theme={{theme}}, platform={{platform}}, state={{m.review}}, checks={{m.checks}}, when={{m.when}}, revision={{m.revision}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=24)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
 
@@ -162,6 +190,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p “{{m.iris}}”
       - if `{{m.card}}`
         - component **BotDecisionCard**
+      - if `{{m.review}}`
+        - component **ReviewCard**
       - if `{{m.working}}`
         - p role=“status” “{{m.working}}”
     - if `{{said}}`
@@ -276,6 +306,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Write the release notes for 0.2.0 from what was merged.”
 - “People can’t pay in Safari. Can you look?”
 - “I found it. Safari holds the click back until the payment window is ready.”
+- “Show the total on the button too.”
+- “Done. I had it checked again, with VoiceOver this time.”
+- “Update Vite to 7.2, please.”
 - “Adding the index”
 - “Reading 14 merged pull requests”
 - “Checkout totals round wrong for JPY. Take a look.”
@@ -319,6 +352,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your ChatGPT plan”
 - “Claude Code”
 - “Sign in to use your Claude plan”
+- “When an agent asks”
+- “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
+- “Answer for me”
+- “Iris answers what it can judge and brings you the rest.”
+- “Ask me everything”
+- “Every question of an agent comes to you.”
+- “Sigo makes sure”
+- “Iris runs no command and writes no file itself”
+- “Only you answer a guardrail”
+- “Iris never allows something from now on”
+- “Iris never stops a terminal you lent”
+- “Every answer is listed in the chat”
+- “Sigo cannot make sure”
+- “What an agent does with access it already has”
 - “Start fresh with Iris?”
 - “Iris forgets this conversation for good, but you still see the messages, and its SOUL.md, MEMORY.md, skills and tasks stay as they are.”
 - “Starting…”
@@ -347,6 +394,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z”
 - “Connectors”
 - “M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4”
+- “Answers”
+- “For me”
+- “M4 5h16v11H9l-5 4z”
 - “Open terminal”
 - “m5 7 5 5-5 5M12.500 18H19”
 - “Start fresh…”

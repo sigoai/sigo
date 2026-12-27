@@ -161,6 +161,12 @@ export type ParsedDesktopWebRoute =
       readonly environmentId: string | undefined;
     }
   | {
+      readonly kind: "local-task";
+      readonly botId: string;
+      readonly environmentId: string | undefined;
+      readonly taskId: string;
+    }
+  | {
       readonly kind: "explainers";
       readonly requested: string;
       readonly followUpId: string | undefined;
@@ -200,6 +206,9 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
 
   const botId = params.get("bot");
   if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
+  // Matches `local_task_route` in `sigo-shell-client`.
+  const taskId = params.get("task");
+  if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };
   if (botId) {
     const { connectors } = botSearchSchema.parse(Object.fromEntries(params));
     return { kind: "bot", botId, environmentId, ...(connectors && { connectors }) };

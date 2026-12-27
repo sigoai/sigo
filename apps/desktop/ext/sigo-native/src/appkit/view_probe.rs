@@ -6,11 +6,11 @@ use nsh_platform_macos::objc2_app_kit::{NSAccessibility, NSView};
 use nsh_platform_macos::objc2_foundation::NSString;
 use tokio::sync::oneshot;
 
-use super::ui_automation::view_with_test_id;
+use super::ui_automation::{TestSelector, view_with_test_id};
 
 /// Joins the static texts inside the shell element with this `testID`, in reading order. `None`
 /// when no window shows it.
-pub(crate) async fn element_text(test_id: String) -> Option<String> {
+pub(crate) async fn element_text(test_id: TestSelector) -> Option<String> {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let text = view_with_test_id(&test_id).map(|view| {

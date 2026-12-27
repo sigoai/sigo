@@ -4,6 +4,11 @@
 //! bridge frames without ever depending on `sigo-protocol` (ADR-0087 §9 & §10).
 
 /// Theme preference carried across the Desktop <-> Web surface bridge.
+use sigo_types::id::{
+    AttemptId, BotId, CoreId, DeviceId, EnvironmentId, OperationId, TabId, TerminalId,
+    WorkspaceEntityId, WorkspaceId,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BridgeThemePreference {
     #[default]
@@ -90,21 +95,21 @@ pub enum BridgeSensitiveErrorCode {
 pub enum BridgeOwnerAccessAction {
     ListOwnerDevices,
     ApproveOwnerDevice {
-        device_id: String,
+        device_id: DeviceId,
         expected_code: Option<String>,
         expected_expires_at_ms: Option<i64>,
     },
     DenyOwnerDevice {
-        device_id: String,
+        device_id: DeviceId,
     },
     ConfirmOwnerDevice {
-        device_id: String,
+        device_id: DeviceId,
     },
     RevokeOwnerDevice {
-        device_id: String,
+        device_id: DeviceId,
     },
     RestoreOwnerDevice {
-        device_id: String,
+        device_id: DeviceId,
     },
     SetOwnerPolicy {
         policy: String,
@@ -136,11 +141,11 @@ impl BridgePaletteSearchItemKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgePaletteSearchResultItem {
     pub kind: BridgePaletteSearchItemKind,
-    pub id: String,
+    pub id: WorkspaceEntityId,
     pub title: String,
     pub subtitle: String,
     pub route: String,
-    pub workspace_id: String,
+    pub workspace_id: Option<WorkspaceId>,
     pub workspace_name: String,
     pub unread: bool,
 }
@@ -159,92 +164,92 @@ pub enum BridgeIncoming {
     /// Account-domain payload (token, native sign-in, sign-out, sensitive actions) handled by
     /// `AccountClient::handle_desktop_bridge_frame`.
     AccountRequest {
-        request_id: String,
+        request_id: Option<OperationId>,
         /// `true` for automatic background `RequestNativeSignIn` (reason != "user_action"), which
         /// must not pop open the system browser while `sigo.webview` is hidden/pre-warming.
         passive_sign_in: bool,
     },
     /// Names a Live Preview. Native asks the computer for the grant itself.
     OpenLivePreview {
-        request_id: String,
-        environment_id: String,
-        bot_id: String,
-        proof_id: String,
+        request_id: Option<OperationId>,
+        environment_id: EnvironmentId,
+        bot_id: BotId,
+        attempt_id: AttemptId,
         title: String,
         wake: bool,
     },
     OpenTerminalPane {
-        request_id: String,
-        environment_id: String,
-        terminal_id: String,
-        core_id: String,
+        request_id: Option<OperationId>,
+        environment_id: Option<EnvironmentId>,
+        terminal_id: TerminalId,
+        core_id: Option<CoreId>,
         peek: bool,
     },
     ReportWebRoute {
-        request_id: String,
-        tab_id: String,
+        request_id: Option<OperationId>,
+        tab_id: TabId,
         route: String,
         title: String,
         peek: bool,
     },
     ReportRightPanel {
-        tab_id: String,
+        tab_id: TabId,
         panel: BridgeRightPanel,
     },
     UpdatePreferences {
-        request_id: String,
+        request_id: Option<OperationId>,
         preferences: BridgePreferences,
     },
     UpdateShortcuts {
-        request_id: String,
+        request_id: Option<OperationId>,
         preferences_json: String,
     },
     WebSurfaceReady {
-        request_id: String,
+        request_id: Option<OperationId>,
         route: String,
         mounted_tabs: u32,
     },
     CarrierOpenStream {
-        request_id: String,
+        request_id: Option<OperationId>,
         stream_id: u32,
-        environment_id: String,
+        environment_id: EnvironmentId,
         priority: u32,
         compressible: bool,
         open_header: Vec<u8>,
     },
     CarrierStreamFrame {
-        request_id: String,
+        request_id: Option<OperationId>,
         stream_id: u32,
         data: Vec<u8>,
         end_stream: bool,
     },
     CarrierCloseStream {
-        request_id: String,
+        request_id: Option<OperationId>,
         stream_id: u32,
     },
     CarrierResetStream {
-        request_id: String,
+        request_id: Option<OperationId>,
         stream_id: u32,
         reason: String,
     },
     OwnerAccessAction {
-        request_id: String,
-        environment_id: String,
+        request_id: Option<OperationId>,
+        environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     },
     ReportExplainerSummary {
-        request_id: String,
+        request_id: Option<OperationId>,
         available: bool,
         count: u32,
         has_unread: bool,
     },
     PaletteSearchResponse {
-        request_id: String,
+        request_id: Option<OperationId>,
         query: String,
         items: Vec<BridgePaletteSearchResultItem>,
     },
     Empty {
-        request_id: String,
+        request_id: Option<OperationId>,
     },
 }
 
@@ -252,30 +257,30 @@ pub enum BridgeIncoming {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeOutgoing {
     NavigateWebSurface {
-        request_id: String,
-        tab_id: String,
+        request_id: Option<OperationId>,
+        tab_id: TabId,
         route: String,
         activate: bool,
         peek: bool,
     },
     CloseWebTab {
-        request_id: String,
-        tab_id: String,
+        request_id: Option<OperationId>,
+        tab_id: TabId,
     },
     SyncPreferences {
-        request_id: String,
+        request_id: Option<OperationId>,
         theme: BridgeThemePreference,
         density: BridgeDensityPreference,
         reduced_motion: bool,
     },
     SyncShortcuts {
-        request_id: String,
+        request_id: Option<OperationId>,
         preferences_json: String,
         global_keystrokes: Vec<String>,
     },
     FocusWebSurface {
-        request_id: String,
-        tab_id: String,
+        request_id: Option<OperationId>,
+        tab_id: TabId,
         restore_caret: bool,
         generation: u64,
         route: String,
@@ -285,19 +290,19 @@ pub enum BridgeOutgoing {
         generation: u64,
     },
     ToggleRightPanel {
-        tab_id: String,
+        tab_id: TabId,
     },
     SessionCleared {
         service_origin: String,
         reason: String,
     },
     Error {
-        request_id: String,
+        request_id: Option<OperationId>,
         code: String,
         message: String,
     },
     AccountSignedOut {
-        request_id: String,
+        request_id: Option<OperationId>,
         service_origin: String,
     },
     CarrierStreamOpened {
@@ -317,17 +322,17 @@ pub enum BridgeOutgoing {
         message: String,
     },
     OwnerAccessActionPayload {
-        request_id: String,
+        request_id: Option<OperationId>,
         payload_json: Vec<u8>,
     },
     OwnerAccessActionError {
-        request_id: String,
+        request_id: Option<OperationId>,
         code: BridgeSensitiveErrorCode,
         message: String,
         http_status: u32,
     },
     PaletteSearchRequest {
-        request_id: String,
+        request_id: Option<OperationId>,
         query: String,
         limit: u32,
     },

@@ -3,23 +3,29 @@
 //! Launches the agent's own login command in a managed `herdr-core` terminal, holds an active
 //! `RuntimeActivityTracker` lease while the sign-in terminal is alive so idle-check never stops
 //! `sigo-runtime` mid-login, and triggers fresh CLI discovery automatically when it exits.
+use herdr_client::error::CoreError;
+use sigo_types::id::{CoreId, EnvironmentId};
 
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use super::catalog::get_coding_plan_setup;
+use super::discovery::target_login_argv;
+use crate::config::ActivityPort;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::labels::HERDR_SEEN_LABEL;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::{EventsSubscribeParams, TerminalRunParams, TerminalState};
-use sigo_protocol::model_access::v1::StartCodingPlanSignInResponse;
-use sigo_protocol::terminals::v1::TerminalRef;
-
-use super::catalog::get_coding_plan_setup;
-use super::discovery::target_login_argv;
-use crate::config::ActivityPort;
 use tokio_util::task::TaskTracker;
+
+pub(crate) struct SignInTerminal {
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub address: String,
+    pub command: String,
+}
 
 /// Marks a terminal Sigo opened to sign in to a coding plan; its value is the coding plan ID.
 pub(crate) const SIGN_IN_TERMINAL_LABEL: &str = "sigo.sign_in";
@@ -33,9 +39,9 @@ pub(crate) enum SignInError {
     #[error("invalid coding plan: {0}")]
     InvalidCodingPlan(String),
     #[error("No reachable herdr-core on this computer.")]
-    CoreUnavailable,
+    CoreUnavailable(#[source] Option<CoreError>),
     #[error("failed to start sign-in terminal: {0}")]
-    LaunchFailed(String),
+    LaunchFailed(#[source] CoreError),
 }
 
 fn shell_quote(text: &str) -> String {
@@ -122,25 +128,27 @@ async fn connect_first_local_core() -> Result<CoreSession, SignInError> {
         idle_heartbeat: None,
         ..CoreSessionOptions::default()
     };
+    let mut last_error = None;
     for socket in sockets {
-        if let Ok(session) = CoreSession::connect(&socket, opts.clone()).await {
-            return Ok(session);
+        match CoreSession::connect(&socket, opts.clone()).await {
+            Ok(session) => return Ok(session),
+            Err(err) => last_error = Some(err),
         }
     }
-    Err(SignInError::CoreUnavailable)
+    Err(SignInError::CoreUnavailable(last_error))
 }
 
 /// Starts a coding-plan sign-in terminal on the local `herdr-core` and spawns a background watcher
 /// that holds a `RuntimeActivityTracker` active lease until the terminal exits, then invokes
 /// `on_exit` to refresh CLI discovery and update readiness.
 pub(crate) async fn start_coding_plan_sign_in<F, Fut>(
-    environment_id: String,
+    environment_id: EnvironmentId,
     coding_plan: &str,
     executable_path: Option<&str>,
     activity: std::sync::Arc<dyn ActivityPort>,
     tasks: TaskTracker,
     on_exit: F,
-) -> Result<StartCodingPlanSignInResponse, SignInError>
+) -> Result<SignInTerminal, SignInError>
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
@@ -156,7 +164,7 @@ where
     let mut sub = session
         .subscribe_events(EventsSubscribeParams::default(), Some(CORE_RPC_TIMEOUT))
         .await
-        .map_err(|err| SignInError::LaunchFailed(err.to_string()))?;
+        .map_err(SignInError::LaunchFailed)?;
 
     let mut labels = BTreeMap::new();
     labels.insert(SIGN_IN_TERMINAL_LABEL.to_owned(), coding_plan.to_owned());
@@ -178,7 +186,7 @@ where
             ..Default::default()
         })
         .await
-        .map_err(|err| SignInError::LaunchFailed(err.to_string()))?;
+        .map_err(SignInError::LaunchFailed)?;
 
     let address = run.address.clone();
     let initial_live = run.state == TerminalState::Live;
@@ -199,7 +207,9 @@ where
                     })) if terminal == watch_address
                         && matches!(
                             event_type,
-                            CoreEventType::Finished | CoreEventType::Removed | CoreEventType::Lost
+                            CoreEventType::Finished { .. }
+                                | CoreEventType::Removed
+                                | CoreEventType::Lost
                         ) =>
                     {
                         break;
@@ -222,12 +232,10 @@ where
         on_exit().await;
     });
 
-    Ok(StartCodingPlanSignInResponse {
-        terminal: Some(TerminalRef {
-            environment_id,
-            core_id,
-            terminal_id: address,
-        }),
+    Ok(SignInTerminal {
+        environment_id,
+        core_id,
+        address,
         command: setup.sign_in_command.to_owned(),
     })
 }

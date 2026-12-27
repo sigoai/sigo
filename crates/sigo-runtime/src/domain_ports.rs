@@ -7,9 +7,9 @@ use std::sync::Arc;
 use sigo_access::OfflineAccess;
 use sigo_bots::BotsStore;
 use sigo_connectors::{AccountService, ActivityLease as ConnectorsActivityLease};
-use sigo_host_core::EnvironmentStore;
 use sigo_model_access::ActivityLease as ModelAccessActivityLease;
-use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, ServiceOrigin};
+use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, RuntimeRelay, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
@@ -30,8 +30,8 @@ impl BotStoreExistsPort {
 }
 
 impl sigo_model_access::BotExistsPort for BotStoreExistsPort {
-    fn bot_exists(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store.require()?.bot_exists(bot_id)
+    fn bot_exists<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, Result<bool, DomainError>> {
+        Box::pin(async move { self.store.require()?.bot_exists(bot_id).await })
     }
 }
 
@@ -78,35 +78,31 @@ impl sigo_connectors::ActivityPort for ConnectorsActivityPort {
 /// The account service that this computer is linked to, or the default one without a link: the way
 /// back from a sign-in needs no account.
 pub(crate) struct LinkedAccountService {
-    environment: EnvironmentStore,
+    host: Arc<dyn RuntimeRelay>,
 }
 
 impl LinkedAccountService {
-    pub(crate) fn new(state_dir: &Path) -> Self {
-        Self {
-            environment: EnvironmentStore::new(state_dir),
-        }
+    pub(crate) fn new(host: Arc<dyn RuntimeRelay>) -> Self {
+        Self { host }
     }
 }
 
 impl sigo_connectors::AccountServicePort for LinkedAccountService {
-    fn current(&self) -> AccountService {
-        let linked = self
-            .environment
-            .read_active_account_link()
-            .ok()
-            .flatten()
-            .and_then(|link| ServiceOrigin::parse(&link.service).ok());
-        let origin = linked
-            .or_else(|| ServiceOrigin::from_env().ok())
-            .map_or_else(
-                || DEFAULT_SERVICE_ORIGIN.to_owned(),
-                |origin| origin.as_str().to_owned(),
-            );
-        AccountService {
-            official: origin == DEFAULT_SERVICE_ORIGIN,
-            origin,
-        }
+    fn current(&self) -> BoxFuture<'_, AccountService> {
+        Box::pin(async move {
+            let linked = self.host.linked_identity().await.ok().flatten();
+            let origin = linked
+                .map(|identity| identity.service_origin)
+                .or_else(|| ServiceOrigin::from_env().ok())
+                .map_or_else(
+                    || DEFAULT_SERVICE_ORIGIN.to_owned(),
+                    |origin| origin.as_str().to_owned(),
+                );
+            AccountService {
+                official: origin == DEFAULT_SERVICE_ORIGIN,
+                origin,
+            }
+        })
     }
 }
 
@@ -124,10 +120,13 @@ impl AccessRevocationEpoch {
 }
 
 impl sigo_bots::RevocationEpochPort for AccessRevocationEpoch {
-    fn revocation_epoch(&self) -> Result<i64, DomainError> {
-        self.access
-            .revocation_epoch()
-            .map_err(IntoDomainError::into_domain_error)
+    fn revocation_epoch(&self) -> BoxFuture<'_, Result<i64, DomainError>> {
+        Box::pin(async move {
+            self.access
+                .revocation_epoch_async()
+                .await
+                .map_err(IntoDomainError::into_domain_error)
+        })
     }
 }
 

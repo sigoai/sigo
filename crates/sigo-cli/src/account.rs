@@ -1,5 +1,6 @@
 //! CLI account commands: `sigo login`, `sigo whoami`, and `sigo logout`.
 
+use sigo_types::id::{AccountId, ReceiptId};
 use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
@@ -7,13 +8,13 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 use serde::Serialize;
-use sigo_service_client::account::{AccountSession, AccountUser};
-use sigo_service_client::pat::{PersonalAccessTokenError, parse_personal_access_token};
+use sigo_service_client::{AccountSession, AccountUser};
+use sigo_service_client::{PersonalAccessTokenError, parse_personal_access_token};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use uuid::Uuid;
 
 use crate::browser_sign_in::browser_sign_in;
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::completion::{clear_completion_scope, publish_completion_scope};
 use crate::credential_store::{
     AccountCredentialStore, CredentialKind, FALLBACK_WARNING, KeychainError,
@@ -39,10 +40,10 @@ pub(crate) struct AccountSummary<'a> {
     pub(crate) email: &'a str,
 }
 
-impl<'a> From<&'a AccountUser> for AccountSummary<'a> {
-    fn from(user: &'a AccountUser) -> Self {
+impl<'a> From<&'a ResolvedUser> for AccountSummary<'a> {
+    fn from(user: &'a ResolvedUser) -> Self {
         Self {
-            id: &user.id,
+            id: user.id.as_str(),
             name: &user.name,
             email: &user.email,
         }
@@ -76,25 +77,29 @@ pub(crate) struct ActiveCredential {
     pub(crate) bearer: SecretString,
 }
 
+#[derive(Clone)]
+pub(crate) struct ResolvedUser {
+    pub(crate) id: AccountId,
+    pub(crate) name: String,
+    pub(crate) email: String,
+}
+
+impl From<AccountUser> for ResolvedUser {
+    fn from(user: AccountUser) -> Self {
+        Self {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+        }
+    }
+}
+
 pub(crate) struct ResolvedAccount {
     pub(crate) service: ServiceOrigin,
     pub(crate) credential: ActiveCredential,
-    pub(crate) account: AccountUser,
+    pub(crate) account: ResolvedUser,
     pub(crate) source: CredentialSource,
-    pub(crate) receipt_id: Option<String>,
-}
-
-pub(crate) fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not initialize async runtime.",
-                "sigo --help",
-            )
-        })
+    pub(crate) receipt_id: Option<ReceiptId>,
 }
 
 pub(crate) fn read_service_origin() -> Result<ServiceOrigin, CliError> {
@@ -166,15 +171,15 @@ fn map_store_error(err: KeychainError) -> CliError {
     CliError::from_domain(keychain_failure(err), FailureContext::CredentialStore)
 }
 
-pub(crate) fn check_local_account(
+pub(crate) async fn check_local_account(
     state_dir: &Path,
     service: &ServiceOrigin,
-    account_id: &str,
+    account_id: &AccountId,
 ) -> Result<Option<LocalAccountLink>, CliError> {
-    let Some(link) = read_active_account_link(state_dir) else {
+    let Some(link) = read_active_account_link(state_dir).await else {
         return Ok(None);
     };
-    if link.service != service.as_str() || link.account_id != account_id {
+    if link.service != service.as_str() || &link.account_id != account_id {
         return Err(CliError::new(
             ErrorCode::AccountMismatch,
             "This Computer is linked to a different account or Service. To keep that link, sign in with its account. To change it, unlink the current account first.",
@@ -209,12 +214,16 @@ pub(crate) async fn release_session_best_effort(service: &ServiceOrigin, bearer:
 }
 
 /// Whether a credential for the Service is at hand. Does not ask the Service whether it is still valid.
-pub(crate) fn has_account_credential(state_dir: &Path) -> bool {
-    std::env::var_os("SIGO_TOKEN").is_some()
-        || read_service_origin().is_ok_and(|service| {
-            let store = AccountCredentialStore::open(state_dir, service.as_str());
-            store.read().is_ok_and(|saved| saved.is_some())
-        })
+pub(crate) async fn has_account_credential(state_dir: &Path) -> bool {
+    if std::env::var_os("SIGO_TOKEN").is_some() {
+        return true;
+    }
+    let Ok(service) = read_service_origin() else {
+        return false;
+    };
+    AccountCredentialStore::run(state_dir, service.as_str(), AccountCredentialStore::read)
+        .await
+        .is_ok_and(|saved| saved.is_some())
 }
 
 pub(crate) async fn resolve_account(
@@ -222,33 +231,36 @@ pub(crate) async fn resolve_account(
     check_local: bool,
 ) -> Result<ResolvedAccount, CliError> {
     let service = read_service_origin()?;
-    let (credential, source, receipt_id) =
-        if let Ok(env_token) = std::env::var("SIGO_TOKEN").map(SecretString::new) {
-            (
-                validate_pat(env_token.expose_secret(), "sigo login --help")?,
-                CredentialSource::Environment,
-                None,
-            )
-        } else {
-            let store = AccountCredentialStore::open(state_dir, service.as_str());
-            let saved = store.read().map_err(map_store_error)?;
-            let Some(saved) = saved else {
-                return Err(CliError::new(
-                    ErrorCode::SignInRequired,
-                    "Sign in to your Sigo account.",
-                    "sigo login",
-                ));
-            };
-            let receipt = saved.receipt_id().to_owned();
-            (
-                ActiveCredential {
-                    kind: saved.kind,
-                    bearer: saved.bearer,
-                },
-                CredentialSource::Stored,
-                Some(receipt),
-            )
+    let (credential, source, receipt_id) = if let Ok(env_token) =
+        std::env::var("SIGO_TOKEN").map(SecretString::new)
+    {
+        (
+            validate_pat(env_token.expose_secret(), "sigo login --help")?,
+            CredentialSource::Environment,
+            None,
+        )
+    } else {
+        let saved =
+            AccountCredentialStore::run(state_dir, service.as_str(), AccountCredentialStore::read)
+                .await
+                .map_err(map_store_error)?;
+        let Some(saved) = saved else {
+            return Err(CliError::new(
+                ErrorCode::SignInRequired,
+                "Sign in to your Sigo account.",
+                "sigo login",
+            ));
         };
+        let receipt = saved.receipt_id();
+        (
+            ActiveCredential {
+                kind: saved.kind,
+                bearer: saved.bearer,
+            },
+            CredentialSource::Stored,
+            Some(receipt),
+        )
+    };
 
     let client = ServiceClient::new(service.clone()).map_err(|_| {
         CliError::new(
@@ -258,13 +270,14 @@ pub(crate) async fn resolve_account(
         )
     })?;
     let session = fetch_account_identity(&client, &credential).await?;
+    let account = ResolvedUser::from(session.user);
     if check_local {
-        check_local_account(state_dir, &service, &session.user.id)?;
+        check_local_account(state_dir, &service, &account.id).await?;
     }
     Ok(ResolvedAccount {
         service,
         credential,
-        account: session.user,
+        account,
         source,
         receipt_id,
     })
@@ -273,19 +286,19 @@ pub(crate) async fn resolve_account(
 async fn forget_local_replica_async(
     state_dir: &Path,
     service_origin: &str,
-    account_id: &str,
-    receipt_id: &str,
+    account_id: &AccountId,
+    receipt_id: &ReceiptId,
 ) {
     crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
     if let Ok(client) =
-        sigo_host_core::LocalDaemonClient::connect(state_dir, Duration::from_millis(1_500)).await
+        crate::daemon_rpc::CliDaemonClient::connect(state_dir, Duration::from_millis(1_500)).await
     {
         let res = client
             .workspace_forget(
                 &sigo_protocol::workspaces::v1::ForgetRequest {
                     service: service_origin.to_owned(),
-                    account_id: account_id.to_owned(),
-                    receipt_id: receipt_id.to_owned(),
+                    account_id: account_id.to_string(),
+                    receipt_id: receipt_id.to_string(),
                 },
                 Duration::from_secs(5),
             )
@@ -295,26 +308,10 @@ async fn forget_local_replica_async(
             return;
         }
     }
-    forget_local_replica_best_effort(state_dir, service_origin, account_id, receipt_id);
+    forget_local_replica_best_effort(state_dir, service_origin, account_id, receipt_id).await;
 }
 
-pub fn run_login(
-    token: Option<SecretString>,
-    token_stdin: bool,
-    no_browser: bool,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(login_async(token, token_stdin, no_browser, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn login_async(
+pub async fn run_login(
     token: Option<SecretString>,
     token_stdin: bool,
     no_browser: bool,
@@ -347,8 +344,10 @@ async fn login_async(
     }
 
     let service = read_service_origin()?;
-    let store = AccountCredentialStore::open(&state_dir, service.as_str());
-    let previous = store.read().map_err(map_store_error)?;
+    let previous =
+        AccountCredentialStore::run(&state_dir, service.as_str(), AccountCredentialStore::read)
+            .await
+            .map_err(map_store_error)?;
 
     let (credential, account, is_fresh_browser_session) = if let Some(raw_token) = explicit_token {
         let cred = validate_pat(raw_token.expose_secret(), "sigo login --help")?;
@@ -374,7 +373,8 @@ async fn login_async(
     };
 
     let persist_result = async {
-        let _linked = check_local_account(&state_dir, &service, &account.id)?;
+        let account = ResolvedUser::from(account);
+        let _linked = check_local_account(&state_dir, &service, &account.id).await?;
         if let Some(ref prev) = previous
             && prev.account_id != account.id
         {
@@ -382,28 +382,42 @@ async fn login_async(
                 &state_dir,
                 service.as_str(),
                 &prev.account_id,
-                prev.receipt_id(),
+                &prev.receipt_id(),
             )
             .await;
         }
-        let receipt = Uuid::new_v4().to_string();
+        let receipt = Uuid::new_v4()
+            .to_string()
+            .parse::<ReceiptId>()
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "Could not save the account.",
+                    "sigo login",
+                )
+            })?;
         let to_store = StoredAccountCredential {
             kind: credential.kind,
             bearer: credential.bearer.clone(),
             account_id: account.id.clone(),
             receipt_id: Some(receipt.clone()),
         };
-        match store.write(&to_store).map_err(map_store_error) {
+        match AccountCredentialStore::run(&state_dir, service.as_str(), move |store| {
+            store.write(&to_store)
+        })
+        .await
+        .map_err(map_store_error)
+        {
             Ok(mode) => {
                 publish_completion_scope(&state_dir, service.as_str(), &account.id, &receipt);
-                Ok(mode)
+                Ok((mode, account))
             }
             Err(err) => Err(err),
         }
     }
     .await;
 
-    let mode = match persist_result {
+    let (mode, account) = match persist_result {
         Ok(mode) => mode,
         Err(err) => {
             if is_fresh_browser_session {
@@ -435,18 +449,7 @@ async fn login_async(
     Ok(())
 }
 
-pub fn run_whoami(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(whoami_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn whoami_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_whoami(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let resolved = resolve_account(&state_dir, true).await?;
     let suffix = if resolved.source == CredentialSource::Environment {
@@ -472,32 +475,25 @@ async fn whoami_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     Ok(())
 }
 
-pub fn run_logout(output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(logout_async(output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn logout_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+pub async fn run_logout(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let service = read_service_origin()?;
-    let store = AccountCredentialStore::open(&state_dir, service.as_str());
-    let previous = store.read().map_err(map_store_error)?;
+    let previous =
+        AccountCredentialStore::run(&state_dir, service.as_str(), AccountCredentialStore::read)
+            .await
+            .map_err(map_store_error)?;
     if let Some(ref prev) = previous {
         forget_local_replica_async(
             &state_dir,
             service.as_str(),
             &prev.account_id,
-            prev.receipt_id(),
+            &prev.receipt_id(),
         )
         .await;
     }
-    store.clear().map_err(map_store_error)?;
+    AccountCredentialStore::run(&state_dir, service.as_str(), AccountCredentialStore::clear)
+        .await
+        .map_err(map_store_error)?;
     clear_completion_scope(&state_dir, service.as_str());
 
     if let Some(prev) = previous

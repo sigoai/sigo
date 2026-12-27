@@ -1,19 +1,17 @@
-//! Signing in to a remote server in the owner's browser (ADR-0107). The browser comes back to the
+//! Signing in to a remote server in the owner's browser (ADR-0110). The browser comes back to the
 //! account service, which keeps nothing and hands the answer to the app that started the sign-in.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use url::Url;
 
-use super::add_server::{AddError, host_of, token_required};
-use super::connections::sign_in_request;
+use super::add_server::{AddError, host_of};
 use super::{
-    CatalogEntry, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectionGrant,
-    ConnectionView, ConnectorHttpError, ConnectorsServiceState, PendingSignIn, SignInTarget,
-    StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode, StoredConnectionSecret,
-    Trailer, codes, internal_err, invalid_request,
+    CatalogEntry, Connected, ConnectorsError, ConnectorsServiceState, PendingSignIn, SignInRequest,
+    SignInTarget, StoredConnectionSecret, invalid_request,
 };
 use crate::config::AccountService;
+use crate::conversion::id;
 use crate::oauth::{
     Authorization, IssuedTokens, OAuthClient, OAuthError, OAuthSession, SignInOffer, discover,
     error_code, exchange_code, generate_secret, register,
@@ -26,6 +24,28 @@ const SIGN_IN_TTL_MS: i64 = 10 * 60 * 1000;
 const CALLBACK_PATH: &str = "/oauth/callback";
 /// Client ID metadata document of the account service: `OAUTH_CLIENT_METADATA_PATH` there.
 const CLIENT_DOCUMENT_PATH: &str = "/oauth/client.json";
+
+pub(crate) struct StartOAuth {
+    pub request: SignInRequest,
+    /// Address of the app that starts the sign-in, as it wrote it.
+    pub return_to: String,
+}
+
+/// A page of a service for the owner to open.
+pub(crate) struct OAuthStart {
+    pub state: String,
+    pub authorize_url: String,
+    pub redirect_uri: String,
+    pub expires_at: i64,
+}
+
+/// What the browser brought back: a code, or why there is none.
+pub(crate) struct FinishedPage {
+    pub state: String,
+    pub code: String,
+    pub error: Option<String>,
+    pub issuer: Option<String>,
+}
 
 /// The client of one sign-in, and the saved registration it comes from.
 struct NamedClient {
@@ -52,7 +72,7 @@ impl Service<'_> {
     }
 }
 
-pub(super) fn parse_return_address(return_to: &str) -> Result<&str, Trailer> {
+pub(super) fn parse_return_address(return_to: &str) -> Result<&str, ConnectorsError> {
     // The account service decides which addresses are Sigo's.
     if return_to.len() > 1024 || Url::parse(return_to).is_err() {
         return Err(invalid_request("Invalid returnTo."));
@@ -61,18 +81,10 @@ pub(super) fn parse_return_address(return_to: &str) -> Result<&str, Trailer> {
 }
 
 impl ConnectorsServiceState {
-    pub async fn start_oauth(
-        &self,
-        req: StartConnectorOAuthRequest,
-    ) -> Result<StartConnectorOAuthResponse, Trailer> {
-        let entry = self.require_catalog_entry(&req.connector_id)?;
-        let request = sign_in_request(
-            req.connector_id,
-            req.bot_id,
-            req.grant_level.as_deref(),
-            req.reconnect_connection_id,
-        )?;
-        let return_to = parse_return_address(&req.return_to)?;
+    pub(crate) async fn start_oauth(&self, req: StartOAuth) -> Result<OAuthStart, ConnectorsError> {
+        let StartOAuth { request, return_to } = req;
+        let entry = self.require_catalog_entry(&request.connector_id)?;
+        let return_to = parse_return_address(&return_to)?;
         let named = Service::Catalog(entry);
         if !entry.signs_in() {
             return Err(cannot_sign_in(named));
@@ -83,7 +95,7 @@ impl ConnectorsServiceState {
 
         let offer = discover(&self.http, &entry.server_url)
             .await
-            .map_err(|error| begin_failed(named, &error))?;
+            .map_err(|error| begin_failed(named, error))?;
         self.begin_sign_in(named, offer, SignInTarget::Catalog(request), return_to)
             .await
     }
@@ -96,11 +108,8 @@ impl ConnectorsServiceState {
         offer: SignInOffer,
         target: SignInTarget,
         return_to: &str,
-    ) -> Result<StartConnectorOAuthResponse, Trailer> {
-        let port = std::sync::Arc::clone(&self.account_service);
-        let service = tokio::task::spawn_blocking(move || port.current())
-            .await
-            .map_err(internal_err)?;
+    ) -> Result<OAuthStart, ConnectorsError> {
+        let service = self.account_service.current().await;
         let redirect_uri = format!("{}{CALLBACK_PATH}", service.origin);
         let NamedClient {
             client,
@@ -112,12 +121,12 @@ impl ConnectorsServiceState {
         // The account service keeps nothing, so the state itself says which app to go back to.
         let state = format!(
             "{}.{}",
-            generate_secret().map_err(internal_err)?,
+            generate_secret()?,
             URL_SAFE_NO_PAD.encode(return_to)
         );
         let (authorization, authorize_url) =
             Authorization::begin(offer, client, redirect_uri.clone(), &state)
-                .map_err(|error| begin_failed(named, &error))?;
+                .map_err(|error| begin_failed(named, error))?;
         let now_ms = self.clock.now().0;
         let expires_at = now_ms.saturating_add(SIGN_IN_TTL_MS);
         let pending = PendingSignIn {
@@ -125,12 +134,10 @@ impl ConnectorsServiceState {
             authorization,
             expires_at,
         };
-        let key = state.clone();
-        self.on_store(move |store| {
-            store.save_pending_sign_in(&key, &pending, registration, now_ms)
-        })
-        .await?;
-        Ok(StartConnectorOAuthResponse {
+        self.store
+            .save_pending_sign_in(&state, &pending, registration, now_ms)
+            .await?;
+        Ok(OAuthStart {
             state,
             authorize_url,
             redirect_uri,
@@ -146,30 +153,32 @@ impl ConnectorsServiceState {
         offer: &SignInOffer,
         service: &AccountService,
         redirect_uri: &str,
-    ) -> Result<NamedClient, Trailer> {
+    ) -> Result<NamedClient, ConnectorsError> {
         if service.official && offer.server.client_id_metadata_document_supported {
+            let client_id = id(
+                &format!("{}{CLIENT_DOCUMENT_PATH}", service.origin),
+                "The address of the account service is too long.",
+            )?;
             return Ok(NamedClient {
-                client: OAuthClient::named_by(format!("{}{CLIENT_DOCUMENT_PATH}", service.origin)),
+                client: OAuthClient::named_by(client_id),
                 registration: None,
             });
         }
         let now_ms = self.clock.now().0;
-        let issuer = offer.server.issuer.clone();
-        let (key, address) = (issuer.clone(), redirect_uri.to_owned());
+        let issuer = &offer.server.issuer;
         let saved = self
-            .on_store(move |store| store.oauth_client(&key, &address, now_ms))
+            .store
+            .oauth_client(issuer, redirect_uri, now_ms)
             .await?;
         let saved = if let Some(saved) = saved {
             saved
         } else {
             let registered = register(&self.http, &offer.server, redirect_uri)
                 .await
-                .map_err(|error| begin_failed(named, &error))?;
-            let address = redirect_uri.to_owned();
-            self.on_store(move |store| {
-                store.save_oauth_client(&issuer, &address, registered, now_ms)
-            })
-            .await?
+                .map_err(|error| begin_failed(named, error))?;
+            self.store
+                .save_oauth_client(issuer, redirect_uri, registered, now_ms)
+                .await?
         };
         Ok(NamedClient {
             client: saved.client,
@@ -177,13 +186,13 @@ impl ConnectorsServiceState {
         })
     }
 
-    pub async fn complete_oauth(
+    pub(crate) async fn complete_oauth(
         &self,
-        req: CompleteConnectorOAuthRequest,
-    ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
-        let state = req.state;
+        req: FinishedPage,
+    ) -> Result<Connected, ConnectorsError> {
         let pending = self
-            .on_store(move |store| store.take_pending_sign_in(&state))
+            .store
+            .take_pending_sign_in(&req.state)
             .await?
             .ok_or_else(|| {
                 invalid_state(
@@ -202,10 +211,10 @@ impl ConnectorsServiceState {
                 .to_owned(),
             SignInTarget::Server(server) => Url::parse(&server.server_url)
                 .map(|address| host_of(&address).to_owned())
-                .map_err(internal_err)?,
+                .map_err(ConnectorsError::StoredAddress)?,
         };
         if self.clock.now().0 >= expires_at {
-            return Err(invalid_state(&format!(
+            return Err(invalid_state(format!(
                 "The sign-in to {name} took too long. Nothing was changed. Try again."
             )));
         }
@@ -235,25 +244,19 @@ impl ConnectorsServiceState {
             Ok(tokens) => tokens,
             Err(error) => {
                 if error.is_unknown_client() {
-                    let _ = self
-                        .on_store(move |store| store.forget_oauth_client(&authorization.issuer))
-                        .await;
+                    let _ = self.store.forget_oauth_client(&authorization.issuer).await;
                 }
-                return Err(sign_in_failed(format!(
+                let message = format!(
                     "{name} did not finish the sign-in. {error} Nothing was changed. Try again."
-                )));
+                );
+                return Err(sign_in_failed_by(message, error));
             }
         };
         let Authorization {
             session, scopes, ..
         } = authorization;
-        let (connection, grant) = self
-            .save_issued_tokens(&name, target, session, tokens, scopes)
-            .await?;
-        Ok(CompleteConnectorOAuthResponse {
-            connection: Some(connection),
-            grant,
-        })
+        self.save_issued_tokens(&name, target, session, tokens, scopes)
+            .await
     }
 
     /// Saves the connection that the tokens of a finished sign-in make or repair.
@@ -264,7 +267,7 @@ impl ConnectorsServiceState {
         session: OAuthSession,
         tokens: IssuedTokens,
         asked_scopes: Vec<String>,
-    ) -> Result<(ConnectionView, Option<ConnectionGrant>), Trailer> {
+    ) -> Result<Connected, ConnectorsError> {
         let scopes = tokens.scopes.unwrap_or(asked_scopes);
         let now_ms = self.clock.now().0;
         let secret = StoredConnectionSecret {
@@ -287,9 +290,9 @@ impl ConnectorsServiceState {
                 let entry = self.require_catalog_entry(&request.connector_id)?;
                 self.save_sign_in(entry, request, secret, scopes)
                     .await
-                    .map_err(|error| match error.domain_code.as_str() {
-                        codes::AUTH_FAILED | codes::UPSTREAM_ERROR => no_tools(),
-                        _ => error,
+                    .map_err(|error| match error {
+                        ConnectorsError::Http(error) if !error.is_local() => no_tools(),
+                        error => error,
                     })
             }
             SignInTarget::Server(server) => self
@@ -303,59 +306,60 @@ impl ConnectorsServiceState {
     }
 }
 
-pub(super) fn invalid_state(message: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        codes::INVALID_OAUTH_STATE,
-        message,
-    )
+pub(super) fn invalid_state(message: impl Into<String>) -> ConnectorsError {
+    ConnectorsError::InvalidOAuthState(message.into())
 }
 
-pub(super) fn sign_in_failed(message: String) -> Trailer {
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::SIGN_IN_FAILED,
+pub(super) fn sign_in_failed(message: String) -> ConnectorsError {
+    ConnectorsError::SignInFailed {
         message,
-    )
+        source: None,
+    }
 }
 
-pub(super) fn cannot_sign_in(service: Service<'_>) -> Trailer {
+pub(super) fn sign_in_failed_by(message: String, error: OAuthError) -> ConnectorsError {
+    ConnectorsError::SignInFailed {
+        message,
+        source: Some(error),
+    }
+}
+
+pub(super) fn cannot_sign_in(service: Service<'_>) -> ConnectorsError {
     let Service::Catalog(entry) = service else {
-        return token_required();
+        return ConnectorsError::TokenRequired;
     };
     let instead = if entry.accepts_token() {
         " Paste an API token instead."
     } else {
         ""
     };
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::UNSUPPORTED,
-        format!("Sigo cannot sign in to {} this way.{instead}", entry.name),
-    )
+    ConnectorsError::Unsupported(format!(
+        "Sigo cannot sign in to {} this way.{instead}",
+        entry.name
+    ))
 }
 
 /// Why no page was opened, with the next step.
-pub(super) fn begin_failed(service: Service<'_>, error: &OAuthError) -> Trailer {
+pub(super) fn begin_failed(service: Service<'_>, error: OAuthError) -> ConnectorsError {
     let name = service.name();
-    match error {
-        OAuthError::NotNeeded | OAuthError::Unsupported(_) => cannot_sign_in(service),
+    let message = match &error {
+        OAuthError::NotNeeded | OAuthError::Unsupported(_) => return cannot_sign_in(service),
         OAuthError::Refused(_) => {
             let next = match service {
                 Service::Catalog(_) => "Try again.",
                 Service::Server { .. } => "Try again, or paste a token.",
             };
-            sign_in_failed(format!("{name} did not start the sign-in. {error} {next}"))
+            format!("{name} did not start the sign-in. {error} {next}")
         }
-        OAuthError::Http(ConnectorHttpError::InvalidUrl(_)) => {
-            sign_in_failed(format!("{name} did not start the sign-in. {error}"))
+        OAuthError::Http(cause) if cause.is_local() => {
+            format!("{name} did not start the sign-in. {error}")
         }
-        OAuthError::Http(_) => Trailer::error(
-            StatusCode::Unavailable,
-            codes::SIGN_IN_FAILED,
-            format!(
-                "This computer could not reach {name} to sign in. Check its connection, then try again."
-            ),
-        ),
-    }
+        OAuthError::Http(_) => {
+            return ConnectorsError::SignInUnreachable {
+                service: name.to_owned(),
+                source: error,
+            };
+        }
+    };
+    sign_in_failed_by(message, error)
 }

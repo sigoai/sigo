@@ -1,74 +1,35 @@
 //! Host daemon wiring and Port adapters for `sigo-terminal-streams` (ADR-0082 section 3).
 //!
-//! This module keeps the daemon-owned `CoreManager`, `AccountLinker`, and
-//! `EnvironmentProjectionHub` and exposes their narrow `CoreHostPort` to the Layer 3 crate.
+//! Assembles Environment services and the shared terminal stream handle.
 
+use sigo_types::id::{CoreId, DaemonId, EnvironmentId, TerminalId};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use sigo_channel::session::MuxStream;
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
-use sigo_protocol::terminals::v1::{
-    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
-};
 use sigo_rpc::RpcContext;
 #[cfg(unix)]
 use sigo_terminal_streams::HandoffCore;
 #[cfg(unix)]
 use sigo_terminal_streams::HandoffStream;
 use sigo_terminal_streams::RecordsCaller;
+use sigo_terminal_streams::{CommandError, ExecProgram, ProgramOutput, SendInput};
 use sigo_terminal_streams::{
-    Config, CoreHostPort, CoreStreamEvent, LatencyTracer, PowerSignal, TerminalStreams,
+    Config, CoreHostPort, CoreStreamEvent, LatencyTracer, TerminalStreams,
 };
-use tokio::sync::watch;
+use sigo_types::BoxFuture;
+use sigo_types::error::DomainError;
 
-use crate::account_link::AccountLinker;
-use crate::core_manage::CoreManager;
-use crate::core_probe::CoreConfig;
-use crate::relay_link::RelayState;
-use sigo_host_core::SupervisionRegistry;
+use sigo_environment::AccountLinker;
+use sigo_environment::CoreConfig;
+use sigo_environment::CoreManager;
+use sigo_host_state::SupervisionRegistry;
+use sigo_relay_host::RelayState;
 use sigo_workbench::EnvironmentProjectionHub;
-
-struct DaemonCoreHostPort {
-    core_manager: CoreManager,
-    environment_projection: EnvironmentProjectionHub,
-}
-
-impl CoreHostPort for DaemonCoreHostPort {
-    fn resolved_sockets(&self) -> Vec<PathBuf> {
-        self.core_manager.resolved_sockets()
-    }
-
-    fn is_suspended(&self) -> bool {
-        self.core_manager.is_suspended()
-    }
-
-    fn subscribe_power(&self) -> watch::Receiver<PowerSignal> {
-        self.core_manager.subscribe_power()
-    }
-
-    fn log_connected(&self, sockets: &[PathBuf]) {
-        self.core_manager.log().record_connected(sockets);
-    }
-
-    fn log_unreachable(
-        &self,
-        sockets: &[PathBuf],
-        stage: &'static str,
-        code: &str,
-        elapsed_ms: Option<u32>,
-    ) {
-        self.core_manager
-            .log()
-            .record_unreachable(sockets, stage, code, elapsed_ms);
-    }
-
-    fn notify_core_lost(&self, stage: &str, code: &str) {
-        self.environment_projection.notify_core_lost(stage, code);
-    }
-}
 
 /// Daemon-facing terminal stream handle with host services attached.
 #[derive(Clone)]
@@ -81,11 +42,18 @@ pub struct TerminalStreamManager {
 
 impl TerminalStreamManager {
     pub fn new(state_dir: PathBuf, core_config: CoreConfig) -> Self {
-        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let shutdown_rx = CancellationToken::new();
         let core_manager =
             CoreManager::new(state_dir.clone(), &core_config, SupervisionRegistry::new());
-        let account_linker = AccountLinker::new(state_dir.clone(), RelayState::new(), shutdown_rx);
-        Self::with_services(state_dir, core_config, core_manager, account_linker)
+        let account_linker =
+            AccountLinker::new(state_dir.clone(), RelayState::new(), shutdown_rx.clone());
+        Self::with_services(
+            state_dir,
+            core_config,
+            core_manager,
+            account_linker,
+            &shutdown_rx,
+        )
     }
 
     pub fn with_services(
@@ -93,13 +61,14 @@ impl TerminalStreamManager {
         _core_config: CoreConfig,
         core_manager: CoreManager,
         account_linker: AccountLinker,
+        parent: &CancellationToken,
     ) -> Self {
-        let environment_projection = crate::workbench_wiring::new_environment_hub(
-            &state_dir,
-            &core_manager,
-            &account_linker,
+        let environment_projection = EnvironmentProjectionHub::new(
+            Arc::new(core_manager.clone()),
+            Arc::new(account_linker.clone()),
+            parent,
         );
-        let host: Arc<dyn CoreHostPort> = Arc::new(DaemonCoreHostPort {
+        let host: Arc<dyn CoreHostPort> = Arc::new(sigo_environment::CoreHost {
             core_manager: core_manager.clone(),
             environment_projection: environment_projection.clone(),
         });
@@ -128,11 +97,11 @@ impl TerminalStreamManager {
         self.inner.clone()
     }
 
-    pub fn set_blocked_machines(&self, host_core_id: &str, names: HashSet<String>) {
+    pub fn set_blocked_machines(&self, host_core_id: &CoreId, names: HashSet<String>) {
         self.inner.set_blocked_machines(host_core_id, names);
     }
 
-    pub fn is_machine_blocked(&self, host_core_id: &str, machine_name: &str) -> bool {
+    pub fn is_machine_blocked(&self, host_core_id: &CoreId, machine_name: &str) -> bool {
         self.inner.is_machine_blocked(host_core_id, machine_name)
     }
 
@@ -155,9 +124,9 @@ impl TerminalStreamManager {
 
     pub async fn is_observed_by_device(
         &self,
-        environment_id: &str,
-        core_id: &str,
-        address: &str,
+        environment_id: &EnvironmentId,
+        core_id: &CoreId,
+        address: &TerminalId,
     ) -> bool {
         self.inner
             .is_observed_by_device(environment_id, core_id, address)
@@ -168,7 +137,7 @@ impl TerminalStreamManager {
         self.inner.subscribe_events()
     }
 
-    pub fn daemon_id(&self) -> String {
+    pub fn daemon_id(&self) -> DaemonId {
         self.inner.daemon_id()
     }
 
@@ -176,8 +145,8 @@ impl TerminalStreamManager {
         self.inner.generation()
     }
 
-    pub fn local_environment_id(&self) -> String {
-        self.inner.local_environment_id()
+    pub async fn local_environment_id(&self) -> EnvironmentId {
+        self.inner.local_environment_id().await
     }
 
     #[cfg(unix)]
@@ -199,32 +168,32 @@ impl TerminalStreamManager {
 
     pub async fn live_core_sessions(
         &self,
-    ) -> Vec<(String, PathBuf, herdr_client::session::CoreSession)> {
+    ) -> Vec<(CoreId, PathBuf, herdr_client::session::CoreSession)> {
         self.inner.live_core_sessions().await
     }
 
     pub async fn find_core_session(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
     ) -> Option<(PathBuf, herdr_client::session::CoreSession)> {
         self.inner.find_core_session(core_id).await
     }
 
     pub(crate) async fn list_core_sessions(
         &self,
-    ) -> Vec<(String, PathBuf, herdr_client::session::CoreSession)> {
+    ) -> Vec<(CoreId, PathBuf, herdr_client::session::CoreSession)> {
         self.inner.live_core_sessions().await
     }
 
-    pub async fn is_machine_target(&self, core_id: &str, address: &str) -> bool {
+    pub async fn is_machine_target(&self, core_id: &CoreId, address: &TerminalId) -> bool {
         self.inner.is_machine_target(core_id, address).await
     }
 
-    pub async fn send_input(&self, request: SendInputRequest) -> SendInputResponse {
+    pub async fn send_input(&self, request: SendInput) -> Result<(), CommandError> {
         self.inner.send_input(request).await
     }
 
-    pub async fn exec_program(&self, request: ExecProgramRequest) -> ExecProgramResponse {
+    pub async fn exec_program(&self, request: ExecProgram) -> Result<ProgramOutput, CommandError> {
         self.inner.exec_program(request).await
     }
 
@@ -262,20 +231,6 @@ impl DaemonTerminalApprovalPort {
     }
 }
 
-fn peer_from_port(
-    peer: &(dyn std::any::Any + Send + Sync),
-) -> Option<crate::peer::PeerCredentials> {
-    peer.downcast_ref::<crate::peer::PeerCredentials>().cloned()
-}
-
-fn unavailable_peer_trailer() -> sigo_rpc::Trailer {
-    sigo_rpc::Trailer::error(
-        sigo_rpc::StatusCode::FailedPrecondition,
-        sigo_types::error::codes::CALLER_IDENTITY_UNAVAILABLE,
-        "The Computer service could not verify the calling process.",
-    )
-}
-
 impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort {
     fn allow_remote_writes(&self) -> bool {
         self.allow_remote_writes
@@ -283,19 +238,16 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
 
     fn admit_send_input(
         &self,
-        peer: Arc<dyn std::any::Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: SendInputRequest,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<SendInputResponse, sigo_rpc::Trailer>> + Send>>
-    {
+        request: SendInput,
+    ) -> BoxFuture<'static, Result<Result<(), CommandError>, DomainError>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let Some(peer) = peer_from_port(peer.as_ref()) else {
-                return Err(unavailable_peer_trailer());
-            };
-            let target_label = request.reference.as_ref().map_or_else(
-                || "Terminal".to_owned(),
-                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            let target = &request.target;
+            let target_label = format!(
+                "{}/{}/{}",
+                target.environment_id, target.core_id, target.terminal_id
             );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal send".to_owned(),
@@ -307,42 +259,36 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
             let deferred_req = request;
             approvals
                 .admit(
-                    &crate::inbox_wiring::inbox_peer(&peer),
+                    &peer,
                     facts,
                     move || async move { immediate_streams.send_input(immediate_req).await },
                     move || async move {
-                        let res: SendInputResponse =
-                            deferred_streams.send_input(deferred_req).await;
-                        if res.accepted {
-                            sigo_inbox::ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == sigo_types::error::codes::OUTCOME_UNKNOWN {
-                            sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            sigo_inbox::ApprovalExecutionOutcome::Unavailable
+                        match deferred_streams.send_input(deferred_req).await {
+                            Ok(()) => sigo_inbox::ApprovalExecutionOutcome::Succeeded,
+                            Err(CommandError::OutcomeUnknown) => {
+                                sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
+                            }
+                            Err(_) => sigo_inbox::ApprovalExecutionOutcome::Unavailable,
                         }
                     },
                 )
                 .await
-                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
+                .map_err(Into::into)
         })
     }
 
     fn admit_exec_program(
         &self,
-        peer: Arc<dyn std::any::Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: ExecProgramRequest,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = Result<ExecProgramResponse, sigo_rpc::Trailer>> + Send>,
-    > {
+        request: ExecProgram,
+    ) -> BoxFuture<'static, Result<Result<ProgramOutput, CommandError>, DomainError>> {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let Some(peer) = peer_from_port(peer.as_ref()) else {
-                return Err(unavailable_peer_trailer());
-            };
-            let target_label = request.reference.as_ref().map_or_else(
-                || "Terminal".to_owned(),
-                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            let target = &request.target;
+            let target_label = format!(
+                "{}/{}/{}",
+                target.environment_id, target.core_id, target.terminal_id
             );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal exec".to_owned(),
@@ -354,23 +300,21 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
             let deferred_req = request;
             approvals
                 .admit(
-                    &crate::inbox_wiring::inbox_peer(&peer),
+                    &peer,
                     facts,
                     move || async move { immediate_streams.exec_program(immediate_req).await },
                     move || async move {
-                        let res: ExecProgramResponse =
-                            deferred_streams.exec_program(deferred_req).await;
-                        if res.error_code.is_empty() {
-                            sigo_inbox::ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == sigo_types::error::codes::OUTCOME_UNKNOWN {
-                            sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            sigo_inbox::ApprovalExecutionOutcome::Unavailable
+                        match deferred_streams.exec_program(deferred_req).await {
+                            Ok(_) => sigo_inbox::ApprovalExecutionOutcome::Succeeded,
+                            Err(CommandError::OutcomeUnknown) => {
+                                sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
+                            }
+                            Err(_) => sigo_inbox::ApprovalExecutionOutcome::Unavailable,
                         }
                     },
                 )
                 .await
-                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
+                .map_err(Into::into)
         })
     }
 }

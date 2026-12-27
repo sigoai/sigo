@@ -2,7 +2,6 @@ import { paneName, type LayoutNode } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
 import type { SplitRules, SplitSizes } from "@sigo/terminal-engine/bindings";
 import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
-import { Ellipsis } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, type PointerEvent } from "react";
 
 import {
@@ -11,7 +10,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Empty,
   EmptyDescription,
@@ -20,10 +18,10 @@ import {
 } from "../../ui/index.ts";
 import { AgentTerminalPane } from "../conversations/agent-terminal-pane.tsx";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
-import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
+import type { CoreLayout, TabPlace } from "./core-layout.ts";
 import { PaneDropZone } from "./pane-drag-view.tsx";
 import type { PaneDragging } from "./pane-drag.ts";
+import { PaneMenu, type PaneActions } from "./pane-menu.tsx";
 import { SplitDividers } from "./split-dividers.tsx";
 import { withSizes } from "./split-sizes.ts";
 import { useStageSize } from "./use-stage-size.ts";
@@ -47,13 +45,6 @@ function paneTitle(pane: LayoutNode, core: Core): string {
   if (named) return named;
   if (terminal) return tabLabel({ panes: [terminal] }, core.terminals);
   return file?.path.split(/[\\/]/).at(-1) || "Pane";
-}
-
-export interface PaneActions {
-  readonly split: (place: PanePlace, direction: "right" | "down", terminal: string | null) => void;
-  readonly close: (place: PanePlace) => void;
-  /** Settles when the layout has the sizes, or when it does not take them. */
-  readonly resize: (place: TabPlace, sizes: SplitSizes) => Promise<void>;
 }
 
 const onTitle = (target: EventTarget) =>
@@ -104,48 +95,6 @@ function OtherPanes({
         </DropdownMenu>
       )}
     </>
-  );
-}
-
-function PaneMenu({
-  place,
-  terminal,
-  canSplit,
-  busy,
-  actions,
-}: {
-  place: PanePlace;
-  terminal: string | null;
-  canSplit: boolean;
-  busy: boolean;
-  actions: PaneActions;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Pane menu" title="Pane menu" className={iconButtonClass}>
-        <Ellipsis aria-hidden="true" className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {canSplit && (
-          <>
-            <DropdownMenuItem
-              disabled={busy}
-              onSelect={() => actions.split(place, "right", terminal)}
-            >
-              Split right
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={busy}
-              onSelect={() => actions.split(place, "down", terminal)}
-            >
-              Split down
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <DropdownMenuItem onSelect={() => actions.close(place)}>Close</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
@@ -242,6 +191,7 @@ export function TabStage({
   dragging: PaneDragging;
   actions: PaneActions;
 }) {
+  const { environmentId } = useEnvironmentContext();
   const { ref, size } = useStageSize();
   /** Sizes that a divider shows before the layout has them. */
   const [preview, setPreview] = useState<SplitSizes>();
@@ -346,6 +296,15 @@ export function TabStage({
                         <PaneMenu
                           place={{ ...place, paneId: pane.id }}
                           terminal={pane.content?.terminal ?? null}
+                          reference={
+                            pane.content?.terminal
+                              ? {
+                                  environmentId,
+                                  coreId: core.coreId,
+                                  terminalId: pane.content.terminal,
+                                }
+                              : null
+                          }
                           canSplit={!onePane}
                           busy={creating}
                           actions={actions}

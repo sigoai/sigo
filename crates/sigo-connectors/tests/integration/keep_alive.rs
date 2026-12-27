@@ -13,7 +13,7 @@ const TWO_HOURS: Duration = Duration::from_hours(2);
 
 async fn signed_in(offer: FakeSignIn) -> (FakeService, Fixture, String) {
     let service = linear(offer).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let id = sign_in(&fixture, &service).await.connection.unwrap().id;
     (service, fixture, id)
 }
@@ -146,7 +146,7 @@ async fn an_ended_sign_in_keeps_its_tools_and_says_what_to_do() {
     // The service said it once, and is not asked again.
     assert_eq!(service.refreshes().len(), 1);
     assert_eq!(fixture.status().await, "reauth_required");
-    let tools = fixture.tools(BOT);
+    let tools = fixture.tools(BOT).await;
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].name, "linear_list_issues");
     assert_eq!(
@@ -214,7 +214,7 @@ async fn a_forgotten_client_uses_its_token_to_the_end() {
 #[tokio::test]
 async fn a_pasted_token_that_the_service_refuses_ends_at_once() {
     let service = FakeService::start(vec![FakeTool::read("list_issues", "ok")]).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let connected = fixture.connect_token(paste_token("linear", "lin-token"));
     let id = connected.await.unwrap().connection.unwrap().id;
     service.end_access_tokens();
@@ -232,18 +232,20 @@ async fn a_crash_around_a_refresh_leaves_a_whole_credential() {
     let between = fixture.left_by_a_crash();
 
     // Before the request: the restarted Runtime refreshes.
-    let restarted = Fixture::open(before, catalog()).unwrap();
+    let restarted = Fixture::open(before, catalog()).await.unwrap();
     restarted.clock.advance(TWO_HOURS);
     assert!(restarted.execute(&id, "list_issues", json!({})).await.ok);
 
     // After the write: it has the new credential, with the new time.
-    let after = Fixture::open(restarted.left_by_a_crash(), catalog()).unwrap();
+    let after = Fixture::open(restarted.left_by_a_crash(), catalog())
+        .await
+        .unwrap();
     after.clock.advance(TWO_HOURS);
     assert!(after.execute(&id, "list_issues", json!({})).await.ok);
     assert_eq!(service.refreshes().len(), 1);
 
     // Between the two: the service took the old refresh token already, and says so.
-    let restarted = Fixture::open(between, catalog()).unwrap();
+    let restarted = Fixture::open(between, catalog()).await.unwrap();
     restarted.clock.advance(TWO_HOURS);
     let refused = restarted.execute(&id, "list_issues", json!({})).await;
     assert_eq!(refused.code, "connection_reauth_required");

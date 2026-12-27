@@ -11,6 +11,8 @@
 // 3. `space` / `space_*` D1 table, column, and index names in Drizzle schema files and in the workspaces context.
 // 4. `space` identifiers inside the shared-container code (the Workspace was renamed from Space).
 // 5. `workspace` identifiers outside the shared-container code (the workbench region was renamed to `workbench*`).
+// 6. `BotTask`, `BotRun`, `DeliveryProof`, and `ProofDiff` identifiers: a Bot works on Local Tasks in Attempts
+//    (ADR-0103, ADR-0104).
 //
 // Explicitly allowed everywhere, including Workspace code: herdr-core protocol fields (`spaces[]`, `herdr.space`,
 // `herdr.tab`) and bots `*space_id` columns. Also allowed: pnpm / cargo workspaces, macOS `NSWorkspace`, Multica
@@ -161,10 +163,16 @@ function allowsWorkspaceIdentifiers(path) {
   return isWorkspaceHome(path) || WORKSPACE_CONSUMERS.some((pattern) => pattern.test(path));
 }
 
+/** Pairs of words that named what a Bot worked on before Local Tasks and Attempts. */
+const EARLIER_BOT_WORK = /\b(?:bot (?:tasks?|runs?)|delivery proofs?|proof diffs?)\b/;
+
 /** Return a violation message for an identifier, or null when allowed. */
 export function identifierViolation(path, name) {
   if (!inScope(path) || GALLERY.test(path) || !IDENTIFIER_SCOPE.test(path)) return null;
   const words = identifierWords(name);
+  if (EARLIER_BOT_WORK.test(words.join(" "))) {
+    return `Identifier \`${name}\` names work of a Bot from before ADR-0103; use \`LocalTask\`, \`Attempt\` or \`DeliveryEvidence\`.`;
+  }
   if (isWorkspaceHome(path)) {
     if (HERDR_PROTOCOL_FIELDS.has(name) || BOTS_SPACE_ID.test(name)) return null;
     if (words.some((word) => word === "space" || word === "spaces")) {

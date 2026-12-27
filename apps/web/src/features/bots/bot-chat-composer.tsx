@@ -22,7 +22,6 @@ export interface BotChatWebhookUrl {
 }
 
 export interface BotComposerReplyingCard {
-  readonly taskNumber?: number | undefined;
   readonly title: string;
 }
 
@@ -162,11 +161,7 @@ export function BotChatComposer({
           className="flex items-center gap-2 rounded-capsule bg-fill-regular px-3.5 py-1.5 text-label text-fg-muted"
         >
           <Reply aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
-          <span className="min-w-0 flex-1 truncate">
-            Replying to{" "}
-            {replyingToCard.taskNumber !== undefined ? `#${replyingToCard.taskNumber} ` : ""}
-            {replyingToCard.title}
-          </span>
+          <span className="min-w-0 flex-1 truncate">Replying to {replyingToCard.title}</span>
           <button
             type="button"
             aria-label="Cancel quoted reply"

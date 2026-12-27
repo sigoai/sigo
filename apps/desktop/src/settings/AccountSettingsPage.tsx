@@ -8,7 +8,6 @@ import {
 } from "sigo-native";
 
 import { AccountPanel } from "../account/index.ts";
-import { parseJsonRecord } from "../platform/json-record.ts";
 import {
   SettingsButton,
   SettingsMenuButton,
@@ -17,11 +16,10 @@ import {
   SettingsSection,
   showAlertDialog,
 } from "../ui/index.ts";
-import { parseTokenListJson } from "./access-tokens-helpers.ts";
 import { deviceName, linkedComputers } from "./owner-devices-format.ts";
 import { createOwnerDevicesModel } from "./owner-devices-model.ts";
 import { OwnerDecisionFailed } from "./OwnerDecisionFailed.tsx";
-import { formatPlanName, parseCloudUsageJson } from "./plan-usage-helpers.ts";
+import { formatPlanName } from "./plan-usage-helpers.ts";
 import type { DesktopSettingsSection } from "./settings-sections.ts";
 import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
 
@@ -45,9 +43,9 @@ export interface AccountSummary {
 
 async function readSummary(canListTokens: boolean): Promise<AccountSummary> {
   const [plan, tokens] = await Promise.allSettled([
-    SigoAccount.fetchCloudUsage().then((raw) => formatPlanName(parseCloudUsageJson(raw).plan)),
+    SigoAccount.fetchCloudUsage().then(({ plan }) => formatPlanName(plan)),
     canListTokens
-      ? SigoAccount.listPersonalAccessTokens().then((raw) => parseTokenListJson(raw).length)
+      ? SigoAccount.listPersonalAccessTokens().then((tokens) => tokens.length)
       : Promise.reject(new Error("A token can't list tokens")),
   ]);
   return {
@@ -67,8 +65,8 @@ const DELETION_PROBLEMS: Readonly<Record<string, string>> = {
 async function deleteAccount() {
   let problem: string | undefined;
   try {
-    const { outcome } = parseJsonRecord(await SigoAccount.deleteAccount());
-    problem = typeof outcome === "string" ? DELETION_PROBLEMS[outcome] : undefined;
+    const { outcome } = await SigoAccount.deleteAccount();
+    problem = DELETION_PROBLEMS[outcome];
   } catch (error) {
     if (error instanceof Error && error.message.toLowerCase().includes("cancel")) return;
     problem = "Check your network, then try again.";

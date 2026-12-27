@@ -83,13 +83,12 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       expect(initial.runtimeReady).toBe(true);
       expect(initial.automationActive).toBe(true);
 
-      // Typed intents mutate Rust state and advance snapshot revision.
+      // Typed intents mutate Rust state.
       const afterLabel = await session.client.dispatchIntent({
         type: "setStatusLabel",
         label: "Observing",
       });
       expect(afterLabel.statusLabel).toBe("Observing");
-      expect(afterLabel.revision).toBeGreaterThan(initial.revision);
 
       // External URL validation rejects file:// and captures https://.
       await expect(

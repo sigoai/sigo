@@ -87,13 +87,6 @@ export function createDefaultBotResponder(): (
         text: `${botName} loaded the requested skill and is ready to apply it.`,
       };
     }
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "bot_create_task") {
-      return {
-        kind: "text",
-        text: `Got it — ${lastMsg.text}. I am working on it now and will surface any decisions here.`,
-      };
-    }
-
     // Collect trailing user messages since the last assistant/tool message (captures steered interjections too).
     const trailingUserTexts: string[] = [];
     for (let i = request.messages.length - 1; i >= 0; i -= 1) {
@@ -160,22 +153,6 @@ export function createDefaultBotResponder(): (
         text: requestLine
           ? `${botName} applied /${slug} (${skillName}) to: "${requestLine}".`
           : `${botName} loaded /${slug} (${skillName}) and is ready to proceed.`,
-      };
-    }
-
-    const taskMatch = /^(?:task|fix|implement|investigate|upgrade|work on):\s*(.+)$/i.exec(
-      lastUser,
-    );
-    if (taskMatch?.[1] && request.toolNames.includes("bot_create_task")) {
-      const title = taskMatch[1].trim().slice(0, 180);
-      return {
-        kind: "tool_call",
-        id: `task_call_${randomBytes(4).toString("hex")}`,
-        name: "bot_create_task",
-        args: {
-          title,
-          acceptanceCriteria: [`Complete: ${title}`],
-        },
       };
     }
 

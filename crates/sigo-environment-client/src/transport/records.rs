@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use sigo_channel::session::MuxStream;
 use sigo_rpc::{FRAME_TRAILER, ResponseFrame, StatusCode, decode_response_frame};
+use sigo_types::BoxFuture;
 
-use super::{BoxFuture, RecordsStreamPort};
+use super::RecordsStreamPort;
 use crate::error::EnvironmentClientError;
 use crate::proto_edge::{map_mux_error, map_rpc_error};
 

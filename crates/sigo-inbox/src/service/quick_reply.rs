@@ -3,28 +3,21 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use herdr_client::session::CoreRpcCallOptions;
-use herdr_client::types::{
-    KeysResult, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalKeysParams,
-    TerminalReadParams, TerminalSendParams,
-};
-use sigo_protocol::terminals::v1::{
-    InboxPermissionOption as ProtoInboxPermissionOption,
-    InboxPermissionPrompt as ProtoInboxPermissionPrompt, InboxQuickReplyInputKind,
-    InboxRequestStatus, PreviewInboxRequest, PreviewInboxResponse, ReplyInboxRequest,
-    ReplyInboxResponse,
-};
-use sigo_rpc::{RpcContext, StatusCode, Trailer};
-use sigo_types::error::codes;
-
-use crate::handler::InboxHandlerRecord;
+use crate::handler::{InboxHandlerRecord, ReplyInput};
+use crate::inbox::{AgentState, InboxRequest, ProjectedInbox, TerminalReference};
 use crate::inbox::{InboxPermissionPrompt, InboxResolution};
 use crate::ports::InboxScreen;
 use crate::projection::{
     ANSWER_KEY_PAUSE_MS, is_valid_quick_reply_key, is_valid_quick_reply_keys,
     is_valid_quick_reply_text,
 };
-use crate::proto::{agent_summary_of, request_from_proto, resolution_to_stale_status};
+use herdr_client::session::CoreRpcCallOptions;
+use herdr_client::types::{
+    KeysResult, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalKeysParams,
+    TerminalReadParams, TerminalSendParams,
+};
+use sigo_rpc::RpcContext;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 
 use super::InboxService;
 
@@ -32,19 +25,59 @@ const QUICK_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(10);
 const QUICK_REPLY_TAIL_LINES: usize = 12;
 
-fn permission_prompt_to_proto(prompt: &InboxPermissionPrompt) -> ProtoInboxPermissionPrompt {
-    ProtoInboxPermissionPrompt {
-        question: prompt.question.clone(),
-        command: prompt.command.clone(),
-        options: prompt
-            .options
-            .iter()
-            .map(|opt| ProtoInboxPermissionOption {
-                key: opt.key.clone(),
-                text: opt.text.clone(),
-            })
-            .collect(),
-        escape: prompt.escape.clone(),
+pub(super) struct AgentSummary {
+    pub state: Option<AgentState>,
+    pub title: String,
+    pub since: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ReplyStatus {
+    Current,
+    Sent,
+    Handled,
+    Superseded,
+    Unverifiable,
+    TerminalUnavailable,
+}
+
+pub(super) struct Preview {
+    pub status: ReplyStatus,
+    pub tail: Vec<String>,
+    pub agent: Option<AgentSummary>,
+    pub handler: Option<InboxHandlerRecord>,
+    pub permission: Option<InboxPermissionPrompt>,
+}
+
+pub(super) struct Reply {
+    pub status: ReplyStatus,
+    pub agent: Option<AgentSummary>,
+    pub handler: Option<InboxHandlerRecord>,
+}
+
+fn agent_summary_of(
+    projected: &ProjectedInbox,
+    reference: &TerminalReference,
+) -> Option<AgentSummary> {
+    let entry = projected
+        .inbox
+        .entries
+        .iter()
+        .find(|entry| entry.reference == *reference)?;
+    Some(AgentSummary {
+        state: entry.state,
+        title: entry.title.clone(),
+        since: entry.since,
+    })
+}
+
+fn resolution_to_stale_status(resolution: &InboxResolution) -> Option<ReplyStatus> {
+    match resolution {
+        InboxResolution::Handled => Some(ReplyStatus::Handled),
+        InboxResolution::Superseded => Some(ReplyStatus::Superseded),
+        InboxResolution::Unverifiable => Some(ReplyStatus::Unverifiable),
+        InboxResolution::TerminalUnavailable => Some(ReplyStatus::TerminalUnavailable),
+        InboxResolution::Current(_) | InboxResolution::CoreUnavailable => None,
     }
 }
 
@@ -63,29 +96,140 @@ enum QuickReply<'a> {
     Keys(&'a [String]),
 }
 
+impl<'a> QuickReply<'a> {
+    fn validate(input: &'a ReplyInput) -> Result<Self, DomainError> {
+        let reply = match input {
+            ReplyInput::Key(value) => {
+                if !is_valid_quick_reply_key(value) {
+                    return Err(DomainError::new(
+                        ErrorKind::InvalidArgument,
+                        codes::INVALID_REQUEST,
+                        "Key is not in quick reply allowlist.",
+                    ));
+                }
+                QuickReply::Key(value)
+            }
+            ReplyInput::Text(value) => {
+                if !is_valid_quick_reply_text(value) {
+                    return Err(DomainError::new(
+                        ErrorKind::InvalidArgument,
+                        codes::INVALID_REQUEST,
+                        "Text failed quick reply validation.",
+                    ));
+                }
+                QuickReply::Text(value)
+            }
+            ReplyInput::Keys(value) => {
+                if !is_valid_quick_reply_keys(value) {
+                    return Err(DomainError::new(
+                        ErrorKind::InvalidArgument,
+                        codes::INVALID_REQUEST,
+                        "Key sequence failed quick reply validation.",
+                    ));
+                }
+                QuickReply::Keys(value)
+            }
+        };
+
+        Ok(reply)
+    }
+}
+
 impl InboxService {
-    /// Handles `InboxService/PreviewInbox` (ADR-0007 quick reply verification + trailing lines).
-    pub async fn preview_inbox(
+    async fn check_reply_screen(
         &self,
-        req: PreviewInboxRequest,
-    ) -> Result<PreviewInboxResponse, Trailer> {
-        let Some(proto_request) = req.request else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Missing Inbox request.",
-            ));
-        };
-        let Some(request) = request_from_proto(proto_request) else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid Inbox request.",
-            ));
-        };
-        if request.reference.environment_id.to_string() != self.agents.local_environment_id() {
-            return Ok(PreviewInboxResponse {
-                status: InboxRequestStatus::TerminalUnavailable as i32,
+        projected: &ProjectedInbox,
+        request: &InboxRequest,
+        session: &herdr_client::session::CoreSession,
+        reply: QuickReply<'_>,
+    ) -> Result<Option<Reply>, DomainError> {
+        // The screen of an agent Sigo knows is read right before the keys go out (ADR-0102), so that they never land on
+        // an update prompt, a sign-in, or a request that is no longer there.
+        let screen_app = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|entry| entry.reference == request.reference)
+            .and_then(|entry| entry.agent.as_deref())
+            .filter(|app| self.screen.read(app, "").is_some())
+            .map(ToOwned::to_owned);
+        // Such an agent's request is answered once; plain terminals may keep getting Quick replies to the same one.
+        if screen_app.is_some()
+            && let Some(existing_handler) = self.answered_request_handler(
+                &request.reference.core_id,
+                &request.reference.address,
+                request.turn,
+                request.blocked_at,
+            )
+        {
+            return Ok(Some(Reply {
+                status: ReplyStatus::Handled,
+                agent: agent_summary_of(projected, &request.reference),
+                handler: Some(existing_handler),
+            }));
+        }
+        if let Some(app) = screen_app {
+            let screen_text = match tokio::time::timeout(
+                QUICK_REPLY_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: request.reference.address.to_string(),
+                }),
+            )
+            .await
+            {
+                Ok(Ok(read)) => read.text,
+                _ => {
+                    return Err(DomainError::new(
+                        ErrorKind::Unavailable,
+                        codes::CORE_UNAVAILABLE,
+                        "Failed to read terminal screen from herdr-core.",
+                    ));
+                }
+            };
+            let reject_status = match (self.screen.read(&app, &screen_text), &reply) {
+                // Text into an open message field is a message; a key would only stand there.
+                (Some(InboxScreen::Open), QuickReply::Text(_)) => None,
+                (Some(InboxScreen::Open), _) => Some(ReplyStatus::Handled),
+                (Some(InboxScreen::Asks(prompt)), QuickReply::Key(key))
+                    if prompt_takes(&prompt, key) =>
+                {
+                    None
+                }
+                (Some(InboxScreen::Asks(prompt)), QuickReply::Keys(keys))
+                    if keys.iter().all(|key| prompt_takes(&prompt, key)) =>
+                {
+                    None
+                }
+                // Text and Enter would choose the row the cursor is on.
+                _ => Some(ReplyStatus::Unverifiable),
+            };
+            if let Some(status) = reject_status {
+                self.note_screen_read();
+                return Ok(Some(Reply {
+                    status,
+                    agent: agent_summary_of(projected, &request.reference),
+                    handler: self.handler_since(
+                        &request.reference.core_id,
+                        &request.reference.address,
+                        request.blocked_at,
+                    ),
+                }));
+            }
+        }
+
+        Ok(None)
+    }
+
+    /// Handles `InboxService/PreviewInbox` (ADR-0007 quick reply verification + trailing lines).
+    pub(super) async fn preview_inbox(
+        &self,
+        request: InboxRequest,
+    ) -> Result<Preview, DomainError> {
+        if request.reference.environment_id != self.agents.local_environment_id().await {
+            return Ok(Preview {
+                status: ReplyStatus::TerminalUnavailable,
                 tail: Vec::new(),
                 agent: None,
                 handler: None,
@@ -97,15 +241,15 @@ impl InboxService {
             tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh())
                 .await
                 .map_err(|_| {
-                    Trailer::error(
-                        StatusCode::Unavailable,
+                    DomainError::new(
+                        ErrorKind::Unavailable,
                         codes::CORE_UNAVAILABLE,
                         "Timed out reading Inbox from herdr-core.",
                     )
                 })?
         else {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
@@ -113,20 +257,20 @@ impl InboxService {
 
         let resolution = projected.resolve_request(&request);
         if resolution == InboxResolution::CoreUnavailable {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Target herdr-core instance is unavailable.",
             ));
         }
         if let Some(stale_status) = resolution_to_stale_status(&resolution) {
-            return Ok(PreviewInboxResponse {
-                status: stale_status as i32,
+            return Ok(Preview {
+                status: stale_status,
                 tail: Vec::new(),
                 agent: agent_summary_of(&projected, &request.reference),
                 handler: self.handler_since(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     request.blocked_at,
                 ),
                 permission: None,
@@ -142,9 +286,7 @@ impl InboxService {
             .filter(|app| self.screen.asks_silently(app))
             .map(ToOwned::to_owned);
 
-        let (tail, permission) = if let Some(session) =
-            sessions.get(request.reference.core_id.as_ref())
-        {
+        let (tail, permission) = if let Some(session) = sessions.get(&request.reference.core_id) {
             match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,
                 session.terminal_read(TerminalReadParams {
@@ -158,9 +300,7 @@ impl InboxService {
                 Ok(Ok(res)) => {
                     let parsed_permission = screen_only_app.as_deref().and_then(|app| {
                         match self.screen.read(app, &res.text) {
-                            Some(InboxScreen::Asks(prompt)) => {
-                                Some(permission_prompt_to_proto(&prompt))
-                            }
+                            Some(InboxScreen::Asks(prompt)) => Some(prompt),
                             _ => None,
                         }
                     });
@@ -184,8 +324,8 @@ impl InboxService {
             (Vec::new(), None)
         };
 
-        Ok(PreviewInboxResponse {
-            status: InboxRequestStatus::Current as i32,
+        Ok(Preview {
+            status: ReplyStatus::Current,
             tail,
             agent: agent_summary_of(&projected, &request.reference),
             handler: None,
@@ -194,87 +334,26 @@ impl InboxService {
     }
 
     /// Handles `InboxService/ReplyInbox` (ADR-0007 verified quick reply delivery).
-    pub async fn reply_inbox(
+    pub(super) async fn reply_inbox(
         &self,
-        req: ReplyInboxRequest,
-        session_id: &str,
+        request: InboxRequest,
+        input: ReplyInput,
+        session_id: &sigo_types::id::WorkbenchSession,
         ctx: &RpcContext,
-    ) -> Result<ReplyInboxResponse, Trailer> {
-        let holder = self.access.holder(session_id);
-        let Some(proto_request) = req.request else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Missing Inbox request.",
-            ));
-        };
-        let Some(request) = request_from_proto(proto_request) else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid Inbox request.",
-            ));
-        };
-        let Some(input) = req.input else {
-            return Err(Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Missing quick reply input.",
-            ));
-        };
-        let input_kind = InboxQuickReplyInputKind::try_from(input.kind)
-            .unwrap_or(InboxQuickReplyInputKind::Unspecified);
-        let reply = match input_kind {
-            InboxQuickReplyInputKind::Key => {
-                if !is_valid_quick_reply_key(&input.value) {
-                    return Err(Trailer::error(
-                        StatusCode::InvalidArgument,
-                        codes::INVALID_REQUEST,
-                        "Key is not in quick reply allowlist.",
-                    ));
-                }
-                QuickReply::Key(&input.value)
-            }
-            InboxQuickReplyInputKind::Text => {
-                if !is_valid_quick_reply_text(&input.value) {
-                    return Err(Trailer::error(
-                        StatusCode::InvalidArgument,
-                        codes::INVALID_REQUEST,
-                        "Text failed quick reply validation.",
-                    ));
-                }
-                QuickReply::Text(&input.value)
-            }
-            InboxQuickReplyInputKind::Keys => {
-                if !is_valid_quick_reply_keys(&input.keys) {
-                    return Err(Trailer::error(
-                        StatusCode::InvalidArgument,
-                        codes::INVALID_REQUEST,
-                        "Key sequence failed quick reply validation.",
-                    ));
-                }
-                QuickReply::Keys(&input.keys)
-            }
-            InboxQuickReplyInputKind::Unspecified => {
-                return Err(Trailer::error(
-                    StatusCode::InvalidArgument,
-                    codes::INVALID_REQUEST,
-                    "Unknown quick reply input kind.",
-                ));
-            }
-        };
-
-        if request.reference.environment_id.to_string() != self.agents.local_environment_id() {
-            return Ok(ReplyInboxResponse {
-                status: InboxRequestStatus::TerminalUnavailable as i32,
+    ) -> Result<Reply, DomainError> {
+        let holder = self.access.holder(session_id).await;
+        let reply = QuickReply::validate(&input)?;
+        if request.reference.environment_id != self.agents.local_environment_id().await {
+            return Ok(Reply {
+                status: ReplyStatus::TerminalUnavailable,
                 agent: None,
                 handler: None,
             });
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
-            return Err(Trailer::error(
-                StatusCode::Unauthenticated,
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
+            return Err(DomainError::new(
+                ErrorKind::Unauthenticated,
                 codes::SESSION_REQUIRED,
                 "Trusted device session required.",
             ));
@@ -282,10 +361,7 @@ impl InboxService {
 
         // Serialize concurrent replies targeting the same terminal so the first answer wins and
         // any losing racer sees the request already handled without sending duplicate keys.
-        let reply_lock = self.terminal_lock(
-            request.reference.core_id.as_ref(),
-            request.reference.address.as_ref(),
-        );
+        let reply_lock = self.terminal_lock(&request.reference.core_id, &request.reference.address);
         let _reply_guard = reply_lock.lock().await;
 
         // Record that this device is replying before sending input so the push loop will not send
@@ -296,15 +372,15 @@ impl InboxService {
             tokio::time::timeout(QUICK_REPLY_TIMEOUT, self.agents.read_inbox_fresh())
                 .await
                 .map_err(|_| {
-                    Trailer::error(
-                        StatusCode::Unavailable,
+                    DomainError::new(
+                        ErrorKind::Unavailable,
                         codes::CORE_UNAVAILABLE,
                         "Timed out reading Inbox from herdr-core.",
                     )
                 })?
         else {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
@@ -312,123 +388,53 @@ impl InboxService {
 
         let resolution = projected.resolve_request(&request);
         if resolution == InboxResolution::CoreUnavailable {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Target herdr-core instance is unavailable.",
             ));
         }
         if let Some(stale_status) = resolution_to_stale_status(&resolution) {
-            return Ok(ReplyInboxResponse {
-                status: stale_status as i32,
+            return Ok(Reply {
+                status: stale_status,
                 agent: agent_summary_of(&projected, &request.reference),
                 handler: self.handler_since(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     request.blocked_at,
                 ),
             });
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
-            return Err(Trailer::error(
-                StatusCode::Unauthenticated,
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
+            return Err(DomainError::new(
+                ErrorKind::Unauthenticated,
                 codes::SESSION_REQUIRED,
                 "Trusted device session required.",
             ));
         }
 
-        let Some(session) = sessions.get(request.reference.core_id.as_ref()) else {
-            return Err(Trailer::error(
-                StatusCode::Unavailable,
+        let Some(session) = sessions.get(&request.reference.core_id) else {
+            return Err(DomainError::new(
+                ErrorKind::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "Target herdr-core instance is unavailable.",
             ));
         };
 
-        // The screen of an agent Sigo knows is read right before the keys go out (ADR-0102), so that they never land on
-        // an update prompt, a sign-in, or a request that is no longer there.
-        let screen_app = projected
-            .inbox
-            .entries
-            .iter()
-            .find(|entry| entry.reference == request.reference)
-            .and_then(|entry| entry.agent.as_deref())
-            .filter(|app| self.screen.read(app, "").is_some())
-            .map(ToOwned::to_owned);
-        // Such an agent's request is answered once; plain terminals may keep getting Quick replies to the same one.
-        if screen_app.is_some()
-            && let Some(existing_handler) = self.answered_request_handler(
-                request.reference.core_id.as_ref(),
-                request.reference.address.as_ref(),
-                request.turn,
-                request.blocked_at,
-            )
+        if let Some(rejected) = self
+            .check_reply_screen(&projected, &request, session, reply)
+            .await?
         {
-            return Ok(ReplyInboxResponse {
-                status: InboxRequestStatus::Handled as i32,
-                agent: agent_summary_of(&projected, &request.reference),
-                handler: Some(existing_handler),
-            });
+            return Ok(rejected);
         }
-        if let Some(app) = screen_app {
-            let screen_text = match tokio::time::timeout(
-                QUICK_REPLY_TIMEOUT,
-                session.terminal_read(TerminalReadParams {
-                    caller: None,
-                    lines: Some(0),
-                    terminal: request.reference.address.to_string(),
-                }),
-            )
-            .await
-            {
-                Ok(Ok(read)) => read.text,
-                _ => {
-                    return Err(Trailer::error(
-                        StatusCode::Unavailable,
-                        codes::CORE_UNAVAILABLE,
-                        "Failed to read terminal screen from herdr-core.",
-                    ));
-                }
-            };
-            let reject_status = match (self.screen.read(&app, &screen_text), &reply) {
-                // Text into an open message field is a message; a key would only stand there.
-                (Some(InboxScreen::Open), QuickReply::Text(_)) => None,
-                (Some(InboxScreen::Open), _) => Some(InboxRequestStatus::Handled),
-                (Some(InboxScreen::Asks(prompt)), QuickReply::Key(key))
-                    if prompt_takes(&prompt, key) =>
-                {
-                    None
-                }
-                (Some(InboxScreen::Asks(prompt)), QuickReply::Keys(keys))
-                    if keys.iter().all(|key| prompt_takes(&prompt, key)) =>
-                {
-                    None
-                }
-                // Text and Enter would choose the row the cursor is on.
-                _ => Some(InboxRequestStatus::Unverifiable),
-            };
-            if let Some(status) = reject_status {
-                self.note_screen_read();
-                return Ok(ReplyInboxResponse {
-                    status: status as i32,
-                    agent: agent_summary_of(&projected, &request.reference),
-                    handler: self.handler_since(
-                        request.reference.core_id.as_ref(),
-                        request.reference.address.as_ref(),
-                        request.blocked_at,
-                    ),
-                });
-            }
-        }
-
         let recorded_input = match reply {
             QuickReply::Keys(_) => None,
             QuickReply::Key(_) | QuickReply::Text(_) => Some(input.clone()),
         };
         let previous_handler = self.record_handler(
-            request.reference.core_id.as_ref(),
-            request.reference.address.as_ref(),
+            &request.reference.core_id,
+            &request.reference.address,
             InboxHandlerRecord {
                 holder: holder.clone(),
                 at: self.config.now_ms(),
@@ -503,8 +509,8 @@ impl InboxService {
         let send_res = tokio::time::timeout(send_timeout, send_fut).await;
         match send_res {
             Err(_) => {
-                return Err(Trailer::error(
-                    StatusCode::DeadlineExceeded,
+                return Err(DomainError::new(
+                    ErrorKind::DeadlineExceeded,
                     codes::OUTCOME_UNKNOWN,
                     "Quick reply send timed out; outcome unknown.",
                 ));
@@ -512,16 +518,16 @@ impl InboxService {
             Ok(Err(err))
                 if err.is_write_outcome_unknown() || pressed.load(Ordering::Relaxed) > 0 =>
             {
-                return Err(Trailer::error(
-                    StatusCode::DeadlineExceeded,
+                return Err(DomainError::new(
+                    ErrorKind::DeadlineExceeded,
                     codes::OUTCOME_UNKNOWN,
                     "Quick reply write outcome is unknown.",
                 ));
             }
             Ok(Err(_)) => {
                 self.restore_handler(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     previous_handler,
                 );
                 if let Ok(Some((after, _))) =
@@ -529,26 +535,26 @@ impl InboxService {
                     && let Some(stale_status) =
                         resolution_to_stale_status(&after.resolve_request(&request))
                 {
-                    return Ok(ReplyInboxResponse {
-                        status: stale_status as i32,
+                    return Ok(Reply {
+                        status: stale_status,
                         agent: agent_summary_of(&after, &request.reference),
                         handler: self.handler_since(
-                            request.reference.core_id.as_ref(),
-                            request.reference.address.as_ref(),
+                            &request.reference.core_id,
+                            &request.reference.address,
                             request.blocked_at,
                         ),
                     });
                 }
-                return Err(Trailer::error(
-                    StatusCode::Unavailable,
+                return Err(DomainError::new(
+                    ErrorKind::Unavailable,
                     codes::CORE_UNAVAILABLE,
                     "Failed to send quick reply to herdr-core.",
                 ));
             }
             Ok(Ok(())) => {
                 self.record_answered_request(
-                    request.reference.core_id.as_ref(),
-                    request.reference.address.as_ref(),
+                    &request.reference.core_id,
+                    &request.reference.address,
                     (request.turn, request.blocked_at),
                     holder,
                     recorded_input,
@@ -556,9 +562,9 @@ impl InboxService {
             }
         }
 
-        if !self.access.is_authorized_workbench(session_id, ctx) {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
+        if !self.access.is_authorized_workbench(session_id, ctx).await {
+            return Err(DomainError::new(
+                ErrorKind::FailedPrecondition,
                 codes::SESSION_ENDED,
                 "Session ended after quick reply was sent.",
             ));
@@ -570,8 +576,8 @@ impl InboxService {
             .flatten()
             .and_then(|(after, _)| agent_summary_of(&after, &request.reference));
 
-        Ok(ReplyInboxResponse {
-            status: InboxRequestStatus::Sent as i32,
+        Ok(Reply {
+            status: ReplyStatus::Sent,
             agent: after_agent,
             handler: None,
         })

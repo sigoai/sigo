@@ -24,6 +24,7 @@ pub(crate) mod policy;
 mod scheme_handler;
 mod window_drag;
 
+use sigo_types::id::{AccountId, TabId};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -33,7 +34,9 @@ use dispatch2::DispatchQueue;
 use nsh_core::{FocusDirection, JsonValue};
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
 use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool};
-use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use nsh_platform_macos::objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use nsh_platform_macos::objc2_app_kit::{
     NSAutoresizingMaskOptions, NSEvent, NSEventModifierFlags, NSResponder, NSView,
 };
@@ -41,6 +44,7 @@ use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use tokio::sync::oneshot;
 
+use crate::appkit::ports::{Registration, WebSession};
 use crate::appkit::webkit::ensure_webkit_loaded;
 use crate::appkit::webview::bridge_script::{BRIDGE_HANDLER_NAME, build_bridge_user_script};
 use crate::appkit::webview::content_rules::compile_and_attach_content_rules;
@@ -55,12 +59,8 @@ use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
 use crate::appkit::webview::window_drag::{
     TITLE_ROW_ATTRIBUTE, WINDOW_DRAG_HANDLER_NAME, window_drag_script,
 };
-use crate::launch;
-use crate::page_zoom::{PageZoom, PageZoomLevel};
-#[cfg(feature = "automation")]
-use crate::state::ShellError;
-use crate::web_host::WebHostFailure;
-use crate::web_surface::{StoreWipe, WebSurfaceController};
+use sigo_web_surface_client::WebHostFailure;
+use sigo_web_surface_client::{PageZoom, PageZoomLevel};
 
 pub(crate) use dialog::picture_page;
 
@@ -251,6 +251,7 @@ define_class!(
     /// so the zoom keys arrive here. A key NSH does fire is routed in `DesktopShortcutsBootstrap`.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
+    #[ivars = Registration]
     #[name = "SigoDesktopWebHostView"]
     struct SigoWebHostView;
 
@@ -267,8 +268,8 @@ define_class!(
 );
 
 impl SigoWebHostView {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(());
+    fn new(mtm: MainThreadMarker, ports: Registration) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(ports);
         // SAFETY: Invokes `NSView`'s designated initializer.
         unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] }
     }
@@ -294,14 +295,7 @@ impl SigoWebHostView {
         {
             return false;
         }
-        // Shortcut Diagnostic only records the key, in the Settings window. The page must not get it
-        // either: WebKit sends a key that the page did not take through the app once more, and by
-        // then the recording may be over.
-        if crate::shortcuts_handle().is_ok_and(|shortcuts| shortcuts.snapshot().diagnostic_focused)
-        {
-            return true;
-        }
-        crate::web_surface_handles().is_ok_and(|(_, web_surface)| web_surface.zoom_page(zoom))
+        self.ivars().web().is_some_and(|port| port.zoom(zoom))
     }
 }
 
@@ -344,15 +338,10 @@ fn build_live_webview(
     state: &Rc<RefCell<SharedWebViewState>>,
     alive: &Rc<Cell<bool>>,
     generation: u64,
-    web_surface: &WebSurfaceController,
+    web_surface: &dyn WebSession,
 ) -> Result<(), WebHostFailure> {
-    let Some(origin_mode) = launch::current().web_origin.clone() else {
-        return Err(if cfg!(any(debug_assertions, feature = "automation")) {
-            WebHostFailure::OriginMissing
-        } else {
-            WebHostFailure::BundleMissing
-        });
-    };
+    let config = web_surface.configuration()?;
+    let origin_mode = config.origin;
     let target_url = initial_url("/", &origin_mode).ok_or(WebHostFailure::Unreachable)?;
     let mtm = MainThreadMarker::new().ok_or(WebHostFailure::Unreachable)?;
     if !ensure_webkit_loaded() {
@@ -361,34 +350,42 @@ fn build_live_webview(
     let config_cls = AnyClass::get(c"WKWebViewConfiguration").ok_or(WebHostFailure::Unreachable)?;
     let web_cls = AnyClass::get(c"WKWebView").ok_or(WebHostFailure::Unreachable)?;
 
-    // The controller owns the account and Service; the view is built from its current values.
-    let snapshot = web_surface.snapshot();
-    let account_id = snapshot.account_id;
-    let (props, container, cx) = {
+    let (props, container, cx, ports) = {
         let mut st = state.borrow_mut();
-        if !snapshot.service_origin.is_empty() {
-            st.props.service_origin = Some(snapshot.service_origin);
+        if !config.service.is_empty() {
+            st.props.service_origin = Some(config.service);
         }
-        st.props.page_zoom = web_surface.page_zoom();
-        (st.props.clone(), st.container.clone(), st.cx.clone())
+        st.props.page_zoom = config.zoom;
+        (
+            st.props.clone(),
+            st.container.clone(),
+            st.cx.clone(),
+            st.container.ivars().clone(),
+        )
     };
 
     let is_bundled = matches!(origin_mode, WebOriginMode::BundledScheme { .. });
     let scheme_handler = match &origin_mode {
         WebOriginMode::BundledScheme { root } => {
             let csp = build_csp(props.service_origin.as_deref());
-            Some(SigoSchemeHandler::new(mtm, root.clone(), csp))
+            Some(SigoSchemeHandler::new(
+                mtm,
+                root.clone(),
+                csp,
+                ports.clone(),
+            ))
         }
         WebOriginMode::DevOrigin(_) => None,
     };
 
-    let delegate = SigoWebDelegate::new(mtm, cx, origin_mode, generation);
+    let delegate = SigoWebDelegate::new(mtm, cx, origin_mode, generation, ports);
 
     // All WebKit configuration and WKWebView initialization happens on the AppKit main thread.
+    let store_uuid = config.store_uuid;
     // SAFETY: `+new` on WKWebViewConfiguration returns a retained configuration.
     let config: Retained<AnyObject> = unsafe { msg_send![config_cls, new] };
     // SAFETY: main thread, and `config` is a live WKWebViewConfiguration.
-    let store_uuid = unsafe { configure_website_data_store(&config, &account_id) };
+    let store_uuid = unsafe { configure_website_data_store(&config, store_uuid) };
 
     // SAFETY: `preferences` returns the configuration's retained WKPreferences.
     let preferences: Retained<AnyObject> = unsafe { msg_send![&config, preferences] };
@@ -482,7 +479,6 @@ fn build_live_webview(
     tracing::info!(
         url = %policy::url_for_log(&target_url),
         bundled = is_bundled,
-        account_id = %account_id,
         store_uuid = store_uuid.as_deref().unwrap_or("non-persistent"),
         "sigo.webview mounted long-lived WKWebView"
     );
@@ -498,7 +494,7 @@ fn build_live_webview(
         });
     }
 
-    web_surface.set_native_mounted(true);
+    web_surface.mounted(true);
     notify_surface_visibility(&web, props.visible);
 
     if is_bundled {
@@ -527,8 +523,8 @@ struct SigoWebViewComponent {
 }
 
 impl SigoWebViewComponent {
-    fn new(mtm: MainThreadMarker, cx: ComponentContext) -> Self {
-        let container = SigoWebHostView::new(mtm);
+    fn new(mtm: MainThreadMarker, cx: ComponentContext, ports: Registration) -> Self {
+        let container = SigoWebHostView::new(mtm, ports);
         container.setWantsLayer(true);
         container.setHidden(true);
 
@@ -571,9 +567,9 @@ impl SigoWebViewComponent {
                 .replace((Rc::clone(&state), Rc::clone(&alive)))
         });
         if replaced.is_some()
-            && let Ok((_, web_surface)) = crate::web_surface_handles()
+            && let Some(web_surface) = state.borrow().container.ivars().web()
         {
-            web_surface.on_host_unmounted();
+            web_surface.unmounted();
         }
 
         // Keep WebKit cold until a Web surface opens or an account-backed palette query arrives.
@@ -606,8 +602,8 @@ impl Drop for SigoWebViewComponent {
         if let Some(live) = self.state.borrow_mut().live.take() {
             live.teardown();
         }
-        if was_active && let Ok((_, web_surface)) = crate::web_surface_handles() {
-            web_surface.on_host_unmounted();
+        if was_active && let Some(web_surface) = self.state.borrow().container.ivars().web() {
+            web_surface.unmounted();
         }
     }
 }
@@ -678,9 +674,8 @@ impl NativeComponent for SigoWebViewComponent {
         if let Some((web, content_controller, props)) = live_place_update {
             update_place(&web, &content_controller, &props);
         }
-        if became_visible && let Ok((spawner, surface)) = crate::web_surface_handles() {
-            surface.demand_host();
-            spawner.spawn_tracked(async move { surface.focus_reported_page().await });
+        if became_visible && let Some(surface) = self.state.borrow().container.ivars().web() {
+            surface.focus(true);
         }
     }
 
@@ -696,15 +691,15 @@ impl NativeComponent for SigoWebViewComponent {
 }
 
 /// Registers the Sigo-owned `sigo.webview` native component with NSH's macOS backend.
-pub(crate) fn register(components: &Components) {
+pub(crate) fn register(components: &Components, ports: Registration) {
+    dialog::register(components, ports.clone());
     components.register(
         NAME,
-        Rc::new(|cx: ComponentContext| -> Box<dyn NativeComponent> {
+        Rc::new(move |cx: ComponentContext| -> Box<dyn NativeComponent> {
             let mtm = crate::appkit::require_main_thread();
-            Box::new(SigoWebViewComponent::new(mtm, cx))
+            Box::new(SigoWebViewComponent::new(mtm, cx, ports.clone()))
         }),
     );
-    dialog::register(components);
 }
 
 /// Reapplies native visibility after the document installs its bridge script.
@@ -918,7 +913,7 @@ pub(crate) async fn click_page(x: f64, y: f64) -> bool {
 
 /// Lets the active Web page veto a native close while it has edits to protect.
 pub(crate) async fn can_close_active_webview(
-    tab_id: String,
+    tab_id: TabId,
     is_current: impl FnOnce() -> bool + Send + 'static,
 ) -> bool {
     let (tx, rx) = oneshot::channel();
@@ -949,7 +944,7 @@ pub(crate) async fn can_close_active_webview(
         });
         let script = NSString::from_str(&format!(
             "window.dispatchEvent(new CustomEvent('sigo:before-close-web-surface', {{ cancelable: true, detail: {} }})) || window.confirm('Close this page and discard unsaved changes?')",
-            js_string_literal(&tab_id),
+            js_string_literal(tab_id.as_str()),
         ));
         // SAFETY: The retained Web view is on the AppKit main thread. WebKit copies the callback.
         unsafe {
@@ -965,9 +960,8 @@ pub(crate) async fn can_close_active_webview(
 /// `WKWebViewConfiguration` freezes. Storage can only be deleted once no view uses it.
 pub(crate) fn replace(
     build: Option<u64>,
-    wipe: Option<StoreWipe>,
-    web_surface: WebSurfaceController,
-    spawner: crate::runtime::RuntimeSpawner,
+    wipe: Option<(AccountId, String)>,
+    web_surface: Arc<dyn WebSession>,
 ) {
     DispatchQueue::main().exec_async(move || {
         let active = ACTIVE_WEBVIEW.with(|slot| slot.borrow().clone());
@@ -975,42 +969,40 @@ pub(crate) fn replace(
             let live = state.borrow_mut().live.take();
             if let Some(live) = live {
                 live.teardown();
-                web_surface.set_native_mounted(false);
+                web_surface.mounted(false);
             }
         }
-        let Some(StoreWipe {
-            account_id,
-            store_uuid,
-        }) = wipe
-        else {
-            build_current(build, &web_surface);
+        let Some((account_id, store_uuid)) = wipe else {
+            build_current(build, web_surface.as_ref());
             return;
         };
+        let retries = Arc::clone(&web_surface);
         let on_done = Arc::new(
-            move |account: String, uuid: String, removed: bool, _: Option<String>| {
+            move |account: AccountId, uuid: String, removed: bool, _: Option<String>| {
                 if removed {
-                    web_surface.record_store_wiped(account, uuid);
+                    web_surface.store_wiped(account, uuid);
                 }
-                let web_surface = web_surface.clone();
-                DispatchQueue::main().exec_async(move || build_current(build, &web_surface));
+                let web_surface = Arc::clone(&web_surface);
+                DispatchQueue::main()
+                    .exec_async(move || build_current(build, web_surface.as_ref()));
             },
         );
-        remove_data_store_with_retry(&spawner, account_id, store_uuid, 0, on_done);
+        remove_data_store_with_retry(&retries, account_id, store_uuid, 0, on_done);
     });
 }
 
 /// Builds the view for `generation` unless a newer one replaced it meanwhile.
-fn build_current(generation: Option<u64>, web_surface: &WebSurfaceController) {
-    let Some(generation) = generation.filter(|g| web_surface.is_current_host(*g)) else {
+fn build_current(generation: Option<u64>, web_surface: &dyn WebSession) {
+    let Some(generation) = generation.filter(|g| web_surface.current(*g)) else {
         return;
     };
     let Some((state, alive)) = ACTIVE_WEBVIEW.with(|slot| slot.borrow().clone()) else {
-        web_surface.on_host_unmounted();
+        web_surface.unmounted();
         return;
     };
     if let Err(reason) = build_live_webview(&state, &alive, generation, web_surface) {
         tracing::error!(?reason, "sigo.webview could not be built");
-        web_surface.on_load_failed(generation, reason);
+        web_surface.failed(generation, reason);
     }
 }
 
@@ -1065,8 +1057,14 @@ pub(crate) async fn native_page_zoom() -> Option<f64> {
 /// return value (supporting both sync expressions and Promises via `callAsyncJavaScript:`) for
 /// the `automation` seam.
 #[cfg(feature = "automation")]
-pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value, ShellError> {
-    let (tx, rx) = oneshot::channel::<Result<serde_json::Value, ShellError>>();
+pub(crate) enum EvalError {
+    Unmounted,
+    Failed(String),
+}
+
+#[cfg(feature = "automation")]
+pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value, EvalError> {
+    let (tx, rx) = oneshot::channel::<Result<serde_json::Value, EvalError>>();
 
     let async_body = format!(
         "try {{ const __v = await ({script}); return JSON.stringify({{ ok: true, value: __v === undefined ? null : __v }}); }} catch (e) {{ return JSON.stringify({{ ok: false, error: String(e && e.message ? e.message : e) }}); }}"
@@ -1085,7 +1083,7 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
             state.borrow().live.as_ref().map(|l| l.web.clone())
         });
         let Some(web) = web else {
-            let _ = tx.send(Err(ShellError::WebViewNotMounted));
+            let _ = tx.send(Err(EvalError::Unmounted));
             return;
         };
 
@@ -1097,7 +1095,7 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
             if !error.is_null() {
                 // SAFETY: Non-null NSError passed by WebKit completion handler.
                 let desc: Retained<NSString> = unsafe { msg_send![error, localizedDescription] };
-                let _ = sender.send(Err(ShellError::InvalidIntent(format!(
+                let _ = sender.send(Err(EvalError::Failed(format!(
                     "webview.eval failed: {desc}"
                 ))));
                 return;
@@ -1123,7 +1121,7 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
                             .and_then(serde_json::Value::as_str)
                             .unwrap_or("JavaScript evaluation failed")
                             .to_owned();
-                        let _ = sender.send(Err(ShellError::InvalidIntent(format!(
+                        let _ = sender.send(Err(EvalError::Failed(format!(
                             "webview.eval failed: {msg}"
                         ))));
                     }
@@ -1173,5 +1171,5 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
         }
     });
 
-    rx.await.unwrap_or(Err(ShellError::WebViewNotMounted))
+    rx.await.unwrap_or(Err(EvalError::Unmounted))
 }

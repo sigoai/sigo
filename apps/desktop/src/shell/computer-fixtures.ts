@@ -1,13 +1,14 @@
 import type { ComputerSnapshot, UpdaterSnapshot } from "sigo-native";
 
-export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
+export function makeFixtureComputerSnapshot(
+  corePhase: ComputerSnapshot["corePhase"] = "connected",
+): ComputerSnapshot {
   return {
     service: { kind: "running" },
     actionError: "",
     actionInFlight: false,
     daemonPid: 1234,
-    transportBannerVisible: false,
-    plannedRestartInFlight: false,
+    transport: "normal",
     corePhase,
     coreSocket: "~/.local/state/herdr/core.sock",
     coreSourceKind: "scanned",
@@ -18,14 +19,15 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
     degradedCount: 0,
     degradedSummary: "",
     degradedModules: [],
-    openAtLogin: false,
-    loginItemPolicy: "autoFollow",
-    loginItemIssue: "none",
-    startedHidden: false,
+    login: {
+      openAtLogin: false,
+      loginItemPolicy: "autoFollow",
+      loginItemIssue: "none",
+      startedHidden: false,
+    },
     windowOpen: true,
     trayStatus: corePhase === "connected" ? "Online" : "Offline",
     directoryEventCount: 1,
-    revision: 1,
   };
 }
 
@@ -42,13 +44,16 @@ export function makeFixtureUpdaterSnapshot(currentVersion = "0.4.0"): UpdaterSna
     errorMessage: "",
     autoCheck: true,
     dismissedVersion: "",
-    toastVisible: false,
-    bannerRequired: false,
-    restarting: false,
-    suppressConnectionNotices: false,
+    notices: {
+      toastVisible: false,
+      bannerRequired: false,
+    },
+    restart: {
+      restarting: false,
+      suppressConnectionNotices: false,
+    },
     menuLabel: "Check for Updates...",
     menuEnabled: true,
     disabled: false,
-    revision: 1,
   };
 }

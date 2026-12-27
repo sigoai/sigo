@@ -14,13 +14,13 @@ pub(crate) use helpers::*;
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 
+use crate::records::{BotConversationItem, BotSummary};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{SqliteStore, StoreError};
+use sigo_types::id::ModelId;
 
 use crate::presets::truncate_preview;
 use crate::store::{map_item_row, query_bot_by_id};
-use crate::tasks::store::apply_decision_answer_to_task_tx;
 use crate::turns::compaction::CompactionMirrorRecord;
 use crate::turns::provider::BrainMessage;
 use crate::turns::taint::{ToolEffect, compute_intent_hash, sha256_hex};
@@ -43,7 +43,7 @@ impl TurnStore {
 
 pub(crate) fn compute_cli_cursor_prefix_hash(
     adapter: &str,
-    model_id: &str,
+    model_id: &ModelId,
     system_prompt: &str,
     messages: &[BrainMessage],
 ) -> String {
@@ -52,7 +52,7 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
     hasher.update(b"sigo-cli-cursor-v1\0");
     hasher.update(adapter.as_bytes());
     hasher.update(b"\0");
-    hasher.update(model_id.trim().as_bytes());
+    hasher.update(model_id.as_str().trim().as_bytes());
     hasher.update(b"\0");
     hasher.update(sha256_hex(system_prompt.as_bytes()).as_bytes());
     hasher.update(b"\0");
@@ -60,7 +60,7 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
         hasher.update(msg.role.as_bytes());
         hasher.update(b"|");
         if let Some(ref call_id) = msg.tool_call_id {
-            hasher.update(call_id.as_bytes());
+            hasher.update(call_id.as_str().as_bytes());
         }
         hasher.update(b"|");
         if let Some(ref tool_name) = msg.tool_name {

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_store::SqliteStore;
-use sigo_types::id::{BotId, SkillId};
+use sigo_types::id::{BotId, SkillId, SkillVersionId};
 use sigo_types::time::{Clock, SystemClock, UnixMs};
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during skill work.
@@ -37,7 +37,7 @@ pub enum SkillRuntimeEvent {
         bot_id: BotId,
         skill_id: SkillId,
         slug: String,
-        version_id: String,
+        version_id: SkillVersionId,
         tainted: bool,
     },
 }

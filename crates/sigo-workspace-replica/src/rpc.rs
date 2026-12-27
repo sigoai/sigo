@@ -1,0 +1,297 @@
+//! Generated `sigo.workspaces.v1.WorkspaceReplicaService` implementation over the manager.
+
+use sigo_protocol::workspaces::v1::{
+    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
+    GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
+    ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
+    ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
+    SelectWorkspaceResponse, WorkspaceReplicaService,
+};
+use sigo_rpc::{RpcAuthorizer, Trailer};
+use sigo_types::error::DomainError;
+
+use crate::error::ReplicaError;
+use crate::manager::{
+    WorkspaceReplicaManager,
+    handlers::{Credential, WorkspaceQuery},
+};
+use crate::mutations::{ReplicaMutation, TaskFilters};
+use crate::proto::{
+    cache_to_proto, comment_to_proto, document_list_item_to_proto, document_to_proto,
+    project_context_to_proto, project_progress_to_proto, project_to_proto, status_to_proto,
+    task_to_proto, workspace_to_proto,
+};
+use crate::types::WorkspaceReplicaScope;
+use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
+use sigo_service_client::ServiceOrigin;
+use sigo_types::id::{AccountId, WorkspaceId};
+
+fn credential(value: Option<ReplicaScopeCredential>) -> Credential {
+    let value = value.unwrap_or_default();
+    Credential {
+        service: value.service,
+        token: value.token.into(),
+    }
+}
+
+fn query(
+    cred: Option<ReplicaScopeCredential>,
+    workspace_id: &str,
+) -> Result<WorkspaceQuery, Trailer> {
+    Ok(WorkspaceQuery {
+        credential: credential(cred),
+        workspace_id: workspace_id
+            .parse()
+            .map_err(|_| into_trailer(ReplicaError::unavailable_workspace()))?,
+    })
+}
+
+fn into_trailer(err: ReplicaError) -> Trailer {
+    DomainError::from(err).into()
+}
+
+/// Generated `WorkspaceReplicaService` implementation over a constructor-injected manager handle.
+pub struct WorkspaceReplicaRpc {
+    manager: WorkspaceReplicaManager,
+}
+
+impl WorkspaceReplicaRpc {
+    pub fn new(manager: WorkspaceReplicaManager) -> Self {
+        Self { manager }
+    }
+}
+
+impl<A> WorkspaceReplicaService<A> for WorkspaceReplicaRpc
+where
+    A: RpcAuthorizer,
+{
+    async fn catalog(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: CatalogRequest,
+    ) -> Result<CatalogResponse, Trailer> {
+        let snapshot = self
+            .manager
+            .handle_catalog(credential(request.credential))
+            .await
+            .map_err(into_trailer)?;
+        Ok(CatalogResponse {
+            workspaces: snapshot.workspaces.iter().map(workspace_to_proto).collect(),
+            has_default_id: snapshot.default_id.is_some(),
+            default_id: snapshot
+                .default_id
+                .map_or_else(String::new, WorkspaceId::into_inner),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn select_workspace(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: SelectWorkspaceRequest,
+    ) -> Result<SelectWorkspaceResponse, Trailer> {
+        self.manager
+            .handle_select_workspace(query(request.credential, &request.workspace_id)?)
+            .await
+            .map_err(into_trailer)?;
+        Ok(SelectWorkspaceResponse {})
+    }
+
+    async fn list_tasks(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ListTasksRequest,
+    ) -> Result<ListTasksResponse, Trailer> {
+        let filters = request.filters.unwrap_or_default();
+        let priority = filters.priority;
+        let filters = TaskFilters {
+            status: (!filters.status.is_empty()).then_some(filters.status),
+            priority: None,
+            owner: (!filters.owner.is_empty()).then_some(filters.owner),
+            search: (!filters.search.is_empty()).then_some(filters.search),
+        };
+        let snapshot = self
+            .manager
+            .handle_list_tasks(
+                query(request.credential, &request.workspace_id)?,
+                filters,
+                priority,
+            )
+            .await
+            .map_err(into_trailer)?;
+        Ok(ListTasksResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            tasks: snapshot.tasks.iter().map(task_to_proto).collect(),
+            statuses: snapshot.statuses.iter().map(status_to_proto).collect(),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn get_task(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: GetTaskRequest,
+    ) -> Result<GetTaskResponse, Trailer> {
+        let snapshot = self
+            .manager
+            .handle_get_task(
+                query(request.credential, &request.workspace_id)?,
+                request.has_number.then_some(request.number),
+                (!request.task_id.is_empty())
+                    .then(|| request.task_id.parse())
+                    .transpose()
+                    .map_err(|_| ReplicaError::usage("Invalid Task ID.")),
+            )
+            .await
+            .map_err(into_trailer)?;
+        Ok(GetTaskResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            task: Some(task_to_proto(&snapshot.task)),
+            status: snapshot.status.as_ref().map(status_to_proto),
+            comments: snapshot.comments.iter().map(comment_to_proto).collect(),
+            project: snapshot.project.as_ref().map(project_context_to_proto),
+            content_trust: snapshot.content_trust,
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn list_documents(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ListDocumentsRequest,
+    ) -> Result<ListDocumentsResponse, Trailer> {
+        let snapshot = self
+            .manager
+            .handle_list_documents(query(request.credential, &request.workspace_id)?)
+            .await
+            .map_err(into_trailer)?;
+        Ok(ListDocumentsResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            documents: snapshot
+                .documents
+                .iter()
+                .map(document_list_item_to_proto)
+                .collect(),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn get_document(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: GetDocumentRequest,
+    ) -> Result<GetDocumentResponse, Trailer> {
+        let snapshot =
+            self.manager
+                .handle_get_document(
+                    query(request.credential, &request.workspace_id)?,
+                    uuid::Uuid::parse_str(&request.document_id)
+                        .map_err(|_| ReplicaError::usage("No Document matches that reference."))
+                        .and_then(|_| {
+                            request.document_id.parse().map_err(|_| {
+                                ReplicaError::usage("No Document matches that reference.")
+                            })
+                        }),
+                )
+                .await
+                .map_err(into_trailer)?;
+        Ok(GetDocumentResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            document: Some(document_to_proto(&snapshot.document)),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn list_projects(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ListProjectsRequest,
+    ) -> Result<ListProjectsResponse, Trailer> {
+        let snapshot = self
+            .manager
+            .handle_list_projects(query(request.credential, &request.workspace_id)?)
+            .await
+            .map_err(into_trailer)?;
+        Ok(ListProjectsResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            projects: snapshot.projects.iter().map(project_to_proto).collect(),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn get_project(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: GetProjectRequest,
+    ) -> Result<GetProjectResponse, Trailer> {
+        let snapshot = self
+            .manager
+            .handle_get_project(
+                query(request.credential, &request.workspace_id)?,
+                request.reference,
+            )
+            .await
+            .map_err(into_trailer)?;
+        Ok(GetProjectResponse {
+            workspace: Some(workspace_to_proto(&snapshot.workspace)),
+            project: Some(project_to_proto(&snapshot.project)),
+            progress: Some(project_progress_to_proto(snapshot.progress)),
+            cache: Some(cache_to_proto(snapshot.cache)),
+        })
+    }
+
+    async fn mutate(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: MutateRequest,
+    ) -> Result<MutateResponse, Trailer> {
+        let query = query(request.credential, &request.workspace_id)?;
+        let mutation = serde_json::from_str(&request.payload_json)
+            .map_err(|_| ReplicaError::usage("Invalid mutation payload JSON."))
+            .and_then(|payload| {
+                Ok(ReplicaMutation {
+                    mutation_id: request
+                        .mutation_id
+                        .parse()
+                        .map_err(|_| ReplicaError::usage("Invalid mutation ID."))?,
+                    mutation_type: request.mutation_type,
+                    payload,
+                })
+            });
+        let result = self
+            .manager
+            .handle_mutate(query, mutation, request.wait)
+            .await
+            .map_err(into_trailer)?;
+        Ok(MutateResponse {
+            mutation_id: request.mutation_id,
+            queued: result.is_none(),
+            result_json: result.map_or_else(String::new, |result| {
+                serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned())
+            }),
+        })
+    }
+
+    async fn forget(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ForgetRequest,
+    ) -> Result<ForgetResponse, Trailer> {
+        let origin = ServiceOrigin::parse(&request.service)
+            .map_err(|_| into_trailer(ReplicaError::usage("Invalid Service origin.")))?;
+        if request.account_id.is_empty() || request.receipt_id.is_empty() {
+            return Err(into_trailer(ReplicaError::usage("Invalid forget scope.")));
+        }
+        let invalid = |_| into_trailer(ReplicaError::usage("Invalid forget scope."));
+        let scope = WorkspaceReplicaScope {
+            service: origin.as_str().to_owned(),
+            account_id: AccountId::try_from(request.account_id).map_err(invalid)?,
+            receipt_id: Some(request.receipt_id.parse().map_err(invalid)?),
+        };
+        self.manager
+            .handle_forget(scope)
+            .await
+            .map_err(into_trailer)?;
+        Ok(ForgetResponse {})
+    }
+}

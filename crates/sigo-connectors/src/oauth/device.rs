@@ -54,7 +54,11 @@ pub(crate) async fn request_device_code(
     service: &DeviceSignIn,
 ) -> Result<DeviceCode, OAuthError> {
     let reply = http
-        .post_form(&service.code_url, &[("client_id", service.client_id)], None)
+        .post_form(
+            &service.code_url,
+            &[("client_id", service.client_id.as_str())],
+            None,
+        )
         .await?;
     if reply.is_refused() {
         return Err(OAuthError::from_reply(&reply));
@@ -76,7 +80,7 @@ pub(crate) async fn request_device_code(
                 revocation_endpoint: None,
                 resource: None,
                 client: OAuthClient {
-                    client_id: service.client_id.to_owned(),
+                    client_id: service.client_id.clone(),
                     auth: ClientAuth::None,
                 },
             },

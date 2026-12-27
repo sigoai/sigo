@@ -1,4 +1,4 @@
-//! Keeping a sign-in alive, and ending it (ADR-0107).
+//! Keeping a sign-in alive, and ending it (ADR-0110).
 //!
 //! A credential is refreshed before it runs out, and once more when the service answers `401`. Only
 //! the service ends a sign-in: with `invalid_grant`, or with a `401` that no refresh cures. A request
@@ -16,14 +16,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sigo_types::id::ConnectionId;
 use sigo_types::sync::MutexExt;
 
 use super::{
-    ConnectionKind, ConnectionView, ConnectorHttpError, ConnectorStoreError,
-    ConnectorsServiceState, DisconnectConnectorRequest, DisconnectConnectorResponse,
-    ManualRevocation, SecretString, StatusCode, StoredConnectionSecret, Trailer,
-    UNREADABLE_CREDENTIAL, auth_failed, codes, connection_not_found, internal_err, invalid_request,
-    is_valid_id, map_http_err,
+    ConnectionKind, ConnectorHttpError, ConnectorStoreError, ConnectorsError,
+    ConnectorsServiceState, SecretString, StoredConnection, StoredConnectionSecret, StoredGrant,
+    UNREADABLE_CREDENTIAL,
 };
 use crate::oauth::{OAuthError, refresh, revoke};
 use crate::policy::sign_in_expired;
@@ -36,6 +35,21 @@ const REFRESH_AHEAD_MS: i64 = 60 * 1000;
 /// The owner waits this long to read whether the service ended a sign-in.
 const REVOCATION_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A connection that was deleted.
+pub(crate) struct Disconnected {
+    pub connection_id: ConnectionId,
+    /// What the Bots that used it could do.
+    pub ended_grants: Vec<StoredGrant>,
+    /// Set when the service may still take the old sign-in.
+    pub manual_revocation: Option<ManualRevocation>,
+}
+
+/// What the owner can do at the service itself.
+pub(crate) struct ManualRevocation {
+    pub message: String,
+    pub url: Option<String>,
+}
+
 /// Why a request could not be made with the sign-in of a connection.
 #[derive(Debug)]
 pub(super) enum SignedInError {
@@ -47,26 +61,24 @@ pub(super) enum SignedInError {
     NotRefreshed(String),
     /// The server got the request and failed, or could not be reached.
     Http(ConnectorHttpError),
-    Internal(Trailer),
+    Internal(ConnectorsError),
 }
 
 impl SignedInError {
-    pub(super) fn into_trailer(self, connection_id: &str) -> Trailer {
+    pub(super) fn for_connection(self, connection_id: &ConnectionId) -> ConnectorsError {
         match self {
-            Self::NotFound => connection_not_found(connection_id),
-            Self::Ended(reason) => auth_failed(reason),
-            Self::NotRefreshed(reason) => {
-                Trailer::error(StatusCode::Unavailable, codes::UPSTREAM_ERROR, reason)
-            }
-            Self::Http(error) => map_http_err(error),
-            Self::Internal(trailer) => trailer,
+            Self::NotFound => ConnectorsError::ConnectionNotFound(connection_id.clone()),
+            Self::Ended(reason) => ConnectorsError::AuthFailed(reason),
+            Self::NotRefreshed(reason) => ConnectorsError::NotRefreshed(reason),
+            Self::Http(error) => error.into(),
+            Self::Internal(error) => error,
         }
     }
 }
 
-impl From<Trailer> for SignedInError {
-    fn from(trailer: Trailer) -> Self {
-        Self::Internal(trailer)
+impl From<ConnectorsError> for SignedInError {
+    fn from(error: ConnectorsError) -> Self {
+        Self::Internal(error)
     }
 }
 
@@ -80,7 +92,13 @@ enum NoRefresh {
     /// The credential may still work.
     NotPossible,
     Unavailable(String),
-    Internal(String),
+    Internal(Arc<ConnectorsError>),
+}
+
+impl<E: Into<ConnectorsError>> From<E> for NoRefresh {
+    fn from(error: E) -> Self {
+        Self::Internal(Arc::new(error.into()))
+    }
 }
 
 impl From<NoRefresh> for SignedInError {
@@ -89,8 +107,10 @@ impl From<NoRefresh> for SignedInError {
             NoRefresh::NotFound => Self::NotFound,
             NoRefresh::Ended(reason) => Self::Ended(reason),
             NoRefresh::Unavailable(reason) => Self::NotRefreshed(reason),
-            NoRefresh::NotPossible => Self::Internal(internal_err("no refresh is possible")),
-            NoRefresh::Internal(message) => Self::Internal(internal_err(message)),
+            NoRefresh::NotPossible => {
+                Self::Internal(ConnectorsError::Internal("no refresh is possible"))
+            }
+            NoRefresh::Internal(error) => Self::Internal(ConnectorsError::Refresh(error)),
         }
     }
 }
@@ -113,12 +133,12 @@ struct LastRefresh {
 
 /// The gates of every connection that was refreshed or disconnected since the Runtime started.
 #[derive(Clone, Default)]
-pub(super) struct Gates(Arc<Mutex<HashMap<String, Arc<Gate>>>>);
+pub(super) struct Gates(Arc<Mutex<HashMap<ConnectionId, Arc<Gate>>>>);
 
 impl Gates {
-    fn of(&self, connection_id: &str) -> Arc<Gate> {
+    fn of(&self, connection_id: &ConnectionId) -> Arc<Gate> {
         let mut gates = self.0.lock_unpoisoned();
-        Arc::clone(gates.entry(connection_id.to_owned()).or_default())
+        Arc::clone(gates.entry(connection_id.clone()).or_default())
     }
 }
 
@@ -134,33 +154,33 @@ impl Credential {
 
 impl ConnectorsServiceState {
     /// The stored credential. One that cannot be read ends the sign-in.
-    async fn stored_credential(&self, connection_id: &str) -> Result<Credential, NoRefresh> {
-        let id = connection_id.to_owned();
-        let now_ms = self.clock.now().0;
-        let stored = self
-            .on_store(move |store| match store.credential(&id) {
-                Ok(Some(credential)) => Ok(Ok(credential)),
-                Ok(None) => Ok(Err(NoRefresh::NotFound)),
-                Err(ConnectorStoreError::CorruptedCredential) => {
-                    store.quarantine_unreadable_connections(now_ms)?;
-                    Ok(Err(NoRefresh::Ended(UNREADABLE_CREDENTIAL.to_owned())))
-                }
-                Err(error) => Err(error),
-            })
-            .await;
-        stored.unwrap_or_else(|trailer| Err(NoRefresh::Internal(trailer.message)))
+    async fn stored_credential(
+        &self,
+        connection_id: &ConnectionId,
+    ) -> Result<Credential, NoRefresh> {
+        match self.store.credential(connection_id).await {
+            Ok(Some(credential)) => Ok(credential),
+            Ok(None) => Err(NoRefresh::NotFound),
+            Err(ConnectorStoreError::CorruptedCredential) => {
+                self.store
+                    .quarantine_unreadable_connections(self.clock.now().0)
+                    .await?;
+                Err(NoRefresh::Ended(UNREADABLE_CREDENTIAL.to_owned()))
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Sends a request to the server of a connection with its token, refreshed when needed.
     pub(super) async fn signed_in<T, Sent>(
         &self,
-        connection: &ConnectionView,
+        connection: &StoredConnection,
         send: impl Fn(Option<SecretString>) -> Sent,
     ) -> Result<T, SignedInError>
     where
         Sent: Future<Output = Result<T, ConnectorHttpError>>,
     {
-        let id = connection.id.as_str();
+        let id = &connection.id;
         let mut credential = self.usable_credential(connection).await?;
         let mut refreshed = false;
         loop {
@@ -195,7 +215,7 @@ impl ConnectorsServiceState {
     /// The stored credential, refreshed first when it is about to run out.
     async fn usable_credential(
         &self,
-        connection: &ConnectionView,
+        connection: &StoredConnection,
     ) -> Result<Credential, SignedInError> {
         let credential = self.stored_credential(&connection.id).await?;
         let now_ms = self.clock.now().0;
@@ -216,7 +236,7 @@ impl ConnectorsServiceState {
     /// service may have ended the old credential already.
     async fn refresh_credential(
         &self,
-        connection: &ConnectionView,
+        connection: &StoredConnection,
         used: &Credential,
     ) -> Result<Credential, NoRefresh> {
         let gate = self.gates.of(&connection.id);
@@ -246,13 +266,13 @@ impl ConnectorsServiceState {
                 result
             })
             .await
-            .unwrap_or_else(|error| Err(NoRefresh::Internal(error.to_string())))
+            .unwrap_or_else(|error| Err(error.into()))
     }
 
     /// Runs one refresh. The caller holds the gate.
     async fn refresh_stored(
         &self,
-        connection: &ConnectionView,
+        connection: &StoredConnection,
         stored: Credential,
         unsaved: &mut Option<StoredConnectionSecret>,
     ) -> Result<Credential, NoRefresh> {
@@ -264,9 +284,7 @@ impl ConnectorsServiceState {
             Ok(tokens) => tokens,
             Err(error) if error.is_sign_in_gone() => {
                 let reason = sign_in_expired(&self.service_name(connection));
-                self.record_end(&connection.id, &revision, &reason)
-                    .await
-                    .map_err(|trailer| NoRefresh::Internal(trailer.message))?;
+                self.record_end(&connection.id, &revision, &reason).await?;
                 return Err(NoRefresh::Ended(reason));
             }
             Err(error) if error.is_unknown_client() => return Err(NoRefresh::NotPossible),
@@ -289,12 +307,11 @@ impl ConnectorsServiceState {
             bearer_token: None,
             oauth: Some(session),
         };
-        let id = connection.id.clone();
         let brought = renewed.clone();
         let saved = self
-            .on_store(move |store| store.replace_credential(&id, &revision, renewed, tokens.scopes))
-            .await
-            .map_err(|trailer| NoRefresh::Internal(trailer.message))?;
+            .store
+            .replace_credential(&connection.id, &revision, renewed, tokens.scopes)
+            .await?;
         if let Some(credential) = saved {
             return Ok(credential);
         }
@@ -309,9 +326,9 @@ impl ConnectorsServiceState {
     /// Ends the sign-in after the service refused `credential` for good, and says so.
     async fn end_sign_in(
         &self,
-        connection: &ConnectionView,
+        connection: &StoredConnection,
         credential: &Credential,
-    ) -> Result<String, Trailer> {
+    ) -> Result<String, ConnectorsError> {
         let reason = sign_in_expired(&self.service_name(connection));
         self.record_end(&connection.id, &credential.revision, &reason)
             .await?;
@@ -320,14 +337,13 @@ impl ConnectorsServiceState {
 
     async fn record_end(
         &self,
-        connection_id: &str,
+        connection_id: &ConnectionId,
         refused: &CredentialRevision,
         reason: &str,
-    ) -> Result<(), Trailer> {
-        let (id, refused, reason) = (connection_id.to_owned(), refused.clone(), reason.to_owned());
-        let now_ms = self.clock.now().0;
+    ) -> Result<(), ConnectorsError> {
         let ended = self
-            .on_store(move |store| store.end_sign_in(&id, &refused, &reason, now_ms))
+            .store
+            .end_sign_in(connection_id, refused, reason, self.clock.now().0)
             .await?;
         if ended {
             self.notify_changed();
@@ -336,23 +352,19 @@ impl ConnectorsServiceState {
     }
 
     /// Deletes a connection from the computer, then asks its service to end the sign-in.
-    pub async fn disconnect(
+    pub(crate) async fn disconnect(
         &self,
-        req: DisconnectConnectorRequest,
-    ) -> Result<DisconnectConnectorResponse, Trailer> {
-        let id = req.connection_id;
-        if !is_valid_id(&id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
-        let key = id.clone();
+        connection_id: ConnectionId,
+    ) -> Result<Disconnected, ConnectorsError> {
         let RemovedConnection {
             connection,
             secret,
             ended_grants,
         } = self
-            .on_store(move |store| store.delete_connection(&key))
+            .store
+            .delete_connection(&connection_id)
             .await?
-            .ok_or_else(|| connection_not_found(&id))?;
+            .ok_or_else(|| ConnectorsError::ConnectionNotFound(connection_id.clone()))?;
         self.notify_changed();
 
         let state = self.clone();
@@ -366,8 +378,8 @@ impl ConnectorsServiceState {
             Ok(Ok(manual_revocation)) => manual_revocation,
             _ => Some(self.not_confirmed(&connection)),
         };
-        Ok(DisconnectConnectorResponse {
-            connection_id: id,
+        Ok(Disconnected {
+            connection_id,
             ended_grants,
             manual_revocation,
         })
@@ -377,7 +389,7 @@ impl ConnectorsServiceState {
     /// did not confirm.
     async fn revoke_sign_in(
         &self,
-        connection: &ConnectionView,
+        connection: &StoredConnection,
         secret: Option<StoredConnectionSecret>,
     ) -> Option<ManualRevocation> {
         // A refresh that runs ends first: what it brings is what is left to revoke then.
@@ -424,7 +436,7 @@ impl ConnectorsServiceState {
         confirmed.err().map(|_| self.not_confirmed(connection))
     }
 
-    fn not_confirmed(&self, connection: &ConnectionView) -> ManualRevocation {
+    fn not_confirmed(&self, connection: &StoredConnection) -> ManualRevocation {
         let service = self.service_name(connection);
         self.by_hand(
             connection,
@@ -433,9 +445,12 @@ impl ConnectorsServiceState {
     }
 
     /// Where the owner ends a sign-in without Sigo. `why` leads up to it.
-    fn by_hand(&self, connection: &ConnectionView, why: &str) -> ManualRevocation {
+    fn by_hand(&self, connection: &StoredConnection, why: &str) -> ManualRevocation {
         let page = (connection.kind == ConnectionKind::Catalog.as_str())
-            .then(|| self.catalog_entry(&connection.connector_id)?.manage_url)
+            .then(|| {
+                self.catalog_entry(connection.connector_id.as_str())?
+                    .manage_url
+            })
             .flatten();
         ManualRevocation {
             message: format!(

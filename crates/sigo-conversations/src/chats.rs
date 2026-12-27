@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::ChatTerminal;
 use sigo_platform::fs_watch::{
     FsEvent, FsEventSink, FsWatch, FsWatcherBackend as _, SystemFsWatcher, WatchScope,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
@@ -43,10 +43,10 @@ pub struct Chats {
 
 type Shown = Option<Arc<Snapshot>>;
 /// The core and the terminal.
-type Address = (String, String);
+type Address = (sigo_types::id::CoreId, sigo_types::id::TerminalId);
 
 pub(crate) struct Chat {
-    terminal: TerminalRef,
+    terminal: ChatTerminal,
     /// Held during an action, so nobody sees a state from the middle of it.
     session: tokio::sync::Mutex<Session>,
     shown: watch::Sender<Shown>,
@@ -126,7 +126,8 @@ impl Chats {
                 port,
                 paths,
                 queries: Queries::new(tasks.clone(), stops.clone()),
-                lists: Lists::new(tasks.clone()),
+                lists: Lists::new(tasks.clone(), stops.clone()),
+                readers: crate::worker::Readers::new(tasks.clone(), stops.clone()),
             }),
             inbox,
             access,
@@ -137,7 +138,7 @@ impl Chats {
         }
     }
 
-    pub(crate) fn lease(&self, terminal: &TerminalRef) -> Lease {
+    pub(crate) fn lease(&self, terminal: &ChatTerminal) -> Lease {
         let key = (terminal.core_id.clone(), terminal.terminal_id.clone());
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(chat) = open.chats.get(&key) {
@@ -168,7 +169,7 @@ impl Chats {
         }
     }
 
-    pub(crate) fn view(&self, terminal: &TerminalRef, rows: u32) -> View {
+    pub(crate) fn view(&self, terminal: &ChatTerminal, rows: u32) -> View {
         let Lease { chat, shown } = self.lease(terminal);
         let with_rows = (rows > 0).then(|| {
             let open = chat.views.subscribe();
@@ -199,7 +200,7 @@ impl Chats {
         *last = now;
         let (host, facts) = (Arc::clone(&self.host), facts.clone());
         self.tasks.spawn(async move {
-            host.commands_of(facts).await;
+            let _ = host.commands_of(facts).await;
         });
     }
 
@@ -225,7 +226,9 @@ impl Chats {
 
     /// Looks whenever something changed, for as long as anybody watches.
     async fn read(self, key: Address, chat: Arc<Chat>) {
-        let (done, mut late) = mpsc::unbounded_channel::<Late>();
+        // A burst of completed reads waits outside the session lock. Closing the reader
+        // releases blocked senders, and only an enqueued result wakes the reader.
+        let (done, mut late) = mpsc::channel::<Late>(8);
         let mut files = Files::default();
         let mut listed_for = None;
         let mut reports = self.host.port.changes(&chat.terminal).await;
@@ -250,9 +253,15 @@ impl Chats {
             for work in work {
                 let (done, host, wake) =
                     (done.clone(), Arc::clone(&self.host), Arc::clone(&chat.wake));
-                self.tasks.spawn_blocking(move || {
+                self.tasks.spawn(async move {
+                    let readers = host.readers.clone();
+                    let result = readers
+                        .read(move |stops| work.run(&host.paths, stops))
+                        .await;
                     // The reader is gone when nobody watches any more.
-                    if done.send(work.run(&host.paths)).is_ok() {
+                    if let Some(late) = result
+                        && done.send(late).await.is_ok()
+                    {
                         wake.notify_one();
                     }
                 });

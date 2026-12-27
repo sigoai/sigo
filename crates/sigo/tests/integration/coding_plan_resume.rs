@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sigo_connectors::test_support::{FakeService, FakeTool};
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, CompactBotContextRequest, CompactBotContextResponse, CreateBotRequest,
@@ -217,7 +217,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 2,
+                        protocol_version: 3,
                     },
                     RpcCallOptions::default(),
                 )
@@ -1493,7 +1493,7 @@ exit 1
                 bots_service::methods::GET_BOT,
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 2,
+                    protocol_version: 3,
                 },
                 RpcCallOptions::default(),
             )

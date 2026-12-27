@@ -30,6 +30,9 @@ pub enum AccountError {
     #[error("keychain error: {0}")]
     Keychain(String),
 
+    #[error("keychain error: {0}")]
+    KeychainFailure(#[source] sigo_platform::keychain::KeychainError),
+
     /// The system browser could not be opened or the URL scheme was rejected.
     #[error("external browser error: {0}")]
     ExternalBrowser(String),
@@ -59,6 +62,8 @@ pub enum AccountError {
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum BridgeDecodeError {
     /// Failed to decode incoming protobuf frame bytes.
+    #[error("invalid desktop bridge protobuf frame: {0}")]
+    Decode(#[source] prost::DecodeError),
     #[error("invalid desktop bridge protobuf frame: {0}")]
     InvalidFrame(String),
     /// The frame carries a payload that native no longer accepts.

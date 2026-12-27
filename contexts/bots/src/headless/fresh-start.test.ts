@@ -47,11 +47,6 @@ describe("what a fresh start waits for", () => {
     expect(freshStartWait({ ...idle, decisionCards: [guardrail()] }, true)).toBe("deciding");
     expect(freshStartWait({ ...idle, activeTurn: turn }, false)).toBe("offline");
   });
-
-  test("not the request of a task, which runs on its own", () => {
-    const ofTask = guardrail({ taskId: "task_1" });
-    expect(freshStartWait({ ...idle, decisionCards: [ofTask] }, true)).toBeNull();
-  });
 });
 
 test("a refused fresh start is told apart by its code, never by its message", () => {

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -6,16 +7,17 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { createBot, createBotTask, updateBotTask } from "../../contexts/bots/src/client.ts";
+import { acceptDelivery, createBot, updateBot } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { seedFailedTask, seedPresentedTask } from "./bot-store-seed.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
-// Bot tasks in the sidebar and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
+// What waits on Local Tasks in the sidebar and in Next (SIGO-1203), through a real click on the shell, the Next menu item, a
 // real isolated core, and the Host daemon's own Bot store.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -34,7 +36,7 @@ const sidebarSchema = z.object({
       group: z.string(),
       target: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("terminal"), terminalId: z.string() }),
-        z.object({ kind: z.literal("botTask"), botId: z.string(), taskId: z.string() }),
+        z.object({ kind: z.literal("localTask"), botId: z.string(), taskId: z.string() }),
       ]),
     }),
   ),
@@ -49,7 +51,7 @@ function sigoBinary(): string | undefined {
   }
 }
 
-test.describe("native NSH desktop Bot tasks @desktop-native", () => {
+test.describe("native NSH desktop Local Tasks @desktop-native", () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
@@ -73,7 +75,7 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
     root = undefined;
   });
 
-  test("opening a Bot task shows its Bot and clears it from Done, and Next reaches Bots and agents", async () => {
+  test("a Task that waits opens its card, leaves when it is answered, and Next reaches Bots and agents", async () => {
     test.setTimeout(150_000);
     const sigoBin = sigoBinary();
     test.skip(!sigoBin || !hc, "Requires compiled sigo daemon and SIGO_TEST_HC.");
@@ -133,83 +135,61 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
       };
     };
 
-    const { bot, finished, waiting } = await withLocalDaemon(
-      join(root, "state"),
-      async ({ rpc }) => {
-        const { bot } = await createBot(rpc, {
-          name: "Iris",
-          preset: "blank",
-          avatar: { seed: 5, tone: 5 },
-        });
-        const add = async (title: string, status: "done" | "in_progress") => {
-          const { task } = await createBotTask(rpc, { botId: bot.id, title, startSession: false });
-          await updateBotTask(rpc, {
-            botId: bot.id,
-            taskId: task.id,
-            action: "set_status",
-            status,
-          });
-          return task;
-        };
-        const finished = await add("Weekly report", "done");
-        return {
-          bot,
-          finished,
-          waiting: await add("Approve the release", "in_progress"),
-        };
-      },
+    const state = join(root, "state");
+    const bot = await withLocalDaemon(
+      state,
+      async ({ rpc }) =>
+        (await createBot(rpc, { name: "Iris", preset: "blank", avatar: { seed: 5, tone: 5 } })).bot,
     );
-    const botPage = { page: `/?bot=${bot.id}&env=${bot.environmentId}`, peek: null };
-
-    // Opening the finished task shows its Bot, never a peek, and the row leaves Done.
-    await expect
-      .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
-      .toEqual(["Done", "In progress"]);
-    await click(`sidebar-row-agent:botTask:${bot.environmentId}:${bot.id}:${finished.id}`);
-    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
-    await expect
-      .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
-      .toEqual(["In progress"]);
-
-    // The sidebar row of the Bot does the same for a result that finished meanwhile.
-    await client.webviewHide();
-    await expect.poll(mainArea).toEqual({ page: null, peek: null });
-    await withLocalDaemon(join(root, "state"), async ({ rpc }) => {
-      const { task } = await createBotTask(rpc, {
-        botId: bot.id,
-        title: "Monthly report",
-        startSession: false,
-      });
-      await updateBotTask(rpc, {
-        botId: bot.id,
-        taskId: task.id,
-        action: "set_status",
-        status: "done",
-      });
+    const review = seedPresentedTask(state, {
+      botId: bot.id,
+      title: "Weekly report",
+      summary: "The report is written",
     });
-    await expect
-      .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
-      .toEqual(["Done", "In progress"]);
-    await click(`sidebar-row-bot:${bot.id}`);
-    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
-    await expect
-      .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
-      .toEqual(["In progress"]);
+    // The Tasks are written beside the Host daemon, so something it does itself has to tell its clients.
+    const tellClients = () =>
+      withLocalDaemon(state, ({ rpc }) =>
+        updateBot(rpc, { botId: bot.id, action: "rename", name: "Iris" }),
+      );
+    await tellClients();
+    const cardOf = (task: string) => ({
+      page: `/?bot=${bot.id}&env=${bot.environmentId}&task=${task}`,
+      peek: null,
+    });
+    const groups = async () => (await sidebar()).entries.map(({ group }) => group);
 
-    // Only the Bot waits: Next opens it.
+    // The row of a result opens its card, never a peek.
+    await expect.poll(groups, { timeout: 25_000 }).toEqual(["Needs you"]);
+    await click(`sidebar-row-agent:localTask:${bot.environmentId}:${bot.id}:${review.id}`);
+    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(cardOf(review.id));
+
+    // Answered anywhere, it leaves the list.
+    await withLocalDaemon(state, ({ rpc }) =>
+      acceptDelivery(rpc, { taskId: review.id, revision: 1, operationId: randomUUID() }),
+    );
+    await expect.poll(groups, { timeout: 25_000 }).toEqual([]);
+
+    // The sidebar row of the Bot opens its conversation.
     await client.webviewHide();
     await expect.poll(mainArea).toEqual({ page: null, peek: null });
-    await withLocalDaemon(join(root, "state"), ({ rpc }) =>
-      updateBotTask(rpc, {
-        botId: bot.id,
-        taskId: waiting.id,
-        action: "set_status",
-        status: "needs_you",
-      }),
-    );
+    await click(`sidebar-row-bot:${bot.id}`);
+    await expect
+      .poll(mainArea, { timeout: 25_000 })
+      .toEqual({ page: `/?bot=${bot.id}&env=${bot.environmentId}`, peek: null });
+
+    // Only the Bot waits: Next opens the card.
+    await client.webviewHide();
+    await expect.poll(mainArea).toEqual({ page: null, peek: null });
+    const failed = seedFailedTask(state, {
+      botId: bot.id,
+      title: "Approve the release",
+      said: "The release needs a key that is not here.",
+    });
+    await tellClients();
+    const failure = cardOf(failed.id);
     await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
     await next(1);
-    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
+    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(failure);
 
     // An agent waits too: Next moves from the Bot to the agent, then back to the Bot.
     execFileSync(
@@ -250,6 +230,6 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
       .poll(mainArea, { timeout: 25_000 })
       .toEqual({ page: null, peek: agent?.terminalId });
     await next(2);
-    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
+    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(failure);
   });
 });

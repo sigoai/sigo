@@ -41,37 +41,37 @@ fn increment(counter: &AtomicU64) {
 }
 
 /// Records one transport connection attempt.
-pub fn record_connect_attempt() {
+pub(crate) fn record_connect_attempt() {
     increment(&CONNECT_ATTEMPTS);
 }
 
 /// Records one `EnvironmentService/Hello` handshake.
-pub fn record_hello_call() {
+pub(crate) fn record_hello_call() {
     increment(&HELLO_CALLS);
 }
 
 /// Records one `EnvironmentService/Ping` liveness check.
-pub fn record_ping_call() {
+pub(crate) fn record_ping_call() {
     increment(&PING_CALLS);
 }
 
 /// Records one `EnvironmentService/Status` call.
-pub fn record_status_call() {
+pub(crate) fn record_status_call() {
     increment(&STATUS_CALLS);
 }
 
 /// Records one `EnvironmentService/Diagnostics` call.
-pub fn record_diagnostics_call() {
+pub(crate) fn record_diagnostics_call() {
     increment(&DIAGNOSTICS_CALLS);
 }
 
 /// Records one `CoreManagementService/GetCoreState` call.
-pub fn record_core_state_call() {
+pub(crate) fn record_core_state_call() {
     increment(&CORE_STATE_CALLS);
 }
 
 /// Records one explicit reconnect request.
-pub fn record_reconnect_request() {
+pub(crate) fn record_reconnect_request() {
     increment(&RECONNECT_REQUESTS);
 }
 

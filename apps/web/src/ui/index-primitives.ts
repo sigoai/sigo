@@ -34,8 +34,23 @@ export {
 export { Badge, badgeVariants } from "./badge.tsx";
 export { BotAvatar } from "./bot-avatar.tsx";
 export type { BotAvatarProps, BotAvatarSize } from "./bot-avatar.tsx";
+export { LendProposalCard, LendTaskCard } from "./bot-lend-card.tsx";
+export type { LendTaskCardProps } from "./bot-lend-card.tsx";
+export { LendDialog } from "./lend-dialog.tsx";
+export type { LendDialogProps } from "./lend-dialog.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
+export { DecisionCardNote } from "./decision-card-note.tsx";
+export type { DecisionCardPlace, NeedsYouPlace } from "./decision-card-parts.tsx";
+export { AgentRequestCard } from "./agent-request-card.tsx";
+export type { AgentRequestCardProps } from "./agent-request-card.tsx";
+export { DelegatedAnswers } from "./delegated-answers.tsx";
+export { FailedQuestionCard } from "./failed-question-card.tsx";
+export type { FailedQuestionCardProps } from "./failed-question-card.tsx";
+export { LeftoverChangesCard } from "./leftover-changes-card.tsx";
+export { ReviewCard, ReviewCardLoading } from "./review-card.tsx";
+export type { ReviewCardProps } from "./review-card.tsx";
+export { ReviewChanges } from "./review-changes.tsx";
 export {
   Breadcrumb,
   BreadcrumbEllipsis,

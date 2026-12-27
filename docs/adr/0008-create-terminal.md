@@ -26,7 +26,7 @@ The `DeskNewTerminal` design board requires Sigo to ask core to launch a new ter
 
 - `create-terminal` enters the `layout` contract shared across all three platforms; mobile only needs to add UI.
 - Creating a worktree adds a sibling directory next to the repo; worktree deletion is out of scope. If terminal launch or layout write fails after creating the worktree, the directory and branch remain and a retry of the same creation reuses them.
-- `git worktree add` is the sole git command that writes to the repo or checks out files. Beyond ADR-0009's hardening flags, it clears repo-local/worktree filter drivers and disables recursive submodules and auto-gc while keeping global user filters (such as `git-lfs`) intact.
+- `git worktree add` and `git worktree remove` are the only git commands that check out or delete files. (Amended by SIGO-1324: [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) snapshots a worktree. That writes objects and one ref below `refs/sigo/`, through an index file of its own, and leaves `HEAD`, branches, reflogs, the index and files as they are. Only `snapshot_worktree` in `sigo-host-core` does it.) Beyond ADR-0009's hardening flags, each of them clears repo-local/worktree filter drivers and disables recursive submodules and auto-gc, while keeping global user filters (such as `git-lfs`) intact.
 
 ## Protocol change: removing `create-space` / `create-tab` (SIGO-111, recorded in SIGO-97)
 

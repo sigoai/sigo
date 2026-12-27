@@ -7,16 +7,33 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_environment_client::EnvironmentClientError;
+use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError};
 use sigo_layout_machine::{ClosedEntry, LayoutMachineError, VersionedLayoutDocument};
+use sigo_types::id::{CoreId, IdError, LayoutIntentId, PaneId, SpaceId, TabId, TerminalId};
 use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum LayoutTransportError {
+    #[error(transparent)]
+    Call(#[from] CallError),
+    #[error(transparent)]
+    Channel(#[from] ChannelError),
+    #[error("decode {method}: {source}")]
+    Decode {
+        method: &'static str,
+        #[source]
+        source: prost::DecodeError,
+    },
+    #[error("{0}")]
+    InvalidResponse(&'static str),
+}
 
 /// Typed errors returned by `sigo-layout-client` operations.
 #[derive(Debug, Error)]
 pub enum LayoutClientError {
     /// Underlying environment transport or RPC failure.
     #[error("layout transport error: {0}")]
-    Transport(String),
+    Transport(#[source] LayoutTransportError),
 
     /// Structured domain error returned by the Host daemon.
     #[error("layout domain error ({code}): {message}")]
@@ -43,6 +60,10 @@ pub enum LayoutClientError {
     #[error("layout edit rejected: {code}")]
     Rejected { code: String },
 
+    /// An identifier in the Host response failed validation.
+    #[error("invalid layout identifier: {0}")]
+    InvalidId(#[from] IdError),
+
     /// Layout client has been shut down.
     #[error("layout client is closed")]
     Closed,
@@ -53,13 +74,13 @@ impl From<EnvironmentClientError> for LayoutClientError {
         match err {
             // Without an answer the edit may still have happened, as after a lost channel.
             EnvironmentClientError::Call(call) if call.is_unanswered() => {
-                Self::Transport(call.to_string())
+                Self::Transport(call.into())
             }
             EnvironmentClientError::Call(call) => Self::Domain {
                 code: call.code().to_owned(),
-                message: call.message,
+                message: call.domain.message,
             },
-            EnvironmentClientError::Channel(channel) => Self::Transport(channel.to_string()),
+            EnvironmentClientError::Channel(channel) => Self::Transport(channel.into()),
             EnvironmentClientError::Closed => Self::Closed,
         }
     }
@@ -145,11 +166,12 @@ impl SpaceRepositoryInfo {
 /// repository projection never fails a layout read or watch update.
 pub(crate) fn parse_repositories_json(
     raw: HashMap<String, String>,
-) -> BTreeMap<String, SpaceRepositoryInfo> {
+) -> BTreeMap<SpaceId, SpaceRepositoryInfo> {
     let mut out = BTreeMap::new();
     for (space_id, json_str) in raw {
         if let Ok(repo) = serde_json::from_str::<SpaceRepositoryInfo>(&json_str)
             && repo.is_valid()
+            && let Ok(space_id) = space_id.parse()
         {
             out.insert(space_id, repo);
         }
@@ -160,7 +182,7 @@ pub(crate) fn parse_repositories_json(
 /// Tolerantly decodes the `"repositories"` JSON object inside a patched layout topic view.
 pub(crate) fn parse_repositories_value(
     value: Option<&Value>,
-) -> BTreeMap<String, SpaceRepositoryInfo> {
+) -> BTreeMap<SpaceId, SpaceRepositoryInfo> {
     let mut out = BTreeMap::new();
     let Some(obj) = value.and_then(Value::as_object) else {
         return out;
@@ -168,8 +190,9 @@ pub(crate) fn parse_repositories_value(
     for (space_id, entry) in obj {
         if let Ok(repo) = serde_json::from_value::<SpaceRepositoryInfo>(entry.clone())
             && repo.is_valid()
+            && let Ok(space_id) = space_id.parse()
         {
-            out.insert(space_id.clone(), repo);
+            out.insert(space_id, repo);
         }
     }
     out
@@ -180,24 +203,24 @@ pub(crate) fn parse_repositories_value(
 pub struct LayoutReadResult {
     pub verified_create_placement: Option<VerifiedCreatePlacement>,
     pub document: VersionedLayoutDocument,
-    pub places: BTreeMap<String, String>,
+    pub places: BTreeMap<SpaceId, String>,
     pub home: Option<String>,
-    pub pending_repositories: Vec<String>,
-    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    pub pending_repositories: Vec<SpaceId>,
+    pub repositories: BTreeMap<SpaceId, SpaceRepositoryInfo>,
 }
 
 /// Binding verified against the original Host's operation record and live core identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifiedCreatePlacement {
-    pub operation_id: String,
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub operation_id: LayoutIntentId,
+    pub pane_id: PaneId,
+    pub terminal_id: TerminalId,
 }
 
 /// Partial failure releasing a terminal after closing a pane or tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseFailureInfo {
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
     pub operation: String,
     pub reason: String,
 }
@@ -205,9 +228,9 @@ pub struct ReleaseFailureInfo {
 /// Restored placement metadata returned by `RestoreClosed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestoredLocation {
-    pub space_id: String,
-    pub tab_id: String,
-    pub pane_id: String,
+    pub space_id: SpaceId,
+    pub tab_id: TabId,
+    pub pane_id: PaneId,
     pub moved: bool,
     pub already_open: bool,
     pub exited: u32,
@@ -219,9 +242,9 @@ pub enum LayoutEditResult {
     Settled {
         document: VersionedLayoutDocument,
         obsolete: bool,
-        created_tab_id: Option<String>,
-        created_pane_id: Option<String>,
-        focused_pane_id: Option<String>,
+        created_tab_id: Option<TabId>,
+        created_pane_id: Option<PaneId>,
+        focused_pane_id: Option<PaneId>,
         release_failures: Vec<ReleaseFailureInfo>,
         restored: Option<RestoredLocation>,
         needs_confirmation: bool,
@@ -237,12 +260,12 @@ pub enum LayoutEditResult {
 /// Decoded frame from `LayoutService/WatchLayout`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutWatchFrame {
-    pub core_id: String,
+    pub core_id: Option<CoreId>,
     pub document: Option<VersionedLayoutDocument>,
-    pub places: BTreeMap<String, String>,
+    pub places: BTreeMap<SpaceId, String>,
     pub home: Option<String>,
-    pub pending_repositories: Vec<String>,
-    pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
+    pub pending_repositories: Vec<SpaceId>,
+    pub repositories: BTreeMap<SpaceId, SpaceRepositoryInfo>,
     pub cursor: Option<LayoutTopicCursor>,
     pub caught_up: bool,
     pub patch_json: Option<String>,

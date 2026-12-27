@@ -1,11 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import {
-  applyBotInboxChange,
   botsProblem,
   runBotStream,
   type BotEventHandler,
-  type BotInboxChange,
   type EnvironmentBotsStore,
 } from "../client.ts";
 import type { BotInboxResponse, BotStreamEvent } from "../contract.ts";
@@ -15,16 +13,6 @@ import {
   readBotCatalogSnapshot,
   type BotEnvironmentTarget,
 } from "./bot-query-options.ts";
-
-/** Events that can change the Bot Inbox of a Host daemon that does not stream it. */
-const INBOX_EVENTS: ReadonlySet<BotStreamEvent["kind"]> = new Set([
-  "snapshot",
-  "bots_updated",
-  "task_updated",
-  "turn_finished",
-  "decision_card_updated",
-  "bot_deleted",
-]);
 
 /** The first failure can be a passing one, so it is not shown before the next try fails too. */
 const FAILURES_SHOWN = 2;
@@ -45,20 +33,16 @@ function applyCatalogEvent(
   setBotCatalog(queries, key, { ...next, source: "live", queuedCount: 0, quotaExhausted: false });
 }
 
-function applyInboxChange(
+function setBotInbox(
   queries: QueryClient,
   { environmentKey, environmentId }: BotEnvironmentTarget,
   revision: number,
-  change: BotInboxChange,
+  localTasks: BotInboxResponse["localTasks"],
 ): void {
   const queryKey = botQueryKeys.inbox(environmentKey);
   // A read that is still under way is older than this change.
   void queries.cancelQueries({ queryKey, exact: true });
-  queries.setQueryData<BotInboxResponse>(queryKey, (current) => ({
-    environmentId,
-    revision,
-    entries: [...applyBotInboxChange(current?.entries ?? [], change)],
-  }));
+  queries.setQueryData<BotInboxResponse>(queryKey, { environmentId, revision, localTasks });
 }
 
 function followCatalog(
@@ -68,19 +52,15 @@ function followCatalog(
   signal: AbortSignal,
 ): void {
   const key = target.environmentKey;
-  const invalidateInbox = (cancelRefetch: boolean) =>
-    void client.invalidateQueries(
-      { queryKey: botQueryKeys.inbox(key), exact: true },
-      { cancelRefetch },
-    );
   let failures = 0;
-  let streamsInbox = false;
   const onEvent: BotEventHandler = (event, inbox) => {
     if (event.kind === "heartbeat") return;
     applyCatalogEvent(client, store, target, event);
-    if (event.kind === "snapshot") streamsInbox = inbox !== undefined;
-    if (inbox) applyInboxChange(client, target, event.revision, inbox);
-    else if (!streamsInbox && INBOX_EVENTS.has(event.kind)) invalidateInbox(false);
+    if (event.kind === "snapshot" || event.kind === "bots_updated") {
+      // Any of them can have changed, and an answer on another device is one of the reasons.
+      void client.invalidateQueries({ queryKey: botQueryKeys.localTasks(key) });
+    }
+    if (inbox) setBotInbox(client, target, event.revision, inbox);
   };
   void runBotStream(target.rpc, {
     includeInbox: true,
@@ -99,7 +79,7 @@ function followCatalog(
       const previous = store.store.get(key);
       if (!previous?.online) return;
       store.disconnect(key);
-      invalidateInbox(true);
+      void client.invalidateQueries({ queryKey: botQueryKeys.inbox(key), exact: true });
       if (!previous.catalog) return;
       const catalogKey = [...botQueryKeys.list(key), "live"];
       const cached = client.getQueryData(catalogKey);

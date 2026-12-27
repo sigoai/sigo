@@ -1,4 +1,4 @@
-//! `SIGKILL` of the real Runtime process while it refreshes a connector sign-in (ADR-0107, SIGO-1359).
+//! `SIGKILL` of the real Runtime process while it refreshes a connector sign-in (ADR-0110, SIGO-1359).
 //! After the restart the connection works, or it says that the owner has to sign in again.
 
 #![cfg(unix)]
@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use sigo_connectors::test_support::{FakeOutage, FakeService, FakeSignIn, FakeTool};
-use sigo_host_core::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::connectors::v2::{
     CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ExecuteConnectorToolRequest,
     ExecuteConnectorToolResponse, ListConnectorsRequest, ListConnectorsResponse,
@@ -37,7 +37,7 @@ async fn killed_during_a_refresh(outage: FakeOutage) -> (ExecuteConnectorToolRes
             ("SIGO_CONNECTOR_SERVER_URLS", &servers),
         ],
     );
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
     let rpc = client.rpc();

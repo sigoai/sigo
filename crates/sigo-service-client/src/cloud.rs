@@ -9,43 +9,55 @@
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{
+    AccountId, ArchivePageId, BotId, CloudContainerInstanceId, CloudSettlementId, EnvironmentId,
+    SnapshotKeyId,
+};
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
+use crate::runtime_relay::{RelayOperation, RuntimeRelayClient};
 use crate::signing::EnvironmentSigner;
 
-pub const CLOUD_ENVIRONMENTS_PATH: &str = "/v1/cloud/environments";
-pub const CLOUD_USAGE_PATH: &str = "/v1/cloud/usage";
+pub(crate) const CLOUD_ENVIRONMENTS_PATH: &str = "/v1/cloud/environments";
+pub(crate) const CLOUD_USAGE_PATH: &str = "/v1/cloud/usage";
 
-pub fn cloud_environment_path(environment_id: &str) -> String {
+pub(crate) fn cloud_environment_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}")
 }
 
-pub fn cloud_environment_wake_path(environment_id: &str) -> String {
+pub(crate) fn cloud_environment_wake_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/wake")
 }
 
-pub fn cloud_environment_heartbeat_path(environment_id: &str) -> String {
+pub(crate) fn cloud_environment_heartbeat_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/heartbeat")
 }
 
-pub fn cloud_environment_hibernate_path(environment_id: &str) -> String {
+pub(crate) fn cloud_environment_hibernate_path(environment_id: &EnvironmentId) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/hibernate")
 }
 
-pub fn bot_presence_snapshot_path(environment_id: &str) -> String {
+pub(crate) fn bot_presence_snapshot_path(environment_id: &EnvironmentId) -> String {
     format!("/v1/environments/{environment_id}/bot-presence")
 }
 
-pub fn bot_read_snapshot_path(environment_id: &str, bot_id: &str) -> String {
+pub(crate) fn bot_read_snapshot_path(environment_id: &EnvironmentId, bot_id: &BotId) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot")
 }
 
-pub fn bot_read_archive_page_path(environment_id: &str, bot_id: &str, page_id: &str) -> String {
+pub(crate) fn bot_read_archive_page_path(
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
+    page_id: &ArchivePageId,
+) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot/pages/{page_id}")
 }
 
-pub fn bot_migration_snapshot_path(environment_id: &str, bot_id: &str) -> String {
+pub(crate) fn bot_migration_snapshot_path(
+    environment_id: &EnvironmentId,
+    bot_id: &BotId,
+) -> String {
     format!("/v1/environments/{environment_id}/bots/{bot_id}/migration-snapshot")
 }
 
@@ -62,10 +74,10 @@ pub enum CloudEnvironmentState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudEnvironmentStatus {
-    pub environment_id: String,
-    pub account_id: String,
+    pub environment_id: EnvironmentId,
+    pub account_id: AccountId,
     pub state: CloudEnvironmentState,
-    pub container_instance_id: Option<String>,
+    pub container_instance_id: Option<CloudContainerInstanceId>,
     pub started_at: Option<i64>,
     pub hibernated_at: Option<i64>,
     pub last_heartbeat_at: Option<i64>,
@@ -79,7 +91,7 @@ pub struct CloudEnvironmentStatus {
 #[serde(rename_all = "camelCase")]
 pub struct CloudHeartbeatRequest {
     pub runtime_seconds_delta: u64,
-    pub settlement_id: String,
+    pub settlement_id: CloudSettlementId,
     pub next_wake_at: Option<i64>,
 }
 
@@ -101,13 +113,13 @@ pub struct CloudHeartbeatResponse {
 pub struct CloudHibernateRequest {
     pub next_wake_at: Option<i64>,
     pub runtime_seconds_delta: u64,
-    pub settlement_id: String,
+    pub settlement_id: CloudSettlementId,
 }
 
 /// Payload sent on `POST /v1/cloud/environments/:id/wake`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CloudWakeRequest<'a> {
+pub(crate) struct CloudWakeRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,7 +137,7 @@ pub enum CloudWakeOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudEnvironmentSummary {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub state: CloudEnvironmentState,
     pub active_backup_key: Option<String>,
@@ -136,7 +148,7 @@ pub struct CloudEnvironmentSummary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudUsageSummary {
-    pub account_id: String,
+    pub account_id: AccountId,
     pub day: String,
     pub plan: String,
     pub limit_seconds: u64,
@@ -154,7 +166,7 @@ pub struct CloudUsageSummary {
 #[serde(rename_all = "camelCase")]
 pub struct BotPresenceSnapshotUpload {
     pub snapshot_seq: i64,
-    pub key_id: String,
+    pub key_id: SnapshotKeyId,
     /// SHA-256 of the token that a device presents to read snapshots of this Environment.
     pub read_token_hash: String,
     pub ciphertext: String,
@@ -217,7 +229,7 @@ impl ServiceClient {
     pub async fn fetch_cloud_environment_status(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) -> ServiceResult<CloudEnvironmentStatus> {
         let url = self.endpoint(&cloud_environment_path(environment_id))?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
@@ -233,7 +245,7 @@ impl ServiceClient {
         response
             .json::<CloudEnvironmentStatus>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     /// Zero-wake read of the signed-in account's daily Cloud runtime quota and environments
@@ -253,7 +265,7 @@ impl ServiceClient {
         response
             .json::<CloudUsageSummary>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
+            .map_err(ServiceError::invalid_http_response)
     }
 
     /// Requests wake-up for a Hibernated Cloud environment (`POST /v1/cloud/environments/:id/wake`).
@@ -265,7 +277,7 @@ impl ServiceClient {
     pub async fn wake_cloud_environment(
         &self,
         bearer: &str,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         reason: Option<&str>,
         link_generation: Option<&str>,
     ) -> ServiceResult<CloudWakeOutcome> {
@@ -295,7 +307,7 @@ impl ServiceClient {
         let parsed = response
             .json::<CloudEnvironmentStatus>()
             .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+            .map_err(ServiceError::invalid_http_response)?;
         Ok(CloudWakeOutcome::Awake(parsed))
     }
 
@@ -303,11 +315,13 @@ impl ServiceClient {
     pub async fn report_cloud_heartbeat(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         request: &CloudHeartbeatRequest,
     ) -> ServiceResult<CloudHeartbeatResponse> {
-        let body = serde_json::to_vec(request)
-            .map_err(|err| ServiceError::Protocol(format!("encode heartbeat failed: {err}")))?;
+        let body = serde_json::to_vec(request).map_err(|err| ServiceError::ProtocolJson {
+            context: "encode heartbeat failed: ",
+            source: err,
+        })?;
         let path = cloud_environment_heartbeat_path(environment_id);
         let response = self
             .signed_environment_request(signer, Method::POST, &path, body)
@@ -332,11 +346,13 @@ impl ServiceClient {
     pub async fn report_cloud_hibernate(
         &self,
         signer: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         request: &CloudHibernateRequest,
     ) -> ServiceResult<Option<CloudEnvironmentStatus>> {
-        let body = serde_json::to_vec(request)
-            .map_err(|err| ServiceError::Protocol(format!("encode hibernate failed: {err}")))?;
+        let body = serde_json::to_vec(request).map_err(|err| ServiceError::ProtocolJson {
+            context: "encode hibernate failed: ",
+            source: err,
+        })?;
         let path = cloud_environment_hibernate_path(environment_id);
         let response = self
             .signed_environment_request(signer, Method::POST, &path, body)
@@ -352,19 +368,19 @@ impl ServiceClient {
         }
         Ok(response.json::<CloudEnvironmentStatus>().await.ok())
     }
+}
 
+impl RuntimeRelayClient<'_> {
     async fn signed_put_json<T: Serialize>(
         &self,
-        signer: &EnvironmentSigner,
-        path: &str,
+        operation: RelayOperation,
         payload: &T,
     ) -> ServiceResult<bool> {
-        let body = serde_json::to_vec(payload).map_err(|err| {
-            ServiceError::Protocol(format!("encode snapshot upload failed: {err}"))
+        let body = serde_json::to_vec(payload).map_err(|err| ServiceError::ProtocolJson {
+            context: "encode snapshot upload failed: ",
+            source: err,
         })?;
-        let response = self
-            .signed_environment_request(signer, Method::PUT, path, body)
-            .await?;
+        let response = self.send(operation, body).await?;
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(true);
@@ -383,43 +399,31 @@ impl ServiceClient {
     /// Uploads an E2E-encrypted Bot presence snapshot (`PUT /v1/environments/:id/bot-presence`).
     pub async fn put_bot_presence_snapshot(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &str,
         upload: &BotPresenceSnapshotUpload,
     ) -> ServiceResult<bool> {
-        self.signed_put_json(signer, &bot_presence_snapshot_path(environment_id), upload)
-            .await
+        self.signed_put_json(RelayOperation::Presence, upload).await
     }
 
     /// Uploads an E2E-encrypted Bot read snapshot (`PUT /v1/environments/:id/bots/:botId/read-snapshot`).
     pub async fn put_bot_read_snapshot(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &str,
-        bot_id: &str,
+        bot_id: &BotId,
         upload: &BotReadSnapshotUpload,
     ) -> ServiceResult<bool> {
-        self.signed_put_json(
-            signer,
-            &bot_read_snapshot_path(environment_id, bot_id),
-            upload,
-        )
-        .await
+        self.signed_put_json(RelayOperation::Read(bot_id.clone()), upload)
+            .await
     }
 
     /// Uploads an E2E-encrypted Bot cold-archive page
     /// (`PUT /v1/environments/:id/bots/:botId/read-snapshot/pages/:pageId`).
     pub async fn put_bot_read_archive_page(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &str,
-        bot_id: &str,
-        page_id: &str,
+        bot_id: &BotId,
+        page_id: &ArchivePageId,
         upload: &BotReadArchivePageUpload,
     ) -> ServiceResult<bool> {
         self.signed_put_json(
-            signer,
-            &bot_read_archive_page_path(environment_id, bot_id, page_id),
+            RelayOperation::ArchivePage(bot_id.clone(), page_id.clone()),
             upload,
         )
         .await
@@ -429,17 +433,11 @@ impl ServiceClient {
     /// (`PUT /v1/environments/:id/bots/:botId/migration-snapshot`).
     pub async fn put_bot_migration_snapshot(
         &self,
-        signer: &EnvironmentSigner,
-        environment_id: &str,
-        bot_id: &str,
+        bot_id: &BotId,
         upload: &BotMigrationSnapshotUpload,
     ) -> ServiceResult<bool> {
-        self.signed_put_json(
-            signer,
-            &bot_migration_snapshot_path(environment_id, bot_id),
-            upload,
-        )
-        .await
+        self.signed_put_json(RelayOperation::Migration(bot_id.clone()), upload)
+            .await
     }
 }
 
@@ -452,8 +450,9 @@ mod tests {
 
     use super::*;
     use crate::ServiceOrigin;
+    use crate::runtime_relay::{RelayIdentity, RuntimeRelay, sign_relay_request};
 
-    #[derive(Debug, Clone)]
+    #[derive(Clone)]
     struct CapturedRequest {
         method: String,
         path: String,
@@ -540,6 +539,149 @@ mod tests {
         (origin, captured)
     }
 
+    struct Host {
+        identity: RelayIdentity,
+        signer: EnvironmentSigner,
+    }
+
+    impl RuntimeRelay for Host {
+        fn linked_identity(
+            &self,
+        ) -> sigo_types::BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
+            Box::pin(async { Ok(Some(self.identity.clone())) })
+        }
+
+        fn authorize(
+            &self,
+            identity: RelayIdentity,
+            operation: RelayOperation,
+            digest: [u8; 32],
+        ) -> sigo_types::BoxFuture<'_, ServiceResult<sigo_types::secret::SecretString>> {
+            Box::pin(async move {
+                if identity != self.identity {
+                    return Err(ServiceError::Unauthorized);
+                }
+                sign_relay_request(&self.signer, &identity.environment_id, &operation, digest)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_relay_signs_the_exact_request_sent_to_the_linked_service() {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+
+        let (origin, captured) =
+            spawn_mock_server(200, r#"{"queuedCount":0,"deliveries":[]}"#).await;
+        let host = Host {
+            identity: RelayIdentity {
+                environment_id: "env-1".parse().unwrap(),
+                service_origin: origin,
+            },
+            signer: EnvironmentSigner::generate().unwrap(),
+        };
+        let client = RuntimeRelayClient::linked(&host, std::time::Duration::from_secs(5))
+            .await
+            .unwrap()
+            .unwrap();
+        let upload = BotPresenceSnapshotUpload {
+            snapshot_seq: 1,
+            key_id: "key-1".parse().unwrap(),
+            read_token_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        assert!(client.put_bot_presence_snapshot(&upload).await.unwrap());
+        let bot = "bot-1".parse().unwrap();
+        let read = BotReadSnapshotUpload {
+            snapshot_seq: 1,
+            content_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        let page = BotReadArchivePageUpload {
+            content_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        let migration = BotMigrationSnapshotUpload {
+            snapshot_seq: 1,
+            content_hash: "hash".into(),
+            ciphertext: "sealed".into(),
+            updated_at: 1,
+        };
+        assert!(client.put_bot_read_snapshot(&bot, &read).await.unwrap());
+        assert!(
+            client
+                .put_bot_read_archive_page(&bot, &"page-1".parse().unwrap(), &page)
+                .await
+                .unwrap()
+        );
+        assert!(
+            client
+                .put_bot_migration_snapshot(&bot, &migration)
+                .await
+                .unwrap()
+        );
+        let route = crate::webhooks::RegisterWebhookRouteRequest {
+            route_id: "route-1".parse().unwrap(),
+            bot_id: bot,
+            environment_id: host.identity.environment_id.clone(),
+            ingress_public_key: "public".into(),
+            token_hash: "hash".into(),
+        };
+        assert!(client.register_webhook_route(&route).await.unwrap());
+        assert_eq!(client.list_pending_webhooks().await.unwrap().deliveries, []);
+        assert!(
+            client
+                .ack_webhook_delivery(&"delivery-1".parse().unwrap())
+                .await
+                .unwrap()
+        );
+
+        let expected = [
+            ("PUT", "/v1/environments/env-1/bot-presence"),
+            ("PUT", "/v1/environments/env-1/bots/bot-1/read-snapshot"),
+            (
+                "PUT",
+                "/v1/environments/env-1/bots/bot-1/read-snapshot/pages/page-1",
+            ),
+            (
+                "PUT",
+                "/v1/environments/env-1/bots/bot-1/migration-snapshot",
+            ),
+            ("POST", "/v1/webhooks/routes"),
+            ("GET", "/v1/environments/env-1/webhooks"),
+            ("POST", "/v1/environments/env-1/webhooks/delivery-1/ack"),
+        ];
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), expected.len());
+        for (request, (method, path)) in requests.iter().zip(expected) {
+            assert_eq!(request.method, method);
+            assert_eq!(request.path, path);
+            let (timestamp, signature) = request
+                .auth
+                .as_deref()
+                .unwrap()
+                .strip_prefix("Sigo-Environment ")
+                .unwrap()
+                .split_once('.')
+                .unwrap();
+            let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(request.body.as_bytes()));
+            let message = format!(
+                "Sigo environment request v1\0{}\0{}\0{timestamp}\0{digest}",
+                request.method, request.path
+            );
+            UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, host.signer.public_key_bytes())
+                .verify(
+                    message.as_bytes(),
+                    &URL_SAFE_NO_PAD.decode(signature).unwrap(),
+                )
+                .unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn signed_heartbeat_and_hibernate_encode_fields_and_parse_replies() {
         let signer = EnvironmentSigner::generate().unwrap();
@@ -550,10 +692,10 @@ mod tests {
         let hb = client
             .report_cloud_heartbeat(
                 &signer,
-                "11111111-1111-4111-8111-111111111111",
+                &EnvironmentId::from_static("11111111-1111-4111-8111-111111111111"),
                 &CloudHeartbeatRequest {
                     runtime_seconds_delta: 45,
-                    settlement_id: "hb-test-123456".to_owned(),
+                    settlement_id: CloudSettlementId::from_static("hb-test-123456"),
                     next_wake_at: Some(1_800_000_000_000),
                 },
             )
@@ -585,11 +727,11 @@ mod tests {
         let hib = client
             .report_cloud_hibernate(
                 &signer,
-                "11111111-1111-4111-8111-111111111111",
+                &EnvironmentId::from_static("11111111-1111-4111-8111-111111111111"),
                 &CloudHibernateRequest {
                     next_wake_at: None,
                     runtime_seconds_delta: 12,
-                    settlement_id: "hib-test-123456".to_owned(),
+                    settlement_id: CloudSettlementId::from_static("hib-test-123456"),
                 },
             )
             .await
@@ -607,7 +749,7 @@ mod tests {
 
     #[tokio::test]
     async fn wake_distinguishes_200_402_and_412_and_status_is_read_only() {
-        let env_id = "22222222-2222-4222-8222-222222222222";
+        let env_id = &EnvironmentId::from_static("22222222-2222-4222-8222-222222222222");
         let (origin_402, _) = spawn_mock_server(402, r#"{"error":"quota_exhausted"}"#).await;
         let client_402 = ServiceClient::new(origin_402).unwrap();
         let outcome = client_402

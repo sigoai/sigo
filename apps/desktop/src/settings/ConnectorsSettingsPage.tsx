@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import {
   type AccountSnapshot,
   type ComputersSnapshot,
+  type ManualRevocationVm,
   type SidebarBotItemSliceVm,
   type SidebarBotsSliceVm,
   SigoConnectors,
@@ -21,12 +22,7 @@ import {
   SettingsRow,
   toastFailure,
 } from "../ui/index.ts";
-import {
-  type ConnectionRowData,
-  parseConnections,
-  parseManualRevocation,
-  withUsesByName,
-} from "./connectors-model.ts";
+import { type ConnectionRowData, connectionRows, withUsesByName } from "./connectors-model.ts";
 import {
   type ConnectorsComputer,
   ConnectorsComputerSection,
@@ -65,11 +61,9 @@ interface Asking {
   readonly row: ConnectionRowData;
 }
 
-interface Leftover {
+interface Leftover extends Readonly<ManualRevocationVm> {
   readonly service: string;
   readonly computerName: string;
-  readonly message: string;
-  readonly url: string | undefined;
 }
 
 /** After this the page says that it still waits. */
@@ -97,7 +91,7 @@ function openInMainWindow(tabId: string, route: string, title: string): void {
 
 /**
  * What each computer is signed in to, who uses it, and where a sign-in is ended
- * (`DeskConnectors.dc.html`, Decision 0209). Signing in again and reviewing a server open the dialog
+ * (`DeskConnectors.dc.html`, Decision 0213). Signing in again and reviewing a server open the dialog
  * of Bot settings over the main window.
  */
 export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
@@ -158,7 +152,7 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     const turn = (reads.get(environmentId) ?? 0) + 1;
     reads.set(environmentId, turn);
     const account = untracked(accountId);
-    const answer = await source.list(environmentId).then(parseConnections, () => undefined);
+    const answer = await source.list(environmentId).then(connectionRows, () => undefined);
     if (reads.get(environmentId) !== turn || account !== untracked(accountId)) return;
     if (answer) last.rows.set(environmentId, answer);
     update(environmentId, answer ? { reading: "ready", rows: answer } : { reading: "failed" });
@@ -230,8 +224,8 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
     busy.set(true);
     problem.set("");
     try {
-      const manual = parseManualRevocation(await source.disconnect(environmentId, row.id));
-      leftover.set(manual && { service: row.name, computerName: name, ...manual });
+      const { manualRevocation: manual } = await source.disconnect(environmentId, row.id);
+      leftover.set(manual ? { service: row.name, computerName: name, ...manual } : undefined);
       const rows = last.rows.get(environmentId)?.filter(({ id }) => id !== row.id) ?? [];
       last.rows.set(environmentId, rows);
       update(environmentId, { rows });

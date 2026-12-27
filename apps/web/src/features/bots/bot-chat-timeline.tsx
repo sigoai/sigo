@@ -6,13 +6,9 @@ import {
   type BotConversationItem,
   type BotDecisionAnswer,
   type BotDecisionCardView,
-  type BotDeliveryProof,
-  type BotProofMedia,
-  type BotTask,
-  type BotTerminalRef,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
@@ -27,12 +23,12 @@ import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 interface BotChatTimelineProps {
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
-  readonly tasks: readonly BotTask[];
+  /** What waits for the owner on the Local Tasks. */
+  readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
-  readonly proofsById: ReadonlyMap<string, BotDeliveryProof>;
   readonly environmentId: string;
   readonly now: number;
   readonly hasEarlierMessages: boolean;
@@ -40,8 +36,6 @@ interface BotChatTimelineProps {
   readonly isFirstMessage: boolean;
   readonly firstMessageDisabled: boolean;
   readonly answerPending: boolean;
-  readonly correctPending: boolean;
-  readonly previewBusyProofId: string | null;
   readonly onLoadEarlier: () => Promise<void>;
   readonly onSendStarter: (text: string) => void;
   readonly onViewGuardrails: () => void;
@@ -49,33 +43,6 @@ interface BotChatTimelineProps {
   readonly onOpenBotSettings: () => void;
   readonly onStartReply: (card: BotDecisionCardView) => void;
   readonly onReply: (cardId: string, text: string) => void;
-  readonly onOpenTerminal: (terminal: BotTerminalRef) => void;
-  readonly onOpenDiff: (proofId: string, filePath?: string) => void;
-  readonly onOpenPreview: (proofId: string, wake: boolean) => void;
-  readonly onOpenMedia: (
-    card: BotDecisionCardView,
-    media: readonly BotProofMedia[],
-    mediaId: string,
-  ) => void;
-  readonly onCorrectDelegated: (delegatedAnswerId: string, correction: string) => void;
-}
-
-function terminalRefForCard(
-  card: BotDecisionCardView,
-  tasks: readonly BotTask[],
-): BotTerminalRef | undefined {
-  if (
-    card.kind === "question" ||
-    card.kind === "guardrail" ||
-    card.kind === "error" ||
-    card.kind === "delivery"
-  ) {
-    if (card.payload.terminalRef) return card.payload.terminalRef;
-  }
-  if (card.taskId) {
-    return tasks.find((t) => t.id === card.taskId)?.activeTerminal;
-  }
-  return undefined;
 }
 
 /**
@@ -85,12 +52,11 @@ function terminalRefForCard(
 export function BotChatTimeline({
   timelineRef,
   items,
-  tasks,
+  taskCards,
   activeTurn,
   conversation,
   bot,
   cardsById,
-  proofsById,
   environmentId,
   now,
   hasEarlierMessages,
@@ -98,8 +64,6 @@ export function BotChatTimeline({
   isFirstMessage,
   firstMessageDisabled,
   answerPending,
-  correctPending,
-  previewBusyProofId,
   onLoadEarlier,
   onSendStarter,
   onViewGuardrails,
@@ -107,11 +71,6 @@ export function BotChatTimeline({
   onOpenBotSettings,
   onStartReply,
   onReply,
-  onOpenTerminal,
-  onOpenDiff,
-  onOpenPreview,
-  onOpenMedia,
-  onCorrectDelegated,
 }: BotChatTimelineProps) {
   return (
     <BotTimeline ref={timelineRef}>
@@ -165,7 +124,6 @@ export function BotChatTimeline({
         if (item.kind === "decision_card") {
           const card = cardsById.get(item.cardId);
           if (!card) return null;
-          const terminal = terminalRefForCard(card, tasks);
           const relTime = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
           const settingContent =
             card.kind === "setting" && card.payload.settingKind === "connect" ? (
@@ -178,11 +136,6 @@ export function BotChatTimeline({
             ) : card.kind === "setting" && card.payload.settingKind === "automation" ? (
               <AutomationCardBody details={card.payload.details} />
             ) : undefined;
-          const proofId = card.kind === "delivery" ? card.payload.proofId : undefined;
-          const deliveryMedia =
-            card.kind === "delivery"
-              ? (proofsById.get(proofId ?? "")?.media ?? card.payload.media)
-              : undefined;
           return (
             <BotDecisionCard
               key={item.id}
@@ -190,24 +143,13 @@ export function BotChatTimeline({
               currentDeviceLabel="This computer"
               timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
               pending={answerPending}
-              previewBusy={proofId !== undefined && previewBusyProofId === proofId}
               onAnswer={(answer) => onAnswer(card, answer)}
               botName={bot.name}
               onOpenModelSettings={onOpenBotSettings}
               onOpenBotSettings={onOpenBotSettings}
               onStartReply={() => onStartReply(card)}
               onReply={(text) => onReply(card.id, text)}
-              {...(terminal && { onOpenTerminal: () => onOpenTerminal(terminal) })}
               {...(settingContent !== undefined && { settingContent })}
-              {...(proofId && {
-                onOpenPreview: () => onOpenPreview(proofId, false),
-                onWakePreview: () => onOpenPreview(proofId, true),
-                onOpenFileDiff: (filePath) => onOpenDiff(proofId, filePath),
-              })}
-              {...(deliveryMedia &&
-                deliveryMedia.length > 0 && {
-                  onOpenMedia: (mediaId) => onOpenMedia(card, deliveryMedia, mediaId),
-                })}
             />
           );
         }
@@ -223,10 +165,7 @@ export function BotChatTimeline({
               {item.replyToCardId && (
                 <span className="inline-flex items-center gap-1 text-caption text-fg-subtle">
                   <Reply aria-hidden="true" className="size-3 flex-none" />
-                  <span>
-                    {item.replyToTaskNumber ? `#${item.replyToTaskNumber} ` : ""}
-                    {item.replyToTitle ?? "Quoted decision"}
-                  </span>
+                  <span>{item.replyToTitle ?? "Quoted decision"}</span>
                 </span>
               )}
               <span>{item.text}</span>
@@ -234,16 +173,7 @@ export function BotChatTimeline({
           );
         }
         if (item.kind === "activity_summary") {
-          return (
-            <ActivitySummaryRow
-              key={item.id}
-              label={item.label}
-              entries={item.entries}
-              correcting={correctPending}
-              onCorrectDelegated={onCorrectDelegated}
-              onOpenTerminal={onOpenTerminal}
-            />
-          );
+          return <ActivitySummaryRow key={item.id} label={item.label} entries={item.entries} />;
         }
         return (
           <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
@@ -255,6 +185,8 @@ export function BotChatTimeline({
           </div>
         );
       })}
+
+      {taskCards}
 
       {isFirstMessage && (
         <BotFirstMessagePrompts
@@ -269,13 +201,7 @@ export function BotChatTimeline({
           (item) => item.kind === "assistant_message" && item.turnId === activeTurn.turnId,
         ) && (
           <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
-            <BotLiveActivity
-              conversation={conversation}
-              turnId={activeTurn.turnId}
-              correcting={correctPending}
-              onCorrectDelegated={onCorrectDelegated}
-              onOpenTerminal={onOpenTerminal}
-            />
+            <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
             <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
           </div>
         )}

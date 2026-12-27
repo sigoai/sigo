@@ -55,7 +55,7 @@ export function OpeningLine(props: OpeningLineProps) {
 }
 
 /** What a step's body is, for a screen reader. */
-const BODY_LABELS: Readonly<Record<number, string>> = {
+const BODY_LABELS: Readonly<Record<string, string>> = {
   [STEP.command]: "Output",
   [STEP.file]: "Part of the file",
   [STEP.edit]: "Changes",

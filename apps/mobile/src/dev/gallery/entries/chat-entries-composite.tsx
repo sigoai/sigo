@@ -33,7 +33,6 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
             card={GALLERY_BOT_GUARDRAIL}
             timeLabel="waiting 1 min"
             onAnswer={delivered}
-            onOpenTerminal={noop}
             onReply={delivered}
           />
         ),
@@ -45,7 +44,6 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
             card={GALLERY_BOT_GUARDRAIL_LONG}
             timeLabel="waiting 1 min"
             onAnswer={delivered}
-            onOpenTerminal={noop}
             onReply={delivered}
           />
         ),
@@ -64,15 +62,12 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
         ),
       },
       {
-        label: "platform=ios, kind=delivery, preview=ready",
+        label: "platform=ios, kind=delivery, state=stale",
         render: () => (
           <BotDecisionCard
             card={GALLERY_BOT_DELIVERY}
             timeLabel="6 min"
             onAnswer={delivered}
-            onOpenPreview={noop}
-            onOpenFileDiff={noop}
-            onOpenTerminal={noop}
             onReply={delivered}
           />
         ),

@@ -1,18 +1,15 @@
-//! `bots.sqlite` holds five namespaces with one owner each. Their migration ledgers are checked
+//! `bots.sqlite` holds six namespaces with one owner each. Their migration ledgers are checked
 //! one by one here, so drift in one of them fails only the services of that namespace.
 
 use std::path::Path;
 
 use sigo_bots::BotsStore;
-use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
-use sigo_rpc::{RpcCall, RpcHandlerFuture, ServiceDispatcher, Trailer};
+use sigo_host_state::{DegradedCapability, DegradedCode};
 use sigo_store::{
     MigrationDrift, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_query_only_existing,
     rehearse_and_apply, verify_migration_ledger,
 };
 use sigo_types::error::DomainError;
-
-use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer};
 
 pub(crate) const BOTS_DB_FILE: &str = "bots.sqlite";
 
@@ -47,12 +44,12 @@ impl<T> Namespace<T> {
     }
 
     /// Opens the next stage of the owner; a drifted namespace stays drifted.
-    pub(crate) fn try_map<U, E>(
+    pub(crate) async fn try_map<U, E>(
         self,
-        open: impl FnOnce(T) -> Result<U, E>,
+        open: impl AsyncFnOnce(T) -> Result<U, E>,
     ) -> Result<Namespace<U>, E> {
         match self {
-            Self::Ready(owner) => open(owner).map(Namespace::Ready),
+            Self::Ready(owner) => open(owner).await.map(Namespace::Ready),
             Self::Drifted(drift) => Ok(Namespace::Drifted(drift)),
         }
     }
@@ -81,51 +78,44 @@ pub(crate) struct BotsDatabase {
 }
 
 impl BotsDatabase {
-    pub(crate) fn open(path: &Path) -> Result<Self, StoreError> {
-        let bots = isolate_drift(BotsStore::open_path(path.to_path_buf()))?;
+    pub(crate) async fn open(path: &Path) -> Result<Self, StoreError> {
+        let bots = isolate_drift(BotsStore::open_path(path.to_path_buf()).await)?;
         let sqlite = match bots.ready() {
             Some(store) => store.sqlite().clone(),
-            None => SqliteStore::open(path, None, StoreConfig::default())?,
+            None => {
+                SqliteStore::open_async(path.to_path_buf(), None, StoreConfig::default()).await?
+            }
         };
-        let [model_access, connectors, routines, skills] = capability_plans().map(|plan| {
+        let migrate = async |plan: SchemaPlan| {
             let db_path = path.to_path_buf();
-            isolate_drift(sqlite.write(move |conn| {
-                rehearse_and_apply(&db_path, conn, &plan)?;
-                Ok(())
-            }))
-        });
+            isolate_drift(
+                sqlite
+                    .write_async(move |conn| {
+                        rehearse_and_apply(&db_path, conn, &plan)?;
+                        Ok(())
+                    })
+                    .await,
+            )
+        };
+        let [tasks, model_access, connectors, routines, skills] = capability_plans();
+        // `sigo-bots` opens Local Tasks itself and answers calls about them with the drift.
+        migrate(tasks).await?;
         Ok(Self {
-            model_access: model_access?,
-            connectors: connectors?,
-            routines: routines?,
-            skills: skills?,
+            model_access: migrate(model_access).await?,
+            connectors: migrate(connectors).await?,
+            routines: migrate(routines).await?,
+            skills: migrate(skills).await?,
             bots,
             sqlite,
         })
     }
-
-    fn drifts(&self) -> Vec<MigrationDrift> {
-        [
-            self.bots.drift(),
-            self.model_access.drift(),
-            self.connectors.drift(),
-            self.routines.drift(),
-            self.skills.drift(),
-        ]
-        .into_iter()
-        .flatten()
-        .cloned()
-        .collect()
-    }
 }
 
-/// Migrates the copy of `bots.sqlite` at `path` the way a Runtime start does, and returns the
-/// namespaces that would be unavailable after the upgrade.
+/// The zero-Tokio updater migrates its isolated copy using the same plans and
+/// drift policy as Runtime startup, with a single local writer connection.
 pub fn rehearse_bots_store(path: &Path) -> Result<Vec<MigrationDrift>, StoreError> {
-    let database = BotsDatabase::open(path)?;
-    let drifts = database.drifts();
-    database.sqlite.close();
-    Ok(drifts)
+    sigo_bots::repair_bots_for_rehearsal(path)?;
+    sigo_store::migrations::rehearse_namespaces(path, crate::schema_plans())
 }
 
 /// Checks the ledger of every namespace in `bots.sqlite` without writing, for the Host daemon,
@@ -151,9 +141,45 @@ pub(crate) fn drifted_capabilities(state_dir: &Path) -> Vec<DegradedCapability> 
         .collect()
 }
 
+/// Query the Connector namespace without creating a database or opening a writer.
+pub(crate) fn inspect_connectors(state_dir: &Path) -> Vec<sigo_connectors::ConnectorDegradation> {
+    let path = state_dir.join(BOTS_DB_FILE);
+    if !path.exists() {
+        return Vec::new();
+    }
+    let Ok(conn) = open_query_only_existing(&path, -1024, std::time::Duration::from_millis(500))
+    else {
+        return Vec::new();
+    };
+    sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(state_dir, &path, &conn)
+}
+
+pub(crate) async fn inspect_connectors_async(
+    state_dir: &Path,
+) -> Vec<sigo_connectors::ConnectorDegradation> {
+    let state_dir = state_dir.to_owned();
+    let path = state_dir.join(BOTS_DB_FILE);
+    sigo_store::store::read_existing_async(
+        path.clone(),
+        std::time::Duration::from_millis(500),
+        move |conn| {
+            Ok::<_, StoreError>(
+                sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
+                    &state_dir, &path, conn,
+                ),
+            )
+        },
+    )
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
 /// The namespaces next to `bots`, which opens through its own store.
-fn capability_plans() -> [SchemaPlan; 4] {
+pub(crate) fn capability_plans() -> [SchemaPlan; 5] {
     [
+        sigo_tasks::schema_plan(),
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),
@@ -164,39 +190,8 @@ fn capability_plans() -> [SchemaPlan; 4] {
 fn degraded_capability(drift: &MigrationDrift) -> DegradedCapability {
     DegradedCapability {
         module: format!("{}_store", drift.namespace),
-        code: DegradedCapabilityCode::StoreDegraded as i32,
+        code: DegradedCode::StoreDegraded,
         message: drift.summary(),
         recovery_action: drift.recovery_action(),
-    }
-}
-
-/// Stands in for a service whose namespace is drifted: every call fails with the drift.
-pub(crate) struct DriftedService {
-    service_name: &'static str,
-    drift: MigrationDrift,
-}
-
-impl DriftedService {
-    pub(crate) fn new(service_name: &'static str, drift: &MigrationDrift) -> Self {
-        Self {
-            service_name,
-            drift: drift.clone(),
-        }
-    }
-}
-
-impl ServiceDispatcher<RuntimeAuthorizer> for DriftedService {
-    fn service_name(&self) -> &'static str {
-        self.service_name
-    }
-
-    fn dispatch(
-        &self,
-        _method: &str,
-        _authorizer: &RuntimeAuthorizer,
-        _caller: &DaemonPeer,
-        _call: RpcCall,
-    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
-        Err(DomainError::from(self.drift.clone()).into())
     }
 }

@@ -4,8 +4,13 @@ export function makeFixtureInboxEntry({
   environmentId = "local",
   coreId = "core",
   terminalId = "t1",
+  muted = false,
+  snoozed = false,
+  pinned = false,
   ...over
-}: Partial<InboxEntrySliceVm & TerminalTargetVm>): InboxEntrySliceVm {
+}: Partial<
+  InboxEntrySliceVm & TerminalTargetVm & InboxEntrySliceVm["attention"]
+>): InboxEntrySliceVm {
   return {
     target: { kind: "terminal", environmentId, coreId, terminalId },
     botAvatar: null,
@@ -24,15 +29,29 @@ export function makeFixtureInboxEntry({
     parentTerminalId: null,
     depth: 0,
     unread: true,
-    muted: false,
-    snoozed: false,
-    pinned: false,
+    attention: { muted, snoozed, pinned },
     since: 0,
     turn: 1,
     request: null,
     permission: null,
+    loan: null,
     ...over,
   };
+}
+
+/** An agent that works while a Bot looks after its terminal. */
+export function makeFixtureLentEntry({
+  environmentId,
+  coreId,
+  terminalId,
+}: TerminalTargetVm): InboxEntrySliceVm {
+  const loan = {
+    botId: "pr",
+    botName: "PR acceptance",
+    avatar: { seed: 4111, tone: 1 },
+    answering: false,
+  };
+  return makeFixtureInboxEntry({ environmentId, coreId, terminalId, state: "In progress", loan });
 }
 
 /** An agent that waits for one of `options`, numbered from 1. */

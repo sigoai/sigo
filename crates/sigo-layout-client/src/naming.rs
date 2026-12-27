@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use herdr_client::programs::TerminalProgram;
 use herdr_client::tab_label::{TabLabelTerminal, tab_label};
 use sigo_layout_machine::SpaceModel;
+use sigo_types::id::{PaneId, SpaceId, TerminalId};
 use sigo_types::space_name::{SpaceNameSources, space_display_name as shared_space_display_name};
 
 use crate::types::{RepositoryWorktreeInfo, SpaceRepositoryInfo};
@@ -21,8 +22,8 @@ use crate::types::{RepositoryWorktreeInfo, SpaceRepositoryInfo};
 pub fn space_display_name(
     space: &SpaceModel,
     index: usize,
-    repositories: &BTreeMap<String, SpaceRepositoryInfo>,
-    places: &BTreeMap<String, String>,
+    repositories: &BTreeMap<SpaceId, SpaceRepositoryInfo>,
+    places: &BTreeMap<SpaceId, String>,
     home: Option<&str>,
 ) -> String {
     let checkout_path = repositories
@@ -69,12 +70,12 @@ pub struct SpaceWorktreeSummary {
 /// One Space after linked-worktree grouping under its repository's main checkout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupedSpaceEntry {
-    pub space_id: String,
+    pub space_id: SpaceId,
     pub display_name: String,
     /// `true` when rendered indented directly beneath `parent_space_id`.
     pub nested: bool,
     /// Main checkout Space ID when `nested` is `true`.
-    pub parent_space_id: Option<String>,
+    pub parent_space_id: Option<SpaceId>,
     /// Repository/worktree metadata when resolved for this Space.
     pub worktree: Option<SpaceWorktreeSummary>,
 }
@@ -154,8 +155,8 @@ fn summarize_repository(repo: &SpaceRepositoryInfo) -> SpaceWorktreeSummary {
 #[must_use]
 pub fn group_spaces_by_worktree(
     spaces: &[SpaceModel],
-    repositories: &BTreeMap<String, SpaceRepositoryInfo>,
-    places: &BTreeMap<String, String>,
+    repositories: &BTreeMap<SpaceId, SpaceRepositoryInfo>,
+    places: &BTreeMap<SpaceId, String>,
     home: Option<&str>,
 ) -> Vec<GroupedSpaceEntry> {
     struct Classified {
@@ -165,7 +166,7 @@ pub fn group_spaces_by_worktree(
     }
 
     struct Prepared {
-        space_id: String,
+        space_id: SpaceId,
         display_name: String,
         worktree: Option<SpaceWorktreeSummary>,
         repo_key: Option<String>,
@@ -252,7 +253,7 @@ pub fn group_spaces_by_worktree(
         })
         .collect();
 
-    let mut main_space_by_group: HashMap<String, String> = HashMap::new();
+    let mut main_space_by_group: HashMap<String, SpaceId> = HashMap::new();
     for entry in &classified {
         if !entry.child
             && let Some(group) = &entry.group
@@ -320,9 +321,16 @@ pub struct TabTerminalProgramInfo {
 /// Minimal terminal facts needed to derive a Tab display title via [`tab_display_title`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabLabelTerminalInfo {
-    pub address: String,
+    pub address: TerminalId,
     pub title: String,
     pub program: Option<TabTerminalProgramInfo>,
+}
+
+/// The layout order includes panes that do not contain a terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabLabelPane {
+    Terminal(TerminalId),
+    Other(PaneId),
 }
 
 /// Derives a Tab display title reusing [`herdr_client::tab_label::tab_label`].
@@ -337,14 +345,14 @@ pub struct TabLabelTerminalInfo {
 #[must_use]
 pub fn tab_display_title(
     tab_name: Option<&str>,
-    panes: &[String],
+    panes: &[TabLabelPane],
     terminals: &[TabLabelTerminalInfo],
     zoomed: bool,
 ) -> String {
     let converted: Vec<TabLabelTerminal> = terminals
         .iter()
         .map(|t| TabLabelTerminal {
-            address: t.address.clone(),
+            address: t.address.to_string(),
             title: t.title.clone(),
             program: t.program.as_ref().map(|p| TerminalProgram {
                 key: p.key.clone(),
@@ -353,7 +361,14 @@ pub fn tab_display_title(
             }),
         })
         .collect();
-    tab_label(tab_name, panes, &converted, zoomed)
+    let addresses: Vec<String> = panes
+        .iter()
+        .map(|pane| match pane {
+            TabLabelPane::Terminal(id) => id.to_string(),
+            TabLabelPane::Other(id) => id.to_string(),
+        })
+        .collect();
+    tab_label(tab_name, &addresses, &converted, zoomed)
 }
 
 #[cfg(test)]
@@ -363,7 +378,7 @@ mod tests {
 
     fn make_space(id: &str, name: Option<&str>, folder: Option<&str>) -> SpaceModel {
         SpaceModel {
-            id: id.to_owned(),
+            id: id.parse().unwrap(),
             name: name.map(ToOwned::to_owned),
             folder: folder.map(ToOwned::to_owned),
             tabs: Vec::new(),
@@ -409,7 +424,7 @@ mod tests {
         let s1 = make_space("s1", None, Some("/Users/dev/initial"));
         let s2 = make_space("s2", None, None);
         let mut places = BTreeMap::new();
-        places.insert(String::from("s1"), String::from("/Users/dev/"));
+        places.insert(SpaceId::from_static("s1"), String::from("/Users/dev/"));
         let repos = BTreeMap::new();
 
         assert_eq!(
@@ -431,7 +446,7 @@ mod tests {
         ];
         let mut repos = BTreeMap::new();
         repos.insert(
-            String::from("main-sp"),
+            SpaceId::from_static("main-sp"),
             make_repo(
                 "/Users/dev/sigo/.git",
                 "/Users/dev/sigo",
@@ -441,7 +456,7 @@ mod tests {
             ),
         );
         repos.insert(
-            String::from("wt-sp"),
+            SpaceId::from_static("wt-sp"),
             make_repo(
                 "/Users/dev/sigo/.git",
                 "/Users/dev/sigo/.worktrees/feat-x",
@@ -456,7 +471,7 @@ mod tests {
         assert_eq!(grouped.len(), 3);
 
         // Main checkout first.
-        assert_eq!(grouped[0].space_id, "main-sp");
+        assert_eq!(grouped[0].space_id.as_str(), "main-sp");
         assert_eq!(grouped[0].display_name, "sigo");
         assert!(!grouped[0].nested);
         assert_eq!(grouped[0].parent_space_id, None);
@@ -466,10 +481,13 @@ mod tests {
         assert_eq!(main_wt.behind, None);
 
         // Linked worktree pulled directly beneath main checkout.
-        assert_eq!(grouped[1].space_id, "wt-sp");
+        assert_eq!(grouped[1].space_id.as_str(), "wt-sp");
         assert_eq!(grouped[1].display_name, "feat-x");
         assert!(grouped[1].nested);
-        assert_eq!(grouped[1].parent_space_id.as_deref(), Some("main-sp"));
+        assert_eq!(
+            grouped[1].parent_space_id.as_ref().map(SpaceId::as_str),
+            Some("main-sp")
+        );
         let wt = grouped[1].worktree.as_ref().unwrap();
         assert_eq!(wt.branch.as_deref(), Some("feat/x"));
         assert!(!wt.is_default_branch);
@@ -477,7 +495,7 @@ mod tests {
         assert!(wt.linked);
 
         // Unrelated space stays after the main+worktree group.
-        assert_eq!(grouped[2].space_id, "other-sp");
+        assert_eq!(grouped[2].space_id.as_str(), "other-sp");
         assert!(!grouped[2].nested);
     }
 
@@ -490,7 +508,7 @@ mod tests {
         ];
         let mut repos = BTreeMap::new();
         repos.insert(
-            String::from("orphan-wt"),
+            SpaceId::from_static("orphan-wt"),
             make_repo(
                 "/Users/dev/other/.git",
                 "/Users/dev/other/.worktrees/fix",
@@ -500,7 +518,7 @@ mod tests {
             ),
         );
         repos.insert(
-            String::from("main-sp"),
+            SpaceId::from_static("main-sp"),
             make_repo(
                 "/Users/dev/sigo/.git",
                 "/Users/dev/sigo",
@@ -512,24 +530,27 @@ mod tests {
         let places = BTreeMap::new();
 
         let grouped = group_spaces_by_worktree(&spaces, &repos, &places, Some("/Users/dev"));
-        assert_eq!(grouped[0].space_id, "orphan-wt");
+        assert_eq!(grouped[0].space_id.as_str(), "orphan-wt");
         assert!(!grouped[0].nested);
         assert_eq!(grouped[0].parent_space_id, None);
 
-        assert_eq!(grouped[1].space_id, "main-sp");
+        assert_eq!(grouped[1].space_id.as_str(), "main-sp");
         assert!(!grouped[1].nested);
         assert!(grouped[1].worktree.as_ref().unwrap().is_default_branch);
 
-        assert_eq!(grouped[2].space_id, "deleted-wt");
+        assert_eq!(grouped[2].space_id.as_str(), "deleted-wt");
         assert!(grouped[2].nested);
-        assert_eq!(grouped[2].parent_space_id.as_deref(), Some("main-sp"));
+        assert_eq!(
+            grouped[2].parent_space_id.as_ref().map(SpaceId::as_str),
+            Some("main-sp")
+        );
         assert!(grouped[2].worktree.is_none());
     }
 
     #[test]
     fn tab_display_title_covers_agent_lead_explicit_program_fallback_and_zoom() {
         let shell = TabLabelTerminalInfo {
-            address: String::from("t1"),
+            address: TerminalId::from_static("t1"),
             title: String::from("~/repos/sigo"),
             program: Some(TabTerminalProgramInfo {
                 key: String::from("zsh"),
@@ -538,7 +559,7 @@ mod tests {
             }),
         };
         let agent = TabLabelTerminalInfo {
-            address: String::from("t2"),
+            address: TerminalId::from_static("t2"),
             title: String::from("⠋ [ ! ] Fix layout patch"),
             program: Some(TabTerminalProgramInfo {
                 key: String::from("claude"),
@@ -547,7 +568,10 @@ mod tests {
             }),
         };
         let terms = vec![shell, agent];
-        let panes = vec![String::from("t1"), String::from("t2")];
+        let panes = vec![
+            TabLabelPane::Terminal(TerminalId::from_static("t1")),
+            TabLabelPane::Terminal(TerminalId::from_static("t2")),
+        ];
 
         // First agent pane wins over earlier shell pane, cleaned live title used.
         assert_eq!(
@@ -571,14 +595,19 @@ mod tests {
         );
         // Shell-only tab uses program name, not shell path title.
         assert_eq!(
-            tab_display_title(None, &[String::from("t1")], &terms, false),
+            tab_display_title(
+                None,
+                &[TabLabelPane::Terminal(TerminalId::from_static("t1"))],
+                &terms,
+                false
+            ),
             "zsh"
         );
         // Unknown terminal falls back to "Terminal".
         assert_eq!(tab_display_title(None, &[], &[], false), "Terminal");
         // Agent with path-like title falls back to program name.
         let path_agent = vec![TabLabelTerminalInfo {
-            address: String::from("t3"),
+            address: TerminalId::from_static("t3"),
             title: String::from("✳ /Users/dev/sigo"),
             program: Some(TabTerminalProgramInfo {
                 key: String::from("codex"),
@@ -587,7 +616,12 @@ mod tests {
             }),
         }];
         assert_eq!(
-            tab_display_title(None, &[String::from("t3")], &path_agent, false),
+            tab_display_title(
+                None,
+                &[TabLabelPane::Terminal(TerminalId::from_static("t3"))],
+                &path_agent,
+                false
+            ),
             "Codex"
         );
     }

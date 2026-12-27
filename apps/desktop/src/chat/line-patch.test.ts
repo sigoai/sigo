@@ -1,10 +1,10 @@
 import { expect, test } from "nsh/test";
 
-import { LINE } from "./chat-state.ts";
+import { LINE, type ChatLine } from "./chat-state.ts";
 import { patchOf } from "./line-patch.ts";
 
 test("the lines of a change become a patch with one hunk for each part", () => {
-  const line = (kind: number, text: string, number = 0) => ({ kind, text, number });
+  const line = (kind: ChatLine["kind"], text: string, number = 0) => ({ kind, text, number });
   expect(
     patchOf("src/a.ts", [
       line(LINE.head, "src/a.ts"),

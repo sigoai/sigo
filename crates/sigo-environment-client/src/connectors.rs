@@ -1,5 +1,5 @@
 //! Typed desktop client for the part of `sigo.connectors.v2.ConnectorsService` that native Settings
-//! uses: the sign-ins of a computer, and ending one (ADR-0107, SIGO-1364).
+//! uses: the sign-ins of a computer, and ending one (ADR-0110, SIGO-1364).
 //!
 //! Signing in and reviewing a server stay in the Web dialog, which Settings opens.
 
@@ -9,6 +9,7 @@ use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::connectors::v2 as proto;
 use sigo_types::error::codes::CONNECTION_NOT_FOUND;
+use sigo_types::id::{BotId, ConnectionId};
 use sigo_types::reveal::reveal_hidden_characters;
 use url::Url;
 
@@ -33,7 +34,7 @@ pub struct ConnectorsInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionInfo {
-    pub id: String,
+    pub id: ConnectionId,
     /// The service, or what a server that was added by URL calls itself, with hidden characters shown.
     pub name: String,
     pub mark: Option<String>,
@@ -76,7 +77,7 @@ impl ConnectionState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionUseInfo {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub level: ConnectionLevel,
 }
 
@@ -114,8 +115,8 @@ fn decode_connectors(bytes: &[u8]) -> Result<ConnectorsInfo, EnvironmentClientEr
     let mut rows: Vec<(usize, ConnectionInfo)> = resp
         .connections
         .iter()
-        .filter_map(|connection| connection_row(connection, &resp))
-        .collect();
+        .filter_map(|connection| connection_row(connection, &resp).transpose())
+        .collect::<Result<_, _>>()?;
     rows.sort_by(|(a, left), (b, right)| {
         (a, &left.name, &left.id).cmp(&(b, &right.name, &right.id))
     });
@@ -128,8 +129,10 @@ fn decode_connectors(bytes: &[u8]) -> Result<ConnectorsInfo, EnvironmentClientEr
 fn connection_row(
     connection: &proto::ConnectionView,
     all: &proto::ListConnectorsResponse,
-) -> Option<(usize, ConnectionInfo)> {
-    let state = ConnectionState::of(&connection.status)?;
+) -> Result<Option<(usize, ConnectionInfo)>, EnvironmentClientError> {
+    let Some(state) = ConnectionState::of(&connection.status) else {
+        return Ok(None);
+    };
     let added_by_url = connection.kind == "owner_added";
     let listed = all
         .catalog
@@ -142,7 +145,7 @@ fn connection_row(
             && other.external_account_label == connection.external_account_label
     });
     let row = ConnectionInfo {
-        id: connection.id.clone(),
+        id: connection.id.parse()?,
         name: entry.map_or_else(
             || reveal_hidden_characters(&connection.display_name).into(),
             |entry| entry.name.clone(),
@@ -170,14 +173,17 @@ fn connection_row(
                     "write" => ConnectionLevel::Write,
                     _ => return None,
                 };
-                Some(ConnectionUseInfo {
-                    bot_id: grant.bot_id.clone(),
-                    level,
-                })
+                Some(
+                    grant
+                        .bot_id
+                        .parse()
+                        .map(|bot_id| ConnectionUseInfo { bot_id, level }),
+                )
             })
-            .collect(),
+            .collect::<Result<_, _>>()?,
     };
-    Some((listed.map_or(all.catalog.len(), |(place, _)| place), row))
+    let place = listed.map_or(all.catalog.len(), |(place, _)| place);
+    Ok(Some((place, row)))
 }
 
 /// The host of an address, with its port where that is not the usual one.
@@ -218,10 +224,10 @@ impl EnvironmentClient {
     /// connection that is gone already counts as ended.
     pub async fn disconnect_connector(
         &self,
-        connection_id: &str,
+        connection_id: &ConnectionId,
     ) -> Result<DisconnectConnectorInfo, EnvironmentClientError> {
         let req = proto::DisconnectConnectorRequest {
-            connection_id: connection_id.to_owned(),
+            connection_id: connection_id.to_string(),
         }
         .encode_to_vec();
         match self
@@ -306,7 +312,15 @@ mod tests {
 
         let shown: Vec<_> = rows
             .iter()
-            .map(|row| (&*row.id, &*row.name, &*row.account, row.since, row.state))
+            .map(|row| {
+                (
+                    row.id.as_str(),
+                    &*row.name,
+                    &*row.account,
+                    row.since,
+                    row.state,
+                )
+            })
             .collect();
         assert_eq!(
             shown,
@@ -341,8 +355,8 @@ mod tests {
                 ),
             ]
         );
-        let used = |id: &str, level| ConnectionUseInfo {
-            bot_id: id.into(),
+        let used = |id: &'static str, level| ConnectionUseInfo {
+            bot_id: BotId::from_static(id),
             level,
         };
         assert_eq!(rows[0].uses, [used("nova", ConnectionLevel::Read)]);

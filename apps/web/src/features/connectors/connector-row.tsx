@@ -24,7 +24,7 @@ import { openBeside } from "../account/page-location.ts";
 import { BOT_SETTINGS_PILL_ACTION_CLASS } from "../bots/bot-settings-section.tsx";
 
 /**
- * One connection of a computer (decision 0209): the service, under it the account and the state in
+ * One connection of a computer (decision 0213): the service, under it the account and the state in
  * words. Bot settings put the level at the right of the name; the Connectors page of Settings puts
  * the Bots that use it under the row.
  */

@@ -56,3 +56,23 @@ export function useEnvironmentProjection(
     reconnectNow: () => store.reconnect(),
   };
 }
+
+/** Whether a terminal still exists on this computer. Without an open connection nothing is known to exist. */
+export function useHasTerminal(
+  connection: EnvironmentConnection,
+  active: boolean,
+): (terminal: { readonly coreId: string; readonly terminalId: string }) => boolean {
+  const directory = useProjection(getEnvironmentProjectionStore(connection), {
+    active,
+    topology: true,
+    selector: (state: Parameters<typeof toMobileProjection>[0]) =>
+      toMobileProjection(state).projection?.directory,
+  });
+  return ({ coreId, terminalId }) =>
+    active &&
+    Boolean(
+      directory?.cores
+        .find((core) => core.coreId === coreId)
+        ?.terminals.some((terminal) => terminal.terminalId === terminalId),
+    );
+}

@@ -3,7 +3,6 @@ import type {
   BotDecisionAnswer,
   BotDocumentKind,
   BotSummary,
-  GetProofDiffResponse,
   OpenLivePreviewResponse,
   UpdateBotPolicyRequest,
   UpdateBotRequest,
@@ -22,6 +21,7 @@ import { useEffect, useRef } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
+import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export interface BotConversationActions {
   readonly state: BotConversationViewState;
@@ -34,6 +34,7 @@ export interface BotConversationActions {
   readonly sending: boolean;
   readonly stopping: boolean;
   readonly answeringCardId: string | null;
+  readonly localTasks: BotLocalTasks;
   readonly previewBusy: boolean;
   readonly readOnlySource?: "live" | "snapshot" | undefined;
   readonly queuedEvents?: number | undefined;
@@ -49,14 +50,12 @@ export interface BotConversationActions {
     answer: BotDecisionAnswer,
   ) => Promise<Awaited<ReturnType<typeof answerDecisionCard>>>;
   readonly replyCard: (cardId: string, text: string) => Promise<void>;
-  readonly correctDelegated: (delegatedAnswerId: string, correction: string) => Promise<void>;
   readonly updateBotAction: (action: UpdateBotRequest["action"], name?: string) => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
   readonly freshStart: FreshStart;
   readonly removeBot: () => Promise<void>;
-  readonly openPreview: (proofId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
-  readonly fetchDiff: (proofId: string, filePath?: string) => Promise<GetProofDiffResponse>;
+  readonly openPreview: (attemptId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
 }
 
 export function useBotConversation({
@@ -65,12 +64,16 @@ export function useBotConversation({
   botId,
   active,
   avoidWake = false,
+  environmentName,
+  now,
 }: {
   readonly service: URL;
   readonly environmentId: string;
   readonly botId: string;
   readonly active: boolean;
   readonly avoidWake?: boolean | undefined;
+  readonly environmentName: string;
+  readonly now: number;
 }): BotConversationActions {
   const target = { ...mobileBotTarget(service, environmentId), avoidWake };
   const conversation = useBotConversationSubscription(target, botId, {
@@ -83,6 +86,18 @@ export function useBotConversation({
   const mutations = useBotMutations(target, botId, conversation.conversation, randomUUID);
   const snapshot = conversation.read?.source === "snapshot" ? conversation.read : undefined;
   const readOnlySource = avoidWake || snapshot ? "snapshot" : "live";
+  const localTasks = useBotLocalTasks({
+    service,
+    environmentId,
+    botId,
+    live: active && !avoidWake && conversation.read?.source === "live",
+    offline: readOnlySource === "snapshot",
+    computer:
+      conversation.view.bot?.runtime === "cloud"
+        ? { kind: "cloud" }
+        : { kind: "own", name: environmentName },
+    now,
+  });
   const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
   const unread = Boolean(conversation.view.bot?.unread);
   const failed = conversation.failure !== null;
@@ -108,6 +123,7 @@ export function useBotConversation({
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
       : null,
+    localTasks,
     previewBusy: mutations.openPreview.isPending,
     readOnlySource,
     queuedEvents: snapshot?.presence?.queuedCount ?? 0,
@@ -133,12 +149,6 @@ export function useBotConversation({
     async replyCard(cardId, text) {
       await mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
     },
-    async correctDelegated(delegatedAnswerId, correction) {
-      await mutations.correctDelegated.mutateAsync({
-        delegatedAnswerId,
-        correction: correction.trim(),
-      });
-    },
     async updateBotAction(action, name) {
       await mutations.updateBot.mutateAsync({ action, ...(name !== undefined && { name }) });
     },
@@ -152,7 +162,6 @@ export function useBotConversation({
     async removeBot() {
       await mutations.deleteBot.mutateAsync();
     },
-    openPreview: (proofId, wake) => mutations.openPreview.mutateAsync({ proofId, wake }),
-    fetchDiff: mutations.fetchProofDiff,
+    openPreview: (attemptId, wake) => mutations.openPreview.mutateAsync({ attemptId, wake }),
   };
 }

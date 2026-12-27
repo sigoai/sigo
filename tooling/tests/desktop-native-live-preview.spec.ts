@@ -6,9 +6,10 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { createBot, createBotTask, submitDeliveryProof } from "../../contexts/bots/src/client.ts";
+import { createBot } from "../../contexts/bots/src/client.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { seedPresentedTask } from "./bot-store-seed.ts";
 import { cleanUp } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -109,18 +110,13 @@ test.describe("native Desktop Live Preview @desktop-native", () => {
         preset: "blank",
         avatar: { seed: 5, tone: 5 },
       });
-      const { task } = await createBotTask(rpc, {
+      seedPresentedTask(join(root!, "state"), {
         botId: bot.id,
         title: "Fix the pay page",
-        startSession: false,
-      });
-      await submitDeliveryProof(rpc, {
-        botId: bot.id,
-        taskId: task.id,
-        summary: ["The pay button works again"],
-        checks: ["Tests passed"],
+        summary: "The pay button works again",
+        // An item that nobody could check offers the preview beside it.
+        checks: [{ item: "The button works in Safari" }],
         preview: { state: "ready", title: "Safari pay click", targetUrl },
-        files: [],
       });
       return bot;
     });

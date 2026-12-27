@@ -13,9 +13,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use sigo_rpc::{StatusCode, Trailer, decode_open_header};
+use sigo_rpc::{StatusCode, decode_open_header};
+use sigo_types::error::ErrorKind;
 use sigo_types::error::codes::{self, CARRIER_SERVICE_DENIED};
-use sigo_types::error::{DomainError, ErrorKind};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -287,6 +287,10 @@ pub trait CarrierEventSink: Send + Sync {
     fn emit(&self, event: CarrierEvent);
 }
 
+// A synchronous WebView caller cannot wait for the mux. On saturation, reset the
+// whole stream so the peer never receives a truncated request as a complete one.
+const WRITER_CAPACITY: usize = 64;
+
 enum WriterCommand {
     Frame { data: Vec<u8>, end_stream: bool },
     Close,
@@ -294,7 +298,7 @@ enum WriterCommand {
 
 struct ActiveCarrierStream {
     raw: Arc<dyn CarrierStreamPort>,
-    writer_tx: mpsc::UnboundedSender<WriterCommand>,
+    writer_tx: mpsc::Sender<WriterCommand>,
     cancel: CancellationToken,
 }
 
@@ -384,7 +388,7 @@ impl CarrierProxy {
             }
         };
 
-        let (writer_tx, mut writer_rx) = mpsc::unbounded_channel::<WriterCommand>();
+        let (writer_tx, mut writer_rx) = mpsc::channel(WRITER_CAPACITY);
         let cancel = self.shutdown.child_token();
         let entry = ActiveCarrierStream {
             raw: Arc::clone(&raw),
@@ -438,7 +442,12 @@ impl CarrierProxy {
                 };
                 match cmd {
                     WriterCommand::Frame { data, end_stream } => {
-                        if let Err(err) = writer_raw.send(data).await {
+                        let sent = tokio::select! {
+                            biased;
+                            () = writer_cancel.cancelled() => break,
+                            result = writer_raw.send(data) => result,
+                        };
+                        if let Err(err) = sent {
                             writer_raw.reset();
                             let removed = remove_stream(&writer_streams, stream_id);
                             if removed {
@@ -508,28 +517,41 @@ impl CarrierProxy {
 
     /// Enqueues a raw RPC request frame onto an open carrier stream in strict FIFO order.
     pub fn send_frame(&self, stream_id: u32, data: Vec<u8>, end_stream: bool) {
-        let tx = self
-            .streams
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&stream_id)
-            .map(|entry| entry.writer_tx.clone());
-        if let Some(tx) = tx {
-            let _ = tx.send(WriterCommand::Frame { data, end_stream });
-        }
+        self.enqueue(stream_id, WriterCommand::Frame { data, end_stream });
     }
 
     /// Half-closes the Web -> Host daemon sending direction of an open carrier stream after
     /// draining all prior queued frames.
     pub fn close_stream(&self, stream_id: u32) {
-        let tx = self
-            .streams
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&stream_id)
-            .map(|entry| entry.writer_tx.clone());
-        if let Some(tx) = tx {
-            let _ = tx.send(WriterCommand::Close);
+        self.enqueue(stream_id, WriterCommand::Close);
+    }
+
+    fn enqueue(&self, stream_id: u32, command: WriterCommand) {
+        let overflow = {
+            let mut streams = self
+                .streams
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(entry) = streams.get(&stream_id) else {
+                return;
+            };
+            if !matches!(
+                entry.writer_tx.try_send(command),
+                Err(mpsc::error::TrySendError::Full(_))
+            ) {
+                return;
+            }
+            streams.remove(&stream_id)
+        };
+        if let Some(entry) = overflow {
+            entry.cancel.cancel();
+            entry.raw.reset();
+            self.sink.emit(CarrierEvent::StreamReset {
+                stream_id,
+                status_code: StatusCode::FailedPrecondition as i32,
+                domain_code: "limit_exceeded".to_owned(),
+                message: "Carrier stream is busy. Reopen the stream and try again.".to_owned(),
+            });
         }
     }
 
@@ -664,10 +686,12 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
             }
         },
         // The answer of the Host goes to the page as it is.
-        EnvironmentClientError::Call(call) => (call.kind, call.code(), call.message.clone()),
+        EnvironmentClientError::Call(call) => {
+            (call.domain.kind, call.code(), call.domain.message.clone())
+        }
         EnvironmentClientError::Closed => (ErrorKind::Unavailable, "unavailable", err.to_string()),
     };
-    let status = Trailer::from(DomainError::new(kind, code.to_owned(), "")).status;
+    let status = StatusCode::from(kind) as i32;
     (status, code.to_owned(), message)
 }
 
@@ -684,14 +708,9 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
-    use crate::transport::{
-        BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
-    };
-    use crate::types::{
-        CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
-        EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-        TerminalStreamPriority, TransportTarget,
-    };
+    use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector};
+    use crate::types::{EnvironmentClientOptions, TransportTarget};
+    use sigo_types::BoxFuture;
 
     #[test]
     fn carrier_policy_table_matches_descriptor_registry_bidirectionally() {
@@ -861,67 +880,23 @@ mod tests {
     }
 
     impl EnvironmentConnectionPort for CountingFakeConnection {
-        fn hello<'a>(
+        fn unary_rpc_bytes<'a>(
             &'a self,
-            _app_version: &'a str,
-            _features: &'a [String],
+            method: &'a str,
+            _request: Vec<u8>,
             _timeout: Duration,
-        ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-            Box::pin(async {
-                Ok(HelloInfo {
+        ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+            Box::pin(async move {
+                use prost::Message as _;
+                use sigo_protocol::environment::v1::{HelloResponse, environment_service};
+                assert_eq!(method, environment_service::methods::HELLO);
+                Ok(HelloResponse {
                     protocol_version: 1,
                     app_version: "0.1.0".into(),
-                    features: Vec::new(),
-                    daemon: None,
-                    degraded: Vec::new(),
-                })
+                    ..Default::default()
+                }
+                .encode_to_vec())
             })
-        }
-
-        fn status(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn diagnostics(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn get_catalog(
-            &self,
-            _timeout: Duration,
-        ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn read_layout<'a>(
-            &'a self,
-            _core_id: &'a str,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn create_terminal<'a>(
-            &'a self,
-            _core_id: &'a str,
-            _version: u64,
-            _spec: CreateTerminalSpec,
-            _timeout: Duration,
-        ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-            Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-        }
-
-        fn open_terminal_records_stream(
-            &self,
-            _priority: TerminalStreamPriority,
-        ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-            Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
         }
 
         fn open_raw_mux_stream(
@@ -1135,6 +1110,44 @@ mod tests {
         assert!(bytes_sent.load(Ordering::SeqCst) >= 2 || sent_frames.lock().unwrap().is_empty());
         let _ = closed_count.load(Ordering::SeqCst);
 
+        proxy.shutdown().await;
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn full_writer_resets_once_instead_of_losing_a_frame_or_close() {
+        let (client, _, _, _, _, reset_count) = build_fake_client(Vec::new(), true).await;
+        let sink = Arc::new(RecordingSink::new());
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
+        let outcome = proxy
+            .open_stream(
+                &client,
+                CarrierOpenRequest {
+                    stream_id: 8,
+                    priority: CarrierStreamPriority::Control,
+                    compressible: false,
+                    open_header: encode_open_header(&OpenHeader {
+                        method: "/sigo.bots.v1.BotsService/ListBots".into(),
+                        deadline_ms: 10_000,
+                        trace_id: "trace-saturation".into(),
+                    }),
+                },
+            )
+            .await;
+        assert!(matches!(outcome, CarrierOpenOutcome::Opened(_)));
+        // This single-threaded runtime cannot drain the writer before the next await.
+        for _ in 0..WRITER_CAPACITY {
+            proxy.send_frame(8, vec![1], false);
+        }
+        proxy.close_stream(8);
+        proxy.send_frame(8, vec![2], false);
+        assert_eq!(proxy.active_stream_count(), 0);
+        assert_eq!(reset_count.load(Ordering::SeqCst), 1);
+        let events = sink.events.lock().unwrap().clone();
+        assert!(matches!(events.as_slice(), [
+            CarrierEvent::StreamOpened { stream_id: 8 },
+            CarrierEvent::StreamReset { stream_id: 8, domain_code, .. }
+        ] if domain_code == "limit_exceeded"));
         proxy.shutdown().await;
         client.shutdown().await;
     }

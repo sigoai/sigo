@@ -13,7 +13,7 @@ use herdr_client::labels::{
 use herdr_client::tab_label::session_title;
 use herdr_client::types::{AgentStatusState, Terminal as CoreTerminal, TerminalState};
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::{BotId, CoreId, EnvironmentId, TaskId, TerminalId};
 
 use crate::approvals::OperationApproval;
 use crate::collation::icu_root_cmp;
@@ -63,29 +63,6 @@ impl AgentState {
             Self::Done => "Done",
             Self::Idle => "Idle",
             Self::Error => "Error",
-        }
-    }
-
-    pub const fn to_proto(self) -> i32 {
-        use sigo_protocol::terminals::v1::AgentState as ProtoState;
-        match self {
-            Self::Idle => ProtoState::Idle as i32,
-            Self::Working => ProtoState::InProgress as i32,
-            Self::Done => ProtoState::Done as i32,
-            Self::Blocked => ProtoState::NeedsYou as i32,
-            Self::Error => ProtoState::Error as i32,
-        }
-    }
-
-    pub fn from_proto(value: i32) -> Option<Self> {
-        use sigo_protocol::terminals::v1::AgentState as ProtoState;
-        match ProtoState::try_from(value).ok()? {
-            ProtoState::Unspecified => None,
-            ProtoState::Idle => Some(Self::Idle),
-            ProtoState::InProgress => Some(Self::Working),
-            ProtoState::Done => Some(Self::Done),
-            ProtoState::NeedsYou => Some(Self::Blocked),
-            ProtoState::Error => Some(Self::Error),
         }
     }
 }
@@ -141,27 +118,6 @@ impl InboxGroup {
             Self::Idle => 3,
         }
     }
-
-    pub const fn to_proto(self) -> i32 {
-        use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
-        match self {
-            Self::Attention => ProtoGroup::NeedsYou as i32,
-            Self::Done => ProtoGroup::Done as i32,
-            Self::Active => ProtoGroup::InProgress as i32,
-            Self::Idle => ProtoGroup::Idle as i32,
-        }
-    }
-
-    pub fn from_proto(value: i32) -> Option<Self> {
-        use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
-        match ProtoGroup::try_from(value).ok()? {
-            ProtoGroup::Unspecified => None,
-            ProtoGroup::NeedsYou => Some(Self::Attention),
-            ProtoGroup::Done => Some(Self::Done),
-            ProtoGroup::InProgress => Some(Self::Active),
-            ProtoGroup::Idle => Some(Self::Idle),
-        }
-    }
 }
 
 /// Canonical mapping from agent state, turn, and `herdr.seen` label to `InboxGroup`.
@@ -196,10 +152,10 @@ pub struct TerminalReference {
 
 impl TerminalReference {
     /// Builds a typed reference, rejecting invalid ID newtype values.
-    pub fn try_new(environment_id: String, core_id: String, address: String) -> Option<Self> {
+    pub fn try_new(environment: String, core: String, address: String) -> Option<Self> {
         Some(Self {
-            environment_id: EnvironmentId::try_from(environment_id).ok()?,
-            core_id: CoreId::try_from(core_id).ok()?,
+            environment_id: EnvironmentId::try_from(environment).ok()?,
+            core_id: CoreId::try_from(core).ok()?,
             address: TerminalId::try_from(address).ok()?,
         })
     }
@@ -275,6 +231,34 @@ pub struct InboxEntry {
     pub mark: InboxMark,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<InboxPermissionPrompt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan: Option<InboxLoan>,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxLoan {
+    pub bot_id: BotId,
+    pub bot_name: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
+    pub task_id: TaskId,
+    pub since: i64,
+    /// The agent asked something and the Bot answers it, so nobody has to look.
+    pub answering: bool,
+}
+
+/// A Lent terminal, and who answers what its agent asks now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldTerminal {
+    pub core_id: CoreId,
+    pub address: TerminalId,
+    pub loan: InboxLoan,
+    /// The Bot reads what the agent asks. False also when no Runtime is there to do it.
+    pub bot_answers: bool,
+    /// What the agent asks now waits for the person.
+    pub asks_person: bool,
 }
 
 #[expect(
@@ -351,13 +335,13 @@ struct Answerable {
 pub struct CoreMachineInfo {
     pub name: String,
     pub host: String,
-    pub source_core_id: String,
+    pub source_core_id: CoreId,
 }
 
 /// Terminal facts for one core passed into `project_inbox`.
 #[derive(Debug, Clone)]
 pub struct CoreTerminals {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub core_name: Option<String>,
     pub terminals: Vec<CoreTerminal>,
     pub placed: Option<HashSet<String>>,
@@ -367,9 +351,9 @@ pub struct CoreTerminals {
 /// Projected Inbox together with its authoritative request resolver.
 #[derive(Debug, Clone)]
 pub struct ProjectedInbox {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub inbox: TerminalInbox,
-    answerable: HashMap<String, HashMap<String, Answerable>>,
+    answerable: HashMap<CoreId, HashMap<TerminalId, Answerable>>,
 }
 
 impl ProjectedInbox {
@@ -388,13 +372,13 @@ impl ProjectedInbox {
         reference: &TerminalReference,
         request: Option<&InboxRequest>,
     ) -> InboxResolution {
-        if reference.environment_id.as_str() != self.environment_id {
+        if reference.environment_id != self.environment_id {
             return InboxResolution::TerminalUnavailable;
         }
-        let Some(terminals) = self.answerable.get(reference.core_id.as_str()) else {
+        let Some(terminals) = self.answerable.get(&reference.core_id) else {
             return InboxResolution::CoreUnavailable;
         };
-        let Some(terminal) = terminals.get(reference.address.as_str()) else {
+        let Some(terminal) = terminals.get(&reference.address) else {
             return InboxResolution::TerminalUnavailable;
         };
         if let Some(req) = request
@@ -653,7 +637,7 @@ fn parent_reference(
     reference: &TerminalReference,
     parent: Option<&str>,
     targets: &[CoreTerminals],
-    source_core_id: &str,
+    source_core_id: &CoreId,
 ) -> Option<TerminalReference> {
     let parent = parent.filter(|s| !s.is_empty())?;
     let Some(slash) = parent.find('/') else {
@@ -665,39 +649,37 @@ fn parent_reference(
     };
     let prefix = &parent[..slash];
     let rest = &parent[slash + 1..];
-    let local = targets.iter().find(|t| t.core_id == source_core_id);
+    let local = targets.iter().find(|t| &t.core_id == source_core_id);
     let direct = if local.and_then(|t| t.core_name.as_deref()) == Some(prefix) {
         local
     } else {
         targets.iter().find(|t| {
-            t.core_id == prefix
+            t.core_id.as_str() == prefix
                 || t.machine
                     .as_ref()
-                    .is_some_and(|m| m.source_core_id == source_core_id && m.name == prefix)
+                    .is_some_and(|m| &m.source_core_id == source_core_id && m.name == prefix)
         })
     };
     let core_id = if let Some(found) = direct {
-        Some(found.core_id.as_str())
+        Some(&found.core_id)
     } else {
         let by_host: Vec<&CoreTerminals> = targets
             .iter()
             .filter(|t| {
                 t.machine
                     .as_ref()
-                    .is_some_and(|m| m.source_core_id == source_core_id && m.host == prefix)
+                    .is_some_and(|m| &m.source_core_id == source_core_id && m.host == prefix)
             })
             .collect();
         match by_host.as_slice() {
-            [only] => Some(only.core_id.as_str()),
+            [only] => Some(&only.core_id),
             _ => None,
         }
     };
-    core_id.and_then(|cid| {
-        TerminalReference::try_new(
-            reference.environment_id.to_string(),
-            cid.to_owned(),
-            rest.to_owned(),
-        )
+    Some(TerminalReference {
+        environment_id: reference.environment_id.clone(),
+        core_id: core_id?.clone(),
+        address: rest.parse().ok()?,
     })
 }
 
@@ -777,35 +759,73 @@ fn entry_of(
             pinned: terminal.state == TerminalState::Live && is_pinned(&terminal.labels),
         },
         permission: None,
+        loan: None,
     }
+}
+
+/// Names the Bot on the entry of a Lent terminal.
+///
+/// While the Bot judges what the agent asks, the agent counts as working: a person who came for it
+/// would find nothing to do. A finished turn is the Bot's to read, so it is never `Done` here.
+fn lend_entry(entry: &mut InboxEntry, held: &HeldTerminal) {
+    let mut loan = held.loan.clone();
+    match entry.state {
+        Some(AgentState::Blocked) if held.bot_answers && !held.asks_person => {
+            loan.answering = true;
+            entry.state = Some(AgentState::Working);
+            entry.group = InboxGroup::Active;
+            entry.kind = None;
+            entry.message = None;
+            entry.request = None;
+        }
+        Some(AgentState::Done | AgentState::Idle) => {
+            entry.state = Some(AgentState::Idle);
+            entry.group = InboxGroup::Idle;
+        }
+        _ => {}
+    }
+    entry.mark.read = entry.group == InboxGroup::Idle;
+    entry.loan = Some(loan);
 }
 
 /// Projects live agents and their child terminals from `herdr-core` terminal facts.
 ///
 /// Matches `contexts/terminals/src/infrastructure/core-inbox.ts:projectInbox`.
-pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> ProjectedInbox {
+pub fn project_inbox(environment_id: &EnvironmentId, targets: &[CoreTerminals]) -> ProjectedInbox {
+    project_lent_inbox(environment_id, targets, &[])
+}
+
+/// [`project_inbox`] for a computer whose Bots look after `held`.
+pub fn project_lent_inbox(
+    environment_id: &EnvironmentId,
+    targets: &[CoreTerminals],
+    held: &[HeldTerminal],
+) -> ProjectedInbox {
     let mut entries = Vec::new();
     let mut live = Vec::new();
-    let mut answerable: HashMap<String, HashMap<String, Answerable>> = HashMap::new();
+    let mut answerable: HashMap<CoreId, HashMap<TerminalId, Answerable>> = HashMap::new();
 
     for core in targets {
         if answerable.contains_key(&core.core_id) {
             continue;
         }
-        let mut by_address: HashMap<String, Answerable> = HashMap::new();
+        let mut by_address: HashMap<TerminalId, Answerable> = HashMap::new();
         let source_core_id = core
             .machine
             .as_ref()
-            .map_or(core.core_id.as_str(), |m| m.source_core_id.as_str());
+            .map_or(&core.core_id, |m| &m.source_core_id);
 
         for terminal in &core.terminals {
             if terminal.state != TerminalState::Live {
                 continue;
             }
+            let Ok(address) = terminal.address.parse::<TerminalId>() else {
+                continue;
+            };
             // Kept terminal lost its foreground process and is waiting for a replacement shell.
             if terminal.foreground.is_none() {
                 by_address.insert(
-                    terminal.address.clone(),
+                    address.clone(),
                     Answerable {
                         blocked: false,
                         created_at: terminal_created_at(terminal),
@@ -815,18 +835,16 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
                 );
                 continue;
             }
-            let Some(reference) = TerminalReference::try_new(
-                environment_id.to_owned(),
-                core.core_id.clone(),
-                terminal.address.clone(),
-            ) else {
-                continue;
+            let reference = TerminalReference {
+                environment_id: environment_id.clone(),
+                core_id: core.core_id.clone(),
+                address: address.clone(),
             };
             if has_non_empty_label(terminal, BOT_OWNED_TERMINAL_LABEL)
                 || has_non_empty_label(terminal, SCRATCH_TERMINAL_LABEL)
             {
                 by_address.insert(
-                    terminal.address.clone(),
+                    address.clone(),
                     Answerable {
                         blocked: terminal
                             .status
@@ -855,7 +873,7 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
                 .placed
                 .as_ref()
                 .is_some_and(|placed| !placed.contains(&terminal.address));
-            let entry = if terminal.reported || parent.is_some() {
+            let mut entry = if terminal.reported || parent.is_some() {
                 Some(entry_of(
                     reference,
                     terminal,
@@ -865,9 +883,15 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
             } else {
                 None
             };
+            let lent = held
+                .iter()
+                .find(|it| it.core_id == core.core_id && it.address == address);
+            if let (Some(entry), Some(lent)) = (&mut entry, lent) {
+                lend_entry(entry, lent);
+            }
 
             by_address.insert(
-                terminal.address.clone(),
+                address.clone(),
                 Answerable {
                     blocked: entry
                         .as_ref()

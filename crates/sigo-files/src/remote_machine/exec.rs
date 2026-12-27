@@ -8,7 +8,7 @@ use herdr_client::error::CoreError;
 use herdr_client::session::CoreRpcCallOptions;
 use herdr_client::types::CoreErrorKind;
 use serde_json::{Value, json};
-use sigo_host_core::git_support::{
+use sigo_git::{
     CONFIG_LISTING_ARGS, NO_FETCH_ENV, UNSCOPED_CONFIG_LISTING_ARGS,
     build_hardened_readonly_git_args, reads_file_content, repository_command_overrides,
 };
@@ -73,12 +73,13 @@ pub(crate) async fn exec_on_machine(
     let wire = match res {
         Ok(w) => w,
         Err(err) if is_machine_unavailable_core_error(&err) => {
-            return Err(FilesError::unavailable("Remote machine is disconnected."));
+            return Err(FilesError::unavailable("Remote machine is disconnected.").with_source(err));
         }
         Err(err) => {
             return Err(FilesError::unavailable(format!(
                 "Failed to execute remote command: {err}"
-            )));
+            ))
+            .with_source(err));
         }
     };
 
@@ -134,7 +135,7 @@ async fn remote_command_overrides(
         let listing = exec_remote_git(machine, &[], args, cwd, None, timeout_secs, cancel).await?;
         if listing.code == Some(0) {
             return repository_command_overrides(&listing.stdout, scoped)
-                .map_err(|err| FilesError::unavailable(err.to_string()));
+                .map_err(|err| FilesError::unavailable(err.to_string()).with_source(err));
         }
     }
     Err(FilesError::unavailable(
@@ -152,7 +153,7 @@ async fn exec_remote_git(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<DecodedExecResult, FilesError> {
     let hardened = build_hardened_readonly_git_args(args)
-        .map_err(|err| FilesError::internal_error(err.to_string()))?;
+        .map_err(|err| FilesError::internal_error(err.to_string()).with_source(err))?;
     let mut argv = vec!["git".to_owned()];
     argv.extend_from_slice(overrides);
     argv.extend(hardened);
@@ -220,23 +221,22 @@ pub(crate) async fn read_core_file_on_machine(
     match res {
         Ok(read) => Ok(read),
         Err(err) if is_machine_unavailable_core_error(&err) => Err(CoreFileReadFailure::Error(
-            FilesError::unavailable("Remote machine is disconnected."),
+            FilesError::unavailable("Remote machine is disconnected.").with_source(err),
         )),
-        Err(CoreError::Rpc(rpc)) => match rpc.kind {
-            CoreErrorKind::NotText => Err(CoreFileReadFailure::NotText),
-            CoreErrorKind::NotFound => Err(CoreFileReadFailure::Error(FilesError::not_found(
-                "File not found.",
-            ))),
-            CoreErrorKind::InvalidParams => Err(CoreFileReadFailure::Error(FilesError::not_file(
-                "Path is not a regular file.",
-            ))),
-            _ => Err(CoreFileReadFailure::Error(FilesError::unavailable(
-                "Could not read remote file.",
-            ))),
-        },
-        Err(_) => Err(CoreFileReadFailure::Error(FilesError::unavailable(
-            "Could not read remote file.",
-        ))),
+        Err(err) => {
+            let failure = match &err {
+                CoreError::Rpc(rpc) => match rpc.kind {
+                    CoreErrorKind::NotText => return Err(CoreFileReadFailure::NotText),
+                    CoreErrorKind::NotFound => FilesError::not_found("File not found."),
+                    CoreErrorKind::InvalidParams => {
+                        FilesError::not_file("Path is not a regular file.")
+                    }
+                    _ => FilesError::unavailable("Could not read remote file."),
+                },
+                _ => FilesError::unavailable("Could not read remote file."),
+            };
+            Err(CoreFileReadFailure::Error(failure.with_source(err)))
+        }
     }
 }
 
@@ -245,8 +245,8 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
+    use crate::model::{ChangesSnapshot, ChangesUnavailableReason};
     use herdr_client::session::{CoreSession, CoreSessionOptions};
-    use sigo_protocol::files::v1::{FilesChangesSnapshot, FilesChangesUnavailableReason};
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
     use tokio::net::UnixListener;
 
@@ -310,7 +310,7 @@ mod tests {
     async fn read_changes(
         base: &Path,
         old_git: bool,
-    ) -> Result<FilesChangesSnapshot, FilesChangesUnavailableReason> {
+    ) -> Result<ChangesSnapshot, ChangesUnavailableReason> {
         let socket = base.join("core.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let read = async {
@@ -325,7 +325,7 @@ mod tests {
             let (_keep_open, mut cancel) = watch::channel(false);
             compute_remote_working_tree_changes(
                 &machine,
-                "h1",
+                &"h1".parse().unwrap(),
                 base.join("repo").to_str().unwrap(),
                 20,
                 &mut cancel,
@@ -371,7 +371,7 @@ mod tests {
         fs::write(repo.join("app.txt"), "three\n").unwrap();
         let changes = read_changes(&base, false).await;
         assert!(!marker.exists(), "the transport command ran");
-        assert_eq!(changes.unwrap_err(), FilesChangesUnavailableReason::Failed);
+        assert_eq!(changes.unwrap_err(), ChangesUnavailableReason::Failed);
         fs::remove_dir_all(&base).unwrap();
     }
 

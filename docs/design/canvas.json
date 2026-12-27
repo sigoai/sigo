@@ -517,13 +517,6 @@
       "h": 844,
       "title": "iOS · Bot session"
     },
-    "IOSConnectors.dc.html": {
-      "x": 6580,
-      "y": 2464,
-      "w": 390,
-      "h": 844,
-      "title": "iOS · Connectors"
-    },
     "IOSSpaceDetail.dc.html": {
       "h": 844,
       "title": "iOS · Space",
@@ -1101,6 +1094,55 @@
       "h": 300,
       "title": "Component · DiffLines lines of a file"
     },
+    "LendDialog.dc.html": {
+      "x": 18900,
+      "y": -3600,
+      "w": 400,
+      "h": 380,
+      "title": "Component · Lend a terminal"
+    },
+    "BotLendCard.dc.html": {
+      "x": 19400,
+      "y": -3600,
+      "w": 680,
+      "h": 740,
+      "title": "Component · Lent terminal card"
+    },
+    "DeskLend.dc.html": {
+      "x": 74160,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Lend a terminal"
+    },
+    "IOSLend.dc.html": {
+      "x": 8460,
+      "y": 1260,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Lend a terminal"
+    },
+    "ReviewCard.dc.html": {
+      "h": 1000,
+      "title": "Component · ReviewCard review card",
+      "w": 680,
+      "x": 8640,
+      "y": -2340
+    },
+    "DeskNeedsYou.dc.html": {
+      "h": 900,
+      "title": "Desktop · A Review opened from Needs you",
+      "w": 1440,
+      "x": 72640,
+      "y": 0
+    },
+    "IOSConnectors.dc.html": {
+      "x": 6580,
+      "y": 2464,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Connectors"
+    },
     "ConnectorMark.dc.html": {
       "x": 16840,
       "y": -3500,
@@ -1109,7 +1151,7 @@
       "title": "Component · ConnectorMark services a Bot can use"
     },
     "DeskBotConnectors.dc.html": {
-      "x": 72640,
+      "x": 75680,
       "y": 0,
       "w": 1440,
       "h": 900,
@@ -1117,7 +1159,7 @@
       "expand": "fill"
     },
     "DeskAddConnector.dc.html": {
-      "x": 74160,
+      "x": 77200,
       "y": 0,
       "w": 1440,
       "h": 900,
@@ -1125,7 +1167,7 @@
       "expand": "fill"
     },
     "DeskConnectors.dc.html": {
-      "x": 75680,
+      "x": 78720,
       "y": 0,
       "w": 1440,
       "h": 1120,
@@ -1346,6 +1388,12 @@
     "WebHome.dc.html",
     "WebHomePhone.dc.html",
     "BrandField.dc.html",
+    "LendDialog.dc.html",
+    "BotLendCard.dc.html",
+    "DeskLend.dc.html",
+    "IOSLend.dc.html",
+    "ReviewCard.dc.html",
+    "DeskNeedsYou.dc.html",
     "ConnectorMark.dc.html",
     "DeskBotConnectors.dc.html",
     "DeskAddConnector.dc.html",

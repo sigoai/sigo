@@ -2,10 +2,11 @@
 //! on `sigo-terminal-client` (scrollback, selection, bracketed paste, image paste, search, links,
 //! mouse reporting, Kitty graphics, font settings, redraw, file upload, accessibility).
 
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_environment_client::{BoxFuture, EnvironmentClientError, RecordsStreamPort};
+use sigo_environment_client::{EnvironmentClientError, RecordsStreamPort};
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, PasteResult, RecordDecoder,
     TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalImageType, UpstreamRecord,
@@ -17,6 +18,7 @@ use sigo_terminal_client::{
     TerminalPaneConfig, TerminalSession, TerminalStreamPriority, UploadReceipt, WheelDelta,
     WheelInput, WheelMotion, WheelPhase, WheelPointer,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 struct FakeStream {
@@ -89,11 +91,11 @@ async fn setup_taking_pane(cols: u16, rows: u16) -> PaneSetup {
     .unwrap();
 
     let mut cfg = TerminalPaneConfig::new(
-        "pane-0",
+        PaneId::from_static("pane-0"),
         TerminalAddress {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
-            terminal_id: String::from("t7"),
+            environment_id: EnvironmentId::from_static("env-1"),
+            core_id: CoreId::from_static("core-1"),
+            terminal_id: TerminalId::from_static("t7"),
         },
         sigo_terminal_client::GridSize::new(cols, rows),
     );

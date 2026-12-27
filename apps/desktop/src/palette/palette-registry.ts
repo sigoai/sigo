@@ -17,6 +17,10 @@ import {
   type PaletteMemory,
   type ScopeStack,
 } from "@sigo/commands";
+import type {
+  Favorites as NativeFavorites,
+  PaletteMemory as NativePaletteMemory,
+} from "sigo-native";
 
 export const LOCAL_ACCOUNT_ID = "local";
 export const LOCAL_ENVIRONMENT_ID = "local";
@@ -28,12 +32,22 @@ export function currentTimestampMs(): number {
   return Date.now();
 }
 
-export function loadPaletteMemory(rawJson: string): PaletteMemory {
+export function loadPaletteMemory(
+  rawJson: string | PaletteMemory | NativePaletteMemory,
+): PaletteMemory {
+  if (typeof rawJson !== "string")
+    return rawJson.version === 1 && rawJson.accountId === LOCAL_ACCOUNT_ID
+      ? { ...rawJson, version: 1 }
+      : emptyPaletteMemory(LOCAL_ACCOUNT_ID);
   if (!rawJson) return emptyPaletteMemory(LOCAL_ACCOUNT_ID);
   return parsePaletteMemory(rawJson, LOCAL_ACCOUNT_ID);
 }
 
-export function loadPaletteFavorites(rawJson: string): Favorites {
+export function loadPaletteFavorites(rawJson: string | Favorites | NativeFavorites): Favorites {
+  if (typeof rawJson !== "string")
+    return rawJson.version === 1 && rawJson.accountId === LOCAL_ACCOUNT_ID
+      ? { ...rawJson, version: 1 }
+      : emptyFavorites(LOCAL_ACCOUNT_ID);
   if (!rawJson) return emptyFavorites(LOCAL_ACCOUNT_ID);
   return parseFavorites(rawJson, LOCAL_ACCOUNT_ID);
 }

@@ -1,6 +1,9 @@
 //! Structured error types for `herdr-core` transport, handshake, RPC, and stream operations.
 
 use crate::types::CoreErrorKind;
+use sigo_types::id::CoreId;
+use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 
@@ -30,16 +33,45 @@ pub enum CoreSessionErrorCode {
 }
 
 /// Protocol violation detected while parsing wire frames, NDJSON lines, or RPC envelopes.
-#[derive(Clone, Debug, Error, PartialEq, Eq)]
-#[error("{message}")]
+#[derive(Clone, Debug)]
 pub struct CoreProtocolError {
     pub message: String,
+    source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
 
+impl fmt::Display for CoreProtocolError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+// Expose the concrete cause through the shared pointer for downcasting.
+impl std::error::Error for CoreProtocolError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        let cause = self.source.as_deref()?;
+        Some(cause)
+    }
+}
+
+// Shared causes are diagnostic context. Compare the stable error fields.
+impl PartialEq for CoreProtocolError {
+    fn eq(&self, other: &Self) -> bool {
+        self.message == other.message
+    }
+}
+
+impl Eq for CoreProtocolError {}
+
 impl CoreProtocolError {
+    pub fn with_source(mut self, source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        self.source = Some(Arc::new(source));
+        self
+    }
+
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            source: None,
         }
     }
 }
@@ -68,13 +100,12 @@ impl CoreRpcError {
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 #[error("core identity changed: expected `{expected_core_id}`, got `{actual_core_id}`")]
 pub struct CoreIdentityChangedError {
-    pub expected_core_id: String,
-    pub actual_core_id: String,
+    pub expected_core_id: CoreId,
+    pub actual_core_id: CoreId,
 }
 
 /// Lifecycle/transport failure on a core session or stream.
-#[derive(Clone, Debug, Error, PartialEq, Eq)]
-#[error("core session {stage:?}/{code:?}: {message}")]
+#[derive(Clone, Debug)]
 pub struct CoreSessionError {
     pub stage: CoreSessionErrorStage,
     pub code: CoreSessionErrorCode,
@@ -84,9 +115,50 @@ pub struct CoreSessionError {
     /// so the caller cannot tell whether core committed it.
     pub outcome_unknown: bool,
     pub message: String,
+    source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
 
+impl fmt::Display for CoreSessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "core session {:?}/{:?}: {}",
+            self.stage, self.code, self.message
+        )
+    }
+}
+
+// Expose the concrete cause through the shared pointer for downcasting.
+impl std::error::Error for CoreSessionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        let cause = self.source.as_deref()?;
+        Some(cause)
+    }
+}
+
+// Shared causes are diagnostic context. Compare the stable error fields.
+impl PartialEq for CoreSessionError {
+    fn eq(&self, other: &Self) -> bool {
+        self.stage == other.stage
+            && self.code == other.code
+            && self.method == other.method
+            && self.duration == other.duration
+            && self.outcome_unknown == other.outcome_unknown
+            && self.message == other.message
+    }
+}
+
+impl Eq for CoreSessionError {}
+
 impl CoreSessionError {
+    pub(crate) fn with_source(
+        mut self,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        self.source = Some(Arc::new(source));
+        self
+    }
+
     pub fn new(
         stage: CoreSessionErrorStage,
         code: CoreSessionErrorCode,
@@ -98,6 +170,7 @@ impl CoreSessionError {
             method: None,
             duration: None,
             outcome_unknown: false,
+            source: None,
             message: message.into(),
         }
     }
@@ -119,18 +192,61 @@ impl CoreSessionError {
 }
 
 /// Top-level error returned by `herdr-client` operations.
-#[derive(Clone, Debug, Error, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum CoreError {
-    #[error(transparent)]
     Rpc(Box<CoreRpcError>),
-    #[error(transparent)]
     Session(Box<CoreSessionError>),
-    #[error(transparent)]
-    Protocol(#[from] CoreProtocolError),
-    #[error(transparent)]
+    Protocol(CoreProtocolError),
     IdentityChanged(Box<CoreIdentityChangedError>),
-    #[error("serialization error: {0}")]
-    Codec(String),
+    Codec(Arc<serde_json::Error>),
+}
+
+impl fmt::Display for CoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rpc(err) => err.fmt(f),
+            Self::Session(err) => err.fmt(f),
+            Self::Protocol(err) => err.fmt(f),
+            Self::IdentityChanged(err) => err.fmt(f),
+            Self::Codec(err) => write!(f, "serialization error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for CoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Session(err) => err.source(),
+            Self::Protocol(err) => err.source(),
+            Self::Codec(err) => Some(err.as_ref()),
+            Self::Rpc(_) | Self::IdentityChanged(_) => None,
+        }
+    }
+}
+
+impl From<CoreProtocolError> for CoreError {
+    fn from(err: CoreProtocolError) -> Self {
+        Self::Protocol(err)
+    }
+}
+
+impl PartialEq for CoreError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Rpc(a), Self::Rpc(b)) => a == b,
+            (Self::Session(a), Self::Session(b)) => a == b,
+            (Self::Protocol(a), Self::Protocol(b)) => a == b,
+            (Self::IdentityChanged(a), Self::IdentityChanged(b)) => a == b,
+            (Self::Codec(a), Self::Codec(b)) => a.to_string() == b.to_string(),
+            _ => false,
+        }
+    }
+}
+
+impl From<serde_json::Error> for CoreError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::Codec(Arc::new(err))
+    }
 }
 
 impl From<CoreRpcError> for CoreError {

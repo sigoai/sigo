@@ -19,11 +19,11 @@ pub(crate) use read::{RemoteFileReadRequest, prepare_remote_file_read};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use crate::model::{DirEntry, EntryKind, RootKind};
 use herdr_client::error::CoreError;
 use herdr_client::session::CoreSession;
 use herdr_client::types::CoreErrorKind;
 use serde::Deserialize;
-use sigo_protocol::files::v1::{FilesDirEntry, FilesEntryKind, FilesRootKind};
 use tokio::sync::watch;
 
 use crate::error::FilesError;
@@ -194,6 +194,13 @@ pub(crate) fn is_inside_posix_root(root_path: &str, candidate_path: &str) -> boo
     norm_cand.starts_with(&prefix)
 }
 
+fn interrupted(err: &FilesError) -> bool {
+    err.code() == sigo_types::error::codes::CANCELLED
+        || std::error::Error::source(err)
+            .and_then(|source| source.downcast_ref::<CoreError>())
+            .is_some_and(is_machine_unavailable_core_error)
+}
+
 fn is_machine_unavailable_core_error(err: &CoreError) -> bool {
     match err {
         CoreError::Session(_) | CoreError::IdentityChanged(_) => true,
@@ -237,10 +244,7 @@ async fn canonicalize_remote_posix_root(
                 return Ok(normalize_remote_root(&resolved));
             }
         }
-        Err(err)
-            if err.code == sigo_types::error::codes::CANCELLED
-                || err.message.contains("disconnected") =>
-        {
+        Err(err) if interrupted(&err) => {
             return Err(err);
         }
         _ => {}
@@ -270,10 +274,7 @@ async fn canonicalize_remote_posix_root(
                 return Ok(normalize_remote_root(&resolved));
             }
         }
-        Err(err)
-            if err.code == sigo_types::error::codes::CANCELLED
-                || err.message.contains("disconnected") =>
-        {
+        Err(err) if interrupted(&err) => {
             return Err(err);
         }
         _ => {}
@@ -320,10 +321,7 @@ pub(crate) async fn verify_posix_path_inside_root(
                 return Ok(());
             }
         }
-        Err(err)
-            if err.code == sigo_types::error::codes::CANCELLED
-                || err.message.contains("disconnected") =>
-        {
+        Err(err) if interrupted(&err) => {
             return Err(err);
         }
         Err(_) => {}
@@ -358,10 +356,7 @@ pub(crate) async fn verify_posix_path_inside_root(
                 }
             }
         }
-        Err(err)
-            if err.code == sigo_types::error::codes::CANCELLED
-                || err.message.contains("disconnected") =>
-        {
+        Err(err) if interrupted(&err) => {
             return Err(err);
         }
         Err(_) => {}
@@ -428,7 +423,7 @@ pub(crate) async fn resolve_remote_root(
         ResolvedLocalRoot {
             root_path: PathBuf::from(&root_path),
             name,
-            kind: FilesRootKind::Git,
+            kind: RootKind::Git,
             branch,
         },
         platform,
@@ -441,15 +436,11 @@ struct TreeNode {
 }
 
 struct TreeChild {
-    kind: FilesEntryKind,
+    kind: EntryKind,
     node: Option<TreeNode>,
 }
 
-fn insert_path_into_subtree(
-    root_node: &mut TreeNode,
-    segments: &[&str],
-    leaf_kind: FilesEntryKind,
-) {
+fn insert_path_into_subtree(root_node: &mut TreeNode, segments: &[&str], leaf_kind: EntryKind) {
     let mut cursor = root_node;
     for (i, &seg) in segments.iter().enumerate() {
         if seg.is_empty() || seg == ".git" {
@@ -462,7 +453,7 @@ fn insert_path_into_subtree(
                 .entry(seg.to_owned())
                 .or_insert_with(|| TreeChild {
                     kind: leaf_kind,
-                    node: (leaf_kind == FilesEntryKind::Dir).then(TreeNode::default),
+                    node: (leaf_kind == EntryKind::Dir).then(TreeNode::default),
                 });
             return;
         }
@@ -470,10 +461,10 @@ fn insert_path_into_subtree(
             .children
             .entry(seg.to_owned())
             .or_insert_with(|| TreeChild {
-                kind: FilesEntryKind::Dir,
+                kind: EntryKind::Dir,
                 node: Some(TreeNode::default()),
             });
-        if entry.kind != FilesEntryKind::Dir {
+        if entry.kind != EntryKind::Dir {
             return;
         }
         cursor = entry.node.get_or_insert_with(TreeNode::default);
@@ -503,7 +494,7 @@ fn compact_from_tree_node(
         let Some((child_name, child_meta)) = node.children.iter().next() else {
             break;
         };
-        if child_meta.kind != FilesEntryKind::Dir || child_meta.node.is_none() {
+        if child_meta.kind != EntryKind::Dir || child_meta.node.is_none() {
             break;
         }
         segments.push(child_name.clone());
@@ -519,7 +510,7 @@ fn compact_from_tree_node(
     }
 }
 
-fn parse_ls_files_stage(stdout: &[u8]) -> HashMap<String, FilesEntryKind> {
+fn parse_ls_files_stage(stdout: &[u8]) -> HashMap<String, EntryKind> {
     let mut paths = HashMap::new();
     for record in stdout.split(|&b| b == 0) {
         if record.is_empty() {
@@ -536,9 +527,9 @@ fn parse_ls_files_stage(stdout: &[u8]) -> HashMap<String, FilesEntryKind> {
             continue;
         }
         let kind = if meta.starts_with("120000") {
-            FilesEntryKind::Symlink
+            EntryKind::Symlink
         } else {
-            FilesEntryKind::File
+            EntryKind::File
         };
         paths.insert(checked.to_owned(), kind);
     }
@@ -553,6 +544,141 @@ fn parse_nul_path_list(stdout: &[u8]) -> Vec<String> {
         .collect()
 }
 
+struct RawEntry {
+    name: String,
+    rel_path: String,
+    kind: EntryKind,
+}
+
+struct DirectoryTree {
+    subtree: TreeNode,
+    ignored_direct: HashSet<String>,
+    raw: Vec<RawEntry>,
+    truncated: bool,
+}
+
+fn aggregate_directory(
+    checked: &str,
+    staged: &HashMap<String, EntryKind>,
+    deleted_set: &HashSet<String>,
+    untracked: &[String],
+    ignored_entries: &[String],
+) -> Result<DirectoryTree, FilesError> {
+    let prefix = if checked.is_empty() {
+        String::new()
+    } else {
+        format!("{checked}/")
+    };
+    let mut subtree = TreeNode::default();
+    let mut ignored_direct = HashSet::new();
+    let mut exact_non_dir_match = false;
+
+    let mut add_relative = |full_path: &str, kind: EntryKind, mark_ignored: bool| {
+        if !checked.is_empty() && full_path == checked {
+            exact_non_dir_match = true;
+            return;
+        }
+        let remainder = if prefix.is_empty() {
+            full_path
+        } else if let Some(rest) = full_path.strip_prefix(&prefix) {
+            rest
+        } else {
+            return;
+        };
+        if remainder.is_empty() {
+            return;
+        }
+        let segments: Vec<&str> = remainder.split('/').filter(|s| !s.is_empty()).collect();
+        let Some(&first) = segments.first() else {
+            return;
+        };
+        if first == ".git" {
+            return;
+        }
+        insert_path_into_subtree(&mut subtree, &segments, kind);
+        if mark_ignored {
+            let direct_rel = if checked.is_empty() {
+                first.to_owned()
+            } else {
+                format!("{checked}/{first}")
+            };
+            ignored_direct.insert(direct_rel);
+        }
+    };
+
+    for (tracked_path, kind) in staged {
+        if deleted_set.contains(tracked_path) {
+            continue;
+        }
+        add_relative(tracked_path, *kind, false);
+    }
+    for raw_path in untracked {
+        if let Ok(norm) = validate_relative_path(raw_path)
+            && !norm.is_empty()
+        {
+            add_relative(norm, EntryKind::File, false);
+        }
+    }
+    for raw_ignored in ignored_entries {
+        let is_dir_entry = raw_ignored.ends_with('/');
+        let trimmed = raw_ignored.strip_suffix('/').unwrap_or(raw_ignored);
+        if let Ok(norm) = validate_relative_path(trimmed)
+            && !norm.is_empty()
+        {
+            add_relative(
+                norm,
+                if is_dir_entry {
+                    EntryKind::Dir
+                } else {
+                    EntryKind::File
+                },
+                true,
+            );
+        }
+    }
+
+    if !checked.is_empty() && subtree.children.is_empty() {
+        if exact_non_dir_match {
+            return Err(FilesError::not_directory("Target path is not a directory."));
+        }
+        return Err(FilesError::not_found("Path not found."));
+    }
+
+    let mut raw: Vec<RawEntry> = subtree
+        .children
+        .iter()
+        .map(|(name, meta)| RawEntry {
+            name: name.clone(),
+            rel_path: if checked.is_empty() {
+                name.clone()
+            } else {
+                format!("{checked}/{name}")
+            },
+            kind: meta.kind,
+        })
+        .collect();
+    raw.sort_by(|a, b| {
+        let a_dir = u8::from(a.kind != EntryKind::Dir);
+        let b_dir = u8::from(b.kind != EntryKind::Dir);
+        a_dir
+            .cmp(&b_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let truncated = raw.len() > FILES_DIR_LIST_MAX_ENTRIES;
+    if truncated {
+        raw.truncate(FILES_DIR_LIST_MAX_ENTRIES);
+    }
+
+    Ok(DirectoryTree {
+        subtree,
+        ignored_direct,
+        raw,
+        truncated,
+    })
+}
+
 /// Lists a directory inside a remote `hc machine` Git repository via hardened `git ls-files`.
 pub(crate) async fn list_remote_dir(
     machine: &ConnectedRemoteMachine,
@@ -561,12 +687,6 @@ pub(crate) async fn list_remote_dir(
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalDirListResult, FilesError> {
-    struct RawEntry {
-        name: String,
-        rel_path: String,
-        kind: FilesEntryKind,
-    }
-
     check_cancelled(cancel)?;
     let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
     let root_str = root.root_path.to_string_lossy().into_owned();
@@ -664,113 +784,12 @@ pub(crate) async fn list_remote_dir(
         }
     }
 
-    let prefix = if checked.is_empty() {
-        String::new()
-    } else {
-        format!("{checked}/")
-    };
-    let mut subtree = TreeNode::default();
-    let mut ignored_direct = HashSet::new();
-    let mut exact_non_dir_match = false;
-
-    let mut add_relative = |full_path: &str, kind: FilesEntryKind, mark_ignored: bool| {
-        if !checked.is_empty() && full_path == checked {
-            exact_non_dir_match = true;
-            return;
-        }
-        let remainder = if prefix.is_empty() {
-            full_path
-        } else if let Some(rest) = full_path.strip_prefix(&prefix) {
-            rest
-        } else {
-            return;
-        };
-        if remainder.is_empty() {
-            return;
-        }
-        let segments: Vec<&str> = remainder.split('/').filter(|s| !s.is_empty()).collect();
-        let Some(&first) = segments.first() else {
-            return;
-        };
-        if first == ".git" {
-            return;
-        }
-        insert_path_into_subtree(&mut subtree, &segments, kind);
-        if mark_ignored {
-            let direct_rel = if checked.is_empty() {
-                first.to_owned()
-            } else {
-                format!("{checked}/{first}")
-            };
-            ignored_direct.insert(direct_rel);
-        }
-    };
-
-    for (tracked_path, kind) in &staged {
-        if deleted_set.contains(tracked_path) {
-            continue;
-        }
-        add_relative(tracked_path, *kind, false);
-    }
-    for raw_path in &untracked {
-        if let Ok(norm) = validate_relative_path(raw_path)
-            && !norm.is_empty()
-        {
-            add_relative(norm, FilesEntryKind::File, false);
-        }
-    }
-    for raw_ignored in &ignored_entries {
-        let is_dir_entry = raw_ignored.ends_with('/');
-        let trimmed = raw_ignored.strip_suffix('/').unwrap_or(raw_ignored);
-        if let Ok(norm) = validate_relative_path(trimmed)
-            && !norm.is_empty()
-        {
-            add_relative(
-                norm,
-                if is_dir_entry {
-                    FilesEntryKind::Dir
-                } else {
-                    FilesEntryKind::File
-                },
-                true,
-            );
-        }
-    }
-
-    if !checked.is_empty() && subtree.children.is_empty() {
-        if exact_non_dir_match {
-            return Err(FilesError::not_directory("Target path is not a directory."));
-        }
-        return Err(FilesError::not_found("Path not found."));
-    }
-
-    let mut raw: Vec<RawEntry> = subtree
-        .children
-        .iter()
-        .map(|(name, meta)| RawEntry {
-            name: name.clone(),
-            rel_path: if checked.is_empty() {
-                name.clone()
-            } else {
-                format!("{checked}/{name}")
-            },
-            kind: meta.kind,
-        })
-        .collect();
-    raw.sort_by(|a, b| {
-        let a_dir = u8::from(a.kind != FilesEntryKind::Dir);
-        let b_dir = u8::from(b.kind != FilesEntryKind::Dir);
-        a_dir
-            .cmp(&b_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
-
-    let truncated = raw.len() > FILES_DIR_LIST_MAX_ENTRIES;
-    if truncated {
-        raw.truncate(FILES_DIR_LIST_MAX_ENTRIES);
-    }
-
+    let DirectoryTree {
+        subtree,
+        ignored_direct,
+        raw,
+        truncated,
+    } = aggregate_directory(checked, &staged, &deleted_set, &untracked, &ignored_entries)?;
     let checked_ignored: HashSet<String> = if raw.is_empty() {
         HashSet::new()
     } else {
@@ -799,7 +818,7 @@ pub(crate) async fn list_remote_dir(
     for item in raw {
         let is_ignored =
             checked_ignored.contains(&item.rel_path) || ignored_direct.contains(&item.rel_path);
-        if item.kind == FilesEntryKind::Dir && !is_ignored {
+        if item.kind == EntryKind::Dir && !is_ignored {
             let first_node = subtree
                 .children
                 .get(&item.name)
@@ -810,26 +829,20 @@ pub(crate) async fn list_remote_dir(
                 first_node,
                 FILES_DIR_LIST_MAX_CHAIN_DEPTH,
             );
-            entries.push(FilesDirEntry {
+            entries.push(DirEntry {
                 name,
                 path,
-                kind: FilesEntryKind::Dir as i32,
+                kind: EntryKind::Dir,
                 chain,
-                size: 0,
-                has_size: false,
                 ignored: false,
-                has_ignored: false,
             });
         } else {
-            entries.push(FilesDirEntry {
+            entries.push(DirEntry {
                 name: item.name,
                 path: item.rel_path,
-                kind: item.kind as i32,
+                kind: item.kind,
                 chain: Vec::new(),
-                size: 0,
-                has_size: false,
                 ignored: is_ignored,
-                has_ignored: is_ignored,
             });
         }
     }
@@ -839,7 +852,7 @@ pub(crate) async fn list_remote_dir(
 
 #[cfg(test)]
 mod tests {
-    use sigo_host_core::git_support::build_hardened_readonly_git_args;
+    use sigo_git::build_hardened_readonly_git_args;
 
     use super::*;
 

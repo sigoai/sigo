@@ -1,13 +1,14 @@
 //! Codex (`codex-app-server`) coding-plan CLI adapter: argument builder for `codex exec` /
 //! `codex exec resume`.
+use sigo_types::id::{CliSessionId, ModelId};
 
 use super::is_default_model_placeholder;
 
 pub(crate) fn build_codex_args(
-    model_id: &str,
+    model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
-    cli_session_id: Option<&str>,
+    cli_session_id: Option<&CliSessionId>,
 ) -> Vec<String> {
     let include_model = !is_default_model_placeholder("codex-app-server", model_id);
     let resume = mode_delta.then_some(cli_session_id).flatten();
@@ -29,14 +30,14 @@ pub(crate) fn build_codex_args(
     };
     if include_model {
         args.push("--model".to_owned());
-        args.push(model_id.to_owned());
+        args.push(model_id.to_string());
     }
     if let Some(level) = effort.filter(|s| !s.is_empty()) {
         args.push("-c".to_owned());
         args.push(format!("model_reasoning_effort=\"{level}\""));
     }
     if let Some(sid) = resume {
-        args.push(sid.to_owned());
+        args.push(sid.to_string());
     }
     args.push("-".to_owned());
     args
@@ -48,7 +49,12 @@ mod tests {
 
     #[test]
     fn codex_args_use_exec_resume_in_delta_mode() {
-        let seed = build_codex_args("gpt-5-codex", None, false, Some("thread_1"));
+        let seed = build_codex_args(
+            &"gpt-5-codex".parse().unwrap(),
+            None,
+            false,
+            Some(&"thread_1".parse().unwrap()),
+        );
         assert_eq!(
             seed,
             vec![
@@ -61,7 +67,12 @@ mod tests {
             ]
         );
 
-        let delta = build_codex_args("gpt-5-codex", None, true, Some("thread_1"));
+        let delta = build_codex_args(
+            &"gpt-5-codex".parse().unwrap(),
+            None,
+            true,
+            Some(&"thread_1".parse().unwrap()),
+        );
         assert_eq!(
             delta,
             vec![
@@ -74,7 +85,12 @@ mod tests {
             ]
         );
 
-        let explicit_model = build_codex_args("o4-mini", None, true, Some("thread_2"));
+        let explicit_model = build_codex_args(
+            &"o4-mini".parse().unwrap(),
+            None,
+            true,
+            Some(&"thread_2".parse().unwrap()),
+        );
         assert_eq!(
             explicit_model,
             vec![
@@ -92,7 +108,7 @@ mod tests {
 
     #[test]
     fn codex_args_pass_reasoning_effort_before_session_and_stdin() {
-        let seed = build_codex_args("gpt-6-sol", Some("low"), false, None);
+        let seed = build_codex_args(&"gpt-6-sol".parse().unwrap(), Some("low"), false, None);
         assert_eq!(
             seed,
             vec![
@@ -109,7 +125,12 @@ mod tests {
             ]
         );
 
-        let resume = build_codex_args("default", Some("high"), true, Some("thr_1"));
+        let resume = build_codex_args(
+            &"default".parse().unwrap(),
+            Some("high"),
+            true,
+            Some(&"thr_1".parse().unwrap()),
+        );
         assert_eq!(
             resume,
             vec![

@@ -1,4 +1,4 @@
-//! What each Bot may do with a connection, and what that lets a tool do (ADR-0107).
+//! What each Bot may do with a connection, and what that lets a tool do (ADR-0110).
 
 use serde_json::json;
 use sigo_connectors::test_support::{FakeService, FakeTool, catalog_at};
@@ -79,7 +79,7 @@ fn is(outcome: &str, code: &str) -> (String, String) {
 #[tokio::test]
 async fn a_bot_uses_one_connection_of_a_connector_at_a_time() {
     let service = linear().await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let first = sign_in(&fixture, BOT).await;
     set_level(&fixture, OTHER_BOT, &first, "read")
         .await
@@ -97,9 +97,13 @@ async fn a_bot_uses_one_connection_of_a_connector_at_a_time() {
     // Turning the first one on again needs no sign-in.
     set_level(&fixture, BOT, &first, "read").await.unwrap();
     assert_eq!(fixture.grants(&second).await, levels(&[(BOT, "off")]));
-    let tools = fixture.tools(BOT);
+    let tools = fixture.tools(BOT).await;
     assert_eq!(tools.len(), 3);
-    assert!(tools.iter().all(|tool| tool.connection_id == first));
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool.connection_id.as_str() == first)
+    );
 
     // `off` for one connection leaves the one in use alone.
     set_level(&fixture, BOT, &second, "off").await.unwrap();
@@ -114,7 +118,7 @@ async fn connections_of_different_connectors_are_on_together() {
     let service = linear().await;
     let docs = FakeService::start(vec![FakeTool::read("search_docs", "")]).await;
     let wiki = FakeService::start(vec![FakeTool::read("search_wiki", "")]).await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let linear = sign_in(&fixture, BOT).await;
     let docs = fixture.add_server(docs.url(), BOT).await;
     let wiki = fixture.add_server(wiki.url(), BOT).await;
@@ -126,7 +130,7 @@ async fn connections_of_different_connectors_are_on_together() {
 #[tokio::test]
 async fn the_store_refuses_a_second_connection_that_is_on() {
     let service = linear().await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let first = sign_in(&fixture, BOT).await;
     sign_in(&fixture, BOT).await;
 
@@ -155,10 +159,10 @@ async fn the_level_and_the_effect_decide_when_a_tool_runs() {
     let mut catalog = catalog_at(&[("linear", &service)]);
     catalog
         .iter_mut()
-        .find(|entry| entry.id == "linear")
+        .find(|entry| entry.id.as_str() == "linear")
         .unwrap()
         .own_write_tools = &["save_issue"];
-    let fixture = Fixture::new(catalog);
+    let fixture = Fixture::new(catalog).await;
     let id = sign_in(&fixture, BOT).await;
 
     for (level, tool, tainted, expected) in [
@@ -193,7 +197,7 @@ async fn the_level_and_the_effect_decide_when_a_tool_runs() {
             "{level} {tool} tainted={tainted}"
         );
     }
-    assert!(fixture.tools(BOT).is_empty());
+    assert!(fixture.tools(BOT).await.is_empty());
 }
 
 #[tokio::test]
@@ -202,10 +206,10 @@ async fn a_read_that_may_show_a_secret_asks_at_every_level() {
     let mut catalog = catalog_at(&[("linear", &service)]);
     catalog
         .iter_mut()
-        .find(|entry| entry.id == "linear")
+        .find(|entry| entry.id.as_str() == "linear")
         .unwrap()
         .secret_read_tools = &["list_issues"];
-    let fixture = Fixture::new(catalog);
+    let fixture = Fixture::new(catalog).await;
     let id = sign_in(&fixture, BOT).await;
     let ran = || {
         let calls = service.calls();
@@ -248,7 +252,7 @@ async fn a_read_that_may_show_a_secret_asks_at_every_level() {
 #[tokio::test]
 async fn an_approval_counts_for_one_call() {
     let service = linear().await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let id = sign_in(&fixture, BOT).await;
     let approved = fixture
         .execute_request(ExecuteConnectorToolRequest {
@@ -269,7 +273,7 @@ async fn an_approval_counts_for_one_call() {
 #[tokio::test]
 async fn a_tool_that_a_catalog_service_adds_works_without_a_review() {
     let service = linear().await;
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let id = sign_in(&fixture, BOT).await;
     service.set_tools(vec![
         FakeTool::read("list_cycles", "Cycle 9"),
@@ -294,7 +298,7 @@ async fn the_name_of_an_account_never_reaches_the_model_outside_the_fence() {
         FakeTool::write("create_issue", ""),
     ])
     .await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let connected = fixture
         .connect_token(paste_token("github", "gh-token"))
         .await
@@ -316,7 +320,7 @@ async fn the_name_of_an_account_never_reaches_the_model_outside_the_fence() {
 #[tokio::test]
 async fn an_added_server_is_on_or_off() {
     let docs = FakeService::start(vec![FakeTool::read("search_docs", "")]).await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let id = fixture.add_server(docs.url(), BOT).await;
     let refused = set_level(&fixture, BOT, &id, "read").await.unwrap_err();
     assert!(refused.message.contains("each time"), "{}", refused.message);

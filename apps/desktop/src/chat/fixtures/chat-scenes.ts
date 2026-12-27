@@ -218,9 +218,9 @@ export function blockScene(block: string): ChatScene {
       return {
         rows: [
           ran("u1", "/context"),
-          notice("n1", "New conversation", 3),
-          notice("n2", "Remote control is on", 1, "claude.ai/code"),
-          notice("n3", "The model is overloaded. Try again in a minute.", 2),
+          notice("n1", "New conversation", "divider"),
+          notice("n2", "Remote control is on", "plain", "claude.ai/code"),
+          notice("n3", "The model is overloaded. Try again in a minute.", "failed"),
         ],
         view: idle,
         details: { u1: detail({ lines: [line("claude-opus-5-6 · 84k of 200k tokens (42%)")] }) },
@@ -297,6 +297,7 @@ export function limitsOf(reading: string, now: number): ChatLimits {
     line: words ?? `${usedPercent}%`,
     usedPercent,
     usedUp: reading === "used",
+    own: reading !== "old",
   };
 }
 

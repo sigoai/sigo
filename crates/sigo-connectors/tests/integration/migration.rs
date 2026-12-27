@@ -1,4 +1,4 @@
-//! Upgrading a `bots.sqlite` from before the catalog of remote MCP servers (ADR-0107).
+//! Upgrading a `bots.sqlite` from before the catalog of remote MCP servers (ADR-0110).
 
 use rusqlite::{Connection, params};
 use serde_json::json;
@@ -108,7 +108,7 @@ async fn services_wait_for_a_sign_in_with_their_grants_and_slack_is_gone() {
     let dir = StateDir::new();
     drop(database_before_the_catalog(&dir));
     let database = dir.database();
-    let fixture = Fixture::open(dir, catalog_at(&[])).unwrap();
+    let fixture = Fixture::open(dir, catalog_at(&[])).await.unwrap();
 
     let mut connections = fixture.list().await.connections;
     connections.sort_by(|a, b| a.id.cmp(&b.id));
@@ -175,7 +175,9 @@ async fn an_upgraded_connection_is_signed_in_again_with_its_grants() {
     let service = FakeService::start(vec![FakeTool::read("list_issues", "SIGO-1")]).await;
     let dir = StateDir::new();
     drop(database_before_the_catalog(&dir));
-    let fixture = Fixture::open(dir, catalog_at(&[("linear", &service)])).unwrap();
+    let fixture = Fixture::open(dir, catalog_at(&[("linear", &service)]))
+        .await
+        .unwrap();
 
     let mut request = paste_token("linear", "lin-token");
     request.bot_id = Some("bot_a".to_owned());
@@ -207,7 +209,9 @@ async fn an_upgraded_sentry_connection_reconnects_and_keeps_its_grants() {
     )
     .unwrap();
     drop(conn);
-    let fixture = Fixture::open(dir, catalog_at(&[("sentry", &service)])).unwrap();
+    let fixture = Fixture::open(dir, catalog_at(&[("sentry", &service)]))
+        .await
+        .unwrap();
 
     let connection = sign_in_to(&fixture, &service, "sentry", Some("conn_sen")).await;
     assert_eq!(connection.id, "conn_sen");
@@ -217,8 +221,8 @@ async fn an_upgraded_sentry_connection_reconnects_and_keeps_its_grants() {
     assert_eq!(fixture.grants("conn_sen").await, grants());
 }
 
-#[test]
-fn an_upgrade_that_fails_halfway_changes_nothing() {
+#[tokio::test]
+async fn an_upgrade_that_fails_halfway_changes_nothing() {
     let dir = StateDir::new();
     let conn = database_before_the_catalog(&dir);
     // Migration 4 creates an index with this name.
@@ -226,7 +230,7 @@ fn an_upgrade_that_fails_halfway_changes_nothing() {
         .unwrap();
     let before = dump(&conn);
 
-    assert!(Fixture::open(dir, catalog_at(&[])).is_err());
+    assert!(Fixture::open(dir, catalog_at(&[])).await.is_err());
 
     assert_eq!(dump(&conn), before);
 }
@@ -242,7 +246,7 @@ async fn a_bot_with_two_connections_of_a_connector_keeps_one() {
     )
     .unwrap();
     drop(conn);
-    let fixture = Fixture::open(dir, catalog_at(&[])).unwrap();
+    let fixture = Fixture::open(dir, catalog_at(&[])).await.unwrap();
     let level = async |connection: &str, bot: &str| {
         let grants = fixture.grants(connection).await;
         grants.into_iter().find(|grant| grant.0 == bot).unwrap().1
@@ -285,8 +289,8 @@ fn a_bot_moved_from_an_older_computer_waits_for_its_sign_ins() {
         .write(move |conn| {
             ConnectorsServiceState::import_bot_grants(
                 conn,
-                ENVIRONMENT,
-                "bot_moved",
+                &ENVIRONMENT.parse().unwrap(),
+                &"bot_moved".parse().unwrap(),
                 &grants,
                 sigo_types::time::UnixMs(9),
             )
@@ -331,4 +335,17 @@ fn a_bot_moved_from_an_older_computer_waits_for_its_sign_ins() {
             row("mcp", "owner_added", Some("https://docs.example/mcp")),
         ]
     );
+}
+
+/// A service without a way to say whose account a sign-in is leaves the account empty in a bundle.
+#[test]
+fn a_bundle_keeps_an_unknown_account_as_empty_text() {
+    let bundle = json!({
+        "connectionId": "conn_1", "connectorId": "cloudflare", "kind": "catalog",
+        "externalAccountId": "", "externalAccountLabel": "", "level": "read",
+    });
+    let grant: sigo_connectors::ConnectorMigrationGrant =
+        serde_json::from_value(bundle.clone()).unwrap();
+    assert!(grant.external_account_id.is_none());
+    assert_eq!(serde_json::to_value(&grant).unwrap(), bundle);
 }

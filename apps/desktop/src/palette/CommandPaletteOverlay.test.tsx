@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-import { BOT_TASK_PROJECTION } from "./palette-fixture-data.ts";
+import { QUESTION_PROJECTION } from "./palette-fixture-data.ts";
 import { loadPaletteFavorites } from "./palette-model.ts";
 import { actionsForPaletteRow } from "./palette-row-actions.ts";
 
@@ -133,9 +133,9 @@ test("moves the selected Space in both directions from the search input", async 
   expect(app.accessibility(second)?.selected).toBe(false);
 });
 
-test("choosing a Bot task opens its Bot and offers no terminal actions", async () => {
+test("choosing a question opens the conversation of its Bot and offers no terminal actions", async () => {
   const opened: unknown[] = [];
-  const app = await open("./PaletteBotTask.fixture.tsx", {
+  const app = await open("./PaletteQuestion.fixture.tsx", {
     platform: "macos",
     width: 1000,
     height: 700,
@@ -149,13 +149,13 @@ test("choosing a Bot task opens its Bot and offers no terminal actions", async (
   });
   await app.waitFor("Guardrail approval");
 
-  const row = BOT_TASK_PROJECTION.groups[0]?.rows[0];
+  const row = QUESTION_PROJECTION.groups[0]?.rows[0];
   const actions = actionsForPaletteRow(row, loadPaletteFavorites(""));
   expect(actions.map((action) => action.title)).toEqual(["Open"]);
 
   await app.press("id:palette-row-inbox:bot:iris:task-ask");
   await app.waitUntil(() => opened.length === 1);
   expect(opened).toEqual([
-    { kind: "botTask", environmentId: "env-local", botId: "iris", taskId: "task-ask" },
+    { kind: "botConversation", environmentId: "env-local", botId: "iris", taskId: "task-ask" },
   ]);
 });

@@ -85,9 +85,9 @@ export function listedRows(slice: FilesRailSliceVm): readonly FileRow[] {
       path: entry.path,
       name: entry.name,
       depth: entry.depth,
-      isDirectory: entry.isDirectory,
-      expanded: entry.expanded,
-      canOpenAsPane: !entry.isDirectory,
+      isDirectory: entry.directory !== null,
+      expanded: entry.directory?.expanded ?? false,
+      canOpenAsPane: entry.directory === null,
     }));
   }
   return slice.changes.map((change) => ({

@@ -23,7 +23,7 @@ export const CONNECTOR_EFFECT_CLASSES = [
 ] as const;
 export type ConnectorEffectClass = (typeof CONNECTOR_EFFECT_CLASSES)[number];
 
-/** One service of the catalog that ships with the Host daemon (ADR-0107). */
+/** One service of the catalog that ships with the Host daemon (ADR-0110). */
 export interface ConnectorCatalogEntry {
   readonly id: string;
   readonly name: string;

@@ -10,6 +10,9 @@ publish.workspace = true
 # with heavier dependencies get their own opt-in features and must never be reachable from these three.
 [features]
 default = []
+digest = ["dep:sha2", "dep:sigo-types"]
+private-file = ["dep:uuid"]
+worker = ["dep:sigo-types", "dep:tokio"]
 fd = ["dep:libc", "dep:sigo-types"]
 fs-watch = ["dep:libc"]
 handoff = ["fd"]
@@ -24,17 +27,22 @@ tty = ["dep:libc"]
 # In-memory fakes of the trait boundaries. Enable it only from [dev-dependencies].
 test-support = ["dep:sigo-types"]
 
+[dependencies]
+sha2 = { workspace = true, optional = true }
+sigo-types = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "sync"], optional = true }
+uuid = { workspace = true, features = ["v4"], optional = true }
+
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true, optional = true }
-sigo-types = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { workspace = true, features = ["rt-tokio", "crypto-rust"], optional = true }
-tokio = { workspace = true, features = ["rt"], optional = true }
 
 [dev-dependencies]
 # Enables the optional features for this crate's own tests only.
 sigo-platform = { workspace = true, features = [
+  "digest",
   "fd",
   "fs-watch",
   "handoff",
@@ -43,10 +51,12 @@ sigo-platform = { workspace = true, features = [
   "local-time",
   "net",
   "peer-auth",
+  "private-file",
   "process",
   "service",
   "test-support",
   "tty",
+  "worker",
 ] }
 
 [lints]

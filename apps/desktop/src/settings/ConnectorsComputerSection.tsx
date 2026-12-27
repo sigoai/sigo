@@ -150,13 +150,13 @@ function ConnectionItem(
                 menuId="desk-settings-connection"
                 accessibilityLabel={`More for ${named}`}
                 items={() => [
-                  accessUrl !== undefined && {
+                  !!accessUrl && {
                     id: "choose-repositories",
                     label: "Choose repositories…",
                     onSelect: () => void openLink(accessUrl, row.name),
                   },
                   // A new sign-in changes what is shared, unless the service has a page for that.
-                  accessUrl === undefined &&
+                  !accessUrl &&
                     state === "connected" &&
                     !row.addedByUrl &&
                     row.canSignIn && {
@@ -222,7 +222,7 @@ function BotUse(props: {
       class="flex-row items-center gap-1.5 rounded-(--radius-inner) cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
       onPress={() => props.onOpen(bot)}
     >
-      <BotMark seed={bot.avatarSeed} tone={props.offline ? null : bot.avatarTone} size={14} />
+      <BotMark seed={bot.avatarSeed} tone={props.offline ? null : bot.avatarTone} size="sm" />
       <Text
         class={`text-(--text-label) leading-[16px] ${props.offline ? "text-fg-muted" : "text-fg"}`}
       >

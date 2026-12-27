@@ -144,7 +144,6 @@ export function buildInitialSoulMarkdown(options: {
         "",
         "- Merging to main requires explicit human approval.",
         "- Pause on login, 2FA, or credential prompts.",
-        "- Limit each single coding session to at most 2 hours.",
       ].join("\n"),
     );
   }
@@ -186,9 +185,9 @@ export const BOT_CONVERSATION_STARTERS: readonly string[] = [
   "Review PRs against their checklist",
 ] as const;
 
-/** Default three-guardrails summary displayed beneath first-message starters (DeskBotNew board). */
+/** Summary of the default guardrails displayed beneath first-message starters (DeskBotNew board). */
 export const DEFAULT_GUARDRAILS_SUMMARY =
-  "Three guardrails are on by default: merging to main needs your approval, stop at login or 2FA, and a single task session lasts at most 2 hours.";
+  "Two guardrails are on by default: merging to main needs your approval, and stop at login or 2FA.";
 
 /** Format the created separator copy for a newly created Bot (DeskBotNew board). */
 export function formatBotCreatedNotice(

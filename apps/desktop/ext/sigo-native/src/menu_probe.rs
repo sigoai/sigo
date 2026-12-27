@@ -5,13 +5,44 @@
 //! callback by id (`test.menu.select`). It also lists the native alerts (`test.alert.list`), which
 //! AppKit draws outside the app's own tree.
 
+pub use crate::bindings::menu_probe::snapshot::{
+    MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::watch;
 
+use crate::binding_id::JsId;
 use crate::state::ShellError;
+
+macro_rules! menu_key {
+    ($name:ident) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub struct $name(Arc<str>);
+
+        impl std::str::FromStr for $name {
+            type Err = &'static str;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                if value.trim().is_empty() {
+                    return Err("Invalid menu identifier. Reopen the menu and try again.");
+                }
+                Ok(Self(Arc::from(value)))
+            }
+        }
+
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+    };
+}
+
+// Native menus may use stable commands, role names or the item label as a key.
+pub use sigo_command_client::MenuItemId;
+menu_key!(MenuId);
 
 static SHARED_MENU_PROBE: OnceLock<MenuProbeController> = OnceLock::new();
 
@@ -20,76 +51,11 @@ pub fn shared() -> &'static MenuProbeController {
     SHARED_MENU_PROBE.get_or_init(MenuProbeController::new)
 }
 
-/// Serialized item from a native `Menu.popup` invocation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "mirrors the TSX popup menu item: each flag is one independent item attribute"
-)]
-pub struct MenuProbeItem {
-    #[serde(default)]
-    pub id: Option<String>,
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub label: Option<String>,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub shortcut: Option<String>,
-    #[serde(default)]
-    pub disabled: bool,
-    #[serde(default)]
-    pub checked: Option<bool>,
-    #[serde(default)]
-    pub destructive: bool,
-    #[serde(default)]
-    pub has_icon: bool,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub status_dot: bool,
-    #[serde(default)]
-    pub symbol: Option<String>,
-    #[serde(default)]
-    pub submenu: Vec<MenuProbeItem>,
-}
-
-/// Snapshot of the last recorded popup menu model.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MenuProbeSnapshot {
-    pub open: bool,
-    pub revision: u64,
-    pub menu_id: Option<String>,
-    pub items: Vec<MenuProbeItem>,
-    pub selected_id: Option<String>,
-}
-
 /// Text of a native alert that Sigo showed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AlertRecord {
     pub title: String,
     pub description: String,
-}
-
-/// Pending selection request pushed from automation to TSX via `SigoMenuProbe.pendingSelection`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct MenuSelectionRequest {
-    pub revision: u64,
-    pub menu_id: Option<String>,
-    pub item_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RecordPopupPayload {
-    #[serde(default)]
-    menu_id: Option<String>,
-    #[serde(default)]
-    items: Vec<MenuProbeItem>,
 }
 
 struct MenuProbeInner {
@@ -141,22 +107,13 @@ impl MenuProbeController {
         self.selection_tx.subscribe()
     }
 
-    /// Records a popup menu model from a JSON payload sent by TSX.
-    pub fn record_popup_json(&self, payload_json: &str) -> Result<MenuProbeSnapshot, ShellError> {
-        let payload: RecordPopupPayload = serde_json::from_str(payload_json).map_err(|err| {
-            ShellError::InvalidIntent(format!("invalid menu probe payload: {err}"))
-        })?;
-        self.record_popup(payload.menu_id, payload.items)
-    }
-
     /// Records a popup menu model and marks it open.
     pub fn record_popup(
         &self,
-        menu_id: Option<String>,
+        menu_id: Option<JsId<MenuId>>,
         items: Vec<MenuProbeItem>,
     ) -> Result<MenuProbeSnapshot, ShellError> {
         let mut guard = self.inner.lock().map_err(|_| ShellError::StatePoisoned)?;
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
         guard.snapshot.open = true;
         guard.snapshot.menu_id = menu_id;
         guard.snapshot.items = items;
@@ -185,34 +142,31 @@ impl MenuProbeController {
     }
 
     /// Selects an enabled item by `item_id` from the last recorded popup menu model.
-    pub fn select(&self, item_id: &str) -> Result<MenuSelectionRequest, ShellError> {
-        if item_id.trim().is_empty() {
-            return Err(ShellError::InvalidIntent(
-                "test.menu.select requires a non-empty id".into(),
-            ));
-        }
+    pub fn select(&self, item_id: &MenuItemId) -> Result<MenuSelectionRequest, ShellError> {
         let request = {
             let mut guard = self.inner.lock().map_err(|_| ShellError::StatePoisoned)?;
             match find_item(&guard.snapshot.items, item_id) {
                 None => {
                     return Err(ShellError::InvalidIntent(format!(
-                        "menu item '{item_id}' not found in last popup menu"
+                        "menu item '{}' not found in last popup menu. Reopen the menu and try again.",
+                        item_id.as_ref()
                     )));
                 }
                 Some(item) if item.disabled => {
                     return Err(ShellError::InvalidIntent(format!(
-                        "menu item '{item_id}' is disabled"
+                        "menu item '{}' is disabled",
+                        item_id.as_ref()
                     )));
                 }
                 Some(_) => {}
             }
             guard.selection_revision = guard.selection_revision.saturating_add(1);
-            guard.snapshot.selected_id = Some(item_id.to_owned());
+            guard.snapshot.selected_id = Some(item_id.clone().into());
             guard.snapshot.open = false;
             MenuSelectionRequest {
                 revision: guard.selection_revision,
                 menu_id: guard.snapshot.menu_id.clone(),
-                item_id: Some(item_id.to_owned()),
+                item_id: Some(item_id.clone().into()),
             }
         };
         self.selection_tx.send_replace(request.clone());
@@ -233,9 +187,9 @@ impl MenuProbeController {
     }
 }
 
-fn find_item<'a>(items: &'a [MenuProbeItem], target_id: &str) -> Option<&'a MenuProbeItem> {
+fn find_item<'a>(items: &'a [MenuProbeItem], target_id: &MenuItemId) -> Option<&'a MenuProbeItem> {
     for item in items {
-        if item.id.as_deref() == Some(target_id) {
+        if item.id.as_ref().map(JsId::as_ref) == Some(target_id) {
             return Some(item);
         }
         if let Some(found) = find_item(&item.submenu, target_id) {
@@ -251,18 +205,15 @@ mod tests {
 
     fn sample_item(id: &str, label: &str, disabled: bool) -> MenuProbeItem {
         MenuProbeItem {
-            id: Some(id.to_owned()),
-            kind: "item".to_owned(),
+            id: Some(id.parse().unwrap()),
+            kind: crate::bindings::menu_probe::snapshot::MenuItemKind::Item,
             label: Some(label.to_owned()),
             role: None,
             shortcut: None,
             disabled,
             checked: None,
             destructive: false,
-            has_icon: false,
-            icon: None,
-            status_dot: false,
-            symbol: None,
+            decoration: crate::bindings::menu_probe::snapshot::MenuDecorationVm::default(),
             submenu: Vec::new(),
         }
     }
@@ -276,28 +227,52 @@ mod tests {
             .push(sample_item("split-right", "Split right", false));
         let snap = probe
             .record_popup(
-                Some("pane-menu".into()),
+                Some("pane-menu".parse().unwrap()),
                 vec![sample_item("rename", "Rename", false), parent],
             )
             .expect("record popup");
         assert!(snap.open);
-        assert_eq!(snap.revision, 1);
-        assert_eq!(snap.menu_id.as_deref(), Some("pane-menu"));
+        assert_eq!(snap.menu_id.as_ref().map(JsId::as_str), Some("pane-menu"));
 
-        let req = probe.select("split-right").expect("select nested item");
+        let req = probe
+            .select(&"split-right".parse().unwrap())
+            .expect("select nested item");
         assert_eq!(req.revision, 1);
-        assert_eq!(req.item_id.as_deref(), Some("split-right"));
+        assert_eq!(req.item_id.as_ref().map(JsId::as_str), Some("split-right"));
         assert_eq!(
-            probe.pending_selection().item_id.as_deref(),
+            probe.pending_selection().item_id.as_ref().map(JsId::as_str),
             Some("split-right")
         );
 
         let after = probe.snapshot().expect("snapshot");
         assert!(!after.open);
-        assert_eq!(after.selected_id.as_deref(), Some("split-right"));
+        assert_eq!(
+            after.selected_id.as_ref().map(JsId::as_str),
+            Some("split-right")
+        );
 
         probe.ack_selection(req.revision).expect("ack");
         assert_eq!(probe.pending_selection().item_id, None);
+    }
+
+    #[test]
+    fn preserves_popup_keys_and_rejects_a_blank_key_before_replacing_the_menu() {
+        let probe = MenuProbeController::new();
+        let snapshot = probe
+            .record_popup(
+                Some("files-row-menu-/tmp/中文".parse().unwrap()),
+                vec![sample_item("Open file", "Open file", false)],
+            )
+            .unwrap();
+        let request = probe.select(&"Open file".parse().unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            serde_json::json!({
+                "revision": 1, "menuId": "files-row-menu-/tmp/中文", "itemId": "Open file"
+            })
+        );
+        assert!("  ".parse::<JsId<MenuItemId>>().is_err());
+        assert_eq!(probe.snapshot().unwrap().menu_id, snapshot.menu_id);
     }
 
     #[test]
@@ -311,12 +286,12 @@ mod tests {
             .expect("record popup");
 
         let disabled_err = probe
-            .select("disabled-item")
+            .select(&"disabled-item".parse().unwrap())
             .expect_err("disabled item must fail");
         assert!(disabled_err.to_string().contains("disabled"));
 
         let missing_err = probe
-            .select("does-not-exist")
+            .select(&"does-not-exist".parse().unwrap())
             .expect_err("missing item must fail");
         assert!(missing_err.to_string().contains("not found"));
     }
@@ -326,13 +301,13 @@ mod tests {
         let probe = MenuProbeController::new();
         probe
             .record_popup(
-                Some("create".into()),
+                Some("create".parse().unwrap()),
                 vec![sample_item("term", "Terminal", false)],
             )
             .expect("record");
         let closed = probe.mark_closed().expect("close");
         assert!(!closed.open);
         assert_eq!(closed.items.len(), 1);
-        assert_eq!(closed.items[0].id.as_deref(), Some("term"));
+        assert_eq!(closed.items[0].id.as_ref().map(JsId::as_str), Some("term"));
     }
 }

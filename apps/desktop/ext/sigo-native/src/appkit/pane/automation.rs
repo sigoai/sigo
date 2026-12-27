@@ -12,6 +12,7 @@ use nsh_platform_macos::objc2_foundation::{
     NSArray, NSData, NSPoint, NSProcessInfo, NSString, NSURL,
 };
 use serde_json::Value;
+use sigo_types::id::PaneId;
 use tokio::sync::oneshot;
 
 use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
@@ -56,7 +57,7 @@ pub(crate) fn key_event(
 /// Sends a test keystroke through AppKit to the window's current responder, which must be
 /// `expected_pane`: a pane ID, `"webview"`, or `"textInput"` for a field of the shell.
 pub(crate) async fn send_window_key(
-    window_pane_id: String,
+    window_pane_id: PaneId,
     text: String,
     key_code: u16,
     expected_pane: String,
@@ -76,7 +77,7 @@ pub(crate) async fn send_window_key(
                     cell.borrow().iter().find_map(|(pane_id, view)| {
                         let responder: &NSResponder = view;
                         std::ptr::eq(responder, &raw const *first_responder)
-                            .then(|| pane_id.clone())
+                            .then(|| pane_id.to_string())
                     })
                 })
                 .or_else(|| {
@@ -170,7 +171,7 @@ pub(crate) fn send_click(
 
 /// Clicks the terminal's content, at the middle of `cell` (column, row) or of the whole pane.
 pub(crate) async fn click_terminal(
-    pane_id: String,
+    pane_id: PaneId,
     cell: Option<(u16, u16)>,
     modifiers: NSEventModifierFlags,
 ) -> bool {
@@ -207,12 +208,15 @@ pub(crate) enum PasteContent {
 /// A click would not do: a text view's `mouseDown:` keeps the main thread until the mouse is up.
 /// The general pasteboard is the only one an input reads, so its items are put back before this
 /// main-thread turn ends.
-pub(crate) async fn paste(test_id: String, content: PasteContent) -> bool {
+pub(crate) async fn paste(
+    test_key: crate::appkit::ui_automation::TestSelector,
+    content: PasteContent,
+) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let pasted = (|| {
             let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-            let input = view_with_test_id(&test_id).and_then(find_text_view)?;
+            let input = view_with_test_id(&test_key).and_then(find_text_view)?;
             if !input.window()?.makeFirstResponder(Some(&input)) {
                 return None;
             }

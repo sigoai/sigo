@@ -34,7 +34,7 @@ test("sidebar selection: the time of an agent gives way to Delete under the poin
   expect(app.shows(lost)).toBe(true);
   await cancel(app);
   // What a Bot works on goes with its Bot.
-  const ofBot = "agent:botTask:env-local:bot-iris:1";
+  const ofBot = "agent:botConversation:env-local:bot-iris:1";
   await app.hover(`id:sidebar-row-${ofBot}`);
   await app.waitUntil(() => !app.shows(trash));
   expect(app.shows(`id:sidebar-delete-${ofBot}`)).toBe(false);

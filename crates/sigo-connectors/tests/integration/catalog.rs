@@ -40,7 +40,7 @@ async fn connect_github(fixture: &Fixture) -> String {
 
 #[tokio::test]
 async fn the_catalog_lists_the_services_that_ship_with_this_release() {
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let listed = fixture.list().await;
     let ids: Vec<&str> = listed.catalog.iter().map(|entry| &*entry.id).collect();
     assert_eq!(ids, catalog_ids().collect::<Vec<_>>());
@@ -54,7 +54,7 @@ async fn the_catalog_lists_the_services_that_ship_with_this_release() {
 #[tokio::test]
 async fn a_bot_calls_a_read_tool_of_github_after_the_owner_pastes_a_token() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
 
     let connected = fixture
         .connect_token(paste_token("github", " gh-token "))
@@ -69,19 +69,19 @@ async fn a_bot_calls_a_read_tool_of_github_after_the_owner_pastes_a_token() {
     assert_eq!(connected.grant.unwrap().level, "write");
     assert!(!format!("{:?}", fixture.list().await).contains("gh-token"));
 
-    let tools = fixture.tools(BOT);
+    let tools = fixture.tools(BOT).await;
     let tool = tools
         .iter()
         .find(|tool| tool.name == "github_list_issues")
         .unwrap();
     assert_eq!(tool.effect, "read");
-    assert_eq!(tool.connection_id, connection.id);
+    assert_eq!(tool.connection_id.as_str(), connection.id);
     assert!(tool.description.contains("<untrusted_content"));
-    assert!(fixture.tools("bot_beta").is_empty());
+    assert!(fixture.tools("bot_beta").await.is_empty());
 
     let called = fixture
         .execute(
-            &tool.connection_id,
+            tool.connection_id.as_str(),
             &tool.remote_tool_name,
             json!({ "repo": "app" }),
         )
@@ -105,7 +105,7 @@ async fn a_tool_that_the_catalog_does_not_name_asks_before_it_writes() {
     let service = github().await;
     let mut catalog = catalog_at(&[("github", &service)]);
     catalog[0].own_write_tools = &["star_repository"];
-    let fixture = Fixture::new(catalog);
+    let fixture = Fixture::new(catalog).await;
     let id = connect_github(&fixture).await;
     service.set_tools(vec![
         FakeTool::write("create_issue", "#43"),
@@ -131,7 +131,12 @@ async fn a_tool_that_the_catalog_does_not_name_asks_before_it_writes() {
     assert_eq!(tainted.code, "tainted_write");
 
     // The tools follow the server without a review.
-    let names: Vec<String> = fixture.tools(BOT).into_iter().map(|t| t.name).collect();
+    let names: Vec<String> = fixture
+        .tools(BOT)
+        .await
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
     assert_eq!(names, ["github_create_issue", "github_star_repository"]);
     let gone = fixture.execute(&id, "list_issues", json!({})).await;
     assert_eq!(gone.code, "unknown_tool");
@@ -140,7 +145,7 @@ async fn a_tool_that_the_catalog_does_not_name_asks_before_it_writes() {
 #[tokio::test]
 async fn a_bot_without_a_grant_never_reaches_the_service() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let id = connect_github(&fixture).await;
     let before = service.calls().len();
     let set = |level: &str| SetConnectionGrantRequest {
@@ -163,14 +168,14 @@ async fn a_bot_without_a_grant_never_reaches_the_service() {
             ("denied", code)
         );
     }
-    assert!(fixture.tools(BOT).is_empty());
+    assert!(fixture.tools(BOT).await.is_empty());
     assert_eq!(service.calls().len(), before);
 }
 
 #[tokio::test]
 async fn a_refused_token_connects_nothing() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let refused = fixture
         .connect_token(paste_token("github", "someone-elses"))
         .await
@@ -182,7 +187,7 @@ async fn a_refused_token_connects_nothing() {
 #[tokio::test]
 async fn an_expired_sign_in_is_repaired_in_place_and_keeps_every_grant() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let id = connect_github(&fixture).await;
     ConnectorsService::<TestAuthorizer>::set_connection_grant(
         &fixture.rpc,
@@ -233,7 +238,7 @@ async fn an_expired_sign_in_is_repaired_in_place_and_keeps_every_grant() {
 #[tokio::test]
 async fn an_account_that_is_not_confirmed_is_not_shown() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let id = connect_github(&fixture).await;
     let mut request = paste_token("github", "gh-token");
     request.reconnect_connection_id = Some(id.clone());
@@ -267,7 +272,7 @@ async fn linear_says_whose_account_it_is_inside_the_user() {
         .collect();
     let service = FakeService::start(tools).await;
     service.list_in_pages_of(60);
-    let fixture = Fixture::new(catalog_at(&[("linear", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
     let connected = fixture
         .connect_token(paste_token("linear", "lin-token"))
         .await
@@ -276,7 +281,7 @@ async fn linear_says_whose_account_it_is_inside_the_user() {
         .unwrap();
     assert_eq!(connected.external_account_label, "Ada");
     assert_eq!(connected.external_account_id, "linear:u-1");
-    assert_eq!(fixture.tools(BOT).len(), 150);
+    assert_eq!(fixture.tools(BOT).await.len(), 150);
 }
 
 /// The shapes that the services answered on 2026-12-26, with made-up values.
@@ -324,7 +329,7 @@ async fn a_signed_in_service_says_whose_account_it_is() {
     ] {
         let service = FakeService::start(vec![tool]).await;
         service.offer_sign_in(FakeSignIn::registering());
-        let fixture = Fixture::new(catalog_at(&[(id, &service)]));
+        let fixture = Fixture::new(catalog_at(&[(id, &service)])).await;
         let connection = sign_in_to(&fixture, &service, id, None).await;
         assert_eq!(
             (
@@ -346,7 +351,7 @@ async fn cloudflare_looks_things_up_without_a_question_and_asks_before_it_execut
     ])
     .await;
     service.offer_sign_in(FakeSignIn::registering());
-    let fixture = Fixture::new(catalog_at(&[("cloudflare", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("cloudflare", &service)])).await;
     let id = sign_in_to(&fixture, &service, "cloudflare", None).await.id;
     for tool in ["docs", "search"] {
         assert!(fixture.execute(&id, tool, json!({})).await.ok, "{tool}");

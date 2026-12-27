@@ -22,6 +22,8 @@ use crate::metadata::Workspace;
 pub(crate) struct SourceFile {
     /// Path relative to the workspace root, with `/` separators.
     pub(crate) path: String,
+    /// Original source for physical line counts and generated-file headers.
+    pub(crate) text: String,
     /// The whole file, test code included.
     pub(crate) ast: syn::File,
     /// The file without test-only items, when it is production code.
@@ -47,6 +49,7 @@ impl CrateSources {
 
 /// Every member's sources, and the files that could not be read or parsed.
 pub(crate) struct Sources {
+    pub(crate) root: PathBuf,
     pub(crate) crates: Vec<CrateSources>,
     pub(crate) errors: Vec<Violation>,
 }
@@ -64,8 +67,8 @@ impl Sources {
             for path in paths {
                 let relative = relative(&workspace.root, &path);
                 match parse(&path, &relative) {
-                    Ok(ast) => {
-                        parsed.insert(path, (relative, ast));
+                    Ok((text, ast)) => {
+                        parsed.insert(path, (relative, text, ast));
                     }
                     Err(violation) => errors.push(violation),
                 }
@@ -73,7 +76,7 @@ impl Sources {
             let test_only = test_only_files(&dir.join("src"), &parsed);
             let mut files: Vec<SourceFile> = parsed
                 .into_iter()
-                .map(|(path, (relative, ast))| {
+                .map(|(path, (relative, text, ast))| {
                     let production = (path.starts_with(dir.join("src"))
                         && !test_only.contains(&path)
                         && !is_test_cfg(&ast.attrs))
@@ -84,6 +87,7 @@ impl Sources {
                     });
                     SourceFile {
                         path: relative,
+                        text,
                         ast,
                         production,
                     }
@@ -96,14 +100,18 @@ impl Sources {
                 files,
             });
         }
-        Self { crates, errors }
+        Self {
+            root: workspace.root.clone(),
+            crates,
+            errors,
+        }
     }
 }
 
-fn parse(path: &Path, relative: &str) -> Result<syn::File, Violation> {
+fn parse(path: &Path, relative: &str) -> Result<(String, syn::File), Violation> {
     let text = fs::read_to_string(path)
         .map_err(|error| Violation::new(relative, 1, format!("cannot read {relative}: {error}")))?;
-    syn::parse_file(&text).map_err(|error| {
+    let ast = syn::parse_file(&text).map_err(|error| {
         Violation::new(
             relative,
             line(error.span()),
@@ -111,7 +119,8 @@ fn parse(path: &Path, relative: &str) -> Result<syn::File, Violation> {
                 "cannot parse {relative}: {error}; fix the syntax so the source rules can check it (ADR-0097 section 4)"
             ),
         )
-    })
+    })?;
+    Ok((text, ast))
 }
 
 /// 1-based line of a span in the file it was parsed from.
@@ -151,7 +160,7 @@ fn relative(root: &Path, path: &Path) -> String {
 /// roots (`lib.rs`, `main.rs`, `bin/*`).
 fn test_only_files(
     src: &Path,
-    parsed: &HashMap<PathBuf, (String, syn::File)>,
+    parsed: &HashMap<PathBuf, (String, String, syn::File)>,
 ) -> BTreeSet<PathBuf> {
     let mut queue: Vec<(PathBuf, bool)> = parsed
         .keys()
@@ -169,7 +178,7 @@ fn test_only_files(
         if !seen.insert(path.clone()) {
             continue;
         }
-        let Some((_, ast)) = parsed.get(&path) else {
+        let Some((_, _, ast)) = parsed.get(&path) else {
             continue;
         };
         let test = test || is_test_cfg(&ast.attrs);
@@ -343,18 +352,24 @@ pub(crate) fn path_text(path: &syn::Path) -> String {
         .join("::")
 }
 
-/// Removes every item, impl item, trait item and statement under a test-only `cfg`.
+/// Test functions are also test-only when declared outside a `cfg(test)` module.
+fn production_item(item: &Item) -> bool {
+    let attrs = item_attrs(item);
+    !is_test_cfg(attrs) && !attrs.iter().any(|attr| attr.path().is_ident("test"))
+}
+
+/// Removes test-only items, impl items, trait items and statements.
 struct StripTestItems;
 
 impl VisitMut for StripTestItems {
     fn visit_file_mut(&mut self, file: &mut syn::File) {
-        file.items.retain(|item| !is_test_cfg(item_attrs(item)));
+        file.items.retain(production_item);
         visit_mut::visit_file_mut(self, file);
     }
 
     fn visit_item_mod_mut(&mut self, module: &mut syn::ItemMod) {
         if let Some((_, items)) = &mut module.content {
-            items.retain(|item| !is_test_cfg(item_attrs(item)));
+            items.retain(production_item);
         }
         visit_mut::visit_item_mod_mut(self, module);
     }
@@ -389,7 +404,7 @@ impl VisitMut for StripTestItems {
 
     fn visit_block_mut(&mut self, block: &mut syn::Block) {
         block.stmts.retain(|stmt| match stmt {
-            Stmt::Item(item) => !is_test_cfg(item_attrs(item)),
+            Stmt::Item(item) => production_item(item),
             Stmt::Local(local) => !is_test_cfg(&local.attrs),
             Stmt::Macro(mac) => !is_test_cfg(&mac.attrs),
             Stmt::Expr(..) => true,

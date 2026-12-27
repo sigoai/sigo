@@ -1,16 +1,12 @@
 //! Constructor-injected configuration and narrow ports (ADR-0082 section 3).
 
-use std::any::Any;
-use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::time::Duration;
 
-use sigo_protocol::terminals::v1::{
-    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
-};
+use crate::{CommandError, ExecProgram, ProgramOutput, SendInput};
 pub use sigo_rpc::TerminalOwnerCall;
-use sigo_rpc::Trailer;
+use sigo_types::BoxFuture;
+use sigo_types::error::DomainError;
 use tokio::sync::watch;
 
 use crate::TerminalStreams;
@@ -62,17 +58,17 @@ pub trait TerminalApprovalPort: Send + Sync {
 
     fn admit_send_input(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: SendInputRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<SendInputResponse, Trailer>> + Send>>;
+        request: SendInput,
+    ) -> BoxFuture<'static, Result<Result<(), CommandError>, DomainError>>;
 
     fn admit_exec_program(
         &self,
-        peer: Arc<dyn Any + Send + Sync>,
+        peer: sigo_types::peer::PeerCredentials,
         streams: TerminalStreams,
-        request: ExecProgramRequest,
-    ) -> Pin<Box<dyn Future<Output = Result<ExecProgramResponse, Trailer>> + Send>>;
+        request: ExecProgram,
+    ) -> BoxFuture<'static, Result<Result<ProgramOutput, CommandError>, DomainError>>;
 }
 
 /// Default keepalive/probe timing used by the core connection pool.
@@ -93,27 +89,4 @@ pub(crate) fn core_session_timing() -> (Duration, Duration) {
     )
 }
 
-/// Reads or creates the stable local environment identifier for `state_dir`.
-pub fn resolve_local_environment_id(state_dir: &Path) -> String {
-    use sigo_host_core::EnvironmentStore;
-
-    let store = EnvironmentStore::new(state_dir);
-    // The SQLite `environment.id` is canonical; load or create it atomically so concurrent
-    // startup callers never mint different IDs before the database row exists.
-    if let Ok(id) = store.load_or_create_environment_id()
-        && !id.is_empty()
-    {
-        return id;
-    }
-    if let Ok(Some(id)) = store.read_environment_id()
-        && !id.is_empty()
-    {
-        return id;
-    }
-    if let Ok(Some(snapshot)) = store.read_link_snapshot()
-        && !snapshot.environment_id.is_empty()
-    {
-        return snapshot.environment_id;
-    }
-    store.fallback_environment_id()
-}
+pub use sigo_environment_store::resolve_local_environment_id;

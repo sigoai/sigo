@@ -1,30 +1,62 @@
 //! Generated Protobuf `sigo.bots.v1.BotsService` RPC adapter for the Bots aggregate.
+use sigo_types::id::BotId;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotsService, CompactBotContextRequest,
-    CompactBotContextResponse, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
-    CreateBotRequest, CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse,
-    DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse,
-    GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse, GetProofDiffRequest,
-    GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse, ListBotsRequest,
-    ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse, MarkBotReadRequest,
-    MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
-    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
-    SubmitDeliveryProofResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
-    UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
+    AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerAgentRequestRequest,
+    AnswerAgentRequestResponse, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
+    AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService, CancelLocalTaskRequest,
+    CancelLocalTaskResponse, CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
+    CompactBotContextResponse, CorrectAgentAnswerRequest, CorrectAgentAnswerResponse,
+    CreateBotRequest, CreateBotResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
+    DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
+    DismissLendProposalRequest, DismissLendProposalResponse, EditLocalTaskRequest,
+    EditLocalTaskResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotInboxRequest,
+    GetBotInboxResponse, GetBotRequest, GetBotResponse, LendTerminalRequest, LendTerminalResponse,
+    ListBotsRequest, ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse,
+    LocalTaskInbox, MarkBotReadRequest, MarkBotReadResponse, NoPatchReason,
+    OpenFollowUpTaskRequest, OpenFollowUpTaskResponse, ReadDeliveryChangeRequest,
+    ReadDeliveryChangeResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
+    ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
+    RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
+    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
+    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
+    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
+    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
+    read_delivery_change_response::Result as ShownChange,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::bots_service::{BotsServiceState, internal_err, invalid_request};
-use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id};
-use crate::stream_inbox::{InboxEntries, SentInbox, changes_inbox};
+mod agent_requests;
+mod leftovers;
+mod lending;
+mod local_task_inbox;
+mod local_tasks;
+mod policy;
+mod service;
+mod stream_inbox;
+
+use self::local_tasks::{read_report, task_id};
+use self::stream_inbox::{SentInbox, changes_inbox};
+use crate::attempt_machine::AttemptId;
+use crate::attempts::AttemptsError;
+use crate::bots_service::BotsServiceState;
+use crate::config::ActivityLease;
+use crate::evidence::{Changes, NoPatch};
+use crate::local_tasks::LocalTaskWork;
+use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
+
+fn invalid_request(message: impl Into<String>) -> Trailer {
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+}
+
+fn trailer(error: AttemptsError) -> Trailer {
+    DomainError::from(error).into()
+}
 
 /// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
 pub struct BotsRpc {
@@ -37,26 +69,33 @@ impl BotsRpc {
     }
 }
 
-async fn read_inbox(state: &Arc<BotsServiceState>) -> Result<InboxEntries, Trailer> {
-    let state = Arc::clone(state);
-    tokio::task::spawn_blocking(move || state.tasks.inbox_entries())
-        .await
-        .map_err(internal_err)?
+impl BotsRpc {
+    /// The Local Tasks, and what keeps the Runtime awake while they are used.
+    fn local_tasks(&self) -> Result<(&LocalTaskWork, ActivityLease), Trailer> {
+        let lease = self.state.activity.acquire_lease();
+        Ok((self.state.local_tasks()?, lease))
+    }
+}
+
+/// Without a readable table there are no Local Tasks to answer, and the rest of the Inbox works.
+async fn read_inbox(state: &BotsServiceState) -> Result<LocalTaskInbox, Trailer> {
+    match state.local_tasks() {
+        Ok(work) => work.inbox().await.map_err(trailer),
+        Err(_) => Ok(LocalTaskInbox::default()),
+    }
 }
 
 /// The whole state of a `StreamBots` subscriber, with the Inbox when it asked for it.
 async fn snapshot_frame(
-    state: &Arc<BotsServiceState>,
-    target_bot: Option<String>,
+    state: &BotsServiceState,
+    target_bot: Option<&BotId>,
     sent_inbox: Option<&mut SentInbox>,
 ) -> Result<StreamBotsResponse, Trailer> {
-    let st = Arc::clone(state);
-    let snapshot = tokio::task::spawn_blocking(move || {
-        st.turns
-            .build_snapshot_event(target_bot.as_deref(), |bot| st.build_documents(bot))
-    })
-    .await
-    .map_err(internal_err)??;
+    let snapshot = state
+        .turns
+        .build_snapshot_event(target_bot)
+        .await
+        .map_err(IntoDomainError::into_domain_error)?;
     let inbox = match sent_inbox {
         Some(sent) => Some(sent.reset(read_inbox(state).await?)),
         None => None,
@@ -79,11 +118,9 @@ where
         _caller: A::WorkbenchCtx,
         _request: ListBotsRequest,
     ) -> Result<ListBotsResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.list_bots())
-            .await
-            .map_err(internal_err)?
+        state.list_bots().await
     }
 
     async fn create_bot(
@@ -91,11 +128,9 @@ where
         _caller: A::WorkbenchCtx,
         request: CreateBotRequest,
     ) -> Result<CreateBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.create_bot(request))
-            .await
-            .map_err(internal_err)?
+        state.create_bot(request).await
     }
 
     async fn get_bot(
@@ -103,11 +138,9 @@ where
         _caller: A::WorkbenchCtx,
         request: GetBotRequest,
     ) -> Result<GetBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_bot(&request))
-            .await
-            .map_err(internal_err)?
+        state.get_bot(&request).await
     }
 
     async fn update_bot(
@@ -115,11 +148,9 @@ where
         _caller: A::WorkbenchCtx,
         request: UpdateBotRequest,
     ) -> Result<UpdateBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.update_bot(&request))
-            .await
-            .map_err(internal_err)?
+        state.update_bot(&request).await
     }
 
     async fn delete_bot(
@@ -127,12 +158,9 @@ where
         _caller: A::WorkbenchCtx,
         request: DeleteBotRequest,
     ) -> Result<DeleteBotResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        state.tasks.cleanup_bot(&request.bot_id).await;
-        tokio::task::spawn_blocking(move || state.delete_bot(request))
-            .await
-            .map_err(internal_err)?
+        state.delete_bot(request).await
     }
 
     async fn get_bot_document(
@@ -140,11 +168,9 @@ where
         _caller: A::WorkbenchCtx,
         request: GetBotDocumentRequest,
     ) -> Result<GetBotDocumentResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_document(&request))
-            .await
-            .map_err(internal_err)?
+        state.get_document(&request).await
     }
 
     async fn save_bot_document(
@@ -152,11 +178,9 @@ where
         _caller: A::WorkbenchCtx,
         request: SaveBotDocumentRequest,
     ) -> Result<SaveBotDocumentResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.save_document(request))
-            .await
-            .map_err(internal_err)?
+        state.save_document(request).await
     }
 
     async fn send_bot_message(
@@ -182,11 +206,9 @@ where
         _caller: A::WorkbenchCtx,
         request: MarkBotReadRequest,
     ) -> Result<MarkBotReadResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.turns.mark_read(&request))
-            .await
-            .map_err(internal_err)?
+        state.turns.mark_read(&request).await
     }
 
     async fn answer_decision_card(
@@ -213,7 +235,7 @@ where
         req: StreamBotsRequest,
         responses: ResponseSink<StreamBotsResponse>,
     ) -> Result<(), Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         if req.protocol_version != 0 && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
@@ -224,17 +246,18 @@ where
         let target_bot = if req.bot_id.trim().is_empty() {
             None
         } else {
-            let id = req.bot_id.trim().to_owned();
-            if !is_valid_bot_id(&id) {
-                return Err(invalid_request("Invalid botId."));
-            }
+            let id = req
+                .bot_id
+                .trim()
+                .parse()
+                .map_err(|_| invalid_request("Invalid botId."))?;
             Some(id)
         };
 
         // Subscribe BEFORE snapshotting so no live events are missed.
         let mut rx = state.turns.subscribe();
         let mut sent_inbox = req.include_inbox.then(SentInbox::default);
-        let snapshot = snapshot_frame(&state, target_bot.clone(), sent_inbox.as_mut()).await?;
+        let snapshot = snapshot_frame(state, target_bot.as_ref(), sent_inbox.as_mut()).await?;
         if responses.send(&snapshot).await.is_err() {
             return Ok(());
         }
@@ -274,7 +297,7 @@ where
                             // failed read ends the stream and the client asks again.
                             let inbox = match sent_inbox.as_mut() {
                                 Some(sent) if changes_inbox(&envelope.kind) => {
-                                    sent.change(read_inbox(&state).await?)
+                                    sent.change(read_inbox(state).await?)
                                 }
                                 _ => None,
                             };
@@ -287,7 +310,7 @@ where
                             }
                         }
                         Err(RecvError::Lagged(_)) => {
-                            snapshot_frame(&state, target_bot.clone(), sent_inbox.as_mut()).await?
+                            snapshot_frame(state, target_bot.as_ref(), sent_inbox.as_mut()).await?
                         }
                         Err(RecvError::Closed) => break,
                     }
@@ -318,55 +341,13 @@ where
         self.state.turns.start_clean_context(request).await
     }
 
-    async fn list_bot_tasks(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: ListBotTasksRequest,
-    ) -> Result<ListBotTasksResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.list_tasks(&request.bot_id))
-            .await
-            .map_err(internal_err)?
-    }
-
-    async fn create_bot_task(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: CreateBotTaskRequest,
-    ) -> Result<CreateBotTaskResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.tasks.create_task(request).await
-    }
-
-    async fn update_bot_task(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: UpdateBotTaskRequest,
-    ) -> Result<UpdateBotTaskResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.tasks.update_task(request).await
-    }
-
-    async fn correct_delegated_answer(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: CorrectDelegatedAnswerRequest,
-    ) -> Result<CorrectDelegatedAnswerResponse, Trailer> {
-        let _lease = self.state.activity.acquire_lease();
-        self.state.tasks.correct_delegated_answer(request).await
-    }
-
     async fn update_bot_policy(
         &self,
         _caller: A::WorkbenchCtx,
         request: UpdateBotPolicyRequest,
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.update_policy(&request))
-            .await
-            .map_err(internal_err)?
+        let _lease = self.state.activity.acquire_lease();
+        self.state.update_policy(&request).await
     }
 
     async fn get_bot_inbox(
@@ -374,46 +355,222 @@ where
         _caller: A::WorkbenchCtx,
         _request: GetBotInboxRequest,
     ) -> Result<GetBotInboxResponse, Trailer> {
-        let state = Arc::clone(&self.state);
+        let state = &self.state;
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.get_inbox())
-            .await
-            .map_err(internal_err)?
+        Ok(GetBotInboxResponse {
+            environment_id: state.environment_id.to_string(),
+            revision: state.core.current_revision(),
+            local_tasks: Some(read_inbox(state).await?),
+        })
     }
 
-    async fn submit_delivery_proof(
+    async fn list_local_tasks(
         &self,
         _caller: A::WorkbenchCtx,
-        request: SubmitDeliveryProofRequest,
-    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(&request))
-            .await
-            .map_err(internal_err)?
+        request: ListLocalTasksRequest,
+    ) -> Result<ListLocalTasksResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        tasks.list(request).await
     }
 
-    async fn list_delivery_proofs(
+    async fn edit_local_task(
         &self,
         _caller: A::WorkbenchCtx,
-        request: ListDeliveryProofsRequest,
-    ) -> Result<ListDeliveryProofsResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(&request))
-            .await
-            .map_err(internal_err)?
+        request: EditLocalTaskRequest,
+    ) -> Result<EditLocalTaskResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.edit(request).await?;
+        Ok(EditLocalTaskResponse { task: Some(task) })
     }
 
-    async fn get_proof_diff(
+    async fn accept_delivery(
         &self,
         _caller: A::WorkbenchCtx,
-        request: GetProofDiffRequest,
-    ) -> Result<GetProofDiffResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(&request))
+        request: AcceptDeliveryRequest,
+    ) -> Result<AcceptDeliveryResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.accept(request).await?;
+        Ok(AcceptDeliveryResponse { task: Some(task) })
+    }
+
+    async fn answer_agent_request(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: AnswerAgentRequestRequest,
+    ) -> Result<AnswerAgentRequestResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.answer_agent(request).await?;
+        Ok(AnswerAgentRequestResponse { task: Some(task) })
+    }
+
+    async fn decide_agent_guardrail(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: DecideAgentGuardrailRequest,
+    ) -> Result<DecideAgentGuardrailResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.decide_guardrail(request).await?;
+        Ok(DecideAgentGuardrailResponse { task: Some(task) })
+    }
+
+    async fn correct_agent_answer(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CorrectAgentAnswerRequest,
+    ) -> Result<CorrectAgentAnswerResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.correct_agent_answer(request).await?;
+        Ok(CorrectAgentAnswerResponse { task: Some(task) })
+    }
+
+    async fn request_delivery_changes(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: RequestDeliveryChangesRequest,
+    ) -> Result<RequestDeliveryChangesResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.request_changes(request).await?;
+        Ok(RequestDeliveryChangesResponse { task: Some(task) })
+    }
+
+    async fn cancel_local_task(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CancelLocalTaskRequest,
+    ) -> Result<CancelLocalTaskResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.cancel(request).await?;
+        Ok(CancelLocalTaskResponse { task: Some(task) })
+    }
+
+    async fn answer_task_failure(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: AnswerTaskFailureRequest,
+    ) -> Result<AnswerTaskFailureResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.answer_failure(request).await?;
+        Ok(AnswerTaskFailureResponse { task: Some(task) })
+    }
+
+    async fn check_lendable(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: CheckLendableRequest,
+    ) -> Result<CheckLendableResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.check_lendable(request).await
+    }
+
+    async fn lend_terminal(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: LendTerminalRequest,
+    ) -> Result<LendTerminalResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        let task = Box::pin(self.state.lend(request)).await?;
+        Ok(LendTerminalResponse { task: Some(task) })
+    }
+
+    async fn take_back_terminal(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: TakeBackTerminalRequest,
+    ) -> Result<TakeBackTerminalResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.take_back(request).await
+    }
+
+    async fn dismiss_lend_proposal(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: DismissLendProposalRequest,
+    ) -> Result<DismissLendProposalResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        tasks.dismiss_proposal(&request).await?;
+        Ok(DismissLendProposalResponse {})
+    }
+
+    async fn report_attempt(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReportAttemptRequest,
+    ) -> Result<ReportAttemptResponse, Trailer> {
+        let (outcome, summary) = read_report(&request)?;
+        let _lease = self.state.activity.acquire_lease();
+        self.state
+            .evidence_capture()?
+            .report(request.token, outcome, summary)
             .await
-            .map_err(internal_err)?
+            .map_err(DomainError::from)?;
+        Ok(ReportAttemptResponse {})
+    }
+
+    async fn open_follow_up_task(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: OpenFollowUpTaskRequest,
+    ) -> Result<OpenFollowUpTaskResponse, Trailer> {
+        let (tasks, _lease) = self.local_tasks()?;
+        let task = tasks.open_follow_up(request).await?;
+        Ok(OpenFollowUpTaskResponse { task: Some(task) })
+    }
+
+    async fn discard_kept_worktree(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: DiscardKeptWorktreeRequest,
+    ) -> Result<DiscardKeptWorktreeResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        let tasks = self.state.local_tasks()?.clone();
+        let state_dir = &self.state.evidence_capture()?.state_dir;
+        let task = Box::pin(tasks.discard_kept(state_dir, request)).await?;
+        Ok(DiscardKeptWorktreeResponse { task: Some(task) })
+    }
+
+    async fn read_delivery_change(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReadDeliveryChangeRequest,
+    ) -> Result<ReadDeliveryChangeResponse, Trailer> {
+        let ReadDeliveryChangeRequest {
+            task_id: of_task,
+            attempt_id,
+            path,
+        } = request;
+        let (tasks, _lease) = self.local_tasks()?;
+        let (task, attempt) = (task_id(of_task)?, AttemptId::new(attempt_id));
+        let (changes, kept) = tasks
+            .changes_of(task, attempt, path.clone())
+            .await
+            .map_err(trailer)?
+            .ok_or_else(|| invalid_request("This Attempt has no result."))?;
+        if let Some(patch) = kept {
+            return Ok(ReadDeliveryChangeResponse {
+                result: Some(ShownChange::Patch(patch)),
+            });
+        }
+        let Changes::Captured(changes) = changes else {
+            return Err(invalid_request(
+                "The changes of this result were not captured.",
+            ));
+        };
+        let result = match changes.patch(&path).await {
+            Ok(patch) => ShownChange::Patch(patch),
+            Err(NoPatch::NotChanged) => {
+                return Err(invalid_request("This file is not among the changes."));
+            }
+            Err(why) => ShownChange::NoPatch(
+                match why {
+                    NoPatch::NotText => NoPatchReason::NotText,
+                    NoPatch::TooLong => NoPatchReason::TooLong,
+                    NoPatch::NotChanged | NoPatch::Gone => NoPatchReason::Gone,
+                }
+                .into(),
+            ),
+        };
+        Ok(ReadDeliveryChangeResponse {
+            result: Some(result),
+        })
     }
 }

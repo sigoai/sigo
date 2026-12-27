@@ -325,6 +325,10 @@ _Avoid_: Continue watching
 A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)). Distinct from an **Agent command**, which a coding agent owns.
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
+**Computer filter**:
+The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+_Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
+
 **Command palette**:
 The single keyboard-first entry point that finds any Palette item and runs Commands on it, the same model on desktop, web, and mobile. User-facing copy names it `Search`.
 _Avoid_: Launcher, Go to, quick open, spotlight
@@ -648,7 +652,7 @@ A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, s
 _Avoid_: Run terminal, worker terminal, hidden terminal
 
 **Lent terminal**:
-A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal.
+A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal. The loan ends when they **take back** the terminal, when the terminal is gone, or when its agent has left it.
 _Avoid_: Adopted terminal, borrowed terminal, shared terminal
 
 **Take back**:
@@ -703,7 +707,7 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0209](./docs/design/decisions/0209-connectors.md), [ADR-0107](./docs/adr/0107-connectors.md)).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0213](./docs/design/decisions/0213-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:

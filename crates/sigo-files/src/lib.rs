@@ -13,14 +13,18 @@ mod config;
 mod diff;
 mod error;
 mod git_changes;
+mod id;
 mod local_source;
 mod manager;
+mod model;
 mod numeric;
 mod paths;
+mod proto;
 mod remote_machine;
 mod remote_poller;
 mod roots;
 mod rpc;
+mod scans;
 mod search;
 mod terminal_resolve;
 mod watch;
@@ -30,6 +34,7 @@ pub use config::{
     ActiveAgentTerminal, AgentActivityPort, Config, CoreSessionRef, TerminalRootPort, WorkbenchCall,
 };
 pub use error::FilesError;
+pub use id::{FilesOperationId, FilesSession, RootHandle};
 pub use local_source::{
     LocalDirListResult, LocalFileBody, LocalFileReadPrepared, ResolvedLocalRoot,
 };
@@ -38,6 +43,7 @@ pub use manager::{
     UnifiedChangesSubscription, WatchSubscription,
 };
 
+pub use model::*;
 pub use paths::is_sensitive_file_path;
 pub use remote_poller::{RemoteChangesSubscription, RemoteWatchSubscription};
 pub use rpc::Files as FilesRpc;

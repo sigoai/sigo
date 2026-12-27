@@ -1,6 +1,6 @@
 [package]
 name = "sigo-connectors"
-description = "Layer 3 Connectors domain: catalog of remote MCP servers, connections, grants, policy, encrypted vault, and frozen manifests (ADR-0082, ADR-0107)."
+description = "Layer 3 Connectors domain: catalog of remote MCP servers, connections, grants, policy, encrypted vault, and frozen manifests (ADR-0082, ADR-0110)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -32,6 +32,7 @@ webpki-roots.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+prost.workspace = true
 sigo-connectors = { workspace = true, features = ["test-support"] }
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

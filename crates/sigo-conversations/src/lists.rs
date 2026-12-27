@@ -8,13 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sigo_protocol::chat::v1::{
-    ChatCommand, ChatCommandsProblem, ChatCommandsProblemReason, ChatServiceReadCommandsResponse,
-};
-use sigo_protocol::terminals::v1::TerminalRef;
+use crate::ChatTerminal;
+use crate::chat::{ChatCommand, ChatCommandsProblem};
 use sigo_types::sync::MutexExt as _;
 use tokio::sync::watch;
-use tokio::task::spawn_blocking;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::adapter::{Adapter, AdapterPaths, TerminalFacts, adapter};
@@ -22,26 +20,13 @@ use crate::commands::Listed;
 use crate::query::QueryFailed;
 use crate::session::Host;
 
-fn no_list(
-    reason: ChatCommandsProblemReason,
-    text: impl Into<String>,
-) -> ChatServiceReadCommandsResponse {
-    ChatServiceReadCommandsResponse {
-        commands: Vec::new(),
-        problem: Some(ChatCommandsProblem {
-            reason: reason as i32,
-            text: text.into(),
-        }),
-    }
-}
-
 impl Host {
     pub(crate) async fn read_commands(
         self: &Arc<Self>,
-        terminal: &TerminalRef,
-    ) -> ChatServiceReadCommandsResponse {
+        terminal: &ChatTerminal,
+    ) -> Result<Vec<ChatCommand>, ChatCommandsProblem> {
         let Some(facts) = self.port.facts(terminal).await else {
-            return no_list(ChatCommandsProblemReason::Failed, "This terminal is gone.");
+            return Err(ChatCommandsProblem::TerminalGone);
         };
         self.commands_of(facts).await
     }
@@ -50,28 +35,28 @@ impl Host {
     pub(crate) async fn commands_of(
         self: &Arc<Self>,
         facts: TerminalFacts,
-    ) -> ChatServiceReadCommandsResponse {
-        use ChatCommandsProblemReason::{Failed, Unsupported};
+    ) -> Result<Vec<ChatCommand>, ChatCommandsProblem> {
         if facts.remote_machine {
-            return no_list(
-                Unsupported,
-                "Commands and skills are not listed on a remote machine yet.",
-            );
+            return Err(ChatCommandsProblem::RemoteMachine);
         }
         let Some(adapter) = facts.app.as_deref().and_then(adapter) else {
-            return no_list(Unsupported, "Sigo knows no agent in this terminal.");
+            return Err(ChatCommandsProblem::UnknownAgent);
         };
         match self.list(adapter, facts).await {
-            Ok(commands) => ChatServiceReadCommandsResponse {
-                commands,
-                problem: None,
-            },
-            Err(why) => no_list(Failed, why.words(adapter.name)),
+            Ok(commands) => Ok(commands),
+            Err(source) => Err(ChatCommandsProblem::Query {
+                text: source.words(adapter.name),
+                source,
+            }),
         }
     }
 
     /// Every list of every agent is read here.
-    async fn list(self: &Arc<Self>, adapter: &'static Adapter, facts: TerminalFacts) -> Listed {
+    async fn list(
+        self: &Arc<Self>,
+        adapter: &'static Adapter,
+        facts: TerminalFacts,
+    ) -> Result<Vec<ChatCommand>, Arc<QueryFailed>> {
         let key = Key {
             agent: adapter.app,
             folder: facts.cwd.clone(),
@@ -108,6 +93,7 @@ type Query = Arc<dyn Fn() -> Listed + Send + Sync>;
 pub(crate) struct Lists {
     slots: Arc<Mutex<HashMap<Key, Slot>>>,
     tasks: TaskTracker,
+    readers: crate::worker::Readers,
     fresh_for: Duration,
 }
 
@@ -129,7 +115,7 @@ struct Kept {
 struct Run {
     print: u64,
     started: Instant,
-    result: watch::Receiver<Option<Result<Commands, QueryFailed>>>,
+    result: watch::Receiver<Option<Result<Commands, Arc<QueryFailed>>>>,
 }
 
 enum Next {
@@ -138,9 +124,10 @@ enum Next {
 }
 
 impl Lists {
-    pub(crate) fn new(tasks: TaskTracker) -> Self {
+    pub(crate) fn new(tasks: TaskTracker, stops: CancellationToken) -> Self {
         Self {
             slots: Arc::default(),
+            readers: crate::worker::Readers::new(tasks.clone(), stops),
             tasks,
             fresh_for: FRESH_FOR,
         }
@@ -153,9 +140,11 @@ impl Lists {
         key: Key,
         places: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
         query: Query,
-    ) -> Listed {
+    ) -> Result<Vec<ChatCommand>, Arc<QueryFailed>> {
         let came = Instant::now();
-        let print = spawn_blocking(move || fingerprint(places()))
+        let print = self
+            .readers
+            .read(move |_| fingerprint(places()))
             .await
             .unwrap_or_default();
         loop {
@@ -170,7 +159,7 @@ impl Lists {
             // One that began before the files changed does not have the change.
             if run.print == print || run.started >= came {
                 return result
-                    .unwrap_or(Err(QueryFailed::NoAnswer))
+                    .unwrap_or_else(|| Err(Arc::new(QueryFailed::NoAnswer)))
                     .map(|commands| commands.to_vec());
             }
         }
@@ -207,11 +196,13 @@ impl Lists {
         let started = Instant::now();
         let (done, result) = watch::channel(None);
         let (query, slots) = (Arc::clone(query), Arc::clone(&self.slots));
+        let readers = self.readers.clone();
         self.tasks.spawn(async move {
-            let listed = spawn_blocking(move || query())
+            let listed = readers
+                .read(move |_| query())
                 .await
                 .unwrap_or(Err(QueryFailed::NoAnswer));
-            let mut listed = listed.map(Arc::new);
+            let mut listed = listed.map(Arc::new).map_err(Arc::new);
             if let Some(slot) = slots.lock_unpoisoned().get_mut(&key) {
                 slot.running = None;
                 match (&listed, &slot.kept) {
@@ -314,7 +305,7 @@ fn note(path: &Path, deeper: usize, seen: &mut Vec<Seen>) {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use sigo_protocol::chat::v1::{ChatCommandKind, ChatCommandSource};
+    use crate::chat::{ChatCommandKind, ChatCommandSource};
 
     use super::*;
     use crate::commands::entry;
@@ -331,7 +322,7 @@ mod tests {
             Self {
                 lists: Lists {
                     fresh_for,
-                    ..Lists::new(TaskTracker::new())
+                    ..Lists::new(TaskTracker::new(), CancellationToken::new())
                 },
                 homes: TestDir::new(),
                 times: Arc::default(),
@@ -352,12 +343,17 @@ mod tests {
         }
 
         /// The one command says how many queries there were with its own; `fails` are those without an answer.
-        async fn read(&self, key: Key, fails: &'static [usize]) -> Result<String, QueryFailed> {
+        async fn read(
+            &self,
+            key: Key,
+            fails: &'static [usize],
+        ) -> Result<String, Arc<QueryFailed>> {
             let times = Arc::clone(&self.times);
             let skills = key.homes.claude_home.join("skills");
             let places = move || vec![skills];
             let query = move || {
-                std::thread::sleep(Duration::from_millis(100));
+                tokio::runtime::Handle::current()
+                    .block_on(tokio::time::sleep(Duration::from_millis(100)));
                 let time = times.fetch_add(1, Ordering::Relaxed) + 1;
                 if fails.contains(&time) {
                     return Err(QueryFailed::TookTooLong);
@@ -376,24 +372,31 @@ mod tests {
     async fn an_old_list_is_answered_at_once_and_read_again_behind_it() {
         let asked = Asked::new(Duration::ZERO);
         let read = |fails| asked.read(asked.key("project", "home"), fails);
-        assert_eq!(read(&[]).await.as_deref(), Ok("/1"));
+        assert_eq!(read(&[]).await.unwrap(), "/1");
         // The second query fails, and the list stays.
-        assert_eq!(read(&[2]).await.as_deref(), Ok("/1"));
-        assert_eq!(read(&[]).await.as_deref(), Ok("/1"));
+        assert_eq!(read(&[2]).await.unwrap(), "/1");
+        assert_eq!(read(&[]).await.unwrap(), "/1");
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(asked.times.load(Ordering::Relaxed), 2);
-        assert_eq!(read(&[]).await.as_deref(), Ok("/1"));
+        assert_eq!(read(&[]).await.unwrap(), "/1");
         tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(read(&[]).await.as_deref(), Ok("/3"));
+        assert_eq!(read(&[]).await.unwrap(), "/3");
     }
 
     #[tokio::test]
     async fn everybody_who_waits_for_a_query_hears_that_it_failed() {
         let asked = Asked::new(FRESH_FOR);
         let read = || asked.read(asked.key("project", "home"), &[1]);
-        let failed = Err(QueryFailed::TookTooLong);
-        assert_eq!(tokio::join!(read(), read()), (failed.clone(), failed));
-        assert_eq!(read().await.as_deref(), Ok("/2"));
+        let (first, second) = tokio::join!(read(), read());
+        assert!(matches!(
+            first.as_ref().map_err(Arc::as_ref),
+            Err(QueryFailed::TookTooLong)
+        ));
+        assert!(matches!(
+            second.as_ref().map_err(Arc::as_ref),
+            Err(QueryFailed::TookTooLong)
+        ));
+        assert_eq!(read().await.unwrap(), "/2");
     }
 
     #[tokio::test]
@@ -407,36 +410,24 @@ mod tests {
             read().await
         };
         let (before, after) = tokio::join!(read(), changed);
-        assert_eq!(before.as_deref(), Ok("/1"));
-        assert_eq!(after.as_deref(), Ok("/2"));
+        assert_eq!(before.unwrap(), "/1");
+        assert_eq!(after.unwrap(), "/2");
     }
 
     #[tokio::test]
     async fn another_configuration_has_a_list_of_its_own_and_the_oldest_goes_when_there_are_many() {
         let asked = Asked::new(FRESH_FOR);
-        assert_eq!(
-            asked.read(asked.key("p", "a"), &[]).await.as_deref(),
-            Ok("/1")
-        );
-        assert_eq!(
-            asked.read(asked.key("p", "b"), &[]).await.as_deref(),
-            Ok("/2")
-        );
+        assert_eq!(asked.read(asked.key("p", "a"), &[]).await.unwrap(), "/1");
+        assert_eq!(asked.read(asked.key("p", "b"), &[]).await.unwrap(), "/2");
         for folder in 3..=MOST_KEPT {
             let key = asked.key(&folder.to_string(), "a");
             asked.read(key, &[]).await.unwrap();
         }
         // Read again, so it is not the oldest.
-        assert_eq!(
-            asked.read(asked.key("p", "a"), &[]).await.as_deref(),
-            Ok("/1")
-        );
+        assert_eq!(asked.read(asked.key("p", "a"), &[]).await.unwrap(), "/1");
         asked.read(asked.key("one more", "a"), &[]).await.unwrap();
         assert_eq!(asked.lists.slots.lock_unpoisoned().len(), MOST_KEPT);
-        assert_eq!(
-            asked.read(asked.key("p", "a"), &[]).await.as_deref(),
-            Ok("/1")
-        );
+        assert_eq!(asked.read(asked.key("p", "a"), &[]).await.unwrap(), "/1");
         let again = asked.read(asked.key("p", "b"), &[]).await.unwrap();
         assert_eq!(again, format!("/{}", MOST_KEPT + 2));
     }

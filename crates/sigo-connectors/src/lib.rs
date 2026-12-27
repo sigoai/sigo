@@ -1,13 +1,14 @@
 //! Connectors domain crate (ADR-0082 Layer 3, ADR-0031, ADR-0072).
 //!
 //! Owns the catalog of remote MCP servers, the owner's connections and the grants of each Bot
-//! (ADR-0107), the tool policy, the encrypted credential vault, and the frozen manifests of servers
+//! (ADR-0110), the tool policy, the encrypted credential vault, and the frozen manifests of servers
 //! that the owner added. The generated
 //! `ConnectorsService` implementation receives narrow ports at construction and the Runtime
 //! process shell keeps only wiring adapters.
 
 mod catalog;
 mod config;
+mod conversion;
 mod error;
 mod http;
 mod inspect;
@@ -28,11 +29,15 @@ pub use config::{
     PlanPort, WorkbenchCall,
 };
 pub use error::ConnectorsError;
+pub use http::ConnectorHttpError;
 pub use inspect::ConnectorDegradation;
+pub use mcp_manifest::{McpManifestDiff, McpToolDriftItem};
 pub use migration::{ConnectionKind, ConnectorMigrationGrant};
 pub use policy::ConversationKind;
 pub use service::{
-    BotConnectorTool, BotConnectorTools, ConnectorChangeHook, ConnectorsRpc, ConnectorsServiceState,
+    BotConnectorTool, BotConnectorTools, ConnectorApproval, ConnectorChangeHook,
+    ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput, ConnectorToolResult,
+    ConnectorsRpc, ConnectorsServiceState,
 };
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.

@@ -142,7 +142,7 @@ async fn calls_without_a_trace_id_get_one_and_nested_calls_inherit_it() {
     let (inner_client, inner_session) = session_pair();
     let inner_router = test_router(
         TestService::new(SERVICE).handle_unary_bytes("Call", |_request, ctx| async move {
-            Ok(ctx.trace_id.into_bytes())
+            Ok(ctx.trace_id.to_string().into_bytes())
         }),
     );
     let _inner = inner_router.spawn_dispatch(inner_session, Arc::new("test"));
@@ -158,7 +158,7 @@ async fn calls_without_a_trace_id_get_one_and_nested_calls_inherit_it() {
                     .unary_bytes(METHOD, Vec::new(), RpcCallOptions::default())
                     .await
                     .unwrap();
-                assert_eq!(inner, ctx.trace_id.as_bytes());
+                assert_eq!(inner, ctx.trace_id.as_str().as_bytes());
                 Ok(inner)
             }
         },
@@ -175,7 +175,7 @@ async fn calls_without_a_trace_id_get_one_and_nested_calls_inherit_it() {
     // The client generates a different one for each call, unless the caller chose it.
     let client = RpcClient::new(client_session);
     let mut ids = Vec::new();
-    for trace_id in ["", "", "chosen"] {
+    for trace_id in ["", "", "chosen", "trace-界"] {
         let options = RpcCallOptions {
             trace_id: trace_id.into(),
             ..Default::default()
@@ -190,6 +190,7 @@ async fn calls_without_a_trace_id_get_one_and_nested_calls_inherit_it() {
     assert!(is_generated(&ids[0]) && is_generated(&ids[1]));
     assert_ne!(ids[0], ids[1]);
     assert_eq!(ids[2], b"chosen");
+    assert_eq!(ids[3], "trace-界".as_bytes());
 }
 
 #[tokio::test(start_paused = true)]
@@ -213,7 +214,7 @@ async fn work_run_to_completion_outlives_the_deadline() {
     let frames = read_frames(&stream).await;
     assert_eq!(statuses(&frames), [Some(StatusCode::DeadlineExceeded)]);
     assert!(events.try_recv().is_err());
-    assert_eq!(events.recv().await.unwrap().as_deref(), Some("durable"));
+    assert_eq!(events.recv().await.unwrap().unwrap().as_str(), "durable");
 }
 
 #[tokio::test]

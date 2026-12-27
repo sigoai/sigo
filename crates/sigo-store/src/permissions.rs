@@ -30,6 +30,22 @@ pub fn ensure_private_dir(dir: &Path) -> Result<(), StoreError> {
     }
 }
 
+/// Asynchronously creates or verifies an owner-only directory.
+pub async fn ensure_private_dir_async(dir: &Path) -> Result<(), StoreError> {
+    match tokio::fs::symlink_metadata(dir).await {
+        Ok(meta) => verify_private_dir_meta(dir, &meta),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let mut builder = tokio::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            builder.mode(0o700);
+            builder.create(dir).await?;
+            verify_private_dir_meta(dir, &tokio::fs::symlink_metadata(dir).await?)
+        }
+        Err(err) => Err(StoreError::Io(err)),
+    }
+}
+
 /// Validates that an existing directory has owner-only permissions (`mode & 0o077 == 0`)
 /// and is owned by the current effective UID.
 pub fn verify_private_dir_meta(dir: &Path, meta: &fs::Metadata) -> Result<(), StoreError> {

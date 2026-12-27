@@ -55,6 +55,9 @@ test.describe("native NSH desktop and a computer of another version @desktop-nat
 
     await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
     await expect.poll(status, { timeout: 25_000 }).toBe("online");
+    // The sidebar starts with this computer alone.
+    await openMenuFrom(client, "sidebar-computer-filter");
+    await chooseMenuItem(client, "All computers");
 
     for (const { version, label, refusal, menu } of [
       {

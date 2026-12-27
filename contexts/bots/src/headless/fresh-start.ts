@@ -17,7 +17,7 @@ export type FreshStartProblem =
 
 /**
  * What a fresh start waits for right now. The Host daemon refuses it while a turn is active or
- * parked. A parked turn is no longer the active one: it shows as an open request that has no task.
+ * parked. A parked turn is no longer the active one: it shows as an open request.
  */
 export function freshStartWait(
   { activeTurn, decisionCards }: Pick<BotConversationViewState, "activeTurn" | "decisionCards">,
@@ -26,11 +26,7 @@ export function freshStartWait(
   if (!connected) return "offline";
   if (activeTurn) return "answering";
   const parked = decisionCards.some(
-    (card) =>
-      card.kind === "guardrail" &&
-      card.status === "pending" &&
-      card.taskId === undefined &&
-      card.payload.taskId === undefined,
+    ({ kind, status }) => kind === "guardrail" && status === "pending",
   );
   return parked ? "deciding" : null;
 }

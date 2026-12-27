@@ -40,6 +40,8 @@ body{margin:0}
       <div role="separator" style="height: .5px; margin: 6px 18px; background: var(--line-hair)"></div>
       <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><path d="M10 14l4-4M10.500 6.500l1.500-1.500a4 4 0 0 1 5.500 5.500L16 12M13.500 17.500L12 19a4 4 0 0 1-5.500-5.500L8 12"></path></svg><span style="flex: 1">Copy link</span></button>
       <button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><rect x="9" y="9" width="11" height="11" rx="3"></rect><path d="M15 9V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v5a3 3 0 0 0 3 3h2"></path></svg><span style="flex: 1">Copy ID for an agent</span><span style="flex: none; font-size: 15px; color: var(--fg-muted)">t7</span></button>
+      <!-- Lend this terminal to a Bot, or take it back (decision 0209) -->
+      <sc-if value="{{lendItem}}" hint-placeholder-val="{{ false }}"><button type="button" role="menuitem" style="{{s.menuRow}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6" style="flex: none; color: var(--fg-muted)"><path d="M4 12h12M11 7l5 5-5 5M20 5v14"></path></svg><span style="flex: 1">{{lendItem}}</span></button></sc-if>
     </div>
   </sc-if>
 
@@ -146,7 +148,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","scrolledUp","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","scrolledUp","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"lendItem":{"editor":null},"lentTo":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -236,7 +238,7 @@ class Component extends DCLogic {
     const under2 = ios ? 40 : 34;
     const bone = (w) => 'display: block; flex: none; width: ' + w + '%; height: 11px; border-radius: 5px; background: var(--fill-regular);';
     return {
-      theme, platform, ios, android: !ios, font, viewRadius: ios ? 18 : 999, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who,
+      theme, platform, ios, android: !ios, font, viewRadius: ios ? 18 : 999, radius, strong, heavy, body, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), ...who, lendItem: this.props.lendItem ?? '', ...(this.props.lentTo ? { place: 'Lent to ' + this.props.lentTo } : {}),
       isMenu: is('menu'), menuOpen: String(is('menu')), lines, pinch: is('pinch'), jump: is('scrolledUp'),
       skeleton: is('opening') ? [bone(78), bone(34), bone(52), bone(46), bone(0), bone(30), bone(64), bone(64), bone(60), bone(0), bone(88), bone(56)] : null,
       note: note ? { busy: false, buttons: null, ...note } : null,

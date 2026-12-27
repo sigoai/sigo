@@ -8,12 +8,59 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_protocol::connectors::v2::{
-    McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem,
-};
+use sigo_types::id::ConnectionId;
 
 use crate::policy::ToolEffect;
 use crate::vault::VaultError;
+
+#[derive(Debug, Clone)]
+pub(crate) struct McpFrozenManifest {
+    pub connection_id: ConnectionId,
+    pub server_url: String,
+    pub server_name: String,
+    pub approved_at: i64,
+    pub approved_by: String,
+    pub manifest_hash: String,
+    pub last_checked_at: i64,
+    pub has_drift: bool,
+    pub tools: Vec<McpFrozenTool>,
+    pub live_manifest_hash: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct McpFrozenTool {
+    pub name: String,
+    pub description: String,
+    pub input_schema_json: String,
+    pub schema_hash: String,
+    pub effect: String,
+    pub enabled: bool,
+    pub drifted: bool,
+    pub drift_summary: Option<String>,
+    pub live_description: Option<String>,
+    pub live_input_schema_json: Option<String>,
+    pub live_schema_hash: Option<String>,
+    pub live_effect: Option<String>,
+    pub drift_kind: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct McpManifestDiff {
+    pub has_drift: bool,
+    pub items: Vec<McpToolDriftItem>,
+}
+
+#[derive(Debug, Clone)]
+pub struct McpToolDriftItem {
+    pub tool_name: String,
+    pub kind: String,
+    pub frozen_description: Option<String>,
+    pub live_description: Option<String>,
+    pub frozen_schema_hash: Option<String>,
+    pub live_schema_hash: Option<String>,
+    pub frozen_effect: Option<String>,
+    pub live_effect: Option<String>,
+}
 
 /// Raw tool definition returned by a remote MCP server's `tools/list` JSON-RPC call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,7 +111,7 @@ pub(crate) fn canonical_json(value: &Value) -> String {
 }
 
 /// What every tool of a server that the owner added may do. Nothing the server says about a tool is
-/// believed (ADR-0107), so its hints are neither shown nor compared.
+/// believed (ADR-0110), so its hints are neither shown nor compared.
 pub(crate) const OWNER_ADDED_EFFECT: &str = ToolEffect::ExternalSend.as_str();
 
 /// Computes SHA-256 lowercase hex digest of a single MCP tool's canonical input schema.
@@ -303,7 +350,7 @@ pub(crate) fn format_untrusted_mcp_output(
 
 /// Freezes owner-reviewed remote MCP tools into a `McpFrozenManifest` snapshot.
 pub(crate) fn freeze_mcp_manifest(
-    connection_id: &str,
+    connection_id: &ConnectionId,
     server_url: &str,
     server_name: &str,
     live_tools: &[McpLiveTool],
@@ -339,7 +386,7 @@ pub(crate) fn freeze_mcp_manifest(
         .collect();
 
     McpFrozenManifest {
-        connection_id: connection_id.to_owned(),
+        connection_id: connection_id.clone(),
         server_url: server_url.to_owned(),
         server_name: server_name.to_owned(),
         approved_at: now_ms,
@@ -357,7 +404,7 @@ pub(crate) const NEVER_APPROVED: i64 = 0;
 
 /// The manifest of a server that was just added. Nothing is approved, so every tool is new.
 pub(crate) fn unreviewed_mcp_manifest(
-    connection_id: &str,
+    connection_id: &ConnectionId,
     server_url: &str,
     server_name: &str,
     live_tools: &[McpLiveTool],
@@ -575,13 +622,14 @@ pub(crate) fn diff_mcp_manifest(
 
 /// Re-freezes a drifted MCP manifest after owner review and explicit approval.
 pub(crate) fn reapprove_mcp_manifest(
+    connection_id: &ConnectionId,
     existing: &McpFrozenManifest,
     live_tools: &[McpLiveTool],
     approved_by: &str,
     now_ms: i64,
 ) -> McpFrozenManifest {
     freeze_mcp_manifest(
-        &existing.connection_id,
+        connection_id,
         &existing.server_url,
         &existing.server_name,
         live_tools,
@@ -629,7 +677,7 @@ mod tests {
         }];
 
         let frozen = freeze_mcp_manifest(
-            "conn_1",
+            &"conn_1".parse().unwrap(),
             "http://127.0.0.1:9000",
             "Docs MCP",
             &initial,
@@ -680,7 +728,13 @@ mod tests {
         );
 
         // Re-approval clears drift and updates manifest hash.
-        let reapproved = reapprove_mcp_manifest(&drifted_manifest, &drifted_live, "owner", 4000);
+        let reapproved = reapprove_mcp_manifest(
+            &drifted_manifest.connection_id,
+            &drifted_manifest,
+            &drifted_live,
+            "owner",
+            4000,
+        );
         assert!(!reapproved.has_drift);
         assert_ne!(reapproved.manifest_hash, frozen.manifest_hash);
         assert!(reapproved.tools.iter().all(|t| t.enabled && !t.drifted));
@@ -698,7 +752,7 @@ mod tests {
 
     fn freeze(live: &[McpLiveTool]) -> McpFrozenManifest {
         freeze_mcp_manifest(
-            "conn_1",
+            &"conn_1".parse().unwrap(),
             "http://127.0.0.1:9000",
             "Docs",
             live,
@@ -804,7 +858,7 @@ mod tests {
             destructive_hint: None,
         };
         let frozen = freeze_mcp_manifest(
-            "conn_1",
+            &"conn_1".parse().unwrap(),
             "https://mcp.example/",
             "Docs",
             &[tool("a")],

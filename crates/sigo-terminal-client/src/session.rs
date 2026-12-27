@@ -2,6 +2,7 @@
 //! (`Interactive` for focused pane, `Background` for unfocused panes per ADR-0087 Gate 7) and
 //! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
 
+use sigo_types::id::{EnvironmentId, PaneId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use sigo_records::records::{
     DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION, UnmountReason, UpstreamRecord,
     encode_upstream,
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tokio_util::task::TaskTracker;
 use tracing::Instrument;
@@ -26,8 +27,57 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a new session waits for a connection that is just coming back.
 const CONNECTION_WAIT: Duration = Duration::from_secs(5);
 
+const LANE_CAPACITY: usize = 1024;
+// Keep a large upload together so a file larger than the record queue still fits.
+// A separate permit limits how many upload payloads a slow lane can retain.
+const UPLOAD_CAPACITY: usize = 4;
+
+enum LaneMessage {
+    Record(UpstreamRecord),
+    Upload(Vec<UpstreamRecord>, OwnedSemaphorePermit),
+}
+
+#[derive(Clone)]
+pub(crate) struct LaneSender {
+    records: mpsc::Sender<LaneMessage>,
+    uploads: Arc<Semaphore>,
+    cancel: CancellationToken,
+}
+
+impl LaneSender {
+    pub(crate) fn is_closed(&self) -> bool {
+        self.cancel.is_cancelled() || self.records.is_closed()
+    }
+
+    // Pane callbacks hold the machine lock. Never block it or skip one record
+    // and continue with the next. End this lane and let recovery remount it.
+    pub(crate) fn send(&self, record: UpstreamRecord) -> Result<(), TerminalClientError> {
+        self.enqueue(LaneMessage::Record(record))
+    }
+
+    pub(crate) fn send_upload(
+        &self,
+        records: Vec<UpstreamRecord>,
+    ) -> Result<(), TerminalClientError> {
+        let permit = Arc::clone(&self.uploads).try_acquire_owned().map_err(|_| {
+            TerminalClientError::InvalidPayload(
+                "Too many uploads. Wait for an upload to finish and try again.".into(),
+            )
+        })?;
+        self.enqueue(LaneMessage::Upload(records, permit))
+    }
+
+    fn enqueue(&self, message: LaneMessage) -> Result<(), TerminalClientError> {
+        if !self.is_closed() && self.records.try_send(message).is_ok() {
+            return Ok(());
+        }
+        self.cancel.cancel();
+        Err(TerminalClientError::StreamClosed)
+    }
+}
+
 struct StreamLane {
-    tx: mpsc::UnboundedSender<UpstreamRecord>,
+    tx: LaneSender,
     stream: Arc<dyn RecordsStreamPort>,
     cancel: CancellationToken,
 }
@@ -47,13 +97,13 @@ struct ActiveLanes {
 pub(crate) struct SessionInner {
     lanes: Mutex<ActiveLanes>,
     mounts_by_id: Arc<Mutex<HashMap<u32, Arc<TerminalPane>>>>,
-    panes_by_name: Mutex<HashMap<String, Arc<TerminalPane>>>,
-    pane_priorities: Mutex<HashMap<String, TerminalStreamPriority>>,
+    panes_by_name: Mutex<HashMap<PaneId, Arc<TerminalPane>>>,
+    pane_priorities: Mutex<HashMap<PaneId, TerminalStreamPriority>>,
     presence: Arc<SessionPresenceTracker>,
     next_mount_id: AtomicU32,
     /// Whether anybody wants the streams. A closed window does not.
     streams_wanted: watch::Sender<bool>,
-    recovery: mpsc::UnboundedSender<Request>,
+    recovery: mpsc::Sender<Request>,
     /// Ends the recovery task with the session.
     _recovery_stop: DropGuard,
     tracker: TaskTracker,
@@ -134,7 +184,7 @@ impl TerminalSession {
             None => None,
         };
 
-        let (recovery, requests) = mpsc::unbounded_channel();
+        let (recovery, requests) = mpsc::channel(recovery::REQUEST_CAPACITY);
         let (streams_wanted, wanted) = watch::channel(true);
         let stop = shutdown.child_token();
         let session = Self {
@@ -188,7 +238,7 @@ impl TerminalSession {
             answer,
         };
         // The recovery task drops the request when the session or its connection client ends.
-        let _ = self.inner.recovery.send(request);
+        let _ = self.inner.recovery.send(request).await;
         answered
             .await
             .unwrap_or_else(|_| Err(Arc::new(TerminalClientError::StreamClosed)))
@@ -268,7 +318,7 @@ impl TerminalSession {
 
     /// Looks up a mounted pane by its UI pane id.
     #[must_use]
-    pub fn pane(&self, pane_id: &str) -> Option<Arc<TerminalPane>> {
+    pub fn pane(&self, pane_id: &PaneId) -> Option<Arc<TerminalPane>> {
         self.inner
             .panes_by_name
             .lock()
@@ -304,7 +354,7 @@ impl TerminalSession {
     }
 
     /// Unmounts `pane_id`, sending `UpstreamRecord::Unmount` and detaching it from the session.
-    pub fn unmount_pane(&self, pane_id: &str) -> Result<(), TerminalClientError> {
+    pub fn unmount_pane(&self, pane_id: &PaneId) -> Result<(), TerminalClientError> {
         let pane = self
             .inner
             .panes_by_name
@@ -365,7 +415,7 @@ impl TerminalSession {
 
     /// Returns the aggregated canonical observer presence label for a specific subset of panes.
     #[must_use]
-    pub fn viewers_label_for_panes(&self, pane_ids: &[&str]) -> Option<String> {
+    pub fn viewers_label_for_panes(&self, pane_ids: &[&PaneId]) -> Option<String> {
         self.inner.presence.label_for_panes(pane_ids)
     }
 
@@ -571,7 +621,10 @@ pub(crate) fn streams_span(env: &EnvironmentClient) -> tracing::Span {
     let snapshot = env.snapshot();
     tracing::info_span!(
         "terminal_streams",
-        environment_id = snapshot.environment_id,
+        environment_id = snapshot
+            .environment_id
+            .as_ref()
+            .map_or("", EnvironmentId::as_str),
         generation = snapshot.generation
     )
 }
@@ -586,7 +639,12 @@ async fn spawn_lane(
 ) -> Result<StreamLane, TerminalClientError> {
     let cancel_on_failure = cancel.clone().drop_guard();
     let span = tracing::info_span!("terminal_lane", lane = label);
-    let (tx, mut rx) = mpsc::unbounded_channel::<UpstreamRecord>();
+    let (records, mut rx) = mpsc::channel(LANE_CAPACITY);
+    let tx = LaneSender {
+        records,
+        uploads: Arc::new(Semaphore::new(UPLOAD_CAPACITY)),
+        cancel: cancel.clone(),
+    };
     let (hello_tx, hello_rx) = oneshot::channel::<Result<(), TerminalClientError>>();
 
     let reader_stream = Arc::clone(&stream);
@@ -751,23 +809,35 @@ async fn spawn_lane(
     let writer_shutdown = cancel.clone();
     drop(tracker.spawn(async move {
         let _cancel_on_exit = writer_shutdown.clone().drop_guard();
-        loop {
-            let record = tokio::select! {
+        'writer: loop {
+            let message = tokio::select! {
+                biased;
                 () = writer_shutdown.cancelled() => break,
                 next = rx.recv() => match next {
-                    Some(rec) => rec,
+                    Some(message) => message,
                     None => break,
                 }
             };
-            match encode_upstream(&record) {
-                Ok(bytes) => {
-                    if let Err(err) = writer_stream.send(bytes).await {
-                        tracing::debug!(error = %err, "terminal records send ended");
-                        break;
+            let records = match &message {
+                LaneMessage::Record(record) => std::slice::from_ref(record),
+                LaneMessage::Upload(records, _permit) => records.as_slice(),
+            };
+            for record in records {
+                let bytes = match encode_upstream(record) {
+                    Ok(bytes) => bytes,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "failed to encode upstream terminal record");
+                        continue;
                     }
-                }
-                Err(err) => {
-                    tracing::warn!(error = %err, "failed to encode upstream terminal record");
+                };
+                let sent = tokio::select! {
+                    biased;
+                    () = writer_shutdown.cancelled() => break 'writer,
+                    result = writer_stream.send(bytes) => result,
+                };
+                if let Err(err) = sent {
+                    tracing::debug!(error = %err, "terminal records send ended");
+                    break 'writer;
                 }
             }
         }
@@ -790,9 +860,10 @@ fn lookup_mount(
 
 #[cfg(test)]
 mod tests {
+    use sigo_types::id::{CoreId, TerminalId};
     use std::sync::atomic::AtomicUsize;
 
-    use sigo_environment_client::{BoxFuture, EnvironmentClientError};
+    use sigo_environment_client::EnvironmentClientError;
     use sigo_records::records::{
         ControlOwner, DownstreamRecord, RecordDecoder, TakeResult, TerminalGrid, encode_downstream,
     };
@@ -801,6 +872,7 @@ mod tests {
 
     use super::*;
     use crate::types::{TerminalAddress, WakeSink};
+    use sigo_types::BoxFuture;
 
     struct FakeStream {
         upstream_tx: mpsc::UnboundedSender<Vec<u8>>,
@@ -848,6 +920,124 @@ mod tests {
                 return first;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn large_upload_keeps_its_order_and_backpressures_only_more_uploads() {
+        let (upstream_tx, mut upstream_rx) = mpsc::unbounded_channel();
+        let (downstream_tx, downstream_rx) = mpsc::unbounded_channel();
+        downstream_tx
+            .send(
+                encode_downstream(&DownstreamRecord::Hello {
+                    version: TERMINAL_RECORDS_VERSION,
+                    max_record_bytes: 65_536,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        let stream = Arc::new(FakeStream {
+            upstream_tx,
+            downstream_rx: AsyncMutex::new(downstream_rx),
+        });
+        let tracker = TaskTracker::new();
+        let cancel = CancellationToken::new();
+        let lane = spawn_lane(
+            stream,
+            "interactive",
+            Arc::default(),
+            Arc::default(),
+            &tracker,
+            cancel.clone(),
+        )
+        .await
+        .unwrap();
+        let records = crate::file_drop::build_file_upload_records(
+            1,
+            1,
+            1,
+            "large.txt",
+            &vec![0; (LANE_CAPACITY + 1) * 1024],
+            1024,
+        );
+        assert!(records.len() > LANE_CAPACITY);
+        let expected: Vec<_> = records
+            .iter()
+            .map(|record| encode_upstream(record).unwrap())
+            .collect();
+        lane.tx.send_upload(records).unwrap();
+        for _ in 1..UPLOAD_CAPACITY {
+            lane.tx
+                .send_upload(vec![UpstreamRecord::Unmount { mount_id: 2 }])
+                .unwrap();
+        }
+        assert!(
+            lane.tx
+                .send_upload(vec![UpstreamRecord::Unmount { mount_id: 3 }])
+                .is_err()
+        );
+        lane.tx
+            .send(UpstreamRecord::Unmount { mount_id: 4 })
+            .unwrap();
+        assert!(!cancel.is_cancelled());
+        for bytes in expected {
+            assert_eq!(upstream_rx.recv().await.unwrap(), bytes);
+        }
+        for _ in 1..UPLOAD_CAPACITY {
+            assert_eq!(
+                upstream_rx.recv().await.unwrap(),
+                encode_upstream(&UpstreamRecord::Unmount { mount_id: 2 }).unwrap()
+            );
+        }
+        assert_eq!(
+            upstream_rx.recv().await.unwrap(),
+            encode_upstream(&UpstreamRecord::Unmount { mount_id: 4 }).unwrap()
+        );
+        drop(lane);
+        tracker.close();
+        tracker.wait().await;
+    }
+
+    #[tokio::test]
+    async fn saturated_lane_ends_before_accepting_more_records() {
+        let (upstream_tx, _upstream_rx) = mpsc::unbounded_channel();
+        let (downstream_tx, downstream_rx) = mpsc::unbounded_channel();
+        downstream_tx
+            .send(
+                encode_downstream(&DownstreamRecord::Hello {
+                    version: TERMINAL_RECORDS_VERSION,
+                    max_record_bytes: 65_536,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        let stream = Arc::new(FakeStream {
+            upstream_tx,
+            downstream_rx: AsyncMutex::new(downstream_rx),
+        });
+        let tracker = TaskTracker::new();
+        let cancel = CancellationToken::new();
+        let lane = spawn_lane(
+            stream,
+            "interactive",
+            Arc::default(),
+            Arc::default(),
+            &tracker,
+            cancel.clone(),
+        )
+        .await
+        .unwrap();
+        for _ in 0..=LANE_CAPACITY {
+            let _ = lane.tx.send(UpstreamRecord::Unmount { mount_id: 1 });
+        }
+        assert!(cancel.is_cancelled());
+        assert!(
+            lane.tx
+                .send(UpstreamRecord::Unmount { mount_id: 1 })
+                .is_err()
+        );
+        drop(lane);
+        tracker.close();
+        tracker.wait().await;
     }
 
     #[tokio::test]
@@ -908,11 +1098,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: "env-1".to_owned(),
-                        core_id: "core-1".to_owned(),
-                        terminal_id: "t7".to_owned(),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     sigo_terminal_machine::GridSize::new(90, 28),
                 ),
@@ -968,14 +1158,14 @@ mod tests {
         });
         let session = TerminalSession::from_streams(stream, None).await.unwrap();
         let address = TerminalAddress {
-            environment_id: "env-1".to_owned(),
-            core_id: "core-1".to_owned(),
-            terminal_id: "t7".to_owned(),
+            environment_id: EnvironmentId::from_static("env-1"),
+            core_id: CoreId::from_static("core-1"),
+            terminal_id: TerminalId::from_static("t7"),
         };
         let grid = sigo_terminal_machine::GridSize::new(90, 28);
         let pane = session
             .mount_pane(
-                TerminalPaneConfig::new("pane-0", address, grid),
+                TerminalPaneConfig::new(PaneId::from_static("pane-0"), address, grid),
                 TerminalStreamPriority::Interactive,
             )
             .unwrap();
@@ -1021,11 +1211,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: "env-1".to_owned(),
-                        core_id: "core-1".to_owned(),
-                        terminal_id: "t7".to_owned(),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     sigo_terminal_machine::GridSize::new(90, 28),
                 ),
@@ -1120,11 +1310,11 @@ mod tests {
         let pane = session
             .mount_pane(
                 TerminalPaneConfig::new(
-                    "pane-0",
+                    PaneId::from_static("pane-0"),
                     TerminalAddress {
-                        environment_id: "env-1".to_owned(),
-                        core_id: "core-1".to_owned(),
-                        terminal_id: "t7".to_owned(),
+                        environment_id: EnvironmentId::from_static("env-1"),
+                        core_id: CoreId::from_static("core-1"),
+                        terminal_id: TerminalId::from_static("t7"),
                     },
                     sigo_terminal_machine::GridSize::new(90, 28),
                 ),
@@ -1153,7 +1343,10 @@ mod tests {
             UpstreamRecord::Mount { mount_id: 1, .. }
         ));
         assert!(!session.inner.lane_ended());
-        assert!(Arc::ptr_eq(&pane, &session.pane("pane-0").unwrap()));
+        assert!(Arc::ptr_eq(
+            &pane,
+            &session.pane(&PaneId::from_static("pane-0")).unwrap()
+        ));
         replacement_downstream
             .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
             .unwrap();
@@ -1195,11 +1388,11 @@ mod tests {
         let session = TerminalSession::from_streams(stream, None).await.unwrap();
 
         let config = TerminalPaneConfig::new(
-            "pane-0",
+            PaneId::from_static("pane-0"),
             TerminalAddress {
-                environment_id: String::from("env-1"),
-                core_id: String::from("core-1"),
-                terminal_id: String::from("t7"),
+                environment_id: EnvironmentId::from_static("env-1"),
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: TerminalId::from_static("t7"),
             },
             sigo_terminal_machine::GridSize::new(90, 28),
         );

@@ -2,30 +2,31 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_files::{
     ActiveAgentTerminal, AgentActivityPort, Config, CoreSessionRef, FilesManager, FilesRpc,
-    ResolvedLocalRoot, TerminalRootPort,
+    ResolvedLocalRoot, RootKind, TerminalRootPort,
 };
 use sigo_platform::fs_watch::{FakeFsWatcher, FsChange, FsEvent};
 use sigo_protocol::files::v1::{
-    FilesFileReadPurpose, FilesRootKind, FilesServiceClient, FilesServiceServer, ListDirRequest,
-    ReadDiffRequest, ReadFileRequest, SearchRequest, SetVisibilityRequest, WatchChangesRequest,
-    WatchRequest, files_service, read_diff_response, read_file_response, watch_changes_response,
-    watch_response,
+    FilesFileReadPurpose, FilesServiceClient, FilesServiceServer, ListDirRequest, ReadDiffRequest,
+    ReadFileRequest, SearchRequest, SetVisibilityRequest, WatchChangesRequest, WatchRequest,
+    files_service, read_diff_response, read_file_response, watch_changes_response, watch_response,
 };
 use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter,
     StatusCode, Trailer,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId, TerminalRef, WorkbenchSession};
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
@@ -34,7 +35,7 @@ use uuid::Uuid;
 struct NoCore;
 
 impl TerminalRootPort for NoCore {
-    fn list_core_sessions(&self) -> Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
+    fn list_core_sessions(&self) -> BoxFuture<'_, Vec<CoreSessionRef>> {
         Box::pin(async { Vec::new() })
     }
 }
@@ -45,9 +46,7 @@ struct StaticAgents {
 }
 
 impl AgentActivityPort for StaticAgents {
-    fn working_agents(
-        &self,
-    ) -> Pin<Box<dyn Future<Output = Vec<ActiveAgentTerminal>> + Send + '_>> {
+    fn working_agents(&self) -> BoxFuture<'_, Vec<ActiveAgentTerminal>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let terminals = self.terminals.lock().unwrap().clone();
         Box::pin(async move { terminals })
@@ -66,7 +65,7 @@ fn manager_with_backend(
     activity: Arc<dyn AgentActivityPort>,
 ) -> FilesManager {
     FilesManager::with_watcher_backend(
-        Config::new("env-test", TaskTracker::new()),
+        Config::new(EnvironmentId::from_static("env-test"), TaskTracker::new()),
         terminal_root,
         activity,
         fresh,
@@ -84,7 +83,7 @@ fn empty_manager(fresh: FakeFsWatcher) -> FilesManager {
 fn register_root(
     manager: &FilesManager,
     repo: &Path,
-    kind: FilesRootKind,
+    kind: RootKind,
     branch: Option<&str>,
 ) -> String {
     manager
@@ -95,6 +94,8 @@ fn register_root(
             branch: branch.map(ToOwned::to_owned),
         })
         .handle
+        .as_str()
+        .to_owned()
 }
 
 #[derive(Clone)]
@@ -127,8 +128,8 @@ impl sigo_files::WorkbenchCall for Capability {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> WorkbenchSession {
+        WorkbenchSession::Local
     }
 }
 
@@ -251,6 +252,92 @@ fn domain_code(err: RpcError) -> String {
 }
 
 #[tokio::test]
+async fn missing_directory_preserves_io_cause_and_rpc_status() {
+    let dir = temp_base("sigo-files-missing");
+    let manager = empty_manager(FakeFsWatcher::default());
+    let root = register_root(&manager, &dir, RootKind::Directory, None);
+    let (_, mut cancel) = watch::channel(false);
+    let err = manager
+        .list_dir(&root.parse().unwrap(), "absent", &mut cancel)
+        .await
+        .unwrap_err();
+    let source = std::error::Error::source(&err).unwrap();
+    assert_eq!(
+        source.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::NotFound
+    );
+
+    let conn = connect(manager);
+    let err = conn
+        .client
+        .list_dir(
+            &ListDirRequest {
+                root,
+                path: "absent".into(),
+                operation_id: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    let RpcError::Status {
+        status,
+        domain_code,
+        message,
+        details,
+        ..
+    } = err
+    else {
+        panic!("expected a status trailer");
+    };
+    assert_eq!(status, StatusCode::NotFound as i32);
+    assert_eq!(domain_code, codes::NOT_FOUND);
+    assert_eq!(message, "Path not found.");
+    assert!(details.is_empty());
+    conn.dispatch.abort();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn empty_text_preserves_present_zero_line_counts_on_the_wire() {
+    let dir = temp_base("sigo-files-empty");
+    fs::write(dir.join("empty"), []).unwrap();
+    let manager = empty_manager(FakeFsWatcher::default());
+    let root = register_root(&manager, &dir, RootKind::Directory, None);
+    let connection = connect(manager);
+    let mut stream = connection
+        .client
+        .read_file(
+            &ReadFileRequest {
+                root: root.clone(),
+                path: "empty".into(),
+                purpose: 99,
+                ..Default::default()
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let response = stream.recv().await.unwrap().unwrap();
+    let Some(read_file_response::Frame::Meta(frame)) = response.frame else {
+        panic!("expected file metadata");
+    };
+    assert!(frame.done && !frame.partial);
+    let mut meta = frame.meta.unwrap();
+    assert_eq!(meta.root, root);
+    // Exclude the random handle and filesystem timestamp from the byte fixture.
+    meta.root.clear();
+    meta.mtime_ms = 0;
+    assert_eq!(
+        meta.encode_to_vec(),
+        b"\x12\x05empty\x20\x01\x2a\x0atext/plain\x38\x01\x48\x01\x60\x01"
+    );
+    assert!(stream.recv().await.unwrap().is_none());
+    connection.dispatch.abort();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn rpc_root_boundary_rejects_traversal_symlink_escape_and_sensitive_prefetch() {
     let base = temp_base("sigo-files-boundary");
     let repo = base.join("repo");
@@ -267,7 +354,7 @@ async fn rpc_root_boundary_rejects_traversal_symlink_escape_and_sensitive_prefet
 
     let fake = FakeFsWatcher::default();
     let manager = empty_manager(fake);
-    let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
+    let handle = register_root(&manager, &repo, RootKind::Directory, None);
     let connection = connect(manager);
 
     let err = connection
@@ -368,7 +455,7 @@ async fn rpc_chunked_read_tears_down_immediately_on_device_revocation() {
 
     let fake = FakeFsWatcher::default();
     let manager = empty_manager(fake);
-    let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
+    let handle = register_root(&manager, &repo, RootKind::Directory, None);
     let connection = connect(manager);
 
     let mut stream = connection
@@ -470,7 +557,7 @@ async fn rpc_git_diff_changes_search_watch_and_revocation_teardown() {
 
     let fake = FakeFsWatcher::default();
     let manager = empty_manager(fake.clone());
-    let handle = register_root(&manager, &repo, FilesRootKind::Git, Some("main"));
+    let handle = register_root(&manager, &repo, RootKind::Git, Some("main"));
     let connection = connect(manager);
 
     let mut diff_stream = connection
@@ -496,7 +583,16 @@ async fn rpc_git_diff_changes_search_watch_and_revocation_teardown() {
     }
     let second = diff_stream.recv().await.unwrap().unwrap();
     match second.frame {
-        Some(read_diff_response::Frame::Hunks(hunks)) => assert_eq!(hunks.hunks.len(), 1),
+        Some(read_diff_response::Frame::Hunks(hunks)) => {
+            assert_eq!(hunks.hunks.len(), 1);
+            let lines = &hunks.hunks[0].lines;
+            assert_eq!(
+                lines.iter().map(|line| line.kind).collect::<Vec<_>>(),
+                [1, 1, 2]
+            );
+            assert_eq!(lines[2].new_line, 3);
+            assert!(lines[2].has_new_line && !lines[2].has_old_line);
+        }
         other => panic!("expected diff hunks, got {other:?}"),
     }
     assert!(diff_stream.recv().await.unwrap().is_none());
@@ -527,6 +623,18 @@ async fn rpc_git_diff_changes_search_watch_and_revocation_teardown() {
             let snapshot = event.snapshot.unwrap();
             assert!(snapshot.is_git_repo);
             assert_eq!(snapshot.entries.len(), 2);
+            assert_eq!(snapshot.root, handle);
+            assert!(!snapshot.unavailable);
+            assert_eq!(snapshot.unavailable_reason, 0);
+            let tracked = &snapshot.entries[0];
+            assert_eq!(tracked.path, "README.md");
+            assert_eq!(tracked.status, 2);
+            assert!(tracked.has_added && tracked.has_removed);
+            assert_eq!((tracked.added, tracked.removed), (1, 0));
+            let untracked = &snapshot.entries[1];
+            assert_eq!(untracked.path, "new.txt");
+            assert_eq!(untracked.status, 1);
+            assert!(untracked.untracked);
         }
         other => panic!("expected changes event, got {other:?}"),
     }
@@ -550,6 +658,7 @@ async fn rpc_git_diff_changes_search_watch_and_revocation_teardown() {
     assert!(chunk.done);
     assert_eq!(chunk.total_matches, 1);
     assert_eq!(chunk.entries[0].path, "new.txt");
+    assert_eq!(chunk.entries[0].kind, 2);
     assert!(search_stream.recv().await.unwrap().is_none());
 
     let mut watch_stream = connection
@@ -613,21 +722,30 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
     let activity = Arc::new(StaticAgents {
         calls: Arc::clone(&calls),
         terminals: Arc::new(Mutex::new(vec![ActiveAgentTerminal {
-            id: "core-1:terminal-1".to_owned(),
+            id: TerminalRef {
+                core_id: CoreId::from_static("core-1"),
+                terminal_id: TerminalId::from_static("terminal-1"),
+            },
             cwd: canonical.to_string_lossy().into_owned(),
             name: Some("claude".to_owned()),
         }])),
     });
-    let manager = FilesManager::with_watcher_backend(
-        Config::new("env-test", TaskTracker::new()).with_clock(Arc::<FakeClock>::clone(&clock)),
-        Arc::new(NoCore),
-        activity,
-        fake.clone(),
-    );
-    let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
+    let manager =
+        FilesManager::with_watcher_backend(
+            Config::new(EnvironmentId::from_static("env-test"), TaskTracker::new())
+                .with_clock(Arc::<FakeClock>::clone(&clock)),
+            Arc::new(NoCore),
+            activity,
+            fake.clone(),
+        );
+    let handle = register_root(&manager, &repo, RootKind::Directory, None);
     let (_cancel_tx, mut cancel) = watch::channel(false);
     let (_managed, watch_sub, mut agent_sub) = manager
-        .watch_root(&handle, "s1".to_owned(), &mut cancel)
+        .watch_root(
+            &handle.parse().unwrap(),
+            WorkbenchSession::Local.into(),
+            &mut cancel,
+        )
         .await
         .unwrap();
     assert_eq!(fake.active_scopes().len(), 1);
@@ -651,15 +769,14 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
         .expect("agent write snapshot");
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].path, "written.txt");
-    assert_eq!(writes[0].agent_name, "claude");
-    assert!(writes[0].has_agent_name);
+    assert_eq!(writes[0].agent_name.as_deref(), Some("claude"));
     assert!(calls.load(Ordering::SeqCst) >= 1);
     assert_eq!(writes[0].expires_at, 1000 + 4_000);
 
     clock.advance(Duration::from_millis(4_001));
     assert_eq!(
         manager.agent_write_tracker().get_active_writes(&canonical),
-        Vec::<sigo_protocol::files::v1::FilesAgentWrite>::new()
+        Vec::<sigo_files::AgentWrite>::new()
     );
 
     drop(watch_sub);
@@ -681,8 +798,8 @@ async fn set_visibility_validates_root_and_updates_session_state() {
     let repo = base.join("repo");
     fs::create_dir_all(&repo).unwrap();
     let manager = empty_manager(FakeFsWatcher::default());
-    let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
-    let connection = connect(manager);
+    let handle = register_root(&manager, &repo, RootKind::Directory, None);
+    let connection = connect(manager.clone());
 
     connection
         .client
@@ -695,6 +812,19 @@ async fn set_visibility_validates_root_and_updates_session_state() {
         )
         .await
         .unwrap();
+    assert!(!manager.is_session_visible(&WorkbenchSession::Local.into()));
+    connection
+        .client
+        .set_visibility(
+            &SetVisibilityRequest {
+                session_id: "local".to_owned(),
+                visible: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(manager.is_session_visible(&WorkbenchSession::Local.into()));
     let err = connection
         .client
         .set_open_files(

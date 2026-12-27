@@ -22,8 +22,12 @@ pub(super) async fn read_layout_doc_for_target(
             let value = if doc.value.is_null() {
                 None
             } else {
-                validate_layout_document(&doc.value)
-                    .map_err(|err| CoreError::Codec(err.to_string()))?;
+                validate_layout_document(&doc.value).map_err(|err| {
+                    herdr_client::error::CoreProtocolError::new(format!(
+                        "serialization error: {err}"
+                    ))
+                    .with_source(err)
+                })?;
                 Some(doc.value)
             };
             Ok(VersionedSnapshot {

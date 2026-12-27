@@ -1,27 +1,10 @@
-//! Protobuf `sigo.connectors.v2.ConnectorsService` RPC handlers inside `sigo-runtime` (ADR-0031,
-//! ADR-0072). Every handler acquires a `RuntimeActivityTracker` active lease so idle exit never
-//! interrupts in-flight sign-ins, MCP inspections, or tool calls.
+//! Connector operations and the tools of each Bot (ADR-0031, ADR-0110).
 
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use sigo_protocol::connectors::v2::poll_connector_device_sign_in_response::Outcome;
-use sigo_protocol::connectors::v2::{
-    AddMcpServerRequest, AddMcpServerResponse, AddedServerLimit, ApproveMcpDriftRequest,
-    ApproveMcpDriftResponse, CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse,
-    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, ConnectionGrant, ConnectionView,
-    ConnectorDeviceSignInDone, ConnectorDeviceSignInWaiting, ConnectorsService,
-    DisconnectConnectorRequest, DisconnectConnectorResponse, ExecuteConnectorToolRequest,
-    ExecuteConnectorToolResponse, ListConnectorsRequest, ListConnectorsResponse, ManualRevocation,
-    McpFrozenManifest, McpServerAdded, PollConnectorDeviceSignInRequest,
-    PollConnectorDeviceSignInResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorDeviceSignInRequest,
-    StartConnectorDeviceSignInResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
-    add_mcp_server_request, add_mcp_server_response,
-};
-use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
-use sigo_types::error::codes;
+use sigo_types::id::{BotId, ConnectionId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
@@ -29,13 +12,13 @@ use tokio_util::task::TaskTracker;
 use url::Url;
 
 use crate::catalog::CatalogEntry;
-use crate::config::{AccountServicePort, ActivityPort, Config, PlanPort, WorkbenchCall};
+use crate::config::{AccountServicePort, ActivityPort, Config, PlanPort};
 use crate::error::ConnectorsError;
 use crate::http::{ConnectorHttpClient, ConnectorHttpError, McpListing};
 use crate::mcp_manifest::{
-    FenceNonce, McpLiveTool, diff_mcp_manifest, format_untrusted_mcp_description,
-    format_untrusted_mcp_output, hash_live_mcp_tools, reapprove_mcp_manifest, schema_without_prose,
-    wrap_untrusted_content,
+    FenceNonce, McpFrozenManifest, McpLiveTool, McpManifestDiff, diff_mcp_manifest,
+    format_untrusted_mcp_description, format_untrusted_mcp_output, hash_live_mcp_tools,
+    reapprove_mcp_manifest, schema_without_prose, wrap_untrusted_content,
 };
 use crate::migration::ConnectionKind;
 use crate::policy::{
@@ -43,9 +26,10 @@ use crate::policy::{
     evaluate_connector_tool_access, refuse_connection,
 };
 use crate::store::{
-    AddedServer, ConnectorStore, ConnectorStoreError, DeviceSignInState, ExternalAccount,
-    PendingDeviceSignIn, PendingSignIn, ServerToAdd, SetGrantInput, SignInGrant, SignInRequest,
-    SignInTarget, SignedInConnection, StoredConnectionSecret, UNREADABLE_CREDENTIAL,
+    AddedServer, Connected, ConnectorStore, ConnectorStoreError, DeviceSignInState,
+    ExternalAccount, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SetGrantInput, SignInGrant,
+    SignInRequest, SignInTarget, SignedInConnection, StoredConnection, StoredConnectionSecret,
+    StoredGrant, UNREADABLE_CREDENTIAL,
 };
 use crate::vault::VaultError;
 
@@ -55,9 +39,9 @@ pub struct BotConnectorTool {
     pub name: String,
     pub description: String,
     pub input_schema_json: String,
-    /// What the tool may do: `read`, `own_write` or `external_send`.
+    /// What the tool may do: `read`, `secret_read`, `own_write` or `external_send`.
     pub effect: String,
-    pub connection_id: String,
+    pub connection_id: ConnectionId,
     /// The server's own name for the tool.
     pub remote_tool_name: String,
 }
@@ -90,14 +74,15 @@ pub struct ConnectorsServiceState {
 }
 
 impl ConnectorsServiceState {
-    pub fn open(
+    pub async fn open(
         config: Config,
         sqlite: SqliteStore,
         activity: Arc<dyn ActivityPort>,
     ) -> Result<Self, ConnectorsError> {
-        let environment_id = config.environment_id.as_str().to_owned();
-        let store = ConnectorStore::open(sqlite, &config.state_dir, environment_id)?;
-        let _ = store.quarantine_unreadable_connections(config.clock.now().0);
+        let store = ConnectorStore::open(sqlite, &config.state_dir, config.environment_id).await?;
+        let _ = store
+            .quarantine_unreadable_connections(config.clock.now().0)
+            .await;
         let http = ConnectorHttpClient::new()?;
         Ok(Self {
             store,
@@ -129,7 +114,7 @@ impl ConnectorsServiceState {
     /// Exports a Bot's Connector grants for a Bot migration bundle.
     pub fn export_bot_grants(
         conn: &rusqlite::Connection,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<Vec<crate::ConnectorMigrationGrant>, sigo_store::StoreError> {
         crate::migration::export_bot_grants(conn, bot_id)
     }
@@ -137,74 +122,66 @@ impl ConnectorsServiceState {
     /// Imports a Bot's Connector grants inside an existing Bot migration transaction.
     pub fn import_bot_grants(
         conn: &rusqlite::Connection,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
         grants: &[crate::ConnectorMigrationGrant],
         now_ms: sigo_types::time::UnixMs,
     ) -> Result<(), sigo_store::StoreError> {
         crate::migration::import_bot_grants(conn, environment_id, bot_id, grants, now_ms)
     }
 
-    /// Inspects `<state_dir>/bots.sqlite` read-only for Connector credential degradations.
+    /// Inspects Connector credentials through a query-only connection that the Runtime supplies.
     pub fn inspect_connector_degradations(
         state_dir: &std::path::Path,
+        db_path: &std::path::Path,
+        conn: &rusqlite::Connection,
     ) -> Vec<crate::ConnectorDegradation> {
-        crate::inspect::inspect_connector_degradations(state_dir)
+        crate::inspect::inspect(state_dir, db_path, conn)
     }
 
-    pub(crate) fn catalog_entry(&self, connector_id: &str) -> Option<&CatalogEntry> {
-        self.catalog.iter().find(|entry| entry.id == connector_id)
+    pub(crate) fn catalog_entry(&self, connector: &str) -> Option<&CatalogEntry> {
+        self.catalog
+            .iter()
+            .find(|entry| entry.id.as_str() == connector)
     }
 
     /// The connector of a connection in Sigo's or the owner's words, for text that reaches the model:
     /// the name in the catalog, or the host of the address that the owner entered. The name of the
     /// connection is outside text: it holds the account, or what an added server calls itself.
-    pub(crate) fn service_name(&self, connection: &ConnectionView) -> String {
+    pub(crate) fn service_name(&self, connection: &StoredConnection) -> String {
         match connection.server_url.as_deref() {
             Some(address) => Url::parse(address).map_or_else(
                 |_| "The added server".to_owned(),
                 |address| host_of(&address).to_owned(),
             ),
             None => self
-                .catalog_entry(&connection.connector_id)
+                .catalog_entry(connection.connector_id.as_str())
                 .map_or(connection.connector_id.as_str(), |entry| entry.name)
                 .to_owned(),
         }
     }
 
-    /// Runs `run` where it may block.
-    async fn on_store<T: Send + 'static, E: std::fmt::Display + Send + 'static>(
+    async fn require_connection(
         &self,
-        run: impl FnOnce(&ConnectorStore) -> Result<T, E> + Send + 'static,
-    ) -> Result<T, Trailer> {
-        let store = self.store.clone();
-        tokio::task::spawn_blocking(move || run(&store))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)
-    }
-
-    async fn require_connection(&self, connection_id: &str) -> Result<ConnectionView, Trailer> {
-        if !is_valid_id(connection_id) {
-            return Err(invalid_request("Invalid connectionId."));
-        }
-        let id = connection_id.to_owned();
-        self.on_store(move |store| store.get_connection(&id))
+        connection_id: &ConnectionId,
+    ) -> Result<StoredConnection, ConnectorsError> {
+        self.store
+            .get_connection(connection_id)
             .await?
-            .ok_or_else(|| connection_not_found(connection_id))
+            .ok_or_else(|| ConnectorsError::ConnectionNotFound(connection_id.clone()))
     }
 
     /// The tools of every connection this Bot has a grant for. One whose sign-in expired keeps the
     /// tools it had, and a call says what to do. A server whose tools changed offers none until the
     /// owner reviewed it.
-    pub fn bot_tools(&self, bot_id: &str) -> Result<BotConnectorTools, ConnectorsError> {
-        let Ok(connections) = self.store.list_connections() else {
+    pub async fn bot_tools(&self, bot_id: &BotId) -> Result<BotConnectorTools, ConnectorsError> {
+        let Ok(connections) = self.store.list_connections().await else {
             return Ok(BotConnectorTools::default());
         };
-        let Ok(grants) = self.store.list_grants(Some(bot_id)) else {
+        let Ok(grants) = self.store.list_grants(Some(bot_id)).await else {
             return Ok(BotConnectorTools::default());
         };
-        let active_grants: std::collections::HashSet<String> = grants
+        let active_grants: std::collections::HashSet<ConnectionId> = grants
             .into_iter()
             .filter(|g| g.level != "off")
             .map(|g| g.connection_id)
@@ -225,8 +202,8 @@ impl ConnectorsServiceState {
                 continue;
             }
             let service = self.service_name(&connection);
-            if let Some(entry) = self.catalog_entry(&connection.connector_id) {
-                for tool in self.store.tool_list(&connection.id)? {
+            if let Some(entry) = self.catalog_entry(connection.connector_id.as_str()) {
+                for tool in self.store.tool_list(&connection.id).await? {
                     offer(BotConnectorTool {
                         // Services name their tools alike, such as `list_issues`.
                         name: format!("{}_{}", entry.id, tool.name),
@@ -277,21 +254,9 @@ fn fenced_description(service: &str, tool: &McpLiveTool) -> Result<String, Vault
     format_untrusted_mcp_description(service, &tool.name, &described)
 }
 
-fn is_valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-fn parse_level(level: &str) -> Result<GrantLevel, Trailer> {
-    GrantLevel::parse(level).ok_or_else(|| invalid_request("Invalid grant level."))
-}
-
 /// Whether a connection of this kind can have this level. Every tool of an added server asks each
 /// time, so `read` would leave nothing to use.
-fn check_level_of_kind(kind: &str, level: GrantLevel) -> Result<(), Trailer> {
+fn check_level_of_kind(kind: &str, level: GrantLevel) -> Result<(), ConnectorsError> {
     if kind == ConnectionKind::OwnerAdded.as_str() && level == GrantLevel::Read {
         return Err(invalid_request(
             "Every tool of a server added by URL asks each time, so its access is on or off.",
@@ -300,57 +265,9 @@ fn check_level_of_kind(kind: &str, level: GrantLevel) -> Result<(), Trailer> {
     Ok(())
 }
 
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+fn invalid_request(message: impl Into<String>) -> ConnectorsError {
+    ConnectorsError::InvalidRequest(message.into())
 }
-
-fn connection_not_found(connection_id: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::CONNECTION_NOT_FOUND,
-        format!("Connection \"{connection_id}\" not found."),
-    )
-}
-
-fn auth_failed(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::Unauthenticated, codes::AUTH_FAILED, message)
-}
-
-fn map_http_err(err: ConnectorHttpError) -> Trailer {
-    match err {
-        ConnectorHttpError::InvalidUrl(msg) => invalid_request(msg),
-        ConnectorHttpError::AuthFailed { message, .. } => auth_failed(message),
-        ConnectorHttpError::Upstream(msg) => {
-            Trailer::error(StatusCode::Unavailable, codes::UPSTREAM_ERROR, msg)
-        }
-    }
-}
-
-fn exec_fail(
-    outcome: &str,
-    code: &str,
-    message: impl Into<String>,
-) -> ExecuteConnectorToolResponse {
-    ExecuteConnectorToolResponse {
-        ok: false,
-        text: String::new(),
-        tainted: false,
-        effect: String::new(),
-        data_json: None,
-        outcome: outcome.to_owned(),
-        code: code.to_owned(),
-        message: message.into(),
-        decision_card_id: None,
-        intent_hash: None,
-        diff: None,
-    }
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
-use add_server::host_of;
 
 mod add_server;
 mod connections;
@@ -362,4 +279,17 @@ mod rpc;
 mod server_address;
 mod sign_in;
 
+use add_server::host_of;
+
+pub(crate) use add_server::{AddMcpServer, ServerOutcome, ServerSignIn};
+pub(crate) use connections::{ConnectToken, ConnectorList, GrantChange};
+pub(crate) use credentials::{Disconnected, ManualRevocation};
+pub(crate) use device_sign_in::{DeviceSignInProgress, DeviceSignInStart};
+pub use execute::{
+    ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
+    ConnectorToolResult,
+};
+pub(crate) use mcp::{ApproveMcpDrift, RefreshedMcpServer};
 pub use rpc::ConnectorsRpc;
+pub(crate) use server_address::parse_server_address;
+pub(crate) use sign_in::{FinishedPage, OAuthStart, StartOAuth};

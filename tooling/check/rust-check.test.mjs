@@ -43,6 +43,7 @@ function rustCheck({ missing = [], failing = [], args = [], ci = false } = {}) {
   if (!missing.includes("cargo")) {
     writeFileSync(join(bin, "cargo"), FAKE_CARGO, { mode: 0o755 });
   }
+  if (!missing.includes("hc")) writeFileSync(join(bin, "hc"), "");
   const result = spawnSync(process.execPath, [RUST_CHECK, ...args], {
     encoding: "utf8",
     env: {
@@ -76,6 +77,16 @@ test("a complete toolchain runs nextest and then doctests", () => {
   assert.doesNotMatch(output, /SKIP|WARNING/);
 });
 
+test("a run without hc says before and after the checks that no real core was tested", () => {
+  const notice = /\[SKIP\] hc not found: tests against a real herdr-core are NOT run/g;
+  const { status, output } = rustCheck({ missing: ["hc"] });
+  assert.equal(status, 0, output);
+  assert.equal(output.match(notice)?.length, 2, output);
+  // In CI the tests that need it fail.
+  assert.doesNotMatch(rustCheck({ missing: ["hc"], ci: true }).output, notice);
+  assert.doesNotMatch(rustCheck({ missing: ["hc"], args: ["--only", "fmt"] }).output, notice);
+});
+
 test("a full run executes the whole checklist in order", () => {
   const { status, output } = rustCheck();
   assert.equal(status, 0, output);
@@ -89,9 +100,9 @@ test("a full run executes the whole checklist in order", () => {
     "node tooling/check/domain-codes.mjs --check",
     "cargo fmt --all --check",
     "cargo clippy --locked --workspace --lib --bins -- -D warnings",
-    "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::too_many_lines -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo clippy --locked -p sigo-native --features automation --lib --bins -- -D warnings",
-    "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::too_many_lines -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo clippy --locked --target wasm32-unknown-unknown -p sigo-web-bindings --lib -- -D warnings",
     "cargo nextest run --locked --workspace",
     "cargo test --doc --locked --workspace",
@@ -199,7 +210,7 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
     "cargo xtask invariants",
     "cargo fmt -p sigo -p sigo-daemon --check",
     "cargo clippy --locked -p sigo -p sigo-daemon --lib --bins -- -D warnings",
-    "cargo clippy --locked -p sigo -p sigo-daemon --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked -p sigo -p sigo-daemon --tests --examples -- -D warnings -A clippy::too_many_lines -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo nextest run --locked -p sigo -p sigo-daemon --no-tests=pass",
     "cargo test --doc --locked -p sigo -p sigo-daemon",
     "RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked -p sigo -p sigo-daemon",

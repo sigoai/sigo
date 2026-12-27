@@ -1,7 +1,7 @@
 import type { ConnectorCatalogEntry, ListConnectorsResponse } from "../contract.ts";
 import { listBotConnections, type BotConnectionRow } from "./connection-list.ts";
 
-// What `Add a connector` offers one Bot (decision 0209).
+// What `Add a connector` offers one Bot (decision 0213).
 
 export const CONNECTOR_KINDS = ["Code", "Planning", "Operations"] as const;
 export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];

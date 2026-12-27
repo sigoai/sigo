@@ -7,26 +7,29 @@ use std::io::Write as _;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use herdr_client::types::{AgentStatusState, BlockedKind};
-use sigo_protocol::chat::v1::{
-    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus,
-    chat_row::Kind, chat_service_press_request::Input, chat_status::Phase,
+use crate::ChatTerminal;
+use crate::chat::{
+    ChatQuestionAnswer, ChatRefusalCode, ChatRequest, ChatRequestKind, ChatRow, ChatStatus, Input,
+    Kind, StatusPhase as Phase,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
+use herdr_client::types::{AgentStatusState, BlockedKind};
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::adapter::{AdapterPaths, TerminalFacts};
 use crate::chats::{Chats, Lease};
+use crate::constants::CLAUDE_CHAT_LABEL;
+use crate::hooks::claude_permission_path;
 use crate::log::tests::TestDir;
 use crate::ports::{
-    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, PortFuture,
-    TerminalPort,
+    AccessPort, CallerContextPort, InboxPort, InputFailure, NativeCallerInput, TerminalPort,
 };
 use crate::updates::Snapshot;
 
 const SESSION: &str = "f0fe98ac-0000-4000-8000-00000000000a";
+const CHAT_TOKEN: &str = "f0fe98ac-0000-4000-8000-00000000000b";
 
 #[derive(Clone)]
 struct Ask {
@@ -78,12 +81,16 @@ struct State {
     frozen: Option<String>,
     /// Its message field is the one of Codex.
     codex: bool,
+    /// Core does not know the process of the agent yet.
+    unnamed: bool,
+    /// It exits after so many more looks at the screen, and its shell stays.
+    exits_after: Option<u32>,
 }
 
 struct Claude {
     home: TestDir,
     state: Mutex<State>,
-    told: Mutex<Vec<mpsc::UnboundedSender<()>>>,
+    told: Mutex<Vec<mpsc::Sender<()>>>,
 }
 
 impl Claude {
@@ -110,6 +117,8 @@ impl Claude {
                 stubborn: false,
                 frozen: None,
                 codex: false,
+                unnamed: false,
+                exits_after: None,
             }),
             told: Mutex::default(),
         })
@@ -126,6 +135,16 @@ impl Claude {
             agy_home: self.home.join("agy"),
             reports: self.home.join("reports"),
         }
+    }
+
+    /// What the hook saves before the dialog shows. The screen wraps and moves in the same words.
+    fn hook_reports(&self, command: &str) {
+        let report = format!(
+            r#"{{"hook_event_name":"PermissionRequest","session_id":"{SESSION}","tool_name":"Bash","tool_input":{{"command":"{command}","description":"Make a file"}}}}"#
+        );
+        let path = claude_permission_path(&self.paths().reports, CHAT_TOKEN).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, report).unwrap();
     }
 
     /// Appends a record to the transcript, as the agent does.
@@ -149,7 +168,7 @@ impl Claude {
         now.since += 1;
         drop(now);
         for told in self.told.lock().unwrap().iter() {
-            let _ = told.send(());
+            let _ = told.try_send(());
         }
     }
 
@@ -466,36 +485,44 @@ impl State {
 }
 
 impl TerminalPort for Claude {
-    fn environment_id(&self) -> String {
-        "env".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(std::future::ready("env".parse().unwrap()))
     }
 
-    fn facts<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>> {
         let state = self.state();
         let facts = TerminalFacts {
             live: true,
-            app: Some(if state.codex { "codex" } else { "claude-code" }.to_owned()),
+            app: (state.exits_after != Some(0))
+                .then(|| if state.codex { "codex" } else { "claude-code" }.to_owned()),
             blocked_kind: matches!(state.open, Open::Permission { .. })
                 .then_some(BlockedKind::Permission),
             state: Some(state.reports.clone()),
             state_ms: state.since,
-            pid: (!state.codex).then_some(7),
+            pid: (!state.codex && !state.unnamed).then_some(7),
+            labels: [(CLAUDE_CHAT_LABEL.to_owned(), CHAT_TOKEN.to_owned())].into(),
             ..Default::default()
         };
         Box::pin(std::future::ready(Some(facts)))
     }
 
-    fn paint<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
-        Box::pin(std::future::ready(Some(
-            self.state().screen().replace('\n', "\r\n"),
-        )))
+    fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
+        let mut state = self.state();
+        let screen = match &mut state.exits_after {
+            Some(0) => "$ ".to_owned(),
+            left => {
+                *left = left.map(|looks| looks - 1);
+                state.screen()
+            }
+        };
+        Box::pin(std::future::ready(Some(screen.replace('\n', "\r\n"))))
     }
 
     fn keys<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         keys: Vec<String>,
-    ) -> PortFuture<'a, Result<(), InputFailure>> {
+    ) -> BoxFuture<'a, Result<(), InputFailure>> {
         let mut state = self.state();
         for key in keys {
             state.key(&key);
@@ -505,10 +532,10 @@ impl TerminalPort for Claude {
 
     fn send<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         text: String,
         force: bool,
-    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>> {
+    ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
         let mut state = self.state();
         if state.reports == AgentStatusState::Blocked && !force {
             return Box::pin(std::future::ready(Err(InputFailure::Blocked)));
@@ -525,7 +552,7 @@ impl TerminalPort for Claude {
         })
     }
 
-    fn stop<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Result<bool, InputFailure>> {
         let mut state = self.state();
         if !state.stubborn {
             state.reports = AgentStatusState::Idle;
@@ -534,18 +561,18 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Ok(!state.stubborn)))
     }
 
-    fn changes<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
-        let (told, receiver) = mpsc::unbounded_channel();
+    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>> {
+        let (told, receiver) = mpsc::channel(1);
         self.told.lock().unwrap().push(told);
         Box::pin(std::future::ready(receiver))
     }
 
     fn save_image<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         _: &'a str,
         _: &'a [u8],
-    ) -> PortFuture<'a, Result<String, InputFailure>> {
+    ) -> BoxFuture<'a, Result<String, InputFailure>> {
         Box::pin(std::future::ready(Err(InputFailure::Unavailable)))
     }
 }
@@ -555,32 +582,46 @@ struct Nobody;
 impl InboxPort for Nobody {
     fn answering<'a>(
         &'a self,
-        _: &'a TerminalRef,
-        _: &'a str,
-    ) -> PortFuture<'a, Box<dyn Send + 'a>> {
+        _: &'a ChatTerminal,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async {
             let nothing: Box<dyn Send> = Box::new(());
             nothing
         })
     }
-    fn typed(&self, _: &TerminalRef, _: &str) {}
-    fn answered(&self, _: &TerminalRef, _: u64, _: u64, _: &str) {}
+    fn typed<'a>(
+        &'a self,
+        _: &'a ChatTerminal,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
+    fn answered<'a>(
+        &'a self,
+        _: &'a ChatTerminal,
+        _: u64,
+        _: u64,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
 }
 
 impl AccessPort for Nobody {
-    fn may_type(&self, _: &str) -> bool {
-        true
+    fn may_type<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(true))
     }
-    fn device_name(&self, _: &str) -> String {
-        "MacBook Pro".to_owned()
+    fn device_name<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, String> {
+        Box::pin(std::future::ready("MacBook Pro".to_owned()))
     }
 }
 
 impl CallerContextPort for Nobody {
     fn native_caller_input(
         &self,
-        _: Arc<dyn std::any::Any + Send + Sync>,
-    ) -> PortFuture<'_, NativeCallerInput> {
+        _: sigo_types::peer::PeerCredentials,
+    ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(std::future::ready(NativeCallerInput::default()))
     }
 }
@@ -591,11 +632,11 @@ struct View {
     tasks: TaskTracker,
 }
 
-fn terminal() -> TerminalRef {
-    TerminalRef {
-        environment_id: "env".to_owned(),
-        core_id: "core".to_owned(),
-        terminal_id: "t1".to_owned(),
+fn terminal() -> ChatTerminal {
+    ChatTerminal {
+        environment_id: "env".parse().unwrap(),
+        core_id: "core".parse().unwrap(),
+        terminal_id: "t1".parse().unwrap(),
     }
 }
 
@@ -640,7 +681,7 @@ impl View {
     }
 
     async fn working(&mut self) {
-        self.until(|now| matches!(now.status.phase, Some(Phase::Working(_))).then_some(()))
+        self.until(|now| matches!(now.status.phase, Phase::Working(_)).then_some(()))
             .await;
     }
 
@@ -649,25 +690,35 @@ impl View {
         request: &ChatRequest,
         answers: &[(&[&str], &str)],
     ) -> Result<(), ChatRefusalCode> {
+        self.answer_as("MacBook Pro", request, answers, true).await
+    }
+
+    async fn answer_as(
+        &self,
+        device: &str,
+        request: &ChatRequest,
+        answers: &[(&[&str], &str)],
+        replace_draft: bool,
+    ) -> Result<(), ChatRefusalCode> {
         let answers: Vec<ChatQuestionAnswer> = request
             .questions
             .iter()
             .zip(answers)
             .map(|(question, (options, text))| ChatQuestionAnswer {
                 question_id: question.id.clone(),
-                option_ids: options.iter().map(|id| (*id).to_owned()).collect(),
+                option_ids: options.iter().map(|id| id.parse().unwrap()).collect(),
                 text: (*text).to_owned(),
             })
             .collect();
         self.lease
             .with(async |session| {
                 session
-                    .answer(&request.id, &answers, "MacBook Pro")
+                    .answer(&request.id, Ok(&answers), device, replace_draft)
                     .await
                     .map(|_| ())
             })
             .await
-            .map_err(|refusal| refusal.code())
+            .map_err(|refusal| refusal.code)
     }
 
     async fn send(
@@ -677,22 +728,22 @@ impl View {
         replace: bool,
     ) -> Result<(), (ChatRefusalCode, String)> {
         self.lease
-            .with(async |session| session.send(id, text, &[], replace).await)
+            .with(async |session| session.send(&id.parse().unwrap(), text, &[], replace).await)
             .await
-            .map_err(|refusal| (refusal.code(), refusal.draft))
+            .map_err(|refusal| (refusal.code, refusal.draft))
     }
 }
 
 fn asked(status: &ChatStatus) -> Option<ChatRequest> {
     match &status.phase {
-        Some(Phase::Asking(asking)) => asking.request.clone(),
+        Phase::Asking(request) => Some(request.clone()),
         _ => None,
     }
 }
 
 fn you(row: &ChatRow) -> Option<(&str, &str)> {
     match &row.kind {
-        Some(Kind::You(you)) => Some((&you.text, &you.send_id)),
+        Kind::You(you) => Some((&you.text, you.send_id.as_ref()?.as_str())),
         _ => None,
     }
 }
@@ -714,7 +765,7 @@ async fn a_message_goes_in_and_its_row_comes_back() {
     let mut view = open(&claude);
     let example = view
         .until(|now| match &now.status.phase {
-            Some(Phase::NotStarted(new)) => Some(new.example.clone()),
+            Phase::NotStarted(new) => Some(new.example.clone()),
             _ => None,
         })
         .await;
@@ -730,7 +781,7 @@ async fn a_message_goes_in_and_its_row_comes_back() {
     claude.reports(AgentStatusState::Idle);
     view.until(|now| {
         let ended = now.rows.last().is_some_and(|row| row.end.is_some());
-        (ended && matches!(now.status.phase, Some(Phase::Idle(_)))).then_some(())
+        (ended && matches!(now.status.phase, Phase::Idle(_))).then_some(())
     })
     .await;
 }
@@ -780,7 +831,11 @@ async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
         let claude = Claude::new();
         let mut view = open(&claude);
         view.lease
-            .with(async |session| session.send("s1", text, &pictures, false).await)
+            .with(async |session| {
+                session
+                    .send(&"s1".parse().unwrap(), text, &pictures, false)
+                    .await
+            })
             .await
             .unwrap();
         assert_eq!(claude.state().got, [typed]);
@@ -792,10 +847,13 @@ async fn a_command_or_skill_goes_before_the_pictures_and_words_after_them() {
         };
         claude.writes("u1", "user", &serde_json::Value::from(content).to_string());
         let row = view.until(|now| now.rows.first().cloned()).await;
-        let Some(Kind::You(you)) = row.kind else {
+        let Kind::You(you) = row.kind else {
             panic!("the message has a row");
         };
-        assert_eq!((you.text.as_str(), you.send_id.as_str()), (text, "s1"));
+        assert_eq!(
+            (you.text.as_str(), you.send_id.as_ref().unwrap().as_str()),
+            (text, "s1")
+        );
         assert_eq!(you.images, ["/tmp/a b.png", "/tmp/c.png"]);
     }
 }
@@ -823,7 +881,7 @@ async fn questions_are_answered_together_also_in_a_small_terminal() {
         claude.asks(&[SIZE, CHECKS]);
         let mut view = open(&claude);
         let request = view.request().await;
-        assert_eq!(request.kind(), ChatRequestKind::Question);
+        assert_eq!(request.kind, ChatRequestKind::Question);
         let texts: Vec<&str> = request.questions.iter().map(|q| q.text.as_str()).collect();
         assert_eq!(texts, ["Which size?", "Which checks should I run?"]);
         view.answer(&request, &[(&["3"], ""), (&["1", "3"], "")])
@@ -858,6 +916,43 @@ async fn own_words_go_to_the_last_row_of_a_question() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_typed_into_the_shell_that_an_agent_leaves_behind() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    let mut view = open(&claude);
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
+        .await;
+    // It exits between the look at the terminal and the message.
+    claude.state().exits_after = Some(1);
+    let sent = view.send("s1", "rm the old files", false).await;
+    assert!(sent.is_err(), "{sent:?}");
+    let state = claude.state();
+    assert_eq!(state.exits_after, Some(0), "it never exited");
+    assert_eq!(state.got, [""; 0]);
+    assert_eq!(state.pressed, [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_does_not_replace_the_answer_that_somebody_types() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.asks(&[SIZE]);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    if let Open::Ask { at, .. } = &mut claude.state().open {
+        *at = 4;
+    }
+    claude.state().paste("own words");
+    let answered = view.answer_as("Iris", &request, &[(&["2"], "")], false);
+    assert_eq!(answered.await, Err(ChatRefusalCode::Draft));
+    assert_eq!(claude.state().pressed, [""; 0]);
+    claude.state().paste("");
+    let answered = view.answer_as("Iris", &request, &[(&["2"], "")], false);
+    assert_eq!(answered.await, Ok(()));
+    assert_eq!(claude.state().got.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_permission_is_allowed_or_refused_with_a_reason() {
     for (options, text, got) in [
         (&["1"][..], "", "Yes"),
@@ -870,12 +965,53 @@ async fn a_permission_is_allowed_or_refused_with_a_reason() {
         claude.reports(AgentStatusState::Blocked);
         let mut view = open(&claude);
         let request = view.request().await;
-        assert_eq!(request.kind(), ChatRequestKind::Permission);
+        assert_eq!(request.kind, ChatRequestKind::Permission);
         assert_eq!(request.command, "touch probe");
         assert!(request.questions[0].own_words);
         view.answer(&request, &[(options, text)]).await.unwrap();
         assert_eq!(claude.state().got, [got]);
     }
+}
+
+/// The dialog is on the screen before core knows that the agent waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_is_one_request_from_the_moment_it_shows() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.hook_reports("touch  probe");
+    claude.reports(AgentStatusState::Working);
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    let mut view = open(&claude);
+    let request = view.request().await;
+    assert_eq!(request.command, "touch  probe");
+
+    claude.reports(AgentStatusState::Blocked);
+    view.answer(&request, &[(&["1"], "")]).await.unwrap();
+    assert_eq!(claude.state().got, ["Yes"]);
+}
+
+/// Core names the process of an agent a moment after it knows which agent it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_of_an_agent_that_just_started_waits_for_its_report() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.hook_reports("touch  probe");
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.state().unnamed = true;
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    view.working().await;
+    claude.state().unnamed = false;
+    assert_eq!(view.request().await.command, "touch  probe");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_shows_also_when_the_process_stays_unknown() {
+    let claude = Claude::new();
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.state().unnamed = true;
+    claude.reports(AgentStatusState::Blocked);
+    assert_eq!(open(&claude).request().await.command, "touch probe");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -895,7 +1031,7 @@ async fn an_answer_that_gets_stuck_is_finished_on_the_agents_screen() {
     assert!(!claude.state().pressed.contains(&"enter".to_owned()));
     let title = view
         .until(|now| match &now.status.phase {
-            Some(Phase::Panel(panel)) => Some(panel.title.clone()),
+            Phase::Panel(panel) => Some(panel.title.clone()),
             _ => None,
         })
         .await;
@@ -909,7 +1045,7 @@ async fn a_panel_takes_keys_until_it_closes() {
     view.send("s1", "/config", false).await.unwrap();
     let panel = view
         .until(|now| match &now.status.phase {
-            Some(Phase::Panel(panel)) => Some(panel.clone()),
+            Phase::Panel(panel) => Some(panel.clone()),
             _ => None,
         })
         .await;
@@ -921,17 +1057,21 @@ async fn a_panel_takes_keys_until_it_closes() {
     );
     let press = async |id: &str, key: &str| {
         view.lease
-            .with(async |session| session.press(id, Input::Key(key.to_owned())).await)
+            .with(async |session| {
+                session
+                    .press(&id.parse().unwrap(), Input::Key(key.to_owned()))
+                    .await
+            })
             .await
-            .map_err(|refusal| refusal.code())
+            .map_err(|refusal| refusal.code)
     };
     assert_eq!(press("panel-9", "esc").await, Err(ChatRefusalCode::Stale));
     assert_eq!(
-        press(&panel.id, "ctrl+c").await,
+        press(panel.id.as_str(), "ctrl+c").await,
         Err(ChatRefusalCode::Stale)
     );
-    press(&panel.id, "esc").await.unwrap();
-    view.until(|now| matches!(now.status.phase, Some(Phase::NotStarted(_))).then_some(()))
+    press(panel.id.as_str(), "esc").await.unwrap();
+    view.until(|now| matches!(now.status.phase, Phase::NotStarted(_)).then_some(()))
         .await;
 }
 
@@ -980,14 +1120,14 @@ async fn an_agent_that_does_not_stop_shows_its_own_keys() {
     stop(&view).await;
     let title = view
         .until(|now| match &now.status.phase {
-            Some(Phase::Panel(panel)) => Some(panel.title.clone()),
+            Phase::Panel(panel) => Some(panel.title.clone()),
             _ => None,
         })
         .await;
     assert_eq!(title, "Stop did not take effect");
     claude.state().stubborn = false;
     stop(&view).await;
-    view.until(|now| matches!(now.status.phase, Some(Phase::Idle(_))).then_some(()))
+    view.until(|now| matches!(now.status.phase, Phase::Idle(_)).then_some(()))
         .await;
 }
 
@@ -1030,14 +1170,22 @@ async fn older_rows_and_details_are_read_when_asked_for() {
     let before = rows[8].id.clone();
     let (page, older) = view
         .lease
-        .with(async |session| session.read_older(SESSION, &before, 3).await)
+        .with(async |session| {
+            session
+                .read_older(&SESSION.parse().unwrap(), &before, 3)
+                .await
+        })
         .await
         .unwrap();
     assert_eq!(page, rows[5..8]);
     assert!(older);
     let gone = view
         .lease
-        .with(async |session| session.read_older(SESSION, "not-there", 3).await)
+        .with(async |session| {
+            session
+                .read_older(&SESSION.parse().unwrap(), &"not-there".parse().unwrap(), 3)
+                .await
+        })
         .await;
     assert!(gone.is_none());
 }

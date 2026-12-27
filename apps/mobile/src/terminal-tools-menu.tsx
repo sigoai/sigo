@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
+import type { LoanAction } from "./lending/lending-context.ts";
 import type { PageHeaderItem, PageHeaderMenuAction } from "./page-header/page-header.ts";
 import {
   terminalToolInfo,
@@ -32,9 +33,11 @@ export interface TerminalViewSwitch {
 export interface TerminalDestinations {
   readonly changes: { readonly count?: number | undefined; readonly open: () => void };
   readonly panes?: { readonly count: number; readonly open: () => void } | undefined;
+  /** Lends the terminal to a Bot, or takes it back. */
+  readonly loan?: LoanAction | undefined;
 }
 
-type MenuChoice = TerminalToolKey | TerminalView | "changes" | "settings" | "panes";
+type MenuChoice = TerminalToolKey | TerminalView | "changes" | "settings" | "panes" | "loan";
 
 const SETTINGS_ROW = {
   value: "settings",
@@ -118,9 +121,17 @@ export function useTerminalTools({
       ]
     : [];
   const copyRows = tools.filter(({ value }) => value === "copy-id" || value === "copy");
+  const loan = destinations?.loan;
+  const loanRows: ChoiceOption<MenuChoice>[] = loan
+    ? [{ value: "loan", label: loan.label, icon: "enter-outline" }]
+    : [];
   const primaryRows = iosDestinations
-    ? destinationsRows
-    : [...settingsRows, ...tools.filter(({ value }) => value === "read" || value === "history")];
+    ? [...destinationsRows, ...loanRows]
+    : [
+        ...settingsRows,
+        ...loanRows,
+        ...tools.filter(({ value }) => value === "read" || value === "history"),
+      ];
   const options = [
     ...primaryRows,
     ...copyRows.map((row, index) =>
@@ -156,6 +167,9 @@ export function useTerminalTools({
         break;
       case "panes":
         iosDestinations?.panes?.open();
+        break;
+      case "loan":
+        loan?.run();
         break;
       case "read":
         onReadScreen?.();

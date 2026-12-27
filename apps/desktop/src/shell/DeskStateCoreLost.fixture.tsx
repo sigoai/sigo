@@ -14,7 +14,7 @@ import { DesktopShell } from "../DesktopShell.tsx";
 import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import type { LoadCoreLog } from "./CoreLogDialog.tsx";
 import { type CoreLostPhase, DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
-import { fixturePaneEditDefaults } from "./fixture-snapshots.ts";
+import { fixtureShellSignals, fixturePaneEditDefaults } from "./fixture-snapshots.ts";
 
 /**
  * Component-state matrix fixture for `DeskStateCoreLost` (`docs/design/DeskStateCoreLost.dc.html`).
@@ -102,25 +102,30 @@ const { phase, log } = await readFixtureState();
 const theme = await readFixtureTheme();
 
 const shellSnap = signal<ShellSnapshot>({
-  windowTitle: "Sigo",
-  statusLabel: "Workbench ready",
-  counter: 0,
-  revision: 1,
-  reducedMotion: true,
-  openAtLogin: false,
-  lastExternalUrl: "",
+  window: {
+    windowTitle: "Sigo",
+    statusLabel: "Workbench ready",
+    counter: 0,
+    reducedMotion: true,
+    openAtLogin: false,
+    lastExternalUrl: "",
+  },
   runtimeReady: true,
   automationActive: false,
-  connectionState: phase === "connected" ? "connected" : "reconnecting",
-  environmentId: "local",
-  daemonPid: 1234,
-  terminalFontFamily: "JetBrains Mono",
-  terminalFontSizePx: 13,
-  terminalOptionAsAlt: "false",
-  terminalColorScheme: "theme",
-  terminalCopyOnSelect: false,
-  secureKeyboardEntry: false,
-  secureKeyboardEntryManual: false,
+  connection: {
+    connectionState: phase === "connected" ? "connected" : "reconnecting",
+    environmentId: "local",
+    daemonPid: 1234,
+  },
+  terminal: {
+    terminalFontFamily: "JetBrains Mono",
+    terminalFontSizePx: 13,
+    terminalOptionAsAlt: "false",
+    terminalColorScheme: "theme",
+    terminalCopyOnSelect: false,
+    secureKeyboardEntry: false,
+    secureKeyboardEntryManual: false,
+  },
   panes: [
     {
       paneId: "p1",
@@ -135,19 +140,25 @@ const shellSnap = signal<ShellSnapshot>({
       otherHolder: "",
       viewers: [],
       viewerPresenceLabel: "",
-      scrollbackRowsFromBottom: 0,
-      atBottom: true,
-      historyBoundary: "",
-      searchOpen: false,
-      searchQuery: "",
-      searchCaseSensitive: false,
-      searchMatchTotal: 0,
-      searchActiveIndex: 0,
+      viewport: {
+        scrollbackRowsFromBottom: 0,
+        atBottom: true,
+        historyBoundary: "",
+      },
+      search: {
+        open: false,
+        query: "",
+        caseSensitive: false,
+        matchTotal: 0,
+        activeIndex: 0,
+      },
       fontFamily: "JetBrains Mono",
       fontSizePx: 13,
-      passwordInput: false,
-      keyboardAccess: "input",
-      inputGated: false,
+      input: {
+        passwordInput: false,
+        keyboardAccess: "input",
+        inputGated: false,
+      },
       isRemoteMachine: false,
       kittyPlacementCount: 0,
     },
@@ -177,6 +188,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   activeEnvironmentId: "local",
   activeCoreId: "core-fixture",
   activeSpaceId: "space-1",
+  shownEnvironmentId: null,
   computers: [
     {
       environmentId: "local",
@@ -188,8 +200,10 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
       lastSeenAtMs: null,
       latencyMs: null,
       statusMessage: "",
-      canCreate: true,
-      canRemove: false,
+      permissions: {
+        canCreate: true,
+        canRemove: false,
+      },
       freshness: "fresh",
       spaces: [
         {
@@ -197,12 +211,14 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           coreId: "core-fixture",
           spaceId: "space-1",
           displayName: "sigo",
-          nested: false,
+          worktree: {
+            nested: false,
+            isDefaultBranch: true,
+            linked: false,
+          },
           parentSpaceId: null,
           branch: "main",
-          isDefaultBranch: true,
           behind: null,
-          linked: false,
           highestAgentState: "In progress",
           tabCount: 1,
           terminals: [],
@@ -238,7 +254,6 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   environmentId: "local",
   coreId: "core-fixture",
   version: 1,
-  revision: 1,
   windowTitle: "Sigo",
   theme,
   fullScreen: false,
@@ -252,7 +267,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   focusDirections: [],
   spaces: [{ id: "space-1", name: "sigo", tabCount: 1, active: true, folder: "/Users/dev/sigo" }],
   tabs: [{ id: "tab-1", name: "claude", paneCount: 1, active: true, available: true }],
-  activeTreeJson: "",
+
   stagePanes: [{ paneId: "p1", x: 0, y: 0, width: 960, height: 760, visible: true, zoomed: false }],
   stageDividers: [],
   stageGap: 6,
@@ -267,10 +282,12 @@ const layoutSnap = signal<LayoutShellSnapshot>({
       rows: 36,
       visible: true,
       focused: true,
-      zoomed: false,
-      solo: true,
+      split: {
+        zoomed: false,
+        solo: true,
+        fitLocked: false,
+      },
       exited: false,
-      fitLocked: false,
     },
   ],
   worktreePicker: {
@@ -289,14 +306,11 @@ const layoutSnap = signal<LayoutShellSnapshot>({
     title: "",
     parentTerminalId: "",
     parentTitle: "",
-    agentState: "",
+    agentState: "Idle",
     controlMode: "Observing",
-    fitMode: "auto",
-    boardState: "default",
-    loading: false,
-    exited: false,
-    exitCode: 0,
-    hasExitCode: false,
+    fitMode: "fitted",
+    boardState: "fitted",
+    terminal: { kind: "ready" },
     cols: 80,
     rows: 24,
     menuOpen: false,
@@ -316,8 +330,7 @@ const computerSnap = signal<ComputerSnapshot>({
   actionError: "",
   actionInFlight: false,
   daemonPid: 1234,
-  transportBannerVisible: false,
-  plannedRestartInFlight: false,
+  transport: "normal",
   corePhase: phase,
   coreSocket: "~/.local/state/herdr/core.sock",
   coreSourceKind: "scanned",
@@ -328,14 +341,15 @@ const computerSnap = signal<ComputerSnapshot>({
   degradedCount: 0,
   degradedSummary: "",
   degradedModules: [],
-  openAtLogin: false,
-  loginItemPolicy: "autoFollow",
-  loginItemIssue: "none",
-  startedHidden: false,
+  login: {
+    openAtLogin: false,
+    loginItemPolicy: "autoFollow",
+    loginItemIssue: "none",
+    startedHidden: false,
+  },
   windowOpen: true,
   trayStatus: phase === "connected" ? "Online" : "Offline",
   directoryEventCount: 1,
-  revision: 1,
 });
 
 mount(() => (
@@ -347,7 +361,7 @@ mount(() => (
   >
     {() => (
       <DesktopShell
-        snapshot={shellSnap}
+        snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}

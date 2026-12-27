@@ -6,4 +6,4 @@ export * from "./core-schemas.ts";
 export * from "./migration-schemas.ts";
 export * from "./model-readiness-schemas.ts";
 export * from "./stream-schemas.ts";
-export * from "./task-wire-schemas.ts";
+export * from "./decision-wire-schemas.ts";

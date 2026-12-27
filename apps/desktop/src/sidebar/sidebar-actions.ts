@@ -1,3 +1,4 @@
+import type { LayoutCommand } from "sigo-native";
 import {
   SigoAccount,
   SigoComputers,
@@ -15,6 +16,7 @@ import {
 
 import { openInFinder } from "../files/local-file-actions.ts";
 import { decideApproval, type OperationApprovalDecision } from "../inbox/index.ts";
+import { type LendActions, nativeLendActions } from "../lending/index.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
 import { copyText, openLink, toast, toastFailure } from "../ui/index.ts";
@@ -33,7 +35,7 @@ export type InboxMark =
   | "mute"
   | "unmute";
 
-export interface SidebarActions {
+export interface SidebarActions extends LendActions {
   /** Goes to what an Inbox item is about: a terminal, or the page of the Bot that asks. */
   readonly openTarget: (target: InboxTargetVm) => void;
   readonly markAgent: (target: TerminalTargetVm, mark: InboxMark) => void;
@@ -72,6 +74,11 @@ export interface SidebarActions {
   readonly selectPage: (tabId: string) => void;
   /** Opens or folds a Computer, until the person changes it again. */
   readonly setComputerOpen: (environmentId: string, open: boolean) => void;
+  /** Opens or folds a Remote machine, until the person changes it again. */
+  readonly setMachineOpen: (environmentId: string, machineId: string, open: boolean) => void;
+  /** Lists one Computer, until the person goes to a Space of another. */
+  readonly showComputer: (environmentId: string) => void;
+  readonly showAllComputers: () => void;
   readonly hideBot: (botId: string) => void;
   readonly showHiddenBots: () => void;
   /** Rejects with what to do when the Bot is still there. */
@@ -97,11 +104,12 @@ function refused(title: string) {
 const spaceFailed = refused("Could not open this Space");
 const targetFailed = {
   terminal: refused("Could not open the terminal"),
-  botTask: refused("Could not open the Bot"),
+  botConversation: refused("Could not open the Bot"),
+  localTask: refused("Could not open the Task"),
 } as const satisfies Readonly<Record<InboxTargetVm["kind"], unknown>>;
 
-function layout(intent: Readonly<Record<string, unknown>>) {
-  return SigoLayout.dispatch(JSON.stringify(intent));
+function layout(intent: LayoutCommand) {
+  return SigoLayout.dispatch(intent);
 }
 
 /** Ends agents. One that is gone already counts as deleted. */
@@ -120,6 +128,7 @@ async function deleteAgents(agents: readonly TerminalTargetVm[]): Promise<void> 
 
 /** What each row of the sidebar does, through the native controllers. */
 export const nativeSidebarActions: SidebarActions = {
+  ...nativeLendActions,
   openTarget: (target) => void SigoInbox.openEntry(target).catch(targetFailed[target.kind]),
   markAgent: (target, mark) =>
     void SigoInbox.markTerminal(target, mark).catch(refused("Could not save this")),
@@ -187,6 +196,10 @@ export const nativeSidebarActions: SidebarActions = {
       toastFailure("Could not open this page. Try again."),
     ),
   setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
+  setMachineOpen: (environmentId, machineId, open) =>
+    SigoSidebarChrome.setMachineOpen(environmentId, machineId, open),
+  showComputer: (environmentId) => SigoSidebarChrome.showComputer(environmentId),
+  showAllComputers: () => SigoSidebarChrome.showAllComputers(),
   hideBot: (botId) => SigoSidebarChrome.hideBot(botId),
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   deleteBot: (environmentId, botId) => SigoInbox.deleteBot(environmentId, botId),

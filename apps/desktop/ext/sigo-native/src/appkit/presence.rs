@@ -15,16 +15,16 @@ use nsh_platform_macos::objc2_foundation::{
 };
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
 use objc2_core_graphics::CGSessionCopyCurrentDictionary;
-use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio::sync::watch;
 
 use crate::appkit::idle::system_idle_seconds;
-use crate::power::PowerEventStream;
-use crate::presence::{PresenceSample, PresenceSources, ScreenLockEvent};
+use sigo_environment_client::PowerEventStream;
+use sigo_terminal_client::{PresenceSample, PresenceSources, ScreenLockEvent};
 
 /// Connects the presence watch to this Mac. A test that scripts the idle time also gets no lock
 /// signal, so the state of the Mac running it cannot change the result.
 pub(crate) fn system_sources(power: PowerEventStream) -> PresenceSources {
-    let (tx, screen_lock) = mpsc::unbounded_channel();
+    let (tx, screen_lock) = watch::channel(None);
     #[cfg(feature = "automation")]
     let scripted = crate::appkit::idle::scripted_idle_seconds().is_some();
     #[cfg(not(feature = "automation"))]
@@ -55,8 +55,8 @@ fn screen_is_locked() -> bool {
         .is_some_and(|locked| locked.as_bool())
 }
 
-/// Sends every screen lock and unlock of this login session to `tx` for the process lifetime.
-fn observe_screen_lock(tx: UnboundedSender<ScreenLockEvent>) {
+/// Publishes the latest screen state for this login session without blocking AppKit.
+fn observe_screen_lock(tx: watch::Sender<Option<ScreenLockEvent>>) {
     DispatchQueue::main().exec_async(move || {
         if let Some(mtm) = MainThreadMarker::new() {
             add_screen_lock_observer(mtm, tx);
@@ -65,7 +65,7 @@ fn observe_screen_lock(tx: UnboundedSender<ScreenLockEvent>) {
 }
 
 struct ObserverIvars {
-    tx: UnboundedSender<ScreenLockEvent>,
+    tx: watch::Sender<Option<ScreenLockEvent>>,
 }
 
 define_class!(
@@ -81,17 +81,17 @@ define_class!(
     impl ScreenLockObserver {
         #[unsafe(method(screenLocked:))]
         fn screen_locked(&self, _notification: &NSNotification) {
-            let _ = self.ivars().tx.send(ScreenLockEvent::Locked);
+            self.ivars().tx.send_replace(Some(ScreenLockEvent::Locked));
         }
 
         #[unsafe(method(screenUnlocked:))]
         fn screen_unlocked(&self, _notification: &NSNotification) {
-            let _ = self.ivars().tx.send(ScreenLockEvent::Unlocked);
+            self.ivars().tx.send_replace(Some(ScreenLockEvent::Unlocked));
         }
     }
 );
 
-fn add_screen_lock_observer(mtm: MainThreadMarker, tx: UnboundedSender<ScreenLockEvent>) {
+fn add_screen_lock_observer(mtm: MainThreadMarker, tx: watch::Sender<Option<ScreenLockEvent>>) {
     let observer = ScreenLockObserver::alloc(mtm).set_ivars(ObserverIvars { tx });
     // SAFETY: `NSObject`'s designated initializer.
     let observer: Retained<ScreenLockObserver> = unsafe { msg_send![super(observer), init] };

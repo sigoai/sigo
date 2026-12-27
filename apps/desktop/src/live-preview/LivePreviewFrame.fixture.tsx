@@ -46,8 +46,7 @@ function vm(state: LivePreviewState): LivePreviewWindowVm {
     bot: "Sentry on-call",
     state,
     hasWords: true,
-    canGoBack: true,
-    canGoForward: false,
+    history: { canGoBack: true, canGoForward: false },
     hasTerminal: true,
   };
 }

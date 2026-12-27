@@ -3,6 +3,7 @@ use super::{
     IDENTITY_MISMATCH_WHY, MachineState, MachineTargetConnectionState, MachineView,
     ProjectedTerminal, TrackedMachine,
 };
+use sigo_types::id::CoreId;
 
 pub(super) fn normalize_machine_state(
     state: &MachineState,
@@ -30,15 +31,18 @@ pub(super) fn reconcile_host_machines(
     machine_terms_by_name: &mut HashMap<String, Vec<ProjectedTerminal>>,
     now: i64,
 ) {
-    let mut grouped_by_id: BTreeMap<String, Vec<&MachineView>> = BTreeMap::new();
+    let mut grouped_by_id: BTreeMap<CoreId, Vec<&MachineView>> = BTreeMap::new();
     let mut mismatched_names: HashSet<String> = HashSet::new();
 
     for machine in incoming {
         if machine.name.is_empty() || machine.name.contains('/') || machine.id.is_empty() {
             continue;
         }
+        let Ok(id) = machine.id.parse::<CoreId>() else {
+            continue;
+        };
         if let Some(bound_id) = host.name_bindings.get(&machine.name).cloned()
-            && bound_id != machine.id
+            && bound_id != id
         {
             // Permanent identity verification failed: lock old target as `identity_mismatch`,
             // block `machine.name`, and never bind or mix terminals from the impostor core.
@@ -52,17 +56,14 @@ pub(super) fn reconcile_host_machines(
                 existing.since_ms = existing.since_ms.or(Some(now));
                 existing.why = Some(IDENTITY_MISMATCH_WHY.to_owned());
                 existing.expected_id = Some(bound_id);
-                existing.actual_id = Some(machine.id.clone());
+                existing.actual_id = Some(id.clone());
             }
             continue;
         }
-        grouped_by_id
-            .entry(machine.id.clone())
-            .or_default()
-            .push(machine);
+        grouped_by_id.entry(id).or_default().push(machine);
     }
 
-    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_ids: HashSet<CoreId> = HashSet::new();
     for (id, entries) in grouped_by_id {
         seen_ids.insert(id.clone());
         let Some(chosen) = entries
@@ -153,7 +154,7 @@ pub(super) fn reconcile_host_machines(
     }
 
     // Prune removed non-locked machines while keeping identity-locked targets visible.
-    let to_remove: Vec<String> = host
+    let to_remove: Vec<CoreId> = host
         .tracked_machines
         .iter()
         .filter(|(id, record)| !seen_ids.contains(*id) && !record.identity_locked)
@@ -172,6 +173,48 @@ pub(super) fn reconcile_host_machines(
     }
 }
 
-pub(crate) fn project_core_terminal(term: &CoreTerminal) -> ProjectedTerminal {
+pub(crate) fn project_core_terminal(term: &CoreTerminal) -> Option<ProjectedTerminal> {
     crate::terminal_directory::project_terminal(term)
+}
+
+impl TrackedMachine {
+    pub(super) fn to_projected_machine(&self) -> super::ProjectedMachineTarget {
+        super::ProjectedMachineTarget {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            state: if self.identity_locked {
+                "identity_mismatch".to_owned()
+            } else {
+                self.raw_state.clone()
+            },
+            raw_state: Some(self.raw_state.clone()),
+            since_ms: self.since_ms,
+            why: self.why.clone(),
+            host: self.host.clone(),
+            version: self.version.clone(),
+            generation: Some(self.generation),
+            last_synced_at_ms: self.last_synced_at_ms,
+            expected_id: self.expected_id.clone(),
+            actual_id: self.actual_id.clone(),
+        }
+    }
+
+    pub(super) fn to_machine_status(&self, source_core_id: &CoreId) -> super::MachineTargetStatus {
+        super::MachineTargetStatus {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            source_core_id: source_core_id.clone(),
+            state: self.state,
+            raw_state: Some(self.raw_state.clone()),
+            freshness: self.freshness,
+            since_ms: self.since_ms,
+            why: self.why.clone(),
+            host: self.host.clone(),
+            version: self.version.clone(),
+            generation: Some(self.generation),
+            last_synced_at_ms: self.last_synced_at_ms,
+            expected_id: self.expected_id.clone(),
+            actual_id: self.actual_id.clone(),
+        }
+    }
 }

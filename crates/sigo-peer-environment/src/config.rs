@@ -20,6 +20,7 @@ pub struct Config {
     pub features: Vec<String>,
     pub workbench_origin: String,
     pub allow_remote_writes: bool,
+    pub(crate) remote_updater: Option<crate::RemoteUpdater>,
     pub tasks: TaskTracker,
     pub shutdown: CancellationToken,
     pub clock: Arc<dyn Clock>,
@@ -33,6 +34,7 @@ impl Config {
             features: Vec::new(),
             workbench_origin: String::new(),
             allow_remote_writes: false,
+            remote_updater: None,
             tasks,
             shutdown: CancellationToken::new(),
             clock: Arc::new(SystemClock),
@@ -56,6 +58,11 @@ impl Config {
 
     pub fn with_allow_remote_writes(mut self, allow: bool) -> Self {
         self.allow_remote_writes = allow;
+        self
+    }
+
+    pub fn with_remote_updater(mut self, updater: Option<crate::RemoteUpdater>) -> Self {
+        self.remote_updater = updater;
         self
     }
 

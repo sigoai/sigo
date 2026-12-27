@@ -16,8 +16,6 @@ import {
   currentEpochMs,
   describeToken,
   formatShortDate,
-  parseCreatedTokenJson,
-  parseTokenListJson,
   type PersonalAccessTokenSummaryData,
 } from "./access-tokens-helpers.ts";
 import {
@@ -103,7 +101,11 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
     try {
       const list = props.onListTokens
         ? await props.onListTokens()
-        : parseTokenListJson(await SigoAccount.listPersonalAccessTokens());
+        : (await SigoAccount.listPersonalAccessTokens()).map((token) => ({
+            ...token,
+            expiresAt: token.expiresAt ?? null,
+            lastUsedAt: token.lastUsedAt ?? null,
+          }));
       if (disposed || !loadCounter.isCurrent(gen)) return;
       referenceNowMs.set(currentEpochMs());
       tokens.set(list);
@@ -158,9 +160,10 @@ export function AccessTokensSettingsPage(props: AccessTokensSettingsPageProps) {
     const accountId = props.account?.().accountId;
     try {
       const days = expiryDays();
-      const created = props.onCreateToken
+      const result = props.onCreateToken
         ? await props.onCreateToken(trimmed, days)
-        : parseCreatedTokenJson(await SigoAccount.createPersonalAccessToken(trimmed, days ?? 0));
+        : await SigoAccount.createPersonalAccessToken(trimmed, days ?? 0);
+      const created = { ...result, expiresAt: result.expiresAt ?? null };
       if (disposed || !signedIn() || props.account?.().accountId !== accountId) return;
       nameDraft.set("");
       inlineView.set({ kind: "created", token: created });

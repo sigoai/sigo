@@ -1,96 +1,97 @@
 //! Shared test-only Host daemon state construction.
 
-use std::path::Path;
-use std::sync::Arc;
-
+use crate::rpc_router::DaemonRouter;
+use crate::rpc_server::HostRuntime;
+use crate::streams::TerminalStreamManager;
 use sigo_access::{
     AccessManager, AccessPolicy, Config, DeviceId, OfflineAccess, TicketRedemptionOutcome,
 };
-use sigo_host_core::SupervisionRegistry;
-use sigo_protocol::environment::v1::CoreSourceKind;
+use sigo_host_state::SupervisionRegistry;
+use sigo_runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
+use sigo_types::id::EnvironmentId;
+use std::path::Path;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::access_ports::daemon_access;
-use crate::core_probe::CoreConfig;
-use crate::relay_link::RelayState;
-use crate::rpc_router::DaemonWiring;
-use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
-use crate::streams::TerminalStreamManager;
+pub(crate) const TEST_PID: u32 = 4242;
 
-pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
-    let core_config = CoreConfig {
-        source: CoreSourceKind::Scanned,
-        sockets: vec![],
-    };
-    let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config);
-    let access = daemon_access(state_dir);
-    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-        "env-test".to_owned(),
+/// The same service assembly as startup, with an isolated socket-free test host.
+pub(crate) fn test_router(
+    state_dir: &Path,
+    environment_id: &EnvironmentId,
+    streams: &TerminalStreamManager,
+    supervision: SupervisionRegistry,
+    features: &[&str],
+    allow_remote_writes: bool,
+    explainer_outbox: Option<sigo_explainers::ExplainerOutbox>,
+) -> DaemonRouter {
+    let tasks = TaskTracker::new();
+    let shutdown = CancellationToken::new();
+    let access = crate::access_ports::daemon_access(state_dir);
+    let inbox = crate::inbox_wiring::wire_inbox_default(
+        environment_id.clone(),
+        "This computer".to_owned(),
         state_dir,
-        &streams,
-        SupervisionRegistry::new(),
+        streams,
+        supervision.clone(),
         sigo_inbox::DEFAULT_SNOOZE_MS,
         access.clone(),
-        tokio::sync::watch::channel(false).1,
-        TaskTracker::new(),
+        shutdown.clone(),
+        tasks.clone(),
+        None,
     );
-    let agents = inbox_stack.agents;
-    let inbox = inbox_stack.inbox;
-    let notifications = inbox_stack.notifications;
-    let operation_approvals = inbox_stack.operation_approvals;
-    let wb_config = crate::workbench_wiring::workbench_config(
-        state_dir,
-        &streams,
-        &agents,
-        TaskTracker::new(),
-        false,
+    let runtime = RuntimeSupervisor::new(
+        RuntimeSupervisorConfig::from_env(state_dir.to_owned(), environment_id.clone()),
+        supervision.clone(),
     );
-    let (layout, terminal_directory, worktree) =
-        crate::workbench_wiring::build_managers(wb_config, &streams);
-    let files =
-        crate::files_wiring::new_files_manager(&streams, &agents, "env-test", TaskTracker::new());
-    Arc::new(DaemonWiring {
-        state_dir: state_dir.to_path_buf(),
-        app_version: "0.1.0-test".to_owned(),
-        host: "cli".to_owned(),
-        pid: 1,
-        started_at_ms: 1000,
-        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-        features: vec!["files".to_owned()],
-        workbench_origin: "http://127.0.0.1:1".to_owned(),
-        relay_state: RelayState::new(),
-        supervision: SupervisionRegistry::new(),
+    let host = HostRuntime {
+        state_dir: state_dir.to_owned(),
+        relay_state: sigo_relay_host::RelayState::new(),
+        supervision,
         access,
-        files,
+        inbox: inbox.inbox.clone(),
+        runtime,
+        explainer_outbox,
+    };
+    let peer = sigo_peer_environment::Config::new(state_dir, tasks)
+        .with_app_version("0.1.0")
+        .with_features(features.iter().map(ToString::to_string).collect())
+        .with_workbench_origin("http://127.0.0.1:1")
+        .with_allow_remote_writes(allow_remote_writes)
+        .with_shutdown(shutdown.clone());
+    let holder = sigo_store::HolderRecord {
+        host: "cli".into(),
+        pid: TEST_PID,
+        started_at: 1_700_000_000_000,
+    };
+    let environment = crate::daemon::environment_dependencies(
+        &host,
         streams,
-        agents,
-        inbox,
-        operation_approvals,
-        notifications,
-        layout,
-        terminal_directory,
-        worktree,
-        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
-        runtime: RuntimeSupervisor::new(
-            RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),
-            SupervisionRegistry::new(),
-        ),
-        restart_tx: None,
-        allow_remote_writes: false,
-        claude_home: sigo_conversations::resolve_claude_home(),
-        explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-        follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
-    })
+        &inbox,
+        &holder,
+        &peer,
+        sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
+        None,
+    );
+    DaemonRouter::assemble(
+        host,
+        streams,
+        &inbox,
+        environment_id.clone(),
+        environment,
+        peer,
+        crate::new_workspace_replica_manager(state_dir, None, &shutdown),
+    )
 }
 
 /// Trusts one device for a test whose subject is not New-device approval, which is on by default.
-pub(crate) fn trust_device(state_dir: &Path, access: &AccessManager, device_id: &DeviceId) {
+pub(crate) async fn trust_device(state_dir: &Path, access: &AccessManager, device_id: &DeviceId) {
     OfflineAccess::new(Config::new(state_dir))
         .set_policy(AccessPolicy::Trust)
         .unwrap();
-    let ticket = access.issue_add_device_code().unwrap().code;
+    let ticket = access.issue_add_device_code().await.unwrap().code;
     assert_eq!(
-        access.redeem_channel_ticket(device_id, &ticket, None),
+        access.redeem_channel_ticket(device_id, &ticket, None).await,
         TicketRedemptionOutcome::Trusted
     );
 }

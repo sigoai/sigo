@@ -1,5 +1,5 @@
 name: Connector probe
-# Reads the sign-in metadata of every connector in the catalog (ADR-0107), so maintainers learn that a service moved
+# Reads the sign-in metadata of every connector in the catalog (ADR-0110), so maintainers learn that a service moved
 # or closed its registration before people do. It holds no credentials and gates nothing: no commit, merge or release
 # waits for it. A manual run probes the catalog of the chosen branch.
 on:

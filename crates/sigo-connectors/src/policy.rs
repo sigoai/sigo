@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sigo_types::id::{BotId, ConnectionId};
 
 use crate::mcp_manifest::{canonical_json, sha256_hex};
 
@@ -41,7 +42,7 @@ impl GrantLevel {
     }
 }
 
-/// What a tool may do (ADR-0107).
+/// What a tool may do (ADR-0110).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolEffect {
     Read,
@@ -95,8 +96,8 @@ impl ConnectionStatus {
 
 pub(crate) struct PolicyInput<'a> {
     pub conversation: ConversationKind,
-    pub bot_id: &'a str,
-    pub connection_id: &'a str,
+    pub bot_id: &'a BotId,
+    pub connection_id: &'a ConnectionId,
     pub status: ConnectionStatus,
     /// Name of the connector in Sigo's or the owner's words. The connection's own name is outside
     /// text.
@@ -117,7 +118,7 @@ pub(crate) enum PolicyDecision {
         reason: String,
     },
     ParkForDecision {
-        rule_id: &'static str,
+        rule_code: &'static str,
         intent_hash: String,
         detail: String,
     },
@@ -182,7 +183,7 @@ fn evaluate_for_owner(input: &PolicyInput<'_>) -> PolicyDecision {
             return PolicyDecision::Allow;
         }
         return PolicyDecision::ParkForDecision {
-            rule_id: "secret_read",
+            rule_code: "secret_read",
             intent_hash: compute_intent_hash(&json!({
                 "gate": "connector_secret_read",
                 "botId": input.bot_id,
@@ -213,7 +214,7 @@ fn evaluate_for_owner(input: &PolicyInput<'_>) -> PolicyDecision {
         }
         if input.tainted {
             return PolicyDecision::ParkForDecision {
-                rule_id: "tainted_write",
+                rule_code: "tainted_write",
                 intent_hash: compute_intent_hash(&json!({
                     "gate": "connector_tainted_write",
                     "botId": input.bot_id,
@@ -232,7 +233,7 @@ fn evaluate_for_owner(input: &PolicyInput<'_>) -> PolicyDecision {
         return PolicyDecision::Allow;
     }
     PolicyDecision::ParkForDecision {
-        rule_id: "external_send",
+        rule_code: "external_send",
         intent_hash: compute_intent_hash(&json!({
             "gate": "connector_external_send",
             "botId": input.bot_id,

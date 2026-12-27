@@ -22,7 +22,7 @@ const MARKS: Readonly<Record<string, ImageAsset>> = {
  * URL, and a service without a mark here, gets the plug.
  */
 export function ConnectorMark(props: {
-  readonly mark: string | undefined;
+  readonly mark: string | null | undefined;
   /** Its computer is offline. */
   readonly quiet?: boolean;
 }) {

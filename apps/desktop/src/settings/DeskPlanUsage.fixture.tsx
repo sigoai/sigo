@@ -2,6 +2,7 @@ import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -53,7 +54,7 @@ mount(() => (
           activeSection={() => "plan"}
           onSelectSection={() => {}}
           theme={theme}
-          snapshot={shellSnap}
+          snapshot={fixtureShellSignals(shellSnap)}
           layout={layoutSnap}
           account={accountSnap}
           computerSnapshot={computerSnap}

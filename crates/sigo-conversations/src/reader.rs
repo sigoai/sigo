@@ -1,22 +1,27 @@
 //! What the files of an agent say about the conversation in its terminal (ADR-0102). Everything here blocks.
 
+use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sigo_protocol::chat::v1::{ChatDetail, ChatStep};
+use crate::chat::{ChatDetail, ChatStep};
 
 use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
 use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
 use crate::log::{Change, Line, LineParser, Log};
+use crate::look::{Look, same_words};
 use crate::model::{Entry, PermissionEntry, ToolCallEntry, ToolKind};
+use crate::record::{AttemptRecord, record};
 
 const UNREADABLE: &str = "Sigo could not read this conversation.";
 /// A turn longer than this shows from its middle on.
 const LONGEST_TURN: u64 = 32 * 1024 * 1024;
+/// A Bot checks an Attempt that can be many turns long.
+const LONGEST_RECORD: u64 = 128 * 1024 * 1024;
 /// How far a permission report and the state core has may be apart to be about the same request.
 const SAME_REQUEST_MS: i64 = 30_000;
 
@@ -38,12 +43,12 @@ pub(crate) struct Reader {
 }
 
 struct Open {
-    id: String,
+    id: CliSessionId,
     started_at: i64,
     log: Log,
     permission: Option<PermissionReport>,
     list_subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
-    subagents: HashMap<String, Log>,
+    subagents: HashMap<ProviderToolId, Log>,
     seed: Seed,
     watch: Vec<PathBuf>,
 }
@@ -67,8 +72,12 @@ impl Reader {
     }
 
     /// Finds the conversation and reads what is new in it. An error is one sentence that says why it cannot be read.
-    pub(crate) fn read(&mut self, terminal: &TerminalFacts) -> Result<(), &'static str> {
-        let found = match (self.adapter.find)(terminal, &self.paths) {
+    pub(crate) fn read(
+        &mut self,
+        terminal: &TerminalFacts,
+        stops: &tokio_util::sync::CancellationToken,
+    ) -> Result<(), &'static str> {
+        let found = match (self.adapter.find)(terminal, &self.paths, stops) {
             Found::Open(found) => *found,
             Found::NotStarted => {
                 self.close();
@@ -76,7 +85,7 @@ impl Reader {
             }
             Found::Unreadable(why) => {
                 self.close();
-                return Err(why);
+                return Err(why.text());
             }
         };
         match &mut self.open {
@@ -150,8 +159,8 @@ impl Reader {
     }
 
     /// Empty before the first message.
-    pub(crate) fn conversation(&self) -> &str {
-        self.open.as_ref().map_or("", |open| &open.id)
+    pub(crate) fn conversation(&self) -> Option<CliSessionId> {
+        self.open.as_ref().map(|open| open.id.clone())
     }
 
     pub(crate) fn transcript(&self) -> Option<&Path> {
@@ -160,6 +169,33 @@ impl Reader {
 
     pub(crate) fn watch(&self) -> &[PathBuf] {
         self.open.as_ref().map_or(&[], |open| &open.watch)
+    }
+
+    /// What the agent did since `since`. `None` without a conversation.
+    pub(crate) fn record(&mut self, since: i64) -> Option<AttemptRecord> {
+        let open = self.open.as_mut()?;
+        let reaches = |entries: &[Entry]| {
+            let mut times = entries.iter().map(Entry::at_ms);
+            times.find(|at| *at > 0).is_some_and(|at| at < since)
+        };
+        let mut grew = false;
+        while !reaches(open.log.entries())
+            && open.log.span() < LONGEST_RECORD
+            && open.log.grow().unwrap_or(false)
+        {
+            grew = true;
+        }
+        if grew {
+            open.read_subagents();
+            self.version += 1;
+        }
+        let nested = open.nested();
+        let mut transcripts = vec![open.log.entries()];
+        transcripts.extend(nested.values().copied());
+        Some(AttemptRecord {
+            cut_off: open.log.start() > 0 && !reaches(open.log.entries()),
+            ..record(&transcripts, since)
+        })
     }
 
     /// Whether the transcript has more before the rows of [`Reader::fold`].
@@ -183,7 +219,10 @@ impl Reader {
         if open.log.start() > 0
             && let Some(first) =
                 first_turn(open.log.entries()).and_then(|at| open.log.entries().get(at))
-            && let Some(at) = folded.rows.iter().position(|row| row.id == first.id())
+            && let Some(at) = folded
+                .rows
+                .iter()
+                .position(|row| row.id.as_str() == first.id())
         {
             folded.rows.drain(..at);
         }
@@ -193,20 +232,28 @@ impl Reader {
     pub(crate) fn detail(
         &self,
         id: &str,
-        groups: &HashMap<String, Vec<ChatStep>>,
+        groups: &HashMap<sigo_types::id::ChatRowId, Vec<ChatStep>>,
     ) -> Option<ChatDetail> {
         let open = self.open.as_ref()?;
         crate::detail::detail(id, open.log.entries(), &open.nested(), groups)
             .or_else(|| crate::detail::detail(id, &open.seed.background, &HashMap::new(), groups))
     }
 
-    /// What the hook wrote about the request the agent waits on now.
-    pub(crate) fn report(&self, terminal: &TerminalFacts) -> Option<PermissionEntry> {
+    /// What the hook wrote about the request the agent waits on now. The dialog shows a moment before core knows that
+    /// the agent waits, so a report of the command on the screen is taken whatever core says.
+    pub(crate) fn report(&self, terminal: &TerminalFacts, look: &Look) -> Option<PermissionEntry> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
         let entry = (report.read)(&report.path, &open.id)?;
         let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
-        (terminal.blocked() && (near || entry.question == terminal.blocked_msg)).then_some(entry)
+        let waits = terminal.blocked() && (near || entry.question == terminal.blocked_msg);
+        let shows = match (look, &entry.command) {
+            (Look::List(list), Some(command)) => {
+                !list.command.is_empty() && !list.cut && same_words(&list.command, command)
+            }
+            _ => false,
+        };
+        (waits || shows).then_some(entry)
     }
 
     pub(crate) fn before(&self) -> Option<Before> {
@@ -218,9 +265,9 @@ impl Reader {
         })
     }
 
-    pub(crate) fn plant(&mut self, conversation: &str, seed: Seed) {
+    pub(crate) fn plant(&mut self, conversation: &CliSessionId, seed: Seed) {
         if let Some(open) = &mut self.open
-            && open.id == conversation
+            && &open.id == conversation
         {
             open.seed = seed;
             self.version += 1;
@@ -229,7 +276,7 @@ impl Reader {
 }
 
 impl Open {
-    fn nested(&self) -> HashMap<String, &[Entry]> {
+    fn nested(&self) -> HashMap<ProviderToolId, &[Entry]> {
         self.subagents
             .iter()
             .map(|(id, log)| (id.clone(), log.entries()))
@@ -281,7 +328,7 @@ impl Before {
         let Ok(file) = File::open(&self.path) else {
             return seed;
         };
-        let mut calls: HashMap<String, ToolCallEntry> = HashMap::new();
+        let mut calls: HashMap<ProviderToolId, ToolCallEntry> = HashMap::new();
         for line in BufReader::new(file.take(self.until)).split(b'\n') {
             let Ok(line) = line else { break };
             let Line::Entries { entries, .. } =

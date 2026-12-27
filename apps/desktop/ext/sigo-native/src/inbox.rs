@@ -1,75 +1,223 @@
-//! Safe Inbox and agent-attention controller for `sigo-native` (ADR-0007, ADR-0087, DP-058,
-//! SIGO-1056).
-//!
-//! Exposed to TSX as the `SigoInbox` `#[module]`. Zero `unsafe` code and
-//! zero `sigo-protocol` types appear here.
+//! Native adapters for the shell client's Inbox actions (ADR-0007, ADR-0087, DP-058).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-use nsh_core::prelude::JsObject;
-use serde::{Deserialize, Serialize};
-use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkTarget};
-use sigo_layout_client::AgentState as LayoutAgentState;
-use sigo_shell_client::{
-    BotTaskTarget, InboxTarget, TerminalTarget, WorkbenchProjection, bot_route, shown_agent_state,
-};
-use tokio::sync::watch;
-
-use crate::add_phone::PairingHost;
-use crate::computers::ComputersManager;
-use crate::handoff::HandoffStateVm;
-use crate::layout::{
-    LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget, PEEK_PANE_ID,
-};
-use crate::projection::{InboxTargetVm, ShellProjectionController};
+use crate::bindings::inbox::lending::{LendOutcome, LendableVm};
+pub use crate::bindings::inbox::snapshot::{InboxDeviceApproval, InboxJumpResultVm};
+use crate::computers::{ComputersManager, resolve_device_label_name};
+use crate::layout::{LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget};
+use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
+use sigo_daemon_client::LocalHost;
+use sigo_environment_client::{EnvironmentClient, EnvironmentClientError, ReachableComputer};
+use sigo_shell_client::{
+    HandoffSnapshot, InboxTarget, TerminalTarget, WorkbenchProjection,
+    inbox_actions::{
+        InboxActions, InboxPort, Layout, LocalApprovalHost, Peek, ReviewedDevice, SeenSources,
+    },
+};
+use sigo_types::{
+    BoxFuture,
+    id::{BotId, DeviceId, EnvironmentId, OperationId, PaneId, TaskId, TerminalId},
+};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::sync::watch;
 
-/// Outcome returned when jumping to an Inbox entry or clicking `Next`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct InboxJumpResultVm {
-    /// What opened, or `None` when nothing was waiting.
-    pub target: Option<InboxTargetVm>,
-    /// Pane that took focus. Empty for a Bot task.
-    pub pane_id: String,
-    pub is_peek: bool,
-}
-
-/// The turn of each terminal whose read state is settled, so viewing it again changes nothing.
-type SettledTurns = BTreeMap<TerminalTarget, u64>;
-
-struct InboxControllerInner {
+#[derive(Clone)]
+struct DesktopPort {
     workbench: WorkbenchManager,
     layout: LayoutController,
     computers: ComputersManager,
     web_surface: WebSurfaceController,
     projection: ShellProjectionController,
-    settled_turns: Mutex<SettledTurns>,
 }
 
-#[derive(Clone, JsObject)]
-pub struct InboxDeviceApproval {
-    pub environment_id: String,
-    pub device_id: String,
-    pub name: String,
-    pub code: String,
-    pub expires_at_ms: i64,
+const LOCAL_APPROVAL_TIMEOUT: Duration = Duration::from_secs(3);
+
+struct ApprovalHost(LocalHost);
+
+impl LocalApprovalHost for ApprovalHost {
+    type Error = ShellError;
+
+    fn identity(&self) -> BoxFuture<'_, Result<EnvironmentId, ShellError>> {
+        Box::pin(async move {
+            self.0
+                .client
+                .local_computer_identity(LOCAL_APPROVAL_TIMEOUT)
+                .await
+                .map(|identity| identity.id)
+                .map_err(|error| ShellError::Workbench(error.to_string()))
+        })
+    }
+
+    fn approve(&self, approval: ReviewedDevice) -> BoxFuture<'_, Result<bool, ShellError>> {
+        Box::pin(async move {
+            self.0
+                .client
+                .approve_reviewed_device(
+                    &approval.device_id,
+                    approval.code,
+                    approval.expires_at_ms,
+                    LOCAL_APPROVAL_TIMEOUT,
+                )
+                .await
+                .map_err(|error| ShellError::Workbench(error.to_string()))
+        })
+    }
 }
 
-/// Opens and marks Inbox items on the Computer they belong to (`DP-058`, SIGO-1056). The items
-/// themselves are in the workbench projection, which the window reads as well.
+impl InboxPort for DesktopPort {
+    type Error = ShellError;
+    type Host = ApprovalHost;
+
+    fn projection(&self) -> &WorkbenchProjection {
+        self.projection.workbench()
+    }
+
+    fn computers(&self) -> &sigo_shell_client::computers::ComputersManager {
+        &self.computers.client
+    }
+
+    fn local_environment(&self) -> Option<EnvironmentClient> {
+        self.workbench.local_environment()
+    }
+
+    fn state_dir(&self) -> PathBuf {
+        self.workbench.state_dir()
+    }
+
+    fn connect_local<'a>(
+        &'a self,
+        path: &'a Path,
+    ) -> BoxFuture<'a, Result<ApprovalHost, ShellError>> {
+        Box::pin(async move {
+            LocalHost::connect(path)
+                .await
+                .map(ApprovalHost)
+                .map_err(|error| ShellError::Workbench(error.to_string()))
+        })
+    }
+
+    fn layout(&self) -> Layout {
+        project_layout(&self.layout.snapshot())
+    }
+
+    fn dispatch(&self, intent: LayoutShellIntent) -> BoxFuture<'_, Result<Layout, ShellError>> {
+        Box::pin(async move {
+            let next = self.layout.dispatch_intent_async(intent).await?;
+            Ok(project_layout(&next))
+        })
+    }
+
+    fn focus(&self, pane_id: &PaneId) {
+        self.workbench.focus_pane_if_present(pane_id);
+        let _ = self.workbench.sync_store_snapshot();
+    }
+
+    fn begin_navigation(&self) -> u64 {
+        self.web_surface.begin_workbench_navigation()
+    }
+
+    fn complete_navigation(&self, epoch: u64) {
+        self.web_surface.complete_workbench_navigation(epoch);
+    }
+
+    fn show_bot(&self, bot: &BotId, route: &str, title: Option<String>) {
+        let _ = self
+            .web_surface
+            .open_tab(format!("bot:{bot}").parse().ok(), route, title);
+    }
+
+    fn show_local_task(&self, task: &TaskId, route: &str, title: Option<String>) {
+        let _ = self
+            .web_surface
+            .open_tab(format!("task:{task}").parse().ok(), route, title);
+    }
+
+    fn close_bot(&self, bot: &BotId) {
+        self.web_surface.close_bot_pages(bot);
+    }
+
+    fn end_placed<'a>(
+        &'a self,
+        place: LayoutTarget,
+        terminal: &'a TerminalId,
+    ) -> BoxFuture<'a, Result<bool, Self::Error>> {
+        Box::pin(self.layout.end_placed_terminal(place, terminal))
+    }
+
+    fn reachable<'a>(
+        &'a self,
+        environment: &'a EnvironmentId,
+    ) -> BoxFuture<'a, Result<ReachableComputer, Self::Error>> {
+        Box::pin(self.layout.reachable_computer(environment))
+    }
+
+    fn environment_error(&self, computer: &str, error: EnvironmentClientError) -> ShellError {
+        ShellError::from_environment(computer, error)
+    }
+}
+
+fn project_layout(layout: &LayoutShellSnapshot) -> Layout {
+    let target = |terminal: &TerminalId| {
+        Some(TerminalTarget {
+            environment_id: layout.environment_id.as_ref()?.clone(),
+            core_id: layout.core_id.as_ref()?.clone(),
+            terminal_id: terminal.clone(),
+        })
+    };
+    let focused = layout
+        .panes
+        .iter()
+        .find(|pane| pane.focused)
+        .and_then(|pane| {
+            Some((
+                pane.terminal_id.as_ref()?.clone(),
+                pane.pane_id.as_ref().clone(),
+            ))
+        });
+    let peek = if layout.peek.open {
+        layout
+            .peek
+            .terminal_id
+            .as_ref()
+            .and_then(target)
+            .map_or(Peek::OpenWithoutTarget, Peek::Open)
+    } else {
+        Peek::Closed
+    };
+    let mut visible = Vec::new();
+    if layout.connected {
+        visible.extend(
+            layout
+                .panes
+                .iter()
+                .filter(|pane| pane.visible && !layout.waiting_pane_ids.contains(&pane.pane_id))
+                .filter_map(|pane| pane.terminal_id.as_ref().and_then(target)),
+        );
+        if !matches!(layout.peek.terminal, crate::layout::PeekTerminalVm::Loading)
+            && let Peek::Open(target) = &peek
+        {
+            visible.push(target.clone());
+        }
+    }
+    Layout {
+        focused,
+        peek,
+        visible,
+    }
+}
+
 #[derive(Clone)]
 pub struct InboxController {
-    inner: Arc<InboxControllerInner>,
+    actions: InboxActions<DesktopPort>,
 }
 
 impl InboxController {
-    /// Creates a new Inbox controller. `projection` holds the items, and `web_surface` opens Bots.
     #[must_use]
     pub fn new(
         workbench: WorkbenchManager,
@@ -79,471 +227,131 @@ impl InboxController {
         projection: ShellProjectionController,
     ) -> Self {
         Self {
-            inner: Arc::new(InboxControllerInner {
+            actions: InboxActions::new(DesktopPort {
                 workbench,
                 layout,
                 computers,
                 web_surface,
                 projection,
-                settled_turns: Mutex::default(),
             }),
         }
     }
 
-    /// Reads the local Access queue for the sidebar without retaining another copy. It reads on the
-    /// open connection to this Computer: the sidebar asks again and again, and must never dial.
     pub async fn read_device_approvals(&self) -> Result<Vec<InboxDeviceApproval>, ShellError> {
-        let Some(env) = self.inner.workbench.local_environment() else {
-            return Ok(Vec::new());
-        };
-        let connection = env.snapshot();
-        if !connection.connected {
-            return Ok(Vec::new());
-        }
-        let devices = env
-            .list_devices()
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        Ok(devices
-            .approvals
+        Ok(self
+            .actions
+            .read_device_approvals()
+            .await?
             .into_iter()
-            .map(|approval| InboxDeviceApproval {
-                environment_id: connection.environment_id.clone(),
-                device_id: approval.device_id,
-                name: approval.name.unwrap_or_default(),
-                code: approval.code,
-                expires_at_ms: approval.expires_at_ms,
-            })
+            .map(Into::into)
             .collect())
     }
 
-    /// Binds the local owner action to the Computer and request shown in Inbox.
     pub async fn approve_device(
         &self,
-        environment_id: String,
-        device_id: String,
+        environment_id: EnvironmentId,
+        device_id: DeviceId,
         code: String,
         expires_at_ms: i64,
     ) -> Result<bool, ShellError> {
-        let state_dir = self.inner.workbench.state_dir();
-        let host = PairingHost::connect(&state_dir)
+        self.actions
+            .approve_device(ReviewedDevice {
+                environment_id,
+                device_id,
+                code,
+                expires_at_ms,
+            })
             .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        let timeout = Duration::from_secs(3);
-        let environment = host
-            .client
-            .local_computer_identity(timeout)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        if environment.id != environment_id || self.inner.workbench.state_dir() != state_dir {
-            return Ok(false);
-        }
-        let approved = host
-            .client
-            .approve_reviewed_device(device_id, code, expires_at_ms, timeout)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))?;
-        Ok(approved.done)
     }
 
-    /// Marks a finished turn read as soon as the user sees it: its pane or Terminal Peek is on
-    /// screen in the foreground window and the user is at this computer (`docs/domain-model.md`).
     pub fn start_seen_watcher(
         &self,
         runtime: &ShellRuntime,
-        mut foreground: watch::Receiver<bool>,
-        mut handoff: watch::Receiver<HandoffStateVm>,
+        foreground: watch::Receiver<bool>,
+        handoff: watch::Receiver<HandoffSnapshot>,
     ) {
-        let controller = self.clone();
-        let shutdown = runtime.shutdown_token();
-        let mut inbox = self.inner.projection.workbench().subscribe_sidebar_inbox();
-        let mut layout = self.inner.layout.subscribe();
-        let mut web = self.inner.web_surface.subscribe();
-        runtime.spawn_tracked(async move {
-            loop {
-                let _ = inbox.borrow_and_update_clone();
-                let in_front = *foreground.borrow_and_update()
-                    && !handoff.borrow_and_update().away
-                    && web.borrow_and_update().presentation.shows_terminals();
-                let targets = {
-                    let layout = layout.borrow_and_update();
-                    let inbox = controller.inner.projection.workbench();
-                    let mut settled = controller.settled_turns();
-                    settled.retain(|target, _| inbox.inbox_entry(target).is_some());
-                    seen_targets(inbox, &settled, &layout, in_front)
-                };
-                for (target, entry) in targets {
-                    // A failed mark stays unsettled, so the next change tries again.
-                    if let Err(error) = controller
-                        .mark_entry_async(InboxMarkActionKind::Read, &target, &entry)
-                        .await
-                    {
-                        tracing::debug!(%error, "a finished turn on screen stayed unread");
-                    }
-                }
-                let changed = tokio::select! {
-                    () = shutdown.cancelled() => return,
-                    changed = inbox.changed() => changed,
-                    changed = layout.changed() => changed,
-                    changed = web.changed() => changed,
-                    changed = foreground.changed() => changed,
-                    changed = handoff.changed() => changed,
-                };
-                if changed.is_err() {
-                    return;
-                }
-            }
-        });
+        let port = self.actions.port();
+        runtime.spawn_tracked(self.actions.seen_watcher(
+            SeenSources {
+                foreground,
+                handoff,
+                layout: port.layout.subscribe(),
+                web: port.web_surface.subscribe(),
+                visible: project_layout,
+                shows_terminals: |web| web.presentation.shows_terminals(),
+            },
+            runtime.shutdown_token(),
+        ));
     }
 
-    /// Returns the rows the sidebar shows: agents and Bot tasks of every Computer in view.
     #[cfg(feature = "automation")]
     #[must_use]
     pub fn sidebar(&self) -> sigo_shell_client::SidebarInboxSlice {
-        self.inner.projection.workbench().sidebar_inbox()
+        self.actions.port().projection().sidebar_inbox()
     }
 
-    /// Opens what an Inbox item is about: a terminal's pane (or Terminal Peek), or the Bot's page.
     pub async fn open_target_async(
         &self,
         target: &InboxTarget,
     ) -> Result<InboxJumpResultVm, ShellError> {
-        match target {
-            InboxTarget::Terminal(terminal) => {
-                let web = &self.inner.web_surface;
-                let epoch = web.begin_workbench_navigation();
-                let result = self.open_terminal_async(terminal).await?;
-                web.complete_workbench_navigation(epoch);
-                Ok(result)
-            }
-            InboxTarget::BotTask(task) => Ok(self.open_bot_task_async(task).await),
-        }
+        self.actions.open(target).await.map(Into::into)
     }
 
-    /// Shows the Bot in the main area.
-    pub(crate) async fn open_bot_async(&self, environment_id: &str, bot_id: &str) {
-        if self.inner.layout.snapshot().peek.open {
-            let _ = self
-                .inner
-                .layout
-                .dispatch_intent_async(LayoutShellIntent::ClosePeek)
-                .await;
-        }
-        let projection = self.inner.projection.workbench();
-        let _ = self.inner.web_surface.open_tab(
-            Some(format!("bot:{bot_id}")),
-            &bot_route(bot_id, environment_id),
-            projection.bot_name(environment_id, bot_id),
-        );
+    pub(crate) async fn open_bot_async(&self, environment_id: &EnvironmentId, bot_id: &BotId) {
+        self.actions.open_bot(environment_id, bot_id).await;
     }
 
-    /// Shows the Bot in the main area, then marks a finished, unread task read. The Bot stays open
-    /// when the mark fails; the row then stays in `Done` and opening it again retries.
-    async fn open_bot_task_async(&self, target: &BotTaskTarget) -> InboxJumpResultVm {
-        self.open_bot_async(&target.environment_id, &target.bot_id)
-            .await;
-        let projection = self.inner.projection.workbench();
-        let item = InboxTarget::BotTask(target.clone());
-        let finished_unread = projection
-            .sidebar_inbox()
-            .entries
-            .iter()
-            .any(|entry| entry.target == item && entry.state == "Done" && entry.unread);
-        if finished_unread && let Err(error) = self.mark_bot_task_read_async(target).await {
-            tracing::warn!(%error, "Bot task stayed unread after opening it");
-        }
-        InboxJumpResultVm {
-            target: Some(item.into()),
-            ..InboxJumpResultVm::default()
-        }
-    }
-
-    /// Deletes a Bot on the Computer that owns it and closes its page. The Bots stream then takes
-    /// its row out of the sidebar.
     pub async fn delete_bot_async(
         &self,
-        environment_id: &str,
-        bot_id: &str,
+        environment_id: &EnvironmentId,
+        bot_id: &BotId,
     ) -> Result<(), ShellError> {
-        let computer = self.inner.layout.reachable_computer(environment_id).await?;
-        computer
-            .env
-            .delete_bot(bot_id)
-            .await
-            .map_err(|error| ShellError::from_environment(&computer.name, error))?;
-        self.inner.web_surface.close_bot_pages(bot_id);
-        Ok(())
+        self.actions.delete_bot(environment_id, bot_id).await
     }
 
-    /// Marks a Bot task read on the Computer that owns the Bot. The Bots stream then updates the
-    /// Inbox.
-    async fn mark_bot_task_read_async(&self, target: &BotTaskTarget) -> Result<(), ShellError> {
-        let (environment, _) = self
-            .inner
-            .computers
-            .resolve_environment_client(&target.environment_id)
-            .await?;
-        environment
-            .mark_bot_task_read(&target.bot_id, &target.task_id)
-            .await
-            .map_err(|error| ShellError::Workbench(error.to_string()))
+    pub async fn end_terminal_async(&self, target: &TerminalTarget) -> Result<(), ShellError> {
+        self.actions.end_terminal(target).await
     }
 
-    /// Jumps to a terminal's placed pane in Spaces (or opens Terminal Peek if unplaced), focuses it
-    /// without leaking input bytes, and marks its entry read.
-    async fn open_terminal_async(
+    pub async fn check_lendable(&self, target: &TerminalTarget) -> Result<LendableVm, ShellError> {
+        self.actions.check_lendable(target).await.map(Into::into)
+    }
+
+    pub async fn lend_terminal(
         &self,
         target: &TerminalTarget,
-    ) -> Result<InboxJumpResultVm, ShellError> {
-        let terminal_id = target.terminal_id.as_str();
-        let entry_opt = self.inner.projection.workbench().inbox_entry(target);
-
-        // Try focusing a placed pane in Spaces first.
-        let layout_after_focus = self
-            .inner
-            .layout
-            .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
-                target: Some(LayoutTarget {
-                    environment_id: target.environment_id.clone(),
-                    core_id: target.core_id.clone(),
-                }),
-                terminal_id: terminal_id.to_owned(),
-            })
-            .await;
-
-        let (pane_id, is_peek) = match layout_after_focus {
-            Ok(ref snap)
-                if snap
-                    .panes
-                    .iter()
-                    .any(|p| p.terminal_id == terminal_id && p.focused) =>
-            {
-                let focused_pane_id = snap
-                    .panes
-                    .iter()
-                    .find(|p| p.terminal_id == terminal_id && p.focused)
-                    .map(|p| p.pane_id.clone())
-                    .unwrap_or_default();
-                self.inner.workbench.focus_pane_if_present(&focused_pane_id);
-                let _ = self.inner.workbench.sync_store_snapshot();
-                (focused_pane_id, false)
-            }
-            // Its Computer did not answer. A Peek would show the same ID on the Computer in front.
-            Err(error) => return Err(error),
-            Ok(_) => {
-                // Unplaced terminal (e.g., helper agent not in Spaces): open Terminal Peek and focus it.
-                let title = entry_opt
-                    .as_ref()
-                    .map(|e| e.title.clone())
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| terminal_id.to_owned());
-                let parent_terminal_id = entry_opt
-                    .as_ref()
-                    .and_then(|e| e.parent_terminal_id.clone());
-                let status = entry_opt
-                    .as_ref()
-                    .map_or(LayoutAgentState::InProgress, |e| {
-                        parse_layout_agent_state(shown_agent_state(e).unwrap_or("Idle"))
-                    });
-                let _ = self
-                    .inner
-                    .layout
-                    .dispatch_intent_async(LayoutShellIntent::OpenPeek {
-                        terminal_id: terminal_id.to_owned(),
-                        title: Some(title),
-                        parent_terminal_id,
-                        parent_title: None,
-                        status: Some(status),
-                        initial_cols: None,
-                        initial_rows: None,
-                        helpers: None,
-                    })
-                    .await?;
-                self.inner.workbench.focus_pane_if_present(PEEK_PANE_ID);
-                let _ = self.inner.workbench.sync_store_snapshot();
-                (String::from(PEEK_PANE_ID), true)
-            }
-        };
-
-        // Mark opened entry as read on the Host daemon (best-effort if entry has mark metadata).
-        if let Some(entry) = entry_opt {
-            let _ = self
-                .mark_entry_async(InboxMarkActionKind::Read, target, &entry)
-                .await;
-        }
-
-        Ok(InboxJumpResultVm {
-            target: Some(InboxTarget::Terminal(target.clone()).into()),
-            pane_id,
-            is_peek,
-        })
+        bot_id: &BotId,
+        operation_id: &OperationId,
+    ) -> LendOutcome {
+        let device = resolve_device_label_name();
+        self.actions
+            .lend_terminal(target, bot_id, &device, operation_id)
+            .await
+            .into()
     }
 
-    /// Ends the program of a terminal on the Computer that runs it and takes its entry out of the
-    /// list. A tab or a Peek that shows it closes with it; a program that already ended counts as
-    /// done.
-    pub async fn end_terminal_async(&self, target: &TerminalTarget) -> Result<(), ShellError> {
-        let layout = &self.inner.layout;
-        let place = LayoutTarget {
-            environment_id: target.environment_id.clone(),
-            core_id: target.core_id.clone(),
-        };
-        if !layout
-            .end_placed_terminal(place, &target.terminal_id)
-            .await?
-        {
-            let computer = layout.reachable_computer(&target.environment_id).await?;
-            computer
-                .env
-                .end_terminal(&target.environment_id, &target.core_id, &target.terminal_id)
-                .await
-                .map_err(|error| ShellError::from_environment(&computer.name, error))?;
-        }
-        self.inner.projection.remove_inbox_entry(target);
-        let front = layout.snapshot();
-        if front.peek.open
-            && front.peek.terminal_id == target.terminal_id
-            && front.core_id == target.core_id
-            && front.environment_id == target.environment_id
-        {
-            let _ = layout
-                .dispatch_intent_async(LayoutShellIntent::ClosePeek)
-                .await;
-        }
-        Ok(())
+    pub async fn take_back_terminal(
+        &self,
+        target: &TerminalTarget,
+        operation_id: &OperationId,
+    ) -> Result<(), ShellError> {
+        self.actions.take_back_terminal(target, operation_id).await
     }
 
-    /// Marks a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,
-    /// `unpin`).
     pub async fn mark_terminal_async(
         &self,
         target: &TerminalTarget,
         action_name: &str,
     ) -> Result<(), ShellError> {
-        let action = parse_mark_action(action_name).ok_or_else(|| {
-            ShellError::InvalidIntent(format!("unknown inbox mark: {action_name}"))
-        })?;
-        let entry = self.inner.projection.workbench().inbox_entry(target);
-        let entry = entry.ok_or_else(|| {
-            ShellError::Workbench(format!(
-                "inbox entry not found: {}/{}/{}",
-                target.environment_id, target.core_id, target.terminal_id
-            ))
-        })?;
-        self.mark_entry_async(action, target, &entry).await
-    }
-
-    fn settled_turns(&self) -> std::sync::MutexGuard<'_, SettledTurns> {
-        self.inner
-            .settled_turns
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Marks the entry on the Computer that runs its agent. Fails when that Computer is not
-    /// connected: no other one knows the terminal.
-    async fn mark_entry_async(
-        &self,
-        action: InboxMarkActionKind,
-        target: &TerminalTarget,
-        entry: &InboxEntryDetail,
-    ) -> Result<(), ShellError> {
-        let host = self
-            .inner
-            .computers
-            .connected_client(&target.environment_id)?;
-        // Before the request: its stream update must not make the seen watcher undo the user.
-        if matches!(action, InboxMarkActionKind::Unread) {
-            self.settled_turns().insert(target.clone(), entry.turn);
-        }
-        let mark = InboxMarkTarget {
-            environment_id: target.environment_id.clone(),
-            core_id: entry.core_id.clone(),
-            terminal_id: entry.terminal_id.clone(),
-            created_at: entry.created_at,
-            turn: entry.turn,
-            state: entry.state.clone(),
-            since: entry.since,
-        };
-        let _ = host
-            .mark_inbox(action, mark)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        if matches!(action, InboxMarkActionKind::Read) {
-            self.settled_turns().insert(target.clone(), entry.turn);
-        }
-        // The row changes now, without waiting for the stream.
-        self.inner
-            .projection
-            .workbench()
-            .mark_inbox_entry(target, entry.turn, action);
-        Ok(())
-    }
-}
-
-/// The finished turns the user sees now and has not acknowledged yet. Requests (`Needs you`) stay
-/// unread until the user acts on them.
-fn seen_targets(
-    inbox: &WorkbenchProjection,
-    settled: &SettledTurns,
-    layout: &LayoutShellSnapshot,
-    foreground: bool,
-) -> Vec<(TerminalTarget, InboxEntryDetail)> {
-    if !foreground || !layout.connected {
-        return Vec::new();
-    }
-    let panes = layout
-        .panes
-        .iter()
-        .filter(|pane| pane.visible && !layout.waiting_pane_ids.contains(&pane.pane_id))
-        .map(|pane| pane.terminal_id.as_str());
-    let peek = Some(&layout.peek)
-        .filter(|peek| peek.open && !peek.loading)
-        .map(|peek| peek.terminal_id.as_str());
-    panes
-        .chain(peek)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .filter_map(|terminal_id| {
-            let target = TerminalTarget {
-                environment_id: layout.environment_id.clone(),
-                core_id: layout.core_id.clone(),
-                terminal_id: terminal_id.to_owned(),
-            };
-            let entry = inbox.inbox_entry(&target)?;
-            let unsettled = settled.get(&target) != Some(&entry.turn);
-            (entry.group == "Done" && !entry.mark.read && unsettled).then_some((target, entry))
-        })
-        .collect()
-}
-
-fn parse_mark_action(raw: &str) -> Option<InboxMarkActionKind> {
-    match raw {
-        "read" => Some(InboxMarkActionKind::Read),
-        "unread" => Some(InboxMarkActionKind::Unread),
-        "snooze" => Some(InboxMarkActionKind::Snooze),
-        "unsnooze" => Some(InboxMarkActionKind::Unsnooze),
-        "mute" => Some(InboxMarkActionKind::Mute),
-        "unmute" => Some(InboxMarkActionKind::Unmute),
-        "pin" => Some(InboxMarkActionKind::Pin),
-        "unpin" => Some(InboxMarkActionKind::Unpin),
-        _ => None,
-    }
-}
-
-fn parse_layout_agent_state(label: &str) -> LayoutAgentState {
-    match label {
-        "Needs you" => LayoutAgentState::NeedsYou,
-        "In progress" => LayoutAgentState::InProgress,
-        "Done" => LayoutAgentState::Done,
-        "Error" => LayoutAgentState::Error,
-        _ => LayoutAgentState::Idle,
+        self.actions.mark_terminal(target, action_name).await
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use sigo_environment_client::InboxMarkInfo;
+    use sigo_environment_client::{InboxEntryDetail, InboxMarkActionKind, InboxMarkInfo};
+    use sigo_shell_client::LocalTaskTarget;
+    use std::collections::BTreeMap;
 
     use super::*;
     use crate::fake_host::FakeHost;
@@ -557,9 +365,9 @@ mod tests {
         parent: Option<&str>,
     ) -> InboxEntryDetail {
         InboxEntryDetail {
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
-            terminal_id: id.to_owned(),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: id.parse().unwrap(),
             created_at: Some(1),
             group: group.to_owned(),
             state: state.to_owned(),
@@ -570,13 +378,14 @@ mod tests {
             progress: None,
             since: Some(since),
             turn: 1,
-            parent_core_id: parent.map(|_| String::from("core-1")),
-            parent_terminal_id: parent.map(str::to_owned),
+            parent_core_id: parent.map(|_| "core-1".parse().unwrap()),
+            parent_terminal_id: parent.map(|id| id.parse().unwrap()),
             detached: false,
             cwd: String::new(),
             request: None,
             mark: InboxMarkInfo::default(),
             permission: None,
+            loan: None,
         }
     }
 
@@ -586,36 +395,50 @@ mod tests {
             entries,
             ..Default::default()
         };
-        inbox.set_inbox_snapshot(environment_id, snapshot);
+        inbox.set_inbox_snapshot(&environment_id.parse().unwrap(), snapshot);
         inbox
     }
 
     fn pane(terminal_id: &str, visible: bool) -> crate::layout::PaneChromeVm {
         crate::layout::PaneChromeVm {
-            pane_id: format!("{terminal_id}-pane"),
-            terminal_id: terminal_id.to_owned(),
+            pane_id: format!("{terminal_id}-pane").parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
             title: String::new(),
-            agent_state: String::from("Done"),
-            control_state: String::from("Controlled"),
+            agent_state: crate::bindings::labels::AgentLabel::Done,
+            control_state: crate::bindings::labels::ControlLabel::Controlled,
             cols: 80,
             rows: 24,
             visible,
             focused: false,
-            zoomed: false,
-            solo: false,
             exited: false,
-            fit_locked: false,
+            split: crate::layout::PaneSplitVm::default(),
         }
     }
 
     fn layout_with(panes: Vec<crate::layout::PaneChromeVm>) -> LayoutShellSnapshot {
         LayoutShellSnapshot {
             connected: true,
-            environment_id: String::from("env-1"),
-            core_id: String::from("core-1"),
+            environment_id: "env-1".parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
             panes,
             ..Default::default()
         }
+    }
+
+    type SettledTurns = BTreeMap<TerminalTarget, u64>;
+
+    fn seen_targets(
+        inbox: &WorkbenchProjection,
+        settled: &SettledTurns,
+        layout: &LayoutShellSnapshot,
+        foreground: bool,
+    ) -> Vec<(TerminalTarget, InboxEntryDetail)> {
+        let visible = if foreground {
+            project_layout(layout).visible
+        } else {
+            Vec::new()
+        };
+        sigo_shell_client::inbox_actions::seen_targets(inbox, &mut settled.clone(), visible)
     }
 
     fn seen(
@@ -625,7 +448,7 @@ mod tests {
     ) -> Vec<String> {
         seen_targets(inbox, &SettledTurns::new(), layout, foreground)
             .into_iter()
-            .map(|(target, _)| target.terminal_id)
+            .map(|(target, _)| target.terminal_id.into_inner())
             .collect()
     }
 
@@ -645,18 +468,18 @@ mod tests {
         assert_eq!(seen(&inbox, &layout, true), ["shown"]);
         assert_eq!(seen(&inbox, &layout, false), NOTHING);
 
-        layout.waiting_pane_ids = vec![String::from("shown-pane")];
+        layout.waiting_pane_ids = vec!["shown-pane".parse().unwrap()];
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.waiting_pane_ids.clear();
 
-        layout.core_id = String::from("core-2");
+        layout.core_id = "core-2".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.core_id = String::from("core-1");
+        layout.core_id = "core-1".parse().unwrap();
 
         // The same core and terminal ID on another Computer is another terminal.
-        layout.environment_id = String::from("env-2");
+        layout.environment_id = "env-2".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.environment_id = String::from("env-1");
+        layout.environment_id = "env-1".parse().unwrap();
 
         layout.connected = false;
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
@@ -669,12 +492,12 @@ mod tests {
             vec![sample_entry("helper", "Done", "Done", 1, None)],
         );
         let mut layout = layout_with(Vec::new());
-        layout.peek.terminal_id = String::from("helper");
+        layout.peek.terminal_id = "helper".parse().unwrap();
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
         layout.peek.open = true;
-        layout.peek.loading = true;
+        layout.peek.terminal = crate::layout::PeekTerminalVm::Loading;
         assert_eq!(seen(&inbox, &layout, true), NOTHING);
-        layout.peek.loading = false;
+        layout.peek.terminal = crate::layout::PeekTerminalVm::Ready;
         assert_eq!(seen(&inbox, &layout, true), ["helper"]);
 
         // The same terminal in a pane and in the peek is one acknowledgement.
@@ -714,30 +537,37 @@ mod tests {
 
     fn target(environment_id: &str, terminal_id: &str) -> TerminalTarget {
         TerminalTarget {
-            environment_id: environment_id.to_owned(),
-            core_id: String::from("core-1"),
-            terminal_id: terminal_id.to_owned(),
+            environment_id: environment_id.parse().unwrap(),
+            core_id: "core-1".parse().unwrap(),
+            terminal_id: terminal_id.parse().unwrap(),
         }
     }
 
-    /// Controllers with no Host daemon to reach, and one Bot with a finished, unread task.
-    fn offline_inbox(runtime: &ShellRuntime) -> (InboxController, BotTaskTarget) {
+    /// Controllers with no Host daemon to reach.
+    fn offline_inbox(runtime: &ShellRuntime) -> InboxController {
         let store = crate::state::ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         workbench.allow_local_connection(false);
-        let layout = LayoutController::new(workbench.clone());
         let account =
             crate::account::AccountController::from_env_with_override(runtime, store.clone(), None)
                 .expect("account");
         let computers = ComputersManager::new(runtime, account.clone(), workbench.clone());
+        let projection = WorkbenchProjection::new();
+        let layout = LayoutController::with_sources(
+            workbench.clone(),
+            computers.clone(),
+            &projection,
+            runtime.spawner(),
+        );
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
             account.clone(),
             computers.clone(),
-            crate::shortcuts::ShortcutsController::from_env(),
+            &crate::shortcuts::ShortcutsController::from_env(runtime),
         );
-        let projection = ShellProjectionController::new(
+        let projection = ShellProjectionController::with_projection(
+            projection,
             store,
             account,
             workbench.clone(),
@@ -747,98 +577,123 @@ mod tests {
         let state = projection.workbench();
         state.set_shell_flags("connected", true, false);
         state.upsert_computer(sigo_shell_client::ComputerMetadataInput {
-            environment_id: String::from("env"),
+            environment_id: "env".parse().unwrap(),
             is_self: true,
             online: true,
-            ..Default::default()
+            ..sigo_shell_client::ComputerMetadataInput::new("env".parse().unwrap())
         });
-        state.set_computer_bot_inbox(
-            "env",
-            vec![sigo_environment_client::BotInboxEntryInfo {
-                bot_id: String::from("iris"),
-                task_id: String::from("task"),
-                status: String::from("done"),
-                inbox_group: String::from("done"),
-                unread: true,
-                ..Default::default()
-            }],
-        );
-        let target = BotTaskTarget {
-            environment_id: String::from("env"),
-            bot_id: String::from("iris"),
-            task_id: String::from("task"),
-        };
-        let inbox = InboxController::new(workbench, layout, computers, web_surface, projection);
-        (inbox, target)
+        InboxController::new(workbench, layout, computers, web_surface, projection)
+    }
+
+    fn task_of_iris() -> LocalTaskTarget {
+        LocalTaskTarget {
+            environment_id: "env".parse().unwrap(),
+            bot_id: "iris".parse().unwrap(),
+            task_id: "t1".parse().unwrap(),
+        }
     }
 
     #[test]
-    fn a_bot_opens_even_when_its_task_cannot_be_marked_read() {
+    fn a_question_opens_the_conversation_of_its_bot() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, target) = offline_inbox(&runtime);
+        let inbox = offline_inbox(&runtime);
+        let item = InboxTarget::BotConversation(task_of_iris());
         runtime.handle().block_on(async {
-            assert!(inbox.mark_bot_task_read_async(&target).await.is_err());
-            let item = InboxTarget::BotTask(target);
             let opened = inbox.open_target_async(&item).await.expect("opened");
             assert_eq!(opened.target, Some(item.into()));
             assert!(!opened.is_peek);
         });
-        let web = inbox.inner.web_surface.snapshot();
+        let web = inbox.actions.port().web_surface.snapshot();
         assert_eq!(web.presentation, WebSurfacePresentation::Page);
         assert_eq!(web.active_route, "/?bot=iris&env=env");
     }
 
     #[test]
+    fn a_local_task_opens_as_a_card_over_the_window() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let inbox = offline_inbox(&runtime);
+        let item = InboxTarget::LocalTask(task_of_iris());
+        let opened = runtime.handle().block_on(inbox.open_target_async(&item));
+        assert_eq!(opened.expect("opened").target, Some(item.into()));
+        let web = inbox.actions.port().web_surface.snapshot();
+        assert_eq!(web.active_route, "/?bot=iris&env=env&task=t1");
+        assert!(web.dialog);
+    }
+
+    #[test]
     fn a_bot_is_deleted_on_its_computer_and_then_its_page_closes() {
         let runtime = ShellRuntime::new().expect("runtime");
-        let (inbox, _) = offline_inbox(&runtime);
-        let page = || inbox.inner.web_surface.snapshot().active_tab_id;
+        let inbox = offline_inbox(&runtime);
+        let page = || inbox.actions.port().web_surface.snapshot().active_tab_id;
         runtime.handle().block_on(async {
             let local = FakeHost::connect("env-local").await;
             let remote = FakeHost::connect("env-remote").await;
-            inbox.inner.workbench.bind_environment(local.client);
-            let computers = &inbox.inner.computers;
-            inbox.inner.layout.attach_computers(computers.clone());
-            inbox.open_bot_async("env-remote", "iris").await;
+            inbox
+                .actions
+                .port()
+                .workbench
+                .bind_environment(local.client);
+            inbox
+                .open_bot_async(
+                    &EnvironmentId::from_static("env-remote"),
+                    &BotId::from_static("iris"),
+                )
+                .await;
 
             // Not reached yet, so the Bot is still there and so is its page.
-            assert!(inbox.delete_bot_async("env-remote", "iris").await.is_err());
-            assert_eq!(page(), "bot:iris");
+            assert!(
+                inbox
+                    .delete_bot_async(
+                        &EnvironmentId::from_static("env-remote"),
+                        &BotId::from_static("iris")
+                    )
+                    .await
+                    .is_err()
+            );
+            assert_eq!(page().as_str(), "bot:iris");
 
-            computers.add_remote_for_test(
-                "env-remote",
+            inbox.actions.port().computers.add_remote_for_test(
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
             inbox
-                .delete_bot_async("env-remote", "iris")
+                .delete_bot_async(
+                    &EnvironmentId::from_static("env-remote"),
+                    &BotId::from_static("iris"),
+                )
                 .await
                 .expect("deleted");
             assert_eq!(remote.host.row_calls(), ["delete bot iris"]);
             assert_eq!(local.host.row_calls().len(), 0);
         });
-        assert_eq!(page(), "");
+        assert_eq!(page().as_str(), "");
     }
 
     /// The same terminal ID, finished and unread, on this computer and on another one.
     fn inbox_with_twins(runtime: &ShellRuntime) -> InboxController {
-        let (inbox, _) = offline_inbox(runtime);
+        let inbox = offline_inbox(runtime);
         for environment_id in ["env-local", "env-remote"] {
             let mut entry = sample_entry("agent", "Done", "Done", 1, None);
-            entry.environment_id = environment_id.to_owned();
-            inbox.inner.projection.workbench().set_inbox_snapshot(
-                environment_id,
-                sigo_environment_client::InboxSnapshotInfo {
-                    entries: vec![entry],
-                    ..Default::default()
-                },
-            );
+            entry.environment_id = environment_id.parse().unwrap();
+            inbox
+                .actions
+                .port()
+                .projection
+                .workbench()
+                .set_inbox_snapshot(
+                    &environment_id.parse().unwrap(),
+                    sigo_environment_client::InboxSnapshotInfo {
+                        entries: vec![entry],
+                        ..Default::default()
+                    },
+                );
         }
         inbox
     }
 
     fn mark_of(inbox: &InboxController, environment_id: &str) -> InboxMarkInfo {
-        let projection = inbox.inner.projection.workbench();
+        let projection = inbox.actions.port().projection.workbench();
         projection
             .inbox_entry(&target(environment_id, "agent"))
             .expect("entry")
@@ -852,9 +707,13 @@ mod tests {
         runtime.handle().block_on(async {
             let local = FakeHost::connect("env-local").await;
             let remote = FakeHost::connect("env-remote").await;
-            inbox.inner.workbench.bind_environment(local.client);
-            inbox.inner.computers.add_remote_for_test(
-                "env-remote",
+            inbox
+                .actions
+                .port()
+                .workbench
+                .bind_environment(local.client);
+            inbox.actions.port().computers.add_remote_for_test(
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
@@ -875,7 +734,7 @@ mod tests {
             );
             assert!(
                 sent.iter()
-                    .all(|(_, mark)| mark.environment_id == "env-remote")
+                    .all(|(_, mark)| mark.environment_id.as_str() == "env-remote")
             );
             assert_eq!(local.host.marks().len(), 0);
         });
@@ -890,7 +749,11 @@ mod tests {
         let inbox = inbox_with_twins(&runtime);
         runtime.handle().block_on(async {
             let local = FakeHost::connect("env-local").await;
-            inbox.inner.workbench.bind_environment(local.client);
+            inbox
+                .actions
+                .port()
+                .workbench
+                .bind_environment(local.client);
             let agent = target("env-remote", "agent");
             assert!(inbox.mark_terminal_async(&agent, "pin").await.is_err());
             assert_eq!(local.host.marks().len(), 0);
@@ -902,15 +765,23 @@ mod tests {
     fn the_rows_of_another_computer_end_and_remove_there() {
         let runtime = ShellRuntime::new().expect("runtime");
         let inbox = inbox_with_twins(&runtime);
-        let layout = &inbox.inner.layout;
+        let layout = &inbox.actions.port().layout;
         runtime.handle().block_on(async {
             let local = FakeHost::connect("env-local").await;
             let remote = FakeHost::connect("env-remote").await;
-            inbox.inner.workbench.bind_environment(local.client);
-            inbox.inner.workbench.window_demand().set_open(true);
-            layout.attach_computers(inbox.inner.computers.clone());
-            inbox.inner.computers.add_remote_for_test(
-                "env-remote",
+            inbox
+                .actions
+                .port()
+                .workbench
+                .bind_environment(local.client);
+            inbox
+                .actions
+                .port()
+                .workbench
+                .window_demand()
+                .set_open(true);
+            inbox.actions.port().computers.add_remote_for_test(
+                &EnvironmentId::from_static("env-remote"),
                 crate::computers::ComputerStatus::Online,
                 Some(remote.client),
             );
@@ -919,18 +790,18 @@ mod tests {
             inbox.end_terminal_async(&agent).await.expect("ended");
             // The same Space ID on two Computers is two questions.
             let place = |environment_id: &str| LayoutTarget {
-                environment_id: environment_id.to_owned(),
-                core_id: String::from("core-1"),
+                environment_id: environment_id.parse().unwrap(),
+                core_id: "core-1".parse().unwrap(),
             };
             for environment_id in ["env-remote", "env-local"] {
                 let state = layout
-                    .worktree_state(place(environment_id), String::from("space"))
+                    .worktree_state(place(environment_id), "space".parse().unwrap())
                     .await
                     .expect("state");
                 assert_eq!(state.path, format!("/{environment_id}/space"));
             }
             layout
-                .remove_worktree(place("env-remote"), String::from("space"), false)
+                .remove_worktree(place("env-remote"), "space".parse().unwrap(), false)
                 .await
                 .expect("removed");
             assert_eq!(
@@ -943,7 +814,7 @@ mod tests {
             );
             assert_eq!(local.host.row_calls(), ["check core-1/space"]);
         });
-        let projection = inbox.inner.projection.workbench();
+        let projection = inbox.actions.port().projection.workbench();
         let entry = |environment_id| projection.inbox_entry(&target(environment_id, "agent"));
         assert!(entry("env-remote").is_none());
         assert!(entry("env-local").is_some());
@@ -956,7 +827,7 @@ mod tests {
         let agent = target("env-remote", "agent");
         let ended = runtime.handle().block_on(inbox.end_terminal_async(&agent));
         assert!(ended.is_err());
-        let projection = inbox.inner.projection.workbench();
+        let projection = inbox.actions.port().projection.workbench();
         assert!(projection.inbox_entry(&agent).is_some());
     }
 
@@ -967,6 +838,6 @@ mod tests {
         let item = InboxTarget::Terminal(target("env-remote", "agent"));
         let opened = runtime.handle().block_on(inbox.open_target_async(&item));
         assert!(opened.is_err());
-        assert!(!inbox.inner.layout.snapshot().peek.open);
+        assert!(!inbox.actions.port().layout.snapshot().peek.open);
     }
 }

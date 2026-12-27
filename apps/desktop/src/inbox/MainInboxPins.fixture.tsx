@@ -12,6 +12,7 @@ import type {
 
 import { DesktopShell } from "../DesktopShell.tsx";
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -92,13 +93,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         parentTerminalId: null,
         depth: 0,
         unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: true,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: true,
+        },
         since: NOW_MS - 4 * 60_000,
         turn: 2,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -123,13 +127,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         parentTerminalId: null,
         depth: 0,
         unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: NOW_MS - 12 * 60_000,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -154,13 +161,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         parentTerminalId: null,
         depth: 0,
         unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: NOW_MS - 60 * 60_000,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -185,13 +195,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         parentTerminalId: null,
         depth: 0,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: NOW_MS - 6 * 60_000,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -216,13 +229,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         parentTerminalId: "t-work-1",
         depth: 1,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: NOW_MS - 2 * 60_000,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -247,13 +263,16 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
         parentTerminalId: null,
         depth: 0,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: NOW_MS - 60 * 60_000,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
     ],
     approvals: [],
@@ -279,7 +298,7 @@ mount(() => (
   >
     {() => (
       <DesktopShell
-        snapshot={shellSnap}
+        snapshot={fixtureShellSignals(shellSnap)}
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}

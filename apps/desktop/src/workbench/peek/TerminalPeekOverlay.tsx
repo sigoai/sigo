@@ -10,16 +10,17 @@ import {
   Text,
   View,
 } from "nsh";
+import type { LayoutCommand } from "sigo-native";
 import {
   type TerminalTargetVm,
   type LayoutShellSnapshot,
-  type ShellSnapshot,
   type SidebarInboxSliceVm,
   SigoInbox,
   SigoLayout,
   SigoShell,
 } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { terminalInFront } from "../../shell/terminal-ref.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import {
@@ -46,11 +47,11 @@ const NO_TERMINAL = { environmentId: "", coreId: "", terminalId: "" };
 
 export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed: Accessor<boolean>;
   readonly onBrowseInbox?: (target: TerminalTargetVm) => void;
-  readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
+  readonly onDispatchIntent?: (intent: LayoutCommand) => void;
 }
 
 /**
@@ -64,18 +65,20 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const peek = computed(() => props.layout().peek);
   const open = computed(() => peek().open);
   const mark = computed(() => agentMarkState(peek().agentState));
-  const loading = computed(() => peek().loading);
+  const loading = computed(() => peek().terminal.kind === "loading");
   const menuOpen = computed(() => peek().menuOpen);
-  const controlled = computed(() => peek().controlMode === "Controlled" && !peek().exited);
+  const controlled = computed(
+    () => peek().controlMode === "Controlled" && peek().terminal.kind !== "exited",
+  );
   const hasParent = computed(() => peek().parentTitle.length > 0);
   const hasHelpers = computed(() => peek().helpers.length > 0);
   const strip = computed(() => resolvePeekStrip(peek()));
   const stripVisible = computed(() => strip().visible);
   const hints = computed(() => resolvePeekFooterHints(peek()));
   const pane = computed(() =>
-    props.snapshot().panes.find((entry) => entry.paneId === peek().paneId),
+    props.snapshot.panes().find((entry) => entry.paneId === peek().paneId),
   );
-  const searchOpen = computed(() => pane()?.searchOpen ?? false);
+  const searchOpen = computed(() => pane()?.search.open ?? false);
   const searchFocused = signal(false);
   const searchHoldsKeys = computed(() => searchOpen() && searchFocused());
   const pinPreviewActive = signal(false);
@@ -83,12 +86,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const opacityAnim = createAnimatedValue(props.layout().peek.open ? 1 : 0);
   let lastOpen = props.layout().peek.open;
 
-  const dispatch = (intent: Record<string, unknown>) => {
+  const dispatch = (intent: LayoutCommand) => {
     if (props.onDispatchIntent) {
       props.onDispatchIntent(intent);
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
+    void SigoLayout.dispatch(intent).catch(() => {
       // Non-fatal in standalone fixtures.
     });
   };
@@ -128,9 +131,11 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   };
 
   const closeSearch = () => {
-    void SigoShell.dispatch(
-      JSON.stringify({ type: "setPaneSearchOpen", paneId: peek().paneId, open: false }),
-    ).catch(() => {
+    void SigoShell.dispatch({
+      type: "setPaneSearchOpen",
+      paneId: peek().paneId,
+      open: false,
+    }).catch(() => {
       // Non-fatal in standalone fixtures.
     });
     focusTerminal();

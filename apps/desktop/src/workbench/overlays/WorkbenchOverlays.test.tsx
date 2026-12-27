@@ -1,5 +1,10 @@
 import { expect, open, test } from "nsh/test";
-import type { InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
+import type {
+  InboxEntrySliceVm,
+  PeekSnapshotVm,
+  ShellCommand,
+  SidebarInboxSliceVm,
+} from "sigo-native";
 
 import {
   buildCreateTerminalIntent,
@@ -58,7 +63,7 @@ test("new-terminal model names what is missing and builds the intents", () => {
 });
 
 test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox browsing, and outside click", () => {
-  const basePeek = {
+  const basePeek: PeekSnapshotVm = {
     open: true,
     paneId: "__sigo_peek__",
     terminalId: "t2k",
@@ -67,12 +72,9 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     parentTitle: "Review MR 769",
     agentState: "In progress",
     controlMode: "Observing",
-    fitMode: "auto",
+    fitMode: "fitted",
     boardState: "observing",
-    loading: false,
-    exited: false,
-    exitCode: 0,
-    hasExitCode: false,
+    terminal: { kind: "ready" },
     cols: 175,
     rows: 54,
     menuOpen: false,
@@ -93,7 +95,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   ]);
 
   // Controlled: hides strip, hides Esc & Up/Down, switches to Click outside to close.
-  const controlledPeek = { ...basePeek, controlMode: "Controlled" };
+  const controlledPeek = { ...basePeek, controlMode: "Controlled" as const };
   expect(resolvePeekStrip(controlledPeek).visible).toBe(false);
   expect(resolvePeekFooterHints(controlledPeek)).toEqual([
     { key: "Cmd+Enter", label: "Open as pane" },
@@ -101,7 +103,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   ]);
 
   // Exited: retains last screen with exit code.
-  const exitedPeek = { ...basePeek, exited: true, hasExitCode: true, exitCode: 0 };
+  const exitedPeek: PeekSnapshotVm = { ...basePeek, terminal: { kind: "exited", exitCode: 0 } };
   expect(resolvePeekStrip(exitedPeek)).toEqual({
     visible: true,
     text: "Finished · exit code 0",
@@ -109,7 +111,7 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   });
 
   // Loading: no strip.
-  expect(resolvePeekStrip({ ...basePeek, loading: true }).visible).toBe(false);
+  expect(resolvePeekStrip({ ...basePeek, terminal: { kind: "loading" } }).visible).toBe(false);
 
   // Outside click outcome depends on whether clicked target takes focus.
   expect(resolveOutsideClickOutcome(false)).toEqual({ closePeek: true, restoreFocus: true });
@@ -154,13 +156,16 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         parentTerminalId: null,
         depth: 0,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: 0,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
       {
         target: {
@@ -185,23 +190,26 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         parentTerminalId: null,
         depth: 0,
         unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
+        attention: {
+          muted: false,
+          snoozed: false,
+          pinned: false,
+        },
         since: 0,
         turn: 1,
         request: null,
         permission: null,
+        loan: null,
       },
     ],
     approvals: [],
     handoff: null,
   };
-  // A Bot task between two terminals is skipped, and alone it leaves nothing to browse.
+  // A Local Task between two terminals is skipped, and alone it leaves nothing to browse.
   const [first, second] = inbox.entries;
   const botRow: InboxEntrySliceVm = {
     ...first!,
-    target: { kind: "botTask", environmentId: "local", botId: "iris", taskId: "task" },
+    target: { kind: "botConversation", environmentId: "local", botId: "iris", taskId: "task" },
   };
   const peeked = { environmentId: "local", coreId: "c1", terminalId: "t2k" };
   const withBot = { ...inbox, entries: [first!, botRow, second!] };
@@ -212,14 +220,14 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
 });
 
 test("Terminal Peek shows the pane search bar, and Escape closes the search before the Peek", async () => {
-  const dispatched: string[] = [];
+  const dispatched: ShellCommand[] = [];
   const app = await open("./WorkbenchOverlays.fixture.tsx", {
     platform: "macos",
     width: 1440,
     height: 900,
     modules: {
       "sigo-native": {
-        "SigoShell.dispatch": (intent: string) => {
+        "SigoShell.dispatch": (intent: ShellCommand) => {
           dispatched.push(intent);
           return null;
         },
@@ -236,7 +244,7 @@ test("Terminal Peek shows the pane search bar, and Escape closes the search befo
   await app.keyboard.press("ArrowDown");
   expect(app.shows("text:intent:browseInbox")).toBe(false);
   await app.keyboard.press("Escape");
-  const closeSearch = '{"type":"setPaneSearchOpen","open":false,"paneId":"p1"}';
+  const closeSearch = { type: "setPaneSearchOpen", open: false, paneId: "p1" };
   expect(dispatched).toEqual([closeSearch]);
   expect(app.shows("id:terminal-peek-dialog")).toBe(true);
 

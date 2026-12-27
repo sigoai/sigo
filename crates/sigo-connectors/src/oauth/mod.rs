@@ -1,4 +1,4 @@
-//! Sigo as an OAuth client of remote MCP servers (ADR-0107): the Host daemon finds how a server
+//! Sigo as an OAuth client of remote MCP servers (ADR-0110): the Host daemon finds how a server
 //! signs in, names itself to the authorization server, and exchanges codes for tokens.
 //!
 //! Nothing here knows the catalog or the store. [`discover`] takes the address of any server, and an
@@ -6,6 +6,7 @@
 //! sign-in needs.
 
 use serde::{Deserialize, Serialize, Serializer};
+use sigo_types::id::OAuthClientId;
 use sigo_types::secret::SecretString;
 use thiserror::Error;
 
@@ -24,7 +25,7 @@ pub(crate) use discovery::{AuthorizationServer, SignInOffer, discover, discover_
 pub(crate) use token::{IssuedTokens, exchange_code, refresh, revoke};
 
 #[derive(Debug, Error)]
-pub(crate) enum OAuthError {
+pub enum OAuthError {
     #[error("The service does not ask for a sign-in.")]
     NotNeeded,
     /// Nothing that Sigo can sign in with, for the reason given.
@@ -76,13 +77,13 @@ pub(crate) fn error_code(raw: &str) -> String {
 /// Sigo as one authorization server knows it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct OAuthClient {
-    pub client_id: String,
+    pub client_id: OAuthClientId,
     pub auth: ClientAuth,
 }
 
 impl OAuthClient {
     /// The client that the metadata document at `address` describes.
-    pub(crate) fn named_by(address: String) -> Self {
+    pub(crate) fn named_by(address: OAuthClientId) -> Self {
         Self {
             client_id: address,
             auth: ClientAuth::None,

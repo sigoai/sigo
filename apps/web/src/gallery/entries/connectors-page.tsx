@@ -26,7 +26,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { settingsSample } from "../fixtures-connectors.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskConnectors (decision 0209, SIGO-1364): the page of Settings and its question, in each state.
+// DeskConnectors (decision 0213, SIGO-1364): the page of Settings and its question, in each state.
 
 const noop = () => undefined;
 const router = createRouter({ routeTree: createRootRoute() });

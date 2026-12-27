@@ -2,7 +2,6 @@ import { type Accessor, cleanup, computed, effect, keymap, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
-  type ShellSnapshot,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoLayout,
@@ -11,6 +10,7 @@ import {
 } from "sigo-native";
 
 import { CARD_GAP, type DeskShellOverlaySlots, SIDEBAR_OPEN_WIDTH } from "../../shell/index.ts";
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { toast, ToastViewport } from "../../ui/index.ts";
 import { ExplainerPeek, stageKind } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
@@ -23,7 +23,7 @@ import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
 import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
 export interface DeskWorkbenchOverlaysProps {
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
@@ -75,7 +75,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
       action: {
         label: "Resize again",
         onPress: () =>
-          void SigoLayout.dispatch(JSON.stringify({ type: "beginPaneResize", paneId })).catch(
+          void SigoLayout.dispatch({ type: "beginPaneResize", paneId: paneId ?? null }).catch(
             () => {
               // The pane is gone, or the core is disconnected.
             },
@@ -96,7 +96,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         "cmd+enter",
         () => {
           const latest = props.scratch?.();
-          if (!latest?.open || latest.phase !== "ready" || latest.openAsPaneBusy) return;
+          if (!latest?.open || latest.phase !== "ready" || latest.placement === "placing") return;
           void SigoScratch.openAsPane().catch(() => {
             // Placement failures stay visible on the Scratch sheet notice until retried or dismissed.
           });

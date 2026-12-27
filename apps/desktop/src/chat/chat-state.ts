@@ -2,29 +2,48 @@
 // is null. What is shown is drawn as it comes: nothing here is regrouped, counted or worded.
 
 import type { AgentCommand } from "@sigo/commands/agent";
+import type {
+  ChatLineKind,
+  ChatStepKind,
+  ChatWorkState,
+  ChatNoticeTone,
+  ChatRefusalCode,
+  ChatCommandsProblemReason,
+} from "sigo-native";
 
-/** `ChatWorkState`; 0 while something waits. */
-export const WORK = { running: 1, done: 2, failed: 3, stopped: 4 } as const;
+/** `ChatWorkState`; Unspecified while something waits. */
+export const WORK = {
+  running: "running",
+  done: "done",
+  failed: "failed",
+  stopped: "stopped",
+} as const;
 /** `ChatStepKind`: the ones that look or read differently. */
 export const STEP = {
-  command: 1,
-  file: 2,
-  edit: 3,
-  search: 4,
-  thinking: 5,
-  other: 8,
+  command: "command",
+  file: "file",
+  edit: "edit",
+  search: "search",
+  thinking: "thinking",
+  other: "other",
 } as const;
 /** `ChatLineKind`. */
-export const LINE = { plain: 1, added: 2, removed: 3, head: 4, quiet: 5 } as const;
+export const LINE = {
+  plain: "plain",
+  added: "added",
+  removed: "removed",
+  head: "head",
+  quiet: "quiet",
+} as const;
 /** `ChatNoticeTone`. */
-export const TONE = { failed: 2, divider: 3 } as const;
+export const TONE = { failed: "failed", divider: "divider" } as const;
 /** `ChatRefusalCode`: the terminal has text that nobody sent. */
-export const REFUSED_FOR_DRAFT = 2;
+export const REFUSED_FOR_DRAFT = "draft";
 
 export interface ChatLine {
   readonly text: string;
   readonly number: number;
-  readonly kind: number;
+  readonly kind: ChatLineKind;
 }
 
 export interface ChatFileChange {
@@ -45,14 +64,14 @@ export interface ChatTurnEnd {
 
 export interface ChatStep {
   readonly id: string;
-  readonly kind: number;
+  readonly kind: ChatStepKind;
   readonly verb: string;
   readonly subject: string;
   readonly note: string;
   readonly problem: string;
   readonly added: number;
   readonly removed: number;
-  readonly state: number;
+  readonly state: ChatWorkState;
   readonly durationMs: number;
   readonly opens: boolean;
 }
@@ -76,13 +95,13 @@ export interface ChatAgent {
   readonly name: string;
   readonly task: string;
   readonly line: string;
-  readonly state: number;
+  readonly state: ChatWorkState;
 }
 
 export interface ChatNotice {
   readonly text: string;
   readonly code: string;
-  readonly tone: number;
+  readonly tone: ChatNoticeTone;
 }
 
 export interface ChatRow {
@@ -137,9 +156,11 @@ export interface ChatSpan {
   /** 0xRRGGBB; null is the terminal's own. */
   readonly color: number | null;
   readonly background: number | null;
-  readonly bold: boolean;
-  readonly dim: boolean;
-  readonly underline: boolean;
+  readonly style: {
+    readonly bold: boolean;
+    readonly dim: boolean;
+    readonly underline: boolean;
+  };
   readonly inverse: boolean;
 }
 
@@ -169,7 +190,7 @@ export interface ChatPanel {
 export interface ChatWorkItem {
   readonly id: string;
   readonly text: string;
-  readonly state: number;
+  readonly state: ChatWorkState;
   readonly since: number;
 }
 
@@ -200,6 +221,8 @@ export interface ChatLimits {
   readonly line: string;
   readonly usedPercent: number | null;
   readonly usedUp: boolean;
+  /** This very session reported the numbers. */
+  readonly own: boolean;
 }
 
 export interface ChatAnswered {
@@ -265,7 +288,7 @@ export interface ChatView {
 }
 
 export interface ChatRefusal {
-  readonly code: number;
+  readonly code: ChatRefusalCode;
   readonly text: string;
   /** The unsent text of the terminal. */
   readonly draft: string;
@@ -278,10 +301,10 @@ export type ChatCommand = AgentCommand;
 export interface ChatCommands {
   readonly commands: readonly ChatCommand[];
   /** Why there is no list; null with a list, also an empty one. */
-  readonly problem: { readonly reason: number; readonly text: string } | null;
+  readonly problem: { readonly reason: ChatCommandsProblemReason; readonly text: string } | null;
 }
 /** `ChatCommandsProblemReason`: with `unsupported` there is no list for this terminal, and reading it again does not help. */
-export const COMMANDS_PROBLEM = { failed: 1, unsupported: 2 } as const;
+export const COMMANDS_PROBLEM = { failed: "failed", unsupported: "unsupported" } as const;
 
 export interface ChatChoice {
   readonly id: string;

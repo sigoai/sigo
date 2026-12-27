@@ -30,7 +30,7 @@ const bot = {
   id: "iris",
   name: "Iris",
   status: "active",
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 } as unknown as BotSummary;
 

@@ -1,20 +1,19 @@
 //! Foreground `sigo daemon run` / `sigo start` personality (ADR-0072, ADR-0082).
 
+use sigo_host_state::{StartupHealth, record_startup_failure, startup_retry_delay_ms};
+use sigo_types::time::{Clock, SystemClock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Serialize;
-use sigo_host_core::{ENV_HANDOFF_PATH, default_state_dir};
-use sigo_protocol::environment::v1::DegradedCapability;
+use sigo_host_state::DegradedCapability;
+use sigo_host_state::{ENV_HANDOFF_PATH, default_state_dir};
 use sigo_store::HolderRecord;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
-use tokio::sync::watch;
 
-use crate::core_probe::{CoreConfig, CoreReportJson, describe_core_human, format_core_report_json};
-use crate::daemon::{
-    DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, record_failure_and_backoff,
-    start_daemon,
-};
+use crate::daemon::{DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, start_daemon};
+use sigo_environment::{CoreConfig, CoreReportJson, describe_core_human, format_core_report_json};
 
 const DAEMON_RUN_NEXT: &str = "sigo daemon run";
 
@@ -61,10 +60,7 @@ pub trait ForegroundOutput {
     fn is_json(&self) -> bool;
     fn app_version(&self) -> String;
     fn replica_credential_provider(&self, state_dir: &Path) -> Option<ReplicaCredentialProvider>;
-    fn register_remote_updater(
-        &self,
-        state_dir: &Path,
-    ) -> Option<sigo_host_core::RemoteUpdaterGuard>;
+    fn remote_updater(&self, state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback>;
     fn degraded_probe(&self) -> DegradedProbe;
     fn write_stdout_line(&mut self, line: &str);
     fn progress(&mut self, message: &str);
@@ -164,7 +160,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
     }
 
     let state_dir = default_state_dir();
-    let _ = sigo_host_core::init_daemon_logging(&state_dir);
+    let _ = sigo_logging::init_daemon_logging(&state_dir);
     let managed = std::env::var("SIGO_DAEMON_MANAGED").as_deref() == Ok("1");
     let handoff_path = std::env::var_os(ENV_HANDOFF_PATH)
         .filter(|v| !v.is_empty())
@@ -191,8 +187,8 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
     let app_version = output.app_version();
     let json_mode = output.is_json();
     rt.block_on(async move {
-        let (stop_tx, mut stop_rx) = watch::channel(false);
-        spawn_signal_watcher(stop_tx);
+        let stop = stop_signal();
+        tokio::pin!(stop);
 
         let replica_credential_reader = output.replica_credential_provider(&state_dir);
 
@@ -200,7 +196,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             Ok("service") => "service".to_owned(),
             _ => "cli".to_owned(),
         };
-        let _remote_updater_guard = output.register_remote_updater(&state_dir);
+        let remote_updater = output.remote_updater(&state_dir).map(sigo_peer_environment::RemoteUpdater::new);
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
             app_version: app_version.clone(),
@@ -210,6 +206,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
             handoff_path,
             inbox_snooze_ms: sigo_inbox::snooze_ms_from_env(),
             replica_credential_reader,
+            remote_updater,
         })
         .await
         {
@@ -232,7 +229,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                         &app_version,
                         code,
                         &message,
-                        stop_rx.clone(),
+                        &mut stop,
                         |failures, wait_ms| {
                             let secs = (wait_ms + 500) / 1_000;
                             output.progress(&format!(
@@ -283,7 +280,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                     let mut sigusr2 = signal(SignalKind::user_defined2()).ok();
                     let cloud_host = daemon.cloud_host.clone();
                     tokio::select! {
-                        _ = stop_rx.wait_for(|&stopped| stopped) => {
+                        () = &mut stop => {
                             daemon.stop().await;
                         }
                         () = cloud_host.wait_stop() => {
@@ -312,8 +309,8 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 #[cfg(not(unix))]
                 {
                     tokio::select! {
-                        _ = stop_rx.wait_for(|&stopped| stopped) => {}
-                        _ = daemon.wait_cloud_stop() => {}
+                        () = &mut stop => {}
+                        () = daemon.wait_cloud_stop() => {}
                     }
                     daemon.stop().await;
                 }
@@ -323,38 +320,59 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
     })
 }
 
-fn spawn_signal_watcher(stop_tx: watch::Sender<bool>) {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "top-level OS signal adapter (SIGTERM/SIGINT) that lives for the whole process"
-    )]
-    tokio::spawn(async move {
-        #[cfg(unix)]
-        {
-            use tokio::signal::unix::{SignalKind, signal};
-            let mut sigterm = signal(SignalKind::terminate()).ok();
-            let mut sigint = signal(SignalKind::interrupt()).ok();
-            tokio::select! {
-                () = async {
-                    if let Some(ref mut s) = sigterm {
-                        s.recv().await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                } => {}
-                () = async {
-                    if let Some(ref mut s) = sigint {
-                        s.recv().await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                } => {}
-            }
+#[cfg(unix)]
+fn stop_signal() -> impl Future<Output = ()> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    // Register before starting the daemon so a signal during startup is retained.
+    let mut sigterm = signal(SignalKind::terminate()).ok();
+    let mut sigint = signal(SignalKind::interrupt()).ok();
+    async move {
+        tokio::select! {
+            () = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+            () = async {
+                if let Some(ref mut s) = sigint {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
         }
-        #[cfg(not(unix))]
-        {
-            let _ = tokio::signal::ctrl_c().await;
-        }
-        let _ = stop_tx.send(true);
-    });
+    }
+}
+
+#[cfg(not(unix))]
+async fn stop_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Records a managed startup failure and waits the ADR-0068 exponential backoff delay
+/// (interruptible immediately by `shutdown`).
+async fn record_failure_and_backoff(
+    state_dir: &Path,
+    version: &str,
+    code: &str,
+    message: &str,
+    shutdown: impl Future<Output = ()>,
+    on_backoff: impl FnOnce(u32, u64),
+) {
+    let Ok(StartupHealth::Failed {
+        consecutive_failures,
+        ..
+    }) = record_startup_failure(state_dir, version, Some(code), message, SystemClock.now().0)
+    else {
+        return;
+    };
+    let wait_ms = startup_retry_delay_ms(consecutive_failures);
+    if wait_ms == 0 {
+        return;
+    }
+    on_backoff(consecutive_failures, wait_ms);
+    let _ = tokio::time::timeout(Duration::from_millis(wait_ms), shutdown).await;
 }

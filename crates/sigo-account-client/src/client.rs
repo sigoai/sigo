@@ -1,11 +1,12 @@
 //! Single-owner `AccountClient` managing Desktop sign-in, Keychain bearer storage,
 //! 15-minute Account JWT caching/refresh, sign-out wipe, and native-confirmed sensitive actions.
 
-use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
+use sigo_types::id::{PersonalAccessTokenId, SignInRequestId};
+use std::sync::{Arc, OnceLock};
 
-use sigo_service_client::account::DeleteUserOutcome;
-use sigo_service_client::cloud::CloudUsageSummary;
-use sigo_service_client::pat::{
+use sigo_service_client::CloudUsageSummary;
+use sigo_service_client::DeleteUserOutcome;
+use sigo_service_client::{
     CreatePersonalAccessTokenRequest, PERSONAL_ACCESS_TOKEN_LIMIT_REACHED_CODE,
     PersonalAccessTokenSummary,
 };
@@ -177,7 +178,7 @@ struct ServiceTarget {
 /// `KeychainPort`, mints and caches 15-minute Account JWTs in memory for Web surfaces, and gates
 /// every `SESSION_ONLY` sensitive operation behind explicit native confirmation.
 pub struct AccountClient {
-    target: StdRwLock<ServiceTarget>,
+    target: watch::Sender<ServiceTarget>,
     keychain: Arc<dyn KeychainPort>,
     browser: Arc<dyn ExternalBrowserPort>,
     confirmation: Arc<dyn ConfirmationPort>,
@@ -209,7 +210,7 @@ impl AccountClient {
         let (view_tx, _) = watch::channel(initial_view);
 
         Self {
-            target: StdRwLock::new(ServiceTarget {
+            target: watch::Sender::new(ServiceTarget {
                 origin: ports.service_origin,
                 official: ports.official,
                 port: ports.service,
@@ -257,10 +258,7 @@ impl AccountClient {
     }
 
     fn current_target(&self) -> (ServiceOrigin, bool, Arc<dyn ServiceAccountPort>) {
-        let guard = self
-            .target
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = self.target.borrow();
         (
             guard.origin.clone(),
             guard.official,
@@ -270,11 +268,7 @@ impl AccountClient {
 
     /// Returns the configured canonical Service origin.
     pub fn service_origin(&self) -> ServiceOrigin {
-        self.target
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .origin
-            .clone()
+        self.target.borrow().origin.clone()
     }
 
     /// Signs in strictly in memory using an agent personal access token (`--agent`, `DP-040`).
@@ -318,11 +312,10 @@ impl AccountClient {
             self.publish(&guard);
             return Err(error);
         }
-        let restored = Self::restore_account_state(
-            self.keychain.as_ref(),
-            &new_origin,
-            guard.linked_notice.clone(),
-        );
+        let notice = (self.service_origin() == new_origin)
+            .then(|| guard.linked_notice.clone())
+            .flatten();
+        let restored = Self::restore_account_state(self.keychain.as_ref(), &new_origin, notice);
         let restored = match restored {
             Ok(restored) => restored,
             Err(error) => {
@@ -334,15 +327,11 @@ impl AccountClient {
             self.publish(&guard);
             return Err(error);
         }
-        {
-            let mut target = self
-                .target
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            target.origin = new_origin.clone();
-            target.official = official;
-            target.port = new_service;
-        }
+        self.target.send_replace(ServiceTarget {
+            origin: new_origin,
+            official,
+            port: new_service,
+        });
         *guard = restored;
         Ok(self.publish(&guard))
     }
@@ -367,8 +356,16 @@ impl AccountClient {
     }
 
     /// Sets or clears the CLI-linked notice (`DP-046`) surfaced when Desktop itself is signed out.
-    pub async fn set_linked_notice(&self, notice: Option<LinkedAccountNotice>) -> AccountViewModel {
+    /// Check the origin under the same lock as a Service switch so late replies cannot leak.
+    pub async fn set_linked_notice(
+        &self,
+        origin: &ServiceOrigin,
+        notice: Option<LinkedAccountNotice>,
+    ) -> AccountViewModel {
         let mut guard = self.state.lock().await;
+        if &self.service_origin() != origin {
+            return self.view_model();
+        }
         guard.linked_notice.clone_from(&notice);
         match &mut guard.lifecycle {
             AccountLifecycle::SignedOut { linked_notice }
@@ -753,7 +750,10 @@ impl AccountClient {
     }
 
     /// Revokes an active personal access token or deletes an expired one.
-    pub async fn revoke_personal_access_token(&self, id: &str) -> Result<(), AccountError> {
+    pub async fn revoke_personal_access_token(
+        &self,
+        id: &PersonalAccessTokenId,
+    ) -> Result<(), AccountError> {
         let (bearer, credential_source) = {
             let guard = self.state.lock().await;
             let source = match &guard.lifecycle {
@@ -847,7 +847,7 @@ impl AccountClient {
     pub async fn handle_desktop_bridge_frame(
         &self,
         frame: &[u8],
-        on_sign_in_started: impl FnOnce(String),
+        on_sign_in_started: impl FnOnce(SignInRequestId),
     ) -> Result<Vec<u8>, BridgeDecodeError> {
         bridge::dispatch_bridge_frame(self, frame, on_sign_in_started).await
     }

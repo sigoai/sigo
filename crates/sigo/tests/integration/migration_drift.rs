@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use sigo_access::{AccessPolicy, Config, OfflineAccess};
-use sigo_host_core::{EnvironmentStore, INTERNAL_MIGRATE_ARGUMENT, LocalDaemonClient};
+use sigo_cli::daemon_rpc::CliDaemonClient;
+use sigo_environment_store::EnvironmentStore;
 use sigo_protocol::access::v1::{ListOwnerDevicesRequest, OwnerAccessServiceClient};
 use sigo_protocol::bots::v1::{BotsServiceClient, ListBotsRequest};
 use sigo_protocol::skills::v1::{ListSkillsRequest, SkillsServiceClient};
@@ -18,6 +19,7 @@ use sigo_records::{
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_store::ensure_private_dir;
+use sigo_updater::INTERNAL_MIGRATE_ARGUMENT;
 
 use crate::runtime_host::{SpawnedDaemon, find_hc_binary, sigo_bin, temp_dir};
 
@@ -112,7 +114,7 @@ impl Drop for Core {
 }
 
 /// Mounts the ticking terminal and waits for its live output.
-async fn assert_terminal_streams(client: &LocalDaemonClient) {
+async fn assert_terminal_streams(client: &CliDaemonClient) {
     let catalog = client
         .get_workbench_catalog(Duration::from_secs(3))
         .await
@@ -124,7 +126,7 @@ async fn assert_terminal_streams(client: &LocalDaemonClient) {
         .iter()
         .find_map(|target| {
             let terminal = target.terminals.iter().find(|t| t.name == "ticker")?;
-            Some((target.id.clone(), terminal.terminal_id.clone()))
+            Some((target.id.clone().into(), terminal.terminal_id.clone()))
         })
         .expect("ticker in the catalog");
     let stream = client.open_terminal_records_stream().unwrap();
@@ -134,9 +136,9 @@ async fn assert_terminal_streams(client: &LocalDaemonClient) {
         visible: true,
         screen_only: false,
         reference: TerminalReference {
-            environment_id: catalog.environment_id.clone(),
+            environment_id: catalog.environment_id.clone().into(),
             core_id,
-            address,
+            address: address.into(),
         },
         grid: TerminalGrid {
             cols: 100,
@@ -186,26 +188,26 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
     };
     let start = || SpawnedDaemon::start(&root, &state_dir, &core.socket(), &[]);
     let connect = || async {
-        LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
             .await
             .unwrap()
     };
-    let list_bots = async |client: &LocalDaemonClient| {
+    let list_bots = async |client: &CliDaemonClient| {
         BotsServiceClient::new(client.rpc().clone())
             .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
             .await
     };
-    let list_skills = async |client: &LocalDaemonClient| {
+    let list_skills = async |client: &CliDaemonClient| {
         SkillsServiceClient::new(client.rpc().clone())
             .list_skills(&ListSkillsRequest::default(), RpcCallOptions::default())
             .await
     };
-    let list_devices = async |client: &LocalDaemonClient| {
+    let list_devices = async |client: &CliDaemonClient| {
         OwnerAccessServiceClient::new(client.rpc().clone())
             .list_owner_devices(&ListOwnerDevicesRequest {}, RpcCallOptions::default())
             .await
     };
-    let degraded = async |client: &LocalDaemonClient| -> Vec<(String, String)> {
+    let degraded = async |client: &CliDaemonClient| -> Vec<(String, String)> {
         client
             .hello(env!("CARGO_PKG_VERSION"), vec![], Duration::from_secs(2))
             .await
@@ -259,6 +261,7 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
                 assert!(
                     EnvironmentStore::new(&state_dir)
                         .read_environment_id()
+                        .await
                         .is_err()
                 );
             }
@@ -279,8 +282,8 @@ async fn drift_in_one_store_keeps_terminals_and_the_other_capabilities() {
 }
 
 /// The updater runs this on copies of the stores and does not install a release that fails it.
-#[test]
-fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
+#[tokio::test]
+async fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
     let root = temp_dir("sigo-drift-rehearsal");
     let rehearse = || {
         Command::new(sigo_bin())
@@ -296,6 +299,7 @@ fn drift_in_one_namespace_does_not_fail_the_migration_rehearsal_of_an_update() {
         .unwrap();
     EnvironmentStore::new(&root)
         .load_or_create_environment_id()
+        .await
         .unwrap();
     assert!(rehearse().status.success());
 

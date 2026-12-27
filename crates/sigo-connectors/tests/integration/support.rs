@@ -22,6 +22,7 @@ use sigo_protocol::connectors::v2::{
 };
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, Trailer};
 use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
+use sigo_types::BoxFuture;
 use sigo_types::id::EnvironmentId;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio_util::task::TaskTracker;
@@ -139,19 +140,21 @@ struct FakeAccountService {
 }
 
 impl AccountServicePort for FakeAccountService {
-    fn current(&self) -> AccountService {
-        AccountService {
-            origin: "https://api.sigo.example".to_owned(),
-            official: self.official,
-        }
+    fn current(&self) -> BoxFuture<'_, AccountService> {
+        Box::pin(async {
+            AccountService {
+                origin: "https://api.sigo.example".to_owned(),
+                official: self.official,
+            }
+        })
     }
 }
 
 struct FakePlan(Option<AddedServerPlan>);
 
 impl PlanPort for FakePlan {
-    fn added_servers(&self) -> Option<AddedServerPlan> {
-        self.0.clone()
+    fn added_servers(&self) -> BoxFuture<'_, Option<AddedServerPlan>> {
+        Box::pin(async { self.0.clone() })
     }
 }
 
@@ -191,42 +194,49 @@ pub(crate) struct Fixture {
 
 impl Fixture {
     /// A computer that is linked to Sigo's own account service.
-    pub(crate) fn new(catalog: Vec<CatalogEntry>) -> Self {
-        Self::open(StateDir::new(), catalog).unwrap()
+    pub(crate) async fn new(catalog: Vec<CatalogEntry>) -> Self {
+        Self::open(StateDir::new(), catalog).await.unwrap()
     }
 
-    pub(crate) fn self_hosted(catalog: Vec<CatalogEntry>) -> Self {
-        Self::linked_to(false, StateDir::new(), catalog).unwrap()
+    pub(crate) async fn self_hosted(catalog: Vec<CatalogEntry>) -> Self {
+        Self::linked_to(false, StateDir::new(), catalog)
+            .await
+            .unwrap()
     }
 
-    pub(crate) fn open(dir: StateDir, catalog: Vec<CatalogEntry>) -> Result<Self, ConnectorsError> {
-        Self::linked_to(true, dir, catalog)
+    pub(crate) async fn open(
+        dir: StateDir,
+        catalog: Vec<CatalogEntry>,
+    ) -> Result<Self, ConnectorsError> {
+        Self::linked_to(true, dir, catalog).await
     }
 
-    fn linked_to(
+    async fn linked_to(
         official: bool,
         dir: StateDir,
         catalog: Vec<CatalogEntry>,
     ) -> Result<Self, ConnectorsError> {
-        Self::on_plan(None, official, dir, catalog)
+        Self::on_plan(None, official, dir, catalog).await
     }
 
     /// A computer whose owner may add `servers` by address.
-    pub(crate) fn with_places(servers: u32, catalog: Vec<CatalogEntry>) -> Self {
+    pub(crate) async fn with_places(servers: u32, catalog: Vec<CatalogEntry>) -> Self {
         let plan = AddedServerPlan {
             name: "Pro".to_owned(),
             servers,
         };
-        Self::on_plan(Some(plan), true, StateDir::new(), catalog).unwrap()
+        Self::on_plan(Some(plan), true, StateDir::new(), catalog)
+            .await
+            .unwrap()
     }
 
-    fn on_plan(
+    async fn on_plan(
         plan: Option<AddedServerPlan>,
         official: bool,
         dir: StateDir,
         catalog: Vec<CatalogEntry>,
     ) -> Result<Self, ConnectorsError> {
-        let sqlite = SqliteStore::open(dir.database(), None, StoreConfig::default())?;
+        let sqlite = SqliteStore::open_async(dir.database(), None, StoreConfig::default()).await?;
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let config = Config::new(
             EnvironmentId::try_from(ENVIRONMENT.to_owned()).unwrap(),
@@ -242,11 +252,8 @@ impl Fixture {
             active: Arc::new(AtomicUsize::new(0)),
             max: Arc::clone(&max_leases),
         };
-        let state = Arc::new(ConnectorsServiceState::open(
-            config,
-            sqlite,
-            Arc::new(activity),
-        )?);
+        let state =
+            Arc::new(ConnectorsServiceState::open(config, sqlite, Arc::new(activity)).await?);
         Ok(Self {
             rpc: ConnectorsRpc::new(Arc::clone(&state)),
             clock,
@@ -288,8 +295,12 @@ impl Fixture {
             .await
     }
 
-    pub(crate) fn tools(&self, bot_id: &str) -> Vec<BotConnectorTool> {
-        self.state.bot_tools(bot_id).unwrap().tools
+    pub(crate) async fn tools(&self, bot_id: &str) -> Vec<BotConnectorTool> {
+        self.state
+            .bot_tools(&bot_id.parse().unwrap())
+            .await
+            .unwrap()
+            .tools
     }
 
     pub(crate) fn database(&self) -> PathBuf {

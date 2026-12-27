@@ -1,6 +1,7 @@
 import type { OperationApprovalSliceVm } from "sigo-native";
 
 import { mapOperationApprovalSlice } from "../inbox/index.ts";
+import { loanRow } from "../lending/index.ts";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import type { InboxMark, SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentGroup, SidebarSort } from "./sidebar-agent-groups.ts";
@@ -9,13 +10,13 @@ import { canDelete, type SidebarAgentTarget } from "./sidebar-row.ts";
 /** What can be said about an agent. No row of these affects another (decision 0166). */
 export function markRows(
   { target, entry }: Pick<SidebarAgentTarget, "target" | "entry">,
-  actions: Pick<SidebarActions, "markAgent">,
+  actions: Pick<SidebarActions, "markAgent" | "lend" | "takeBack">,
 ): readonly DesktopMenuEntry[] {
   // What a Bot works on is marked by its Bot.
   if (!entry || target.kind !== "terminal") return [];
   const mark = (name: InboxMark) => () => actions.markAgent(target, name);
   return [
-    entry.pinned
+    entry.attention.pinned
       ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }
       : { id: "agent-pin", label: "Pin", icon: "pin", onSelect: mark("pin") },
     {
@@ -24,7 +25,7 @@ export function markRows(
       icon: "check",
       ...(entry.unread ? { disabled: true } : { onSelect: mark("unread") }),
     },
-    entry.snoozed
+    entry.attention.snoozed
       ? {
           id: "agent-unsnooze",
           label: "Cancel reminder",
@@ -35,10 +36,11 @@ export function markRows(
     { type: "separator" },
     {
       id: "agent-mute",
-      label: entry.muted ? "Unmute" : "Mute (push only)",
-      icon: entry.muted ? "bell" : "bell-off",
-      onSelect: mark(entry.muted ? "unmute" : "mute"),
+      label: entry.attention.muted ? "Unmute" : "Mute (push only)",
+      icon: entry.attention.muted ? "bell" : "bell-off",
+      onSelect: mark(entry.attention.muted ? "unmute" : "mute"),
     },
+    loanRow(entry, actions),
   ];
 }
 
@@ -94,8 +96,8 @@ export function agentMenu(
 }
 
 function isMarked(entry: NonNullable<SidebarAgentTarget["entry"]>, mark: InboxMark): boolean {
-  if (mark === "pin") return entry.pinned;
-  return mark === "read" ? !entry.unread : entry.snoozed;
+  if (mark === "pin") return entry.attention.pinned;
+  return mark === "read" ? !entry.unread : entry.attention.snoozed;
 }
 
 /** Several selected agents (decision 0184). Its rows mean all of them. */

@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 use serde_json::json;
+use sigo_types::id::OAuthClientId;
 use sigo_types::secret::SecretString;
 
 use super::{AuthorizationServer, ClientAuth, OAuthClient, OAuthError};
@@ -18,7 +19,7 @@ pub(crate) struct Registration {
 
 #[derive(Deserialize)]
 struct Registered {
-    client_id: String,
+    client_id: OAuthClientId,
     client_secret: Option<SecretString>,
     /// Seconds since 1970, 0 for never.
     #[serde(default)]
@@ -64,6 +65,7 @@ pub(crate) async fn register(
         return Err(OAuthError::from_reply(&reply));
     }
     let registered: Registered = serde_json::from_value(reply.body).map_err(|_| {
+        // The cause may quote the client secret, so it is left out.
         ConnectorHttpError::Upstream(
             "The service answered the registration with something else.".to_owned(),
         )

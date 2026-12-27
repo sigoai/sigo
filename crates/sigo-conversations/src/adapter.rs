@@ -1,15 +1,18 @@
 //! What is different between the agents (ADR-0102): a table of facts and a few functions. How a
 //! Chat state is made from them is the same code for all.
 
+use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
+use crate::chat::ChatChoice;
 use herdr_client::types::{AgentStatusState, BlockedKind, Terminal, TerminalState};
-use sigo_protocol::chat::v1::ChatChoice;
 
 use crate::commands::Listed;
 use crate::keys::KeyFacts;
+use crate::lending::PermissionMode;
 use crate::limits::Reading;
 use crate::log::Source;
 use crate::look::ScreenFacts;
@@ -25,7 +28,7 @@ pub(crate) struct Adapter {
     pub screen: ScreenFacts,
     pub keys: KeyFacts,
     /// The conversation of a terminal. It reads files and asks the system, so it blocks.
-    pub find: fn(&TerminalFacts, &AdapterPaths) -> Found,
+    pub find: fn(&TerminalFacts, &AdapterPaths, &CancellationToken) -> Found,
     /// What its `/` lists in the terminal's folder; blocks. Call it through `Host::read_commands`.
     pub commands: fn(&TerminalFacts, &AdapterPaths, &Queries) -> Listed,
     /// Files and folders that the list comes from: when one changes, it is read again. A list kept for a while finds
@@ -34,9 +37,11 @@ pub(crate) struct Adapter {
     pub settings: fn(&TerminalFacts, &AdapterPaths) -> Box<dyn Settings>,
     /// The newest limits that any of its sessions on this computer reported, with the transcript of
     /// this one; blocks.
-    pub limits: fn(&TerminalFacts, &AdapterPaths, &Path) -> Option<Reading>,
+    pub limits: fn(&TerminalFacts, &AdapterPaths, &Path, &CancellationToken) -> Option<Reading>,
     /// Asking for the limits starts a program, so it is done at most this often.
     pub limits_every: Option<Duration>,
+    /// How much the agent does without asking, when this line of its transcript states it.
+    pub permission_mode: fn(&str) -> Option<PermissionMode>,
     /// It reports that it waits, but not for what, so the Inbox reads that from the screen.
     pub asks_silently: bool,
 }
@@ -56,12 +61,33 @@ pub(crate) fn adapter(app: &str) -> Option<&'static Adapter> {
 pub(crate) enum Found {
     Open(Box<Conversation>),
     NotStarted,
-    /// The agent runs, but its conversation cannot be read. One sentence says why.
-    Unreadable(&'static str),
+    /// The agent runs, but its conversation cannot be read.
+    Unreadable(Unreadable),
+}
+
+/// Why the conversation of an agent cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unreadable {
+    /// The version is outside the verified range.
+    NewerThanKnown,
+    /// One sentence says why.
+    Because(&'static str),
+}
+
+impl Unreadable {
+    /// What a client reads.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::NewerThanKnown => {
+                "Sigo does not know this version of the agent yet. You can answer and write here as always."
+            }
+            Self::Because(why) => why,
+        }
+    }
 }
 
 pub(crate) struct Conversation {
-    pub id: String,
+    pub id: CliSessionId,
     /// When the agent's process started, in Unix milliseconds; 0 when that is not known.
     pub started_at: i64,
     pub source: Source,
@@ -75,12 +101,12 @@ pub(crate) struct Conversation {
 /// The file a permission hook writes, and what reads it for this conversation.
 pub(crate) struct PermissionReport {
     pub path: PathBuf,
-    pub read: fn(&Path, &str) -> Option<PermissionEntry>,
+    pub read: fn(&Path, &CliSessionId) -> Option<PermissionEntry>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentFile {
-    pub tool_use_id: String,
+    pub tool_use_id: ProviderToolId,
     pub path: PathBuf,
 }
 
@@ -114,8 +140,8 @@ pub(crate) enum Choices {
 /// Reads and changes what one agent process uses. The reads look at files, so they block.
 pub(crate) trait Settings: Send {
     fn now(&mut self, screen: &Screen) -> Vec<Setting>;
-    fn choices(&mut self, setting: &str) -> Choices;
-    fn change(&mut self, setting: &str, choice: &str) -> Option<Change>;
+    fn choices(&mut self, setting: &str, stops: &CancellationToken) -> Choices;
+    fn change(&mut self, setting: &str, choice: &str, stops: &CancellationToken) -> Option<Change>;
 }
 
 /// Verified agent versions, `[from, below)`.
@@ -141,10 +167,6 @@ impl VersionRange {
         (self.from..self.below).contains(&[major, minor, patch])
     }
 }
-
-/// What a client reads when a version is outside the verified range.
-pub(crate) const NEWER_THAN_KNOWN: &str =
-    "Sigo does not know this version of the agent yet. You can answer and write here as always.";
 
 /// Where agents and the Host daemon keep files.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -245,11 +267,15 @@ impl TerminalFacts {
     }
 
     /// The conversation id of a local agent terminal. It reads files, so it blocks.
-    pub(crate) fn conversation_id(&self, paths: &AdapterPaths) -> Option<String> {
+    pub(crate) fn conversation_id(
+        &self,
+        paths: &AdapterPaths,
+        stops: &CancellationToken,
+    ) -> Option<CliSessionId> {
         if self.remote_machine {
             return None;
         }
-        match (adapter(self.app.as_deref()?)?.find)(self, paths) {
+        match (adapter(self.app.as_deref()?)?.find)(self, paths, stops) {
             Found::Open(conversation) => Some(conversation.id),
             Found::NotStarted | Found::Unreadable(_) => None,
         }

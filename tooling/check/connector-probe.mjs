@@ -1,4 +1,4 @@
-// Checks that people can still sign in to every connector of the catalog (ADR-0107).
+// Checks that people can still sign in to every connector of the catalog (ADR-0110).
 //
 // It sends no credentials, names no user or project, and never registers a client. Everything is a GET
 // but one: the address that gives out codes is asked with an empty POST, which names no client.

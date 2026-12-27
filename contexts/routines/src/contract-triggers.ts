@@ -93,7 +93,7 @@ export const scheduleTriggerSchema: z.ZodType<ScheduleTrigger> = z
     }
   });
 
-/** What a Condition watches: a repository and nothing else (ADR-0107). */
+/** What a Condition watches: a repository and nothing else (ADR-0110). */
 export interface ConditionSource {
   readonly sourceKind: "repository";
   readonly repoPath: string;

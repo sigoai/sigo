@@ -469,7 +469,7 @@ impl HeldRequest {
 pub fn catalog_at(servers: &[(&str, &FakeService)]) -> Vec<CatalogEntry> {
     let mut catalog = catalog::bundled();
     for entry in &mut catalog {
-        if let Some((_, service)) = servers.iter().find(|(id, _)| *id == entry.id) {
+        if let Some((_, service)) = servers.iter().find(|(id, _)| *id == entry.id.as_str()) {
             entry.move_to(service.url());
         }
     }

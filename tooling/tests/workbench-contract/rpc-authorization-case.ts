@@ -107,6 +107,9 @@ const MIGRATED_SERVICES = [
 ] as const;
 
 const RUNTIME_INTERNAL_METHODS = [
+  "/sigo.runtime.v1.RuntimeHostService/GetLinkedIdentity",
+  "/sigo.runtime.v1.RuntimeHostService/AuthorizeRelayRequest",
+  "/sigo.runtime.v1.RuntimeHostService/GetSavedCoreSocket",
   "/sigo.runtime.v1.RuntimeInternalService/Wake",
   "/sigo.runtime.v1.RuntimeInternalService/IdleCheck",
   "/sigo.runtime.v1.RuntimeInternalService/Drain",
@@ -116,6 +119,17 @@ const RUNTIME_INTERNAL_METHODS = [
   "/sigo.runtime.v1.RuntimeInternalService/FlushSnapshots",
   "/sigo.runtime.v1.RuntimeInternalService/BotEvents",
   "/sigo.runtime.v1.RuntimeInternalService/WatchRuntimeState",
+] as const;
+
+/**
+ * What the Runtime calls on the Host daemon. A local owner passes the policy, and the service then
+ * refuses every process but the Runtime (`foreman_daemon.rs`).
+ */
+const RUNTIME_ONLY_METHODS = [
+  "/sigo.runtime.v1.AttemptTerminalService/WatchAttempt",
+  "/sigo.runtime.v1.AttemptTerminalService/LookAtAttempt",
+  "/sigo.runtime.v1.AttemptTerminalService/SendToAttempt",
+  "/sigo.runtime.v1.AttemptTerminalService/AnswerAttempt",
 ] as const;
 
 function allMethods(
@@ -310,6 +324,8 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
             domainCode: "",
           });
         }
+        for (const path of kind === "local-owner" ? [] : RUNTIME_ONLY_METHODS)
+          expect(await rawTrailerOf(session, path), `${kind} ${path}`).toEqual(OWNER_ONLY);
         for (const [method, policy] of POLICIES) {
           const rejection = policy[kind];
           const label = `${kind} ${method.path}`;

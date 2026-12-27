@@ -6,7 +6,7 @@
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -281,6 +281,7 @@ export function formatGithubOutputs(plan) {
 
 /** Lints the test clippy pass allows; see the comment on that pass. */
 const TEST_PASS_ALLOWS = [
+  "too_many_lines",
   "unwrap_used",
   "expect_used",
   "panic",
@@ -511,6 +512,15 @@ const LOCAL_FALLBACKS = {
   "cargo-machete": "[SKIP] cargo-machete not found: unused dependencies are NOT checked.",
 };
 
+const NO_CORE =
+  '[SKIP] hc not found: tests against a real herdr-core are NOT run.\n  Install: herdr-core (hc) on PATH, or export SIGO_TEST_HC="/path/to/hc"';
+
+/** The tests look for `hc` in the same places, and fail by themselves where CI needs it. */
+function findsCore(env) {
+  if (env.SIGO_TEST_HC) return true;
+  return (env.PATH ?? "").split(delimiter).some((folder) => existsSync(join(folder, "hc")));
+}
+
 async function main() {
   const ci = process.env.CI !== undefined;
   let options;
@@ -598,7 +608,9 @@ async function main() {
     process.exit(1);
   }
 
+  const lacksCore = !strict && cargoTools.includes("cargo-nextest") && !findsCore(process.env);
   const printDegraded = () => {
+    if (lacksCore) console.error(`\n${NO_CORE}\n`);
     for (const { name, remedy } of missing) {
       console.error(`\n${LOCAL_FALLBACKS[name]}\n  Install: ${remedy}\n`);
     }

@@ -1,20 +1,26 @@
 //! `sigo doctor [--offline] [--json]` diagnostic command (ADR-0062, ADR-0068, ADR-0072).
 
+use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
-use std::path::Path;
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_host_core::{
-    LinkEnd, LocalClientError, LocalDaemonClient, ServiceError as DaemonServiceError, ServiceState,
-    SocketPermissionError, StartupHealth, daemon_registration, degraded_code_str,
-    inspect_native_socket, query_service_status, query_systemd_linger, read_startup_health,
+use sigo_daemon_client::LocalClientError;
+use sigo_environment_store::LinkEnd;
+use sigo_host_state::{
+    SocketPermissionError, StartupHealth, degraded_code_str, inspect_native_socket,
+    read_startup_health,
+};
+use sigo_os_service::{
+    ServiceError as DaemonServiceError, ServiceState, daemon_registration, query_service_status,
+    query_systemd_linger,
 };
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapability, RelayHealthState,
 };
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
-use sigo_service_client::pat::parse_personal_access_token;
+use sigo_service_client::EnvironmentLinkStatusRequest;
+use sigo_service_client::parse_personal_access_token;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 
 use crate::codes::ExitCode;
@@ -130,7 +136,7 @@ fn check_label(id: &str) -> String {
 }
 
 /// Runs `sigo doctor [--offline] [--json]` without creating any files in a fresh state directory.
-pub fn run_doctor(offline: bool, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_doctor(offline: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
 
     let registered = registration_check(&state_dir);
@@ -138,8 +144,8 @@ pub fn run_doctor(offline: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     let startup = startup_check(&state_dir);
 
     let (daemon, core, relay, permissions, version, degraded_checks) =
-        native_checks(&state_dir, &registered);
-    let (account, link) = account_and_link_checks(&state_dir, offline);
+        native_checks(&state_dir, &registered).await;
+    let (account, link) = account_and_link_checks(&state_dir, offline).await;
     let linger = linger_check();
 
     let mut checks = vec![
@@ -414,7 +420,7 @@ fn unavailable_native_checks(
     )
 }
 
-fn native_checks(
+async fn native_checks(
     state_dir: &Path,
     registration: &DoctorCheck,
 ) -> (
@@ -464,30 +470,8 @@ fn native_checks(
         return unavailable_native_checks(daemon, version, permissions, start_cmd);
     }
 
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return unavailable_native_checks(
-            DoctorCheck::fail(
-                "daemon",
-                "unresponsive",
-                "Could not initialize local RPC runtime.",
-                LOGS_CMD,
-            ),
-            DoctorCheck::skip(
-                "version",
-                "daemon_unavailable",
-                "Could not negotiate with the Host daemon.",
-                LOGS_CMD,
-            ),
-            permissions,
-            start_cmd,
-        );
-    };
-
-    let probe = rt.block_on(async {
-        let client = LocalDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
+    let probe = async {
+        let client = CliDaemonClient::connect(state_dir, NATIVE_TIMEOUT).await?;
         let hello = client
             .hello(
                 &current_app_version(),
@@ -498,7 +482,8 @@ fn native_checks(
         let diag = client.diagnostics(NATIVE_TIMEOUT).await.ok();
         client.close();
         Ok::<_, LocalClientError>((hello, diag))
-    });
+    }
+    .await;
 
     match probe {
         Ok((hello, diag)) => {
@@ -749,23 +734,25 @@ fn degraded_module_checks(degraded: &[DegradedCapability]) -> Vec<DoctorCheck> {
         .collect()
 }
 
-fn account_and_link_checks(state_dir: &Path, offline: bool) -> (DoctorCheck, DoctorCheck) {
+async fn account_and_link_checks(state_dir: &Path, offline: bool) -> (DoctorCheck, DoctorCheck) {
     let service = ServiceOrigin::from_env().ok();
-    let (account_check, verified_account_id) = check_account(state_dir, service.as_ref(), offline);
+    let (account_check, verified_account_id) =
+        check_account(state_dir, service.as_ref(), offline).await;
     let link_check = check_link(
         state_dir,
         service.as_ref(),
         offline,
-        verified_account_id.as_deref(),
-    );
+        verified_account_id.as_ref(),
+    )
+    .await;
     (account_check, link_check)
 }
 
-fn check_account(
+async fn check_account(
     state_dir: &Path,
     service: Option<&ServiceOrigin>,
     offline: bool,
-) -> (DoctorCheck, Option<String>) {
+) -> (DoctorCheck, Option<AccountId>) {
     let Some(service) = service else {
         return (
             DoctorCheck::fail(
@@ -797,7 +784,9 @@ fn check_account(
     } else if !state_dir.exists() {
         // Fresh state directory cannot hold a completion/fallback credential; avoid creating
         // anything on disk and report signed_out unless a keychain item exists.
-        match AccountCredentialStore::open(state_dir, service.as_str()).read() {
+        match AccountCredentialStore::run(state_dir, service.as_str(), AccountCredentialStore::read)
+            .await
+        {
             Ok(Some(cred)) => (Some(cred.bearer), false),
             Ok(None) => (None, false),
             Err(_) => {
@@ -813,7 +802,9 @@ fn check_account(
             }
         }
     } else {
-        match AccountCredentialStore::open(state_dir, service.as_str()).read() {
+        match AccountCredentialStore::run(state_dir, service.as_str(), AccountCredentialStore::read)
+            .await
+        {
             Ok(Some(cred)) => (Some(cred.bearer), false),
             Ok(None) => (None, false),
             Err(_) => {
@@ -854,25 +845,11 @@ fn check_account(
         );
     }
 
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return (
-            DoctorCheck::fail(
-                "account",
-                "service_unreachable",
-                "Could not verify the account with the Service. Check your connection and Service configuration.",
-                "sigo whoami",
-            ),
-            None,
-        );
-    };
-
-    let res = rt.block_on(async {
+    let res = async {
         let client = ServiceClient::with_timeout(service.clone(), ACCOUNT_TIMEOUT)?;
         client.get_session(bearer.expose_secret()).await
-    });
+    }
+    .await;
 
     match res {
         Ok(Some(session)) => (
@@ -926,14 +903,14 @@ fn superseded_link() -> DoctorCheck {
     )
 }
 
-fn check_link(
+async fn check_link(
     state_dir: &Path,
     service: Option<&ServiceOrigin>,
     offline: bool,
-    verified_account_id: Option<&str>,
+    verified_account_id: Option<&AccountId>,
 ) -> DoctorCheck {
     let retry_link = "sigo computer link";
-    let Some(saved) = read_local_account_link(state_dir) else {
+    let Some(saved) = read_local_account_link(state_dir).await else {
         return DoctorCheck::fail(
             "link",
             "not_linked",
@@ -980,7 +957,7 @@ fn check_link(
         );
     }
 
-    let Some(environment_id) = read_environment_id_if_exists(state_dir) else {
+    let Some(environment_id) = read_environment_id_if_exists(state_dir).await else {
         return DoctorCheck::fail(
             "link",
             "missing_environment_identity",
@@ -989,30 +966,19 @@ fn check_link(
         );
     };
 
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        return DoctorCheck::fail(
-            "link",
-            "link_unverified",
-            "Could not verify this computer's account link. Check your connection to the linked Service.",
-            DOCTOR_CMD,
-        );
-    };
-
-    let status = rt.block_on(async {
+    let status = async {
         let client = ServiceClient::with_timeout(linked_origin, ACCOUNT_TIMEOUT).ok()?;
         client
             .environment_link_status(&EnvironmentLinkStatusRequest {
-                environment_id,
+                environment_id: environment_id.clone(),
                 account_id: saved.account_id.clone(),
                 include_active: Some(true),
                 public_key: None,
             })
             .await
             .ok()
-    });
+    }
+    .await;
 
     let Some(status) = status else {
         return DoctorCheck::fail(
@@ -1043,7 +1009,7 @@ fn check_link(
         );
     }
     if let Some(account_id) = verified_account_id
-        && account_id != saved.account_id
+        && account_id != &saved.account_id
     {
         return DoctorCheck::fail(
             "link",
@@ -1064,7 +1030,7 @@ fn linger_check() -> Option<DoctorCheck> {
         return None;
     }
     #[cfg(unix)]
-    let uid = sigo_host_core::current_euid();
+    let uid = sigo_platform::host::effective_user_id();
     #[cfg(not(unix))]
     let uid = 0u32;
 
@@ -1093,8 +1059,8 @@ fn linger_check() -> Option<DoctorCheck> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_blocked_service_points_every_check_to_login_items() {
+    #[tokio::test]
+    async fn a_blocked_service_points_every_check_to_login_items() {
         let state_dir = std::env::temp_dir().join(format!("sigo-doctor-{}", std::process::id()));
         let next = DaemonServiceError::Blocked.next().to_owned();
         let registration = DoctorCheck::fail(
@@ -1104,7 +1070,7 @@ mod tests {
             next.clone(),
         );
         let (daemon, version, permissions, core, relay, _) =
-            native_checks(&state_dir, &registration);
+            native_checks(&state_dir, &registration).await;
         for check in [daemon, version, permissions, core, relay] {
             assert_eq!(check.next.as_ref(), Some(&next), "{}", check.id);
         }

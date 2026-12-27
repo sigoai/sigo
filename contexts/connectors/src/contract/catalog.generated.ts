@@ -2,7 +2,7 @@
 // Do not edit by hand; run `pnpm connectors:generate`.
 import type { ConnectorCatalogEntry } from "./types.ts";
 
-/** Every connector that ships with this release (ADR-0107). */
+/** Every connector that ships with this release (ADR-0110). */
 export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = [
   {
     "id": "github",

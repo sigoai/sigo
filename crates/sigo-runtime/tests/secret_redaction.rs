@@ -15,10 +15,10 @@ fn sentinel<T: From<String>>() -> T {
 #[test]
 fn routine_webhook_secrets_never_render() {
     assert_redacted(&WebhookEndpointRecord {
-        route_id: "route".to_owned(),
-        routine_id: "routine".to_owned(),
-        bot_id: "bot".to_owned(),
-        environment_id: "env".to_owned(),
+        route_id: "route".parse().unwrap(),
+        routine_id: "routine".parse().unwrap(),
+        bot_id: "bot".parse().unwrap(),
+        environment_id: "env".parse().unwrap(),
         token_hash: "hash".to_owned(),
         url_origin: "http://127.0.0.1".to_owned(),
         ingress_public_key: "public".to_owned(),

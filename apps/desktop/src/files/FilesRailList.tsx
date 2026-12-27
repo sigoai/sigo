@@ -177,7 +177,7 @@ export function FilesRailList(props: FilesRailListProps) {
         return;
       case "escape":
         if (peekOpen()) go.closePeek();
-        else if (slice.filterOpen) props.onCloseFilter();
+        else if (slice.filter.open) props.onCloseFilter();
         return;
       case "copyPath":
       case "rowMenu":
@@ -241,9 +241,9 @@ export function FilesRailList(props: FilesRailListProps) {
                   selected={selectedPath() === row().path}
                   onSelectedView={(view) => selectedView.set(view)}
                   onPress={() => {
-                    const { path, isDirectory } = row();
+                    const { path, directory } = row();
                     props.navigation.selectPath(path);
-                    if (isDirectory) {
+                    if (directory) {
                       props.navigation.toggleDir(path);
                       takeKeyboard();
                     } else {
@@ -251,9 +251,9 @@ export function FilesRailList(props: FilesRailListProps) {
                     }
                   }}
                   onContextMenu={(point) => {
-                    const { path, isDirectory } = row();
+                    const { path, directory } = row();
                     props.navigation.selectPath(path);
-                    props.onRowMenu(path, isDirectory ? "directory" : "file", point);
+                    props.onRowMenu(path, directory ? "directory" : "file", point);
                   }}
                 />
               )}

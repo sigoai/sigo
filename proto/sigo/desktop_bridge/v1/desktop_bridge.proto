@@ -205,12 +205,15 @@ message OpenExternalUrlIntent {
 // Names the Live Preview to open in its own Desktop window (decision 0172). Native asks the
 // computer for the grant itself, so no URL or grant crosses the bridge.
 message OpenLivePreviewIntent {
+  reserved 3;
+  reserved "proof_id";
   string environment_id = 1;
   string bot_id = 2;
-  string proof_id = 3;
   string title = 4;
   // Wake a preview that is asleep.
   bool wake = 5;
+  // The Attempt that delivered the result.
+  string attempt_id = 6;
 }
 
 // Request focusing or opening a terminal pane (or Terminal Peek) in the native workbench.
@@ -250,7 +253,7 @@ message ToggleRightPanel {
   string tab_id = 1;
 }
 
-// The system browser came back from the sign-in to a connector that this page started (ADR-0107).
+// The system browser came back from the sign-in to a connector that this page started (ADR-0110).
 message ConnectorSignInReturned {
   // The fragment that the account service wrote: `state` with `code` or `error`, and `iss`.
   string answer = 1;

@@ -194,7 +194,7 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await expect(conditionRow).toHaveCount(0);
 
       // 10. The Routine that watched a service is off, says why, and runs again once it has another
-      //     trigger (ADR-0107).
+      //     trigger (ADR-0110).
       const serviceRow = section.locator('[data-routine-id="rtn_service1"]');
       await expect(serviceRow).toContainText(
         "A condition can only watch a repository, not a service. Edit this routine and choose Schedule or Webhook, then turn it on.",

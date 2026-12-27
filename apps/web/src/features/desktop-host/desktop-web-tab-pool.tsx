@@ -10,6 +10,7 @@ import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
   DesktopBotSurface,
   DesktopConnectorSurface,
+  DesktopLocalTaskSurface,
   DesktopNewBotSurface,
 } from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
@@ -102,6 +103,21 @@ function DesktopWebTabContent({
         connectionId={target.connectionId}
         environmentId={target.environmentId}
         active={active}
+        onClose={() => onReplaceRoute("/")}
+      />
+    );
+  }
+
+  if (target.kind === "local-task") {
+    // Its dialog would lie over the tab in front.
+    if (!active) return null;
+    return (
+      <DesktopLocalTaskSurface
+        service={service}
+        environmentId={target.environmentId}
+        botId={target.botId}
+        taskId={target.taskId}
+        onOpenChat={() => onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? ""))}
         onClose={() => onReplaceRoute("/")}
       />
     );

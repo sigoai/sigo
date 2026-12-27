@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { leaveApp, pageOrigin } from "../account/page-location.ts";
 
-// The browser half of a sign-in to a connector (ADR-0107). The page of the service opens in a tab
+// The browser half of a sign-in to a connector (ADR-0110). The page of the service opens in a tab
 // beside this one, or in the system browser from Desktop, while the dialog waits. The account
 // service sends the browser to `/oauth/callback`, which gives the answer to the waiting tab. Where
 // the browser refuses a second tab, the page opens in this one, and the callback ends the sign-in.

@@ -11,7 +11,7 @@ const PROGRESS: Record<Exclude<ComputerUpdateProgress, "upToDate" | "failed">, s
   installing: "Sigo restarts there. This page then opens by itself.",
 };
 
-/** Why this phone and a computer cannot talk, with the step that fixes it (decision 0208). */
+/** Why this phone and a computer cannot talk, with the step that fixes it (decision 0211). */
 export function ComputerUpdateCallout({
   environment,
   update,

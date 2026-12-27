@@ -17,7 +17,7 @@ import {
   type FakeConnectorService,
 } from "./fake-connector-service.ts";
 
-// Settings > Connectors (DeskConnectors board, decision 0209): sign in again, disconnect a sign-in that two
+// Settings > Connectors (DeskConnectors board, decision 0213): sign in again, disconnect a sign-in that two
 // Bots use, remove a server that was added by URL, and what the page says while the computer is away.
 test("Settings signs in to a connector again and ends it for every Bot (SIGO-1364)", async ({
   browser,

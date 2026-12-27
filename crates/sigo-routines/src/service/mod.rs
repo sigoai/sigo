@@ -1,30 +1,22 @@
-//! Protobuf `sigo.routines.v1.RoutinesService` handlers, scheduler tick, condition runner,
+//! Routines application service, scheduler tick, condition runner,
 //! and Relay webhook ingestion/sync inside `sigo-runtime` (SIGO-850).
+
+use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId};
 
 use sigo_types::patch::Patch;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use sigo_protocol::routines::v1::{
-    CheckConditionsRequest, CheckConditionsResponse, ClaimProposalWebhookUrlRequest,
-    ClaimProposalWebhookUrlResponse, ConditionCheckOutcome, ConditionSource, ConditionTrigger,
-    CreateRoutineRequest, CreateRoutineResponse, DeleteRoutineRequest, DeleteRoutineResponse,
-    GetRoutineRequest, GetRoutineResponse, IngestSealedWebhookRequest, IngestSealedWebhookResponse,
-    ListRoutinesRequest, ListRoutinesResponse, RoutineOutputRecord, RoutineSummary, RoutineTrigger,
-    RoutineTriggerInput, RoutinesService, RunRoutineNowRequest, RunRoutineNowResponse,
-    ScheduleTrigger, SealedWebhookBox, SealedWebhookDelivery, SetBotRoutineMuteRequest,
-    SetBotRoutineMuteResponse, ToggleRoutineRequest, ToggleRoutineResponse, UpdateRoutineRequest,
-    UpdateRoutineResponse, WebhookTrigger, WebhookTriggerInput,
-    routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as TriggerInputOneof,
+use crate::RoutineError;
+use crate::model::{
+    ConditionCheck, ConditionInput, ConditionSource, ConditionTrigger, CreateRoutine,
+    RelayDelivery, RelaySync, RoutineChange, RoutineDetail, RoutineList, RoutineOutputRecord,
+    RoutineSummary, RoutineTrigger, RoutineTriggerInput, RunResult, ScheduleTrigger, UpdateRoutine,
+    WebhookOutcome, WebhookReceipt, WebhookTrigger, WebhookTriggerInput,
 };
-use sigo_protocol::runtime::v1::{RelaySyncResponse, WebhookDeliverResponse};
-use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
-use sigo_types::error::codes;
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
-use sigo_types::id::{BotId, RoutineId};
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use sigo_service_client::SealedWebhookDeliveryJson;
+use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, UnixMs, format_rfc3339_millis};
@@ -66,7 +58,7 @@ pub struct RoutineRuntimeSnapshot {
     pub due_now: bool,
     pub next_wake_at_ms: Option<i64>,
     pub has_webhook_endpoints: bool,
-    pub muted_bot_ids: Vec<String>,
+    pub muted_bot_ids: Vec<BotId>,
     pub pushable_outputs: Vec<PushableRoutineOutput>,
 }
 
@@ -76,21 +68,21 @@ pub type RoutineChangeHook = Arc<dyn Fn() + Send + Sync>;
 /// Shared state backing `sigo.routines.v1.RoutinesService` inside `sigo-runtime`.
 #[derive(Clone)]
 pub struct RoutinesServiceState {
-    environment_id: String,
+    environment_id: EnvironmentId,
     store: RoutineStore,
     clock: Arc<dyn Clock>,
     activity: Arc<dyn RoutineActivityPort>,
     bots: Arc<dyn BotDirectoryPort>,
     relay: RelayWebhookHttpClient,
-    pending_proposal_urls: Arc<Mutex<HashMap<String, (String, String)>>>,
+    pending_proposal_urls: Arc<Mutex<HashMap<DecisionCardId, (String, RoutineId)>>>,
     on_change: Arc<Mutex<Option<RoutineChangeHook>>>,
 }
 
 impl RoutinesServiceState {
-    pub fn open(config: Config) -> Result<Self, RoutinesOpenError> {
+    pub async fn open(config: Config) -> Result<Self, RoutinesOpenError> {
         let vault = RoutineVault::load_or_create(&config.state_dir)?;
         let store = RoutineStore::open(config.sqlite.clone(), vault);
-        let relay = RelayWebhookHttpClient::new(config.state_dir.clone());
+        let relay = RelayWebhookHttpClient::new(config.relay);
         let state = Self {
             environment_id: config.environment_id,
             store,
@@ -101,7 +93,7 @@ impl RoutinesServiceState {
             pending_proposal_urls: Arc::new(Mutex::new(HashMap::new())),
             on_change: Arc::new(Mutex::new(None)),
         };
-        state.refresh_next_wake();
+        state.refresh_next_wake().await;
         Ok(state)
     }
 
@@ -109,34 +101,35 @@ impl RoutinesServiceState {
         self.clock.now().0
     }
 
-    pub fn environment_id(&self) -> &str {
+    pub fn environment_id(&self) -> &EnvironmentId {
         &self.environment_id
     }
 
-    pub fn list_routines_for_bot(&self, bot_id: &str) -> Result<Vec<RoutineSummary>, DomainError> {
-        let bot_id = BotId::try_from(bot_id.to_owned()).map_err(|err| {
-            DomainError::new(
-                ErrorKind::InvalidArgument,
-                codes::INVALID_REQUEST,
-                err.to_string(),
-            )
-        })?;
-        self.store
-            .list_routines(Some(bot_id.as_str()))
-            .map_err(store_domain_error)
-    }
-
-    pub fn is_bot_routine_muted(&self, bot_id: &str) -> Result<bool, DomainError> {
-        self.store.is_bot_muted(bot_id).map_err(store_domain_error)
-    }
-
-    pub fn webhook_endpoint_for_routine(
+    pub async fn list_routines_for_bot(
         &self,
-        routine_id: &str,
+        bot_id: &BotId,
+    ) -> Result<Vec<RoutineSummary>, DomainError> {
+        self.store
+            .list_routines(Some(bot_id))
+            .await
+            .map_err(|err| RoutineError::from(err).into_domain_error())
+    }
+
+    pub async fn is_bot_routine_muted(&self, bot_id: &BotId) -> Result<bool, DomainError> {
+        self.store
+            .is_bot_muted(bot_id)
+            .await
+            .map_err(|err| RoutineError::from(err).into_domain_error())
+    }
+
+    pub async fn webhook_endpoint_for_routine(
+        &self,
+        routine_id: &RoutineId,
     ) -> Result<Option<WebhookEndpointRecord>, DomainError> {
         self.store
             .get_webhook_endpoint_by_routine_id(routine_id)
-            .map_err(store_domain_error)
+            .await
+            .map_err(|err| RoutineError::from(err).into_domain_error())
     }
 
     pub fn encrypt_vault_secret_for_migration(
@@ -168,36 +161,33 @@ impl RoutinesServiceState {
     }
 
     /// Computes and publishes the earliest scheduled future wake timestamp to the activity tracker.
-    pub fn refresh_next_wake(&self) -> Option<i64> {
-        let next = self.store.list_scheduled_wakes().ok().and_then(|rows| {
-            rows.into_iter()
-                .filter(|(bot_id, _)| match BotId::try_from(bot_id.clone()) {
-                    Ok(id) => self.bots.is_bot_active(&id).unwrap_or(true),
-                    Err(_) => true,
-                })
-                .map(|(_, wake_at)| wake_at)
-                .min()
-        });
+    pub async fn refresh_next_wake(&self) -> Option<i64> {
+        let mut next = None;
+        for (bot_id, wake_at) in self.store.list_scheduled_wakes().await.unwrap_or_default() {
+            if self.bots.is_bot_active(&bot_id).await.unwrap_or(true) {
+                next = Some(next.map_or(wake_at, |current: i64| current.min(wake_at)));
+            }
+        }
         self.activity.set_next_wake_at_ms(next.map(UnixMs));
         next
     }
 
-    pub fn has_pending_durable_work(&self) -> bool {
-        let Ok(bot_ids) = self.store.queued_delivery_bot_ids() else {
+    pub async fn has_pending_durable_work(&self) -> bool {
+        let Ok(bot_ids) = self.store.queued_delivery_bot_ids().await else {
             return false;
         };
-        bot_ids.into_iter().any(|bot_id| {
-            BotId::try_from(bot_id)
-                .ok()
-                .and_then(|id| self.bots.is_bot_active(&id).ok())
-                .unwrap_or(false)
-        })
+        for bot_id in bot_ids {
+            if self.bots.is_bot_active(&bot_id).await.unwrap_or(false) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Projects all Routine demand, webhook endpoints, mute preferences, and pushable outputs
     /// for the Runtime state snapshot.
-    pub fn runtime_snapshot(&self, now_ms: i64) -> RoutineRuntimeSnapshot {
-        let routines = self.store.list_routines(None).unwrap_or_default();
+    pub async fn runtime_snapshot(&self, now_ms: i64) -> RoutineRuntimeSnapshot {
+        let routines = self.store.list_routines(None).await.unwrap_or_default();
         let mut due_now = false;
         let mut next_wake_at_ms: Option<i64> = None;
         for routine in &routines {
@@ -208,20 +198,17 @@ impl RoutinesServiceState {
             if !matches!(trigger_kind, "schedule" | "condition") {
                 continue;
             }
-            let active = BotId::try_from(routine.bot_id.clone())
-                .ok()
-                .and_then(|id| self.bots.is_bot_active(&id).ok())
-                .unwrap_or(true);
+            let active = self.is_bot_active(&routine.bot_id).await.unwrap_or(true);
             if !active {
                 continue;
             }
-            if routine.has_next_run_at {
-                if routine.next_run_at <= now_ms {
+            if let Some(next_run_at) = routine.next_run_at {
+                if next_run_at <= now_ms {
                     due_now = true;
                 } else {
                     next_wake_at_ms = Some(match next_wake_at_ms {
-                        Some(current) => current.min(routine.next_run_at),
-                        None => routine.next_run_at,
+                        Some(current) => current.min(next_run_at),
+                        None => next_run_at,
                     });
                 }
             }
@@ -230,73 +217,51 @@ impl RoutinesServiceState {
             routines,
             due_now,
             next_wake_at_ms,
-            has_webhook_endpoints: self.store.has_webhook_endpoints().unwrap_or(false),
-            muted_bot_ids: self.store.list_muted_bot_ids().unwrap_or_default(),
+            has_webhook_endpoints: self.store.has_webhook_endpoints().await.unwrap_or(false),
+            muted_bot_ids: self.store.list_muted_bot_ids().await.unwrap_or_default(),
             pushable_outputs: self
                 .store
                 .list_pushable_outputs(MAX_PUSHABLE_ROUTINE_OUTPUTS)
+                .await
                 .unwrap_or_default(),
         }
     }
 
-    pub fn register_pending_proposal_url(&self, card_id: String, url: String, routine_id: String) {
+    pub fn register_pending_proposal_url(
+        &self,
+        card_id: DecisionCardId,
+        url: String,
+        routine_id: RoutineId,
+    ) {
         self.pending_proposal_urls
             .lock_unpoisoned()
             .insert(card_id, (url, routine_id));
     }
 
-    pub fn list_routines(
-        &self,
-        req: &ListRoutinesRequest,
-    ) -> Result<ListRoutinesResponse, Trailer> {
-        let bot_id = (!req.bot_id.is_empty()).then_some(req.bot_id.as_str());
-        if let Some(bid) = bot_id
-            && !is_valid_bot_id(bid)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
-        let routines = self.store.list_routines(bot_id).map_err(internal_err)?;
-        let notifications_muted = match bot_id {
-            Some(bid) => self.store.is_bot_muted(bid).map_err(internal_err)?,
+    async fn list_routines(&self, bot_id: Option<BotId>) -> Result<RoutineList, RoutineError> {
+        let routines = self.store.list_routines(bot_id.as_ref()).await?;
+        let notifications_muted = match bot_id.as_ref() {
+            Some(bid) => self.store.is_bot_muted(bid).await?,
             None => false,
         };
-        let next = self.refresh_next_wake();
-        Ok(ListRoutinesResponse {
+        let next = self.refresh_next_wake().await;
+        Ok(RoutineList {
             routines,
             notifications_muted,
-            has_next_scheduled_wake_at: next.is_some(),
-            next_scheduled_wake_at: next.unwrap_or(0),
+            next_scheduled_wake_at: next,
         })
     }
 
-    pub fn get_routine(&self, req: &GetRoutineRequest) -> Result<GetRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
-        let Some(routine) = self
-            .store
-            .get_routine(&req.routine_id)
-            .map_err(internal_err)?
-        else {
-            return Err(routine_not_found());
+    async fn get_routine(&self, routine_id: &RoutineId) -> Result<RoutineDetail, RoutineError> {
+        let Some(routine) = self.store.get_routine(routine_id).await? else {
+            return Err(RoutineError::NotFound);
         };
-        let outputs = self
-            .store
-            .list_recent_outputs(&routine.id, 10)
-            .map_err(internal_err)?;
-        Ok(GetRoutineResponse {
-            routine: Some(routine),
-            outputs,
-        })
+        let outputs = self.store.list_recent_outputs(routine_id, 10).await?;
+        Ok(RoutineDetail { routine, outputs })
     }
 
-    pub async fn create_routine(
-        &self,
-        req: CreateRoutineRequest,
-    ) -> Result<CreateRoutineResponse, Trailer> {
-        if !is_valid_bot_id(&req.bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
+    async fn create_routine(&self, req: CreateRoutine) -> Result<RoutineChange, RoutineError> {
+        let bot_id = req.bot_id;
         let name = req.name.trim();
         let name_len = name.chars().count();
         if name_len == 0 || name_len > MAX_ROUTINE_NAME_CHARS {
@@ -317,24 +282,16 @@ impl RoutinesServiceState {
         if !matches!(model_slot, "routineCheap" | "brain") {
             return Err(invalid_request("Invalid modelSlot."));
         }
-        let enabled = if req.has_enabled { req.enabled } else { true };
-        let cooldown_ms = if req.has_cooldown_ms {
-            if req.cooldown_ms < 0 || req.cooldown_ms > MAX_ROUTINE_COOLDOWN_MS {
-                return Err(invalid_request("Invalid cooldownMs."));
-            }
-            req.cooldown_ms
-        } else {
-            DEFAULT_ROUTINE_COOLDOWN_MS
-        };
-
-        let trigger_input = req
-            .trigger
-            .ok_or_else(|| invalid_request("Routine trigger is required."))?;
+        let enabled = req.enabled;
+        let cooldown_ms = req.cooldown_ms;
+        if !(0..=MAX_ROUTINE_COOLDOWN_MS).contains(&cooldown_ms) {
+            return Err(invalid_request("Invalid cooldownMs."));
+        }
 
         let now_ms = self.now_ms();
-        let routine_id = format!("rtn_{}", short_hex_12());
+        let routine_id = format!("rtn_{}", short_hex_12()).parse()?;
         let (resolved_trigger, one_time_webhook_url, webhook_upsert) = self
-            .resolve_trigger_for_create(&routine_id, &req.bot_id, trigger_input, now_ms)
+            .resolve_trigger_for_create(&routine_id, &bot_id, req.trigger, now_ms)
             .await?;
 
         let next_run_at =
@@ -343,7 +300,7 @@ impl RoutinesServiceState {
         let params = InsertRoutineParams {
             id: routine_id,
             environment_id: self.environment_id.clone(),
-            bot_id: req.bot_id,
+            bot_id,
             name: name.to_owned(),
             instructions: instructions.to_owned(),
             trigger: resolved_trigger,
@@ -354,44 +311,36 @@ impl RoutinesServiceState {
             webhook: webhook_upsert,
             now_ms,
         };
-        let store = self.store.clone();
-        let routine = tokio::task::spawn_blocking(move || store.insert_routine(params))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
-        self.refresh_next_wake();
+
+        let routine = self.store.insert_routine(params).await?;
+        self.refresh_next_wake().await;
         self.notify_changed();
 
-        Ok(CreateRoutineResponse {
-            routine: Some(routine),
-            one_time_webhook_url: one_time_webhook_url.unwrap_or_default(),
+        Ok(RoutineChange {
+            routine,
+            one_time_webhook_url,
         })
     }
 
-    pub async fn update_routine(
-        &self,
-        req: UpdateRoutineRequest,
-    ) -> Result<UpdateRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
-        if req.has_expected_version && req.expected_version == 0 {
-            return Err(invalid_request("expectedVersion must be positive."));
-        }
-        let store_read = self.store.clone();
-        let rid = req.routine_id.clone();
-        let existing = tokio::task::spawn_blocking(move || store_read.get_routine(&rid))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
-            .ok_or_else(routine_not_found)?;
+    async fn update_routine(&self, req: UpdateRoutine) -> Result<RoutineChange, RoutineError> {
+        let routine_id = req.routine_id;
+        validate_version(req.expected_version)?;
 
-        if req.has_expected_version && existing.version != req.expected_version {
-            return Err(version_conflict());
+        let existing = self
+            .store
+            .get_routine(&routine_id)
+            .await?
+            .ok_or(RoutineError::NotFound)?;
+
+        if req
+            .expected_version
+            .is_some_and(|version| version != existing.version)
+        {
+            return Err(RoutineError::VersionConflict);
         }
 
-        let name = if req.has_name {
-            let trimmed = req.name.trim();
+        let name = if let Some(name) = req.name {
+            let trimmed = name.trim();
             let len = trimmed.chars().count();
             if len == 0 || len > MAX_ROUTINE_NAME_CHARS {
                 return Err(invalid_request("Routine name must be 1..=120 characters."));
@@ -400,8 +349,8 @@ impl RoutinesServiceState {
         } else {
             None
         };
-        let instructions = if req.has_instructions {
-            let trimmed = req.instructions.trim();
+        let instructions = if let Some(instructions) = req.instructions {
+            let trimmed = instructions.trim();
             let len = trimmed.chars().count();
             if len == 0 || len > MAX_ROUTINE_INSTRUCTIONS_CHARS {
                 return Err(invalid_request(
@@ -412,23 +361,18 @@ impl RoutinesServiceState {
         } else {
             None
         };
-        let model_slot = if req.has_model_slot {
-            if !matches!(req.model_slot.as_str(), "routineCheap" | "brain") {
-                return Err(invalid_request("Invalid modelSlot."));
-            }
-            Some(req.model_slot)
-        } else {
-            None
-        };
-        let cooldown_ms = if req.has_cooldown_ms {
-            if req.cooldown_ms < 0 || req.cooldown_ms > MAX_ROUTINE_COOLDOWN_MS {
-                return Err(invalid_request("Invalid cooldownMs."));
-            }
-            Some(req.cooldown_ms)
-        } else {
-            None
-        };
-        let enabled = req.has_enabled.then_some(req.enabled);
+        let model_slot = req.model_slot;
+        if model_slot
+            .as_deref()
+            .is_some_and(|slot| !matches!(slot, "routineCheap" | "brain"))
+        {
+            return Err(invalid_request("Invalid modelSlot."));
+        }
+        let cooldown_ms = req.cooldown_ms;
+        if cooldown_ms.is_some_and(|ms| !(0..=MAX_ROUTINE_COOLDOWN_MS).contains(&ms)) {
+            return Err(invalid_request("Invalid cooldownMs."));
+        }
+        let enabled = req.enabled;
 
         let now_ms = self.now_ms();
         let (next_trigger, one_time_webhook_url, upsert_webhook, delete_webhook) =
@@ -441,30 +385,22 @@ impl RoutinesServiceState {
                 )
                 .await?
             } else if req.rotate_webhook_token
-                && matches!(
-                    existing.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
-                    Some(TriggerOneof::Webhook(_))
-                )
+                && matches!(existing.trigger, RoutineTrigger::Webhook(_))
             {
-                let empty_wh = RoutineTriggerInput {
-                    trigger: Some(TriggerInputOneof::Webhook(WebhookTriggerInput::default())),
-                };
+                let empty_wh = RoutineTriggerInput::Webhook(WebhookTriggerInput::default());
                 self.resolve_trigger_for_update(&existing, empty_wh, true, now_ms)
                     .await?
             } else {
                 (None, None, None, false)
             };
 
-        let effective_trigger = next_trigger
-            .as_ref()
-            .or(existing.trigger.as_ref())
-            .ok_or_else(|| internal_err("missing routine trigger"))?;
+        let effective_trigger = next_trigger.as_ref().unwrap_or(&existing.trigger);
         let effective_enabled = enabled.unwrap_or(existing.enabled);
         ensure_can_run(effective_trigger, effective_enabled)?;
         let next_run_at = if next_trigger.is_some() || enabled.is_some() {
             Patch::Set(
                 initial_next_run_at(
-                    &existing.id,
+                    &routine_id,
                     effective_trigger,
                     effective_enabled,
                     UnixMs(now_ms),
@@ -476,12 +412,8 @@ impl RoutinesServiceState {
         };
 
         let params = UpdateRoutineParams {
-            routine_id: existing.id.clone(),
-            expected_version: Some(if req.has_expected_version {
-                req.expected_version
-            } else {
-                existing.version
-            }),
+            routine_id,
+            expected_version: Some(req.expected_version.unwrap_or(existing.version)),
             name,
             instructions,
             trigger: next_trigger,
@@ -493,148 +425,117 @@ impl RoutinesServiceState {
             delete_webhook,
             now_ms,
         };
-        let store = self.store.clone();
-        let result = tokio::task::spawn_blocking(move || store.update_routine(params))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
+
+        let result = self.store.update_routine(params).await?;
         let updated = match result {
             Ok(routine) => routine,
-            Err(CasFailure::NotFound) => return Err(routine_not_found()),
-            Err(CasFailure::VersionConflict) => return Err(version_conflict()),
+            Err(CasFailure::NotFound) => return Err(RoutineError::NotFound),
+            Err(CasFailure::VersionConflict) => return Err(RoutineError::VersionConflict),
         };
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
         self.notify_changed();
 
-        Ok(UpdateRoutineResponse {
-            routine: Some(updated),
-            one_time_webhook_url: one_time_webhook_url.unwrap_or_default(),
+        Ok(RoutineChange {
+            routine: updated,
+            one_time_webhook_url,
         })
     }
 
-    pub fn toggle_routine(
+    async fn toggle_routine(
         &self,
-        req: &ToggleRoutineRequest,
-    ) -> Result<ToggleRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
-        if req.has_expected_version && req.expected_version == 0 {
-            return Err(invalid_request("expectedVersion must be positive."));
-        }
+        routine_id: RoutineId,
+        enabled: bool,
+        expected_version: Option<u32>,
+    ) -> Result<RoutineSummary, RoutineError> {
+        validate_version(expected_version)?;
         let now_ms = self.now_ms();
-        let Some(existing) = self
-            .store
-            .get_routine(&req.routine_id)
-            .map_err(internal_err)?
-        else {
-            return Err(routine_not_found());
+        let Some(existing) = self.store.get_routine(&routine_id).await? else {
+            return Err(RoutineError::NotFound);
         };
-        let trigger = existing
-            .trigger
-            .as_ref()
-            .ok_or_else(|| internal_err("missing trigger"))?;
-        ensure_can_run(trigger, req.enabled)?;
+        let trigger = &existing.trigger;
+        ensure_can_run(trigger, enabled)?;
         let next_run_at =
-            initial_next_run_at(&existing.id, trigger, req.enabled, UnixMs(now_ms)).map(|t| t.0);
+            initial_next_run_at(&routine_id, trigger, enabled, UnixMs(now_ms)).map(|t| t.0);
         let res = self
             .store
             .update_routine(UpdateRoutineParams {
-                routine_id: existing.id,
-                expected_version: req.has_expected_version.then_some(req.expected_version),
+                routine_id,
+                expected_version,
                 name: None,
                 instructions: None,
                 trigger: None,
                 model_slot: None,
-                enabled: Some(req.enabled),
+                enabled: Some(enabled),
                 cooldown_ms: None,
                 next_run_at: Patch::Set(next_run_at),
                 upsert_webhook: None,
                 delete_webhook: false,
                 now_ms,
             })
-            .map_err(internal_err)?;
+            .await?;
         let routine = match res {
             Ok(r) => r,
-            Err(CasFailure::NotFound) => return Err(routine_not_found()),
-            Err(CasFailure::VersionConflict) => return Err(version_conflict()),
+            Err(CasFailure::NotFound) => return Err(RoutineError::NotFound),
+            Err(CasFailure::VersionConflict) => return Err(RoutineError::VersionConflict),
         };
-        self.refresh_next_wake();
+        self.refresh_next_wake().await;
         self.notify_changed();
-        Ok(ToggleRoutineResponse {
-            routine: Some(routine),
-        })
+        Ok(routine)
     }
 
-    pub fn delete_routine(
+    async fn delete_routine(
         &self,
-        req: DeleteRoutineRequest,
-    ) -> Result<DeleteRoutineResponse, Trailer> {
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
-        if req.has_expected_version && req.expected_version == 0 {
-            return Err(invalid_request("expectedVersion must be positive."));
-        }
+        routine_id: &RoutineId,
+        expected_version: Option<u32>,
+    ) -> Result<(), RoutineError> {
+        validate_version(expected_version)?;
         let res = self
             .store
-            .delete_routine(
-                &req.routine_id,
-                req.has_expected_version.then_some(req.expected_version),
-                self.now_ms(),
-            )
-            .map_err(internal_err)?;
+            .delete_routine(routine_id, expected_version, self.now_ms())
+            .await?;
         match res {
             Ok(()) => {
-                self.refresh_next_wake();
+                self.refresh_next_wake().await;
                 self.notify_changed();
-                Ok(DeleteRoutineResponse {
-                    deleted: true,
-                    routine_id: req.routine_id,
-                })
+                Ok(())
             }
-            Err(CasFailure::NotFound) => Err(routine_not_found()),
-            Err(CasFailure::VersionConflict) => Err(version_conflict()),
+            Err(CasFailure::NotFound) => Err(RoutineError::NotFound),
+            Err(CasFailure::VersionConflict) => Err(RoutineError::VersionConflict),
         }
     }
 
-    pub async fn run_routine_now(
+    async fn run_routine_now(
         &self,
-        req: RunRoutineNowRequest,
-    ) -> Result<RunRoutineNowResponse, Trailer> {
+        routine_id: &RoutineId,
+        trigger_summary: &str,
+    ) -> Result<RunResult, RoutineError> {
         let _lease = self.activity.acquire_lease();
-        if !is_valid_routine_id(&req.routine_id) {
-            return Err(invalid_request("Invalid routineId."));
-        }
-        let custom_summary = if req.trigger_summary.is_empty() {
+        let custom_summary = if trigger_summary.is_empty() {
             None
         } else {
-            let trimmed = req.trigger_summary.trim();
+            let trimmed = trigger_summary.trim();
             if trimmed.is_empty() || trimmed.chars().count() > MAX_TRIGGER_SUMMARY_CHARS {
                 return Err(invalid_request("Invalid triggerSummary."));
             }
             Some(trimmed.to_owned())
         };
-        let store = self.store.clone();
-        let rid = req.routine_id.clone();
-        let routine = tokio::task::spawn_blocking(move || store.get_routine(&rid))
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?
-            .ok_or_else(routine_not_found)?;
+
+        let routine = self
+            .store
+            .get_routine(routine_id)
+            .await?
+            .ok_or(RoutineError::NotFound)?;
 
         let now_ms = self.now_ms();
         let summary = custom_summary.unwrap_or_else(|| {
-            let desc = routine
-                .trigger
-                .as_ref()
-                .map_or_else(|| "routine".to_owned(), format_trigger_summary);
+            let desc = format_trigger_summary(&routine.trigger);
             format!("Manual trigger ({desc})")
         });
-        let op_id = format!("rtn_manual_{}_{}", routine.id, Uuid::new_v4());
+        let op_id = format!("rtn_manual_{}_{}", routine.id, Uuid::new_v4()).parse()?;
         self.execute_routine_hit(
             &routine,
             summary,
+            &routine.bot_id,
             format!(
                 "Manual run requested at {}.",
                 format_rfc3339_millis(UnixMs(now_ms))
@@ -649,38 +550,31 @@ impl RoutinesServiceState {
     }
 }
 
-fn delivery_json_to_proto(d: SealedWebhookDeliveryJson) -> SealedWebhookDelivery {
-    SealedWebhookDelivery {
-        delivery_id: d.delivery_id,
-        route_id: d.route_id,
-        bot_id: d.bot_id,
-        received_at: d.received_at,
-        r#box: Some(SealedWebhookBox {
-            version: d.sealed_box.version,
-            epk: d.sealed_box.epk,
-            ciphertext: d.sealed_box.ciphertext,
-        }),
+fn validate_version(version: Option<u32>) -> Result<(), RoutineError> {
+    if version == Some(0) {
+        return Err(invalid_request("expectedVersion must be positive."));
     }
+    Ok(())
 }
 
 fn validate_and_normalize_condition(
-    mut cond: ConditionTrigger,
-) -> Result<ConditionTrigger, Trailer> {
+    mut cond: ConditionInput,
+) -> Result<ConditionTrigger, RoutineError> {
     if !matches!(
         cond.operator.as_str(),
         "gt" | "gte" | "lt" | "lte" | "increased" | "changed"
     ) {
         return Err(invalid_request("Invalid condition operator."));
     }
-    if cond.operator != "changed" && !cond.has_threshold {
+    if cond.operator != "changed" && cond.threshold.is_none() {
         return Err(invalid_request(
             "threshold is required for numeric condition operators.",
         ));
     }
-    if cond.has_threshold && !cond.threshold.is_finite() {
+    if cond.threshold.is_some_and(|val| !val.is_finite()) {
         return Err(invalid_request("threshold must be finite."));
     }
-    if cond.has_rearm_threshold && !cond.rearm_threshold.is_finite() {
+    if cond.rearm_threshold.is_some_and(|val| !val.is_finite()) {
         return Err(invalid_request("rearmThreshold must be finite."));
     }
     if cond.poll_interval_ms == 0 {
@@ -691,42 +585,38 @@ fn validate_and_normalize_condition(
     {
         return Err(invalid_request("Invalid pollIntervalMs."));
     }
-    let Some(ref mut src) = cond.source else {
+    let mut source = cond.source?;
+    let ConditionSource::Repository { repo_path, metric } = &mut source else {
         return Err(invalid_request("Condition source is required."));
     };
-    if src.source_kind != "repository" {
-        return Err(invalid_request(
-            "A condition can only watch a repository. To follow a service, use a Schedule or \
-             Webhook trigger.",
-        ));
-    }
-    src.repo_path = src.repo_path.trim().to_owned();
-    if src.repo_path.is_empty() || src.repo_path.len() > 4096 {
+    *repo_path = repo_path.trim().to_owned();
+    if repo_path.is_empty() || repo_path.len() > 4096 {
         return Err(invalid_request("Invalid repository repoPath."));
     }
     if !matches!(
-        src.metric.as_str(),
+        metric.as_str(),
         "behind_count" | "dirty_files" | "branch_changed" | "ci_failed" | "open_prs"
     ) {
         return Err(invalid_request("Invalid repository condition metric."));
     }
-    Ok(cond)
-}
-
-/// Whether this is a condition with nothing it can watch.
-pub(crate) fn lacks_condition_source(trigger: &RoutineTrigger) -> bool {
-    matches!(&trigger.trigger, Some(TriggerOneof::Condition(condition)) if condition.source.is_none())
+    Ok(ConditionTrigger {
+        source,
+        operator: cond.operator,
+        threshold: cond.threshold,
+        rearm_threshold: cond.rearm_threshold,
+        poll_interval_ms: cond.poll_interval_ms,
+    })
 }
 
 /// A condition without a source stays off until it gets another trigger.
-fn ensure_can_run(trigger: &RoutineTrigger, enabled: bool) -> Result<(), Trailer> {
-    if enabled && lacks_condition_source(trigger) {
+fn ensure_can_run(trigger: &RoutineTrigger, enabled: bool) -> Result<(), RoutineError> {
+    if enabled && trigger.lacks_source() {
         return Err(invalid_request(CONDITION_SOURCE_REMOVED_REASON));
     }
     Ok(())
 }
 
-fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), Trailer> {
+fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), RoutineError> {
     if !wh.hmac_algorithm.is_empty() && wh.hmac_algorithm != "sha256" {
         return Err(invalid_request("Only sha256 HMAC algorithm is supported."));
     }
@@ -736,10 +626,11 @@ fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), Trailer> {
     if wh.hmac_secret.len() > 512 {
         return Err(invalid_request("hmacSecret exceeds 512 characters."));
     }
-    if !wh.url_origin.is_empty()
-        && (wh.url_origin.len() > 256 || Url::parse(&wh.url_origin).is_err())
-    {
-        return Err(invalid_request("Invalid webhook urlOrigin."));
+    if !wh.url_origin.is_empty() {
+        if wh.url_origin.len() > 256 {
+            return Err(invalid_request("Invalid webhook urlOrigin."));
+        }
+        Url::parse(&wh.url_origin).map_err(RoutineError::InvalidOrigin)?;
     }
     Ok(())
 }
@@ -747,17 +638,9 @@ fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), Trailer> {
 /// Whether deliveries of this routine are signed, also while the secret itself is missing.
 fn requires_hmac(routine: &RoutineSummary) -> bool {
     matches!(
-        routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
-        Some(TriggerOneof::Webhook(webhook)) if webhook.has_hmac_secret
+        &routine.trigger,
+        RoutineTrigger::Webhook(webhook) if webhook.has_hmac_secret
     )
-}
-
-fn is_valid_bot_id(id: &str) -> bool {
-    BotId::try_from(id.to_owned()).is_ok()
-}
-
-fn is_valid_routine_id(id: &str) -> bool {
-    RoutineId::try_from(id.to_owned()).is_ok()
 }
 
 fn is_uuid_lower(value: &str) -> bool {
@@ -783,32 +666,8 @@ fn short_hex_12() -> String {
     hex[..12].to_owned()
 }
 
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn routine_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        codes::ROUTINE_NOT_FOUND,
-        "Routine not found.",
-    )
-}
-
-fn version_conflict() -> Trailer {
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::VERSION_CONFLICT,
-        "Routine changed concurrently.",
-    )
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
-fn store_domain_error(err: impl std::fmt::Display) -> DomainError {
-    DomainError::new(ErrorKind::Internal, "", err.to_string())
+fn invalid_request(message: &'static str) -> RoutineError {
+    RoutineError::Invalid(message)
 }
 
 mod automation;

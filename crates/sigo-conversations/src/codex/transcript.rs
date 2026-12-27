@@ -1,9 +1,7 @@
 //! Codex's rollout lines and permission reports, as entries (ADR-0102).
 
+use sigo_types::id::CliSessionId;
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::{BufRead as _, BufReader, Read as _};
-use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -13,6 +11,7 @@ use crate::claude::transcript::{
     parse_mcp_tool_name,
 };
 use crate::constants::truncate_chars;
+use crate::lending::PermissionMode;
 use crate::log::Line;
 use crate::model::{
     AskOption, AskQuestion, Entry, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
@@ -20,7 +19,6 @@ use crate::model::{
     ToolKind, ToolResultEntry, ToolResultStatus,
 };
 
-const MAX_BASE_DEPTH: usize = 8;
 const NETWORK_PREFIX: &str = "network-access ";
 
 const IGNORED_CODEX_RECORDS: &[&str] = &[
@@ -36,13 +34,13 @@ const IGNORED_CODEX_ITEMS: &[&str] = &["ImageView", "SubAgentActivity", "CollabA
 
 #[derive(Debug, Clone)]
 pub(crate) struct CodexBaseRef {
-    pub thread_id: String,
+    pub thread_id: CliSessionId,
     pub end_byte_offset: usize,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct CodexSessionMeta {
-    pub id: String,
+    pub id: CliSessionId,
     pub cwd: Option<String>,
     pub version: Option<String>,
     pub base: Option<CodexBaseRef>,
@@ -81,100 +79,39 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
             let end_byte_offset =
                 usize::try_from(hb.get("end_byte_offset").and_then(Value::as_u64)?).ok()?;
             Some(CodexBaseRef {
-                thread_id: thread_id.to_owned(),
+                thread_id: thread_id.parse().ok()?,
                 end_byte_offset,
             })
         });
     Some(CodexSessionMeta {
-        id: id.to_owned(),
+        id: id.parse().ok()?,
         cwd,
         version,
         base,
     })
 }
 
-pub(crate) fn read_first_line(path: &Path) -> Option<String> {
-    let file = File::open(path).ok()?;
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-    let _ = reader.read_line(&mut line).ok()?;
-    Some(line.trim_end_matches(['\r', '\n']).to_owned())
+/// How much Codex does without asking, from what it writes at the start of a turn.
+pub(crate) fn codex_permission_mode(line: &str) -> Option<PermissionMode> {
+    if !line.contains("\"turn_context\"") {
+        return None;
+    }
+    let line: Value = serde_json::from_str(line).ok()?;
+    if line.get("type")?.as_str()? != "turn_context" {
+        return None;
+    }
+    let context = line.get("payload")?;
+    let text = |name: &str| context.get(name).and_then(Value::as_str);
+    Some(
+        match (text("approval_policy"), text("approvals_reviewer")) {
+            (Some("never"), _) => PermissionMode::DoesNotAsk,
+            (Some("on-request" | "untrusted"), None | Some("user")) => PermissionMode::Asks,
+            // Something other than the person decides about what it asks.
+            (Some("on-request" | "untrusted"), Some(_)) => PermissionMode::MayActWithoutAsking,
+            _ => PermissionMode::Unknown,
+        },
+    )
 }
-
-fn find_file_with_suffix_recursive(dir: &Path, suffix: &str) -> Option<PathBuf> {
-    let entries = fs::read_dir(dir).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if let Some(found) = find_file_with_suffix_recursive(&path, suffix) {
-                return Some(found);
-            }
-        } else if path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(suffix))
-        {
-            return Some(path);
-        }
-    }
-    None
-}
-
-/// Reads the paginated fork's parent base history recursively up to `MAX_BASE_DEPTH`.
-pub(crate) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Entry> {
-    if depth >= MAX_BASE_DEPTH {
-        return Vec::new();
-    }
-    let Some(head) = read_first_line(transcript_path) else {
-        return Vec::new();
-    };
-    let Some(base) = codex_session_meta(&head).and_then(|m| m.base) else {
-        return Vec::new();
-    };
-    // Rollouts live at `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
-    let Some(sessions_dir) = transcript_path
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-    else {
-        return Vec::new();
-    };
-    let suffix = format!("-{}.jsonl", base.thread_id);
-    let Some(parent_path) = find_file_with_suffix_recursive(sessions_dir, &suffix) else {
-        return Vec::new();
-    };
-    let mut entries = codex_base_history(&parent_path, depth + 1);
-    let Ok(mut file) = File::open(&parent_path) else {
-        return entries;
-    };
-    let mut buf = vec![0u8; base.end_byte_offset];
-    let mut read_total = 0usize;
-    while let Some(unread) = buf.get_mut(read_total..).filter(|rest| !rest.is_empty()) {
-        match file.read(unread) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => read_total += n,
-        }
-    }
-    buf.truncate(read_total);
-    let prefix = String::from_utf8_lossy(&buf);
-    let mut parser = CodexLineParser::new();
-    for line in prefix.split('\n') {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Line::Entries {
-            entries: line_entries,
-            ..
-        } = parser.parse(trimmed)
-        {
-            entries.extend(line_entries);
-        }
-    }
-    entries
-}
-
 /// Stateful per-rollout Codex JSONL line parser (tracks `cwd` from `session_meta`
 /// and pending Plan-mode `request_user_input` call IDs).
 pub(crate) struct CodexLineParser {
@@ -370,6 +307,62 @@ fn parse_unified_hunk_header(line: &str) -> Option<(u32, u32)> {
     Some((old_start, new_start))
 }
 
+fn parse_command_execution(
+    item: &Map<String, Value>,
+    at: Option<String>,
+    id: &str,
+    invocation: sigo_types::id::ProviderToolId,
+) -> CodexItemParse {
+    let (Some(cmd_arr), Some(status)) = (
+        item.get("command").and_then(Value::as_array),
+        item.get("status").and_then(Value::as_str),
+    ) else {
+        return CodexItemParse::Malformed;
+    };
+    let mut cmd = Vec::with_capacity(cmd_arr.len());
+    for v in cmd_arr {
+        let Some(s) = v.as_str() else {
+            return CodexItemParse::Malformed;
+        };
+        cmd.push(s);
+    }
+    let text = if let [_, "-c" | "-lc", script] = cmd.as_slice() {
+        (*script).to_owned()
+    } else {
+        cmd.join(" ")
+    };
+    let output = item
+        .get("aggregated_output")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let (cut_text, line_count) = cut_output(output);
+    let exit_code = item
+        .get("exit_code")
+        .and_then(Value::as_i64)
+        .and_then(|v| i32::try_from(v).ok());
+    CodexItemParse::Entries(vec![
+        Entry::ToolCall(ToolCallEntry {
+            id: id.to_owned(),
+
+            tool: ToolKind::Command,
+            name: "exec".to_owned(),
+            text: truncate_chars(&text, TOOL_OUTPUT_MAX_CHARS),
+            at: at.clone(),
+            ..ToolCallEntry::new(invocation.clone())
+        }),
+        Entry::ToolResult(ToolResultEntry {
+            id: format!("{id}:result"),
+
+            status: codex_tool_status(status),
+            text: cut_text,
+            line_count,
+            exit_code,
+            at,
+            ..ToolResultEntry::new(invocation)
+        }),
+    ])
+}
+
 fn parse_codex_item(
     item_type: &str,
     item: &Map<String, Value>,
@@ -381,6 +374,9 @@ fn parse_codex_item(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty() && s.len() <= 256)
     else {
+        return CodexItemParse::Malformed;
+    };
+    let Ok(invocation) = id.parse::<sigo_types::id::ProviderToolId>() else {
         return CodexItemParse::Malformed;
     };
     let rel = |path: &str| -> String {
@@ -450,56 +446,7 @@ fn parse_codex_item(
                 })])
             }
         }
-        "CommandExecution" => {
-            let (Some(cmd_arr), Some(status)) = (
-                item.get("command").and_then(Value::as_array),
-                item.get("status").and_then(Value::as_str),
-            ) else {
-                return CodexItemParse::Malformed;
-            };
-            let mut cmd = Vec::with_capacity(cmd_arr.len());
-            for v in cmd_arr {
-                let Some(s) = v.as_str() else {
-                    return CodexItemParse::Malformed;
-                };
-                cmd.push(s);
-            }
-            let text = if let [_, "-c" | "-lc", script] = cmd.as_slice() {
-                (*script).to_owned()
-            } else {
-                cmd.join(" ")
-            };
-            let output = item
-                .get("aggregated_output")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let (cut_text, line_count) = cut_output(output);
-            let exit_code = item
-                .get("exit_code")
-                .and_then(Value::as_i64)
-                .and_then(|v| i32::try_from(v).ok());
-            CodexItemParse::Entries(vec![
-                Entry::ToolCall(ToolCallEntry {
-                    id: id.to_owned(),
-                    tool_use_id: id.to_owned(),
-                    tool: ToolKind::Command,
-                    name: "exec".to_owned(),
-                    text: truncate_chars(&text, TOOL_OUTPUT_MAX_CHARS),
-                    at: at.clone(),
-                    ..Default::default()
-                }),
-                Entry::ToolResult(ToolResultEntry {
-                    id: format!("{id}:result"),
-                    tool_use_id: id.to_owned(),
-                    status: codex_tool_status(status),
-                    text: cut_text,
-                    line_count,
-                    exit_code,
-                    at,
-                    ..Default::default()
-                }),
-            ])
-        }
+        "CommandExecution" => parse_command_execution(item, at, id, invocation),
         "FileChange" => {
             let (Some(status), Some(changes)) = (
                 item.get("status").and_then(Value::as_str),
@@ -516,6 +463,9 @@ fn parse_codex_item(
                     return CodexItemParse::Malformed;
                 }
                 let tool_use_id = format!("{id}:{index}");
+                let Ok(invocation) = tool_use_id.parse::<sigo_types::id::ProviderToolId>() else {
+                    return CodexItemParse::Malformed;
+                };
                 let move_path = change.get("move_path").and_then(Value::as_str);
                 let target = move_path.unwrap_or(path.as_str());
                 let display_text = match move_path {
@@ -527,17 +477,17 @@ fn parse_codex_item(
                 let (hunks, added, removed) = kept_hunks(change_hunks(change));
                 entries.push(Entry::ToolCall(ToolCallEntry {
                     id: tool_use_id.clone(),
-                    tool_use_id: tool_use_id.clone(),
+
                     tool: ToolKind::Edit,
                     name: "apply_patch".to_owned(),
                     text: display_text,
                     file,
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }));
                 entries.push(Entry::ToolResult(ToolResultEntry {
                     id: format!("{tool_use_id}:result"),
-                    tool_use_id,
+
                     status: codex_tool_status(status),
                     text: String::new(),
                     line_count: 0,
@@ -545,7 +495,7 @@ fn parse_codex_item(
                     added,
                     removed,
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }));
             }
             CodexItemParse::Entries(entries)
@@ -575,22 +525,22 @@ fn parse_codex_item(
             CodexItemParse::Entries(vec![
                 Entry::ToolCall(ToolCallEntry {
                     id: id.to_owned(),
-                    tool_use_id: id.to_owned(),
+
                     tool: ToolKind::Other,
                     name: truncate_chars(&format!("mcp__{server}__{tool_name}"), 256),
                     text: truncate_chars(subject, TOOL_OUTPUT_MAX_CHARS),
                     input: input_lines(args),
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }),
                 Entry::ToolResult(ToolResultEntry {
                     id: format!("{id}:result"),
-                    tool_use_id: id.to_owned(),
+
                     status: codex_tool_status(status),
                     text: cut_text,
                     line_count,
                     at,
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -620,21 +570,21 @@ fn parse_codex_item(
             CodexItemParse::Entries(vec![
                 Entry::ToolCall(ToolCallEntry {
                     id: id.to_owned(),
-                    tool_use_id: id.to_owned(),
+
                     tool: ToolKind::Search,
                     name: "WebSearch".to_owned(),
                     text: truncate_chars(query, 4096),
                     at: at.clone(),
-                    ..Default::default()
+                    ..ToolCallEntry::new(invocation.clone())
                 }),
                 Entry::ToolResult(ToolResultEntry {
                     id: format!("{id}:result"),
-                    tool_use_id: id.to_owned(),
+
                     status: ToolResultStatus::Done,
                     text: cut_text,
                     line_count,
                     at,
-                    ..Default::default()
+                    ..ToolResultEntry::new(invocation)
                 }),
             ])
         }
@@ -669,18 +619,21 @@ fn codex_question_record(
         else {
             return Line::Ignored;
         };
+        let Ok(invocation) = call_id.parse() else {
+            return Line::Ignored;
+        };
         if !asking.remove(call_id) {
             return Line::Ignored;
         }
         return Line::Entries {
             entries: vec![Entry::ToolResult(ToolResultEntry {
                 id: format!("{call_id}:output"),
-                tool_use_id: call_id.to_owned(),
+
                 status: ToolResultStatus::Done,
                 text: String::new(),
                 line_count: 0,
                 at,
-                ..Default::default()
+                ..ToolResultEntry::new(invocation)
             })],
             branch: None,
         };
@@ -727,17 +680,20 @@ fn codex_question_record(
     let Some(first) = questions.first().map(|question| question.question.clone()) else {
         return Line::Malformed;
     };
+    let Ok(invocation) = call_id.parse() else {
+        return Line::Ignored;
+    };
     asking.insert(call_id.to_owned());
     Line::Entries {
         entries: vec![Entry::ToolCall(ToolCallEntry {
             id: call_id.to_owned(),
-            tool_use_id: call_id.to_owned(),
+
             tool: ToolKind::Other,
             name: "request_user_input".to_owned(),
             text: truncate_chars(&first, TOOL_OUTPUT_MAX_CHARS),
             ask: questions,
             at,
-            ..Default::default()
+            ..ToolCallEntry::new(invocation)
         })],
         branch: None,
     }
@@ -857,12 +813,12 @@ pub(crate) fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<Permissio
 /// What a Codex `PermissionRequest` hook report asks for.
 pub(crate) fn codex_permission_entry(
     json: &Value,
-    session_id: &str,
+    session_id: &CliSessionId,
     at_ms: i64,
 ) -> Option<PermissionEntry> {
     let obj = json.as_object()?;
     if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || obj.get("session_id").and_then(Value::as_str) != Some(session_id)
+        || obj.get("session_id").and_then(Value::as_str) != Some(session_id.as_str())
     {
         return None;
     }
@@ -924,6 +880,33 @@ pub(crate) fn codex_permission_entry(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_turn_says_who_decides_about_what_codex_asks() {
+        let mode = |context: &str| {
+            codex_permission_mode(&format!(r#"{{"type":"turn_context","payload":{context}}}"#))
+        };
+        for (context, expected) in [
+            (
+                r#"{"approval_policy":"never","approvals_reviewer":"user"}"#,
+                PermissionMode::DoesNotAsk,
+            ),
+            (r#"{"approval_policy":"on-request"}"#, PermissionMode::Asks),
+            (
+                r#"{"approval_policy":"on-request","approvals_reviewer":"user"}"#,
+                PermissionMode::Asks,
+            ),
+            (
+                r#"{"approval_policy":"on-request","approvals_reviewer":"auto_review"}"#,
+                PermissionMode::MayActWithoutAsking,
+            ),
+            (r#"{"approval_policy":"later"}"#, PermissionMode::Unknown),
+            ("{}", PermissionMode::Unknown),
+        ] {
+            assert_eq!(mode(context), Some(expected), "{context}");
+        }
+        assert_eq!(codex_permission_mode(r#"{"type":"event_msg"}"#), None);
+    }
+
     fn entries(parser: &mut CodexLineParser, line: &str) -> Vec<Entry> {
         match parser.parse(line) {
             Line::Entries { entries, .. } => entries,
@@ -967,7 +950,7 @@ mod tests {
                 "tool_name": tool,
                 "tool_input": input,
             });
-            codex_permission_entry(&report, "s1", 1_700_000_000_000).unwrap()
+            codex_permission_entry(&report, &"s1".parse().unwrap(), 1_700_000_000_000).unwrap()
         };
 
         let network = report(
@@ -1015,7 +998,7 @@ mod tests {
         let [Entry::ToolCall(call)] = asked.as_slice() else {
             panic!("one call, not {asked:?}");
         };
-        assert_eq!(call.tool_use_id, "call-1");
+        assert_eq!(call.tool_use_id.as_str(), "call-1");
         assert_eq!(call.ask[0].question, "Which package?");
         assert_eq!(call.ask[0].options[1].label, "Mobile");
         let answer = r#"{"type":"response_item","payload":{"type":"function_call_output","call_id":"call-1","output":"ok"}}"#;

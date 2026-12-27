@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_host_core::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotImports, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
@@ -16,7 +16,10 @@ use sigo_protocol::bots::v1::{
     StreamBotsRequest, UpdateBotRequest,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
-use sigo_protocol::runtime::v1::{RuntimeInternalServiceClient, WakeRequest, WakeSource};
+use sigo_protocol::runtime::v1::{
+    GetLinkedIdentityRequest, RuntimeHostServiceClient, RuntimeInternalServiceClient, WakeRequest,
+    WakeSource,
+};
 use sigo_records::{
     ClientInstanceId, DownstreamRecord, MountMode, RecordDecoder, TerminalGrid, TerminalReference,
     UpstreamRecord, encode_upstream,
@@ -162,14 +165,21 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             runtime_child_pids(daemon.pid).is_empty(),
             "Runtime must NEVER start on a Computer with zero Bots and zero Routines"
         );
-        assert!(
-            !state_dir.join("bots.sqlite").exists(),
-            "bots.sqlite must not be created while Runtime is unused"
-        );
+        for file in [
+            "bots.sqlite",
+            "bots.sqlite-wal",
+            "bots.sqlite-shm",
+            "runtime-state.pb",
+        ] {
+            assert!(
+                !state_dir.join(file).exists(),
+                "{file} must not be created while Runtime is unused"
+            );
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
 
@@ -213,6 +223,15 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         "external RuntimeInternalService call must never boot Runtime"
     );
 
+    let host = RuntimeHostServiceClient::new(client.rpc().clone());
+    let result = host
+        .get_linked_identity(&GetLinkedIdentityRequest {}, RpcCallOptions::default())
+        .await;
+    assert!(
+        matches!(result, Err(RpcError::Status { status, .. }) if status == StatusCode::Unimplemented as i32)
+    );
+    assert_eq!(runtime_child_pids(daemon.pid), Vec::<u32>::new());
+
     // 2. First Bots RPC wakes Runtime on demand.
     let bots = BotsServiceClient::new(client.rpc().clone());
     let listed = bots
@@ -220,7 +239,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             &ListBotsRequest {},
             RpcCallOptions {
                 deadline_ms: 5_000,
-                trace_id: "e2e-list-bots".to_owned(),
+                trace_id: "e2e-list-bots".into(),
                 ..Default::default()
             },
         )
@@ -311,11 +330,11 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     let mut abandoned = bots
         .stream_bots(
             &StreamBotsRequest {
-                protocol_version: 2,
+                protocol_version: 3,
                 ..Default::default()
             },
             RpcCallOptions {
-                trace_id: "e2e-abandoned".to_owned(),
+                trace_id: "e2e-abandoned".into(),
                 ..Default::default()
             },
         )
@@ -371,7 +390,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 2,
+                protocol_version: 3,
             },
             RpcCallOptions::default(),
         )
@@ -411,7 +430,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 2,
+                protocol_version: 3,
             },
             RpcCallOptions::default(),
         )
@@ -453,7 +472,7 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
         ],
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
 
@@ -530,7 +549,7 @@ async fn doctor_compares_release_versions_of_the_cli_and_the_daemon() {
         &missing_core,
         &[("SIGO_RUNTIME_RELEASE_VERSION", "0.1.30")],
     );
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
     client.close();
@@ -631,7 +650,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         &[("SIGO_RUNTIME_IDLE_MS", "30000")],
     );
 
-    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(3))
         .await
         .expect("connect to daemon");
 
@@ -653,9 +672,9 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         })
         .expect("crash-iso terminal in catalog");
     let reference = TerminalReference {
-        environment_id: catalog.environment_id.clone(),
-        core_id,
-        address: term_addr,
+        environment_id: catalog.environment_id.clone().into(),
+        core_id: core_id.into(),
+        address: term_addr.into(),
     };
 
     // Open a live terminal records stream and mount the terminal.

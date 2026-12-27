@@ -1,9 +1,10 @@
 //! Bot presets, guardrails, validation constants, and Markdown builders (parity with `@sigo/bots/contract`).
 
-use sigo_protocol::bots::v1::BotGuardrailRule;
+use crate::records::BotGuardrailRule;
+use sigo_types::id::GuardrailRuleId;
 
 /// Major version of the live Bot conversation protocol (`contexts/bots/src/contract/core-schemas.ts`).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 2;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 3;
 
 /// Maximum character count for `SOUL.md` and `MEMORY.md` documents.
 pub(crate) const MAX_BOT_DOCUMENT_CHARS: usize = 256_000;
@@ -17,26 +18,37 @@ pub(crate) const MAX_BOT_NAME_CHARS: usize = 80;
 /// Maximum character count for a Bot's responsibility statement.
 pub(crate) const MAX_BOT_RESPONSIBILITY_CHARS: usize = 2_000;
 
-/// Default single-run duration ceiling (2 hours per Decision 0052).
-pub(crate) const DEFAULT_MAX_RUN_DURATION_MS: i64 = 2 * 60 * 60 * 1000;
-
 /// Default autonomy level for newly created Bots.
-pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "routine_questions";
+pub(crate) const DEFAULT_AUTONOMY_LEVEL: &str = "answer_for_me";
 
-/// Validates a Bot identifier against `^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`.
-pub(crate) fn is_valid_bot_id(bot_id: &str) -> bool {
-    let bytes = bot_id.as_bytes();
-    if bytes.len() < 2 || bytes.len() > 64 {
-        return false;
+/// How much a Bot decides for its owner. A Guardrail goes to the owner at both levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum AutonomyLevel {
+    AskEverything,
+    #[default]
+    AnswerForMe,
+}
+
+impl AutonomyLevel {
+    pub(crate) fn parse(level: &str) -> Option<Self> {
+        match level {
+            "ask_everything" => Some(Self::AskEverything),
+            "answer_for_me" => Some(Self::AnswerForMe),
+            _ => None,
+        }
     }
-    let Some((first, rest)) = bytes.split_first() else {
-        return false;
-    };
-    if !first.is_ascii_alphanumeric() {
-        return false;
+
+    /// Reads a stored level. A Bot decides nothing on a level that this build does not know.
+    pub(crate) fn of_stored(level: &str) -> Self {
+        Self::parse(level).unwrap_or(Self::AskEverything)
     }
-    rest.iter()
-        .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::AskEverything => "ask_everything",
+            Self::AnswerForMe => DEFAULT_AUTONOMY_LEVEL,
+        }
+    }
 }
 
 pub(crate) fn is_valid_preset(preset: &str) -> bool {
@@ -81,42 +93,27 @@ pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
     }
 }
 
-/// Builds the three default non-delegable guardrails enabled on every new Bot (Decision 0052).
+/// Builds the default non-delegable guardrails enabled on every new Bot (Decision 0052).
 pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
     vec![
         BotGuardrailRule {
-            id: "merge_main".to_owned(),
+            id: GuardrailRuleId::from_static("merge_main"),
             label: "No unapproved merge to main branch".to_owned(),
             description:
                 "Merging or pushing directly to the main branch requires explicit approval."
                     .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: false,
-            max_duration_ms: 0,
-            pattern: String::new(),
+            pattern: None,
         },
         BotGuardrailRule {
-            id: "signin_2fa".to_owned(),
+            id: GuardrailRuleId::from_static("signin_2fa"),
             label: "Pause on sign-in or 2FA prompt".to_owned(),
             description: "Authentication, OAuth, password, and 2FA prompts always pause for you."
                 .to_owned(),
             enabled: true,
             non_delegable: true,
-            has_max_duration_ms: false,
-            max_duration_ms: 0,
-            pattern: String::new(),
-        },
-        BotGuardrailRule {
-            id: "max_run_duration".to_owned(),
-            label: "Maximum single-session duration".to_owned(),
-            description: "Pause and ask before continuing past the single-session duration limit."
-                .to_owned(),
-            enabled: true,
-            non_delegable: true,
-            has_max_duration_ms: true,
-            max_duration_ms: DEFAULT_MAX_RUN_DURATION_MS,
-            pattern: String::new(),
+            pattern: None,
         },
     ]
 }
@@ -150,7 +147,6 @@ pub(crate) fn build_initial_soul_markdown(
                 "",
                 "- Merging to main requires explicit human approval.",
                 "- Pause on login, 2FA, or credential prompts.",
-                "- Limit each single coding session to at most 2 hours.",
             ]
             .join("\n"),
         );
@@ -230,13 +226,14 @@ mod tests {
 
     #[test]
     fn validates_bot_ids_strictly() {
-        assert!(is_valid_bot_id("bot_123456abcdef"));
-        assert!(is_valid_bot_id("a1"));
-        assert!(!is_valid_bot_id("a"));
-        assert!(!is_valid_bot_id("_leading"));
-        assert!(!is_valid_bot_id("../escape"));
-        assert!(!is_valid_bot_id("bot/slash"));
-        assert!(!is_valid_bot_id(&"a".repeat(65)));
+        use sigo_types::id::BotId;
+        assert!(BotId::try_from("bot_123456abcdef").is_ok());
+        assert!(BotId::try_from("a1").is_ok());
+        assert!(BotId::try_from("a").is_err());
+        assert!(BotId::try_from("_leading").is_err());
+        assert!(BotId::try_from("../escape").is_err());
+        assert!(BotId::try_from("bot/slash").is_err());
+        assert!(BotId::try_from("a".repeat(65)).is_err());
     }
 
     #[test]

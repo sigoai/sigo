@@ -34,7 +34,10 @@ pub(crate) const CONTROL_GRACE: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ControllerId {
     /// A Trusted device over the Relay, for one enrollment of that device.
-    Device { device_id: String, enrollment: i64 },
+    Device {
+        device_id: sigo_types::id::DeviceId,
+        enrollment: i64,
+    },
     /// A local client process on this computer (Desktop, CLI), identified across reconnects by
     /// its process id and start time.
     Local { pid: u32, start_time_us: u64 },

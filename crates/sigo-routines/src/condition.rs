@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
-use sigo_protocol::routines::v1::{ConditionStateSnapshot, ConditionTrigger};
+use crate::{ConditionStateSnapshot, ConditionTrigger};
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use tokio::sync::watch;
 
 /// Default timeout for read-only local Git condition probes (5 seconds).
@@ -34,21 +34,7 @@ pub(crate) struct ConditionEvaluationResult {
 pub(crate) fn create_uninitialized_condition_state() -> ConditionStateSnapshot {
     ConditionStateSnapshot {
         state: "uninitialized".to_owned(),
-        has_baseline_value: false,
-        baseline_value: 0.0,
-        has_last_value: false,
-        last_value: 0.0,
-        has_last_fingerprint: false,
-        last_fingerprint: String::new(),
-        has_last_checked_at: false,
-        last_checked_at: 0,
-        has_triggered_at: false,
-        triggered_at: 0,
-        has_rearmed_at: false,
-        rearmed_at: 0,
-        consecutive_errors: 0,
-        has_last_error: false,
-        last_error: String::new(),
+        ..Default::default()
     }
 }
 
@@ -57,13 +43,9 @@ pub(crate) fn resolve_rearm_threshold(trigger: &ConditionTrigger) -> Option<f64>
     if trigger.operator == "changed" {
         return None;
     }
-    let threshold = if trigger.has_threshold {
-        trigger.threshold
-    } else {
-        0.0
-    };
-    if trigger.has_rearm_threshold {
-        return Some(trigger.rearm_threshold);
+    let threshold = trigger.threshold.unwrap_or_default();
+    if trigger.rearm_threshold.is_some() {
+        return trigger.rearm_threshold;
     }
     match trigger.operator.as_str() {
         "gt" | "gte" => {
@@ -94,9 +76,7 @@ fn crosses_fire_threshold(
     previous: &ConditionStateSnapshot,
 ) -> (bool, Option<String>) {
     if trigger.operator == "changed" {
-        let prev_fp = previous
-            .has_last_fingerprint
-            .then_some(previous.last_fingerprint.as_str());
+        let prev_fp = previous.last_fingerprint.as_deref();
         let next_fp = reading
             .fingerprint
             .clone()
@@ -112,11 +92,7 @@ fn crosses_fire_threshold(
     let Some(val) = reading.value else {
         return (false, None);
     };
-    let threshold = if trigger.has_threshold {
-        trigger.threshold
-    } else {
-        0.0
-    };
+    let threshold = trigger.threshold.unwrap_or_default();
 
     match trigger.operator.as_str() {
         "gt" if val > threshold => (
@@ -152,11 +128,7 @@ fn crosses_fire_threshold(
             )),
         ),
         "increased" => {
-            let baseline = if previous.has_baseline_value {
-                previous.baseline_value
-            } else {
-                val
-            };
+            let baseline = previous.baseline_value.unwrap_or(val);
             let delta = val - baseline;
             if delta >= threshold {
                 (
@@ -186,8 +158,8 @@ fn crosses_rearm_threshold(
             .fingerprint
             .clone()
             .or_else(|| reading.value.map(format_number));
-        return previous.has_last_fingerprint
-            && next_fp.as_deref() == Some(previous.last_fingerprint.as_str());
+        return previous.last_fingerprint.is_some()
+            && next_fp.as_deref() == previous.last_fingerprint.as_deref();
     }
 
     let Some(val) = reading.value else {
@@ -201,11 +173,7 @@ fn crosses_rearm_threshold(
         "gt" | "gte" => val <= rearm,
         "lt" | "lte" => val >= rearm,
         "increased" => {
-            let baseline = if previous.has_baseline_value {
-                previous.baseline_value
-            } else {
-                0.0
-            };
+            let baseline = previous.baseline_value.unwrap_or_default();
             val - baseline <= rearm
         }
         _ => false,
@@ -226,8 +194,7 @@ pub(crate) fn evaluate_condition_step(
     // Unavailable probe: preserve prior state without firing or re-arming.
     if reading.value.is_none() && reading.fingerprint.is_none() {
         let mut next = previous.clone();
-        next.has_last_checked_at = true;
-        next.last_checked_at = now_ms;
+        next.last_checked_at = Some(now_ms);
         return ConditionEvaluationResult {
             next_state: next,
             fired: false,
@@ -246,21 +213,14 @@ pub(crate) fn evaluate_condition_step(
         return ConditionEvaluationResult {
             next_state: ConditionStateSnapshot {
                 state: "armed".to_owned(),
-                has_baseline_value: reading.value.is_some(),
-                baseline_value: reading.value.unwrap_or(0.0),
-                has_last_value: reading.value.is_some(),
-                last_value: reading.value.unwrap_or(0.0),
-                has_last_fingerprint: fingerprint.is_some(),
-                last_fingerprint: fingerprint.unwrap_or_default(),
-                has_last_checked_at: true,
-                last_checked_at: now_ms,
-                has_triggered_at: previous.has_triggered_at,
+                baseline_value: reading.value,
+                last_value: reading.value,
+                last_fingerprint: fingerprint,
+                last_checked_at: Some(now_ms),
                 triggered_at: previous.triggered_at,
-                has_rearmed_at: true,
-                rearmed_at: now_ms,
+                rearmed_at: Some(now_ms),
                 consecutive_errors: 0,
-                has_last_error: false,
-                last_error: String::new(),
+                last_error: None,
             },
             fired: false,
             rearmed: false,
@@ -272,29 +232,18 @@ pub(crate) fn evaluate_condition_step(
     if previous.state == "armed" {
         let (crossed, reason) = crosses_fire_threshold(trigger, reading, previous);
         if crossed {
-            let (has_base, base_val) = if previous.has_baseline_value {
-                (true, previous.baseline_value)
-            } else {
-                (reading.value.is_some(), reading.value.unwrap_or(0.0))
-            };
+            let baseline = previous.baseline_value.or(reading.value);
             return ConditionEvaluationResult {
                 next_state: ConditionStateSnapshot {
                     state: "triggered".to_owned(),
-                    has_baseline_value: has_base,
-                    baseline_value: base_val,
-                    has_last_value: reading.value.is_some(),
-                    last_value: reading.value.unwrap_or(0.0),
-                    has_last_fingerprint: fingerprint.is_some(),
-                    last_fingerprint: fingerprint.unwrap_or_default(),
-                    has_last_checked_at: true,
-                    last_checked_at: now_ms,
-                    has_triggered_at: true,
-                    triggered_at: now_ms,
-                    has_rearmed_at: previous.has_rearmed_at,
+                    baseline_value: baseline,
+                    last_value: reading.value,
+                    last_fingerprint: fingerprint,
+                    last_checked_at: Some(now_ms),
+                    triggered_at: Some(now_ms),
                     rearmed_at: previous.rearmed_at,
                     consecutive_errors: 0,
-                    has_last_error: false,
-                    last_error: String::new(),
+                    last_error: None,
                 },
                 fired: true,
                 rearmed: false,
@@ -304,15 +253,11 @@ pub(crate) fn evaluate_condition_step(
 
         let mut next = previous.clone();
         "armed".clone_into(&mut next.state);
-        next.has_last_value = reading.value.is_some();
-        next.last_value = reading.value.unwrap_or(0.0);
-        next.has_last_fingerprint = fingerprint.is_some();
-        next.last_fingerprint = fingerprint.unwrap_or_default();
-        next.has_last_checked_at = true;
-        next.last_checked_at = now_ms;
+        next.last_value = reading.value;
+        next.last_fingerprint = fingerprint;
+        next.last_checked_at = Some(now_ms);
         next.consecutive_errors = 0;
-        next.has_last_error = false;
-        next.last_error.clear();
+        next.last_error = None;
         return ConditionEvaluationResult {
             next_state: next,
             fired: false,
@@ -326,21 +271,14 @@ pub(crate) fn evaluate_condition_step(
         return ConditionEvaluationResult {
             next_state: ConditionStateSnapshot {
                 state: "armed".to_owned(),
-                has_baseline_value: reading.value.is_some(),
-                baseline_value: reading.value.unwrap_or(0.0),
-                has_last_value: reading.value.is_some(),
-                last_value: reading.value.unwrap_or(0.0),
-                has_last_fingerprint: fingerprint.is_some(),
-                last_fingerprint: fingerprint.unwrap_or_default(),
-                has_last_checked_at: true,
-                last_checked_at: now_ms,
-                has_triggered_at: previous.has_triggered_at,
+                baseline_value: reading.value,
+                last_value: reading.value,
+                last_fingerprint: fingerprint,
+                last_checked_at: Some(now_ms),
                 triggered_at: previous.triggered_at,
-                has_rearmed_at: true,
-                rearmed_at: now_ms,
+                rearmed_at: Some(now_ms),
                 consecutive_errors: 0,
-                has_last_error: false,
-                last_error: String::new(),
+                last_error: None,
             },
             fired: false,
             rearmed: true,
@@ -350,15 +288,11 @@ pub(crate) fn evaluate_condition_step(
 
     let mut next = previous.clone();
     "triggered".clone_into(&mut next.state);
-    next.has_last_value = reading.value.is_some();
-    next.last_value = reading.value.unwrap_or(0.0);
-    next.has_last_fingerprint = fingerprint.is_some();
-    next.last_fingerprint = fingerprint.unwrap_or_default();
-    next.has_last_checked_at = true;
-    next.last_checked_at = now_ms;
+    next.last_value = reading.value;
+    next.last_fingerprint = fingerprint;
+    next.last_checked_at = Some(now_ms);
     next.consecutive_errors = 0;
-    next.has_last_error = false;
-    next.last_error.clear();
+    next.last_error = None;
     ConditionEvaluationResult {
         next_state: next,
         fired: false,
@@ -526,23 +460,20 @@ mod tests {
     use std::fs;
     use std::process::Command as StdCommand;
 
-    use sigo_protocol::routines::v1::ConditionSource;
+    use crate::ConditionSource;
     use uuid::Uuid;
 
     use super::*;
 
     fn gte_trigger(threshold: f64) -> ConditionTrigger {
         ConditionTrigger {
-            source: Some(ConditionSource {
-                source_kind: "repository".to_owned(),
+            source: ConditionSource::Repository {
                 repo_path: "/tmp/repo".to_owned(),
                 metric: "dirty_files".to_owned(),
-            }),
+            },
             operator: "gte".to_owned(),
-            has_threshold: true,
-            threshold,
-            has_rearm_threshold: false,
-            rearm_threshold: 0.0,
+            threshold: Some(threshold),
+            rearm_threshold: None,
             poll_interval_ms: 5_000,
         }
     }

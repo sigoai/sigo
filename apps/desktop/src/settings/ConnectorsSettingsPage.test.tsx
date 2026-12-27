@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
+import type { ConnectionVm } from "sigo-native";
 
-import { disconnectText, parseConnections } from "./connectors-model.ts";
+import { connectionRows, disconnectText } from "./connectors-model.ts";
 
 const at = (state: Record<string, string>) => ({
   width: 1440,
@@ -85,29 +86,32 @@ test("says why there is nothing to list", async () => {
   await out.waitFor("Sign in to connect services for your Bots");
 });
 
-test("two sign-ins of one account have their day, and unknown answers are left out", () => {
-  const row = { name: "Linear", canSignIn: true, uses: [], state: "connected" };
+test("two sign-ins of one account have their day", () => {
+  const row: Omit<ConnectionVm, "id" | "account"> = {
+    name: "Linear",
+    mark: "linear",
+    state: "connected",
+    accessUrl: null,
+    addedByUrl: false,
+    canSignIn: true,
+    uses: [],
+  };
   const since = new Date(2026, 11, 26, 12).getTime();
-  const rows = parseConnections(
-    JSON.stringify({
-      connections: [
-        { ...row, id: "a", account: "Payments", since },
-        { ...row, id: "b", account: "", since },
-        { ...row, id: "c", account: "Payments", since: null },
-        { ...row, id: "x", state: "fromTheFuture" },
-        {
-          ...row,
-          id: "w",
-          account: "w.example",
-          addedByUrl: true,
-          uses: [
-            { botId: "iris", level: "write" },
-            { botId: "nova", level: "admin" },
-          ],
-        },
-      ],
-    }),
-  );
+  const rows = connectionRows({
+    connections: [
+      { ...row, id: "a", account: "Payments", since },
+      { ...row, id: "b", account: "", since },
+      { ...row, id: "c", account: "Payments", since: null },
+      {
+        ...row,
+        id: "w",
+        account: "w.example",
+        since: null,
+        addedByUrl: true,
+        uses: [{ botId: "iris", level: "write" }],
+      },
+    ],
+  });
   expect(rows.map(({ id, account }) => [id, account])).toEqual([
     ["a", "Payments, since Dec 26"],
     ["b", "Since Dec 26"],
@@ -118,5 +122,5 @@ test("two sign-ins of one account have their day, and unknown answers are left o
   expect(disconnectText(rows[3]!, "MacBook Pro")).toBe(
     "Its address, its tools and its token are deleted from MacBook Pro. To use it again, you add it by URL. These Bots lose it:",
   );
-  expect(parseConnections("[]")).toEqual([]);
+  expect(connectionRows({ connections: [] })).toEqual([]);
 });

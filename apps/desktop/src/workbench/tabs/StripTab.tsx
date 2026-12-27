@@ -92,7 +92,7 @@ export function StripTab(props: StripTabProps) {
   // moves when another one comes to the front. Only the front one that works shows both.
   const shownMark = computed(() => (props.renaming() || (closable() && !front()) ? null : mark()));
   const label = computed(() => {
-    const state = agentMarkState(props.tab().agentState);
+    const state = agentMarkState(props.tab().program.agentState);
     const { title } = props.tab();
     return state && state !== "idle"
       ? `${title}, ${AGENT_STATE_WORDS[state].toLowerCase()}`
@@ -156,8 +156,8 @@ export function StripTab(props: StripTabProps) {
         }}
       >
         <AgentMark
-          agent={props.tab().programKey ?? null}
-          fallback={props.tab().isAgent ? "agent" : "shell"}
+          agent={props.tab().program.programKey ?? null}
+          fallback={props.tab().program.isAgent ? "agent" : "shell"}
           size="sm"
         />
         <CutText

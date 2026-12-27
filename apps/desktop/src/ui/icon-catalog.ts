@@ -52,6 +52,7 @@ import keySvg from "./assets/icons/key.svg";
 import keyboardSvg from "./assets/icons/keyboard.svg";
 import laptopSvg from "./assets/icons/laptop.svg";
 import layersSvg from "./assets/icons/layers.svg";
+import listFilterSvg from "./assets/icons/list-filter.svg";
 import loader2Svg from "./assets/icons/loader-2.svg";
 import logOutSvg from "./assets/icons/log-out.svg";
 import maximize2Svg from "./assets/icons/maximize-2.svg";
@@ -153,6 +154,7 @@ export const ICON_ASSETS = {
   keyboard: keyboardSvg,
   laptop: laptopSvg,
   layers: layersSvg,
+  "list-filter": listFilterSvg,
   "loader-2": loader2Svg,
   "log-out": logOutSvg,
   "maximize-2": maximize2Svg,

@@ -150,3 +150,18 @@ test("a page that asks for Settings tells native and stays where it is", async (
   expect(surface.routeOf("bot")).toBe(bot);
   expect(surface.history.location.href).toBe(bot);
 });
+
+test("The card of a Task stays open while others open after it, and only the one in front is shown", async () => {
+  const surface = renderSurface();
+  const cardOf = (task: string) => `/?bot=bot_123456abcdef&env=env-local&task=${task}`;
+  await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
+  for (const task of ["first", "second"]) {
+    await surface.open(`task:${task}`, cardOf(task));
+    await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+  }
+  // A dialog that takes a change of the route for a reason to close does so after it is drawn.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(surface.routeOf("task:first")).toBe(cardOf("first"));
+  expect(surface.routeOf("task:second")).toBe(cardOf("second"));
+});

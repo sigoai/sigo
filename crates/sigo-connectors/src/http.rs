@@ -10,6 +10,7 @@ use std::time::Duration;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
+use sigo_types::id::McpSessionId;
 use sigo_types::secret::SecretString;
 use thiserror::Error;
 use url::Url;
@@ -48,13 +49,33 @@ pub enum ConnectorClientError {
 }
 
 #[derive(Debug, Error)]
-pub(crate) enum ConnectorHttpError {
+pub enum ConnectorHttpError {
     #[error("{0}")]
     InvalidUrl(String),
+    #[error("Invalid connector URL.")]
+    MalformedUrl(#[source] url::ParseError),
     #[error("Upstream service rejected credentials (HTTP {status}): {message}")]
     AuthFailed { status: u16, message: String },
     #[error("{0}")]
     Upstream(String),
+    /// A request that got no answer. The address may hold a query, so the error is made without it.
+    #[error("The service did not answer: {0}")]
+    NoAnswer(#[source] reqwest::Error),
+    #[error("MCP {method} failed: {source}")]
+    McpRequest {
+        method: &'static str,
+        #[source]
+        source: reqwest::Error,
+    },
+    #[error("Invalid MCP JSON response: {0}")]
+    InvalidMcpResponse(#[source] serde_json::Error),
+}
+
+impl ConnectorHttpError {
+    /// Rejected on this computer before any request was sent, so it holds nothing from a service.
+    pub(crate) fn is_local(&self) -> bool {
+        matches!(self, Self::InvalidUrl(_) | Self::MalformedUrl(_))
+    }
 }
 
 /// What a server answered when its tools were listed.
@@ -62,7 +83,7 @@ pub(crate) enum ConnectorHttpError {
 pub(crate) struct McpListing {
     pub server_name: String,
     /// For the calls that follow, when the server keeps sessions.
-    pub session_id: Option<String>,
+    pub session_id: Option<McpSessionId>,
     pub tools: Vec<McpLiveTool>,
 }
 
@@ -146,8 +167,7 @@ impl JsonReply {
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
 /// `localhost`, `::1`) and carries no embedded credentials.
 pub(crate) fn assert_allowed_connector_url(raw_url: &str) -> Result<Url, ConnectorHttpError> {
-    let url = Url::parse(raw_url)
-        .map_err(|_| ConnectorHttpError::InvalidUrl("Invalid connector URL.".to_owned()))?;
+    let url = Url::parse(raw_url).map_err(ConnectorHttpError::MalformedUrl)?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(ConnectorHttpError::InvalidUrl(
             "Connector URLs must not embed credentials.".to_owned(),
@@ -243,13 +263,13 @@ impl ConnectorHttpClient {
             .json(&initialize_request())
             .send()
             .await
-            .map_err(unreachable)?;
+            .map_err(no_answer)?;
         if let Some(challenge) = BearerChallenge::of(&opened) {
             return Ok(Some(challenge));
         }
         let first_status = opened.status();
         let session_id = session_id_of(&opened);
-        let session_id = session_id.as_deref();
+        let session_id = session_id.as_ref();
         if let Some(session_id) = session_id {
             self.end_handshake(url, None, session_id).await;
         }
@@ -263,7 +283,7 @@ impl ConnectorHttpClient {
                 .json(&method_request(method, &params))
                 .send()
                 .await
-                .map_err(unreachable)?;
+                .map_err(no_answer)?;
             if let Some(challenge) = BearerChallenge::of(&response) {
                 return Ok(Some(challenge));
             }
@@ -281,7 +301,7 @@ impl ConnectorHttpClient {
 
     /// Tells a server that keeps sessions that the handshake is over. It may refuse every request
     /// until then.
-    async fn end_handshake(&self, url: &Url, token: Option<&str>, session_id: &str) {
+    async fn end_handshake(&self, url: &Url, token: Option<&str>, session_id: &McpSessionId) {
         let _ = self
             .build_mcp_request(url, token, Some(session_id))
             .json(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
@@ -380,7 +400,7 @@ impl ConnectorHttpClient {
             {
                 name.clone_into(&mut listing.server_name);
             }
-            if let Some(session_id) = listing.session_id.as_deref() {
+            if let Some(session_id) = listing.session_id.as_ref() {
                 self.end_handshake(&url, token, session_id).await;
             }
         }
@@ -394,7 +414,7 @@ impl ConnectorHttpClient {
                 .call_method(
                     &url,
                     token,
-                    listing.session_id.as_deref(),
+                    listing.session_id.as_ref(),
                     "tools/list",
                     &params,
                 )
@@ -425,7 +445,7 @@ impl ConnectorHttpClient {
         &self,
         server_url: &str,
         token: Option<&str>,
-        session_id: Option<&str>,
+        session_id: Option<&McpSessionId>,
         tool_name: &str,
         args: &Value,
     ) -> Result<McpToolResult, ConnectorHttpError> {
@@ -455,21 +475,21 @@ impl ConnectorHttpClient {
         &self,
         url: &Url,
         token: Option<&str>,
-        session_id: Option<&str>,
-        method: &str,
+        session_id: Option<&McpSessionId>,
+        method: &'static str,
         params: &Value,
     ) -> Result<Value, ConnectorHttpError> {
-        let failed =
-            |reason: &str| ConnectorHttpError::Upstream(format!("MCP {method} failed: {reason}"));
         let response = self
             .build_mcp_request(url, token, session_id)
             .json(&method_request(method, params))
             .send()
             .await
-            .map_err(|err| failed(&err.to_string()))?;
+            .map_err(|source| ConnectorHttpError::McpRequest { method, source })?;
         let mut reply = parse_mcp_json_or_sse(response).await?;
         if let Some(message) = reply.pointer("/error/message").and_then(Value::as_str) {
-            return Err(failed(message));
+            return Err(ConnectorHttpError::Upstream(format!(
+                "MCP {method} failed: {message}"
+            )));
         }
         Ok(reply
             .get_mut("result")
@@ -480,7 +500,7 @@ impl ConnectorHttpClient {
         &self,
         url: &Url,
         token: Option<&str>,
-        session_id: Option<&str>,
+        session_id: Option<&McpSessionId>,
     ) -> reqwest::RequestBuilder {
         let mut req = self
             .http
@@ -491,7 +511,7 @@ impl ConnectorHttpClient {
             req = req.header(AUTHORIZATION, format!("Bearer {token}"));
         }
         if let Some(sid) = session_id {
-            req = req.header("mcp-session-id", sid);
+            req = req.header("mcp-session-id", sid.as_str());
         }
         req
     }
@@ -514,18 +534,13 @@ fn method_request(method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params })
 }
 
-fn session_id_of(response: &reqwest::Response) -> Option<String> {
+fn session_id_of(response: &reqwest::Response) -> Option<McpSessionId> {
     let id = response.headers().get("mcp-session-id")?;
-    id.to_str().ok().map(str::to_owned)
+    id.to_str().ok()?.parse().ok()
 }
 
-/// A request that got no answer. The address in the error of `reqwest` may hold a query, so it is
-/// left out.
-fn unreachable(error: reqwest::Error) -> ConnectorHttpError {
-    ConnectorHttpError::Upstream(format!(
-        "The service did not answer: {}",
-        error.without_url()
-    ))
+fn no_answer(error: reqwest::Error) -> ConnectorHttpError {
+    ConnectorHttpError::NoAnswer(error.without_url())
 }
 
 async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, ConnectorHttpError> {
@@ -533,7 +548,7 @@ async fn read_json(request: reqwest::RequestBuilder) -> Result<JsonReply, Connec
         .header(ACCEPT, "application/json")
         .send()
         .await
-        .map_err(unreachable)?;
+        .map_err(no_answer)?;
     Ok(JsonReply {
         status: response.status().as_u16(),
         body: serde_json::from_slice(&read_capped(response, MAX_SIGN_IN_REPLY_BYTES).await?)
@@ -563,7 +578,7 @@ async fn read_start(
 ) -> Result<Vec<u8>, ConnectorHttpError> {
     let mut body = Vec::new();
     while body.len() <= limit
-        && let Some(chunk) = response.chunk().await.map_err(unreachable)?
+        && let Some(chunk) = response.chunk().await.map_err(no_answer)?
     {
         body.extend_from_slice(&chunk);
     }
@@ -637,8 +652,7 @@ async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, Connect
     let body = String::from_utf8_lossy(&body);
 
     if !is_sse {
-        return serde_json::from_str(&body)
-            .map_err(|e| ConnectorHttpError::Upstream(format!("Invalid MCP JSON response: {e}")));
+        return serde_json::from_str(&body).map_err(ConnectorHttpError::InvalidMcpResponse);
     }
 
     // Streamable HTTP SSE: collect `data:` blocks per SSE event and return the last JSON-RPC reply.

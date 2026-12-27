@@ -15,10 +15,16 @@ pub mod access {
 }
 
 pub mod bots {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "prost messages mirror the .proto wire contract"
+    )]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.bots.v1.rs"));
     }
 }
+
+mod catalog;
 
 pub mod chat {
     #[expect(
@@ -106,9 +112,26 @@ pub mod rpc {
     pub use sigo_rpc::wire as v1;
 }
 
+/// Internal daemon persistence. These messages are excluded from the public descriptor.
+pub mod handoff {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "A frozen protobuf persistence contract"
+    )]
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.handoff.v1.rs"));
+    }
+}
+
 pub mod runtime {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.runtime.v1.rs"));
+
+        impl std::fmt::Debug for AuthorizeRelayRequestOutput {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("AuthorizeRelayRequestOutput([REDACTED])")
+            }
+        }
     }
 }
 
@@ -162,6 +185,24 @@ pub fn is_runtime_method(method: &str) -> bool {
         .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
 }
 
+/// The methods of the services in [`RUNTIME_SERVICE_NAMES`] that only a person may call.
+const PERSON_ONLY_RUNTIME_METHODS: &[&[&str]] = &[
+    bots::v1::bots_service::PERSON_ONLY_METHODS,
+    bots::v1::bot_snapshots_service::PERSON_ONLY_METHODS,
+    connectors::v2::connectors_service::PERSON_ONLY_METHODS,
+    model_access::v1::model_access_service::PERSON_ONLY_METHODS,
+    routines::v1::routines_service::PERSON_ONLY_METHODS,
+    skills::v1::skills_service::PERSON_ONLY_METHODS,
+];
+
+/// Returns `true` when the Host daemon must refuse `method` to an agent or a Bot. The Runtime
+/// cannot tell: it sees only the daemon.
+pub fn is_person_only_runtime_method(method: &str) -> bool {
+    PERSON_ONLY_RUNTIME_METHODS
+        .iter()
+        .any(|methods| methods.contains(&method))
+}
+
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
     "/sigo.environment.v1.PeerEnvironmentService/AttachTerminal";
@@ -177,7 +218,7 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 1: terminal records up to revision 8.
 /// - 2: terminal records revision 9, which older peers cannot decode (ADR-0095).
 /// - 3: terminal records revision 10, where every mount states its client's grid.
-/// - 4: `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0107).
+/// - 4: `sigo.connectors.v2` replaces v1, and a Routine condition reads a repository only (ADR-0110).
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[4];
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
@@ -368,6 +409,18 @@ mod tests {
         assert!(!is_runtime_method(
             runtime::v1::runtime_internal_service::methods::WAKE
         ));
+        for method in [
+            runtime::v1::runtime_host_service::methods::GET_LINKED_IDENTITY,
+            runtime::v1::runtime_host_service::methods::AUTHORIZE_RELAY_REQUEST,
+            runtime::v1::runtime_host_service::methods::GET_SAVED_CORE_SOCKET,
+        ] {
+            assert!(!is_runtime_method(method));
+            assert!(
+                descriptor::DescriptorRegistry::load()
+                    .resolve_method(method)
+                    .is_err()
+            );
+        }
         assert!(
             descriptor::DescriptorRegistry::load()
                 .resolve_method(runtime::v1::runtime_internal_service::methods::WAKE)

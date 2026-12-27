@@ -4,13 +4,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message;
 use sigo_environment_client::{
-    BoxFuture, ChannelClose, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
-    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, HelloInfo,
-    LayoutEditOutcome, LayoutSnapshot, RecordsStreamPort, TerminalStreamPriority, TransportTarget,
+    ChannelClose, ChannelError, EnvironmentClient, EnvironmentClientError,
+    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, TransportTarget,
 };
-use sigo_host_core::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
+use sigo_logging::{LogRotationConfig, build_desktop_subscriber, desktop_log_path};
+use sigo_protocol::environment::v1::{
+    DaemonDescriptor, HelloRequest, HelloResponse, environment_service,
+};
+use sigo_types::BoxFuture;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::sync::watch;
 
@@ -21,78 +24,36 @@ struct FakeConnection {
     peer_closed: Arc<watch::Sender<bool>>,
 }
 
-fn unused<T>() -> BoxFuture<'static, Result<T, EnvironmentClientError>> {
-    Box::pin(async { Err(EnvironmentClientError::Closed) })
-}
-
 impl EnvironmentConnectionPort for FakeConnection {
-    fn hello<'a>(
+    fn unary_rpc_bytes<'a>(
         &'a self,
-        app_version: &'a str,
-        _features: &'a [String],
+        method: &'a str,
+        request: Vec<u8>,
         _timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
+    ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
         Box::pin(async move {
-            Ok(HelloInfo {
+            assert_eq!(method, environment_service::methods::HELLO);
+            let request = HelloRequest::decode(request.as_slice()).unwrap();
+            assert_eq!(
+                request.protocol_versions,
+                sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS
+            );
+            Ok(HelloResponse {
                 protocol_version: 1,
-                app_version: app_version.to_owned(),
-                features: vec![],
-                daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from("env-fake"),
-                    app_version: String::from("0.1.0"),
+                app_version: request.app_version,
+                features: request.features,
+                daemon: Some(DaemonDescriptor {
+                    environment_id: "env-fake".into(),
+                    app_version: "0.1.0".into(),
                     pid: 1000,
                     started_at_ms: 1_000,
-                    host: String::from("cli"),
+                    host: "cli".into(),
+                    ..Default::default()
                 }),
                 degraded: vec![],
-            })
+            }
+            .encode_to_vec())
         })
-    }
-
-    fn status(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        unused()
-    }
-
-    fn diagnostics(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        unused()
-    }
-
-    fn get_catalog(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        unused()
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        _core_id: &'a str,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        unused()
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        _core_id: &'a str,
-        _expected_revision: u64,
-        _spec: CreateTerminalSpec,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        unused()
-    }
-
-    fn open_terminal_records_stream(
-        &self,
-        _priority: TerminalStreamPriority,
-    ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        Err(EnvironmentClientError::Closed)
     }
 
     fn close(&self) {}
@@ -134,7 +95,8 @@ impl EnvironmentConnector for FakeConnector {
 async fn log_of_generations(name: &str, generations: u64, pause: Duration) -> String {
     let state = std::env::temp_dir().join(format!("sigo-{name}-{}", std::process::id()));
     let config = LogRotationConfig::for_desktop(&state);
-    let subscriber = build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+    let (subscriber, log_guard) =
+        build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
     let guard = tracing::subscriber::set_default(subscriber);
 
     let connector = Arc::new(FakeConnector::default());
@@ -161,6 +123,7 @@ async fn log_of_generations(name: &str, generations: u64, pause: Duration) -> St
     client.shutdown().await;
 
     drop(guard);
+    drop(log_guard);
     let log = std::fs::read_to_string(desktop_log_path(&state)).unwrap();
     let _ = std::fs::remove_dir_all(&state);
     log

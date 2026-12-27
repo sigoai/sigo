@@ -1,13 +1,18 @@
+use sigo_types::id::{
+    ChatOptionId, ChatPanelId, ChatQuestionId, ChatRequestId, ChatRowId, ChatSendId, CliSessionId,
+    CoreId, EnvironmentId, TerminalId,
+};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::transport::{BoxFuture, RpcResponseStreamPort};
+use sigo_environment_client::RpcResponseStreamPort;
 use sigo_environment_client::{CallError, ChannelError, EnvironmentClient, EnvironmentClientError};
 use sigo_protocol::chat::v1 as pb;
 use sigo_protocol::chat::v1::chat_service::methods;
 use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_types::BoxFuture;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
@@ -45,6 +50,7 @@ pub trait ChatPort: Send + Sync {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>>;
 
+    /// Production and in-memory Chat transports provide different raw response readers.
     /// Opens the stream on the connection as it is; it does not connect.
     fn watch(
         &self,
@@ -89,21 +95,33 @@ pub trait ChatConnect: Send + Sync {
 /// The agent terminal a Chat view shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatTarget {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
 /// The answer to one question of a request.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatAnswer {
-    question_id: String,
+    question_id: ChatQuestionId,
     #[serde(default)]
-    option_ids: Vec<String>,
+    option_ids: Vec<ChatOptionId>,
     /// The person's own words.
     #[serde(default)]
     text: String,
+}
+
+impl ChatAnswer {
+    /// A typed answer from a client that has already validated the question and option IDs.
+    #[must_use]
+    pub fn new(question_id: ChatQuestionId, option_ids: Vec<ChatOptionId>, text: String) -> Self {
+        Self {
+            question_id,
+            option_ids,
+            text,
+        }
+    }
 }
 
 /// What a person types into the open panel.
@@ -133,7 +151,7 @@ enum Connection {
 /// A message this device sent, shown until the conversation has it.
 #[derive(Debug, Clone, Serialize)]
 struct Sent {
-    id: String,
+    id: ChatSendId,
     text: String,
     images: Vec<String>,
     at: i64,
@@ -144,7 +162,7 @@ struct Data {
     state: Option<ChatState>,
     sent: Vec<Sent>,
     /// The request this device answered last: its card leaves at once, and nobody else answered it.
-    answered_here: Option<String>,
+    answered_here: Option<ChatRequestId>,
     watches: usize,
     stream: Option<CancellationToken>,
 }
@@ -156,7 +174,7 @@ struct View<'a> {
     connection: Connection,
     state: Option<&'a ChatState>,
     sent: &'a [Sent],
-    answered_here: Option<&'a str>,
+    answered_here: Option<&'a ChatRequestId>,
 }
 
 impl Data {
@@ -165,7 +183,7 @@ impl Data {
             connection: self.connection,
             state: self.state.as_ref(),
             sent: &self.sent,
-            answered_here: self.answered_here.as_deref(),
+            answered_here: self.answered_here.as_ref(),
         })
         .into()
     }
@@ -180,8 +198,16 @@ impl Data {
     fn drop_arrived(&mut self) {
         let Some(state) = &self.state else { return };
         self.sent.retain(|sent| {
-            let queued = state.status.queued.iter().any(|row| row.send_id == sent.id);
-            !queued && !state.rows.iter().any(|row| row.send_id == sent.id)
+            let queued = state
+                .status
+                .queued
+                .iter()
+                .any(|row| row.send_id == sent.id.as_str());
+            !queued
+                && !state
+                    .rows
+                    .iter()
+                    .any(|row| row.send_id.as_ref() == Some(&sent.id))
         });
     }
 }
@@ -297,7 +323,7 @@ impl ChatTerminal {
         };
         let asked = inner.lock().state.as_ref().and_then(|state| {
             let first = state.rows.first().filter(|_| state.older)?;
-            Some((state.conversation.clone(), Arc::clone(&first.id)))
+            Some((state.conversation.clone(), first.id.clone()))
         });
         let Some((conversation, before)) = asked else {
             return Ok(());
@@ -307,7 +333,9 @@ impl ChatTerminal {
                 methods::READ_OLDER,
                 &pb::ChatServiceReadOlderRequest {
                     terminal: Some(inner.terminal()),
-                    conversation: conversation.clone(),
+                    conversation: conversation
+                        .as_ref()
+                        .map_or_else(String::new, CliSessionId::to_string),
                     before: before.to_string(),
                     rows: ROWS,
                 },
@@ -319,20 +347,21 @@ impl ChatTerminal {
                 && state.conversation == conversation
                 && state.rows.first().is_some_and(|row| row.id == before)
             {
-                prepend_older(state, older);
+                prepend_older(state, older)?;
             }
-        });
+            Ok::<_, sigo_types::id::IdError>(())
+        })?;
         Ok(())
     }
 
     /// JSON of the `ChatDetail` that a row or a step opens to; `null` when it has none.
-    pub async fn read_detail(&self, id: String) -> Result<String, EnvironmentClientError> {
+    pub async fn read_detail(&self, id: ChatRowId) -> Result<String, EnvironmentClientError> {
         let inner = &self.inner;
         let conversation = inner
             .lock()
             .state
             .as_ref()
-            .map(|state| state.conversation.clone())
+            .and_then(|state| state.conversation.as_ref().map(CliSessionId::to_string))
             .unwrap_or_default();
         let response: pb::ChatServiceReadDetailResponse = inner
             .call(
@@ -340,7 +369,7 @@ impl ChatTerminal {
                 &pb::ChatServiceReadDetailRequest {
                     terminal: Some(inner.terminal()),
                     conversation,
-                    id,
+                    id: id.into_inner(),
                 },
                 CALL_TIMEOUT,
             )
@@ -391,7 +420,9 @@ impl ChatTerminal {
     /// `null`, as every call below. It is never sent again by itself.
     pub async fn send(&self, text: String, images: Vec<String>, replace_draft: bool) -> String {
         let inner = &self.inner;
-        let id = uuid::Uuid::new_v4().to_string();
+        let Ok(id) = uuid::Uuid::new_v4().to_string().parse::<ChatSendId>() else {
+            return json(&Some(inner.no_reply("Not sent.")));
+        };
         let command = text.starts_with('/');
         inner.update(|data| {
             data.sent.push(Sent {
@@ -406,7 +437,7 @@ impl ChatTerminal {
                 methods::SEND,
                 &pb::ChatServiceSendRequest {
                     terminal: Some(inner.terminal()),
-                    send_id: id.clone(),
+                    send_id: id.to_string(),
                     text,
                     images,
                     replace_draft,
@@ -448,7 +479,7 @@ impl ChatTerminal {
 
     /// Answers every question of a request together. The card leaves at once and comes back when
     /// the answer did not go in.
-    pub async fn answer(&self, request_id: String, answers: Vec<ChatAnswer>) -> String {
+    pub async fn answer(&self, request_id: ChatRequestId, answers: Vec<ChatAnswer>) -> String {
         let inner = &self.inner;
         inner.update(|data| data.answered_here = Some(request_id.clone()));
         let answered: Result<pb::ChatServiceAnswerResponse, _> = inner
@@ -456,12 +487,16 @@ impl ChatTerminal {
                 methods::ANSWER,
                 &pb::ChatServiceAnswerRequest {
                     terminal: Some(inner.terminal()),
-                    request_id: request_id.clone(),
+                    request_id: request_id.to_string(),
                     answers: answers
                         .into_iter()
                         .map(|answer| pb::ChatQuestionAnswer {
-                            question_id: answer.question_id,
-                            option_ids: answer.option_ids,
+                            question_id: answer.question_id.into_inner(),
+                            option_ids: answer
+                                .option_ids
+                                .into_iter()
+                                .map(ChatOptionId::into_inner)
+                                .collect(),
                             text: answer.text,
                         })
                         .collect(),
@@ -480,7 +515,7 @@ impl ChatTerminal {
         json(&refusal)
     }
 
-    pub async fn press(&self, panel_id: String, input: ChatPress) -> String {
+    pub async fn press(&self, panel_id: ChatPanelId, input: ChatPress) -> String {
         let inner = &self.inner;
         let input = match input {
             ChatPress::Key(key) => pb::chat_service_press_request::Input::Key(key),
@@ -488,7 +523,7 @@ impl ChatTerminal {
         };
         let request = pb::ChatServicePressRequest {
             terminal: Some(inner.terminal()),
-            panel_id,
+            panel_id: panel_id.into_inner(),
             input: Some(input),
         };
         let pressed: Result<pb::ChatServicePressResponse, _> =
@@ -525,19 +560,20 @@ impl Inner {
     }
 
     /// Changes the data and publishes what a view then draws differently.
-    fn update(&self, change: impl FnOnce(&mut Data)) {
+    fn update<T>(&self, change: impl FnOnce(&mut Data) -> T) -> T {
         let mut data = self.lock();
-        change(&mut data);
+        let result = change(&mut data);
         // Rows first: a sent message then never leaves before its row is there.
         put(&self.rows, data.rows());
         put(&self.view, data.view());
+        result
     }
 
     fn terminal(&self) -> TerminalRef {
         TerminalRef {
-            environment_id: self.target.environment_id.clone(),
-            core_id: self.target.core_id.clone(),
-            terminal_id: self.target.terminal_id.clone(),
+            environment_id: self.target.environment_id.to_string(),
+            core_id: self.target.core_id.to_string(),
+            terminal_id: self.target.terminal_id.to_string(),
         }
     }
 
@@ -570,8 +606,8 @@ impl Inner {
     }
 
     /// Whether the conversation shows the message after all. Nobody can tell before the connection is back.
-    async fn arrives(&self, id: &str) -> bool {
-        let here = || !self.lock().sent.iter().any(|sent| sent.id == id);
+    async fn arrives(&self, id: &ChatSendId) -> bool {
+        let here = || !self.lock().sent.iter().any(|sent| &sent.id == id);
         let mut view = self.view.subscribe();
         let mut until = None;
         while !here() {
@@ -709,15 +745,15 @@ impl Inner {
             let mut stream = port.watch(request.encode_to_vec()).await?;
             while let Some(bytes) = stream.recv().await? {
                 let update: pb::ChatServiceWatchResponse = decode(&bytes)?;
-                *failures = 0;
                 self.update(|data| {
-                    if stop.is_cancelled() {
-                        return;
+                    if !stop.is_cancelled() {
+                        apply(&mut data.state, update, now_ms())?;
+                        data.connection = Connection::Live;
+                        data.drop_arrived();
                     }
-                    data.connection = Connection::Live;
-                    data.state = apply(data.state.take(), update, now_ms());
-                    data.drop_arrived();
-                });
+                    Ok::<_, sigo_types::id::IdError>(())
+                })?;
+                *failures = 0;
             }
             Ok(())
         };
@@ -755,7 +791,7 @@ fn put<T: PartialEq>(slice: &watch::Sender<T>, next: T) {
 }
 
 fn decode<A: Message + Default>(bytes: &[u8]) -> Result<A, EnvironmentClientError> {
-    A::decode(bytes).map_err(|error| CallError::invalid_response(error.to_string()).into())
+    A::decode(bytes).map_err(|error| CallError::invalid_decode(error).into())
 }
 
 fn now_ms() -> i64 {

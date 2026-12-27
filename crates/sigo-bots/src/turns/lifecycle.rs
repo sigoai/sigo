@@ -1,19 +1,73 @@
 use super::{
-    BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotId, BotSummary, BrainTargetError,
-    CliCursorRecord, DecisionCardView, FinishedCliSession, HashMap, MAX_SUMMARY_CHARS,
-    MAX_TAIL_LINE_CHARS, ModelTargetError, MutexExt, ProviderFailure, ProviderStreamEvent,
-    ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport, StatusCode, StoreError,
-    StreamEventEnvelope, Trailer, TurnEngine, Value, bot_document_to_json, bot_item_to_json,
-    bot_not_found, bot_summary_to_json, clip_str, codes, compute_cli_cursor_prefix_hash,
-    internal_err, list_bot_tasks_for_snapshot, model_readiness_to_json,
+    BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
+    DecisionCardView, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
+    ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
+    ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
+    WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
+    compute_cli_cursor_prefix_hash, model_readiness_to_json,
 };
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::id::{BotId, ConversationItemId, TurnId};
+use thiserror::Error;
+
+/// A conversation snapshot could not be assembled for a subscriber.
+#[derive(Debug, Error)]
+pub enum TurnSnapshotError {
+    #[error("Bot not found.")]
+    BotNotFound,
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    Document(#[from] std::io::Error),
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl IntoDomainError for TurnSnapshotError {
+    fn into_domain_error(self) -> DomainError {
+        match self {
+            Self::BotNotFound => {
+                DomainError::new(ErrorKind::NotFound, codes::BOT_NOT_FOUND, self.to_string())
+            }
+            Self::Store(_) | Self::Document(_) | Self::Json(_) => {
+                DomainError::new(ErrorKind::Internal, "", self.to_string())
+            }
+        }
+    }
+}
 
 impl TurnEngine {
+    pub(super) async fn reset_context(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
+        self.core
+            .turn_store
+            .start_clean_context(bot_id, self.core.now_ms())
+            .await?
+            .ok_or(super::TurnCommandError::BotNotFound)?
+            .map_err(super::TurnCommandError::TurnActive)
+    }
+
+    pub(super) async fn compact_bot_context(
+        &self,
+        bot_id: &BotId,
+        instructions: Option<&str>,
+    ) -> Result<super::CompactionMirrorRecord, super::TurnCommandError> {
+        if self.core.bot_store.get_bot(bot_id).await?.is_none() {
+            return Err(super::TurnCommandError::BotNotFound);
+        }
+        let _lease = self.core.activity.acquire_lease();
+        Ok(self
+            .run_compaction_checkpoint(bot_id, None, instructions)
+            .await?)
+    }
+
     /// Opens (or deduplicates) a standalone `DecisionCard` for a Bot, optionally marking the Bot
     /// read immediately (used for first-run onboarding `Connect services` SettingsCards).
-    pub fn open_decision_card(
+    pub async fn open_decision_card(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         kind: &str,
         intent_key: &str,
         payload: &Value,
@@ -23,7 +77,8 @@ impl TurnEngine {
         let Some(outcome) = self
             .core
             .turn_store
-            .open_decision_card(bot_id, kind, intent_key, payload, None, now_ms)?
+            .open_decision_card(bot_id, kind, intent_key, payload, None, now_ms)
+            .await?
         else {
             return Ok(None);
         };
@@ -32,10 +87,11 @@ impl TurnEngine {
         let card_item = outcome.card_item;
         let mut bot = outcome.bot;
         if mark_read_after
-            && let Ok(Some(marked)) =
-                self.core
-                    .turn_store
-                    .mark_bot_read(bot_id, bot.last_message_seq, now_ms)
+            && let Ok(Some(marked)) = self
+                .core
+                .turn_store
+                .mark_bot_read(bot_id, bot.last_message_seq, now_ms)
+                .await
         {
             bot = marked;
         }
@@ -66,11 +122,11 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(&bot),
             }),
         );
-        self.emit_bots_updated();
+        self.emit_bots_updated().await;
         Ok(Some(card))
     }
 
-    pub fn run_startup_reconciliation(&self) -> Result<StartupRecoveryReport, Trailer> {
+    pub async fn run_startup_reconciliation(&self) -> Result<StartupRecoveryReport, StoreError> {
         let computer_name = self
             .core
             .environment_name
@@ -80,45 +136,45 @@ impl TurnEngine {
         self.core
             .turn_store
             .reconcile_on_startup(self.core.now_ms(), computer_name)
-            .map_err(internal_err)
+            .await
     }
 
     /// Auto-assigns the first Ready coding plan to a newly created Bot (ADR-0057 / SIGO-638).
-    pub fn auto_assign_ready_coding_plan(&self, bot_id: &str) {
+    pub async fn auto_assign_ready_coding_plan(&self, bot_id: &BotId) {
         let Some(ref ma) = self.ports.model_access else {
             return;
         };
-        let Ok(bot_id) = BotId::try_from(bot_id.to_owned()) else {
-            return;
-        };
-        ma.auto_assign_ready_coding_plan(&bot_id);
+
+        ma.auto_assign_ready_coding_plan(bot_id).await;
     }
 
     /// Computes JSON `BotModelReadiness` for `bot_id`, or `None` if ModelAccess is absent.
-    pub fn model_readiness_value(&self, bot_id: &str) -> Option<Value> {
+    pub async fn model_readiness_value(&self, bot_id: &BotId) -> Option<Value> {
         let ma = self.ports.model_access.as_ref()?;
-        let bot_id = BotId::try_from(bot_id.to_owned()).ok()?;
-        let readiness = ma.model_readiness(&bot_id);
+
+        let readiness = ma.model_readiness(bot_id).await;
         Some(model_readiness_to_json(&readiness))
     }
 
-    pub fn model_readiness_json(&self, bot_id: &str) -> String {
+    pub async fn model_readiness_json(&self, bot_id: &BotId) -> String {
         self.model_readiness_value(bot_id)
+            .await
             .and_then(|v| serde_json::to_string(&v).ok())
             .unwrap_or_default()
     }
 
     /// Publishes `model_readiness_updated` events for any Bot whose readiness changed.
-    pub fn publish_model_readiness(&self, bot_ids: Option<&[String]>) {
+    pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {
         if self.ports.model_access.is_none() {
             return;
         }
-        let ids: Vec<String> = match bot_ids {
+        let ids: Vec<BotId> = match bot_ids {
             Some(list) => list.to_vec(),
             None => self
                 .core
                 .bot_store
                 .list_bots()
+                .await
                 .map(|bots| bots.into_iter().map(|b| b.id).collect())
                 .unwrap_or_default(),
         };
@@ -127,6 +183,7 @@ impl TurnEngine {
                 .core
                 .bot_store
                 .get_bot(&bot_id)
+                .await
                 .ok()
                 .flatten()
                 .is_none()
@@ -134,7 +191,7 @@ impl TurnEngine {
                 self.published_readiness.lock_unpoisoned().remove(&bot_id);
                 continue;
             }
-            let Some(readiness) = self.model_readiness_value(&bot_id) else {
+            let Some(readiness) = self.model_readiness_value(&bot_id).await else {
                 continue;
             };
             let fingerprint = serde_json::to_string(&readiness).unwrap_or_default();
@@ -164,88 +221,104 @@ impl TurnEngine {
         }
     }
 
-    pub fn active_turn_json(&self, bot_id: &str) -> String {
+    pub fn active_turn_json(&self, bot_id: &BotId) -> String {
         self.supervisor.active_turn_json(bot_id)
     }
 
-    pub fn active_turn_value(&self, bot_id: &str) -> Value {
+    pub fn active_turn_value(&self, bot_id: &BotId) -> Value {
         self.supervisor.active_turn_value(bot_id)
     }
 
-    pub fn is_bot_busy(&self, bot_id: &str) -> bool {
+    pub fn is_bot_busy(&self, bot_id: &BotId) -> bool {
         self.supervisor.is_bot_busy(bot_id)
     }
 
-    pub async fn wait_for_turn_idle(&self, bot_id: &str) {
+    pub async fn wait_for_turn_idle(&self, bot_id: &BotId) {
         self.supervisor.wait_for_turn_idle(bot_id).await;
     }
 
-    pub async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
+    pub async fn cancel_active_turn_for_migration(&self, bot_id: &BotId) {
         self.supervisor
             .cancel_active_turn_for_migration(bot_id)
             .await;
     }
 
-    pub fn emit_bots_updated(&self) {
-        self.core.emit_bots_updated();
+    pub async fn emit_bots_updated(&self) {
+        self.core.emit_bots_updated().await;
     }
 
-    pub fn emit_documents_updated(&self, bot: &BotSummary, documents: &[BotDocument]) {
-        self.core.emit_documents_updated(bot, documents);
-    }
-
-    pub fn emit_bot_deleted(&self, bot_id: &str) {
-        self.supervisor.cancel_bot(bot_id);
-        self.core.emit_bot_deleted(bot_id);
-    }
-
-    pub fn build_snapshot_event(
+    pub fn emit_documents_updated(
         &self,
-        bot_id: Option<&str>,
-        documents_builder: impl Fn(&BotSummary) -> Result<Vec<BotDocument>, Trailer>,
-    ) -> Result<StreamEventEnvelope, Trailer> {
-        let bots = self.core.bot_store.list_bots().map_err(internal_err)?;
+        bot_id: &BotId,
+        bot: &BotSummary,
+        documents: &[BotDocument],
+    ) {
+        self.core.emit_documents_updated(bot_id, bot, documents);
+    }
+
+    pub async fn emit_bot_deleted(&self, bot_id: &BotId) {
+        self.supervisor.cancel_bot(bot_id).await;
+        self.core.emit_bot_deleted(bot_id).await;
+    }
+
+    pub(crate) async fn load_documents(
+        &self,
+        bot_id: &BotId,
+        bot: &BotSummary,
+    ) -> std::io::Result<Vec<BotDocument>> {
+        let soul = self
+            .core
+            .files
+            .read_document(bot_id, "soul")
+            .await?
+            .unwrap_or_default();
+        let memory = self
+            .core
+            .files
+            .read_document(bot_id, "memory")
+            .await?
+            .unwrap_or_default();
+        Ok(vec![
+            BotDocument {
+                kind: "soul".to_owned(),
+                file_name: "SOUL.md".to_owned(),
+                content: soul,
+                updated_at: bot.soul_updated_at,
+                updated_by: bot.soul_updated_by.clone(),
+            },
+            BotDocument {
+                kind: "memory".to_owned(),
+                file_name: "MEMORY.md".to_owned(),
+                content: memory,
+                updated_at: bot.memory_updated_at,
+                updated_by: bot.memory_updated_by.clone(),
+            },
+        ])
+    }
+
+    pub async fn build_snapshot_event(
+        &self,
+        bot_id: Option<&BotId>,
+    ) -> Result<StreamEventEnvelope, TurnSnapshotError> {
+        let bots = self.core.bot_store.list_bots().await?;
         let rev = self.current_revision();
         let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
 
         let conversation = if let Some(target_id) = bot_id {
-            let Some(bot) = self
-                .core
-                .bot_store
-                .get_bot(target_id)
-                .map_err(internal_err)?
-            else {
-                return Err(bot_not_found());
+            let Some(bot) = self.core.bot_store.get_bot(target_id).await? else {
+                return Err(TurnSnapshotError::BotNotFound);
             };
-            let items = self
-                .core
-                .bot_store
-                .list_items(target_id)
-                .map_err(internal_err)?;
-            let documents = documents_builder(&bot)?;
-            let cards = self
-                .core
-                .turn_store
-                .list_decision_cards(target_id)
-                .map_err(internal_err)?;
-            let (tasks, delegated_answers) =
-                list_bot_tasks_for_snapshot(&self.core.task_store, target_id);
-            let proofs = self
-                .ports
-                .proofs
-                .list_proofs(target_id, None)
-                .unwrap_or_default();
+            let items = self.core.bot_store.list_items(target_id).await?;
+            let documents = self.load_documents(target_id, &bot).await?;
+            let cards = self.core.turn_store.list_decision_cards(target_id).await?;
             let active_turn = self.active_turn_value(target_id);
-            let readiness = self.model_readiness_value(target_id);
+            let readiness = self.model_readiness_value(target_id).await;
 
             let mut conv = serde_json::json!({
                 "bot": bot_summary_to_json(&bot),
                 "items": items.iter().map(bot_item_to_json).collect::<Vec<_>>(),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
-                "tasks": tasks,
                 "decisionCards": cards,
-                "delegatedAnswers": delegated_answers,
-                "proofs": proofs,
                 "activeTurn": active_turn,
             });
             if let Some(r) = readiness
@@ -270,7 +343,7 @@ impl TurnEngine {
         {
             obj.insert("conversation".to_owned(), conv);
         }
-        let event_json = serde_json::to_string(&payload).map_err(internal_err)?;
+        let event_json = serde_json::to_string(&payload)?;
         Ok(StreamEventEnvelope {
             kind: "snapshot".to_owned(),
             revision: rev,
@@ -283,67 +356,50 @@ impl TurnEngine {
         &self,
         kind: &str,
         revision: i64,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
         payload: &Value,
     ) {
         self.core.emit_event(kind, revision, bot_id, payload);
     }
 
-    pub(super) async fn require_ready_model(&self, bot: &BotSummary) -> Result<(), Trailer> {
+    pub(super) async fn require_ready_model(
+        &self,
+        bot_id: &BotId,
+        bot: &BotSummary,
+    ) -> Result<(), ModelNotReady> {
         let Some(ref ma) = self.ports.model_access else {
             return Ok(());
         };
-        let readiness = self.model_readiness_value(&bot.id);
-        if readiness
-            .as_ref()
-            .and_then(|r| r.get("state"))
-            .and_then(Value::as_str)
-            == Some("ready")
-        {
+        if ma.model_readiness(bot_id).await.state == "ready" {
             return Ok(());
         }
         // Re-probe host runtimes once before refusing send (ADR-0057).
-        let () = ma.refresh_host_runtimes(false).await;
-        let readiness = self.model_readiness_value(&bot.id);
-        if readiness
-            .as_ref()
-            .and_then(|r| r.get("state"))
-            .and_then(Value::as_str)
-            == Some("ready")
-        {
-            self.publish_model_readiness(Some(std::slice::from_ref(&bot.id)));
+        ma.refresh_host_runtimes(false).await;
+        let readiness = ma.model_readiness(bot_id).await;
+        let ready = readiness.state == "ready";
+        if !ready {
+            // Force-publish readiness so open clients show the fix card immediately.
+            self.published_readiness.lock_unpoisoned().remove(bot_id);
+        }
+        self.publish_model_readiness(Some(std::slice::from_ref(bot_id)))
+            .await;
+        if ready {
             return Ok(());
         }
-
-        // Force-publish readiness so open clients show the fix card immediately.
-        self.published_readiness.lock_unpoisoned().remove(&bot.id);
-        self.publish_model_readiness(Some(std::slice::from_ref(&bot.id)));
-
-        let mut details = HashMap::new();
-        if let Some(ref r) = readiness
-            && let Ok(raw) = serde_json::to_string(r)
-        {
-            details.insert("model_readiness".to_owned(), raw);
-        }
-        details.insert("http_status".to_owned(), "412".to_owned());
-        Err(Trailer::error(
-            StatusCode::FailedPrecondition,
-            codes::MODEL_NOT_READY,
-            format!("{} cannot answer until its model is ready.", bot.name),
-        )
-        .with_details(details))
+        Err(ModelNotReady {
+            name: bot.name.clone(),
+            readiness: Box::new(readiness),
+        })
     }
 
-    pub(super) fn resolve_brain_target(
+    pub(super) async fn resolve_brain_target(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
     ) -> Result<ResolvedBrainTarget, BrainTargetError> {
         let Some(ref ma) = self.ports.model_access else {
             return Err(BrainTargetError::ModelAccessUnavailable);
         };
-        let bot_id = BotId::try_from(bot_id.to_owned())
-            .map_err(|_| BrainTargetError::Target(ModelTargetError::NoModel))?;
-        let target = ma.resolve_model_target(&bot_id)?;
+        let target = ma.resolve_model_target(bot_id).await?;
         Ok(match target {
             ResolvedModelTarget::SubscriptionCli {
                 adapter,
@@ -376,23 +432,24 @@ impl TurnEngine {
         })
     }
 
-    pub(super) fn push_live_activity(&self, bot_id: &str, entry: Value) {
-        self.supervisor.push_live_activity(bot_id, entry);
+    pub(super) async fn push_live_activity(&self, bot_id: &BotId, entry: Value) {
+        self.supervisor.push_live_activity(bot_id, entry).await;
     }
 
-    pub(super) fn apply_provider_stream_event(
+    pub(super) async fn apply_provider_stream_event(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         evt: ProviderStreamEvent,
     ) {
         self.supervisor
-            .apply_provider_stream_event(bot_id, turn_id, evt);
+            .apply_provider_stream_event(bot_id, turn_id, evt)
+            .await;
     }
 
-    pub(super) async fn release_active_turn_for_park(&self, bot_id: &str, turn_id: &str) {
+    pub(super) async fn release_active_turn_for_park(&self, bot_id: &BotId, turn_id: &TurnId) {
         let done = self.supervisor.take_parked(bot_id, turn_id).await;
-        if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id) {
+        if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await {
             let rev = self.next_revision();
             self.emit_event(
                 "turn_finished",
@@ -415,8 +472,8 @@ impl TurnEngine {
 
     pub(super) async fn finish_done(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
         reply_text: &str,
         cli_session: Option<FinishedCliSession<'_>>,
@@ -430,14 +487,19 @@ impl TurnEngine {
         };
 
         let trimmed = reply_text.trim();
-        if let Ok(Some((items, expired_cards, bot))) = self.core.turn_store.settle_turn_done(
-            bot_id,
-            turn_id,
-            trimmed,
-            &activities,
-            duration_ms,
-            finished_at,
-        ) {
+        if let Ok(Some((items, expired_cards, bot))) = self
+            .core
+            .turn_store
+            .settle_turn_done(
+                bot_id,
+                turn_id,
+                trimmed,
+                &activities,
+                duration_ms,
+                finished_at,
+            )
+            .await
+        {
             // Persist Coding plan session cursor in SQLite WAL BEFORE emitting `turn_finished`
             // so even an immediate `SIGKILL` after turn completion never loses the session cursor.
             // A checkpoint committed since the step started replaced the context this session holds.
@@ -448,7 +510,7 @@ impl TurnEngine {
                 compaction_epoch,
             }) = cli_session
                 && let Ok((post_system_prompt, post_history, post_epoch)) =
-                    self.build_completed_history_prompt(bot_id)
+                    self.build_completed_history_prompt(bot_id).await
                 && post_epoch == compaction_epoch
                 && !post_history.is_empty()
             {
@@ -458,15 +520,19 @@ impl TurnEngine {
                     &post_system_prompt,
                     &post_history,
                 );
-                let _ = self.core.turn_store.upsert_cli_cursor(CliCursorRecord {
-                    bot_id: bot_id.to_owned(),
-                    adapter: adapter.to_owned(),
-                    compaction_epoch: post_epoch,
-                    cli_session_id,
-                    synced_message_count: u32::try_from(post_history.len()).unwrap_or(u32::MAX),
-                    prefix_hash,
-                    updated_at: finished_at,
-                });
+                let _ = self
+                    .core
+                    .turn_store
+                    .upsert_cli_cursor(CliCursorRecord {
+                        bot_id: bot_id.to_owned(),
+                        adapter: adapter.to_owned(),
+                        compaction_epoch: post_epoch,
+                        cli_session_id,
+                        synced_message_count: u32::try_from(post_history.len()).unwrap_or(u32::MAX),
+                        prefix_hash,
+                        updated_at: finished_at,
+                    })
+                    .await;
             }
 
             if had_part || !trimmed.is_empty() {
@@ -527,7 +593,7 @@ impl TurnEngine {
                     "bot": bot_summary_to_json(&bot),
                 }),
             );
-            self.emit_bots_updated();
+            self.emit_bots_updated().await;
         }
         if let Some(done) = done {
             done.cancel();
@@ -536,8 +602,8 @@ impl TurnEngine {
 
     pub(super) async fn finish_aborted(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
         partial_text: &str,
     ) {
@@ -549,14 +615,19 @@ impl TurnEngine {
             None => (Vec::new(), None),
         };
 
-        if let Ok(Some((items, cards, bot))) = self.core.turn_store.settle_turn_aborted(
-            bot_id,
-            turn_id,
-            partial_text,
-            &activities,
-            duration_ms,
-            finished_at,
-        ) {
+        if let Ok(Some((items, cards, bot))) = self
+            .core
+            .turn_store
+            .settle_turn_aborted(
+                bot_id,
+                turn_id,
+                partial_text,
+                &activities,
+                duration_ms,
+                finished_at,
+            )
+            .await
+        {
             if !partial_text.is_empty() {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -615,7 +686,7 @@ impl TurnEngine {
                     "bot": bot_summary_to_json(&bot),
                 }),
             );
-            self.emit_bots_updated();
+            self.emit_bots_updated().await;
         }
         if let Some(done) = done {
             done.cancel();
@@ -624,10 +695,10 @@ impl TurnEngine {
 
     pub(super) async fn finish_failed(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         started_at: i64,
-        retry_item_id: Option<&str>,
+        retry_item_id: Option<&ConversationItemId>,
         failure: ProviderFailure,
     ) {
         let finished_at = self.core.now_ms();
@@ -638,10 +709,17 @@ impl TurnEngine {
             None => (Vec::new(), None),
         };
 
-        let opens_card = !matches!(
-            failure.failure_code.as_str(),
-            "limit_reached" | "invalid_key" | "out_of_credit"
-        );
+        let turn = self.core.turn_store.get_turn(turn_id).await.ok().flatten();
+        let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
+        let is_wake = is_kind(WAKE_TURN_KIND);
+        // The model notice covers these for a message that the owner sent. Nothing else would tell
+        // them that a Task waits.
+        let opens_card = is_wake
+            || !(is_kind(JUDGE_TURN_KIND)
+                || matches!(
+                    failure.failure_code.as_str(),
+                    "limit_reached" | "invalid_key" | "out_of_credit"
+                ));
         let card_payload = if opens_card {
             let tail: Vec<String> = failure
                 .output_tail
@@ -663,7 +741,10 @@ impl TurnEngine {
             });
             if let Some(obj) = p.as_object_mut() {
                 if let Some(item_id) = retry_item_id {
-                    obj.insert("retryItemId".to_owned(), Value::String(item_id.to_owned()));
+                    obj.insert("retryItemId".to_owned(), Value::String(item_id.to_string()));
+                }
+                if is_wake {
+                    obj.insert("retryTurnId".to_owned(), Value::String(turn_id.to_string()));
                 }
                 if let Some(ref label) = failure.agent_label {
                     obj.insert("agentLabel".to_owned(), Value::String(label.clone()));
@@ -677,14 +758,19 @@ impl TurnEngine {
             None
         };
 
-        if let Ok(Some((items, card, bot))) = self.core.turn_store.settle_turn_failed(
-            bot_id,
-            turn_id,
-            &activities,
-            duration_ms,
-            card_payload,
-            finished_at,
-        ) {
+        if let Ok(Some((items, card, bot))) = self
+            .core
+            .turn_store
+            .settle_turn_failed(
+                bot_id,
+                turn_id,
+                &activities,
+                duration_ms,
+                card_payload,
+                finished_at,
+            )
+            .await
+        {
             for item in items {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -728,7 +814,7 @@ impl TurnEngine {
                     "bot": bot_summary_to_json(&bot),
                 }),
             );
-            self.emit_bots_updated();
+            self.emit_bots_updated().await;
         }
         if let Some(done) = done {
             done.cancel();

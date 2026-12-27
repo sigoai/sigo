@@ -1,4 +1,5 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
+import { loanLabel } from "@sigo/commands/lending";
 import { useChat } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
@@ -16,6 +17,7 @@ import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { useNow } from "./inbox/use-now.ts";
+import { useLoanAction, useTerminalEntry } from "./lending/lending-context.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
@@ -121,6 +123,8 @@ export function TerminalScreen({
     active &&
     projection.state.phase === "ready" &&
     projection.state.disconnectedAt === undefined;
+  const entry = useTerminalEntry(link.reference);
+  const loan = useLoanAction(entry);
   const changes = useTerminalChanges(
     environment,
     link.reference,
@@ -203,12 +207,11 @@ export function TerminalScreen({
       open: () => onOpenChanges(viewTitle),
     },
     panes: panes.menu,
+    loan,
   };
-  const subtitle = terminalPlaceSubtitle(
-    shownPlace,
-    link.reference.terminalId,
-    link.reference.coreId,
-  );
+  const subtitle = entry?.loan
+    ? loanLabel(entry.loan)
+    : terminalPlaceSubtitle(shownPlace, link.reference.terminalId, link.reference.coreId);
   const pageHeader = terminalPageHeader({
     title: viewTitle,
     subtitle,

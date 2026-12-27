@@ -8,11 +8,14 @@
 //! - Atomic context compaction checkpoints with verbatim `ConstraintLedger` verification
 //! - Real-time multi-subscriber `StreamBots` fan-out (`part_started`, `part_delta`, `part_completed`,
 //!   `conversation_item`, `decision_card_updated`, `model_readiness_updated`, `turn_finished`).
+use sigo_types::id::{BotId, CliSessionId, ConnectionId, ModelId, ToolCallId, TurnId};
 
 pub(crate) mod adapters;
 pub(crate) mod compaction;
+mod decisions;
 mod execution;
 mod lifecycle;
+mod messaging;
 pub(crate) mod provider;
 mod rpc;
 mod state_machine;
@@ -21,6 +24,7 @@ mod supervisor;
 pub(crate) mod taint;
 pub(crate) mod tools;
 
+pub use lifecycle::TurnSnapshotError;
 pub use supervisor::TurnSupervisor;
 
 use std::collections::{HashMap, HashSet};
@@ -28,18 +32,12 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotConversationItem, BotDocument,
-    BotSummary, CompactBotContextRequest, CompactBotContextResponse, MarkBotReadRequest,
-    MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
-    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
-    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse,
-};
-use sigo_protocol::connectors::v2::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
-use sigo_protocol::model_access::v1::ModelReadiness;
-use sigo_rpc::{StatusCode, Trailer};
+use sigo_connectors::{ConnectorApproval, ConnectorToolInput, ConnectorToolResult};
+use sigo_model_access::{ModelReadiness, ModelReadinessFix};
 use sigo_store::StoreError;
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
@@ -51,17 +49,20 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::adapters::is_session_resume_error_text;
-use self::adapters::mcp_bridge::{BoxMcpToolFuture, McpToolCallResult, McpToolExecutor};
+use self::adapters::mcp_bridge::{McpToolCallResult, McpToolExecutor};
 use self::compaction::{CompactionMirrorRecord, estimate_tokens, render_compaction_mirror_section};
 use self::provider::{
     BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
     ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
 };
+pub(crate) use self::store::EarlierTurn;
 use self::store::{
-    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView, InsertUserTurnInput,
-    ParkTurnDecisionInput, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
-    ToolIdempotencyRecord, TurnRecord, TurnStore, compute_cli_cursor_prefix_hash,
+    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
+    InsertQuietTurnInput, InsertUserTurnInput, JUDGE_TURN_KIND, ParkTurnDecisionInput,
+    QuietTurnOutcome, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
+    ToolIdempotencyRecord, TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
+pub(crate) use self::store::{WAKE_TURNS, wake_operation};
 use self::taint::{
     ToolEffect, canonical_json, compute_intent_hash, compute_tool_args_hash, wrap_untrusted_content,
 };
@@ -71,33 +72,32 @@ use self::tools::{
 use sigo_connectors::ConnectorsError;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
-use sigo_types::id::BotId;
 
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
-use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
-use crate::proofs::ProofOperationsPort;
-use crate::tasks::{TaskOperationsPort, list_bot_tasks_for_snapshot};
+use crate::foreman::AttemptTerminalsPort;
+use crate::local_tasks::LocalTaskWork;
+use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, truncate_preview};
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
 enum BrainTargetError {
     #[error("Model access is not configured on this Runtime.")]
     ModelAccessUnavailable,
-    #[error(transparent)]
+    #[error("{0}")]
     Target(#[from] ModelTargetError),
 }
 
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
 pub(crate) enum TurnContextError {
-    #[error(transparent)]
+    #[error("{0}")]
     Document(#[from] io::Error),
-    #[error(transparent)]
+    #[error("{0}")]
     Store(#[from] StoreError),
-    #[error(transparent)]
+    #[error("{0}")]
     Task(#[from] JoinError),
-    #[error(transparent)]
+    #[error("{0}")]
     Machine(#[from] crate::turn_machine::TurnError),
 }
 
@@ -108,12 +108,74 @@ impl IntoDomainError for TurnContextError {
     }
 }
 
+/// A turn command rejected before it could complete.
+#[derive(Debug, Error)]
+enum TurnCommandError {
+    #[error("Bot not found.")]
+    BotNotFound,
+    #[error("Invalid AnswerDecisionCardRequest.")]
+    InvalidAnswer,
+    #[error("Decision card not found.")]
+    DecisionNotFound,
+    #[error("Bot \"{0}\" is paused.")]
+    BotPaused(String),
+    #[error(
+        "The Bot is still answering or waiting for a decision. Stop the turn or answer the card first."
+    )]
+    TurnActive(#[source] crate::turn_machine::TurnError),
+    #[error("{0}")]
+    ModelNotReady(#[from] ModelNotReady),
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    Id(#[from] sigo_types::id::IdError),
+    #[error("{0}")]
+    Context(#[from] TurnContextError),
+}
+
+impl IntoDomainError for TurnCommandError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
+            Self::InvalidAnswer => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
+            Self::DecisionNotFound => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
+            Self::BotPaused(_) => (ErrorKind::FailedPrecondition, codes::BOT_PAUSED),
+            Self::TurnActive(_) => (ErrorKind::FailedPrecondition, codes::BOT_TURN_ACTIVE),
+            Self::ModelNotReady(error) => return error.into_domain_error(),
+            Self::Store(_) | Self::Id(_) | Self::Context(_) => (ErrorKind::Internal, ""),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
+#[derive(Debug, Error)]
+#[error("{name} cannot answer until its model is ready.")]
+struct ModelNotReady {
+    name: String,
+    readiness: Box<ModelReadiness>,
+}
+
+impl IntoDomainError for ModelNotReady {
+    fn into_domain_error(self) -> DomainError {
+        let mut error = DomainError::new(
+            ErrorKind::FailedPrecondition,
+            codes::MODEL_NOT_READY,
+            self.to_string(),
+        );
+        if let Ok(raw) = serde_json::to_string(&model_readiness_to_json(&self.readiness)) {
+            error = error.with_detail("model_readiness", raw);
+        }
+        error.with_detail("http_status", "412")
+    }
+}
+
 /// A tool call that ended without a saved result. The text is shown to the user or the model.
 #[derive(Debug, Error)]
 enum ToolRunError {
     #[error("\"{tool}\" did not run because Sigo could not record it first: {reason}")]
     NotRun {
         tool: String,
+        #[source]
         reason: TurnContextError,
     },
     #[error(
@@ -121,6 +183,7 @@ enum ToolRunError {
     )]
     ResultNotSaved {
         tool: String,
+        #[source]
         reason: TurnContextError,
     },
 }
@@ -128,9 +191,20 @@ enum ToolRunError {
 /// The Coding plan session a finished turn leaves behind, and the context it was built from.
 struct FinishedCliSession<'a> {
     adapter: &'a str,
-    model_id: &'a str,
-    cli_session_id: String,
+    model_id: &'a ModelId,
+    cli_session_id: CliSessionId,
     compaction_epoch: u32,
+}
+
+/// What came of waking a Bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WakeTurn {
+    Started,
+    /// The same wake-up started its turn earlier.
+    StartedBefore(EarlierTurn),
+    /// Another turn of the Bot runs.
+    Busy,
+    NoBot,
 }
 
 /// What the turn does after a tool call.
@@ -152,7 +226,7 @@ const MAX_TAIL_LINE_CHARS: usize = 400;
 pub struct StreamEventEnvelope {
     pub kind: String,
     pub revision: i64,
-    pub bot_id: Option<String>,
+    pub bot_id: Option<BotId>,
     pub event_json: String,
 }
 
@@ -163,8 +237,9 @@ pub(crate) struct TurnEnginePorts {
     pub skills: Option<Arc<dyn SkillsPort>>,
     pub connectors: Option<Arc<dyn ConnectorsPort>>,
     pub routines: Option<Arc<dyn RoutinesPort>>,
-    pub tasks: Arc<dyn TaskOperationsPort>,
-    pub proofs: Arc<dyn ProofOperationsPort>,
+    /// The Local Tasks, or the migration drift that keeps them closed.
+    pub local_tasks: Result<LocalTaskWork, DomainError>,
+    pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
 }
 
 /// Shared durable turn engine coordinated with `BotsServiceState` via constructor-wired Ports.
@@ -173,12 +248,12 @@ pub struct TurnEngine {
     pub(crate) core: Arc<BotCore>,
     ports: TurnEnginePorts,
     supervisor: TurnSupervisor,
-    published_readiness: Arc<Mutex<HashMap<String, String>>>,
+    published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
 }
 
 impl TurnEngine {
-    pub(crate) fn new(
+    pub(crate) async fn new(
         core: Arc<BotCore>,
         ports: TurnEnginePorts,
         supervisor: TurnSupervisor,
@@ -191,16 +266,7 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
         };
-        let computer_name = engine
-            .core
-            .environment_name
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("this computer");
-        if let Ok(report) = engine
-            .core
-            .turn_store
-            .reconcile_on_startup(engine.core.now_ms(), computer_name)
+        if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
         {
             tracing::info!(
@@ -242,37 +308,6 @@ impl TurnEngine {
     pub fn current_revision(&self) -> i64 {
         self.core.current_revision()
     }
-
-    fn load_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
-        let soul = self
-            .core
-            .files
-            .read_document(&bot.id, "soul")
-            .map_err(internal_err)?
-            .unwrap_or_default();
-        let memory = self
-            .core
-            .files
-            .read_document(&bot.id, "memory")
-            .map_err(internal_err)?
-            .unwrap_or_default();
-        Ok(vec![
-            BotDocument {
-                kind: "soul".to_owned(),
-                file_name: "SOUL.md".to_owned(),
-                content: soul,
-                updated_at: bot.soul_updated_at,
-                updated_by: bot.soul_updated_by.clone(),
-            },
-            BotDocument {
-                kind: "memory".to_owned(),
-                file_name: "MEMORY.md".to_owned(),
-                content: memory,
-                updated_at: bot.memory_updated_at,
-                updated_by: bot.memory_updated_by.clone(),
-            },
-        ])
-    }
 }
 
 // ---- JSON Projection Helpers Matching `@sigo/bots/contract` ----
@@ -289,13 +324,10 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
                 "enabled": g.enabled,
                 "nonDelegable": g.non_delegable,
             });
-            if let Some(m) = obj.as_object_mut() {
-                if g.has_max_duration_ms {
-                    m.insert("maxDurationMs".to_owned(), Value::from(g.max_duration_ms));
-                }
-                if !g.pattern.is_empty() {
-                    m.insert("pattern".to_owned(), Value::String(g.pattern.clone()));
-                }
+            if let Some(pattern) = &g.pattern
+                && let Some(m) = obj.as_object_mut()
+            {
+                m.insert("pattern".to_owned(), Value::String(pattern.clone()));
             }
             obj
         })
@@ -306,8 +338,8 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
         "name": bot.name,
         "preset": bot.preset,
         "avatar": {
-            "seed": bot.avatar.as_ref().map_or(1, |a| a.seed),
-            "tone": bot.avatar.as_ref().map_or(1, |a| a.tone),
+            "seed": bot.avatar.seed,
+            "tone": bot.avatar.tone,
         },
         "responsibility": bot.responsibility,
         "runtime": bot.runtime,
@@ -322,7 +354,7 @@ pub(crate) fn bot_summary_to_json(bot: &BotSummary) -> Value {
         "unread": bot.unread,
         "needsYouCount": bot.needs_you_count,
         "inProgressCount": bot.in_progress_count,
-        "pausedAt": if bot.has_paused_at { Value::from(bot.paused_at) } else { Value::Null },
+        "pausedAt": bot.paused_at,
         "soulUpdatedAt": bot.soul_updated_at,
         "soulUpdatedBy": bot.soul_updated_by,
         "memoryUpdatedAt": bot.memory_updated_at,
@@ -350,100 +382,99 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
         .unwrap_or_else(|| serde_json::json!({ "kind": item.kind }));
     if let Some(map) = obj.as_object_mut() {
         map.insert("kind".to_owned(), Value::String(item.kind.clone()));
-        map.insert("id".to_owned(), Value::String(item.id.clone()));
-        map.insert("botId".to_owned(), Value::String(item.bot_id.clone()));
+        map.insert("id".to_owned(), Value::String(item.id.to_string()));
+        map.insert("botId".to_owned(), Value::String(item.bot_id.to_string()));
         map.insert("seq".to_owned(), Value::from(item.seq));
         map.insert("createdAt".to_owned(), Value::from(item.created_at));
-        if !item.turn_id.is_empty() && !map.contains_key("turnId") {
-            map.insert("turnId".to_owned(), Value::String(item.turn_id.clone()));
+        if let Some(turn_id) = &item.turn_id
+            && !map.contains_key("turnId")
+        {
+            map.insert("turnId".to_owned(), Value::String(turn_id.to_string()));
         }
     }
     obj
 }
 
 pub(crate) fn model_readiness_to_json(r: &ModelReadiness) -> Value {
-    let fix = r.fix.as_ref().map(|f| match f.kind.as_str() {
-        "install" => {
-            let mut m = serde_json::json!({
-                "kind": "install",
-                "codingPlan": f.coding_plan,
-                "guideUrl": f.guide_url,
+    let fix = r.fix.as_ref().map(|fix| match fix {
+        ModelReadinessFix::Install {
+            coding_plan,
+            command,
+            guide_url,
+        } => {
+            let mut result = serde_json::json!({
+                "kind": "install", "codingPlan": coding_plan, "guideUrl": guide_url,
             });
-            if !f.command.is_empty()
-                && let Some(obj) = m.as_object_mut()
+            if !command.is_empty()
+                && let Some(fields) = result.as_object_mut()
             {
-                obj.insert("command".to_owned(), Value::String(f.command.clone()));
+                fields.insert("command".to_owned(), Value::String(command.clone()));
             }
-            m
+            result
         }
-        "sign_in" => serde_json::json!({
-            "kind": "sign_in",
-            "codingPlan": f.coding_plan,
-            "command": f.command,
+        ModelReadinessFix::SignIn {
+            coding_plan,
+            command,
+        } => serde_json::json!({
+            "kind": "sign_in", "codingPlan": coding_plan, "command": command,
         }),
-        "wait_for_reset" => serde_json::json!({
-            "kind": "wait_for_reset",
-            "resetsAt": if f.has_resets_at { Value::from(f.resets_at) } else { Value::Null },
+        ModelReadinessFix::WaitForReset { resets_at } => serde_json::json!({
+            "kind": "wait_for_reset", "resetsAt": resets_at,
         }),
-        "replace_key" => {
-            let mut m = serde_json::json!({ "kind": "replace_key" });
-            if !f.credential_id.is_empty()
-                && let Some(obj) = m.as_object_mut()
+        ModelReadinessFix::ReplaceKey { credential_id } => {
+            let mut result = serde_json::json!({ "kind": "replace_key" });
+            if let Some(id) = credential_id
+                && let Some(fields) = result.as_object_mut()
             {
-                obj.insert(
-                    "credentialId".to_owned(),
-                    Value::String(f.credential_id.clone()),
+                fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
+            }
+            result
+        }
+        ModelReadinessFix::AddCredit {
+            credential_id,
+            provider_name,
+            billing_url,
+        } => {
+            let mut result = serde_json::json!({ "kind": "add_credit" });
+            if let Some(id) = credential_id
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
+            }
+            if !provider_name.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert(
+                    "providerName".to_owned(),
+                    Value::String(provider_name.clone()),
                 );
             }
-            m
-        }
-        "add_credit" => {
-            let mut m = serde_json::json!({ "kind": "add_credit" });
-            if let Some(obj) = m.as_object_mut() {
-                if !f.credential_id.is_empty() {
-                    obj.insert(
-                        "credentialId".to_owned(),
-                        Value::String(f.credential_id.clone()),
-                    );
-                }
-                if !f.provider_name.is_empty() {
-                    obj.insert(
-                        "providerName".to_owned(),
-                        Value::String(f.provider_name.clone()),
-                    );
-                }
-                if !f.billing_url.is_empty() {
-                    obj.insert(
-                        "billingUrl".to_owned(),
-                        Value::String(f.billing_url.clone()),
-                    );
-                }
+            if !billing_url.is_empty()
+                && let Some(fields) = result.as_object_mut()
+            {
+                fields.insert("billingUrl".to_owned(), Value::String(billing_url.clone()));
             }
-            m
+            result
         }
-        _ => serde_json::json!({ "kind": "open_model_settings" }),
+        ModelReadinessFix::OpenModelSettings => {
+            serde_json::json!({ "kind": "open_model_settings" })
+        }
     });
-
-    let mut out = serde_json::json!({
-        "state": r.state,
-        "fix": fix,
-        "checkedAt": if r.has_checked_at { Value::from(r.checked_at) } else { Value::Null },
-    });
-    if let Some(obj) = out.as_object_mut() {
-        if !r.coding_plan.is_empty() {
-            obj.insert(
-                "codingPlan".to_owned(),
-                Value::String(r.coding_plan.clone()),
-            );
-        }
-        if !r.credential_id.is_empty() {
-            obj.insert(
-                "credentialId".to_owned(),
-                Value::String(r.credential_id.clone()),
-            );
-        }
+    let mut result = serde_json::json!({ "state": r.state, "fix": fix, "checkedAt": r.checked_at });
+    if !r.coding_plan.is_empty()
+        && let Some(fields) = result.as_object_mut()
+    {
+        fields.insert(
+            "codingPlan".to_owned(),
+            Value::String(r.coding_plan.clone()),
+        );
     }
-    out
+    if let Some(id) = &r.credential_id
+        && let Some(fields) = result.as_object_mut()
+    {
+        fields.insert("credentialId".to_owned(), Value::String(id.to_string()));
+    }
+    result
 }
 
 fn short_hex_12() -> String {
@@ -460,22 +491,10 @@ fn clip_str(text: &str, max_chars: usize) -> String {
     format!("{prefix}\u{2026}")
 }
 
-fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
-}
-
-fn bot_not_found() -> Trailer {
-    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
-}
-
-fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
 #[derive(Debug, Clone)]
 enum McpToolRoute {
     RemoteMcpDirect {
-        connection_id: String,
+        connection_id: ConnectionId,
         remote_tool_name: String,
         effect: ToolEffect,
     },
@@ -489,8 +508,8 @@ struct McpToolRouting {
 
 /// One connector action, resolved from the tool name and arguments the model sent.
 struct ConnectorCall {
-    call_id: String,
-    connection_id: String,
+    call_id: ToolCallId,
+    connection_id: ConnectionId,
     tool_name: String,
     effect: ToolEffect,
     args: Value,
@@ -511,13 +530,13 @@ enum ConnectorOutcome {
     /// The action ran, or was refused for good.
     Finished(tools::ExecutedToolOutcome),
     /// Nothing ran; the connector policy wants the user to decide first.
-    NeedsApproval(ExecuteConnectorToolResponse),
+    NeedsApproval(ConnectorApproval),
 }
 
 struct TurnMcpToolExecutor {
     engine: TurnEngine,
-    bot_id: String,
-    turn_id: String,
+    bot_id: BotId,
+    turn_id: TurnId,
     routing: McpToolRouting,
     /// Whether a call in this provider run parked the turn.
     parked: Arc<AsyncMutex<bool>>,
@@ -526,10 +545,10 @@ struct TurnMcpToolExecutor {
 impl McpToolExecutor for TurnMcpToolExecutor {
     fn execute<'a>(
         &'a self,
-        call_id: &'a str,
+        call_id: &'a ToolCallId,
         name: &'a str,
         arguments: Value,
-    ) -> BoxMcpToolFuture<'a> {
+    ) -> BoxFuture<'a, McpToolCallResult> {
         let call = ModelToolCall {
             id: call_id.to_owned(),
             name: name.to_owned(),

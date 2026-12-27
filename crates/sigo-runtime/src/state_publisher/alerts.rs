@@ -1,0 +1,325 @@
+use std::collections::HashMap;
+
+use serde_json::Value;
+use sigo_bots::DecisionCardView;
+use sigo_routines::PushableRoutineOutput;
+use sigo_types::id::{
+    BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineOutputId, TaskId, TurnId,
+};
+
+use super::Bot;
+
+const PUSH_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum AlertSource {
+    Decision(DecisionCardId),
+    /// The second part names the decision within its Task, so that the next one is another alert.
+    Task(TaskId, String),
+    RoutineTurn(RoutineId, TurnId),
+    RoutineOutput(RoutineId, RoutineOutputId),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Alert {
+    pub(super) source: AlertSource,
+    pub(super) category: &'static str,
+    pub(super) environment_id: EnvironmentId,
+    pub(super) bot_id: BotId,
+    pub(super) bot_name: String,
+    pub(super) card_version: u64,
+    pub(super) task_id: Option<TaskId>,
+    pub(super) task_number: Option<u64>,
+    pub(super) message: String,
+    pub(super) tail: Vec<String>,
+    pub(super) options: Vec<(String, String)>,
+    pub(super) created_at: u64,
+    pub(super) resolved: bool,
+    pub(super) expires_at_ms: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct LiveActivity {
+    pub(super) running: u32,
+    pub(super) waiting: u32,
+    pub(super) front_title: Option<String>,
+    pub(super) front_message: Option<String>,
+    pub(super) front_since: Option<u64>,
+}
+
+/// A Local Task that is not done, with what it asks its owner.
+pub(super) struct ShownTask {
+    pub(super) id: TaskId,
+    pub(super) bot_id: BotId,
+    pub(super) title: String,
+    pub(super) working: bool,
+    pub(super) needs_you: bool,
+    pub(super) asks: Vec<TaskAsk>,
+}
+
+/// One open decision of a Local Task.
+pub(super) struct TaskAsk {
+    pub(super) category: &'static str,
+    /// The name of the decision within its Task.
+    pub(super) name: String,
+    pub(super) subtitle: &'static str,
+    pub(super) line: String,
+    pub(super) since: i64,
+}
+
+fn parse_push_category(kind: &str) -> Option<&'static str> {
+    match kind {
+        "guardrail" => Some("guardrail"),
+        "delivery" => Some("delivery"),
+        "error" => Some("error"),
+        "question" => Some("question"),
+        _ => None,
+    }
+}
+
+fn format_card_subtitle(category: &str, payload: &Value, task_number: Option<u64>) -> String {
+    let title = payload
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Bot decision");
+    let prefix = match task_number {
+        Some(num) => format!("#{num} "),
+        None => String::new(),
+    };
+    let suffix = match category {
+        "guardrail" => "Guardrail",
+        "delivery" => "delivery",
+        "error" => "failed",
+        "question" => "question",
+        _ => "alert",
+    };
+    format!("{prefix}{title} · {suffix}")
+}
+
+fn format_card_tail(category: &str, payload: &Value) -> Vec<String> {
+    match category {
+        "guardrail" => {
+            let lead = payload
+                .get("detail")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .or_else(|| payload.get("ruleLabel").and_then(Value::as_str))
+                .unwrap_or("Approval required.")
+                .to_owned();
+            vec![lead, "Open Sigo to review, then approve.".to_owned()]
+        }
+        "delivery" => {
+            let first = payload
+                .get("summary")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty());
+            match first {
+                Some(line) => vec![format!("{line} Ready for your review.")],
+                None => vec!["Ready for your review.".to_owned()],
+            }
+        }
+        "error" => {
+            let summary = payload
+                .get("summary")
+                .and_then(Value::as_str)
+                .unwrap_or("Bot turn failed.")
+                .to_owned();
+            vec![summary]
+        }
+        "question" => {
+            let prompt = payload
+                .get("prompt")
+                .and_then(Value::as_str)
+                .unwrap_or("Bot asked a question.")
+                .to_owned();
+            vec![prompt]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn extract_question_options(category: &str, payload: &Value) -> Vec<(String, String)> {
+    if category != "question" {
+        return Vec::new();
+    }
+    let Some(arr) = payload.get("options").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter(|item| item.get("typed").and_then(Value::as_bool) != Some(true))
+        .take(3)
+        .filter_map(|item| {
+            let key = item.get("key")?.as_str()?.to_owned();
+            let label = item.get("label")?.as_str()?.to_owned();
+            Some((key, label))
+        })
+        .collect()
+}
+
+pub(super) fn build_alerts(
+    environment_id: &EnvironmentId,
+    bots: &HashMap<&BotId, &Bot>,
+    cards: &[DecisionCardView],
+    tasks: &[ShownTask],
+    outputs: &[PushableRoutineOutput],
+) -> Vec<Alert> {
+    let mut alerts = Vec::new();
+    for card in cards {
+        let Some(category) = parse_push_category(&card.kind) else {
+            continue;
+        };
+        let Some(bot) = bots.get(&card.bot_id) else {
+            continue;
+        };
+        let payload = &card.payload;
+        let task_number = card.task_number.map(u64::from);
+        alerts.push(Alert {
+            category,
+            environment_id: environment_id.clone(),
+            bot_id: card.bot_id.clone(),
+            bot_name: bot.name.clone(),
+            source: AlertSource::Decision(card.id.clone()),
+            card_version: u64::from(card.version.max(1)),
+            task_id: card.task_id.clone(),
+            task_number,
+            message: format_card_subtitle(category, payload, task_number),
+            tail: format_card_tail(category, payload),
+            options: extract_question_options(category, payload),
+            created_at: u64::try_from(card.created_at).unwrap_or(0),
+            resolved: bot.notifications_muted || card.status != "pending",
+            expires_at_ms: None,
+        });
+    }
+    alerts.extend(build_task_alerts(environment_id, bots, tasks));
+    for output in outputs {
+        let Some(bot) = bots.get(&output.bot_id) else {
+            continue;
+        };
+        let source = match &output.turn_id {
+            Some(turn) => AlertSource::RoutineTurn(output.routine_id.clone(), turn.clone()),
+            None => AlertSource::RoutineOutput(output.routine_id.clone(), output.output_id.clone()),
+        };
+        let trimmed = output.output_text.trim();
+        let tail_line = if trimmed.is_empty() {
+            "Routine completed.".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
+        let created_at = u64::try_from(output.created_at).unwrap_or(0);
+        alerts.push(Alert {
+            category: "delivery",
+            environment_id: environment_id.clone(),
+            bot_id: output.bot_id.clone(),
+            bot_name: bot.name.clone(),
+            source,
+            card_version: 1,
+            task_id: None,
+            task_number: None,
+            message: format!("{} · {}", output.routine_name, output.trigger_summary),
+            tail: vec![tail_line],
+            options: Vec::new(),
+            created_at,
+            resolved: bot.notifications_muted || bot.status == "paused",
+            expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS)),
+        });
+    }
+    alerts
+}
+
+/// One alert for each open decision. It is withdrawn when the decision is gone from the snapshot. It has
+/// no options: an answer on the lock screen would go to a decision card, and these have none.
+fn build_task_alerts(
+    environment_id: &EnvironmentId,
+    bots: &HashMap<&BotId, &Bot>,
+    tasks: &[ShownTask],
+) -> Vec<Alert> {
+    let mut alerts = Vec::new();
+    for task in tasks {
+        let Some(bot) = bots.get(&task.bot_id) else {
+            continue;
+        };
+        for ask in &task.asks {
+            alerts.push(Alert {
+                source: AlertSource::Task(task.id.clone(), ask.name.clone()),
+                category: ask.category,
+                environment_id: environment_id.clone(),
+                bot_id: task.bot_id.clone(),
+                bot_name: bot.name.clone(),
+                card_version: 1,
+                task_id: Some(task.id.clone()),
+                task_number: None,
+                message: format!("{} · {}", task.title, ask.subtitle),
+                tail: vec![ask.line.clone()],
+                options: Vec::new(),
+                created_at: u64::try_from(ask.since).unwrap_or(0),
+                resolved: bot.notifications_muted,
+                expires_at_ms: None,
+            });
+        }
+    }
+    alerts
+}
+
+pub(super) fn build_live_activity(
+    bots: &HashMap<&BotId, &Bot>,
+    tasks: &[ShownTask],
+    cards: &[DecisionCardView],
+) -> LiveActivity {
+    let mut running = 0u32;
+    let mut waiting = 0u32;
+    let mut latest_since: Option<u64> = None;
+    let mut front_title: Option<String> = None;
+    let mut front_message: Option<String> = None;
+
+    for task in tasks {
+        let Some(bot) = bots.get(&task.bot_id) else {
+            continue;
+        };
+        if task.working {
+            running = running.saturating_add(1);
+        } else if task.needs_you {
+            waiting = waiting.saturating_add(1);
+            let latest = task.asks.iter().map(|ask| ask.since).max();
+            let ts = latest.and_then(|at| u64::try_from(at).ok()).unwrap_or(0);
+            if latest_since.is_none_or(|prev| ts > prev) {
+                latest_since = Some(ts);
+                front_title = Some(bot.name.clone());
+                front_message = Some(task.title.clone());
+            }
+        }
+    }
+
+    for card in cards {
+        if card.status != "pending" {
+            continue;
+        }
+        let Some(category) = parse_push_category(&card.kind) else {
+            continue;
+        };
+        let Some(bot) = bots.get(&card.bot_id) else {
+            continue;
+        };
+        if bot.notifications_muted {
+            continue;
+        }
+        waiting = waiting.saturating_add(1);
+        let ts = u64::try_from(card.created_at).unwrap_or(0);
+        if latest_since.is_none_or(|prev| ts > prev) {
+            let task_number = card.task_number.map(u64::from);
+            latest_since = Some(ts);
+            front_title = Some(bot.name.clone());
+            front_message = Some(format_card_subtitle(category, &card.payload, task_number));
+        }
+    }
+
+    LiveActivity {
+        running,
+        waiting,
+        front_title,
+        front_message,
+        front_since: latest_since,
+    }
+}

@@ -3,6 +3,7 @@ import type { InboxEntry, InboxMarkAction, InboxRequest } from "@sigo/terminals/
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useLoanAction } from "../lending/lending-context.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import { useTerminalPalette } from "../platform/theme/useTerminalPalette.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -64,6 +65,8 @@ export function QuickReply({
     waiting.request && answering.count === 1 && !answering.question?.several
       ? answering.question
       : undefined;
+
+  const loan = useLoanAction(entry);
 
   function choose(action: QuickReplyMenuAction) {
     if (action !== "space" && !connected()) return;
@@ -229,6 +232,18 @@ export function QuickReply({
             onPress={() => choose(item.key)}
           />
         ))}
+        {loan && (
+          <MenuRow
+            testID="quick-reply-menu-loan"
+            label={loan.label}
+            icon="enter-outline"
+            disabled={!online}
+            onPress={() => {
+              onClose();
+              loan.run();
+            }}
+          />
+        )}
       </View>
     </>
   );

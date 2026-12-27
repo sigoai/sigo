@@ -3,29 +3,28 @@
 //! Run with:
 //! `cargo test --locked -p sigo-service-client --test worker_contract -- --ignored`
 
+use sigo_types::id::{AccountId, DocumentId, EnvironmentId, WorkspaceId, WorkspaceMutationId};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
-use sigo_service_client::account::{AccountProvider, SERVICE_METADATA_VERSION};
-use sigo_service_client::documents::{
-    ConflictChoice, DocumentConflictDecision, SaveDocumentEditInput, SaveDocumentEditResult,
-};
-use sigo_service_client::environment_origin::{
-    EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message,
-};
-use sigo_service_client::environments::{
-    EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
-};
-use sigo_service_client::relay::RelayHostConnection;
-use sigo_service_client::signing::{
+use sigo_service_client::RelayHostConnection;
+use sigo_service_client::{AccountProvider, SERVICE_METADATA_VERSION};
+use sigo_service_client::{
     CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
 };
-use sigo_service_client::workspaces::{
+use sigo_service_client::{
+    ConflictChoice, DocumentConflictDecision, SaveDocumentEditInput, SaveDocumentEditResult,
+};
+use sigo_service_client::{
     CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceMutateInput, WorkspacePullOutput,
     WorkspaceQueryInput, WorkspaceRole, WorkspaceSyncEvent,
 };
+use sigo_service_client::{
+    EnvironmentLinkOutcome, EnvironmentLinkRequest, EnvironmentLinkStatusRequest,
+};
+use sigo_service_client::{EnvironmentOrigin, ReportedEnvironmentOrigin, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -37,14 +36,14 @@ use uuid::Uuid;
 struct TestServiceFixture {
     service_origin: String,
     relay_origin: String,
-    account_id: String,
+    account_id: AccountId,
     account_name: String,
     account_email: String,
     session_token: String,
     pat: String,
     pat_expires_at: Option<i64>,
-    workspace_id: String,
-    document_id: String,
+    workspace_id: WorkspaceId,
+    document_id: DocumentId,
 }
 
 struct RunningWorker {
@@ -170,7 +169,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     assert_eq!(account_jwt.expose_secret().split('.').count(), 3);
 
     // 3. Environment link, list, status, rename, channel-key rotation, bootstrap grant
-    let env_id = Uuid::new_v4().to_string();
+    let env_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
     let signer = EnvironmentSigner::generate().unwrap();
     let channel_key = EnvironmentSigner::generate().unwrap();
     let cert_not_after = now_unix_ms() + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS;
@@ -252,7 +251,12 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         Err(ServiceError::Status { status: 401, .. })
     ));
     let other_account = client
-        .report_environment_origin(&signer, &env_id, "another-account", &development)
+        .report_environment_origin(
+            &signer,
+            &env_id,
+            &AccountId::from_static("another-account"),
+            &development,
+        )
         .await;
     assert!(matches!(other_account, Err(ServiceError::NotFound)));
     let reported = client.list_environments(&f.session_token).await.unwrap();
@@ -439,7 +443,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             assert_eq!(role, WorkspaceRole::Owner);
             assert_ne!(
                 collections,
-                Vec::<sigo_service_client::workspaces::WorkspaceSnapshotCollection>::new()
+                Vec::<sigo_service_client::WorkspaceSnapshotCollection>::new()
             );
         }
         other @ WorkspacePullOutput::Delta { .. } => {
@@ -448,7 +452,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     }
 
     let doc2_id = Uuid::new_v4().to_string();
-    let mutation_id = Uuid::new_v4().to_string();
+    let mutation_id: WorkspaceMutationId = Uuid::new_v4().to_string().parse().unwrap();
     let mutate_input = WorkspaceMutateInput {
         mutation_id: mutation_id.clone(),
         mutation_type: "documents.create".to_owned(),
@@ -575,7 +579,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     };
     assert_ne!(
         conflicts,
-        Vec::<sigo_service_client::documents::DocumentBlockConflict>::new()
+        Vec::<sigo_service_client::DocumentBlockConflict>::new()
     );
 
     let resolved = client
@@ -609,7 +613,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     let created_pat = client
         .create_personal_access_token(
             &f.session_token,
-            &sigo_service_client::pat::CreatePersonalAccessTokenRequest {
+            &sigo_service_client::CreatePersonalAccessTokenRequest {
                 name: "Rust Contract PAT".to_owned(),
                 expires_in_days: Some(30),
             },
@@ -621,7 +625,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     let jwt_pat_err = client
         .create_personal_access_token(
             account_jwt.expose_secret(),
-            &sigo_service_client::pat::CreatePersonalAccessTokenRequest {
+            &sigo_service_client::CreatePersonalAccessTokenRequest {
                 name: "Forbidden JWT PAT".to_owned(),
                 expires_in_days: Some(30),
             },
@@ -648,7 +652,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .expect("device code should be reviewable");
     assert_eq!(
         review_approve.status,
-        sigo_service_client::account::DeviceReviewStatus::Pending
+        sigo_service_client::DeviceReviewStatus::Pending
     );
     client
         .approve_device_code(&f.session_token, &dev_approve.user_code)

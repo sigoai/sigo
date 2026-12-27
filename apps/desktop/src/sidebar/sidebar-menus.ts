@@ -71,7 +71,7 @@ function spaceUnavailableReason({ space, computer }: SpaceTarget): string | null
 export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): string | null {
   const unavailable = computerUnavailableReason(computer);
   if (unavailable) return unavailable;
-  return computer.canCreate ? null : "Unavailable";
+  return computer.permissions.canCreate ? null : "Unavailable";
 }
 
 /** What to do about a computer that this app is too old for, or that is too old itself. */
@@ -102,9 +102,14 @@ function updateRows(
 export function computerMenu(
   { computer }: ComputerTarget,
   actions: SidebarActions,
-  options: { readonly serviceOrigin: string; readonly nowMs: number },
+  options: {
+    readonly serviceOrigin: string;
+    readonly nowMs: number;
+    /** This computer is the only one listed; `null` when there is no other. */
+    readonly shownAlone: boolean | null;
+  },
 ): readonly DesktopMenuEntry[] {
-  const { environmentId, isSelf } = computer;
+  const { environmentId, isSelf, name } = computer;
   const update = resolveComputerUpdate(computer);
   return [
     ...(update ? updateRows(update, computer, actions) : []),
@@ -119,6 +124,18 @@ export function computerMenu(
       newSpaceUnavailableReason(computer),
     ),
     { type: "separator" },
+    options.shownAlone === null
+      ? null
+      : {
+          id: "computer-filter",
+          label: options.shownAlone
+            ? "Show all computers"
+            : `Show only ${isSelf ? "this computer" : name}`,
+          icon: "list-filter",
+          onSelect: options.shownAlone
+            ? actions.showAllComputers
+            : () => actions.showComputer(environmentId),
+        },
     options.serviceOrigin
       ? {
           id: "computer-show",
@@ -190,7 +207,7 @@ export function machineMenu(
   ];
 }
 
-/** The `+` of Spaces: a Space on the computer in use, or one more computer. */
+/** The `+` of Spaces: a Space on the computer that is listed or in use, or one more computer. */
 export function createPlaceMenu(
   computer: ComputerGroupSliceVm | undefined,
   actions: SidebarActions,
@@ -342,7 +359,7 @@ export function createInSpaceMenu(
         scratchOff ? scratchDisabledHint(scratch.disabledReason) : null,
       ),
       // The dot says that something still runs in the hidden Scratch, as in the View menu.
-      icon: scratch?.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
+      icon: scratch?.availability.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
       ...(scratchOff ? { disabled: true } : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
     },
     ...worktreeRows(target, actions),

@@ -22,13 +22,10 @@ import {
   answerDecisionCardResponseSchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
-  botDelegatedAnswerSchema,
-  botDeliveryProofSchema,
   botDocumentSchema,
   botModelReadinessSchema,
   botStreamEventSchema,
   botSummarySchema,
-  botTaskSchema,
   stopBotTurnResponseSchema,
   type AnswerDecisionCardResponse,
   type BotConversationItem,
@@ -93,7 +90,6 @@ export function decodeBotSummary(proto: ProtoBotSummary): BotSummary {
       description: rule.description,
       enabled: rule.enabled,
       nonDelegable: rule.nonDelegable,
-      ...(rule.hasMaxDurationMs && { maxDurationMs: rule.maxDurationMs }),
       ...(rule.pattern.length > 0 && { pattern: rule.pattern }),
     })),
   });
@@ -197,25 +193,13 @@ export function decodeGetBotResponse(proto: ProtoGetBotResponse): GetBotResponse
   const decisionCards = proto.decisionCardsJson
     .filter((raw) => raw.trim().length > 0)
     .map((raw) => botDecisionCardViewSchema.parse(JSON.parse(raw) as unknown));
-  const tasks = proto.tasksJson
-    .filter((raw) => raw.trim().length > 0)
-    .map((raw) => botTaskSchema.parse(JSON.parse(raw) as unknown));
-  const delegatedAnswers = proto.delegatedAnswersJson
-    .filter((raw) => raw.trim().length > 0)
-    .map((raw) => botDelegatedAnswerSchema.parse(JSON.parse(raw) as unknown));
-  const proofs = proto.proofsJson
-    .filter((raw) => raw.trim().length > 0)
-    .map((raw) => botDeliveryProofSchema.parse(JSON.parse(raw) as unknown));
   const rawActiveTurn = parseJsonOrUndefined(proto.activeTurnJson);
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
   return {
     bot: decodeBotSummary(proto.bot),
     items: proto.items.map(decodeBotConversationItem),
     documents: proto.documents.map(decodeBotDocument),
-    tasks,
     decisionCards,
-    delegatedAnswers,
-    proofs,
     activeTurn:
       rawActiveTurn !== undefined && rawActiveTurn !== null
         ? activeBotTurnSchema.parse(rawActiveTurn)
@@ -303,7 +287,6 @@ export function decodeAnswerDecisionCardResponse(
   proto: ProtoAnswerDecisionCardResponse,
 ): AnswerDecisionCardResponse {
   const rawCard = parseJsonOrUndefined(proto.cardJson);
-  const rawTask = parseJsonOrUndefined(proto.taskJson);
   if (proto.ok) {
     if (!proto.bot || rawCard === undefined) {
       throw new BotConversationError("invalid_response");
@@ -312,7 +295,6 @@ export function decodeAnswerDecisionCardResponse(
       ok: true,
       card: botDecisionCardViewSchema.parse(rawCard),
       bot: decodeBotSummary(proto.bot),
-      ...(rawTask !== undefined && { task: botTaskSchema.parse(rawTask) }),
     };
   }
   return answerDecisionCardResponseSchema.parse({
@@ -332,7 +314,6 @@ export function decodeReplyDecisionCardResponse(
   return {
     bot: decodeBotSummary(proto.bot),
     userItem: decodeBotConversationItem(proto.userItem),
-    routedToTerminal: proto.routedToTerminal,
   };
 }
 

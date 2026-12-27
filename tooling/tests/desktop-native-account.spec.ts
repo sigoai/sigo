@@ -445,9 +445,13 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
 
     session = await launchNativeDesktop(root, {
       serviceOrigin: service.origin.origin,
+      daemon: true,
     });
 
     // While Desktop is signed out, it surfaces the CLI-linked notice matching DeskDevices cliLinked.
+    await expect
+      .poll(async () => (await session!.client.accountSnapshot()).linkedNoticeAccount)
+      .toBe("Ada Lovelace");
     const signedOut = await session.client.accountSnapshot();
     expect(signedOut.phase).toBe("signedOut");
     expect(signedOut.linkedNoticeAccount).toBe("Ada Lovelace");

@@ -1,16 +1,14 @@
-//! Adding a server by its address (ADR-0107): the Host daemon finds out how it signs in, saves it
+//! Adding a server by its address (ADR-0110): the Host daemon finds out how it signs in, saves it
 //! `unreviewed`, and says what to do next when it cannot.
 
+use sigo_types::id::BotId;
 use url::Url;
 
-use super::server_address::parse_server_address;
-use super::sign_in::{Service, begin_failed, parse_return_address};
+use super::sign_in::{OAuthStart, Service, begin_failed, parse_return_address};
 use super::{
-    AddMcpServerRequest, AddMcpServerResponse, AddedServer, ConnectionGrant, ConnectionView,
-    ConnectorHttpError, ConnectorsServiceState, GrantLevel, McpListing, McpServerAdded,
-    SecretString, ServerToAdd, SignInGrant, SignInTarget, StatusCode, StoredConnectionSecret,
-    Trailer, add_mcp_server_request, add_mcp_server_response, auth_failed, codes, internal_err,
-    invalid_request, is_valid_id,
+    AddedServer, Connected, ConnectorHttpError, ConnectorsError, ConnectorsServiceState,
+    GrantLevel, McpListing, SecretString, ServerToAdd, SignInGrant, SignInTarget,
+    StoredConnectionSecret,
 };
 use crate::http::ServerProbe;
 use crate::oauth::{OAuthError, discover, discover_unasked};
@@ -20,30 +18,49 @@ const MAX_NAME_CHARS: usize = 80;
 /// The owner reads every tool in the review, so a longer list is no use.
 const MAX_TOOL_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
-const PASTE_A_TOKEN: &str =
-    "The server does not say how to sign in. Paste a token from the people who run it.";
+pub(crate) struct AddMcpServer {
+    pub address: Url,
+    /// The Bot that may use the server once it is reviewed.
+    pub bot_id: Option<BotId>,
+    pub sign_in: ServerSignIn,
+}
+
+/// How the owner says that a server signs in.
+pub(crate) enum ServerSignIn {
+    /// Sigo asks the server. `return_to` is the address of the app, as in a sign-in to the catalog.
+    Discover {
+        return_to: String,
+    },
+    /// The token as the owner pasted it.
+    Token(SecretString),
+    None,
+}
+
+pub(crate) enum ServerOutcome {
+    Added(Box<Connected>),
+    /// The owner signs in on this page first.
+    SignIn(OAuthStart),
+}
 
 impl ConnectorsServiceState {
-    pub async fn add_mcp_server(
+    pub(crate) async fn add_mcp_server(
         &self,
-        req: AddMcpServerRequest,
-    ) -> Result<AddMcpServerResponse, Trailer> {
-        use add_mcp_server_request::SignIn;
-
-        let address = parse_server_address(&req.server_url)?;
-        if req.bot_id.as_deref().is_some_and(|id| !is_valid_id(id)) {
-            return Err(invalid_request("Invalid botId."));
-        }
+        req: AddMcpServer,
+    ) -> Result<ServerOutcome, ConnectorsError> {
+        let AddMcpServer {
+            address,
+            bot_id,
+            sign_in,
+        } = req;
         let server = ServerToAdd {
             server_url: address.to_string(),
-            bot_id: req.bot_id,
+            bot_id,
         };
         self.require_place_for(&server.server_url).await?;
 
-        match req.sign_in {
-            None => Err(invalid_request("Choose how to sign in to the server.")),
-            Some(SignIn::Token(sign_in)) => {
-                let token = parse_token(&sign_in.token)?;
+        match sign_in {
+            ServerSignIn::Token(pasted) => {
+                let token = parse_token(pasted.expose_secret())?;
                 let refused = token_refused(&address);
                 match self.probe(&address, Some(token.expose_secret())).await? {
                     Door::Open => {
@@ -56,21 +73,17 @@ impl ConnectorsServiceState {
                     Door::AsksForSignIn | Door::Closed => Err(refused),
                 }
             }
-            Some(SignIn::None(_)) => {
-                let refused = Trailer::error(
-                    StatusCode::FailedPrecondition,
-                    codes::SIGN_IN_REQUIRED,
-                    "The server lets nobody in without a sign-in. Choose Find out for me, or paste a token.",
-                );
+            ServerSignIn::None => {
+                let refused = ConnectorsError::SignInRequired;
                 match self.probe(&address, None).await? {
                     Door::Open => self.add(server, None, refused).await,
                     Door::AsksForSignIn | Door::Closed => Err(refused),
                 }
             }
-            Some(SignIn::Discover(sign_in)) => {
-                let return_to = parse_return_address(&sign_in.return_to)?;
+            ServerSignIn::Discover { return_to } => {
+                let return_to = parse_return_address(&return_to)?;
                 match self.probe(&address, None).await? {
-                    Door::Closed => Err(token_required()),
+                    Door::Closed => Err(ConnectorsError::TokenRequired),
                     Door::Open | Door::AsksForSignIn => {
                         self.add_as_it_says(server, &address, return_to).await
                     }
@@ -85,16 +98,12 @@ impl ConnectorsServiceState {
         server: ServerToAdd,
         address: &Url,
         return_to: &str,
-    ) -> Result<AddMcpServerResponse, Trailer> {
+    ) -> Result<ServerOutcome, ConnectorsError> {
         let url = server.server_url.clone();
         let offer = match discover(&self.http, &url).await {
             Err(OAuthError::NotNeeded) => {
-                let key = url.clone();
-                if !self
-                    .on_store(move |store| store.was_refused_by(&key))
-                    .await?
-                {
-                    return self.add(server, None, token_required()).await;
+                if !self.store.was_refused_by(&url).await? {
+                    return self.add(server, None, ConnectorsError::TokenRequired).await;
                 }
                 // It asks only for some of its tools, and one of them ended the connection.
                 discover_unasked(&self.http, &url).await
@@ -104,13 +113,11 @@ impl ConnectorsServiceState {
         let named = Service::Server {
             host: host_of(address),
         };
-        let offer = offer.map_err(|error| begin_failed(named, &error))?;
+        let offer = offer.map_err(|error| begin_failed(named, error))?;
         let started = self
             .begin_sign_in(named, offer, SignInTarget::Server(server), return_to)
             .await?;
-        Ok(AddMcpServerResponse {
-            outcome: Some(add_mcp_server_response::Outcome::SignIn(started)),
-        })
+        Ok(ServerOutcome::SignIn(started))
     }
 
     /// Adds a server that let the caller in. `refused` answers when it does not after all.
@@ -118,17 +125,10 @@ impl ConnectorsServiceState {
         &self,
         server: ServerToAdd,
         secret: Option<StoredConnectionSecret>,
-        refused: Trailer,
-    ) -> Result<AddMcpServerResponse, Trailer> {
+        refused: ConnectorsError,
+    ) -> Result<ServerOutcome, ConnectorsError> {
         match self.save_server(server, secret, Vec::new()).await {
-            Ok((connection, grant)) => Ok(AddMcpServerResponse {
-                outcome: Some(add_mcp_server_response::Outcome::Added(Box::new(
-                    McpServerAdded {
-                        connection: Some(connection),
-                        grant,
-                    },
-                ))),
-            }),
+            Ok(connected) => Ok(ServerOutcome::Added(Box::new(connected))),
             Err(AddError::Refused) => Err(refused),
             Err(AddError::Other(error)) => Err(error),
         }
@@ -140,9 +140,9 @@ impl ConnectorsServiceState {
         server: ServerToAdd,
         secret: Option<StoredConnectionSecret>,
         scopes: Vec<String>,
-    ) -> Result<(ConnectionView, Option<ConnectionGrant>), AddError> {
+    ) -> Result<Connected, AddError> {
         let ServerToAdd { server_url, bot_id } = server;
-        let address = Url::parse(&server_url).map_err(internal_err)?;
+        let address = Url::parse(&server_url).map_err(ConnectorsError::StoredAddress)?;
         let token = secret.as_ref().and_then(StoredConnectionSecret::token);
         let McpListing {
             server_name, tools, ..
@@ -157,7 +157,7 @@ impl ConnectorsServiceState {
                 )),
             })?;
         if tools.is_empty() {
-            return Err(AddError::Other(not_mcp(
+            return Err(AddError::Other(ConnectorsError::NotMcpServer(
                 "The server has no tools, so there is nothing for a Bot to use. Check the address.",
             )));
         }
@@ -166,10 +166,8 @@ impl ConnectorsServiceState {
             .map(|tool| tool.description.len() + tool.input_schema.to_string().len())
             .sum();
         if text > MAX_TOOL_TEXT_BYTES {
-            return Err(AddError::Other(Trailer::error(
-                StatusCode::FailedPrecondition,
-                codes::UNSUPPORTED,
-                "The server describes its tools in more text than you could review. Ask the people who run it for an address with fewer tools.",
+            return Err(AddError::Other(ConnectorsError::Unsupported(
+                "The server describes its tools in more text than you could review. Ask the people who run it for an address with fewer tools.".to_owned(),
             )));
         }
 
@@ -186,48 +184,44 @@ impl ConnectorsServiceState {
             level: None,
             default_level: GrantLevel::Write,
         });
-        let (store, plan) = (self.store.clone(), std::sync::Arc::clone(&self.plan));
-        let saved = tokio::task::spawn_blocking(move || {
-            let plan = plan.added_servers();
-            let places = plan.as_ref().map(|plan| plan.servers);
-            store
-                .save_added_server(server, places, grant)
-                .map_err(internal_err)?
-                .ok_or_else(|| plan.map_or_else(|| internal_err("no plan"), |plan| no_place(&plan)))
-        })
-        .await
-        .map_err(internal_err)??;
+        let plan = self.plan.added_servers().await;
+        let places = plan.as_ref().map(|plan| plan.servers);
+        let saved = self
+            .store
+            .save_added_server(server, places, grant)
+            .await
+            .map_err(ConnectorsError::from)?
+            .ok_or_else(|| {
+                plan.map_or(
+                    ConnectorsError::Internal("no plan"),
+                    ConnectorsError::LimitExceeded,
+                )
+            })?;
         self.notify_changed();
         Ok(saved)
     }
 
     /// Says that the plan has no place before the owner signs in for nothing.
-    async fn require_place_for(&self, server_url: &str) -> Result<(), Trailer> {
-        let (store, plan) = (self.store.clone(), std::sync::Arc::clone(&self.plan));
-        let server_url = server_url.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let Some(plan) = plan.added_servers() else {
-                return Ok(());
-            };
-            let taken = store.count_added_servers().map_err(internal_err)? >= plan.servers;
-            if taken && !store.has_added_server(&server_url).map_err(internal_err)? {
-                return Err(no_place(&plan));
-            }
-            Ok(())
-        })
-        .await
-        .map_err(internal_err)?
+    async fn require_place_for(&self, server_url: &str) -> Result<(), ConnectorsError> {
+        let Some(plan) = self.plan.added_servers().await else {
+            return Ok(());
+        };
+        let taken = self.store.count_added_servers().await? >= plan.servers;
+        if taken && !self.store.has_added_server(server_url).await? {
+            return Err(ConnectorsError::LimitExceeded(plan));
+        }
+        Ok(())
     }
 
-    async fn probe(&self, address: &Url, token: Option<&str>) -> Result<Door, Trailer> {
+    async fn probe(&self, address: &Url, token: Option<&str>) -> Result<Door, ConnectorsError> {
         match self.http.probe(address, token).await {
             ServerProbe::Answers => Ok(Door::Open),
             ServerProbe::AsksForSignIn => Ok(Door::AsksForSignIn),
             ServerProbe::Forbids => Ok(Door::Closed),
-            ServerProbe::NotMcp { web_page: true } => Err(not_mcp(
+            ServerProbe::NotMcp { web_page: true } => Err(ConnectorsError::NotMcpServer(
                 "This is a web page, not an MCP server. Its address often ends in /mcp.",
             )),
-            ServerProbe::NotMcp { web_page: false } => Err(not_mcp(
+            ServerProbe::NotMcp { web_page: false } => Err(ConnectorsError::NotMcpServer(
                 "What answers at this address is not an MCP server. Its address often ends in /mcp.",
             )),
             ServerProbe::Fails(status) => Err(unreachable(format!(
@@ -251,11 +245,11 @@ enum Door {
 pub(super) enum AddError {
     /// The server did not take the caller when it was asked for its tools.
     Refused,
-    Other(Trailer),
+    Other(ConnectorsError),
 }
 
-impl From<Trailer> for AddError {
-    fn from(error: Trailer) -> Self {
+impl From<ConnectorsError> for AddError {
+    fn from(error: ConnectorsError) -> Self {
         Self::Other(error)
     }
 }
@@ -276,55 +270,24 @@ fn shown_name(raw: &str) -> Option<String> {
 }
 
 /// The token as the owner pasted it, which may be the whole value of the header.
-fn parse_token(pasted: &str) -> Result<SecretString, Trailer> {
+fn parse_token(pasted: &str) -> Result<SecretString, ConnectorsError> {
     let token = pasted.trim();
     let token = token.strip_prefix("Bearer ").unwrap_or(token).trim();
     if token.is_empty() || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err(auth_failed(
-            "This does not look like a token: it is empty, too long, or has a space or a line break in it. Copy it again.",
+        return Err(ConnectorsError::AuthFailed(
+            "This does not look like a token: it is empty, too long, or has a space or a line break in it. Copy it again.".to_owned(),
         ));
     }
     Ok(SecretString::new(token.to_owned()))
 }
 
-fn token_refused(address: &Url) -> Trailer {
-    auth_failed(format!(
+fn token_refused(address: &Url) -> ConnectorsError {
+    ConnectorsError::AuthFailed(format!(
         "{} did not accept this token. Check that it has not expired, or get a new one.",
         host_of(address)
     ))
 }
 
-pub(super) fn token_required() -> Trailer {
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::TOKEN_REQUIRED,
-        PASTE_A_TOKEN,
-    )
-}
-
-fn unreachable(message: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::Unavailable, codes::SERVER_UNREACHABLE, message)
-}
-
-fn not_mcp(message: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::NOT_MCP_SERVER,
-        message,
-    )
-}
-
-fn no_place(plan: &crate::config::AddedServerPlan) -> Trailer {
-    let servers = match plan.servers {
-        1 => "1 server".to_owned(),
-        count => format!("{count} servers"),
-    };
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::LIMIT_EXCEEDED,
-        format!(
-            "Your {} plan has room for {servers} added by URL. Disconnect one you no longer use, or compare plans. Services from the list do not count.",
-            plan.name
-        ),
-    )
+fn unreachable(message: impl Into<String>) -> ConnectorsError {
+    ConnectorsError::ServerUnreachable(message.into())
 }

@@ -3,12 +3,25 @@
     reason = "shared by several test targets; each target uses a different subset"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use sigo_bots::{ActivityLease, ActivityPort, BotsServiceState, BotsStore, Config};
-use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, WorkbenchCall};
+use sigo_bots::{
+    ActivityLease, ActivityPort, AttemptEffect, AttemptExecutor, AttemptTerminalsPort, BotsRpc,
+    BotsServiceState, BotsStore, Config, EffectOutcome, ModelAccessPort, Patience, PendingEffect,
+};
+use sigo_channel::carrier::memory_carrier_pair;
+use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
+use sigo_protocol::bots::v1::{BotsServiceClient, BotsServiceServer};
+use sigo_rpc::{
+    RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, StatusCode, Trailer,
+    WorkbenchCall,
+};
+use sigo_types::BoxFuture;
+use sigo_types::id::{BotId, CredentialId};
 use sigo_types::time::{FakeClock, SystemClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -50,30 +63,142 @@ impl ActivityPort for FakeActivity {
     }
 }
 
-pub(crate) fn open_state(
+pub(crate) struct SavedSocket(pub Option<PathBuf>);
+
+impl sigo_bots::SavedCoreSelectionPort for SavedSocket {
+    fn saved_core_socket(
+        &self,
+    ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
+        Box::pin(async { Ok(self.0.clone()) })
+    }
+}
+
+pub(crate) async fn open_state(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
     activity: &FakeActivity,
     clock: Option<Arc<FakeClock>>,
+    saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
-    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
-    let mut config = Config::new(
+    let config = config(
         state_dir,
         environment_id,
+        environment_name,
+        activity,
+        clock,
+        saved,
+    )
+    .await;
+    Arc::new(BotsServiceState::open(config).await.unwrap())
+}
+
+/// Like [`open_state`] with a world of the test's own, in which `executor` carries out what the Bots
+/// decided.
+pub(crate) async fn open_state_with_executor(
+    state_dir: &Path,
+    executor: Arc<dyn AttemptExecutor>,
+) -> Arc<BotsServiceState> {
+    let activity = FakeActivity::new();
+    let saved = SavedSocket(None);
+    let config = config(state_dir, "env", None, &activity, Some(clock()), saved)
+        .await
+        .with_attempt_executor(executor);
+    Arc::new(BotsServiceState::open(config).await.unwrap())
+}
+
+/// Like [`open_state`] for the test bench: with the core there, a Bot brain that the program
+/// `executable` plays, and a stand-in for `sigo` that agents report with.
+pub(crate) async fn open_state_with_brain(
+    state_dir: &Path,
+    activity: &FakeActivity,
+    executable: PathBuf,
+    saved: SavedSocket,
+) -> Arc<BotsServiceState> {
+    let mut config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        activity,
+        None,
+        saved,
+    )
+    .await
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }));
+    config.attempt_executor = None;
+    Arc::new(BotsServiceState::open(config).await.unwrap())
+}
+
+/// Like [`open_state_with_brain`] with a stand-in for what the Host daemon reads and types in the
+/// terminals of agents.
+pub(crate) async fn open_state_with_terminals(
+    state_dir: &Path,
+    executable: PathBuf,
+    terminals: Arc<dyn AttemptTerminalsPort>,
+    clock: Arc<FakeClock>,
+    patience: Patience,
+    saved: SavedSocket,
+) -> Arc<BotsServiceState> {
+    let activity = FakeActivity::new();
+    let mut config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        &activity,
+        Some(clock),
+        saved,
+    )
+    .await
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    .with_attempt_terminals(terminals)
+    .with_patience(patience);
+    config.attempt_executor = None;
+    Arc::new(BotsServiceState::open(config).await.unwrap())
+}
+
+/// Starts and stops nothing. A test that is not on the test bench must not reach the user's core.
+struct NoTerminals;
+
+impl AttemptExecutor for NoTerminals {
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
+        // Nothing was started, so nothing is left to stop.
+        let stops = matches!(effect.effect, AttemptEffect::StopTerminal(_));
+        let outcome = if stops {
+            EffectOutcome::Done
+        } else {
+            EffectOutcome::NotYet
+        };
+        Box::pin(std::future::ready(outcome))
+    }
+}
+
+async fn config(
+    state_dir: &Path,
+    environment_id: &str,
+    environment_name: Option<&str>,
+    activity: &FakeActivity,
+    clock: Option<Arc<FakeClock>>,
+    saved: SavedSocket,
+) -> Config {
+    let store = BotsStore::open_in_state_dir(state_dir).await.unwrap();
+    Config::new(
+        state_dir,
+        environment_id.parse().unwrap(),
         environment_name.map(ToOwned::to_owned),
         store,
         Arc::new(activity.clone()),
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
-    );
-    if let Some(clock) = clock {
-        config = config.with_clock(clock);
-    } else {
-        config = config.with_clock(Arc::new(SystemClock));
-    }
-    Arc::new(BotsServiceState::open(config).unwrap())
+        Arc::new(saved),
+    )
+    .with_attempt_executor(Arc::new(NoTerminals))
+    .with_clock(match clock {
+        Some(clock) => clock,
+        None => Arc::new(SystemClock),
+    })
 }
 
 #[derive(Clone)]
@@ -106,8 +231,8 @@ impl WorkbenchCall for Capability {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 
@@ -188,4 +313,102 @@ impl RpcAuthorizer for TestAuthorizer {
 
 pub(crate) fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)))
+}
+
+/// Resolves every Bot to one fake Codex executable.
+pub(crate) struct CliModelAccess {
+    pub executable: PathBuf,
+}
+
+impl ModelAccessPort for CliModelAccess {
+    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
+        // As after a sign-out: what a test takes away is not there.
+        let state = if self.executable.exists() {
+            "ready"
+        } else {
+            "needs_attention"
+        };
+        Box::pin(async move {
+            ModelReadiness {
+                state: state.to_owned(),
+                ..Default::default()
+            }
+        })
+    }
+
+    fn resolve_model_target<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(async move {
+            Ok(ResolvedModelTarget::SubscriptionCli {
+                adapter: "codex-app-server".to_owned(),
+                cli_kind: "codex".to_owned(),
+                executable_path: self.executable.to_string_lossy().into_owned(),
+                model_id: "gpt-5-codex".parse().unwrap(),
+                effort: None,
+            })
+        })
+    }
+
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        _cli_kind: &'a str,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _status: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// Serves the Bots service of `state` to a client in the same process.
+pub(crate) fn start_rpc(
+    state: &Arc<BotsServiceState>,
+) -> (
+    BotsServiceClient,
+    MuxSession,
+    watch::Sender<bool>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (revocation, revocation_rx) = watch::channel(false);
+    let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+    let client_session = MuxSession::open_local(
+        client_carrier,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let server_session = MuxSession::open_local(
+        server_carrier,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    );
+    let router = Arc::new(
+        RpcRouter::new(TestAuthorizer)
+            .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(state)))),
+    );
+    let dispatch = router.spawn_dispatch(
+        server_session,
+        Arc::new(TestCaller {
+            revocation: revocation_rx,
+        }),
+    );
+    let client = BotsServiceClient::new(RpcClient::new(client_session.clone()));
+    (client, client_session, revocation, dispatch)
 }

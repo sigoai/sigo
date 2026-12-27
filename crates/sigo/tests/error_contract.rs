@@ -26,7 +26,7 @@ use sigo_rpc::{
     RpcAuthorizer, RpcCall, RpcCapability, RpcContext, RpcHandlerFuture, RpcRouter,
     ServiceDispatcher, StatusCode, Trailer, generated,
 };
-use sigo_service_client::pat::generate_personal_access_token;
+use sigo_service_client::generate_personal_access_token;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener};
 use uuid::Uuid;
@@ -34,7 +34,7 @@ use uuid::Uuid;
 const ACCOUNT: &str = "acct-1";
 const REMOTE: &str = "remote-1";
 const WORKSPACE: &str = "ws-1";
-const DEVICE: &str = "abcdef0123456789abcdef0123456789";
+const DEVICE: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 const EXPLAINER: &str = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT: &str = "22222222-2222-4222-8222-222222222222";
 
@@ -171,7 +171,7 @@ impl Daemon {
     }
 
     fn serve(self, state_dir: &Path) {
-        let path = sigo_host_core::resolve_socket_endpoint(state_dir)
+        let path = sigo_host_state::resolve_socket_endpoint(state_dir)
             .unwrap()
             .path;
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -409,14 +409,17 @@ impl Fixture {
         self
     }
 
-    fn linked(self) -> Self {
-        sigo_cli::local_state::load_or_create_environment_id(&self.state).unwrap();
+    async fn linked(self) -> Self {
+        sigo_cli::local_state::load_or_create_environment_id(&self.state)
+            .await
+            .unwrap();
         sigo_cli::local_state::save_local_account_link(
             &self.state,
             &self.origin,
-            ACCOUNT,
+            &ACCOUNT.parse().unwrap(),
             Some("Pay"),
         )
+        .await
         .unwrap();
         self
     }
@@ -846,8 +849,9 @@ async fn unreachable_daemon() {
             .held()
             .service(working_routes())
             .await
-            .linked();
-        let socket = sigo_host_core::resolve_socket_endpoint(&fixture.state)
+            .linked()
+            .await;
+        let socket = sigo_host_state::resolve_socket_endpoint(&fixture.state)
             .unwrap()
             .path;
         let listener = (failure != "missing").then(|| UnixListener::bind(&socket).unwrap());
@@ -893,6 +897,7 @@ async fn remote_computer_failures() {
             .service(working_routes())
             .await
             .linked()
+            .await
             .daemon(Daemon::failing(trailer));
         actual += &on_worker(move || {
             [
@@ -937,6 +942,7 @@ async fn remote_computer_failures() {
             .service(working_routes())
             .await
             .linked()
+            .await
             .daemon(
                 Daemon::default()
                     .ok(
@@ -1194,7 +1200,8 @@ async fn refused_sync_contract_version_asks_for_an_update() {
         .await
         .held()
         .daemon(Daemon::failing(trailer))
-        .linked();
+        .linked()
+        .await;
     let reported =
         on_worker(move || fixture.run("daemon", &["workspace", "list", "--json"], "")).await;
     assert_eq!(reported, format!("daemon | 1 | {error} | \n"));

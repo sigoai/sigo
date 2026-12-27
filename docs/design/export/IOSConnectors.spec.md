@@ -3,7 +3,7 @@
 # iOS · Connectors (IOSConnectors)
 
 - Source: [IOSConnectors.dc.html](../IOSConnectors.dc.html)
-- Source hash: `sha256:60a24272002e38ad`
+- Source hash: `sha256:fab06d11ee1105ad`
 - Page title: iOS · Connectors
 - Group: iOS
 - Preview size: 390 × 844

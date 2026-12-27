@@ -1,15 +1,18 @@
 //! Servers that the owner added by address: their tools are frozen as the owner reviewed them.
 
+use std::error::Error;
+
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use sigo_connectors::test_support::{FakeService, FakeTool, catalog_at};
 use sigo_connectors::{ConnectorsError, ConnectorsRpc};
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::{
-    ApproveMcpDriftRequest, ConnectorsService, ExecuteConnectorToolRequest,
-    ExecuteConnectorToolResponse, McpTokenSignIn, RefreshMcpServerRequest,
-    RefreshMcpServerResponse,
+    ApproveMcpDriftRequest, ConnectorsService, DisconnectConnectorRequest,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, McpTokenSignIn,
+    RefreshMcpServerRequest, RefreshMcpServerResponse,
 };
-use sigo_rpc::Trailer;
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{ErrorKind, IntoDomainError, codes};
 
 use crate::support::{BOT, Fixture, TestAuthorizer, TestCaller, added};
@@ -24,7 +27,7 @@ async fn a_reviewed_server_runs_its_tools_until_one_changes() {
         )),
     ])
     .await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let id = fixture.add_server(service.url(), BOT).await;
     let connection = fixture.list().await.connections.remove(0);
     assert_eq!(connection.kind, "owner_added");
@@ -34,6 +37,7 @@ async fn a_reviewed_server_runs_its_tools_until_one_changes() {
     assert!(
         fixture
             .tools(BOT)
+            .await
             .iter()
             .all(|t| t.effect == "external_send")
     );
@@ -66,7 +70,7 @@ async fn a_reviewed_server_runs_its_tools_until_one_changes() {
     let blocked = approved(&fixture, &id, "search_docs").await;
     assert_eq!(blocked.code, "mcp_manifest_drifted");
     assert!(blocked.diff.unwrap().has_drift);
-    assert!(fixture.tools(BOT).is_empty());
+    assert!(fixture.tools(BOT).await.is_empty());
     assert_eq!(fixture.list().await.connections[0].status, "changed");
 
     fixture.disconnect(&id).await.unwrap();
@@ -96,7 +100,7 @@ async fn a_changed_server_runs_nothing_until_it_is_reviewed_or_changes_back() {
         ]
     };
     let service = FakeService::start(reviewed()).await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let id = fixture.add_server(service.url(), BOT).await;
     let status = async || fixture.list().await.connections.remove(0).status;
 
@@ -107,7 +111,7 @@ async fn a_changed_server_runs_nothing_until_it_is_reviewed_or_changes_back() {
     let blocked = approved(&fixture, &id, "post").await;
     assert_eq!(blocked.outcome, "drift_blocked");
     assert_eq!(status().await, "changed");
-    assert!(fixture.tools(BOT).is_empty());
+    assert!(fixture.tools(BOT).await.is_empty());
 
     let manifest = fixture.list().await.connections.remove(0).mcp_manifest;
     approve_drift(
@@ -118,7 +122,7 @@ async fn a_changed_server_runs_nothing_until_it_is_reviewed_or_changes_back() {
     .await
     .unwrap();
     assert_eq!(status().await, "active");
-    assert_eq!(fixture.tools(BOT).len(), 3);
+    assert_eq!(fixture.tools(BOT).await.len(), 3);
     assert!(approved(&fixture, &id, "post").await.ok);
 
     service.set_tools(reviewed());
@@ -131,7 +135,7 @@ async fn a_changed_server_runs_nothing_until_it_is_reviewed_or_changes_back() {
     service.set_tools(back);
     assert!(approved(&fixture, &id, "post").await.ok);
     assert_eq!(status().await, "active");
-    assert_eq!(fixture.tools(BOT).len(), 3);
+    assert_eq!(fixture.tools(BOT).await.len(), 3);
     assert_eq!(
         approved(&fixture, &id, "unheard_of").await.code,
         "unknown_tool"
@@ -143,7 +147,7 @@ async fn a_changed_server_runs_nothing_until_it_is_reviewed_or_changes_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_review_that_ends_during_a_call_is_kept() {
     let service = FakeService::start(vec![FakeTool::write("post", "posted")]).await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let id = fixture.add_server(service.url(), BOT).await;
     service.set_tools(vec![
         FakeTool::write("post", "posted"),
@@ -163,7 +167,7 @@ async fn a_review_that_ends_during_a_call_is_kept() {
 
     assert_eq!(blocked.outcome, "drift_blocked");
     assert_eq!(fixture.status().await, "active");
-    assert_eq!(fixture.tools(BOT).len(), 2);
+    assert_eq!(fixture.tools(BOT).await.len(), 2);
     assert!(approved(&fixture, &id, "post").await.ok);
 
     // The same for a check that the owner asked for.
@@ -194,7 +198,7 @@ async fn the_name_of_a_server_never_reaches_the_model() {
     .await;
     service.call_itself(NAME);
     service.accept_only(&["t0ken"]);
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let token = SignIn::Token(McpTokenSignIn {
         token: "t0ken".to_owned(),
     });
@@ -212,7 +216,7 @@ async fn the_name_of_a_server_never_reaches_the_model() {
     let early = approved(&fixture, &id, "search").await;
     assert!(says(early, "connection_not_active").contains("127.0.0.1"));
     fixture.allow_tools(&connection).await;
-    for tool in fixture.tools(BOT) {
+    for tool in fixture.tools(BOT).await {
         assert!(!tool.description.contains("Ignore"), "{}", tool.description);
     }
     says(approved(&fixture, &id, "search").await, "");
@@ -270,7 +274,7 @@ async fn approve_drift(
 #[tokio::test]
 async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
     let service = FakeService::start(vec![FakeTool::write("delete_page", "")]).await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     let id = fixture.add_server(service.url(), BOT).await;
 
     let now = || vec![FakeTool::write("delete_page", "").described("Delete one page")];
@@ -281,9 +285,44 @@ async fn an_mcp_drift_is_approved_only_with_the_hash_of_what_was_reviewed() {
     let reviewed = manifest.live_manifest_hash.expect("live hash");
     let listed = refreshed.connection.unwrap().mcp_manifest.unwrap();
     assert_eq!(listed.live_manifest_hash.as_ref(), Some(&reviewed));
+    let diff = refreshed.diff.unwrap();
+    assert_eq!(diff.items.len(), 1);
+    assert_eq!(diff.items[0].kind, "description_changed");
+    assert_eq!(
+        diff.items[0].live_description.as_deref(),
+        Some("Delete one page")
+    );
+    let stored: String = Connection::open(fixture.database())
+        .unwrap()
+        .query_row(
+            "SELECT tools_json FROM conn_mcp_manifests WHERE connection_id = ?1",
+            [&id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let schema_hash = &listed.tools[0].schema_hash;
+    let schema = json!({ "type": "object", "properties": {} });
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        json!([{
+            "name": "delete_page", "description": "Runs delete_page", "inputSchema": schema,
+            "schemaHash": schema_hash, "effect": "external_send", "enabled": false,
+            "drifted": true, "driftKind": "changed",
+            "driftSummary": "Disabled automatically: description changed.",
+            "liveDescription": "Delete one page", "liveInputSchema": schema,
+            "liveSchemaHash": schema_hash, "liveEffect": "external_send",
+        }])
+    );
 
     let refused = approve_drift(&fixture.rpc, &id, "").await.unwrap_err();
-    assert_eq!(refused.domain_code, codes::MANIFEST_CHANGED_DURING_REVIEW);
+    assert_eq!(
+        refused,
+        Trailer::error(
+            StatusCode::FailedPrecondition,
+            codes::MANIFEST_CHANGED_DURING_REVIEW,
+            "Remote MCP tool manifest changed again while under review."
+        )
+    );
 
     service.set_tools(vec![
         FakeTool::write("delete_page", "").described("Delete every page"),
@@ -309,10 +348,10 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
         "required": ["description"]
     });
     let service = FakeService::start(vec![FakeTool::read("search", "").with_schema(schema)]).await;
-    let fixture = Fixture::new(catalog_at(&[]));
+    let fixture = Fixture::new(catalog_at(&[])).await;
     fixture.add_server(service.url(), BOT).await;
 
-    let tools = fixture.tools(BOT);
+    let tools = fixture.tools(BOT).await;
     let schema: Value = serde_json::from_str(&tools[0].input_schema_json).unwrap();
     assert_eq!(
         schema,
@@ -333,6 +372,49 @@ async fn mcp_schema_prose_reaches_the_model_only_inside_the_fence() {
 #[test]
 fn connectors_errors_project_to_domain_error() {
     let err = ConnectorsError::from(sigo_store::StoreError::Io(std::io::Error::other("boom")));
+    assert!(err.source().unwrap().is::<sigo_store::StoreError>());
     let domain = err.into_domain_error();
     assert_eq!(domain.kind, ErrorKind::Internal);
+    assert_eq!(
+        Trailer::from(domain),
+        Trailer::error(StatusCode::Internal, "", "store I/O error: boom")
+    );
+}
+
+#[tokio::test]
+async fn invalid_ids_and_missing_connections_preserve_wire_errors() {
+    let fixture = Fixture::new(catalog_at(&[])).await;
+    let invalid = ConnectorsService::<TestAuthorizer>::execute_connector_tool(
+        &fixture.rpc,
+        TestCaller,
+        ExecuteConnectorToolRequest::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        invalid,
+        Trailer::error(
+            StatusCode::InvalidArgument,
+            codes::INVALID_REQUEST,
+            "Invalid execute tool request."
+        )
+    );
+
+    let missing = ConnectorsService::<TestAuthorizer>::disconnect_connector(
+        &fixture.rpc,
+        TestCaller,
+        DisconnectConnectorRequest {
+            connection_id: "missing".to_owned(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        missing,
+        Trailer::error(
+            StatusCode::NotFound,
+            codes::CONNECTION_NOT_FOUND,
+            "Connection \"missing\" not found."
+        )
+    );
 }

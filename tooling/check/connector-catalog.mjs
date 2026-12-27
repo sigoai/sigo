@@ -1,4 +1,4 @@
-// Generates and verifies the Rust and TypeScript copies of the connector catalog (ADR-0107).
+// Generates and verifies the Rust and TypeScript copies of the connector catalog (ADR-0110).
 //
 // Usage:
 //   node tooling/check/connector-catalog.mjs --check  # verify (default, `pnpm connectors:check`)
@@ -44,11 +44,16 @@ function isDeviceSignIn(value) {
     Boolean(value) &&
     typeof value === "object" &&
     Object.keys(value).every((key) => DEVICE_FIELDS.includes(key)) &&
-    isText(value.clientId) &&
+    isClientId(value.clientId) &&
     isServerUrl(value.codeUrl) &&
     isServerUrl(value.tokenUrl) &&
     isServerUrl(value.installationsUrl)
   );
+}
+
+/** What `OAuthClientId` in `crates/sigo-types/src/id.rs` accepts, so that a bad one fails here. */
+function isClientId(value) {
+  return isText(value) && Buffer.byteLength(value) <= 1024 && !/\p{Cc}/u.test(value);
 }
 
 function isServerUrl(value) {
@@ -148,17 +153,20 @@ function renderRust(connectors) {
     "// Do not edit by hand; run `pnpm connectors:generate`.",
     "",
     "use std::borrow::Cow;",
+    "use std::sync::LazyLock;",
+    "",
+    "use sigo_types::id::{ConnectorId, OAuthClientId};",
     "",
     "use super::{AccountTool, CatalogEntry, DeviceSignIn};",
     "",
-    "/// Every connector that ships with this release (ADR-0107).",
+    "/// Every connector that ships with this release (ADR-0110).",
     "#[rustfmt::skip]",
-    "pub(super) const CATALOG: &[CatalogEntry] = &[",
+    "pub(super) static CATALOG: LazyLock<Vec<CatalogEntry>> = LazyLock::new(|| vec![",
   ];
   for (const entry of connectors) {
     lines.push(
       "    CatalogEntry {",
-      `        id: ${rustText(entry.id)},`,
+      `        id: ConnectorId::from_static(${rustText(entry.id)}),`,
       `        name: ${rustText(entry.name)},`,
       `        description: ${rustText(entry.description)},`,
       `        category: ${rustText(entry.category)},`,
@@ -172,7 +180,7 @@ function renderRust(connectors) {
       const { clientId, codeUrl, tokenUrl, installationsUrl } = entry.deviceSignIn;
       lines.push(
         "        device_sign_in: Some(DeviceSignIn {",
-        `            client_id: ${rustText(clientId)},`,
+        `            client_id: OAuthClientId::from_static(${rustText(clientId)}),`,
         `            code_url: Cow::Borrowed(${rustText(codeUrl)}),`,
         `            token_url: Cow::Borrowed(${rustText(tokenUrl)}),`,
         `            installations_url: Cow::Borrowed(${rustText(installationsUrl)}),`,
@@ -199,7 +207,7 @@ function renderRust(connectors) {
     lines.push(`        manage_url: ${manage},`);
     lines.push("    },");
   }
-  lines.push("];", "");
+  lines.push("]);", "");
   return lines.join("\n");
 }
 
@@ -222,7 +230,7 @@ function renderTypeScript(connectors) {
     "// Do not edit by hand; run `pnpm connectors:generate`.",
     'import type { ConnectorCatalogEntry } from "./types.ts";',
     "",
-    "/** Every connector that ships with this release (ADR-0107). */",
+    "/** Every connector that ships with this release (ADR-0110). */",
     `export const CONNECTOR_CATALOG: readonly ConnectorCatalogEntry[] = ${JSON.stringify(entries, null, 2)};`,
     "",
   ].join("\n");

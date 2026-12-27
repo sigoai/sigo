@@ -1,419 +1,13 @@
-//! Cloud environment host lifecycle reporter (`CloudEnvironmentDO`, ADR-0030, ADR-0072).
-//!
-//! Guarantees:
-//! - Completely dormant (zero tasks, zero timers, zero wakeups, zero `aws-lc-rs` / TLS init)
-//!   unless `SIGO_CLOUD_ENVIRONMENT=1` (or explicitly enabled in `CloudHostConfig`).
-//! - Computes `nextScheduledWakeAt` strictly via [`RuntimeSupervisor::next_wake_at()`]
-//!   (cached `runtime-state.pb` snapshot demand) and NEVER spawns `sigo-runtime`.
-//! - Periodically sends `Sigo-Environment`-signed `/v1/cloud/environments/:id/heartbeat` with
-//!   elapsed runtime seconds, idempotent `settlementId`, and `nextWakeAt`.
-//! - On `quotaExhausted: true`: flushes active Runtime state (without waking a dormant Runtime),
-//!   reports signed `/v1/cloud/environments/:id/hibernate`, and signals the daemon to stop cleanly.
-//! - On idle hibernation (when `SIGO_CLOUD_IDLE_HIBERNATE_MS` is configured) or graceful daemon
-//!   shutdown: flushes and reports signed `/v1/cloud/environments/:id/hibernate` idempotently.
-
-use std::future::Future;
+use sigo_relay_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
+use sigo_runtime_supervisor::RuntimeSupervisor;
+use sigo_service_client::EnvironmentSigner;
+use sigo_types::time::{Clock, SystemClock};
 use std::path::PathBuf;
-use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-use sigo_service_client::cloud::{CloudHeartbeatRequest, CloudHibernateRequest};
-use sigo_service_client::signing::EnvironmentSigner;
-use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::sync::MutexExt;
-use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::watch;
-use tokio_util::task::TaskTracker;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-
-use crate::relay_link::read_environment_snapshot;
-use crate::runtime_supervisor::RuntimeSupervisor;
-
-/// Environment variable enabling Cloud environment host reporting (`"1"` enables).
-pub(crate) const ENV_CLOUD_ENVIRONMENT: &str = "SIGO_CLOUD_ENVIRONMENT";
-
-/// Optional heartbeat interval override in milliseconds (default 15_000, min 100).
-pub(crate) const ENV_CLOUD_HEARTBEAT_INTERVAL_MS: &str = "SIGO_CLOUD_HEARTBEAT_INTERVAL_MS";
-
-/// Optional idle hibernation threshold in milliseconds (`0` or unset disables local idle stop).
-pub(crate) const ENV_CLOUD_IDLE_HIBERNATE_MS: &str = "SIGO_CLOUD_IDLE_HIBERNATE_MS";
-
-/// Default keepalive heartbeat interval (15 seconds, matching TS `cloud-reporter.ts`).
-pub(crate) const DEFAULT_CLOUD_HEARTBEAT_INTERVAL_MS: u64 = 15_000;
-
-const MIN_HEARTBEAT_INTERVAL_MS: u64 = 100;
-const CLOUD_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Optional async callback invoked before hibernation when daily Cloud quota hits 100%.
-pub(crate) type QuotaFlushHook =
-    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
-
-/// Configuration for [`CloudHostReporter`].
-#[derive(Clone)]
-pub(crate) struct CloudHostConfig {
-    pub enabled: bool,
-    pub heartbeat_interval: Duration,
-    pub idle_hibernate_after: Option<Duration>,
-    /// Optional explicit Service origin override (for tests without a linked `environment.sqlite`).
-    pub service_origin_override: Option<String>,
-    /// Optional hook run during quota exhaustion flush BEFORE `/hibernate` is posted.
-    pub on_quota_exhausted: Option<QuotaFlushHook>,
-    pub clock: Arc<dyn Clock>,
-}
-
-impl std::fmt::Debug for CloudHostConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CloudHostConfig")
-            .field("enabled", &self.enabled)
-            .field("heartbeat_interval", &self.heartbeat_interval)
-            .field("idle_hibernate_after", &self.idle_hibernate_after)
-            .field("service_origin_override", &self.service_origin_override)
-            .finish_non_exhaustive()
-    }
-}
-
-impl CloudHostConfig {
-    /// Reads Cloud host configuration from environment variables.
-    ///
-    /// Dormant (`enabled: false`) unless `SIGO_CLOUD_ENVIRONMENT=1`.
-    pub(crate) fn from_env() -> Self {
-        let enabled = std::env::var(ENV_CLOUD_ENVIRONMENT).as_deref() == Ok("1");
-        let interval_ms = std::env::var(ENV_CLOUD_HEARTBEAT_INTERVAL_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .unwrap_or(DEFAULT_CLOUD_HEARTBEAT_INTERVAL_MS)
-            .max(MIN_HEARTBEAT_INTERVAL_MS);
-        let idle_hibernate_after = std::env::var(ENV_CLOUD_IDLE_HIBERNATE_MS)
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .map(Duration::from_millis);
-        Self {
-            enabled,
-            heartbeat_interval: Duration::from_millis(interval_ms),
-            idle_hibernate_after,
-            service_origin_override: None,
-            on_quota_exhausted: None,
-            clock: Arc::new(SystemClock),
-        }
-    }
-}
-
-/// Outcome of a single Cloud keepalive heartbeat report.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct CloudHeartbeatReport {
-    pub sent: bool,
-    pub warning80: bool,
-    pub quota_exhausted: bool,
-}
-
-struct CloudHostInner {
-    state_dir: PathBuf,
-    runtime: RuntimeSupervisor,
-    config: CloudHostConfig,
-    last_reported_at_ms: AtomicI64,
-    last_activity_at_ms: AtomicI64,
-    hibernated: AtomicBool,
-    in_flight_tick: AtomicBool,
-    stop_tx: watch::Sender<bool>,
-    cached_client: Mutex<Option<(String, ServiceClient)>>,
-    tasks: TaskTracker,
-}
-
-/// Resident Cloud environment lifecycle reporter owned by the Host daemon.
-#[derive(Clone)]
-pub(crate) struct CloudHostReporter {
-    inner: Arc<CloudHostInner>,
-}
-
-impl CloudHostReporter {
-    pub(crate) fn new(
-        state_dir: PathBuf,
-        runtime: RuntimeSupervisor,
-        config: CloudHostConfig,
-    ) -> Self {
-        let now = config.clock.now().0;
-        let (stop_tx, _) = watch::channel(false);
-        Self {
-            inner: Arc::new(CloudHostInner {
-                state_dir,
-                runtime,
-                config,
-                last_reported_at_ms: AtomicI64::new(now),
-                last_activity_at_ms: AtomicI64::new(now),
-                hibernated: AtomicBool::new(false),
-                in_flight_tick: AtomicBool::new(false),
-                stop_tx,
-                cached_client: Mutex::new(None),
-                tasks: TaskTracker::new(),
-            }),
-        }
-    }
-
-    pub(crate) fn from_env(state_dir: PathBuf, runtime: RuntimeSupervisor) -> Self {
-        Self::new(state_dir, runtime, CloudHostConfig::from_env())
-    }
-
-    /// Returns `true` when Cloud environment host mode is active (`SIGO_CLOUD_ENVIRONMENT=1`).
-    pub(crate) fn is_enabled(&self) -> bool {
-        self.inner.config.enabled
-    }
-
-    /// Returns `true` after a hibernation report has been accepted by `CloudEnvironmentDO`.
-    pub(crate) fn is_hibernated(&self) -> bool {
-        self.inner.hibernated.load(Ordering::Acquire)
-    }
-
-    /// Records interactive/runtime activity to postpone idle hibernation when enabled.
-    pub(crate) fn note_activity(&self) {
-        if self.inner.config.enabled {
-            self.inner
-                .last_activity_at_ms
-                .store(self.now_ms(), Ordering::Release);
-        }
-    }
-
-    /// Subscribes to Cloud-initiated daemon stop events (quota exhaustion or idle hibernation).
-    pub(crate) fn subscribe_stop(&self) -> watch::Receiver<bool> {
-        self.inner.stop_tx.subscribe()
-    }
-
-    /// Waits until Cloud host mode requests a clean daemon stop (never resolves when dormant).
-    pub(crate) async fn wait_stop(&self) {
-        if !self.inner.config.enabled {
-            std::future::pending::<()>().await;
-            return;
-        }
-        let mut rx = self.subscribe_stop();
-        let _ = rx.wait_for(|&stopped| stopped).await;
-    }
-
-    /// Reads the next scheduled Runtime wake timestamp (epoch ms) WITHOUT ever spawning Runtime.
-    pub(crate) fn next_scheduled_wake_at(&self) -> Option<i64> {
-        self.inner.runtime.next_wake_at()
-    }
-
-    /// Spawns the periodic Cloud heartbeat & idle hibernation task.
-    ///
-    /// Strictly a no-op (zero tasks, zero timers, zero wakeups) when `is_enabled() == false`.
-    pub(crate) fn spawn(&self, mut shutdown: watch::Receiver<bool>) {
-        if !self.inner.config.enabled {
-            return;
-        }
-        let reporter = self.clone();
-        self.inner.tasks.spawn(async move {
-            let interval_dur = reporter.inner.config.heartbeat_interval;
-            let mut interval = tokio::time::interval(interval_dur);
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            // Skip immediate t=0 tick so we wait one full interval before first periodic heartbeat
-            // (matching TS `setInterval`).
-            interval.tick().await;
-
-            let mut stop_rx = reporter.subscribe_stop();
-            loop {
-                let should_tick = tokio::select! {
-                    biased;
-                    () = async { let _ = shutdown.wait_for(|&v| v).await; } => false,
-                    () = async { let _ = stop_rx.wait_for(|&v| v).await; } => false,
-                    _ = interval.tick() => true,
-                };
-                if !should_tick || reporter.is_hibernated() {
-                    break;
-                }
-                if reporter
-                    .inner
-                    .in_flight_tick
-                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                    .is_err()
-                {
-                    continue;
-                }
-                let report = reporter.report_heartbeat_now(None).await;
-                reporter
-                    .inner
-                    .in_flight_tick
-                    .store(false, Ordering::Release);
-                if report.quota_exhausted || reporter.is_hibernated() {
-                    break;
-                }
-                if reporter.should_idle_hibernate() {
-                    reporter.flush_and_hibernate_then_stop("idle").await;
-                    break;
-                }
-            }
-        });
-    }
-
-    /// Sends one signed heartbeat immediately.
-    ///
-    /// If `CloudEnvironmentDO` replies `quotaExhausted: true`, flushes active state FIRST,
-    /// sends signed `/hibernate`, and signals the daemon to stop cleanly.
-    pub(crate) async fn report_heartbeat_now(
-        &self,
-        explicit_delta_seconds: Option<u64>,
-    ) -> CloudHeartbeatReport {
-        if !self.inner.config.enabled || self.is_hibernated() {
-            return CloudHeartbeatReport::default();
-        }
-        let now = self.now_ms();
-        let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
-        let delta_seconds = explicit_delta_seconds
-            .unwrap_or_else(|| u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000);
-        let next_wake_at = self.next_scheduled_wake_at();
-
-        let Some((client, environment_id, signer)) = self.load_signed_client() else {
-            return CloudHeartbeatReport::default();
-        };
-
-        let settlement_id = format!("hb-{environment_id}-{}", short_uuid());
-        let req = CloudHeartbeatRequest {
-            runtime_seconds_delta: delta_seconds,
-            settlement_id,
-            next_wake_at,
-        };
-
-        match client
-            .report_cloud_heartbeat(&signer, &environment_id, &req)
-            .await
-        {
-            Ok(resp) => {
-                if resp.quota_exhausted {
-                    tracing::info!(
-                        environment_id = %environment_id,
-                        "Cloud daily runtime quota exhausted; flushing state and hibernating"
-                    );
-                    self.flush_and_hibernate_then_stop("quota_exhausted").await;
-                }
-                CloudHeartbeatReport {
-                    sent: true,
-                    warning80: resp.warning80,
-                    quota_exhausted: resp.quota_exhausted,
-                }
-            }
-            Err(err) => {
-                tracing::debug!(error = %err, "Cloud heartbeat report failed");
-                CloudHeartbeatReport::default()
-            }
-        }
-    }
-
-    /// Sends a signed hibernation report idempotently (`POST /v1/cloud/environments/:id/hibernate`).
-    ///
-    /// Returns `true` if hibernation was accepted (or was already reported).
-    pub(crate) async fn report_hibernate_now(&self) -> bool {
-        if !self.inner.config.enabled {
-            return false;
-        }
-        if self.is_hibernated() {
-            return true;
-        }
-        let now = self.now_ms();
-        let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
-        let elapsed_seconds = u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000;
-        let next_wake_at = self.next_scheduled_wake_at();
-
-        let Some((client, environment_id, signer)) = self.load_signed_client() else {
-            return false;
-        };
-
-        let settlement_id = format!("hib-{environment_id}-{}", short_uuid());
-        let req = CloudHibernateRequest {
-            next_wake_at,
-            runtime_seconds_delta: elapsed_seconds,
-            settlement_id,
-        };
-
-        match client
-            .report_cloud_hibernate(&signer, &environment_id, &req)
-            .await
-        {
-            Ok(_) => {
-                self.inner.hibernated.store(true, Ordering::Release);
-                true
-            }
-            Err(err) => {
-                tracing::debug!(error = %err, "Cloud hibernate report failed");
-                false
-            }
-        }
-    }
-
-    async fn flush_and_hibernate_then_stop(&self, reason: &str) {
-        if reason == "quota_exhausted"
-            && let Some(ref hook) = self.inner.config.on_quota_exhausted
-        {
-            hook().await;
-        }
-        // Only flush & drain Runtime if it is ALREADY running — NEVER wake a dormant Runtime!
-        if self.inner.runtime.active_pid().is_some() {
-            self.inner.runtime.flush_snapshots_if_active().await;
-            self.inner.runtime.shutdown().await;
-        }
-        let _ = self.report_hibernate_now().await;
-        self.inner.stop_tx.send_replace(true);
-    }
-
-    fn should_idle_hibernate(&self) -> bool {
-        let Some(idle_after) = self.inner.config.idle_hibernate_after else {
-            return false;
-        };
-        if self.inner.runtime.active_pid().is_some() {
-            // Active Runtime work counts as activity.
-            self.note_activity();
-            return false;
-        }
-        let elapsed_ms = self
-            .now_ms()
-            .saturating_sub(self.inner.last_activity_at_ms.load(Ordering::Acquire));
-        u128::try_from(elapsed_ms).unwrap_or(0) >= idle_after.as_millis()
-    }
-
-    fn now_ms(&self) -> i64 {
-        self.inner.config.clock.now().0
-    }
-
-    fn load_signed_client(&self) -> Option<(ServiceClient, String, EnvironmentSigner)> {
-        let snapshot = read_environment_snapshot(&self.inner.state_dir)
-            .ok()
-            .flatten()
-            .filter(|s| s.ended.is_none())?;
-        let pkcs8 = snapshot.identity_pkcs8?;
-        let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
-        let origin_str = self
-            .inner
-            .config
-            .service_origin_override
-            .clone()
-            .unwrap_or(snapshot.service_origin);
-        let client = self.get_or_build_client(&origin_str)?;
-        Some((client, snapshot.environment_id, signer))
-    }
-
-    fn get_or_build_client(&self, origin_str: &str) -> Option<ServiceClient> {
-        {
-            let guard = self.inner.cached_client.lock_unpoisoned();
-            if let Some((ref cached_origin, ref client)) = *guard
-                && cached_origin == origin_str
-            {
-                return Some(client.clone());
-            }
-        }
-        let origin = ServiceOrigin::parse(origin_str).ok()?;
-        let client = ServiceClient::with_timeout(origin, CLOUD_HTTP_TIMEOUT).ok()?;
-        let mut guard = self.inner.cached_client.lock_unpoisoned();
-        *guard = Some((origin_str.to_owned(), client.clone()));
-        Some(client)
-    }
-}
-
-fn short_uuid() -> String {
-    let hex = Uuid::new_v4().simple().to_string();
-    hex[..12].to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -429,9 +23,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::runtime_supervisor::RuntimeSupervisorConfig;
-    use sigo_host_core::SupervisionRegistry;
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::SupervisionRegistry;
+    use sigo_host_state::ensure_private_socket_dir;
+    use sigo_runtime_supervisor::RuntimeSupervisorConfig;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -443,15 +37,25 @@ mod tests {
         dir
     }
 
-    fn seed_linked_environment(state_dir: &Path, service_origin: &str) -> String {
-        let env_id = Uuid::new_v4().to_string();
+    async fn seed_linked_environment(
+        state_dir: &Path,
+        service_origin: &str,
+    ) -> sigo_types::id::EnvironmentId {
+        let env_id = Uuid::new_v4().to_string().parse().unwrap();
         let signer = EnvironmentSigner::generate().unwrap();
-        let env_store = sigo_host_core::EnvironmentStore::new(state_dir);
-        env_store.set_environment_id(&env_id).unwrap();
+        let env_store = sigo_environment_store::EnvironmentStore::new(state_dir);
+        env_store.set_environment_id(&env_id).await.unwrap();
         env_store
-            .save_account_link_at(service_origin, "acc-1", 1_700_000_000_000, None, None)
+            .save_account_link_at(
+                service_origin,
+                &"acc-1".parse().unwrap(),
+                1_700_000_000_000,
+                None,
+                None,
+            )
+            .await
             .unwrap();
-        env_store.save_relay_identity(&signer).unwrap();
+        env_store.save_relay_identity(&signer).await.unwrap();
         env_id
     }
 
@@ -591,12 +195,12 @@ mod tests {
             r#"{"warning80":false,"quotaExhausted":false}"#,
         )
         .await;
-        let _env_id = seed_linked_environment(&state, &origin);
+        let _env_id = seed_linked_environment(&state, &origin).await;
 
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: state.clone(),
-                fallback_environment_id: "env-dormant".to_owned(),
+                fallback_environment_id: "env-dormant".parse().unwrap(),
                 executable: Some(state.join("nonexistent-runtime")),
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 500,
@@ -605,7 +209,7 @@ mod tests {
             SupervisionRegistry::new(),
         );
         let reporter = CloudHostReporter::new(
-            state.clone(),
+            sigo_environment_store::EnvironmentStore::new(&state),
             runtime.clone(),
             CloudHostConfig {
                 enabled: false,
@@ -615,9 +219,9 @@ mod tests {
                 on_quota_exhausted: None,
                 clock: Arc::new(SystemClock),
             },
+            &CancellationToken::new(),
         );
-        let (_tx, rx) = watch::channel(false);
-        reporter.spawn(rx);
+        reporter.spawn();
         tokio::time::sleep(Duration::from_millis(220)).await;
 
         assert!(!reporter.is_enabled());
@@ -642,7 +246,7 @@ mod tests {
             r#"{"warning80":true,"quotaExhausted":true}"#,
         )
         .await;
-        let env_id = seed_linked_environment(&state, &origin);
+        let env_id = seed_linked_environment(&state, &origin).await;
         let future_wake = SystemClock.now().0 + 3_600_000;
         seed_future_routine(&state, future_wake);
 
@@ -673,7 +277,7 @@ mod tests {
         });
 
         let reporter = CloudHostReporter::new(
-            state.clone(),
+            sigo_environment_store::EnvironmentStore::new(&state),
             runtime.clone(),
             CloudHostConfig {
                 enabled: true,
@@ -683,6 +287,7 @@ mod tests {
                 on_quota_exhausted: Some(hook),
                 clock: Arc::new(SystemClock),
             },
+            &CancellationToken::new(),
         );
 
         let report = reporter.report_heartbeat_now(Some(45)).await;
@@ -692,7 +297,7 @@ mod tests {
         assert!(reporter.is_hibernated());
         assert_eq!(hook_count.load(Ordering::SeqCst), 1);
         // The stop request must reach a subscriber that arrives after it.
-        assert!(*reporter.subscribe_stop().borrow());
+        assert!(reporter.subscribe_stop().is_cancelled());
 
         // Strict ordering proof: heartbeat -> flush -> hibernate!
         assert_eq!(
@@ -729,7 +334,7 @@ mod tests {
         assert_eq!(runtime.active_pid(), None);
         assert_eq!(
             supervision.snapshot(),
-            Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+            Vec::<sigo_host_state::DegradedCapability>::new()
         );
 
         // Subsequent hibernate call is idempotent (no duplicate HTTP request).
@@ -750,13 +355,13 @@ mod tests {
             r#"{"warning80":false,"quotaExhausted":false}"#,
         )
         .await;
-        let _env_id = seed_linked_environment(&state, &origin);
+        let _env_id = seed_linked_environment(&state, &origin).await;
 
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: state.clone(),
-                fallback_environment_id: "env-idle".to_owned(),
+                fallback_environment_id: "env-idle".parse().unwrap(),
                 executable: Some(state.join("must-never-spawn")),
                 idle_timeout: Duration::from_secs(60),
                 retry_base_ms: 500,
@@ -765,7 +370,7 @@ mod tests {
             SupervisionRegistry::new(),
         );
         let reporter = CloudHostReporter::new(
-            state.clone(),
+            sigo_environment_store::EnvironmentStore::new(&state),
             runtime.clone(),
             CloudHostConfig {
                 enabled: true,
@@ -775,10 +380,10 @@ mod tests {
                 on_quota_exhausted: None,
                 clock: Arc::<FakeClock>::clone(&clock),
             },
+            &CancellationToken::new(),
         );
 
-        let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        reporter.spawn(shutdown_rx);
+        reporter.spawn();
 
         // Advance virtual clock beyond the 30s idle window so the next tick triggers hibernation.
         clock.advance(Duration::from_secs(35));
@@ -795,7 +400,7 @@ mod tests {
             Some("http:hibernate")
         );
 
-        let _ = shutdown_tx.send(true);
+        reporter.subscribe_stop().cancel();
         let _ = fs::remove_dir_all(&state);
     }
 }

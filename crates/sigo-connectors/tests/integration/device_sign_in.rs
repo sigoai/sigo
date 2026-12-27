@@ -89,7 +89,7 @@ async fn sign_in(
 #[tokio::test]
 async fn the_owner_enters_the_code_and_the_bot_reads_and_writes() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
 
     let started = start(&fixture, request()).await.unwrap();
     assert_eq!(started.user_code, "WDJB-0001");
@@ -134,7 +134,7 @@ async fn the_owner_enters_the_code_and_the_bot_reads_and_writes() {
 async fn an_owner_who_has_not_chosen_repositories_is_connected_and_told() {
     let service = github().await;
     service.install_app(false);
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let started = start(&fixture, request()).await.unwrap();
     service.answer_code(FakeCodeAnswer::Allowed);
     fixture.clock.advance(Duration::from_secs(5));
@@ -171,7 +171,7 @@ async fn an_owner_who_has_not_chosen_repositories_is_connected_and_told() {
 #[tokio::test]
 async fn the_service_is_asked_no_more_often_than_it_allows() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let id = start(&fixture, request()).await.unwrap().sign_in_id;
     let token_requests = || service.device_requests().len() - 1;
 
@@ -208,7 +208,7 @@ async fn the_service_is_asked_no_more_often_than_it_allows() {
 #[tokio::test]
 async fn a_code_that_is_refused_or_too_old_connects_nothing_and_says_what_to_do() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let ends = async |answer: FakeCodeAnswer, after: u64| {
         let id = start(&fixture, request()).await.unwrap().sign_in_id;
         service.answer_code(answer);
@@ -240,7 +240,7 @@ async fn a_code_that_is_refused_or_too_old_connects_nothing_and_says_what_to_do(
 #[tokio::test]
 async fn a_connection_made_with_a_token_is_signed_in_again_with_a_code() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     service.accept_only(&["pasted"]);
     let pasted = fixture.connect_token(paste_token("github", "pasted")).await;
     let id = pasted.unwrap().connection.unwrap().id;
@@ -277,7 +277,7 @@ async fn a_connection_made_with_a_token_is_signed_in_again_with_a_code() {
 #[tokio::test]
 async fn a_sign_in_leaves_no_secret_on_disk() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     sign_in(&fixture, &service, request()).await;
     let open = start(&fixture, request()).await.unwrap();
 
@@ -303,7 +303,7 @@ async fn a_sign_in_leaves_no_secret_on_disk() {
 async fn a_service_without_codes_or_out_of_reach_says_so() {
     let service = github().await;
     let catalog = catalog_at(&[("github", &service)]);
-    let fixture = Fixture::new(catalog);
+    let fixture = Fixture::new(catalog).await;
     let linear = StartConnectorDeviceSignInRequest {
         connector_id: "linear".to_owned(),
         ..request()
@@ -328,7 +328,7 @@ fn last_token(service: &FakeService) -> Option<String> {
 #[tokio::test]
 async fn a_sign_in_with_a_code_is_refreshed_without_a_client_secret() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let signed_in = sign_in(&fixture, &service, request()).await;
     let id = signed_in.connection.unwrap().id;
 
@@ -363,7 +363,7 @@ async fn a_sign_in_with_a_code_is_refreshed_without_a_client_secret() {
 async fn the_look_for_installations_refreshes_the_sign_in_too() {
     let service = github().await;
     service.install_app(false);
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let started = start(&fixture, request()).await.unwrap();
     service.answer_code(FakeCodeAnswer::Allowed);
     fixture.clock.advance(Duration::from_secs(5));
@@ -382,7 +382,7 @@ async fn the_look_for_installations_refreshes_the_sign_in_too() {
 #[tokio::test]
 async fn disconnecting_deletes_the_sign_in_and_says_where_to_end_it() {
     let service = github().await;
-    let fixture = Fixture::new(catalog_at(&[("github", &service)]));
+    let fixture = Fixture::new(catalog_at(&[("github", &service)])).await;
     let signed_in = sign_in(&fixture, &service, request()).await;
     let id = signed_in.connection.unwrap().id;
     let asked = service.device_requests().len();

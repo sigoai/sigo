@@ -21,7 +21,7 @@ const NO_CATALOG: CatalogList = { unused: [], services: [], kinds: [] };
 
 /**
  * `Add a connector`, and signing in again or reviewing a server from a row (DeskAddConnector board,
- * decision 0209). It closes by itself when it is done.
+ * decision 0213). It closes by itself when it is done.
  */
 export function ConnectorDialog({
   flow,

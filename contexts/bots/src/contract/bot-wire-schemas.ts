@@ -22,17 +22,9 @@ import {
   type BotDocumentKind,
   type BotRuntimeTarget,
 } from "./core-schemas.ts";
-import { botDeliveryProofSchema, type BotDeliveryProof } from "./delivery.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
 import { type BotAvatar, type BotPresetId } from "./presets.ts";
-import {
-  botDecisionCardViewSchema,
-  botDelegatedAnswerSchema,
-  botTaskSchema,
-  type BotDecisionCardView,
-  type BotDelegatedAnswer,
-  type BotTask,
-} from "./tasks.ts";
+import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
 
 // ---- Request & Response Wire Schemas ----
 
@@ -122,10 +114,7 @@ export interface GetBotResponse {
   readonly bot: BotSummary;
   readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
-  readonly tasks: readonly BotTask[];
   readonly decisionCards: readonly BotDecisionCardView[];
-  readonly delegatedAnswers: readonly BotDelegatedAnswer[];
-  readonly proofs: readonly BotDeliveryProof[];
   readonly activeTurn: ActiveBotTurn | null;
   /** Absent only when the Bot runtime has no Model readiness source (tests without model access). */
   readonly modelReadiness?: BotModelReadiness | undefined;
@@ -142,10 +131,7 @@ export const getBotResponseSchema: z.ZodType<GetBotResponse> = z.object({
   bot: botSummarySchema,
   items: z.array(botConversationItemSchema),
   documents: z.array(botDocumentSchema),
-  tasks: z.array(botTaskSchema),
   decisionCards: z.array(botDecisionCardViewSchema),
-  delegatedAnswers: z.array(botDelegatedAnswerSchema),
-  proofs: z.array(botDeliveryProofSchema),
   activeTurn: activeBotTurnSchema.nullable(),
   modelReadiness: botModelReadinessSchema.optional(),
 });

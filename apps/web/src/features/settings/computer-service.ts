@@ -90,6 +90,7 @@ const MODULE_NAMES: ReadonlyMap<string, string> = new Map([
   ["routines_store", "Routines"],
   ["runtime_host", "Bot runtime"],
   ["skills_store", "Skills"],
+  ["tasks_store", "Tasks"],
   ["workspace_replica", "Offline Workspaces"],
 ]);
 

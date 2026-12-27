@@ -4,23 +4,24 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
 use sigo_access::{AccessPolicy, Config, DeviceId, OfflineAccess};
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ListOwnerDevicesResponse, PendingApproval, RevokedDevice,
     TrustedDevice,
 };
+use sigo_records::WireId;
 use sigo_types::time::{Clock, SystemClock, UnixMs, format_rfc3339_secs};
 
-use crate::codes::{ErrorCode, ExitCode};
+use crate::codes::ErrorCode;
 use crate::computer::{load_computer_catalog, select_computer, validate_local_device_computer};
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::list_remote_devices;
 use crate::table::format_table;
-use crate::terminal::build_current_thread_runtime;
 use crate::update::current_app_version;
 
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(5);
@@ -41,7 +42,7 @@ struct DeviceListRecord<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceJson {
-    id: String,
+    id: WireId<DeviceId>,
     name: Option<String>,
     kind: Option<String>,
     added_via: String,
@@ -53,7 +54,7 @@ struct DeviceJson {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PendingJson {
-    device_id: String,
+    device_id: WireId<DeviceId>,
     name: Option<String>,
     kind: Option<String>,
     code: String,
@@ -63,7 +64,7 @@ struct PendingJson {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RevokedJson {
-    id: String,
+    id: WireId<DeviceId>,
     revoked_at: i64,
 }
 
@@ -81,7 +82,7 @@ struct DeviceActionRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     action: &'a str,
-    device_id: &'a str,
+    device_id: &'a DeviceId,
 }
 
 fn sanitize_device_name(name: Option<&str>) -> String {
@@ -214,8 +215,8 @@ pub(crate) fn offline_owner_devices(
     })
 }
 
-async fn connect_daemon_for_access(state_dir: &Path) -> Option<LocalDaemonClient> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+async fn connect_daemon_for_access(state_dir: &Path) -> Option<CliDaemonClient> {
+    let client = CliDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
         .await
         .ok()?;
     let _ = client
@@ -239,18 +240,7 @@ async fn query_owner_devices(state_dir: &Path) -> Result<ListOwnerDevicesRespons
     offline_owner_devices(state_dir)
 }
 
-pub fn run_device_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_list_async(computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn device_list_async(
+pub async fn run_device_list(
     computer_ref: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -285,7 +275,7 @@ async fn device_list_async(
         .devices
         .into_iter()
         .map(|d| DeviceJson {
-            id: d.id,
+            id: d.id.into(),
             name: d.has_name.then_some(d.name),
             kind: d.has_kind.then_some(d.kind),
             added_via: d.added_via,
@@ -298,7 +288,7 @@ async fn device_list_async(
         .approvals
         .into_iter()
         .map(|p| PendingJson {
-            device_id: p.device_id,
+            device_id: p.device_id.into(),
             name: p.has_name.then_some(p.name),
             kind: p.has_kind.then_some(p.kind),
             code: p.code,
@@ -309,7 +299,7 @@ async fn device_list_async(
         .revoked
         .into_iter()
         .map(|r| RevokedJson {
-            id: r.id,
+            id: r.id.into(),
             revoked_at: r.revoked_at_ms,
         })
         .collect();
@@ -330,7 +320,7 @@ async fn device_list_async(
             .map(|req| {
                 let mins = ((req.expires_at - now + 59_999) / 60_000).max(1);
                 vec![
-                    short_id(&req.device_id).to_owned(),
+                    short_id(req.device_id.as_str()).to_owned(),
                     sanitize_device_name(req.name.as_deref()),
                     req.kind.clone().unwrap_or_else(|| "device".to_owned()),
                     format!("Verification code {}", req.code),
@@ -373,7 +363,7 @@ async fn device_list_async(
                     "New device, unconfirmed".to_owned()
                 };
                 vec![
-                    short_id(&dev.id).to_owned(),
+                    short_id(dev.id.as_str()).to_owned(),
                     sanitize_device_name(dev.name.as_deref()),
                     dev.kind.clone().unwrap_or_else(|| "device".to_owned()),
                     via,
@@ -393,7 +383,7 @@ async fn device_list_async(
         for item in &revoked {
             lines.push(format!(
                 "  {}  Revoked {}",
-                short_id(&item.id),
+                short_id(item.id.as_str()),
                 format_month_day(item.revoked_at)
             ));
         }
@@ -413,18 +403,7 @@ async fn device_list_async(
     Ok(())
 }
 
-pub fn run_device_approval(setting: &str, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_approval_async(setting, yes, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
-async fn device_approval_async(
+pub async fn run_device_approval(
     setting: &str,
     yes: bool,
     output: &mut OutputWriter<'_>,
@@ -483,25 +462,8 @@ async fn device_approval_async(
     Ok(())
 }
 
-pub fn run_device_change(
-    action: &str,
-    target: Option<&str>,
-    yes: bool,
-    computer: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> ExitCode {
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(device_change_async(action, target, yes, computer, output)) {
-        Ok(()) => ExitCode::Success,
-        Err(err) => output.failure(&err),
-    }
-}
-
 struct MatchedCandidate {
-    id: String,
+    id: DeviceId,
     name: Option<String>,
     approval: Option<(String, i64)>,
 }
@@ -531,35 +493,41 @@ fn match_candidate(
         "restore" => state
             .revoked
             .iter()
-            .map(|r| MatchedCandidate {
-                id: r.id.clone(),
-                name: None,
-                approval: None,
+            .filter_map(|r| {
+                Some(MatchedCandidate {
+                    id: r.id.parse().ok()?,
+                    name: None,
+                    approval: None,
+                })
             })
             .collect(),
         "approve" | "deny" => state
             .approvals
             .iter()
-            .map(|p| MatchedCandidate {
-                id: p.device_id.clone(),
-                name: p.has_name.then(|| p.name.clone()),
-                approval: Some((p.code.clone(), p.expires_at_ms)),
+            .filter_map(|p| {
+                Some(MatchedCandidate {
+                    id: p.device_id.parse().ok()?,
+                    name: p.has_name.then(|| p.name.clone()),
+                    approval: Some((p.code.clone(), p.expires_at_ms)),
+                })
             })
             .collect(),
         _ => state
             .devices
             .iter()
-            .map(|d| MatchedCandidate {
-                id: d.id.clone(),
-                name: d.has_name.then(|| d.name.clone()),
-                approval: None,
+            .filter_map(|d| {
+                Some(MatchedCandidate {
+                    id: d.id.parse().ok()?,
+                    name: d.has_name.then(|| d.name.clone()),
+                    approval: None,
+                })
             })
             .collect(),
     };
 
     let mut matches: Vec<MatchedCandidate> = candidates
         .into_iter()
-        .filter(|c| c.id.starts_with(&needle))
+        .filter(|c| c.id.as_str().starts_with(&needle))
         .collect();
     match matches.len() {
         0 => Err(CliError::new(
@@ -587,7 +555,7 @@ fn match_candidate(
     }
 }
 
-async fn device_change_async(
+pub async fn run_device_change(
     action: &str,
     target: Option<&str>,
     yes: bool,
@@ -641,7 +609,7 @@ async fn device_change_async(
             };
             format!(
                 "Restored {}: it can sign in to your account to open this computer again{suffix}.",
-                short_id(&matched.id)
+                short_id(matched.id.as_str())
             )
         }
         "approve" => format!("Approved {display_name}: it can now access this computer."),
@@ -651,9 +619,9 @@ async fn device_change_async(
         "confirm" => format!("Confirmed {display_name} as your device."),
         "revoke" => format!(
             "Revoked {display_name}: its active sessions on this computer were terminated, and your account cannot authorize it again (run sigo device restore {} to undo).",
-            short_id(&matched.id)
+            short_id(matched.id.as_str())
         ),
-        _ => format!("Applied {action} for {}.", short_id(&matched.id)),
+        _ => format!("Applied {action} for {}.", short_id(matched.id.as_str())),
     };
 
     output.result(
@@ -683,7 +651,7 @@ async fn apply_owner_action(
                 client
                     .approve_owner_device(
                         &ApproveOwnerDeviceRequest {
-                            device_id: matched.id.clone(),
+                            device_id: matched.id.to_string(),
                             expected_code,
                             has_expected_approval,
                             expected_expires_at_ms,
@@ -727,20 +695,19 @@ async fn apply_owner_action(
 
     // Offline fallback when Host daemon is not running: use the encapsulated Access facade.
     let offline = OfflineAccess::new(Config::new(state_dir));
-    let device_id = DeviceId::try_from(matched.id.clone())
-        .map_err(|_| missing_device_error(action, matched.name.as_deref()))?;
+    let device_id = &matched.id;
     let applied = match action {
         "approve" => {
             let expected = matched
                 .approval
                 .as_ref()
                 .map(|(code, exp)| (code.as_str(), UnixMs(*exp)));
-            offline.approve_device(&device_id, expected)
+            offline.approve_device(device_id, expected)
         }
-        "deny" => offline.deny_device(&device_id),
-        "confirm" => offline.confirm_device(&device_id),
-        "revoke" => offline.revoke_known_device(&device_id),
-        "restore" => offline.restore_device(&device_id),
+        "deny" => offline.deny_device(device_id),
+        "confirm" => offline.confirm_device(device_id),
+        "revoke" => offline.revoke_known_device(device_id),
+        "restore" => offline.restore_device(device_id),
         _ => Ok(false),
     }
     .map_err(|err| CliError::new(ErrorCode::Failed, err.to_string(), "sigo device list"))?;
@@ -819,7 +786,7 @@ mod tests {
         assert_eq!(confirmed.name.as_deref(), Some("iPad Air"));
 
         let restored = match_candidate(&state, "restore", "fedcba").unwrap();
-        assert!(restored.id.starts_with("fedcba987654"));
+        assert!(restored.id.as_str().starts_with("fedcba987654"));
 
         assert!(match_candidate(&state, "approve", "abc").is_err());
         assert!(match_candidate(&state, "revoke", "ffffff").is_err());

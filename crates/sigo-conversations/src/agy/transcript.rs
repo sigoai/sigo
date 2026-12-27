@@ -6,6 +6,7 @@
 //! - `ERROR_MESSAGE`: a failed notice.
 //! - `SYSTEM_MESSAGE`: ignored.
 
+use sigo_types::id::ProviderToolId;
 use std::collections::VecDeque;
 
 use serde_json::{Map, Value};
@@ -23,7 +24,7 @@ const SUMMARY_MAX_CHARS: usize = 512;
 /// Stateful line parser for a single Antigravity `transcript_full.jsonl` file.
 #[derive(Default)]
 pub(crate) struct AgyLineParser {
-    pending_tool_use_ids: VecDeque<String>,
+    pending_tool_use_ids: VecDeque<ProviderToolId>,
     fallback_step: u64,
 }
 
@@ -121,6 +122,9 @@ impl AgyLineParser {
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
                     .map_or_else(|| format!("agy-{step_index}-tool-{idx}"), ToOwned::to_owned);
+                let Ok(tool_use_id) = tool_use_id.parse::<ProviderToolId>() else {
+                    continue;
+                };
                 self.pending_tool_use_ids.push_back(tool_use_id.clone());
 
                 let args_map = call_obj.get("args").and_then(Value::as_object);
@@ -135,7 +139,7 @@ impl AgyLineParser {
 
                 entries.push(Entry::ToolCall(ToolCallEntry {
                     id: format!("agy-{step_index}-call-{idx}"),
-                    tool_use_id,
+
                     tool: kind,
                     name: name.to_owned(),
                     text,
@@ -146,7 +150,7 @@ impl AgyLineParser {
                     agent_type,
                     ask,
                     at: at.map(ToOwned::to_owned),
-                    ..Default::default()
+                    ..ToolCallEntry::new(tool_use_id)
                 }));
             }
         }
@@ -170,7 +174,10 @@ impl AgyLineParser {
         let tool_use_id = self
             .pending_tool_use_ids
             .pop_front()
-            .unwrap_or_else(|| format!("agy-{step_index}"));
+            .or_else(|| format!("agy-{step_index}").parse().ok());
+        let Some(tool_use_id) = tool_use_id else {
+            return Line::Ignored;
+        };
         let exit_code = obj
             .get("exit_code")
             .and_then(Value::as_i64)
@@ -201,13 +208,13 @@ impl AgyLineParser {
         Line::Entries {
             entries: vec![Entry::ToolResult(ToolResultEntry {
                 id: format!("agy-{step_index}-result"),
-                tool_use_id,
+
                 status,
                 text,
                 line_count,
                 exit_code,
                 at,
-                ..Default::default()
+                ..ToolResultEntry::new(tool_use_id)
             })],
             branch: None,
         }

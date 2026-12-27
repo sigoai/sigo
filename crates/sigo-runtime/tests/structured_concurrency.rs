@@ -1,5 +1,5 @@
 //! Structured concurrency integration tests for `sigo-runtime` cancellation token hierarchy
-//! (`runtime_token -> {active_turns_token, run_supervisor_token, snapshot_publisher_token}`)
+//! (`runtime_token -> {active_turns_token, attempts_token, snapshot_publisher_token}`)
 //! and `TaskTracker` shutdown draining (ADR-0082 section 4, SIGO-1010).
 
 use std::fs;
@@ -19,7 +19,7 @@ fn runtime_token_hierarchy_cascades_to_all_three_subsystems() {
     let lifecycle = RuntimeLifecycle::new();
     assert!(!lifecycle.runtime_token.is_cancelled());
     assert!(!lifecycle.active_turns_token.is_cancelled());
-    assert!(!lifecycle.run_supervisor_token.is_cancelled());
+    assert!(!lifecycle.attempts_token.is_cancelled());
     assert!(!lifecycle.snapshot_publisher_token.is_cancelled());
 
     // Cancelling one child subsystem token leaves siblings and root intact.
@@ -27,13 +27,13 @@ fn runtime_token_hierarchy_cascades_to_all_three_subsystems() {
     isolated.active_turns_token.cancel();
     assert!(isolated.active_turns_token.is_cancelled());
     assert!(!isolated.runtime_token.is_cancelled());
-    assert!(!isolated.run_supervisor_token.is_cancelled());
+    assert!(!isolated.attempts_token.is_cancelled());
     assert!(!isolated.snapshot_publisher_token.is_cancelled());
 
     // Cancelling the root runtime_token cascades to all three subsystem tokens.
     lifecycle.runtime_token.cancel();
     assert!(lifecycle.active_turns_token.is_cancelled());
-    assert!(lifecycle.run_supervisor_token.is_cancelled());
+    assert!(lifecycle.attempts_token.is_cancelled());
     assert!(lifecycle.snapshot_publisher_token.is_cancelled());
 }
 
@@ -48,7 +48,7 @@ async fn runtime_clean_drain_cancels_hierarchy_and_leaves_zero_tracked_tasks() {
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-runtime-drain".to_owned(),
+            environment_id: "env-runtime-drain".parse().unwrap(),
             environment_name: Some("Drain Test".to_owned()),
         },
         lifecycle.clone(),
@@ -96,7 +96,7 @@ async fn runtime_clean_drain_cancels_hierarchy_and_leaves_zero_tracked_tasks() {
 
     assert!(lifecycle.runtime_token.is_cancelled());
     assert!(lifecycle.active_turns_token.is_cancelled());
-    assert!(lifecycle.run_supervisor_token.is_cancelled());
+    assert!(lifecycle.attempts_token.is_cancelled());
     assert!(lifecycle.snapshot_publisher_token.is_cancelled());
     assert!(lifecycle.tracker.is_closed());
     assert!(
@@ -120,7 +120,7 @@ async fn cancelling_runtime_root_token_drains_server_with_zero_lingering_tasks()
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-runtime-cancel".to_owned(),
+            environment_id: "env-runtime-cancel".parse().unwrap(),
             environment_name: None,
         },
         lifecycle.clone(),
@@ -149,7 +149,7 @@ async fn cancelling_runtime_root_token_drains_server_with_zero_lingering_tasks()
         .unwrap();
 
     assert!(lifecycle.active_turns_token.is_cancelled());
-    assert!(lifecycle.run_supervisor_token.is_cancelled());
+    assert!(lifecycle.attempts_token.is_cancelled());
     assert!(lifecycle.snapshot_publisher_token.is_cancelled());
     assert!(lifecycle.tracker.is_closed());
     assert!(lifecycle.tracker.is_empty());

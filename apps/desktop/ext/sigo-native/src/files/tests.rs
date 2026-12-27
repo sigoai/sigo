@@ -6,13 +6,11 @@ use std::time::Duration;
 
 use sigo_account_client::HttpServiceAccountPort;
 use sigo_environment_client::{
-    BoxFuture, CallError, ChannelError, CreateTerminalSpec, DaemonDescriptorInfo,
-    DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient, EnvironmentClientError,
-    EnvironmentClientOptions, EnvironmentConnectionPort, EnvironmentConnector, ErrorKind,
-    HelloInfo, LayoutEditOutcome, LayoutSnapshot, LocalEnvironmentInfo, RecordsStreamPort,
-    TerminalStreamPriority, TransportTarget,
+    CallError, ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
+    EnvironmentConnectionPort, EnvironmentConnector, ErrorKind, TransportTarget,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio::sync::mpsc;
 
@@ -21,7 +19,7 @@ use sigo_shell_client::{FilesDirSnapshot, FilesTreeSnapshot};
 
 use super::*;
 use crate::account::AccountController;
-use crate::computers::ComputerEntrySnapshot;
+
 use crate::keychain::DesktopKeychain;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellStore;
@@ -91,81 +89,17 @@ struct FakeHost {
 }
 
 impl EnvironmentConnectionPort for FakeHost {
-    fn hello<'a>(
-        &'a self,
-        app_version: &'a str,
-        features: &'a [String],
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-        Box::pin(async move {
-            Ok(HelloInfo {
-                protocol_version: 1,
-                app_version: app_version.to_owned(),
-                features: features.to_vec(),
-                daemon: Some(DaemonDescriptorInfo {
-                    environment_id: String::from(ENV),
-                    app_version: String::from("0.1.0"),
-                    pid: 1,
-                    started_at_ms: 1,
-                    host: String::from("cli"),
-                }),
-                degraded: vec![],
-            })
-        })
-    }
-
-    fn status(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn diagnostics(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn get_catalog(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn read_layout<'a>(
-        &'a self,
-        _core_id: &'a str,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn create_terminal<'a>(
-        &'a self,
-        _core_id: &'a str,
-        _version: u64,
-        _spec: CreateTerminalSpec,
-        _timeout: Duration,
-    ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-        Box::pin(async { Err(EnvironmentClientError::Channel(ChannelError::NotConnected)) })
-    }
-
-    fn open_terminal_records_stream(
-        &self,
-        _priority: TerminalStreamPriority,
-    ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        Err(EnvironmentClientError::Channel(ChannelError::NotConnected))
-    }
-
     fn unary_rpc_bytes<'a>(
         &'a self,
         method: &'a str,
         request: Vec<u8>,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+        if let Some(reply) =
+            sigo_environment_client::local_environment_reply(method, &request, ENV, "Studio")
+        {
+            return Box::pin(async move { reply });
+        }
         let _ = self.calls.send(Call {
             method: method.rsplit('/').next().unwrap_or_default().to_owned(),
             fields: decode(&request),
@@ -176,18 +110,6 @@ impl EnvironmentConnectionPort for FakeHost {
                 "outside_root",
                 "refused",
             )))
-        })
-    }
-
-    fn get_local_environment(
-        &self,
-        _timeout: Duration,
-    ) -> BoxFuture<'_, Result<LocalEnvironmentInfo, EnvironmentClientError>> {
-        Box::pin(async {
-            Ok(LocalEnvironmentInfo {
-                id: String::from(ENV),
-                name: String::from("Studio"),
-            })
         })
     }
 
@@ -240,14 +162,11 @@ impl Harness {
         let account = AccountController::with_ports(
             &runtime,
             store,
-            origin.clone(),
+            &origin,
             Arc::new(HttpServiceAccountPort::new(
-                ServiceClient::new(origin).unwrap(),
+                ServiceClient::new(origin.clone()).unwrap(),
             )),
             DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
-            false,
-            Some(String::from("Test MacBook")),
-            None,
         );
         let (calls_tx, calls) = mpsc::unbounded_channel();
         let client = runtime
@@ -261,13 +180,14 @@ impl Harness {
                 EnvironmentClientOptions::default(),
             ))
             .unwrap();
-        workbench.connect_core_for_test(client, core_id, machine_target);
+        workbench.connect_core_for_test(client, &core_id.parse().unwrap(), machine_target);
         let computers = ComputersManager::new(&runtime, account, workbench.clone());
         let files = FilesController::new(
             runtime.spawner(),
             computers,
             workbench,
             Arc::new(FilesSnapshotStore::new(&dir)),
+            None,
         );
         Self {
             runtime,
@@ -322,7 +242,9 @@ impl Drop for Harness {
 #[test]
 fn opening_the_rail_names_the_connected_core() {
     let harness = Harness::new(LOCAL_CORE, false);
-    harness.files.set_rail_open(true, String::from("space-1"));
+    harness
+        .files
+        .set_rail_open(true, Some(SpaceId::from_static("space-1")));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForSpace");
     assert_eq!(
@@ -335,9 +257,12 @@ fn opening_the_rail_names_the_connected_core() {
 fn a_chat_card_names_the_core_of_its_pane_without_the_rail() {
     let harness = Harness::new(LOCAL_CORE, false);
     let path = harness.local_file();
-    harness
-        .files
-        .open_file_from_chat(ENV, LOCAL_CORE, &path, None);
+    harness.files.open_file_from_chat(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(LOCAL_CORE),
+        &path,
+        None,
+    );
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
     assert_eq!(
@@ -353,10 +278,10 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
     let path = harness.local_file();
     harness.files.sync_from_terminal_peek(&FilePeekState {
         open: true,
-        pane_id: String::from("pane-7"),
-        environment_id: ENV.into(),
-        core_id: REMOTE_CORE.into(),
-        terminal_id: String::from("t7"),
+        pane_id: Some("pane-7".parse().unwrap()),
+        environment_id: Some(ENV.parse().unwrap()),
+        core_id: Some(REMOTE_CORE.parse().unwrap()),
+        terminal_id: Some("t7".parse().unwrap()),
         raw_path: String::from("same-path.txt"),
         resolved_path: path,
         ..FilePeekState::default()
@@ -379,7 +304,11 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
 fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
     let harness = Harness::new(REMOTE_CORE, true);
     let path = harness.local_file();
-    let pane = harness.files.open_file_pane(ENV, REMOTE_CORE, &path);
+    let pane = harness.files.open_file_pane(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(REMOTE_CORE),
+        &path,
+    );
     let mut pane = harness.files.subscribe_file_pane(pane).unwrap();
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
@@ -388,10 +317,14 @@ fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
         (ENV.into(), REMOTE_CORE.into(), path)
     );
     harness.runtime.handle().block_on(async {
-        tokio::time::timeout(WAIT, pane.changed())
-            .await
-            .unwrap()
-            .unwrap();
+        // The Host can answer before the first subscription. Inspect the current slice first.
+        tokio::time::timeout(WAIT, async {
+            while pane.borrow_and_update_clone().kind == "loading" {
+                pane.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
     });
     assert_refused(&pane.borrow_clone());
 }
@@ -399,18 +332,19 @@ fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
 #[test]
 fn blank_ids_fail_before_any_request() {
     let harness = Harness::new(LOCAL_CORE, false);
-    let path = harness.local_file();
-    harness.files.open_file_from_chat(ENV, "", &path, None);
-    assert_refused(&harness.settled_peek());
+    assert!("".parse::<CoreId>().is_err());
     assert!(harness.calls.lock().unwrap().try_recv().is_err());
 }
 
 #[test]
 fn try_again_repeats_the_same_request() {
     let harness = Harness::new(LOCAL_CORE, false);
-    harness
-        .files
-        .open_file_from_chat(ENV, LOCAL_CORE, "/repo/a.rs", None);
+    harness.files.open_file_from_chat(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(LOCAL_CORE),
+        "/repo/a.rs",
+        None,
+    );
     let first = harness.next_call();
     harness.settled_peek();
     harness.files.retry_file_peek();
@@ -436,7 +370,9 @@ fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
     assert!(rail.open && rail.loading && !rail.offline);
 
     // The next request is the one that names a Space.
-    harness.files.set_rail_open(true, String::from("space-1"));
+    harness
+        .files
+        .set_rail_open(true, Some(SpaceId::from_static("space-1")));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForSpace");
     assert_eq!(call.text(3), "space-1");
@@ -446,7 +382,11 @@ fn a_restored_rail_loads_and_asks_for_nothing_until_a_space_is_known() {
 fn a_link_in_a_file_of_a_remote_machine_names_its_core_and_never_reads_this_mac() {
     let harness = Harness::new(REMOTE_CORE, true);
     let path = harness.local_file();
-    assert!(harness.files.open_linked_file(ENV, REMOTE_CORE, &path));
+    assert!(harness.files.open_linked_file(
+        &EnvironmentId::from_static(ENV),
+        &CoreId::from_static(REMOTE_CORE),
+        &path
+    ));
     let call = harness.next_call();
     assert_eq!(call.method, "OpenRootForFile");
     assert_eq!(
@@ -462,12 +402,12 @@ fn remember(harness: &Harness, core_id: &str) {
     "old.txt".clone_into(&mut entry.name);
     "old.txt".clone_into(&mut entry.path);
     let snapshot = FilesTreeSnapshot {
-        environment_id: ENV.into(),
-        core_id: core_id.into(),
+        environment_id: ENV.parse().unwrap(),
+        core_id: core_id.parse().unwrap(),
         computer_name: String::from("Studio"),
         is_local: false,
         root: FilesRootInfo::default(),
-        spaces: [(String::from("space-1"), 1)].into(),
+        spaces: [(SpaceId::from_static("space-1"), 1)].into(),
         saved_at_ms: 1,
         dirs: vec![FilesDirSnapshot {
             path: String::new(),
@@ -484,13 +424,13 @@ fn remember(harness: &Harness, core_id: &str) {
 /// The senders keep the controller following.
 fn follow(
     harness: &Harness,
-    phase: &str,
+    phase: AccountStatus,
 ) -> (
     watch::Sender<AccountSnapshot>,
     watch::Sender<ComputersSnapshot>,
 ) {
     let account = watch::Sender::new(AccountSnapshot {
-        phase: phase.into(),
+        phase,
         ..AccountSnapshot::default()
     });
     let computers = watch::Sender::new(ComputersSnapshot::default());
@@ -522,7 +462,7 @@ fn rail_when(harness: &Harness, reached: impl Fn(&FilesRailSlice) -> bool) -> Fi
 fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
     let harness = Harness::new(LOCAL_CORE, false);
     remember(&harness, LOCAL_CORE);
-    let (account, _computers) = follow(&harness, "signedOut");
+    let (account, _computers) = follow(&harness, AccountStatus::SignedOut);
     harness.files.restore_rail();
     let rail = rail_when(&harness, |rail| !rail.entries.is_empty());
     assert!(rail.offline && !rail.loading);
@@ -530,7 +470,7 @@ fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
     assert_eq!(rail.entries[0].name, "old.txt");
 
     // Another account sees nothing of it.
-    account.send_modify(|account| account.phase = String::from("signedIn"));
+    account.send_modify(|account| account.phase = AccountStatus::SignedIn);
     rail_when(&harness, |rail| rail.entries.is_empty());
 }
 
@@ -538,55 +478,44 @@ fn a_restored_rail_without_a_space_shows_the_last_tree_of_the_selected_core() {
 fn a_remote_machine_never_shows_the_tree_of_its_computer() {
     let harness = Harness::new(REMOTE_CORE, true);
     remember(&harness, LOCAL_CORE);
-    let _followed = follow(&harness, "signedOut");
-    harness.files.set_rail_open(true, String::new());
+    let _followed = follow(&harness, AccountStatus::SignedOut);
+    harness.files.set_rail_open(true, None);
     std::thread::sleep(Duration::from_millis(300));
     let rail = harness.files.files_rail();
     assert!(rail.offline && rail.entries.is_empty());
 }
 
 #[test]
-fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
-    let list = |signed_in: bool, computers: &[(&str, &str)]| ComputersSnapshot {
-        signed_in,
-        computers: computers
-            .iter()
-            .map(|(id, status)| ComputerEntrySnapshot {
-                environment_id: (*id).into(),
-                status: (*status).into(),
-                ..ComputerEntrySnapshot::default()
-            })
-            .collect(),
-        ..ComputersSnapshot::default()
-    };
-    let mut known = BTreeMap::new();
-    let mut lost = |now: ComputersSnapshot| lost_computers(&mut known, &now);
-    let online = [("a", "online"), ("b", "offline")];
-    assert_eq!(lost(list(true, &online)), [""; 0]);
-    let refused = [("a", "refused"), ("b", "offline")];
-    assert_eq!(lost(list(true, &refused)), ["a"]);
-    assert_eq!(lost(list(true, &refused)), [""; 0]);
-    assert_eq!(lost(list(true, &refused[..1])), ["b"]);
-    assert_eq!(lost(list(false, &[])), [""; 0]);
-}
-
-#[test]
-fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
-    let computer = |id: &str, is_self| ComputerEntrySnapshot {
-        environment_id: id.to_owned(),
-        is_self,
+fn file_views_preserve_status_codes_and_render_unknown_content_as_an_error() {
+    let entry = FilesRailEntrySliceVm::from(FilesRailEntrySlice {
+        git_status: Some("D".to_owned()),
         ..Default::default()
-    };
-    let mut now = ComputersSnapshot {
-        signed_in: true,
-        computers: vec![computer("mac", true), computer("mini", false)],
+    });
+    assert_eq!(entry.git_status, Some(FileChangeStatus::Deleted));
+    assert!(entry.directory.is_none());
+    let file = serde_json::to_value(entry).unwrap();
+    assert_eq!(file["gitStatus"], "D");
+    assert_eq!(file["isDirectory"], false);
+    assert_eq!(file["expanded"], false);
+    let folder = FilesRailEntrySliceVm::from(FilesRailEntrySlice {
+        is_directory: true,
+        expanded: true,
+        listed: true,
         ..Default::default()
-    };
-    // At launch the snapshot already says signed in, and holds only what is known so far.
-    assert_eq!(account_computers(&now), None);
-    now.listed = true;
-    let kept = BTreeSet::from([String::from("mac"), String::from("mini")]);
-    assert_eq!(account_computers(&now), Some(kept));
-    now.computers.remove(0);
-    assert_eq!(account_computers(&now), None);
+    });
+    let wire = serde_json::to_value(&folder).unwrap();
+    assert_eq!(wire["isDirectory"], true);
+    assert_eq!(wire["expanded"], true);
+    assert_eq!(wire["listed"], true);
+    assert_eq!(
+        serde_json::from_value::<FilesRailEntrySliceVm>(wire).unwrap(),
+        folder
+    );
+    let peek = FilePeekSliceVm::from(FilePeekSlice {
+        kind: "other".into(),
+        view_mode: "preview".into(),
+        ..Default::default()
+    });
+    assert_eq!(peek.kind, FilePeekKind::Error);
+    assert_eq!(peek.view_mode, FileViewMode::Preview);
 }

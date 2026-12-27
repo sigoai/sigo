@@ -61,7 +61,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     ).toEqual(["no-loopback-cookie-origin"]);
 
     expect(
-      scanFileContent("crates/sigo-host-core/src/store.rs", 'let p = "local-credential.json";').map(
+      scanFileContent("crates/sigo-environment-store/src/store.rs", 'let p = "local-credential.json";').map(
         (v) => v.ruleId,
       ),
     ).toEqual(["no-loopback-cookie-files"]);
@@ -84,7 +84,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
       expect.arrayContaining([
         "apps/desktop-electron",
         "crates/sigo-daemon/src/loopback.rs",
-        "crates/sigo-host-core/src/local_owner.rs",
+        "crates/sigo-environment-store/src/local_owner.rs",
         // `wasm-bindgen` code lives in crates/sigo-web-bindings, not in the renderer.
         "crates/sigo-terminal-renderer/src/web.rs",
         "crates/sigo-terminal-renderer/src/web_chrome.rs",

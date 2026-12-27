@@ -15,7 +15,7 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::{NSNotification, NSNotificationCenter};
 
-use crate::window::WindowForeground;
+use sigo_environment_client::WindowForeground;
 
 static OBSERVER_INSTALLED: AtomicBool = AtomicBool::new(false);
 

@@ -1,6 +1,5 @@
 import { type LayoutShellSnapshot, SigoLayout, type StagePaneRectVm } from "sigo-native";
 
-import { parseResolvedDropZone } from "./pane-drag-parse.ts";
 
 /** Mirrors `sigo_layout_machine::PANE_GAP`. */
 const PANE_GAP = 8;
@@ -113,29 +112,6 @@ export function sameDropTarget(
   return false;
 }
 
-function buildSolvedGeometryPayload(
-  stageWidth: number,
-  stageHeight: number,
-  stagePanes: readonly StagePaneRectVm[],
-): Record<string, unknown> {
-  return {
-    stage: { width: stageWidth, height: stageHeight },
-    gap: PANE_GAP,
-    panes: stagePanes.map((entry) => ({
-      paneId: entry.paneId,
-      rect: {
-        x: entry.x,
-        y: entry.y,
-        width: entry.width,
-        height: entry.height,
-      },
-      visible: entry.visible,
-      zoomed: entry.zoomed,
-    })),
-    dividers: [],
-  };
-}
-
 /**
  * Resolves the active stage drop zone by delegating synchronously to `sigo-layout-machine`
  * (`SigoLayout.resolveDropZone`), with a deterministic local mirror only when the native bridge
@@ -155,21 +131,7 @@ export function resolveStageDropZone(params: {
 
   if (typeof SigoLayout?.resolveDropZone === "function") {
     try {
-      const queryJson = JSON.stringify({
-        geometry: buildSolvedGeometryPayload(
-          params.stageWidth,
-          params.stageHeight,
-          params.stagePanes,
-        ),
-        sourcePaneId: params.sourcePaneId,
-        rootChildCount: params.rootChildCount,
-        x: params.x,
-        y: params.y,
-        previous: params.previous,
-      });
-      const raw = SigoLayout.resolveDropZone(queryJson);
-      if (!raw || raw === "null") return null;
-      return parseResolvedDropZone(raw);
+      return SigoLayout.resolveDropZone({ ...params, stagePanes: [...params.stagePanes] });
     } catch {
       // Fall through to local mirror if native bridge is unavailable in standalone fixture.
     }

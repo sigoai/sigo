@@ -31,7 +31,6 @@ export const shellSnapshotSchema = z.object({
   windowTitle: z.string(),
   statusLabel: z.string(),
   counter: z.number(),
-  revision: z.number(),
   reducedMotion: z.boolean(),
   openAtLogin: z.boolean(),
   lastExternalUrl: z.string(),
@@ -170,7 +169,6 @@ export const accountSnapshotSchema = z.object({
   confirmLabel: z.string(),
   confirmCancelLabel: z.string(),
   confirmDestructive: z.boolean(),
-  revision: z.number(),
 });
 
 export type AccountSnapshot = z.infer<typeof accountSnapshotSchema>;
@@ -204,7 +202,6 @@ export const automationHealthSchema = z.object({
   pid: z.number(),
   appVersion: z.string(),
   runtimeReady: z.boolean(),
-  signalRevision: z.number(),
   capabilities: z.array(z.string()),
 });
 
@@ -245,7 +242,6 @@ export const updaterSnapshotSchema = z.object({
   menuLabel: z.string(),
   menuEnabled: z.boolean(),
   disabled: z.boolean(),
-  revision: z.number(),
 });
 
 export type UpdaterSnapshot = z.infer<typeof updaterSnapshotSchema>;
@@ -322,7 +318,6 @@ export const webSurfaceSnapshotSchema = z.object({
   storeWipeCount: z.number(),
   lastWipedAccountId: z.string(),
   lastWipedStoreUuid: z.string(),
-  revision: z.number(),
 });
 
 export type WebSurfaceSnapshot = z.infer<typeof webSurfaceSnapshotSchema>;
@@ -362,7 +357,6 @@ export const scratchSnapshotSchema = z.object({
   rows: z.number(),
   pendingInputBytes: z.number(),
   hasLiveSession: z.boolean(),
-  revision: z.number(),
 });
 
 export type ScratchSnapshot = z.infer<typeof scratchSnapshotSchema>;

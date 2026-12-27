@@ -10,13 +10,25 @@ mod connector_refresh_sigkill;
 mod connectors_mcp;
 mod daemon_logging;
 mod document_cli;
+#[cfg(unix)]
+mod evidence_daemon;
+#[cfg(unix)]
+mod foreman_daemon;
+mod foreman_requests;
 mod formatting;
+mod isolated_hc;
 mod migration_drift;
 mod migration_lock;
 mod model_access_runtime;
 mod module_names;
 mod project_cli;
+#[cfg(unix)]
+mod recovery_daemon;
 mod runtime_host;
+#[cfg(unix)]
+#[path = "../../../sigo-bots/tests/test_bench/mod.rs"]
+mod test_bench;
+mod test_bench_daemon;
 mod update_rollback;
 mod workbench_and_api;
 

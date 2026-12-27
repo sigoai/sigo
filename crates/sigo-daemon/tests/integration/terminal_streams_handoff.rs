@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
-use sigo_host_core::LocalDaemonClient;
+use sigo_daemon_client::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ClientInstanceId, ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
@@ -194,6 +194,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         handoff_path: Some(handoff_path.clone()),
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {
@@ -207,7 +208,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         !handoff_path.exists(),
         "handoff.pb must be unlinked on load"
     );
-    assert_eq!(daemon.streams.daemon_id(), "fallback-daemon-1");
+    assert_eq!(daemon.streams.daemon_id().as_str(), "fallback-daemon-1");
     assert_eq!(daemon.streams.generation(), 4);
 
     // Stable socket path should be a symlink (atomic generation swap) and serve RPCs cleanly.
@@ -220,16 +221,32 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
     let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))
         .await
         .expect("connect via swapped symlink");
-    let hello = client
-        .hello("0.0.0-test", Vec::new(), Duration::from_secs(2))
+    let hello = sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+        .hello(
+            &sigo_protocol::environment::v1::HelloRequest {
+                protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                app_version: "0.0.0-test".to_owned(),
+                features: Vec::new(),
+            },
+            sigo_rpc::RpcCallOptions {
+                deadline_ms: 2_000,
+                ..Default::default()
+            },
+        )
         .await
         .expect("hello over swapped symlink");
     assert_eq!(
         hello.protocol_version,
         sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0]
     );
-    let catalog = client
-        .get_workbench_catalog(Duration::from_secs(2))
+    let catalog = sigo_protocol::terminals::v1::WorkbenchServiceClient::new(client.rpc().clone())
+        .get_catalog(
+            &sigo_protocol::terminals::v1::GetCatalogRequest {},
+            sigo_rpc::RpcCallOptions {
+                deadline_ms: 2_000,
+                ..Default::default()
+            },
+        )
         .await
         .expect("get_workbench_catalog after skipped core adoption")
         .catalog
@@ -271,6 +288,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {
@@ -289,18 +307,25 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
     // Find cat-lat in catalog.
     let mut target_ref = None;
     for _ in 0..40 {
-        let catalog = client
-            .get_workbench_catalog(Duration::from_secs(2))
-            .await
-            .expect("get workbench catalog")
-            .catalog
-            .expect("catalog payload");
+        let catalog =
+            sigo_protocol::terminals::v1::WorkbenchServiceClient::new(client.rpc().clone())
+                .get_catalog(
+                    &sigo_protocol::terminals::v1::GetCatalogRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("get workbench catalog")
+                .catalog
+                .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "cat-lat") {
                 target_ref = Some(TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 });
                 break;
             }
@@ -477,6 +502,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
+        remote_updater: None,
     })
     .await
     {
@@ -493,18 +519,25 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
 
     let mut target_ref = None;
     for _ in 0..40 {
-        let catalog = client
-            .get_workbench_catalog(Duration::from_secs(2))
-            .await
-            .expect("get workbench catalog")
-            .catalog
-            .expect("catalog payload");
+        let catalog =
+            sigo_protocol::terminals::v1::WorkbenchServiceClient::new(client.rpc().clone())
+                .get_catalog(
+                    &sigo_protocol::terminals::v1::GetCatalogRequest {},
+                    sigo_rpc::RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("get workbench catalog")
+                .catalog
+                .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "seq-ring") {
                 target_ref = Some(TerminalReference {
-                    environment_id: catalog.environment_id.clone(),
-                    core_id: target.id.clone(),
-                    address: t.terminal_id.clone(),
+                    environment_id: catalog.environment_id.clone().into(),
+                    core_id: target.id.clone().into(),
+                    address: t.terminal_id.clone().into(),
                 });
                 break;
             }

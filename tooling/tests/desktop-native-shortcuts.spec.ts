@@ -42,26 +42,31 @@ const menuItemSchema = z.object({
 });
 
 const shortcutsSnapshotSchema = z.object({
-  preferencesJson: z.string(),
-  paletteOpen: z.boolean(),
-  settingsOpen: z.boolean(),
+  preferences: z.object({
+    version: z.literal(3),
+    host: z.literal("desktop"),
+    platform: z.string(),
+    autoCopy: z.boolean(),
+    bindings: z.array(z.unknown()),
+  }),
+  palette: z.object({ open: z.boolean(), actionsOpen: z.boolean() }),
+  dialogs: z.object({
+    settingsOpen: z.boolean(),
+    scratchOpen: z.boolean(),
+    newTerminalDialogOpen: z.boolean(),
+  }),
   settingsSection: z.string(),
-  scratchOpen: z.boolean(),
-  newTerminalDialogOpen: z.boolean(),
   newTerminalTargetSpaceId: z.string(),
-  diagnosticOpen: z.boolean(),
-  diagnosticFocused: z.boolean(),
+  diagnostic: z.object({ open: z.boolean(), focused: z.boolean(), lastExecutable: z.boolean() }),
   diagnosticContext: z.string(),
   diagnosticLastChord: z.string(),
   diagnosticLastOwner: z.string(),
   diagnosticLastAction: z.string(),
-  diagnosticLastExecutable: z.boolean(),
   menuGeneration: z.number(),
   menuTargetSpaceId: z.string(),
   keymapRevision: z.number(),
   menuItems: z.array(menuItemSchema),
   registeredBindings: z.array(registeredBindingSchema),
-  revision: z.number(),
 });
 
 const keyDispatchOutcomeSchema = z.object({
@@ -329,7 +334,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       expectedSpaceId: oldSpaceId,
     });
     expect(staleNewTerminal.outcome).toBe("stale");
-    expect((await getShortcutsSnapshot(session)).newTerminalDialogOpen).toBe(false);
+    expect((await getShortcutsSnapshot(session)).dialogs.newTerminalDialogOpen).toBe(false);
 
     const freshMenuGen = (await getShortcutsSnapshot(session)).menuGeneration;
     const freshNewTerminal = await invokeMenuItem(session, {
@@ -339,7 +344,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(freshNewTerminal.outcome).toBe("executed");
     const withDialog = await getShortcutsSnapshot(session);
-    expect(withDialog.newTerminalDialogOpen).toBe(true);
+    expect(withDialog.dialogs.newTerminalDialogOpen).toBe(true);
     expect(withDialog.newTerminalTargetSpaceId).toBe(afterSpaceLayout.activeSpaceId);
     await session.client.call("shortcuts.closeNewTerminalDialog");
 
@@ -379,7 +384,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
 
     // Old default `Cmd+J` no longer toggles Scratch.
     await dispatchShortcutKey(session, { key: "j", code: "KeyJ", meta: true, focus: "workbench" });
-    expect((await getShortcutsSnapshot(session)).scratchOpen).toBe(false);
+    expect((await getShortcutsSnapshot(session)).dialogs.scratchOpen).toBe(false);
 
     // Rebound `Ctrl+Shift+Y` toggles Scratch on and off without disturbing main PTY grid/winches.
     const scratchOn = await dispatchShortcutKey(session, {
@@ -390,7 +395,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       focus: "terminal",
     });
     expect(scratchOn.action).toBe("toggle-scratch");
-    expect(scratchOn.snapshot.scratchOpen).toBe(true);
+    expect(scratchOn.snapshot.dialogs.scratchOpen).toBe(true);
     const [probeWhileScratch] = await waitForStablePaneGrids(session.client, mainPane);
     expect(probeWhileScratch!.grid).toEqual(probeBeforeScratch!.grid);
     expect(probeWhileScratch!.winches ?? 0).toBe(probeBeforeScratch!.winches ?? 0);
@@ -402,7 +407,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       shift: true,
       focus: "terminal",
     });
-    expect(scratchOff.snapshot.scratchOpen).toBe(false);
+    expect(scratchOff.snapshot.dialogs.scratchOpen).toBe(false);
     const [probeAfterScratch] = await waitForStablePaneGrids(session.client, mainPane);
     expect(probeAfterScratch!.grid).toEqual(probeBeforeScratch!.grid);
     expect(probeAfterScratch!.winches ?? 0).toBe(probeBeforeScratch!.winches ?? 0);
@@ -631,7 +636,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
           return {
             sidebar: s.menuItems.find((m) => m.id === "toggle-sidebar")?.shortcutLabel,
             palette: s.menuItems.find((m) => m.id === "command-palette")?.shortcutLabel,
-            prefs: JSON.parse(s.preferencesJson),
+            prefs: s.preferences,
           };
         },
         { timeout: 10_000 },

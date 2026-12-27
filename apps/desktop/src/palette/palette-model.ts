@@ -23,7 +23,14 @@ import {
   type EffectiveShortcutBindings,
   type ShortcutId,
 } from "@sigo/keymap";
-import type { LayoutShellSnapshot, PaletteWebResultItemVm } from "sigo-native";
+import type {
+  LayoutShellSnapshot,
+  PaletteWebResultItemVm,
+  PaletteQuery,
+  PaletteScopeInput,
+  PaletteCommandEntry,
+  PaletteTabEntry,
+} from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {
@@ -45,7 +52,6 @@ import {
   togglePaletteFavorite,
 } from "./palette-registry.ts";
 import {
-  paletteQueryResultSchema,
   type PaletteListEntry,
   type PaletteQueryResultVm,
   type PaletteResultGroupVm,
@@ -81,34 +87,6 @@ export {
   type ScopeStack,
 };
 
-interface RustCommandInput {
-  readonly id: string;
-  readonly kind: "command" | "settings-page";
-  readonly title: string;
-  readonly subtitle: string;
-  readonly searchTerms: readonly string[];
-  readonly shortcut: string | null;
-  /** What the row needs before it can run; `null` when it can. */
-  readonly unavailableReason: string | null;
-  readonly targetId: string;
-}
-
-interface RustInsideTabInput {
-  readonly tabId: string;
-  readonly name: string;
-  readonly shortcut: string | null;
-  readonly available: boolean;
-  readonly panes: readonly {
-    readonly terminalId: string;
-    readonly paneId: string | null;
-    readonly title: string;
-    readonly subtitle: string;
-    readonly agentState: string | null;
-    readonly programKey: string | null;
-    readonly isAgent: boolean;
-  }[];
-}
-
 function shortcutLabelsByAction(
   effective: EffectiveShortcutBindings,
 ): ReadonlyMap<ShortcutId, readonly string[]> {
@@ -126,9 +104,9 @@ export function buildRustCommandInputs(
   context: DesktopCommandContext,
   effective: EffectiveShortcutBindings,
   signedIn: boolean,
-): readonly RustCommandInput[] {
+): PaletteCommandEntry[] {
   const shortcuts = shortcutLabelsByAction(effective);
-  const commands: RustCommandInput[] = [];
+  const commands: PaletteCommandEntry[] = [];
   for (const action of DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
     const title = desktopCommandTitle(action, context);
@@ -151,7 +129,7 @@ export function buildRustCommandInputs(
       kind: "settings-page",
       title: item.title,
       subtitle: item.subtitle ?? "Settings",
-      searchTerms: item.searchTerms ?? ["Settings"],
+      searchTerms: [...(item.searchTerms ?? ["Settings"])],
       shortcut: null,
       unavailableReason: null,
       targetId: item.ref.pageId,
@@ -164,7 +142,7 @@ export function buildRustInsideTabs(
   layout: LayoutShellSnapshot | undefined,
   effective: EffectiveShortcutBindings,
   spaceId: string,
-): readonly RustInsideTabInput[] {
+): PaletteTabEntry[] {
   if (!layout || layout.activeSpaceId !== spaceId) return [];
   const shortcuts = shortcutLabelsByAction(effective);
   return layout.tabs.map((tab, index) => {
@@ -189,7 +167,7 @@ export function buildRustInsideTabs(
   });
 }
 
-function encodeRustScopeStack(stack: ScopeStack): readonly Record<string, string>[] {
+function encodeRustScopeStack(stack: ScopeStack): PaletteScopeInput[] {
   return stack.map((scope) => {
     if (scope.kind === "items") {
       return { kind: scope.itemKind === "space" ? "spaces" : "commands" };
@@ -199,7 +177,7 @@ function encodeRustScopeStack(stack: ScopeStack): readonly Record<string, string
   });
 }
 
-export function buildPaletteQueryRequestJson(params: {
+export function buildPaletteQueryRequest(params: {
   readonly query: string;
   readonly stack: ScopeStack;
   readonly actionsOpen: boolean;
@@ -213,8 +191,10 @@ export function buildPaletteQueryRequestJson(params: {
   readonly webResults: readonly PaletteWebResultItemVm[];
   /** Rows of what the person looks at now. */
   readonly currentIds: readonly string[];
+  /** The one computer to search, or `null` for all of them. */
+  readonly rangeEnvironmentId: string | null;
   readonly signedIn: boolean;
-}): string {
+}): PaletteQuery {
   const { layout } = params.context;
   const topScope = params.stack.at(-1);
   const insideSpaceId =
@@ -230,31 +210,22 @@ export function buildPaletteQueryRequestJson(params: {
     params.webResults,
   );
 
-  return JSON.stringify({
+  return {
     query: params.query,
     scopeStack: encodeRustScopeStack(params.stack),
     activeSpaceId: layout?.activeSpaceId || null,
     activeEnvironmentId: layout?.environmentId || null,
     activeCoreId: layout?.coreId || null,
+    rangeEnvironmentId: params.rangeEnvironmentId,
     quickSwitchPhase: params.quickSwitchPhase,
     actionsOpen: params.actionsOpen,
     selectedId: params.selectedId || null,
-    recentIds,
-    currentIds: params.currentIds,
-    favoriteIds,
+    recentIds: [...recentIds],
+    currentIds: [...params.currentIds],
+    favoriteIds: [...favoriteIds],
     commands: buildRustCommandInputs(params.context, params.effective, params.signedIn),
     insideTabs: insideSpaceId ? buildRustInsideTabs(layout, params.effective, insideSpaceId) : [],
-  });
-}
-
-export function parsePaletteQueryResult(rawJson: string): PaletteQueryResultVm | null {
-  try {
-    const parsed: unknown = JSON.parse(rawJson);
-    const checked = paletteQueryResultSchema.safeParse(parsed);
-    return checked.success ? checked.data : null;
-  } catch {
-    return null;
-  }
+  };
 }
 
 export function flattenPaletteGroups(

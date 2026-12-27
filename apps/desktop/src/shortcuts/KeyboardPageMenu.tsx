@@ -5,6 +5,7 @@ import { pickSavePath } from "nsh/desktop";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
 import { Dialog, DialogBody, SettingsMenuButton, showAlertDialog } from "../ui/index.ts";
+import { desktopPreferences } from "./nsh-keymap.ts";
 import { previewKeyboardBackupImport } from "./shortcut-diagnostics.ts";
 import { ShortcutTestDialog } from "./ShortcutTestDialog.tsx";
 
@@ -29,7 +30,7 @@ async function importShortcuts() {
     const names = preview.conflictActions.map((id) => SHORTCUT_COMMAND_COPY[id][0]).join(", ");
     throw new Error(`These shortcuts in ${picked.name} share a key: ${names}.`);
   }
-  await SigoShortcuts.savePreferences(JSON.stringify(preview.preferences));
+  await SigoShortcuts.savePreferences(desktopPreferences(preview.preferences));
 }
 
 function attempt(title: string, step: () => Promise<unknown>) {

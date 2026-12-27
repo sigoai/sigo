@@ -3,20 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use serde_json::Value;
-use sigo_protocol::skills::v1::{
-    CascadeRevocationPreview, CascadeRevocationResult, DeleteSkillRequest, DeleteSkillResponse,
-    DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
-    ExecuteRevocationResponse, ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest,
-    ForkOfficialSkillResponse, GetSkillCatalogRequest, GetSkillCatalogResponse, GetSkillRequest,
-    GetSkillResponse, ImportSkillRequest, ImportSkillResponse, ListSkillVersionsRequest,
-    ListSkillVersionsResponse, ListSkillsRequest, ListSkillsResponse, PreviewRevocationRequest,
-    PreviewRevocationResponse, SaveSkillRequest, SaveSkillResponse, SkillBundle,
-    SkillCatalogSnapshot, SkillDetail, SkillReferenceFile, SkillSummary, SkillVersionRecord,
-    SkillsService, ToggleSkillRequest, ToggleSkillResponse,
+use crate::records::{
+    CascadeRevocationPreview, CascadeRevocationResult, SkillBundle, SkillCatalogSnapshot,
+    SkillDetail, SkillReferenceFile, SkillSummary, SkillVersion,
 };
-use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
-use sigo_types::id::{BotId, SkillId};
+use serde_json::Value;
+use sigo_types::id::{BotId, SkillId, SkillVersionId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 use uuid::Uuid;
@@ -39,8 +31,8 @@ use crate::store::{BotSkillBindingRow, CommitSkillVersionInput, SkillStore, Stor
 /// Turn-scoped taint lineage remembered when an untrusted skill is read or slash-invoked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnTaintLineage {
-    pub skill_id: String,
-    pub version_id: Option<String>,
+    pub skill_id: SkillId,
+    pub version_id: Option<SkillVersionId>,
     pub taint_source: Option<String>,
 }
 
@@ -60,6 +52,33 @@ pub struct ExecutedSkillTool {
     pub tainted_output: bool,
 }
 
+struct SkillDraft {
+    slug: String,
+    name: String,
+    description: String,
+    body: String,
+    references: Vec<SkillReferenceFile>,
+    user_authored_description: Option<bool>,
+    bot_id: Option<BotId>,
+}
+
+struct SkillImport {
+    slug: Option<String>,
+    name: Option<String>,
+    description: Option<String>,
+    skill_markdown: Option<String>,
+    references: Vec<SkillReferenceFile>,
+    directory_path: Option<String>,
+    source_label: Option<String>,
+    user_authored_description: Option<bool>,
+    bot_id: Option<BotId>,
+}
+
+struct SavedSkill {
+    detail: SkillDetail,
+    version: SkillVersion,
+}
+
 /// Shared state backing `sigo.skills.v1.SkillsService` inside `sigo-runtime`.
 #[derive(Clone)]
 pub struct SkillsServiceState {
@@ -68,11 +87,23 @@ pub struct SkillsServiceState {
     clock: Arc<dyn Clock>,
     activity: Arc<dyn ActivityPort>,
     runtime_events: Arc<dyn RuntimeEventSink>,
-    turn_taint_lineage: Arc<Mutex<HashMap<String, TurnTaintLineage>>>,
+    turn_taint_lineage: Arc<Mutex<HashMap<BotId, TurnTaintLineage>>>,
+}
+
+fn parse_id<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
+    value: &str,
+) -> Result<T, SkillError> {
+    Ok(value.parse()?)
+}
+
+fn optional_id<T: std::str::FromStr<Err = sigo_types::id::IdError>>(
+    value: Option<&str>,
+) -> Result<Option<T>, SkillError> {
+    value.filter(|id| !id.is_empty()).map(parse_id).transpose()
 }
 
 impl SkillsServiceState {
-    pub fn open(config: Config) -> Result<Self, SkillError> {
+    pub async fn open(config: Config) -> Result<Self, SkillError> {
         let store = SkillStore::open(config.sqlite);
         let files = SkillFileStore::new(config.state_dir.join("skills"));
         let state = Self {
@@ -83,7 +114,7 @@ impl SkillsServiceState {
             runtime_events: config.runtime_events,
             turn_taint_lineage: Arc::new(Mutex::new(HashMap::new())),
         };
-        state.sync_all_active_skills_to_disk();
+        state.sync_all_active_skills_to_disk().await;
         Ok(state)
     }
 
@@ -91,58 +122,55 @@ impl SkillsServiceState {
         self.clock.now().0
     }
 
-    fn bot_id(bot_id: &str) -> Option<BotId> {
-        BotId::try_from(bot_id.to_owned()).ok()
-    }
-
-    fn skill_id(skill_id: &str) -> Option<SkillId> {
-        SkillId::try_from(skill_id.to_owned()).ok()
-    }
-
-    pub fn sync_all_active_skills_to_disk(&self) {
-        if let Ok(rows) = self.store.list_skills() {
+    pub async fn sync_all_active_skills_to_disk(&self) {
+        if let Ok(rows) = self.store.list_skills().await {
             for row in rows {
-                let _ = self.sync_stored_skill_to_disk(&row);
+                let _ = self.sync_stored_skill_to_disk(&row).await;
             }
         }
     }
 
-    fn sync_stored_skill_to_disk(&self, row: &StoredSkillRow) -> Result<(), SkillError> {
+    async fn sync_stored_skill_to_disk(&self, row: &StoredSkillRow) -> Result<(), SkillError> {
         if !row.enabled {
-            return self.files.remove_synced_skill(&row.slug);
+            return self.files.remove_synced_skill(&row.slug).await;
         }
         let Some(ref version_id) = row.active_version_id else {
-            return self.files.remove_synced_skill(&row.slug);
+            return self.files.remove_synced_skill(&row.slug).await;
         };
-        let Some(version) = self.store.get_version_by_id(version_id)? else {
-            return self.files.remove_synced_skill(&row.slug);
+        let Some(version) = self.store.get_version_by_id(version_id).await? else {
+            return self.files.remove_synced_skill(&row.slug).await;
         };
-        if version.has_revoked_at {
-            return self.files.remove_synced_skill(&row.slug);
+        if version.revoked_at.is_some() {
+            return self.files.remove_synced_skill(&row.slug).await;
         }
         self.files
-            .sync_active_skill(&row.slug, &version.skill_markdown, &version.references)?;
+            .sync_active_skill(&row.slug, &version.skill_markdown, &version.references)
+            .await?;
         Ok(())
     }
 
     /// Binds the Official skill matching a Bot creation preset by reference without touching SOUL.md.
-    pub fn bind_preset_official_skill(&self, bot_id: &str, preset: &str) {
+    pub async fn bind_preset_official_skill(&self, bot_id: &BotId, preset: &str) {
         if let Some(def) = official_skill_for_preset(preset) {
             let _ = self
                 .store
-                .set_bot_binding(bot_id, def.id, true, self.now_ms());
+                .set_bot_binding(bot_id, def.id, true, self.now_ms())
+                .await;
         }
     }
 
     /// Removes Bot-scoped bindings and turn taint lineage when a Bot is deleted.
-    pub fn delete_bot_bindings(&self, bot_id: &str) {
+    pub async fn delete_bot_bindings(&self, bot_id: &BotId) {
         self.turn_taint_lineage.lock_unpoisoned().remove(bot_id);
-        let _ = self.store.delete_bot_bindings(bot_id);
+        let _ = self.store.delete_bot_bindings(bot_id).await;
     }
 
     /// Returns the compact `SkillCatalog` prompt section for `bot_id`, or `None` if empty.
-    pub fn prompt_section_for_bot(&self, bot_id: &str) -> Option<String> {
-        let catalog = self.get_skill_catalog(Some(bot_id), None, None).ok()?;
+    pub async fn prompt_section_for_bot(&self, bot_id: &BotId) -> Option<String> {
+        let catalog = self
+            .get_skill_catalog(Some(bot_id), None, None)
+            .await
+            .ok()?;
         if catalog.prompt_text.trim().is_empty() {
             None
         } else {
@@ -151,17 +179,18 @@ impl SkillsServiceState {
     }
 
     /// Preprocesses a fresh user message for leading `/<slug>` invocation and resets prior lineage.
-    pub fn preprocess_user_message(
+    pub async fn preprocess_user_message(
         &self,
-        bot_id: &str,
+        bot_id: &BotId,
         text: &str,
     ) -> Option<PreprocessedSkillMessage> {
         self.turn_taint_lineage.lock_unpoisoned().remove(bot_id);
         let invocation = parse_slash_skill_invocation(text)?;
         let detail = self
             .get_skill_detail(&invocation.slug, Some(bot_id), None)
+            .await
             .ok()??;
-        let summary = detail.summary.as_ref()?;
+        let summary = &detail.summary;
         if !summary.enabled || !summary.enabled_for_bot {
             return None;
         }
@@ -179,21 +208,18 @@ impl SkillsServiceState {
                 &detail.skill_markdown,
                 Some(&format!("skill:{}", summary.slug)),
             );
-            if let (Some(bot_id), Some(skill_id)) =
-                (Self::bot_id(bot_id), Self::skill_id(&summary.id))
-            {
-                self.runtime_events
-                    .on_event(SkillRuntimeEvent::UntrustedSkillRead {
-                        bot_id,
-                        skill_id,
-                        slug: summary.slug.clone(),
-                        taint_source: taint_source.clone(),
-                    });
-            }
+            let skill_id = summary.id.clone();
+            self.runtime_events
+                .on_event(SkillRuntimeEvent::UntrustedSkillRead {
+                    bot_id: bot_id.clone(),
+                    skill_id: skill_id.clone(),
+                    slug: summary.slug.clone(),
+                    taint_source: taint_source.clone(),
+                });
             self.turn_taint_lineage.lock_unpoisoned().insert(
                 bot_id.to_owned(),
                 TurnTaintLineage {
-                    skill_id: summary.id.clone(),
+                    skill_id,
                     version_id: summary.active_version_id.clone(),
                     taint_source: Some(taint_source.clone()),
                 },
@@ -217,20 +243,20 @@ impl SkillsServiceState {
         })
     }
 
-    fn to_stored_detail(
+    async fn to_stored_detail(
         &self,
         row: &StoredSkillRow,
         bot_bindings: Option<&HashMap<String, bool>>,
     ) -> Result<SkillDetail, SkillError> {
-        let versions = self.store.list_versions(&row.id)?;
+        let versions = self.store.list_versions(&row.id).await?;
         let active_version = row
             .active_version_id
-            .as_deref()
-            .and_then(|id| versions.iter().find(|v| v.id == id))
+            .as_ref()
+            .and_then(|id| versions.iter().find(|v| &v.id == id))
             .or_else(|| versions.first());
         let summary = to_stored_summary(row, &versions, bot_bindings);
         Ok(SkillDetail {
-            summary: Some(summary),
+            summary,
             skill_markdown: active_version
                 .map(|v| v.skill_markdown.clone())
                 .unwrap_or_default(),
@@ -242,10 +268,12 @@ impl SkillsServiceState {
     }
 }
 
+mod conversions;
 mod mutations;
+mod projection;
 mod queries;
 mod rpc;
 mod tools;
 
+use projection::to_stored_summary;
 pub use rpc::SkillsRpc;
-use rpc::to_stored_summary;

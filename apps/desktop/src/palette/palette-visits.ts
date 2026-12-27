@@ -23,7 +23,7 @@ export interface PlaceInput {
   readonly layout: LayoutShellSnapshot;
   readonly spaces: SidebarSpacesSliceVm;
   readonly webSurface: WebSurfaceSnapshot;
-  readonly settings: Pick<ShortcutsSnapshot, "settingsOpen" | "settingsSection">;
+  readonly settings: Pick<ShortcutsSnapshot, "dialogs" | "settingsSection">;
   readonly signedIn: boolean;
 }
 
@@ -72,7 +72,7 @@ export function itemsInFront(input: PlaceInput): ItemsInFront {
       ? refOf("terminal", terminal.terminalId, terminal.environmentId, terminal.coreId)
       : null,
     place: kind === "page" ? itemRefForRoute(webSurface.activeRoute) : space,
-    settings: settings.settingsOpen
+    settings: settings.dialogs.settingsOpen
       ? refOf("settings-page", normalizeDesktopSettingsSection(settings.settingsSection, signedIn))
       : null,
   };
@@ -121,12 +121,12 @@ export function frontKey({ terminal, place, settings }: ItemsInFront): string {
  * there is none. The Space goes in after its terminal, so it is the first of the two in Recent.
  */
 export function recordVisits(
-  memoryJson: string,
+  memoryInput: Parameters<typeof loadPaletteMemory>[0],
   before: ItemsInFront,
   now: ItemsInFront,
   at: number,
 ) {
-  const stored = loadPaletteMemory(memoryJson);
+  const stored = loadPaletteMemory(memoryInput);
   let memory = stored;
   for (const channel of ["terminal", "place", "settings"] as const) {
     const ref = now[channel];

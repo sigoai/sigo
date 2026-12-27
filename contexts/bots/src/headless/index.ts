@@ -18,6 +18,7 @@ export {
   useEnvironmentBot,
   useListedBot,
   type AccountBotQueries,
+  type AccountLocalTask,
   type BotListStatus,
 } from "./use-account-bots.ts";
 export {
@@ -46,4 +47,33 @@ export {
   type FreshStartProblem,
   type FreshStartWait,
 } from "./fresh-start.ts";
+export {
+  localTasksQueryOptions,
+  useLocalTaskCards,
+  useReviewDiff,
+  type LocalTaskCards,
+  type LocalTaskReach,
+  type ReviewDiff,
+} from "./use-local-task-cards.ts";
+export {
+  resultChanges,
+  type LivePreviewTarget,
+  type LocalTaskAnswer,
+  type LocalTaskCard,
+  type ReviewChangesRef,
+} from "./local-task-cards.ts";
+export { useRequestSteps, type RequestSteps } from "./use-request-steps.ts";
+export type { DecideLocalTask } from "./local-task-answers.ts";
+export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";
+export {
+  lendProposalsQueryOptions,
+  useLendCards,
+  useLendDialog,
+  useTakeBack,
+  type LendCard,
+  type LendCards,
+  type LendDialogState,
+  type LendingTarget,
+  type SaveTaskResult,
+} from "./use-lending.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

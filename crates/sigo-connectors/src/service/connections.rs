@@ -1,117 +1,98 @@
 //! Connection list, pasted tokens, and grant handlers.
 
+use std::sync::Arc;
+
+use sigo_types::id::{BotId, ConnectionId, ConnectorId, EnvironmentId};
+
 use super::sign_in::sign_in_failed;
 use super::{
-    AddedServerLimit, CatalogEntry, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    ConnectionGrant, ConnectionKind, ConnectionView, ConnectorsServiceState, ExternalAccount,
-    GrantLevel, ListConnectorsRequest, ListConnectorsResponse, McpListing, SecretString,
-    SetConnectionGrantRequest, SetConnectionGrantResponse, SetGrantInput, SignInGrant,
-    SignInRequest, SignedInConnection, StatusCode, StoredConnectionSecret, Trailer, Value,
-    check_level_of_kind, codes, connection_not_found, internal_err, invalid_request, is_valid_id,
-    json, map_http_err, parse_level,
+    CatalogEntry, Connected, ConnectionKind, ConnectorsError, ConnectorsServiceState,
+    ExternalAccount, GrantLevel, McpListing, SecretString, SetGrantInput, SignInGrant,
+    SignInRequest, SignedInConnection, StoredConnection, StoredConnectionSecret, StoredGrant,
+    Value, check_level_of_kind, invalid_request, json,
 };
 use crate::catalog::AccountTool;
+use crate::config::AddedServerPlan;
 use crate::http::McpToolResult;
 
-/// What the owner asks for, checked, when a sign-in to a catalog service starts.
-pub(super) fn sign_in_request(
-    connector_id: String,
-    bot_id: Option<String>,
-    grant_level: Option<&str>,
-    reconnect: Option<String>,
-) -> Result<SignInRequest, Trailer> {
-    if bot_id.as_deref().is_some_and(|id| !is_valid_id(id)) {
-        return Err(invalid_request("Invalid botId."));
-    }
-    Ok(SignInRequest {
-        connector_id,
-        bot_id,
-        grant_level: grant_level.map(parse_level).transpose()?,
-        reconnect,
-    })
+pub(crate) struct ConnectToken {
+    pub request: SignInRequest,
+    pub token: SecretString,
+}
+
+pub(crate) struct GrantChange {
+    pub bot_id: BotId,
+    pub connection_id: ConnectionId,
+    pub level: GrantLevel,
+}
+
+pub(crate) struct ConnectorList {
+    pub environment_id: EnvironmentId,
+    pub catalog: Arc<[CatalogEntry]>,
+    pub connections: Vec<StoredConnection>,
+    pub grants: Vec<StoredGrant>,
+    /// The plan of the owner, when it sets a limit, and how many servers the owner added.
+    pub added_servers: Option<(AddedServerPlan, u32)>,
 }
 
 /// Longest account name kept from a service.
 const MAX_ACCOUNT_CHARS: usize = 200;
 
 impl ConnectorsServiceState {
-    pub fn list_connectors(
+    pub(crate) async fn list_connectors(
         &self,
-        req: &ListConnectorsRequest,
-    ) -> Result<ListConnectorsResponse, Trailer> {
-        if let Some(ref bot_id) = req.bot_id
-            && !is_valid_id(bot_id)
-        {
-            return Err(invalid_request("Invalid botId."));
-        }
+        bot_id: Option<BotId>,
+    ) -> Result<ConnectorList, ConnectorsError> {
         // Quarantine any newly corrupted credentials lazily so `list` immediately surfaces
         // `reauth_required` without affecting healthy connectors.
         let _ = self
             .store
-            .quarantine_unreadable_connections(self.clock.now().0);
-        let connections = self.store.list_connections().map_err(internal_err)?;
-        let grants = self
-            .store
-            .list_grants(req.bot_id.as_deref())
-            .map_err(internal_err)?;
-        let added_server_limit = match self.plan.added_servers() {
-            Some(plan) => Some(AddedServerLimit {
-                plan: plan.name,
-                servers: plan.servers,
-                used: self.store.count_added_servers().map_err(internal_err)?,
-            }),
+            .quarantine_unreadable_connections(self.clock.now().0)
+            .await;
+        let connections = self.store.list_connections().await?;
+        let grants = self.store.list_grants(bot_id.as_ref()).await?;
+        let added_servers = match self.plan.added_servers().await {
+            Some(plan) => Some((plan, self.store.count_added_servers().await?)),
             None => None,
         };
-        Ok(ListConnectorsResponse {
-            environment_id: self.store.environment_id().to_owned(),
-            catalog: self.catalog.iter().map(Into::into).collect(),
+        Ok(ConnectorList {
+            environment_id: self.store.environment_id().clone(),
+            catalog: Arc::clone(&self.catalog),
             connections,
             grants,
-            added_server_limit,
+            added_servers,
         })
     }
 
     pub(super) fn require_catalog_entry(
         &self,
-        connector_id: &str,
-    ) -> Result<&CatalogEntry, Trailer> {
-        self.catalog_entry(connector_id)
+        connector_id: &ConnectorId,
+    ) -> Result<&CatalogEntry, ConnectorsError> {
+        self.catalog_entry(connector_id.as_str())
             .ok_or_else(|| invalid_request(format!("Unknown connector \"{connector_id}\".")))
     }
 
-    pub async fn connect_with_token(
+    pub(crate) async fn connect_with_token(
         &self,
-        req: ConnectConnectorTokenRequest,
-    ) -> Result<ConnectConnectorTokenResponse, Trailer> {
-        let entry = self.require_catalog_entry(&req.connector_id)?;
+        req: ConnectToken,
+    ) -> Result<Connected, ConnectorsError> {
+        let ConnectToken { request, token } = req;
+        let entry = self.require_catalog_entry(&request.connector_id)?;
         if !entry.accepts_token() {
             return Err(invalid_request(format!(
                 "{} does not take an API token.",
                 entry.name
             )));
         }
-        let token = SecretString::new(req.token.trim().to_owned());
         if !(1..=4096).contains(&token.expose_secret().len()) {
             return Err(invalid_request("Token must be 1..=4096 characters."));
         }
-        let request = sign_in_request(
-            req.connector_id,
-            req.bot_id,
-            req.grant_level.as_deref(),
-            req.reconnect_connection_id,
-        )?;
         let secret = StoredConnectionSecret {
             access_token: Some(token),
             token_type: Some("Bearer".to_owned()),
             ..Default::default()
         };
-        let (connection, grant) = self
-            .save_sign_in(entry, request, secret, Vec::new())
-            .await?;
-        Ok(ConnectConnectorTokenResponse {
-            connection: Some(connection),
-            grant,
-        })
+        self.save_sign_in(entry, request, secret, Vec::new()).await
     }
 
     /// Proves a new credential of a catalog service and saves the connection that it makes or
@@ -122,17 +103,13 @@ impl ConnectorsServiceState {
         request: SignInRequest,
         secret: StoredConnectionSecret,
         scopes: Vec<String>,
-    ) -> Result<(ConnectionView, Option<ConnectionGrant>), Trailer> {
+    ) -> Result<Connected, ConnectorsError> {
         // Listing the tools is what proves that the server takes the token.
         let token = secret
             .token()
             .map(SecretString::expose_secret)
             .unwrap_or_default();
-        let listing = self
-            .http
-            .list_tools(&entry.server_url, Some(token))
-            .await
-            .map_err(map_http_err)?;
+        let listing = self.http.list_tools(&entry.server_url, Some(token)).await?;
         let account = self.read_account(entry, token, &listing).await?;
         if let Some(ref connection_id) = request.reconnect {
             self.require_same_account(entry, connection_id, account.as_ref())
@@ -141,7 +118,7 @@ impl ConnectorsServiceState {
 
         let input = SignedInConnection {
             reconnect: request.reconnect,
-            connector_id: entry.id.to_owned(),
+            connector_id: entry.id.clone(),
             kind: ConnectionKind::Catalog,
             display_name: account.as_ref().map_or_else(
                 || entry.name.to_owned(),
@@ -159,7 +136,8 @@ impl ConnectorsServiceState {
             default_level: GrantLevel::Write,
         });
         let saved = self
-            .on_store(move |store| store.save_catalog_connection(input, listing.tools, grant))
+            .store
+            .save_catalog_connection(input, listing.tools, grant)
             .await?;
         self.notify_changed();
         Ok(saved)
@@ -173,7 +151,7 @@ impl ConnectorsServiceState {
         entry: &CatalogEntry,
         token: &str,
         listing: &McpListing,
-    ) -> Result<Option<ExternalAccount>, Trailer> {
+    ) -> Result<Option<ExternalAccount>, ConnectorsError> {
         let Some(account) = entry
             .account
             .filter(|account| listing.tools.iter().any(|tool| tool.name == account.tool))
@@ -185,7 +163,7 @@ impl ConnectorsServiceState {
             .call_tool(
                 &entry.server_url,
                 Some(token),
-                listing.session_id.as_deref(),
+                listing.session_id.as_ref(),
                 account.tool,
                 &json!({}),
             )
@@ -203,69 +181,52 @@ impl ConnectorsServiceState {
     pub(super) async fn require_connection_of(
         &self,
         entry: &CatalogEntry,
-        connection_id: &str,
-    ) -> Result<ConnectionView, Trailer> {
-        let id = connection_id.to_owned();
-        self.on_store(move |store| store.get_connection(&id))
+        connection_id: &ConnectionId,
+    ) -> Result<StoredConnection, ConnectorsError> {
+        self.store
+            .get_connection(connection_id)
             .await?
             .filter(|connection| connection.connector_id == entry.id)
-            .ok_or_else(|| connection_not_found(connection_id))
+            .ok_or_else(|| ConnectorsError::ConnectionNotFound(connection_id.clone()))
     }
 
     /// Signing in again keeps every Bot's grant, so it must not swap the account under them.
     async fn require_same_account(
         &self,
         entry: &CatalogEntry,
-        connection_id: &str,
+        connection_id: &ConnectionId,
         account: Option<&ExternalAccount>,
-    ) -> Result<(), Trailer> {
+    ) -> Result<(), ConnectorsError> {
         let connection = self.require_connection_of(entry, connection_id).await?;
         match account {
             Some(account)
-                if !connection.external_account_id.is_empty()
-                    && connection.external_account_id != account.id =>
+                if connection
+                    .external_account_id
+                    .as_ref()
+                    .is_some_and(|known| *known != account.id) =>
             {
-                Err(Trailer::error(
-                    StatusCode::FailedPrecondition,
-                    codes::ACCOUNT_MISMATCH,
-                    format!(
-                        "You signed in as {}, but this connection is for {}. Sign in as {} to repair it.",
-                        account.label,
-                        connection.external_account_label,
-                        connection.external_account_label
-                    ),
-                ))
+                Err(ConnectorsError::AccountMismatch {
+                    signed_in: account.label.clone(),
+                    expected: connection.external_account_label,
+                })
             }
             _ => Ok(()),
         }
     }
 
-    pub fn set_grant(
-        &self,
-        req: SetConnectionGrantRequest,
-    ) -> Result<SetConnectionGrantResponse, Trailer> {
-        if !is_valid_id(&req.bot_id) || !is_valid_id(&req.connection_id) {
-            return Err(invalid_request("Invalid grant request."));
-        }
-        let level = parse_level(&req.level)?;
-        let Some(connection) = self
-            .store
-            .get_connection(&req.connection_id)
-            .map_err(internal_err)?
-        else {
-            return Err(connection_not_found(&req.connection_id));
-        };
-        check_level_of_kind(&connection.kind, level)?;
+    pub(crate) async fn set_grant(&self, req: GrantChange) -> Result<StoredGrant, ConnectorsError> {
+        let connection = self.require_connection(&req.connection_id).await?;
+        check_level_of_kind(&connection.kind, req.level)?;
         let grant = self
             .store
             .set_grant(SetGrantInput {
                 bot_id: req.bot_id,
                 connection_id: req.connection_id,
-                level,
+                level: req.level,
                 now_ms: self.clock.now().0,
             })
-            .map_err(internal_err)?;
-        Ok(SetConnectionGrantResponse { grant: Some(grant) })
+            .await?;
+        Ok(grant)
     }
 }
 
@@ -288,7 +249,9 @@ fn account_in(
         _ => None,
     };
     Some(ExternalAccount {
-        id: format!("{}:{}", entry.id, text(account.id_field)?),
+        id: format!("{}:{}", entry.id, text(account.id_field)?)
+            .parse()
+            .ok()?,
         label: text(account.label_field)?,
     })
 }

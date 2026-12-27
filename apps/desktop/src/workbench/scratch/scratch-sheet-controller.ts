@@ -1,6 +1,7 @@
 import { type Accessor, createAnimatedValue, signal } from "nsh";
-import { type ScratchSnapshot, type ShellSnapshot, SigoScratch } from "sigo-native";
+import { type ScratchSnapshot, SigoScratch } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import {
   createScratchSheetActions,
@@ -25,7 +26,7 @@ export type { ScratchSheetActionOverrides } from "./scratch-sheet-actions.ts";
 
 export interface ScratchSheetProps {
   readonly scratch: Accessor<ScratchSnapshot>;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly theme?: string;
   readonly sidebarCollapsed?: Accessor<boolean>;
   readonly coreLost?: Accessor<boolean>;

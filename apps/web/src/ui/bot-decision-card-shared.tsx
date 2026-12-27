@@ -1,13 +1,9 @@
-import {
-  isTurnErrorCard,
-  type BotDecisionCardView,
-  type ErrorDecisionPayload,
-} from "@sigo/bots/contract";
+import { type BotDecisionCardView, type ErrorDecisionPayload } from "@sigo/bots/contract";
 import { AlertTriangle, HelpCircle, Package, ShieldAlert, SlidersHorizontal } from "lucide-react";
 
 import { cn } from "./lib/utils.ts";
 
-export type InlineComposeMode = "reply" | "decline" | "retry_direction" | "request_changes" | null;
+export type InlineComposeMode = "reply" | "decline" | null;
 
 export function visualStateOf(
   card: BotDecisionCardView,
@@ -39,7 +35,7 @@ export function kindMetaOf(
     case "delivery":
       return { label: "To review", toneClass: "text-status-attention" };
     case "error":
-      return { label: isTurnErrorCard(card) ? "Error" : "Failed", toneClass: "text-danger" };
+      return { label: "Failed", toneClass: "text-danger" };
     case "setting":
       return { label: "Setting", toneClass: "text-fg-muted" };
   }
@@ -84,6 +80,7 @@ export function TurnErrorBody({
         <p className="m-0 text-label text-fg-subtle">
           {botName} does not rerun it on its own, because it may have already run tools.
           {payload.retryItemId !== undefined && " Retry sends it again."}
+          {payload.retryTurnId !== undefined && " Retry runs it again."}
         </p>
       </>
     );

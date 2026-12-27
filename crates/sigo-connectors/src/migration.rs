@@ -2,12 +2,12 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use sigo_store::StoreError;
+use sigo_store::{StoreError, row_id};
+use sigo_types::id::{BotId, ConnectionId, ConnectorId, EnvironmentId, ExternalAccountId};
 use sigo_types::time::UnixMs;
-use uuid::Uuid;
 
 use crate::policy::GrantLevel;
-use crate::store::{SetGrantInput, upsert_grant_tx};
+use crate::store::{SetGrantInput, new_connection_id, row_account_id, upsert_grant_tx};
 
 /// Where a connection's server comes from. The aliases are the names in bundles written before
 /// version 3.
@@ -38,19 +38,44 @@ impl ConnectionKind {
     }
 }
 
-/// Services of older bundles that are connectors no more (ADR-0107).
+/// Services of older bundles that are connectors no more (ADR-0110).
 const RETIRED_CONNECTORS: &[&str] = &["slack"];
 
 /// Serialized connector grant record inside a Bot migration bundle.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorMigrationGrant {
-    pub connection_id: String,
-    pub connector_id: String,
+    pub connection_id: ConnectionId,
+    pub connector_id: ConnectorId,
     pub kind: ConnectionKind,
-    pub external_account_id: String,
+    /// Written as an empty string while nobody knows whose account it is.
+    #[serde(with = "account_or_empty")]
+    pub external_account_id: Option<ExternalAccountId>,
     pub external_account_label: String,
     pub level: String,
+}
+
+mod account_or_empty {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use sigo_types::id::ExternalAccountId;
+
+    #[expect(clippy::ref_option, reason = "the signature that serde calls")]
+    pub(super) fn serialize<S: Serializer>(
+        id: &Option<ExternalAccountId>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(id.as_ref().map_or("", ExternalAccountId::as_str))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ExternalAccountId>, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        raw.parse().map(Some).map_err(D::Error::custom)
+    }
 }
 
 fn table_exists(conn: &Connection, table_name: &str) -> bool {
@@ -62,15 +87,9 @@ fn table_exists(conn: &Connection, table_name: &str) -> bool {
     .unwrap_or(false)
 }
 
-fn short_hex_12() -> String {
-    let mut buf = Uuid::encode_buffer();
-    let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
-    hex[..12].to_owned()
-}
-
 pub(crate) fn export_bot_grants(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<Vec<ConnectorMigrationGrant>, StoreError> {
     if !table_exists(conn, "conn_grants") || !table_exists(conn, "conn_connections") {
         return Ok(Vec::new());
@@ -83,16 +102,16 @@ pub(crate) fn export_bot_grants(
          WHERE g.bot_id = ?1
          ORDER BY g.connection_id ASC",
     )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
+    let rows = stmt.query_map(params![bot_id.as_str()], |row| {
         Ok(ConnectorMigrationGrant {
-            connection_id: row.get(0)?,
-            connector_id: row.get(1)?,
+            connection_id: row_id(row, 0)?,
+            connector_id: row_id(row, 1)?,
             kind: if row.get_ref(2)?.as_str()? == ConnectionKind::Catalog.as_str() {
                 ConnectionKind::Catalog
             } else {
                 ConnectionKind::OwnerAdded
             },
-            external_account_id: row.get(3)?,
+            external_account_id: row_account_id(row, 3)?,
             external_account_label: row.get(4)?,
             level: row.get(5)?,
         })
@@ -106,8 +125,8 @@ pub(crate) fn export_bot_grants(
 
 pub(crate) fn import_bot_grants(
     conn: &Connection,
-    env_id: &str,
-    bot_id: &str,
+    env_id: &EnvironmentId,
+    bot_id: &BotId,
     grants: &[ConnectorMigrationGrant],
     timestamp: UnixMs,
 ) -> Result<(), StoreError> {
@@ -128,7 +147,11 @@ pub(crate) fn import_bot_grants(
             ))
         })?;
         // Two sign-ins whose account nobody knows are not known to be the same one.
-        let existing: Option<String> = conn
+        let account_id = record
+            .external_account_id
+            .as_ref()
+            .map(ExternalAccountId::as_str);
+        let existing: Option<ConnectionId> = conn
             .query_row(
                 "SELECT id FROM conn_connections
                  WHERE environment_id = ?1 AND connector_id = ?2 AND kind = ?3
@@ -136,12 +159,12 @@ pub(crate) fn import_bot_grants(
                  ORDER BY status = 'active' DESC, updated_at DESC
                  LIMIT 1",
                 params![
-                    env_id,
-                    record.connector_id,
+                    env_id.as_str(),
+                    record.connector_id.as_str(),
                     record.kind.as_str(),
-                    record.external_account_id
+                    account_id
                 ],
-                |r| r.get(0),
+                |r| row_id(r, 0),
             )
             .optional()?;
 
@@ -166,19 +189,23 @@ pub(crate) fn import_bot_grants(
 
 fn insert_placeholder(
     conn: &Connection,
-    env_id: &str,
+    env_id: &EnvironmentId,
     record: &ConnectorMigrationGrant,
     timestamp: i64,
-) -> Result<String, StoreError> {
-    let id = format!("conn_{}", short_hex_12());
+) -> Result<ConnectionId, StoreError> {
+    let id = new_connection_id()?;
+    let account_id = record
+        .external_account_id
+        .as_ref()
+        .map(ExternalAccountId::as_str)
+        .unwrap_or_default();
     let display_name = if record.external_account_label.is_empty() {
-        &record.connector_id
+        record.connector_id.as_str()
     } else {
         &record.external_account_label
     };
     // The account of a server that the owner added is its address.
-    let server_url =
-        (record.kind == ConnectionKind::OwnerAdded).then_some(&record.external_account_id);
+    let server_url = (record.kind == ConnectionKind::OwnerAdded).then_some(account_id);
     conn.execute(
         "INSERT INTO conn_connections (
             id, environment_id, connector_id, kind, display_name,
@@ -189,12 +216,12 @@ fn insert_placeholder(
             'Re-authorize this service on this computer to resume access.', ?9, ?9
          )",
         params![
-            id,
-            env_id,
-            record.connector_id,
+            id.as_str(),
+            env_id.as_str(),
+            record.connector_id.as_str(),
             record.kind.as_str(),
             display_name,
-            record.external_account_id,
+            account_id,
             record.external_account_label,
             server_url,
             timestamp,

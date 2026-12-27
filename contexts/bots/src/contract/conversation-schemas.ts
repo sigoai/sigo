@@ -19,7 +19,6 @@ export type BotConversationItem =
       readonly text: string;
       readonly steered?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
-      readonly replyToTaskNumber?: number | undefined;
       readonly replyToTitle?: string | undefined;
       readonly createdAt: number;
     }
@@ -59,8 +58,6 @@ export type BotConversationItem =
       readonly botId: string;
       readonly seq: number;
       readonly cardId: string;
-      readonly taskId?: string | undefined;
-      readonly taskNumber?: number | undefined;
       readonly createdAt: number;
     };
 
@@ -76,7 +73,6 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       text: z.string(),
       steered: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
-      replyToTaskNumber: z.number().int().positive().optional(),
       replyToTitle: z.string().max(200).optional(),
       createdAt: z.number().int(),
     }),
@@ -116,8 +112,6 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       botId: botIdSchema,
       seq: z.number().int().positive(),
       cardId: z.string().min(1).max(128),
-      taskId: z.string().min(1).max(128).optional(),
-      taskNumber: z.number().int().positive().optional(),
       createdAt: z.number().int(),
     }),
   ],

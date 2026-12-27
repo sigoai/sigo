@@ -96,7 +96,7 @@ test("prints the namespace, version, expected, actual and a command to copy", ()
 test("names the other data that the reset of a shared database deletes", () => {
   const text = renderMigrationDrift([bots], persistent);
   expect(text).toContain("/repo/.scratch/dev/state/bots.sqlite");
-  for (const namespace of ["connectors", "model-access", "routines", "skills"])
+  for (const namespace of ["connectors", "model-access", "routines", "skills", "tasks"])
     expect(text).toContain(namespace);
 });
 
