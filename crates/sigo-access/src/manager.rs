@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_channel::limits::POINT_SIZE;
-use sigo_service_client::environments::EnvironmentLinkStatusRequest;
+use sigo_service_client::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::id::DeviceId;
+use sigo_types::id::{AccountId, DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
 use tokio::sync::{broadcast, watch as tokio_watch};
@@ -126,12 +126,13 @@ impl AccessManager {
     }
 
     /// Returns currently trusted device IDs from `access.sqlite` without creating the database.
-    pub fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.store
-            .list_devices()
-            .into_iter()
-            .map(|device| device.id)
-            .collect()
+    pub async fn trusted_device_ids(&self) -> Vec<DeviceId> {
+        let store = self.store.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            store.list_devices().into_iter().map(|d| d.id).collect()
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Returns currently trusted devices from `access.sqlite` without creating the database.
@@ -141,6 +142,29 @@ impl AccessManager {
 
     pub fn is_trusted(&self, device_id: &DeviceId) -> bool {
         self.store.is_trusted(device_id)
+    }
+
+    pub async fn is_trusted_async(&self, device_id: &DeviceId) -> bool {
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        sigo_store::store::run_sqlite_async(move || store.is_trusted(&device_id))
+            .await
+            .unwrap_or(false)
+    }
+
+    pub async fn device_name(&self, device_id: &DeviceId) -> Option<String> {
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            store
+                .list_devices()
+                .into_iter()
+                .find(|d| d.id == device_id)?
+                .name
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Subscribes a live session or stream for `device_id` to immediate revocation notifications.
@@ -158,6 +182,15 @@ impl AccessManager {
         guard
     }
 
+    pub async fn watch_device_async(
+        &self,
+        device_id: &DeviceId,
+    ) -> Result<DeviceSessionWatch, AccessError> {
+        let access = self.clone();
+        let device_id = device_id.clone();
+        Ok(sigo_store::store::run_sqlite_async(move || access.watch_device(&device_id)).await?)
+    }
+
     pub fn online_device_ids(&self) -> HashSet<DeviceId> {
         self.watch.online_device_ids()
     }
@@ -167,41 +200,56 @@ impl AccessManager {
     }
 
     /// Enrollment timestamp for a trusted device row (`None` if no row exists).
-    pub fn device_enrollment(&self, device_id: &DeviceId) -> Option<Option<UnixMs>> {
-        self.store.device_enrollment(device_id).map(|stamp| stamp.0)
+    pub async fn device_enrollment(&self, device_id: &DeviceId) -> Option<Option<UnixMs>> {
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            store.device_enrollment(&device_id).map(|stamp| stamp.0)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     /// Issues a fresh single-use Add-device code for this Environment.
-    pub fn issue_add_device_code(&self) -> Result<IssuedAddDeviceCode, AccessError> {
-        self.store.issue_ticket(self.current_ticket_link().as_ref())
+    pub async fn issue_add_device_code(&self) -> Result<IssuedAddDeviceCode, AccessError> {
+        let link = self.current_ticket_link().await;
+        let store = self.store.clone();
+        sigo_store::store::run_sqlite_async(move || store.issue_ticket(link.as_ref())).await?
     }
 
-    pub fn redeem_channel_ticket(
+    pub async fn redeem_channel_ticket(
         &self,
         device_id: &DeviceId,
         code: &str,
         label: Option<&ValidatedDeviceLabel>,
     ) -> TicketRedemptionOutcome {
-        self.store
-            .redeem_ticket(
-                code,
-                device_id,
-                label,
-                self.current_ticket_link().as_ref(),
-                None,
-            )
-            .unwrap_or(TicketRedemptionOutcome::Invalid)
-    }
-
-    fn current_ticket_link(&self) -> Option<GrantLink> {
-        self.environment.active_link().map(|linked| GrantLink {
-            service: linked.service_origin,
-            account_id: linked.account_id,
-            generation: None,
+        let link = self.current_ticket_link().await;
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        let code = code.to_owned();
+        let label = label.cloned();
+        sigo_store::store::run_sqlite_async(move || {
+            store.redeem_ticket(&code, &device_id, label.as_ref(), link.as_ref(), None)
         })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(TicketRedemptionOutcome::Invalid)
     }
 
-    pub(crate) fn enroll_channel_ticket(
+    async fn current_ticket_link(&self) -> Option<GrantLink> {
+        self.environment
+            .active_link()
+            .await
+            .map(|linked| GrantLink {
+                service: linked.service_origin,
+                account_id: linked.account_id,
+                generation: None,
+            })
+    }
+
+    pub(crate) async fn enroll_channel_ticket(
         &self,
         device_id: &DeviceId,
         public_key: &[u8; POINT_SIZE],
@@ -209,7 +257,7 @@ impl AccessManager {
         ticket: &str,
         label: Option<&ValidatedDeviceLabel>,
     ) -> Result<TicketRedemptionOutcome, AccessError> {
-        let Some(link) = self.current_ticket_link() else {
+        let Some(link) = self.current_ticket_link().await else {
             return Ok(TicketRedemptionOutcome::Invalid);
         };
         let code = add_device_verification_code(
@@ -217,9 +265,20 @@ impl AccessManager {
             &device_jwk_from_point(public_key),
             ticket,
         );
-        let outcome =
-            self.store
-                .redeem_ticket(ticket, device_id, label, Some(&link), Some(&code))?;
+        let store = self.store.clone();
+        let device_id = device_id.clone();
+        let ticket = ticket.to_owned();
+        let label = label.cloned();
+        let outcome = sigo_store::store::run_sqlite_async(move || {
+            store.redeem_ticket(
+                &ticket,
+                &device_id,
+                label.as_ref(),
+                Some(&link),
+                Some(&code),
+            )
+        })
+        .await??;
         if let TicketRedemptionOutcome::Pending {
             request,
             created: true,
@@ -284,7 +343,7 @@ impl AccessManager {
         if !opens_commitment(commitment, &device_jwk, nonce) {
             return ChannelGrantResult::InvalidGrant;
         }
-        let Some(linked) = self.environment.active_link() else {
+        let Some(linked) = self.environment.active_link().await else {
             return ChannelGrantResult::InvalidGrant;
         };
         let Some(kid) = parse_grant_kid(grant_jwt) else {
@@ -322,15 +381,24 @@ impl AccessManager {
         }
 
         if accepted.expires_at.0 <= SystemClock.now().0
-            || !self.matches_linked_account(&link.service, &link.account_id)
+            || !self
+                .matches_linked_account(&link.service, &link.account_id)
+                .await
         {
             return ChannelGrantResult::InvalidGrant;
         }
 
-        match self
-            .store
-            .redeem_grant(&accepted, &link, device_id, label, &code)
-        {
+        let store = self.store.clone();
+        let device = device_id.clone();
+        let stored_label = label.cloned();
+        let Ok(outcome) = sigo_store::store::run_sqlite_async(move || {
+            store.redeem_grant(&accepted, &link, &device, stored_label.as_ref(), &code)
+        })
+        .await
+        else {
+            return ChannelGrantResult::ServiceUnavailable;
+        };
+        match outcome {
             Ok(GrantRedemptionOutcome::Trusted { new_device }) => {
                 if new_device {
                     emit_stdout_notice(&new_device_notice(device_id, label));
@@ -356,20 +424,24 @@ impl AccessManager {
         target_device_id: &DeviceId,
         decision: ApprovalDecision<'_>,
     ) -> ApprovalDecisionResult {
+        let store = self.store.clone();
+        let target = target_device_id.clone();
         let ApprovalDecision::Approve { code, expires_at } = decision else {
-            return match self.store.deny(target_device_id) {
-                Ok(true) => ApprovalDecisionResult::Decided,
+            return match sigo_store::store::run_sqlite_async(move || store.deny(&target)).await {
+                Ok(Ok(true)) => ApprovalDecisionResult::Decided,
                 _ => ApprovalDecisionResult::UnknownRequest,
             };
         };
-        let Some(pending) = self.store.pending_approval_link(target_device_id) else {
+        let Ok(Some(pending)) =
+            sigo_store::store::run_sqlite_async(move || store.pending_approval_link(&target)).await
+        else {
             return ApprovalDecisionResult::UnknownRequest;
         };
         // The device may have asked again since the person compared its code.
         if pending.code != code || pending.expires_at != expires_at {
             return ApprovalDecisionResult::UnknownRequest;
         }
-        let Some(linked) = self.environment.active_link() else {
+        let Some(linked) = self.environment.active_link().await else {
             return ApprovalDecisionResult::UnknownRequest;
         };
         let link = pending.link.unwrap_or_else(|| GrantLink {
@@ -377,7 +449,10 @@ impl AccessManager {
             account_id: linked.account_id.clone(),
             generation: None,
         });
-        if !self.matches_linked_account(&link.service, &link.account_id) {
+        if !self
+            .matches_linked_account(&link.service, &link.account_id)
+            .await
+        {
             return ApprovalDecisionResult::UnknownRequest;
         }
         match self.check_grant_link(&linked.environment_id, &link).await {
@@ -385,59 +460,74 @@ impl AccessManager {
             Ok(false) => return ApprovalDecisionResult::UnknownRequest,
             Err(()) => return ApprovalDecisionResult::ServiceUnavailable,
         }
-        if !self.matches_linked_account(&link.service, &link.account_id) {
+        if !self
+            .matches_linked_account(&link.service, &link.account_id)
+            .await
+        {
             return ApprovalDecisionResult::UnknownRequest;
         }
-        if !self.store.is_trusted(acting_device_id) {
-            return ApprovalDecisionResult::SessionRequired;
-        }
-        match self
-            .store
-            .approve(target_device_id, Some(&pending.receipt_digest))
-        {
-            Ok(true) => ApprovalDecisionResult::Decided,
-            _ => ApprovalDecisionResult::UnknownRequest,
-        }
+        let store = self.store.clone();
+        let acting = acting_device_id.clone();
+        let target = target_device_id.clone();
+        sigo_store::store::run_sqlite_async(move || {
+            if !store.is_trusted(&acting) {
+                return ApprovalDecisionResult::SessionRequired;
+            }
+            match store.approve(&target, Some(&pending.receipt_digest)) {
+                Ok(true) => ApprovalDecisionResult::Decided,
+                _ => ApprovalDecisionResult::UnknownRequest,
+            }
+        })
+        .await
+        .unwrap_or(ApprovalDecisionResult::ServiceUnavailable)
     }
 
     /// Reads the Environment identity public key (87-char base64url) through the environment port.
-    pub fn environment_public_key_b64u(&self) -> Option<String> {
-        self.environment.environment_public_key_b64u()
+    pub async fn environment_public_key_b64u(&self) -> Option<String> {
+        self.environment.environment_public_key_b64u().await
     }
 
     /// Computes the canonical 43-char base64url Environment public key fingerprint matching
     /// TS `environmentKeyFingerprint(identity.publicKey, sha256)`.
-    pub fn environment_key_fingerprint_b64u(&self, fallback_environment_id: &str) -> String {
+    pub async fn environment_key_fingerprint_b64u(
+        &self,
+        fallback_environment_id: &EnvironmentId,
+    ) -> String {
         use base64::Engine;
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use sha2::{Digest, Sha256};
 
-        let digest = if let Some(pin) = self.environment_public_key_b64u() {
+        let digest = if let Some(pin) = self.environment_public_key_b64u().await {
             let raw = URL_SAFE_NO_PAD
                 .decode(pin.as_bytes())
                 .unwrap_or_else(|_| pin.into_bytes());
             Sha256::digest(&raw)
         } else {
-            Sha256::digest(fallback_environment_id.as_bytes())
+            Sha256::digest(fallback_environment_id.as_str().as_bytes())
         };
         URL_SAFE_NO_PAD.encode(digest)
     }
 
-    pub(crate) fn matches_linked_account(&self, service: &str, account_id: &str) -> bool {
+    pub(crate) async fn matches_linked_account(
+        &self,
+        service: &str,
+        account_id: &AccountId,
+    ) -> bool {
         self.environment
             .active_link()
-            .is_some_and(|link| link.service_origin == service && link.account_id == account_id)
+            .await
+            .is_some_and(|link| link.service_origin == service && &link.account_id == account_id)
     }
 
     pub(crate) async fn check_grant_link(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         link: &GrantLink,
     ) -> Result<bool, ()> {
         let origin = ServiceOrigin::parse(&link.service).map_err(|_| ())?;
         let client = ServiceClient::with_timeout(origin, LINK_CHECK_TIMEOUT).map_err(|_| ())?;
         let req = EnvironmentLinkStatusRequest {
-            environment_id: environment_id.to_owned(),
+            environment_id: environment_id.clone(),
             account_id: link.account_id.clone(),
             include_active: Some(true),
             public_key: None,

@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use sigo_protocol::chat::v1::ChatChoice;
-use sigo_protocol::terminals::v1::TerminalRef;
+use crate::ChatTerminal;
+use crate::chat::ChatChoice;
 use tokio::time::{Instant, sleep};
 
 use crate::adapter::{Adapter, Change};
@@ -174,7 +174,7 @@ pub(crate) fn asks(list: &List, question: &str) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) struct Seat<'a> {
     pub port: &'a dyn TerminalPort,
-    pub terminal: &'a TerminalRef,
+    pub terminal: &'a ChatTerminal,
     pub adapter: &'static Adapter,
 }
 

@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, Transaction};
 use sigo_types::id::TaskId;
 
 use super::record::{Asked, AskedKind, Records};
@@ -137,7 +137,7 @@ pub(in crate::foreman) enum BadAnswer {
 }
 
 /// Applies what the Bot decided. Code has the last word on what it may take.
-pub(in crate::foreman) fn answer_of_bot(
+pub(in crate::foreman) async fn answer_of_bot(
     attempts: &Attempts,
     task: &TaskId,
     event: EventId,
@@ -145,7 +145,7 @@ pub(in crate::foreman) fn answer_of_bot(
     wants: ToBot,
 ) -> Result<Result<Took, BadAnswer>, AttemptsError> {
     let task = task.clone();
-    attempts.transaction(move |attempts, tx, now_ms| {
+    let decide = move |attempts: &Attempts, tx: &Transaction<'_>, now_ms: i64| {
         let records = Records {
             conn: tx,
             task: &task,
@@ -185,5 +185,6 @@ pub(in crate::foreman) fn answer_of_bot(
         let command = BotCommand::Answer { request, answer };
         attempts.apply_in(tx, &task, event, AttemptInput::Bot(command), now_ms)?;
         Ok(Ok(took))
-    })
+    };
+    attempts.transaction(decide).await
 }

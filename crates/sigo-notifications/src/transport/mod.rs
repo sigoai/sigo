@@ -4,7 +4,9 @@
 
 mod live_activity;
 
-use sigo_host_core::sha256_hex;
+use crate::ids::{DeliveryId, ForwardId, ProviderTicket, RegistrationId};
+use sigo_platform::digest::sha256_hex;
+use sigo_types::id::{DeviceId, EnvironmentId};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use std::collections::{HashMap, HashSet};
@@ -12,11 +14,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sigo_service_client::push::{
+use sigo_service_client::EnvironmentSigner;
+use sigo_service_client::{
     DEFAULT_EXPO_ORIGIN, GatewayHttpReply, HttpMethod, PushError, PushHttpClient,
     push_credential_path, push_gateway_path, validate_expo_origin, validate_gateway_origin,
 };
-use sigo_service_client::signing::EnvironmentSigner;
 use url::Url;
 
 use crate::crypto::{
@@ -44,7 +46,7 @@ pub struct BotLiveActivitySummary {
 
 #[derive(Debug, Clone)]
 struct LinkedGateway {
-    environment_id: String,
+    environment_id: EnvironmentId,
     service: Url,
     signer: Arc<EnvironmentSigner>,
 }
@@ -192,11 +194,11 @@ impl PushTransport {
         );
     }
 
-    fn linked_gateway(&self) -> Option<LinkedGateway> {
+    async fn linked_gateway(&self) -> Option<LinkedGateway> {
         if self.config.direct_expo {
             return None;
         }
-        let snapshot = self.link.linked_environment()?;
+        let snapshot = self.link.linked_environment().await?;
         if snapshot.unlinked_at.is_some() || snapshot.service_origin.is_empty() {
             return None;
         }
@@ -204,19 +206,23 @@ impl PushTransport {
         let pkcs8 = snapshot.identity_pkcs8?;
         let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
         Some(LinkedGateway {
-            environment_id: snapshot.environment_id.as_str().to_owned(),
+            environment_id: snapshot.environment_id,
             service,
             signer: Arc::new(signer),
         })
     }
 
-    fn active_linked_gateway(&self) -> Option<LinkedGateway> {
-        let gw = self.linked_gateway()?;
+    async fn active_linked_gateway(&self) -> Option<LinkedGateway> {
+        let gw = self.linked_gateway().await?;
         let origin = gw.service.origin().ascii_serialization();
         self.supports_origin(&origin).then_some(gw)
     }
 
-    fn credential_route(&self, device: &str, registration: &str) -> Option<(Url, SecretString)> {
+    fn credential_route(
+        &self,
+        device: &DeviceId,
+        registration: &RegistrationId,
+    ) -> Option<(Url, SecretString)> {
         if !self.gateway_credentials_enabled() {
             return None;
         }
@@ -311,19 +317,19 @@ impl PushTransport {
 
     /// Syncs trusted device push tokens to the linked Service push gateway and deletes revoked or
     /// invalidated devices.
-    pub(crate) async fn sync_gateway(&self, trusted: &HashSet<String>) {
+    pub(crate) async fn sync_gateway(&self, trusted: &HashSet<DeviceId>) {
         if self.config.direct_expo || !self.store.db_exists() {
             return;
         }
-        let Some(gw) = self.linked_gateway() else {
+        let Some(gw) = self.linked_gateway().await else {
             return;
         };
-        let active_service = self.active_linked_gateway().map(|g| g.service);
+        let active_service = self.active_linked_gateway().await.map(|g| g.service);
         let active_origin = active_service
             .as_ref()
             .map(|u| u.origin().ascii_serialization());
 
-        let desired: HashMap<String, (SecretString, PushPlatform)> = self
+        let desired: HashMap<DeviceId, (SecretString, PushPlatform)> = self
             .store
             .list_gateway_desired(trusted)
             .into_iter()
@@ -343,7 +349,8 @@ impl PushTransport {
                 continue;
             }
             if let Ok(old_service) = Url::parse(&row.service) {
-                let path = push_gateway_path(&gw.environment_id, &["registrations", &row.device]);
+                let path =
+                    push_gateway_path(&gw.environment_id, &["registrations", row.device.as_str()]);
                 if let Ok(reply) = self
                     .call_gateway(
                         &gw,
@@ -375,7 +382,7 @@ impl PushTransport {
             if current.contains(&device) {
                 continue;
             }
-            let path = push_gateway_path(&gw.environment_id, &["registrations", &device]);
+            let path = push_gateway_path(&gw.environment_id, &["registrations", device.as_str()]);
             let body = json!({ "token": token.expose_secret(), "platform": platform.as_str() });
             match self
                 .call_gateway(&gw, None, HttpMethod::PUT, &path, Some(&body), None)
@@ -396,7 +403,7 @@ impl PushTransport {
     }
 
     /// Invalidates stale or revoked push credentials at their issuing official gateway.
-    pub(crate) async fn sync_credentials(&self, trusted: &HashSet<String>) {
+    pub(crate) async fn sync_credentials(&self, trusted: &HashSet<DeviceId>) {
         if !self.gateway_credentials_enabled() || !self.store.db_exists() {
             return;
         }
@@ -407,7 +414,7 @@ impl PushTransport {
             } else {
                 None
             };
-            if row.current && active_reg.as_deref() == Some(row.registration.as_str()) {
+            if row.current && active_reg.as_ref() == Some(&row.registration) {
                 continue;
             }
             let Ok(gateway) = validate_gateway_origin(&row.gateway) else {
@@ -441,7 +448,7 @@ impl PushTransport {
         &self,
         recipient: &Recipient,
         message: &Value,
-        forward_id: &str,
+        forward_id: &ForwardId,
     ) -> Result<(Value, String, bool), PushDeliveryError> {
         let mut sealed = match message {
             Value::Object(map) => map.clone(),
@@ -452,7 +459,7 @@ impl PushTransport {
 
         // 1. Official push credential attached by official app on self-hosted service.
         if let Some((gateway, credential)) =
-            self.credential_route(recipient.device.as_str(), &recipient.registration)
+            self.credential_route(&recipient.device, &recipient.registration)
         {
             let path = push_credential_path(Some("send"));
             let body = json!({ "id": forward_id, "message": sealed_val });
@@ -493,17 +500,17 @@ impl PushTransport {
         }
 
         // 2. Linked Service push gateway if synced.
-        if let Some(gw) = self.active_linked_gateway() {
+        if let Some(gw) = self.active_linked_gateway().await {
             let service_origin = gw.service.origin().ascii_serialization();
             if self.store.is_gateway_synced(
-                recipient.device.as_str(),
+                &recipient.device,
                 &service_origin,
                 recipient.token.expose_secret(),
             ) {
                 let path = push_gateway_path(&gw.environment_id, &["send"]);
                 let body = json!({
                     "id": forward_id,
-                    "device": recipient.device.as_str(),
+                    "device": &recipient.device,
                     "message": sealed_val,
                 });
                 let reply = self
@@ -514,7 +521,7 @@ impl PushTransport {
                     GatewayHttpReply::Error { error, .. } => {
                         let re_sync = error.as_deref() == Some("device_not_registered");
                         if re_sync {
-                            self.store.delete_gateway_synced(recipient.device.as_str());
+                            self.store.delete_gateway_synced(&recipient.device);
                         }
                         return Err(if re_sync {
                             PushDeliveryError::DeviceNotRegistered
@@ -538,7 +545,7 @@ impl PushTransport {
     pub(crate) async fn send_alert(
         &self,
         recipient: &Recipient,
-        delivery_id: &str,
+        delivery_id: &DeliveryId,
         content: &PushContent,
         badge: u32,
     ) -> bool {
@@ -558,7 +565,10 @@ impl PushTransport {
             content,
             badge,
         );
-        match self.deliver(recipient, &message, delivery_id).await {
+        match self
+            .deliver(recipient, &message, &ForwardId::for_delivery(delivery_id))
+            .await
+        {
             Ok((body, via, _)) => {
                 let data = body.get("data");
                 let status = data.and_then(|d| d.get("status")).and_then(Value::as_str);
@@ -573,7 +583,7 @@ impl PushTransport {
                     self.store.update_delivery_sent(
                         delivery_id,
                         DeliveryState::Submitted,
-                        Some(tid),
+                        Some(&ProviderTicket(tid.to_owned())),
                         Some(self.store.now_ms()),
                         &via,
                     );
@@ -586,10 +596,8 @@ impl PushTransport {
                         &via,
                     );
                     if detail_err == Some("DeviceNotRegistered") {
-                        self.store.remove_token(
-                            recipient.device.as_str(),
-                            recipient.token.expose_secret(),
-                        );
+                        self.store
+                            .remove_token(&recipient.device, recipient.token.expose_secret());
                     }
                 }
                 false
@@ -619,26 +627,24 @@ impl PushTransport {
         if due.is_empty() {
             return;
         }
-        let ids: Vec<String> = due.iter().map(|d| d.id.clone()).collect();
+        let ids: Vec<DeliveryId> = due.iter().map(|d| d.id.clone()).collect();
         self.store
             .postpone_receipts(&ids, now.saturating_add(RECEIPT_RETRY_MS));
 
-        let mut routes: HashMap<String, Vec<DueReceipt>> = HashMap::new();
+        let mut routes: HashMap<(String, Option<DeviceId>), Vec<DueReceipt>> = HashMap::new();
         for item in due {
-            let key = if item.via.starts_with(CREDENTIAL_VIA_PREFIX) {
-                format!("{}\n{}", item.via, item.device)
-            } else {
-                item.via.clone()
-            };
+            let device = item
+                .via
+                .starts_with(CREDENTIAL_VIA_PREFIX)
+                .then(|| item.device.clone());
+            let key = (item.via.clone(), device);
             routes.entry(key).or_default().push(item);
         }
 
-        for (route_key, group) in routes {
-            let ticket_ids: Vec<&str> = group.iter().map(|d| d.ticket.as_str()).collect();
-            let body = if route_key.starts_with(CREDENTIAL_VIA_PREFIX) {
-                let via_prefix = route_key.split('\n').next().unwrap_or("");
-                let device = group.first().map_or("", |d| d.device.as_str());
-                self.credential_receipts(via_prefix, device, &ticket_ids)
+        for ((route_key, device), group) in routes {
+            let ticket_ids: Vec<&ProviderTicket> = group.iter().map(|d| &d.ticket).collect();
+            let body = if let Some(device) = device {
+                self.credential_receipts(&route_key, &device, &ticket_ids)
                     .await
             } else if !route_key.is_empty() {
                 self.gateway_receipts(&route_key, &ticket_ids).await
@@ -653,7 +659,7 @@ impl PushTransport {
                 continue;
             };
             for item in group {
-                let Some(receipt) = data.get(&item.ticket) else {
+                let Some(receipt) = data.get(&item.ticket.0) else {
                     continue;
                 };
                 let status = receipt.get("status").and_then(Value::as_str);
@@ -678,8 +684,8 @@ impl PushTransport {
     async fn credential_receipts(
         &self,
         via_prefix: &str,
-        device: &str,
-        ticket_ids: &[&str],
+        device: &DeviceId,
+        ticket_ids: &[&ProviderTicket],
     ) -> Option<Value> {
         let reg = self.store.registration_any(device)?;
         let (gateway, credential) = self.credential_route(device, &reg)?;
@@ -708,8 +714,8 @@ impl PushTransport {
         }
     }
 
-    async fn gateway_receipts(&self, via: &str, ticket_ids: &[&str]) -> Option<Value> {
-        let gw = self.active_linked_gateway()?;
+    async fn gateway_receipts(&self, via: &str, ticket_ids: &[&ProviderTicket]) -> Option<Value> {
+        let gw = self.active_linked_gateway().await?;
         if gw.service.origin().ascii_serialization() != via {
             return None;
         }

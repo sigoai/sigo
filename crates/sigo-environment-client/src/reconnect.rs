@@ -296,6 +296,7 @@ impl ReconnectTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sigo_types::id::CoreId;
 
     #[test]
     fn tracker_isolates_slow_directory_timeout_from_core_disconnect() {
@@ -333,7 +334,7 @@ mod tests {
             &EnvironmentStreamEvent::Delta {
                 revision: 3,
                 generation: 1,
-                core_id: String::from("core-1"),
+                core_id: CoreId::from_static("core-1"),
                 upserts: vec![],
                 removes: vec![],
                 core: None,

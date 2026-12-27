@@ -1,5 +1,6 @@
 // Strict versioned schemas for ADR-0093 signed-candidate idle/recovery release evidence and
-// limits policy (SIGO-1144). Persisted contract: `schemaVersion: 1`.
+// limits policy (SIGO-1144). Persisted contract: `schemaVersion: 2`
+// (2 added the shorter window of the recovery scenarios, ADR-0106; no signed-off version 1 exists).
 import { readFileSync } from "node:fs";
 
 import { z } from "zod";
@@ -72,17 +73,19 @@ export const desktopIdleReferenceRunSchema = z.strictObject({
   packageDigestSha256: z.string().regex(DIGEST_PATTERN),
   recordedAt: z.string().min(1),
   steadyDurationSec: z.number().positive(),
+  recoveryDurationSec: z.number().positive(),
   quietValid: z.literal(true),
   observed: referenceObservedSchema,
 });
 export type DesktopIdleReferenceRun = z.infer<typeof desktopIdleReferenceRunSchema>;
 
 const policyBaseShape = {
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   policyId: z.literal(POLICY_ID),
   engineeringTargets: engineeringTargetsSchema,
   requiredReferenceRuns: z.number().int().min(2),
   requiredSteadyDurationSec: z.number().int().positive(),
+  requiredRecoveryDurationSec: z.number().int().positive(),
 };
 const pendingPolicySchema = z.strictObject({
   ...policyBaseShape,
@@ -152,11 +155,12 @@ export const desktopIdleReleaseLimitsPolicySchema = z
 export type DesktopIdleReleaseLimitsPolicy = z.infer<typeof desktopIdleReleaseLimitsPolicySchema>;
 
 export const desktopIdleReleaseEvidenceSchema = z.strictObject({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   kind: z.literal(EVIDENCE_KIND),
   recordedAt: z.string().min(1),
   candidate: z.strictObject(candidateIdentitySchema.shape),
   steadyDurationSec: z.number().positive(),
+  recoveryDurationSec: z.number().positive(),
   warmupSec: z.number().nonnegative(),
   requiredScenarios: z.array(idleScenarioIdSchema),
   scenarios: z.array(idleScenarioResultSchema),
@@ -178,11 +182,12 @@ export function buildDesktopIdleReleaseEvidence(
 ): DesktopIdleReleaseEvidence {
   const parsed = gate10ResultSchema.parse(gate);
   return desktopIdleReleaseEvidenceSchema.parse({
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: EVIDENCE_KIND,
     recordedAt,
     candidate: parsed.candidate,
     steadyDurationSec: parsed.steadyDurationSec,
+    recoveryDurationSec: parsed.recoveryDurationSec,
     warmupSec: parsed.warmupSec,
     requiredScenarios: [...IDLE_SCENARIO_IDS],
     scenarios: parsed.scenarios,

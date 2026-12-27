@@ -1,28 +1,27 @@
 //! Bot migration bundle DTOs and the routine-table import bridge used by the Runtime shell
 //! inside its atomic `bots.sqlite` transaction.
 
+use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
+
 use std::collections::HashMap;
 
+use crate::ScheduleTrigger;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_protocol::routines::v1::{
-    ConditionSource, ConditionTrigger, RoutineTrigger, ScheduleTrigger, WebhookTrigger,
-    routine_trigger::Trigger as TriggerOneof,
-};
 use sigo_store::StoreError;
 use sigo_types::secret::SecretString;
 use sigo_types::time::UnixMs;
 use thiserror::Error;
 
 use crate::condition::create_uninitialized_condition_state;
-use crate::schedule::initial_next_run_at;
+use crate::schedule::{compute_next_schedule_at, initial_condition_wake};
 use crate::service::RoutinesServiceState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookRouteMigrationRecord {
-    pub route_id: String,
+    pub route_id: WebhookRouteId,
     pub token_hash: String,
     pub url_origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -37,7 +36,7 @@ pub struct WebhookRouteMigrationRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoutineMigrationEntry {
-    pub id: String,
+    pub id: RoutineId,
     pub name: String,
     pub instructions: String,
     pub trigger: Value,
@@ -64,7 +63,7 @@ impl RoutineMigrationEntry {
 #[serde(rename_all = "camelCase")]
 pub struct BotRoutinesMigrationBundle {
     pub version: u32,
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub notifications_muted: bool,
     #[serde(default)]
     pub routines: Vec<RoutineMigrationEntry>,
@@ -80,10 +79,10 @@ pub struct PreparedWebhookKeys {
 /// Route repoint target returned after importing a webhook routine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepointedWebhookRoute {
-    pub route_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub target_environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub target_environment_id: EnvironmentId,
     pub target_ingress_public_key: String,
 }
 
@@ -96,150 +95,46 @@ enum TriggerImportError {
     UnsupportedKind(String),
 }
 
-fn parse_routine_trigger_from_json(
-    value: &Value,
-) -> Result<(&'static str, RoutineTrigger), TriggerImportError> {
+// Older bundles allow missing fields. Only the timing fields are needed here, and
+// the original JSON, including any unknown fields, is stored below.
+fn imported_wake(
+    entry: &RoutineMigrationEntry,
+    now: UnixMs,
+) -> Result<(&'static str, Option<i64>), TriggerImportError> {
+    let value = &entry.trigger;
     let kind = value
         .get("kind")
         .and_then(Value::as_str)
         .ok_or(TriggerImportError::MissingKind)?;
-    match kind {
+    let wake = match kind {
         "schedule" => {
-            let schedule_kind = value
-                .get("scheduleKind")
-                .and_then(Value::as_str)
-                .unwrap_or("interval")
-                .to_owned();
-            let interval_ms = value.get("intervalMs").and_then(Value::as_i64);
-            let cron = value
-                .get("cron")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let timezone = value
-                .get("timezone")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            Ok((
-                "schedule",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Schedule(ScheduleTrigger {
-                        schedule_kind,
-                        has_interval_ms: interval_ms.is_some(),
-                        interval_ms: interval_ms.unwrap_or(0),
-                        cron,
-                        timezone,
-                    })),
-                },
-            ))
+            let schedule = ScheduleTrigger {
+                schedule_kind: value
+                    .get("scheduleKind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("interval")
+                    .to_owned(),
+                interval_ms: value.get("intervalMs").and_then(Value::as_i64),
+                cron: value
+                    .get("cron")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                timezone: String::new(),
+            };
+            ("schedule", compute_next_schedule_at(&schedule, now))
         }
         "condition" => {
-            let src = value.get("source").and_then(Value::as_object);
-            let source_kind = src
-                .and_then(|s| s.get("sourceKind"))
-                .and_then(Value::as_str)
-                .unwrap_or("repository")
-                .to_owned();
-            let args_json = src
-                .and_then(|s| s.get("args"))
-                .and_then(|v| serde_json::to_string(v).ok())
-                .unwrap_or_else(|| "{}".to_owned());
-            let source = ConditionSource {
-                source_kind,
-                repo_path: src
-                    .and_then(|s| s.get("repoPath"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                metric: src
-                    .and_then(|s| s.get("metric"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                connection_id: src
-                    .and_then(|s| s.get("connectionId"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                tool_name: src
-                    .and_then(|s| s.get("toolName"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                args_json,
-            };
-            let operator = value
-                .get("operator")
-                .and_then(Value::as_str)
-                .unwrap_or("changed")
-                .to_owned();
-            let threshold = value.get("threshold").and_then(Value::as_f64);
-            let rearm_threshold = value.get("rearmThreshold").and_then(Value::as_f64);
-            let poll_interval_ms = value
+            let poll = value
                 .get("pollIntervalMs")
                 .and_then(Value::as_i64)
                 .unwrap_or(300_000);
-            Ok((
-                "condition",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Condition(ConditionTrigger {
-                        source: Some(source),
-                        operator,
-                        has_threshold: threshold.is_some(),
-                        threshold: threshold.unwrap_or(0.0),
-                        has_rearm_threshold: rearm_threshold.is_some(),
-                        rearm_threshold: rearm_threshold.unwrap_or(0.0),
-                        poll_interval_ms,
-                    })),
-                },
-            ))
+            ("condition", initial_condition_wake(&entry.id, poll, now))
         }
-        "webhook" => {
-            let route_id = value
-                .get("routeId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let masked_url = value
-                .get("maskedUrl")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let hmac_header = value
-                .get("hmacHeader")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let hmac_algorithm = value
-                .get("hmacAlgorithm")
-                .and_then(Value::as_str)
-                .unwrap_or("sha256")
-                .to_owned();
-            let has_hmac_secret = value
-                .get("hasHmacSecret")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let relay_registered = value
-                .get("relayRegistered")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            Ok((
-                "webhook",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Webhook(WebhookTrigger {
-                        route_id,
-                        masked_url,
-                        hmac_header,
-                        hmac_algorithm,
-                        has_hmac_secret,
-                        relay_registered,
-                    })),
-                },
-            ))
-        }
-        other => Err(TriggerImportError::UnsupportedKind(other.to_owned())),
-    }
+        "webhook" => ("webhook", None),
+        other => return Err(TriggerImportError::UnsupportedKind(other.to_owned())),
+    };
+    Ok((wake.0, wake.1.filter(|_| entry.enabled).map(|time| time.0)))
 }
 
 impl RoutinesServiceState {
@@ -247,10 +142,10 @@ impl RoutinesServiceState {
     pub fn import_migration_routines_tx(
         &self,
         tx: &Connection,
-        env_id: &str,
-        bot_id: &str,
+        env_id: &EnvironmentId,
+        bot_id: &BotId,
         bundle: &BotRoutinesMigrationBundle,
-        prepared_keys: &HashMap<String, PreparedWebhookKeys>,
+        prepared_keys: &HashMap<RoutineId, PreparedWebhookKeys>,
         timestamp: i64,
     ) -> Result<Vec<RepointedWebhookRoute>, StoreError> {
         tx.execute(
@@ -259,21 +154,22 @@ impl RoutinesServiceState {
          ON CONFLICT (bot_id) DO UPDATE SET
             notifications_muted = excluded.notifications_muted,
             updated_at = excluded.updated_at",
-            params![bot_id, i32::from(bundle.notifications_muted), timestamp],
+            params![
+                bot_id.as_str(),
+                i32::from(bundle.notifications_muted),
+                timestamp
+            ],
         )?;
 
         let mut repoint_targets = Vec::new();
         for entry in &bundle.routines {
             tx.execute(
                 "DELETE FROM routine_routines WHERE id = ?1",
-                params![entry.id],
+                params![entry.id.as_str()],
             )?;
 
-            let (trigger_kind, parsed_trigger) = parse_routine_trigger_from_json(&entry.trigger)
+            let (trigger_kind, next_run_at) = imported_wake(entry, UnixMs(timestamp))
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-            let next_run_at =
-                initial_next_run_at(&entry.id, &parsed_trigger, entry.enabled, UnixMs(timestamp))
-                    .map(|t| t.0);
 
             let mut stored_trigger = entry.trigger.clone();
             if trigger_kind == "webhook"
@@ -295,9 +191,9 @@ impl RoutinesServiceState {
                 NULL, NULL, ?11, 1, ?12, ?12
              )",
                 params![
-                    entry.id,
-                    env_id,
-                    bot_id,
+                    entry.id.as_str(),
+                    env_id.as_str(),
+                    bot_id.as_str(),
                     entry.name,
                     entry.instructions,
                     trigger_kind,
@@ -328,7 +224,7 @@ impl RoutinesServiceState {
                     consecutive_errors = 0,
                     last_error = NULL,
                     updated_at = excluded.updated_at",
-                params![entry.id, init.state, timestamp],
+                params![entry.id.as_str(), init.state, timestamp],
             )?;
             }
 
@@ -378,10 +274,10 @@ impl RoutinesServiceState {
                     relay_registered = excluded.relay_registered,
                     updated_at = excluded.updated_at",
                     params![
-                        wh.route_id,
-                        entry.id,
-                        bot_id,
-                        env_id,
+                        wh.route_id.as_str(),
+                        entry.id.as_str(),
+                        bot_id.as_str(),
+                        env_id.as_str(),
                         wh.token_hash,
                         wh.url_origin,
                         keys.ingress_public_key,
@@ -395,8 +291,8 @@ impl RoutinesServiceState {
                 repoint_targets.push(RepointedWebhookRoute {
                     route_id: wh.route_id.clone(),
                     routine_id: entry.id.clone(),
-                    bot_id: bot_id.to_owned(),
-                    target_environment_id: env_id.to_owned(),
+                    bot_id: bot_id.clone(),
+                    target_environment_id: env_id.clone(),
                     target_ingress_public_key: keys.ingress_public_key.clone(),
                 });
             }

@@ -36,6 +36,7 @@
     "apps/mobile/android/**",
     "apps/desktop/.nsh/**",
     "apps/desktop/types/nsh/**",
+    "apps/desktop/types/sigo-native.d.ts",
     ".claude/**"
   ],
   "rules": {

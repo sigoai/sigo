@@ -4,7 +4,6 @@ import {
   type ComputerSnapshot,
   type ComputersSnapshot,
   type LayoutShellSnapshot,
-  type ShellSnapshot,
   type ShortcutsSnapshot,
   type SidebarBotsSliceVm,
   type UpdaterSnapshot,
@@ -13,6 +12,7 @@ import {
 } from "sigo-native";
 
 import { hasComputerNotice } from "../computer/computer-format.ts";
+import type { ShellSignals } from "../shell/shell-signals.ts";
 import { KeyboardPageMenu, KeyboardSettingsView } from "../shortcuts/index.ts";
 import { TerminalKeySettings } from "../terminal/index.ts";
 import { AccessTokensSettingsPage } from "./AccessTokensSettingsPage.tsx";
@@ -35,7 +35,7 @@ export interface SettingsContentProps {
   readonly onSelectSection: (section: DesktopSettingsSection) => void;
   readonly theme: Accessor<"dark" | "light">;
   readonly onThemeChange?: (choice: ThemeChoice) => void;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computerSnapshot?: Accessor<ComputerSnapshot>;
@@ -58,7 +58,7 @@ export function SettingsContent(props: SettingsContentProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
   const computerNotice = computed(() => hasComputerNotice(props.computerSnapshot?.()));
   const accountName = computed(() => props.account?.().accountName ?? "");
-  const windowOpen = () => props.shortcuts?.().settingsOpen ?? true;
+  const windowOpen = () => props.shortcuts?.().dialogs.settingsOpen ?? true;
 
   return (
     <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-pane overflow-hidden">

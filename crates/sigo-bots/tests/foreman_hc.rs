@@ -38,12 +38,14 @@ struct Office {
 }
 
 impl Office {
-    fn open(bench: &TestBench, bot: String) -> Self {
+    async fn open(bench: &TestBench, bot: String) -> Self {
         let state = open_state_with_brain(
             &bench.state_dir(),
             &FakeActivity::new(),
             bench.brain_program(),
-        );
+            common::SavedSocket(None),
+        )
+        .await;
         let (client, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
@@ -55,7 +57,7 @@ impl Office {
     }
 
     async fn new(bench: &TestBench) -> Self {
-        let mut office = Self::open(bench, String::new());
+        let mut office = Self::open(bench, String::new()).await;
         let request = CreateBotRequest {
             name: "Iris".to_owned(),
             preset: "blank".to_owned(),
@@ -70,15 +72,15 @@ impl Office {
 
     /// Ends this service and starts another one on the same state, as a restart does.
     async fn restart(self, bench: &TestBench, between: impl FnOnce(&Path)) -> Self {
-        self.stop();
+        self.stop().await;
         tokio::time::sleep(Duration::from_millis(200)).await;
         between(&bench.state_dir().join("bots.sqlite"));
-        Self::open(bench, self.bot)
+        Self::open(bench, self.bot).await
     }
 
-    fn stop(&self) {
+    async fn stop(&self) {
         self.state.shutdown();
-        self.state.close();
+        self.state.close().await;
     }
 
     async fn says(&self, text: &str) {
@@ -299,13 +301,13 @@ fn a_request_becomes_work_that_the_owner_accepts() {
             assert_eq!(accepted.state(), LocalTaskState::Done);
             assert_eq!(office.read().await.bot.unwrap().needs_you_count, 0);
             eventually("nothing left to do", async || {
-                (!office.state.has_pending_durable_work().unwrap()).then_some(())
+                (!office.state.has_pending_durable_work().await.unwrap()).then_some(())
             })
             .await;
             let terminals = bench.terminals();
             assert_eq!(terminals.len(), 1);
             assert_eq!(terminals[0]["state"], "finished");
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -351,11 +353,11 @@ fn a_wake_up_starts_one_turn_also_after_a_crash() {
                 })
                 .await;
             eventually("the wake-up to be settled", async || {
-                (!office.state.has_pending_durable_work().unwrap()).then_some(())
+                (!office.state.has_pending_durable_work().await.unwrap()).then_some(())
             })
             .await;
             assert_eq!(office.tasks().await[0].revisions.len(), 1);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -396,10 +398,10 @@ fn a_wake_up_that_a_restart_cut_off_runs_again() {
         assert!(read.decision_cards_json.is_empty(), "{read:?}");
         assert_eq!(office.tasks().await[0].revisions.len(), 1);
         eventually("nothing left to do", async || {
-            (!office.state.has_pending_durable_work().unwrap()).then_some(())
+            (!office.state.has_pending_durable_work().await.unwrap()).then_some(())
         })
         .await;
-        office.stop();
+        office.stop().await;
     });
 }
 
@@ -444,7 +446,7 @@ fn a_wake_up_that_runs_again_names_the_tasks_that_the_bot_made_before() {
             assert!(!told.contains("- Fix the login page"), "{prompt}");
             office.until_said("Have a look.").await;
             assert_eq!(office.tasks().await.len(), 2);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -474,7 +476,7 @@ fn a_wake_up_that_is_cut_off_again_and_again_is_left_to_the_owner() {
             office.answer(&card, json!({ "decision": "retry" })).await;
             office.until_said("Have a look.").await;
             assert_eq!(office.tasks().await[0].revisions.len(), 1);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -526,7 +528,7 @@ fn a_task_without_a_place_asks_the_owner_and_starts_with_the_answer() {
             let read = office.read().await;
             let bubbles = read.items.iter().filter(|it| it.kind == "user_message");
             assert_eq!(bubbles.count(), 1);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -569,7 +571,7 @@ fn a_bot_restarts_failed_work_once_and_then_the_owner_is_asked() {
             assert_eq!(task.attempts[1].origin(), TaskAttemptOrigin::Restarted);
             // The owner has a decision to make, and nothing here waits for the Runtime.
             eventually("the Runtime to be free", async || {
-                (!office.state.has_pending_durable_work().unwrap()).then_some(())
+                (!office.state.has_pending_durable_work().await.unwrap()).then_some(())
             })
             .await;
 
@@ -590,7 +592,7 @@ fn a_bot_restarts_failed_work_once_and_then_the_owner_is_asked() {
             let mut terminals = bench.terminals();
             terminals.retain(|terminal| terminal["state"] != "finished");
             assert_eq!(terminals.len(), 1, "{terminals:?}");
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -642,7 +644,7 @@ fn a_lost_terminal_is_restarted_once_and_then_the_owner_is_asked() {
             for attempt in &task.attempts {
                 assert_eq!(attempt.failure(), TaskAttemptFailure::TerminalGone);
             }
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -668,7 +670,7 @@ fn a_bot_is_woken_when_its_agent_does_not_start() {
                 })
                 .await;
             assert_eq!(task.state(), LocalTaskState::NobodyWorking);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -690,14 +692,14 @@ fn a_paused_bot_is_woken_when_it_is_resumed() {
             .await;
         // Without a script for the brain, a wake-up would fail the test.
         eventually("the Runtime to be free", async || {
-            (!office.state.has_pending_durable_work().unwrap()).then_some(())
+            (!office.state.has_pending_durable_work().await.unwrap()).then_some(())
         })
         .await;
 
         bench.brain_replies(&presents());
         office.update("resume").await;
         office.until_said("Have a look.").await;
-        office.stop();
+        office.stop().await;
     });
 }
 
@@ -732,7 +734,7 @@ fn a_bot_reads_and_stops_only_its_own_work() {
         let task = office.task("the stop", |_| true).await;
         assert_eq!(task.attempts[0].state(), TaskAttemptState::Canceled);
         assert_eq!(task.state(), LocalTaskState::NobodyWorking);
-        office.stop();
+        office.stop().await;
     });
 }
 
@@ -763,7 +765,7 @@ fn leftovers_are_deleted_only_as_the_owner_saw_them() {
             assert_eq!(done.kept_worktrees, []);
             assert!(!place.exists());
             assert_eq!(discard(seen.discard_token).await.unwrap(), done);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -836,7 +838,7 @@ fn a_follow_up_goes_on_in_the_worktree_and_shows_what_was_left() {
             let refused = office.client.open_follow_up_task(&follow_up, options());
             assert_eq!(code(refused.await.unwrap_err()), "version_conflict");
             assert!(Path::new(&kept.directory).join("later.txt").exists());
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -870,7 +872,7 @@ fn a_worktree_goes_when_the_accepted_result_is_on_a_branch() {
             let done = office.tasks().await.remove(0);
             assert_eq!(done.result_directory, None);
             assert_eq!(done.kept_worktrees, []);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -896,7 +898,7 @@ fn a_directory_the_owner_named_is_never_deleted() {
             let task = office.task("r1", |task| !task.revisions.is_empty()).await;
             office.accept(&task, 1).await;
             eventually("nothing left to do", async || {
-                (!office.state.has_pending_durable_work().unwrap()).then_some(())
+                (!office.state.has_pending_durable_work().await.unwrap()).then_some(())
             })
             .await;
             let request = DiscardKeptWorktreeRequest {
@@ -921,7 +923,7 @@ fn a_directory_the_owner_named_is_never_deleted() {
             let refused = office.client.discard_kept_worktree(&request, options());
             assert_eq!(code(refused.await.unwrap_err()), "invalid_request");
             assert!(place.join("login.txt").exists());
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -977,7 +979,7 @@ fn a_queued_agent_starts_by_itself_when_another_one_ends() {
                 (count(TaskAttemptState::Queued).await == 0).then_some(())
             })
             .await;
-            office.stop();
+            office.stop().await;
         },
     );
 }

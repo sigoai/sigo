@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use clap::Args;
 use serde::Serialize;
-use sigo_host_core::{LocalClientError, LocalDaemonClient, SocketPermissionError};
+use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
+use sigo_host_state::SocketPermissionError;
 use sigo_protocol::bots::v1::{AttemptReportOutcome, BotsServiceClient, ReportAttemptRequest};
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::error::{DomainError, ErrorKind};
 
-use crate::account::build_runtime;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::rpc_failure;
 use crate::local_state::cli_state_dir;
@@ -64,7 +64,7 @@ struct Reported {
     outcome: &'static str,
 }
 
-pub(crate) fn run(args: ReportArgs, output: &mut OutputWriter<'_>) -> ExitCode {
+pub(crate) async fn run(args: ReportArgs, output: &mut OutputWriter<'_>) -> ExitCode {
     let (outcome, word) = if args.done {
         (AttemptReportOutcome::Done, "done")
     } else {
@@ -76,7 +76,7 @@ pub(crate) fn run(args: ReportArgs, output: &mut OutputWriter<'_>) -> ExitCode {
         outcome: outcome.into(),
         summary: args.summary,
     };
-    match build_runtime().and_then(|runtime| runtime.block_on(send(&state_dir, &request))) {
+    match send(&state_dir, &request).await {
         Ok(()) => {
             output.result(
                 &Reported {

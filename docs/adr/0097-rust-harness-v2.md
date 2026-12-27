@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (sections 4 and 5 amended by ADR-0107)
 ---
 
 # Rust Harness v2: Locked Desktop Dependencies, Native Guard Mechanisms, and a Strict Lint Set
+
+> Amended by [ADR-0107](./0107-rust-crate-dag-v2-and-typed-boundaries.md): section 4 gains structure and boundary rules with a baseline that can only shrink, and section 5 no longer allows `too_many_lines`, which leaves six allowed lints. `SIGO-1233` changes the configuration.
 
 Date: 2026-12-21. Decided in `SIGO-1165` (recorded by `SIGO-1166`). Supersedes sections 2 to 4 of [ADR-0080](./0080-rust-workspace-governance-and-harness.md). Revises [ADR-0087](./0087-native-desktop-workbench-on-nsh.md) (unsafe quarantine mechanism, thread rule, machine crate constraints, `sigo-native` declaration) and the guard mechanism of [ADR-0082](./0082-rust-crate-dag-and-structured-concurrency.md) section 5. Decided against the principles of [ADR-0091](./0091-engineering-principles.md); each item below names the principle that decides it.
 
@@ -31,7 +33,7 @@ An audit of `main` on 2026-12-21 (`rustc 1.99.1`, lint counts measured on macOS,
 ### 2. One source per pinned version (P4, P3)
 
 - **Toolchain.** `rust-toolchain.toml` is the only place the toolchain version and components appear. CI installs through one reusable step that runs `rustup toolchain install` with no arguments; every hard-coded `dtolnay/rust-toolchain` pin is removed.
-- **NSH.** The workspace dependencies pin NSH exactly (`=0.10.1`) and `nsh.json` uses the same exact version. CI installs the CLI with `cargo install --locked nsh-cli --version =<v>` from crates.io, which verifies checksums and does not depend on a movable tag. The xtask checks that the workspace dependency, `nsh.json` and the cached CLI version agree. The single source is `apps/desktop/nsh.json` `"nsh"`: `apps/desktop/scripts/nsh-cli.mjs` parses it (rejecting anything but `=X.Y.Z`) to derive the CLI cache path `~/.cache/sigo-nsh/nsh-v<v>`, and `.github/actions/setup-nsh` reads it through `node apps/desktop/scripts/nsh-cli.mjs version`, so no workflow or action writes the version. Cargo cannot read `nsh.json`, so the workspace pin stays a literal guarded by that check.
+- **NSH.** The workspace dependencies pin NSH exactly (`=0.10.1`) and `nsh.json` uses the same exact version. CI installs the CLI with `cargo install --locked nsh-cli --version =<v>` from crates.io, which verifies checksums and does not depend on a movable tag, or downloads a build of it that is pinned by SHA-256 ([ADR-0106](./0106-desktop-release-candidates-before-the-tag.md)). The xtask checks that the workspace dependency, `nsh.json` and the cached CLI version agree. The single source is `apps/desktop/nsh.json` `"nsh"`: `apps/desktop/scripts/nsh-cli.mjs` parses it (rejecting anything but `=X.Y.Z`) to derive the CLI cache path `~/.cache/sigo-nsh/nsh-v<v>`, and `.github/actions/setup-nsh` reads it through `node apps/desktop/scripts/nsh-cli.mjs version`, so no workflow or action writes the version. Cargo cannot read `nsh.json`, so the workspace pin stays a literal guarded by that check.
 
 ### 3. Native mechanisms replace regular expressions (P5, P3)
 

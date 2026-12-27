@@ -9,7 +9,8 @@ use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
     TaskCommentEntry, TaskEntry, TaskProjectContextEntry, TaskStatusEntry, WorkspaceEntry,
 };
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
+use sigo_types::id::IdError;
 
 // ---- Protobuf conversions ----
 
@@ -31,7 +32,7 @@ pub fn workspace_role_from_str(raw: &str) -> WorkspaceRole {
 
 pub fn workspace_to_proto(ws: &Workspace) -> WorkspaceEntry {
     WorkspaceEntry {
-        id: ws.id.clone(),
+        id: ws.id.to_string(),
         name: ws.name.clone(),
         key: ws.key.clone(),
         color: ws.color.clone(),
@@ -45,9 +46,9 @@ pub fn workspace_to_proto(ws: &Workspace) -> WorkspaceEntry {
     }
 }
 
-pub fn workspace_from_proto(entry: WorkspaceEntry) -> Workspace {
-    Workspace {
-        id: entry.id,
+pub fn workspace_from_proto(entry: WorkspaceEntry) -> Result<Workspace, IdError> {
+    Ok(Workspace {
+        id: entry.id.parse()?,
         name: entry.name,
         key: entry.key,
         color: entry.color,
@@ -58,12 +59,12 @@ pub fn workspace_from_proto(entry: WorkspaceEntry) -> Workspace {
         can_invite: entry.can_invite,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
-    }
+    })
 }
 
 pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
     TaskStatusEntry {
-        id: status.id.clone(),
+        id: status.id.to_string(),
         name: status.name.clone(),
         category: status.category.as_str().to_owned(),
         position: status.position,
@@ -76,7 +77,11 @@ pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
             .map(|role| role.as_str().to_owned())
             .collect(),
         has_merged_into_id: status.merged_into_id.is_some(),
-        merged_into_id: status.merged_into_id.clone().unwrap_or_default(),
+        merged_into_id: status
+            .merged_into_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_deleted_at: status.deleted_at.is_some(),
         deleted_at: status.deleted_at.unwrap_or(0),
         created_by: status.created_by.clone(),
@@ -86,14 +91,14 @@ pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
     }
 }
 
-pub fn status_from_proto(entry: TaskStatusEntry) -> TaskStatusRow {
+pub fn status_from_proto(entry: TaskStatusEntry) -> Result<TaskStatusRow, IdError> {
     let roles: Vec<TaskStatusRole> = entry
         .roles
         .iter()
         .filter_map(|role| TaskStatusRole::parse(role))
         .collect();
-    TaskStatusRow {
-        id: entry.id,
+    Ok(TaskStatusRow {
+        id: entry.id.parse()?,
         name: entry.name,
         name_key: entry.name_key,
         description: entry.description,
@@ -102,42 +107,62 @@ pub fn status_from_proto(entry: TaskStatusEntry) -> TaskStatusRow {
             .unwrap_or(TaskStatusCategory::Unstarted),
         position: entry.position,
         roles,
-        merged_into_id: entry.has_merged_into_id.then_some(entry.merged_into_id),
+        merged_into_id: entry
+            .has_merged_into_id
+            .then_some(entry.merged_into_id)
+            .map(|id| id.parse())
+            .transpose()?,
         deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
         created_by: entry.created_by,
         updated_by: entry.updated_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
-    }
+    })
 }
 
 pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
     TaskEntry {
-        id: task.id.clone(),
+        id: task.id.to_string(),
         has_number: task.number.is_some(),
         number: task.number.unwrap_or(0),
         has_identifier: task.identifier.is_some(),
         identifier: task.identifier.clone().unwrap_or_default(),
         title: task.title.clone(),
-        status_id: task.status_id.clone(),
+        status_id: task.status_id.to_string(),
         priority: task.priority.as_str().to_owned(),
         has_owner_id: task.owner_id.is_some(),
-        owner_id: task.owner_id.clone().unwrap_or_default(),
+        owner_id: task
+            .owner_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_due_date: task.due_date.is_some(),
         due_date: task.due_date.clone().unwrap_or_default(),
         description_markdown: task.description_markdown.clone(),
         description_source: task.description_source.clone(),
         has_project_id: task.project_id.is_some(),
-        project_id: task.project_id.clone().unwrap_or_default(),
+        project_id: task
+            .project_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_parent_task_id: task.parent_task_id.is_some(),
-        parent_task_id: task.parent_task_id.clone().unwrap_or_default(),
+        parent_task_id: task
+            .parent_task_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         created_by: task.created_by.clone(),
         created_at: task.created_at,
         updated_at: task.updated_at,
         has_deleted_at: task.deleted_at.is_some(),
         deleted_at: task.deleted_at.unwrap_or(0),
         has_deleted_by: task.deleted_by.is_some(),
-        deleted_by: task.deleted_by.clone().unwrap_or_default(),
+        deleted_by: task
+            .deleted_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_sub_task_order_key: task.sub_task_order_key.is_some(),
         sub_task_order_key: task.sub_task_order_key.clone().unwrap_or_default(),
         manual_order_key: task.manual_order_key.clone(),
@@ -145,20 +170,32 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
     }
 }
 
-pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
-    TaskRow {
-        id: entry.id,
+pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
+    Ok(TaskRow {
+        id: entry.id.parse()?,
         number: entry.has_number.then_some(entry.number),
         identifier: entry.has_identifier.then_some(entry.identifier),
         title: entry.title,
-        status_id: entry.status_id,
+        status_id: entry.status_id.parse()?,
         priority: TaskPriority::parse(&entry.priority).unwrap_or(TaskPriority::None),
-        owner_id: entry.has_owner_id.then_some(entry.owner_id),
+        owner_id: entry
+            .has_owner_id
+            .then_some(entry.owner_id)
+            .map(|id| id.parse())
+            .transpose()?,
         due_date: entry.has_due_date.then_some(entry.due_date),
         description_markdown: entry.description_markdown,
         description_source: entry.description_source,
-        project_id: entry.has_project_id.then_some(entry.project_id),
-        parent_task_id: entry.has_parent_task_id.then_some(entry.parent_task_id),
+        project_id: entry
+            .has_project_id
+            .then_some(entry.project_id)
+            .map(|id| id.parse())
+            .transpose()?,
+        parent_task_id: entry
+            .has_parent_task_id
+            .then_some(entry.parent_task_id)
+            .map(|id| id.parse())
+            .transpose()?,
         sub_task_order_key: entry
             .has_sub_task_order_key
             .then_some(entry.sub_task_order_key),
@@ -172,47 +209,53 @@ pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
         created_at: entry.created_at,
         updated_at: entry.updated_at,
         deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
-        deleted_by: entry.has_deleted_by.then_some(entry.deleted_by),
-    }
+        deleted_by: entry
+            .has_deleted_by
+            .then_some(entry.deleted_by)
+            .map(|id| id.parse())
+            .transpose()?,
+    })
 }
 
 pub fn comment_to_proto(comment: &TaskComment) -> TaskCommentEntry {
     TaskCommentEntry {
-        id: comment.id.clone(),
-        task_id: comment.task_id.clone(),
+        id: comment.id.to_string(),
+        task_id: comment.task_id.to_string(),
         body: comment.body.clone(),
-        author_id: comment.author_id.clone(),
+        author_id: comment.author_id.to_string(),
         created_at: comment.created_at,
     }
 }
 
-pub fn comment_from_proto(entry: TaskCommentEntry) -> TaskComment {
-    TaskComment {
-        id: entry.id,
-        task_id: entry.task_id,
+pub fn comment_from_proto(entry: TaskCommentEntry) -> Result<TaskComment, IdError> {
+    Ok(TaskComment {
+        id: entry.id.parse()?,
+        task_id: entry.task_id.parse()?,
         body: entry.body,
-        author_id: entry.author_id,
+        author_id: entry.author_id.parse()?,
         created_at: entry.created_at,
-    }
+    })
 }
 
 pub fn project_context_to_proto(ctx: &TaskProjectContext) -> TaskProjectContextEntry {
     TaskProjectContextEntry {
-        id: ctx.id.clone(),
+        id: ctx.id.to_string(),
         brief_markdown: ctx.brief_markdown.clone(),
         has_default_repository: ctx.default_repository.is_some(),
         default_repository: ctx.default_repository.clone().unwrap_or_default(),
     }
 }
 
-pub fn project_context_from_proto(entry: TaskProjectContextEntry) -> TaskProjectContext {
-    TaskProjectContext {
-        id: entry.id,
+pub fn project_context_from_proto(
+    entry: TaskProjectContextEntry,
+) -> Result<TaskProjectContext, IdError> {
+    Ok(TaskProjectContext {
+        id: entry.id.parse()?,
         brief_markdown: entry.brief_markdown,
         default_repository: entry
             .has_default_repository
             .then_some(entry.default_repository),
-    }
+    })
 }
 
 pub fn cache_to_proto(cache: CacheInfo) -> ReplicaCacheInfo {
@@ -231,86 +274,160 @@ pub fn cache_from_proto(entry: ReplicaCacheInfo) -> CacheInfo {
 
 pub fn document_list_item_to_proto(item: &WorkspaceDocumentListItem) -> DocumentListItemEntry {
     DocumentListItemEntry {
-        id: item.id.clone(),
+        id: item.id.to_string(),
         title: item.title.clone(),
         has_parent_id: item.parent_id.is_some(),
-        parent_id: item.parent_id.clone().unwrap_or_default(),
+        parent_id: item
+            .parent_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_project_id: item.project_id.is_some(),
-        project_id: item.project_id.clone().unwrap_or_default(),
+        project_id: item
+            .project_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         created_at: item.created_at,
         updated_at: item.updated_at,
-        short_id: item.short_id.clone(),
+        short_id: item.short_id.to_string(),
         sort_key: item.sort_key.clone(),
         has_icon: item.icon.is_some(),
         icon: item.icon.clone().unwrap_or_default(),
         has_created_by: item.created_by.is_some(),
-        created_by: item.created_by.clone().unwrap_or_default(),
+        created_by: item
+            .created_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_last_edited_by: item.last_edited_by.is_some(),
-        last_edited_by: item.last_edited_by.clone().unwrap_or_default(),
+        last_edited_by: item
+            .last_edited_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_last_edited_at: item.last_edited_at.is_some(),
         last_edited_at: item.last_edited_at.unwrap_or(0),
         has_deleted_at: item.deleted_at.is_some(),
         deleted_at: item.deleted_at.unwrap_or(0),
         has_deleted_by: item.deleted_by.is_some(),
-        deleted_by: item.deleted_by.clone().unwrap_or_default(),
+        deleted_by: item
+            .deleted_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_deleted_by_name: item.deleted_by_name.is_some(),
         deleted_by_name: item.deleted_by_name.clone().unwrap_or_default(),
         has_delete_root_id: item.delete_root_id.is_some(),
-        delete_root_id: item.delete_root_id.clone().unwrap_or_default(),
+        delete_root_id: item
+            .delete_root_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
     }
 }
 
-pub fn document_list_item_from_proto(entry: DocumentListItemEntry) -> WorkspaceDocumentListItem {
-    WorkspaceDocumentListItem {
-        id: entry.id,
-        short_id: entry.short_id,
-        parent_id: entry.has_parent_id.then_some(entry.parent_id),
+pub fn document_list_item_from_proto(
+    entry: DocumentListItemEntry,
+) -> Result<WorkspaceDocumentListItem, IdError> {
+    Ok(WorkspaceDocumentListItem {
+        id: entry.id.parse()?,
+        short_id: entry.short_id.into(),
+        parent_id: entry
+            .has_parent_id
+            .then_some(entry.parent_id)
+            .map(|id| id.parse())
+            .transpose()?,
         sort_key: entry.sort_key,
-        project_id: entry.has_project_id.then_some(entry.project_id),
+        project_id: entry
+            .has_project_id
+            .then_some(entry.project_id)
+            .map(|id| id.parse())
+            .transpose()?,
         title: entry.title,
         icon: entry.has_icon.then_some(entry.icon),
-        created_by: entry.has_created_by.then_some(entry.created_by),
-        last_edited_by: entry.has_last_edited_by.then_some(entry.last_edited_by),
+        created_by: entry
+            .has_created_by
+            .then_some(entry.created_by)
+            .map(|id| id.parse())
+            .transpose()?,
+        last_edited_by: entry
+            .has_last_edited_by
+            .then_some(entry.last_edited_by)
+            .map(|id| id.parse())
+            .transpose()?,
         last_edited_at: entry.has_last_edited_at.then_some(entry.last_edited_at),
         deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
-        deleted_by: entry.has_deleted_by.then_some(entry.deleted_by),
+        deleted_by: entry
+            .has_deleted_by
+            .then_some(entry.deleted_by)
+            .map(|id| id.parse())
+            .transpose()?,
         deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
-        delete_root_id: entry.has_delete_root_id.then_some(entry.delete_root_id),
+        delete_root_id: entry
+            .has_delete_root_id
+            .then_some(entry.delete_root_id)
+            .map(|id| id.parse())
+            .transpose()?,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
     }
-    .with_defaults()
+    .with_defaults())
 }
 
 pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
     DocumentEntry {
-        id: doc.id.clone(),
+        id: doc.id.to_string(),
         title: doc.title.clone(),
         has_parent_id: doc.parent_id.is_some(),
-        parent_id: doc.parent_id.clone().unwrap_or_default(),
+        parent_id: doc
+            .parent_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_project_id: doc.project_id.is_some(),
-        project_id: doc.project_id.clone().unwrap_or_default(),
+        project_id: doc
+            .project_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         created_at: doc.created_at,
         updated_at: doc.updated_at,
         markdown: doc.markdown.clone(),
-        short_id: doc.short_id.clone(),
+        short_id: doc.short_id.to_string(),
         sort_key: doc.sort_key.clone(),
         has_icon: doc.icon.is_some(),
         icon: doc.icon.clone().unwrap_or_default(),
         has_created_by: doc.created_by.is_some(),
-        created_by: doc.created_by.clone().unwrap_or_default(),
+        created_by: doc
+            .created_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_last_edited_by: doc.last_edited_by.is_some(),
-        last_edited_by: doc.last_edited_by.clone().unwrap_or_default(),
+        last_edited_by: doc
+            .last_edited_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_last_edited_at: doc.last_edited_at.is_some(),
         last_edited_at: doc.last_edited_at.unwrap_or(0),
         has_deleted_at: doc.deleted_at.is_some(),
         deleted_at: doc.deleted_at.unwrap_or(0),
         has_deleted_by: doc.deleted_by.is_some(),
-        deleted_by: doc.deleted_by.clone().unwrap_or_default(),
+        deleted_by: doc
+            .deleted_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_deleted_by_name: doc.deleted_by_name.is_some(),
         deleted_by_name: doc.deleted_by_name.clone().unwrap_or_default(),
         has_delete_root_id: doc.delete_root_id.is_some(),
-        delete_root_id: doc.delete_root_id.clone().unwrap_or_default(),
+        delete_root_id: doc
+            .delete_root_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         plain_text: doc.plain_text.clone(),
         block_count: doc.block_count,
         word_count: doc.word_count,
@@ -318,22 +435,46 @@ pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
     }
 }
 
-pub fn document_from_proto(entry: DocumentEntry) -> WorkspaceDocument {
-    WorkspaceDocument {
-        id: entry.id,
-        short_id: entry.short_id,
-        parent_id: entry.has_parent_id.then_some(entry.parent_id),
+pub fn document_from_proto(entry: DocumentEntry) -> Result<WorkspaceDocument, IdError> {
+    Ok(WorkspaceDocument {
+        id: entry.id.parse()?,
+        short_id: entry.short_id.into(),
+        parent_id: entry
+            .has_parent_id
+            .then_some(entry.parent_id)
+            .map(|id| id.parse())
+            .transpose()?,
         sort_key: entry.sort_key,
-        project_id: entry.has_project_id.then_some(entry.project_id),
+        project_id: entry
+            .has_project_id
+            .then_some(entry.project_id)
+            .map(|id| id.parse())
+            .transpose()?,
         title: entry.title,
         icon: entry.has_icon.then_some(entry.icon),
-        created_by: entry.has_created_by.then_some(entry.created_by),
-        last_edited_by: entry.has_last_edited_by.then_some(entry.last_edited_by),
+        created_by: entry
+            .has_created_by
+            .then_some(entry.created_by)
+            .map(|id| id.parse())
+            .transpose()?,
+        last_edited_by: entry
+            .has_last_edited_by
+            .then_some(entry.last_edited_by)
+            .map(|id| id.parse())
+            .transpose()?,
         last_edited_at: entry.has_last_edited_at.then_some(entry.last_edited_at),
         deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
-        deleted_by: entry.has_deleted_by.then_some(entry.deleted_by),
+        deleted_by: entry
+            .has_deleted_by
+            .then_some(entry.deleted_by)
+            .map(|id| id.parse())
+            .transpose()?,
         deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
-        delete_root_id: entry.has_delete_root_id.then_some(entry.delete_root_id),
+        delete_root_id: entry
+            .has_delete_root_id
+            .then_some(entry.delete_root_id)
+            .map(|id| id.parse())
+            .transpose()?,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
         markdown: entry.markdown,
@@ -342,15 +483,15 @@ pub fn document_from_proto(entry: DocumentEntry) -> WorkspaceDocument {
         word_count: entry.word_count,
         revision_number: entry.revision_number,
     }
-    .with_defaults()
+    .with_defaults())
 }
 
 // ---- Protobuf conversions ----
 
 pub fn project_to_proto(project: &WorkspaceProject) -> ProjectEntry {
     ProjectEntry {
-        id: project.id.clone(),
-        short_id: project.short_id.clone(),
+        id: project.id.to_string(),
+        short_id: project.short_id.to_string(),
         name: project.name.clone(),
         summary: project.summary.clone(),
         has_icon: project.icon.is_some(),
@@ -359,12 +500,20 @@ pub fn project_to_proto(project: &WorkspaceProject) -> ProjectEntry {
         brief_markdown: project.brief_markdown.clone(),
         status: project.status.as_str().to_owned(),
         has_lead_account_id: project.lead_account_id.is_some(),
-        lead_account_id: project.lead_account_id.clone().unwrap_or_default(),
+        lead_account_id: project
+            .lead_account_id
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_target_date: project.target_date.is_some(),
         target_date: project.target_date.clone().unwrap_or_default(),
         repositories: project.repositories.clone(),
         has_created_by: project.created_by.is_some(),
-        created_by: project.created_by.clone().unwrap_or_default(),
+        created_by: project
+            .created_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         created_at: project.created_at,
         has_started_at: project.started_at.is_some(),
         started_at: project.started_at.unwrap_or(0),
@@ -373,21 +522,25 @@ pub fn project_to_proto(project: &WorkspaceProject) -> ProjectEntry {
         has_deleted_at: project.deleted_at.is_some(),
         deleted_at: project.deleted_at.unwrap_or(0),
         has_deleted_by: project.deleted_by.is_some(),
-        deleted_by: project.deleted_by.clone().unwrap_or_default(),
+        deleted_by: project
+            .deleted_by
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         has_deleted_by_name: project.deleted_by_name.is_some(),
         deleted_by_name: project.deleted_by_name.clone().unwrap_or_default(),
         updated_at: project.updated_at,
     }
 }
 
-pub fn project_from_proto(entry: ProjectEntry) -> WorkspaceProject {
+pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdError> {
     let short_id = if entry.short_id.is_empty() {
-        project_short_id(&entry.id)
+        project_short_id(&entry.id.parse()?)
     } else {
-        entry.short_id
+        entry.short_id.into()
     };
-    WorkspaceProject {
-        id: entry.id,
+    Ok(WorkspaceProject {
+        id: entry.id.parse()?,
         short_id,
         name: entry.name,
         summary: entry.summary,
@@ -399,18 +552,30 @@ pub fn project_from_proto(entry: ProjectEntry) -> WorkspaceProject {
         },
         brief_markdown: entry.brief_markdown,
         status: ProjectStatus::parse(&entry.status).unwrap_or(ProjectStatus::Planned),
-        lead_account_id: entry.has_lead_account_id.then_some(entry.lead_account_id),
+        lead_account_id: entry
+            .has_lead_account_id
+            .then_some(entry.lead_account_id)
+            .map(|id| id.parse())
+            .transpose()?,
         target_date: entry.has_target_date.then_some(entry.target_date),
         repositories: entry.repositories,
-        created_by: entry.has_created_by.then_some(entry.created_by),
+        created_by: entry
+            .has_created_by
+            .then_some(entry.created_by)
+            .map(|id| id.parse())
+            .transpose()?,
         created_at: entry.created_at,
         started_at: entry.has_started_at.then_some(entry.started_at),
         closed_at: entry.has_closed_at.then_some(entry.closed_at),
         deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
-        deleted_by: entry.has_deleted_by.then_some(entry.deleted_by),
+        deleted_by: entry
+            .has_deleted_by
+            .then_some(entry.deleted_by)
+            .map(|id| id.parse())
+            .transpose()?,
         deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
         updated_at: entry.updated_at,
-    }
+    })
 }
 
 pub fn project_progress_to_proto(progress: ProjectProgress) -> ProjectProgressEntry {

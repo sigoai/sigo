@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +11,7 @@ use herdr_client::session::CoreSession;
 use herdr_client::types::{CoreErrorKind, Terminal, TerminalRunParams, TerminalState};
 use rusqlite::params;
 use sigo_tasks::TaskRequirements;
+use sigo_types::BoxFuture;
 use sigo_types::id::TaskId;
 use sigo_types::report_command::{ReportCommand, shell_quote};
 use tokio::time::Instant;
@@ -53,10 +53,7 @@ pub(crate) struct AttemptLauncher {
 }
 
 impl AttemptExecutor for AttemptLauncher {
-    fn carry_out<'a>(
-        &'a self,
-        effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
         match &effect.effect {
             AttemptEffect::StartTerminal {
                 terminal,
@@ -89,11 +86,13 @@ impl AttemptExecutor for AttemptLauncher {
         }
     }
 
-    fn takes(&self, effect: &PendingEffect) -> bool {
-        matches!(
-            effect.effect,
-            AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_)
-        ) || self.next.takes(effect)
+    fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
+        match effect.effect {
+            AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_) => {
+                Box::pin(async { true })
+            }
+            _ => self.next.takes(effect),
+        }
     }
 }
 
@@ -173,7 +172,7 @@ impl AttemptLauncher {
             &self.state_dir,
             &requirements::text(&task, &feedback, &report),
         );
-        let core_id = core.core_id().to_owned();
+        let core_id = core.core_id().clone();
         self.store_launch(attempt, Launch { core_id, directory }, baseline, token)
             .await
             .map_err(wait_for)?;
@@ -279,15 +278,14 @@ impl AttemptLauncher {
         attempt: &AttemptId,
         directory: &Path,
     ) -> Result<Baseline, AttemptsError> {
-        let (attempts, task, place) = (self.attempts.clone(), task.clone(), directory.to_owned());
-        let id = attempt.clone();
-        let earlier = tokio::task::spawn_blocking(move || {
-            attempts.snapshot(|conn| match Attempts::baseline_in(conn, &id)? {
+        let (id, task, place) = (attempt.clone(), task.clone(), directory.to_owned());
+        let earlier = self
+            .attempts
+            .snapshot(move |_, conn| match Attempts::baseline_in(conn, &id)? {
                 Some(own) => Ok(Some(own)),
                 None => Attempts::first_baseline_in(conn, &task, &place),
             })
-        })
-        .await??;
+            .await?;
         if let Some(earlier) = earlier {
             return Ok(earlier);
         }
@@ -302,23 +300,26 @@ impl AttemptLauncher {
         effect: &PendingEffect,
         attempt: &AttemptId,
     ) -> Result<(TaskRequirements, Vec<String>, String), AttemptsError> {
-        let (attempts, bots) = (self.attempts.clone(), self.bots.clone());
-        let (task, bot, attempt) = (effect.task.clone(), effect.bot.clone(), attempt.clone());
-        tokio::task::spawn_blocking(move || {
-            let requirements = attempts.requirements_of(&task, &attempt)?;
-            let bot = bots.get_bot(bot.as_str())?.ok_or(AttemptsError::NotFound)?;
-            let feedback = attempts.snapshot(|conn| {
-                let (work, _) = attempts.read_in(conn, &task)?;
+        let requirements = self.attempts.requirements_of(&effect.task, attempt).await?;
+        let bot = self
+            .bots
+            .get_bot(&effect.bot)
+            .await?
+            .ok_or(AttemptsError::NotFound)?;
+        let task = effect.task.clone();
+        let feedback = self
+            .attempts
+            .snapshot(move |this, conn| {
+                let (work, _) = this.read_in(conn, &task)?;
                 let earlier = work
                     .attempts
                     .iter()
                     .map(|it| Attempts::feedback_in(conn, &it.id));
                 earlier.collect::<Result<Vec<_>, _>>()
-            })?;
-            let feedback = feedback.into_iter().flatten().collect();
-            Ok((requirements, feedback, bot.agent_driver))
-        })
-        .await?
+            })
+            .await?;
+        let feedback = feedback.into_iter().flatten().collect();
+        Ok((requirements, feedback, bot.agent_driver))
     }
 
     async fn store_terminal(
@@ -326,18 +327,16 @@ impl AttemptLauncher {
         attempt: &AttemptId,
         address: &str,
     ) -> Result<(), AttemptsError> {
-        let (attempts, attempt) = (self.attempts.clone(), attempt.clone());
-        let address = address.to_owned();
-        tokio::task::spawn_blocking(move || {
-            attempts.store(move |_, tx, _| {
+        let (attempt, address) = (attempt.clone(), address.to_owned());
+        self.attempts
+            .store(move |_, tx, _| {
                 tx.execute(
                     "UPDATE bot_attempt_launches SET terminal_id = ?2 WHERE attempt_id = ?1",
                     params![attempt.as_str(), address],
                 )?;
                 Ok(())
             })
-        })
-        .await?
+            .await
     }
 
     async fn store_launch(
@@ -347,9 +346,9 @@ impl AttemptLauncher {
         baseline: Baseline,
         token: ReportToken,
     ) -> Result<(), AttemptsError> {
-        let (attempts, attempt) = (self.attempts.clone(), attempt.clone());
-        tokio::task::spawn_blocking(move || {
-            attempts.store(move |_, tx, _| {
+        let attempt = attempt.clone();
+        self.attempts
+            .store(move |_, tx, _| {
                 tx.execute(
                     "INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
                      VALUES (?1, ?2, ?3)
@@ -357,7 +356,7 @@ impl AttemptLauncher {
                         SET core_id = excluded.core_id, directory = excluded.directory",
                     params![
                         attempt.as_str(),
-                        launch.core_id,
+                        launch.core_id.as_str(),
                         launch.directory.to_string_lossy()
                     ],
                 )?;
@@ -365,8 +364,7 @@ impl AttemptLauncher {
                 token.give_to(tx, &attempt)?;
                 Ok(())
             })
-        })
-        .await?
+            .await
     }
 }
 
@@ -424,7 +422,7 @@ fn ended_early(terminal: &Terminal) -> String {
 
 /// Unique among live terminals, and within the letters and the length core allows.
 fn terminal_name(attempt: &AttemptId) -> String {
-    let mut name = sigo_host_core::sha256_hex(attempt.as_str().as_bytes());
+    let mut name = sigo_platform::digest::sha256_hex(attempt.as_str().as_bytes());
     name.truncate(24);
     format!("sigo-{name}")
 }

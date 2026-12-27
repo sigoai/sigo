@@ -6,7 +6,7 @@ use sigo_vt::RenderState;
 
 /// Hit-tests `(col, row)` in a captured `RenderState` for OSC 8 hyperlinks, plain URLs, or file paths.
 #[must_use]
-pub fn detect_link_at(
+pub(crate) fn detect_link_at(
     state: &RenderState<'_>,
     col: u16,
     row: u16,

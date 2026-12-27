@@ -30,16 +30,10 @@ struct Bench {
     clock: Arc<FakeClock>,
 }
 
-impl Drop for Bench {
-    fn drop(&mut self) {
-        self.store.close();
-    }
-}
-
 impl Bench {
-    fn open(dir: &Path) -> Self {
-        let store = BotsStore::open_in_state_dir(dir).unwrap();
-        let tasks = LocalTasks::open(store.sqlite()).unwrap();
+    async fn open(dir: &Path) -> Self {
+        let store = BotsStore::open_in_state_dir(dir).await.unwrap();
+        let tasks = LocalTasks::open(store.sqlite()).await.unwrap();
         let clock = Arc::new(FakeClock::new(UnixMs(1_000)));
         let attempts = Attempts::new(
             store.sqlite().clone(),
@@ -56,21 +50,21 @@ impl Bench {
     }
 
     /// A fresh database with a Bot that has taken on the Tasks `t1` and `t2`.
-    fn new() -> Self {
+    async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-attempts-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
-        let bench = Self::open(&dir);
+        let bench = Self::open(&dir).await;
         bench.insert_bot("bot_a");
-        bench.take_on("t1");
-        bench.take_on("t2");
+        bench.take_on("t1").await;
+        bench.take_on("t2").await;
         bench
     }
 
     /// What a crash leaves: the process is gone, the file stays.
-    fn restart(self) -> Self {
+    async fn restart(self) -> Self {
         let dir = self.dir.clone();
-        drop(self);
-        Self::open(&dir)
+        self.store.close().await;
+        Self::open(&dir).await
     }
 
     fn sqlite(&self) -> &SqliteStore {
@@ -95,7 +89,7 @@ impl Bench {
             .unwrap();
     }
 
-    fn take_on(&self, id: &str) {
+    async fn take_on(&self, id: &str) {
         let tasks = self.tasks;
         let new = NewLocalTask {
             id: task(id),
@@ -107,11 +101,14 @@ impl Bench {
             .take_on(&bot(), &task(id), move |conn, now| {
                 Ok(tasks.create(conn, &new, now)?)
             })
+            .await
             .unwrap();
     }
 
-    fn apply(&self, id: &str, event: &str, input: Input) -> Result<TaskWork, AttemptsError> {
-        self.attempts.apply(&task(id), EventId::new(event), input)
+    async fn apply(&self, id: &str, event: &str, input: Input) -> Result<TaskWork, AttemptsError> {
+        self.attempts
+            .apply(&task(id), EventId::new(event), input)
+            .await
     }
 
     /// How many effects of the Task have to wait.
@@ -119,8 +116,8 @@ impl Bench {
         self.attempts.carry_out(&task(id), executor).await.unwrap()
     }
 
-    fn work(&self, id: &str) -> TaskWork {
-        self.attempts.read(&task(id)).unwrap().0
+    async fn work(&self, id: &str) -> TaskWork {
+        self.attempts.read(&task(id)).await.unwrap().0
     }
 
     fn outcome(&self, id: &str) -> TaskOutcome {
@@ -131,11 +128,11 @@ impl Bench {
     }
 
     /// A Task whose first Attempt delivered and whose result `r1` waits for the owner.
-    fn presented(&self) {
-        self.apply("t1", "e1", dispatch("a1")).unwrap();
-        self.apply("t1", "e2", started("a1")).unwrap();
-        self.apply("t1", "e3", reported("a1")).unwrap();
-        self.apply("t1", "e4", present("a1")).unwrap();
+    async fn presented(&self) {
+        self.apply("t1", "e1", dispatch("a1")).await.unwrap();
+        self.apply("t1", "e2", started("a1")).await.unwrap();
+        self.apply("t1", "e3", reported("a1")).await.unwrap();
+        self.apply("t1", "e4", present("a1")).await.unwrap();
     }
 
     fn sql(&self, sql: impl Into<String>) -> Result<(), StoreError> {
@@ -272,9 +269,9 @@ fn working_executor() -> FakeExecutor<impl Fn(&Effect) -> EffectOutcome + Send +
     })
 }
 
-#[test]
-fn everything_the_machine_decided_reads_back_after_a_restart() {
-    let bench = Bench::new();
+#[tokio::test]
+async fn everything_the_machine_decided_reads_back_after_a_restart() {
+    let bench = Bench::new().await;
     let steps = [
         dispatch("a1"),
         started("a1"),
@@ -322,42 +319,48 @@ fn everything_the_machine_decided_reads_back_after_a_restart() {
     ];
     let mut last = TaskWork::default();
     for (index, input) in steps.into_iter().enumerate() {
-        last = bench.apply("t1", &format!("e{index}"), input).unwrap();
-        assert_eq!(bench.work("t1"), last, "after step {index}");
+        last = bench
+            .apply("t1", &format!("e{index}"), input)
+            .await
+            .unwrap();
+        assert_eq!(bench.work("t1").await, last, "after step {index}");
     }
     assert_eq!(last.failure_questions.len(), 1);
-    assert_eq!(bench.restart().work("t1"), last);
+    assert_eq!(bench.restart().await.work("t1").await, last);
 }
 
-#[test]
-fn a_repeated_input_changes_nothing_and_has_no_second_effect() {
-    let bench = Bench::new();
-    let first = bench.apply("t1", "e1", dispatch("a1")).unwrap();
-    let again = bench.apply("t1", "e1", dispatch("a1")).unwrap();
+#[tokio::test]
+async fn a_repeated_input_changes_nothing_and_has_no_second_effect() {
+    let bench = Bench::new().await;
+    let first = bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+    let again = bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
     assert_eq!(again, first);
 
-    let bench = bench.restart();
-    assert_eq!(bench.apply("t1", "e1", dispatch("a1")).unwrap(), first);
+    let bench = bench.restart().await;
+    assert_eq!(
+        bench.apply("t1", "e1", dispatch("a1")).await.unwrap(),
+        first
+    );
     let executor = working_executor();
-    futures_executor(bench.attempts.carry_out(&task("t1"), &executor)).unwrap();
+    bench
+        .attempts
+        .carry_out(&task("t1"), &executor)
+        .await
+        .unwrap();
     assert_eq!(executor.effects().len(), 1);
-}
-
-fn futures_executor<T>(future: impl Future<Output = T>) -> T {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(future)
 }
 
 #[tokio::test]
 async fn an_effect_survives_a_crash_and_is_handed_out_again_under_the_same_id() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
 
     // Crash one: the transition is stored and nothing was carried out.
-    let bench = bench.restart();
-    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), [task("t1")]);
+    let bench = bench.restart().await;
+    assert_eq!(
+        bench.attempts.tasks_with_effects().await.unwrap(),
+        [task("t1")]
+    );
 
     // Crash two: the terminal was started, but the process died before that was stored.
     let dies = FakeExecutor::new(|_: &Effect| panic!("the process dies"));
@@ -376,19 +379,22 @@ async fn an_effect_survives_a_crash_and_is_handed_out_again_under_the_same_id() 
     };
     assert!(died.unwrap_err().is_panic());
 
-    let bench = bench.restart();
+    let bench = bench.restart().await;
     let executor = working_executor();
     let left = bench.attempts.carry_out(&task("t1"), &executor).await;
     assert_eq!(left.unwrap(), 0);
     assert_eq!(executor.ids(), dies.ids());
-    assert_eq!(bench.work("t1").attempts[0].status, Status::Running);
-    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), Vec::new());
+    assert_eq!(bench.work("t1").await.attempts[0].status, Status::Running);
+    assert_eq!(
+        bench.attempts.tasks_with_effects().await.unwrap(),
+        Vec::new()
+    );
 }
 
 #[tokio::test]
 async fn an_effect_that_must_wait_stays_and_holds_up_nothing() {
-    let bench = Bench::new();
-    bench.presented();
+    let bench = Bench::new().await;
+    bench.presented().await;
     let busy = FakeExecutor::new(|effect: &Effect| match effect {
         Effect::AskOwner(_) => EffectOutcome::NotYet,
         _ => EffectOutcome::Done,
@@ -396,7 +402,7 @@ async fn an_effect_that_must_wait_stays_and_holds_up_nothing() {
     let task = task("t1");
     assert_eq!(bench.attempts.carry_out(&task, &busy).await.unwrap(), 1);
     assert_eq!(
-        bench.attempts.tasks_with_effects().unwrap(),
+        bench.attempts.tasks_with_effects().await.unwrap(),
         vec![task.clone()]
     );
 
@@ -410,9 +416,9 @@ async fn an_effect_that_must_wait_stays_and_holds_up_nothing() {
 
 #[tokio::test]
 async fn a_new_agent_waits_until_the_old_one_has_ended() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
-    bench.apply("t1", "e2", started("a1")).unwrap();
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+    bench.apply("t1", "e2", started("a1")).await.unwrap();
     bench
         .attempts
         .carry_out(&task("t1"), &working_executor())
@@ -422,12 +428,15 @@ async fn a_new_agent_waits_until_the_old_one_has_ended() {
         attempt: attempt("a1"),
         summary: "No access".to_owned(),
     };
-    bench.apply("t1", "e3", Input::System(gave_up)).unwrap();
+    bench
+        .apply("t1", "e3", Input::System(gave_up))
+        .await
+        .unwrap();
     let restart = Bot::Restart {
         attempt: attempt("a2"),
         directory: worktree(),
     };
-    bench.apply("t1", "e4", Input::Bot(restart)).unwrap();
+    bench.apply("t1", "e4", Input::Bot(restart)).await.unwrap();
 
     let runs_on = FakeExecutor::new(|effect: &Effect| match effect {
         Effect::StopTerminal(_) => EffectOutcome::NotYet,
@@ -446,14 +455,14 @@ async fn a_new_agent_waits_until_the_old_one_has_ended() {
 
 /// Three Attempts that run in Bot terminals, on `t1` to `t3`, and the Tasks `t4` and `t5`.
 async fn three_at_work() -> Bench {
-    let bench = Bench::new();
+    let bench = Bench::new().await;
     for id in ["t3", "t4", "t5"] {
-        bench.take_on(id);
+        bench.take_on(id).await;
     }
     for (id, name) in [("t1", "a1"), ("t2", "a2"), ("t3", "a3")] {
-        bench.apply(id, "e1", dispatch(name)).unwrap();
+        bench.apply(id, "e1", dispatch(name)).await.unwrap();
         assert_eq!(bench.carry_out(id, &working_executor()).await, 0);
-        assert_eq!(bench.work(id).attempts[0].status, Status::Running);
+        assert_eq!(bench.work(id).await.attempts[0].status, Status::Running);
     }
     bench
 }
@@ -461,45 +470,47 @@ async fn three_at_work() -> Bench {
 #[tokio::test]
 async fn the_fourth_attempt_waits_for_a_place_and_the_oldest_goes_first() {
     let bench = three_at_work().await;
-    bench.apply("t4", "e1", dispatch("a4")).unwrap();
-    bench.apply("t5", "e1", dispatch("a5")).unwrap();
+    bench.apply("t4", "e1", dispatch("a4")).await.unwrap();
+    bench.apply("t5", "e1", dispatch("a5")).await.unwrap();
     let executor = working_executor();
     for id in ["t4", "t5"] {
         assert_eq!(bench.carry_out(id, &executor).await, 1);
-        assert_eq!(bench.work(id).attempts[0].status, Status::Queued);
+        assert_eq!(bench.work(id).await.attempts[0].status, Status::Queued);
     }
     assert_eq!(executor.effects(), []);
 
     // One that waits for its limit is not over.
     bench
         .apply("t2", "limit", limit_reached("a2", 9_000))
+        .await
         .unwrap();
     assert_eq!(bench.carry_out("t4", &executor).await, 1);
 
-    bench.apply("t1", "e3", reported("a1")).unwrap();
+    bench.apply("t1", "e3", reported("a1")).await.unwrap();
     assert_eq!(bench.carry_out("t5", &executor).await, 1, "it came later");
     assert_eq!(bench.carry_out("t4", &executor).await, 0);
-    assert_eq!(bench.work("t4").attempts[0].status, Status::Running);
+    assert_eq!(bench.work("t4").await.attempts[0].status, Status::Running);
     assert_eq!(bench.carry_out("t5", &executor).await, 1);
 
     // A place that nobody waits for any more is not held.
-    let bench = bench.restart();
+    let bench = bench.restart().await;
     bench
         .apply("t2", "stop", Input::Owner(Owner::CancelTask))
+        .await
         .unwrap();
     assert_eq!(bench.carry_out("t5", &executor).await, 0);
-    assert_eq!(bench.work("t5").attempts[0].status, Status::Running);
+    assert_eq!(bench.work("t5").await.attempts[0].status, Status::Running);
 }
 
 #[tokio::test]
 async fn an_attempt_that_is_being_started_has_its_place() {
-    let bench = Bench::new();
+    let bench = Bench::new().await;
     for id in ["t3", "t4"] {
-        bench.take_on(id);
+        bench.take_on(id).await;
     }
     let core_is_away = FakeExecutor::new(|_: &Effect| EffectOutcome::NotYet);
     for (id, name) in [("t1", "a1"), ("t2", "a2"), ("t3", "a3"), ("t4", "a4")] {
-        bench.apply(id, "e1", dispatch(name)).unwrap();
+        bench.apply(id, "e1", dispatch(name)).await.unwrap();
         assert_eq!(bench.carry_out(id, &core_is_away).await, 1);
     }
     assert_eq!(core_is_away.effects().len(), 3);
@@ -512,64 +523,66 @@ async fn an_attempt_that_is_being_started_has_its_place() {
     });
     assert_eq!(bench.carry_out("t1", &fails).await, 0);
     assert_eq!(bench.carry_out("t4", &working_executor()).await, 0);
-    assert_eq!(bench.work("t4").attempts[0].status, Status::Running);
+    assert_eq!(bench.work("t4").await.attempts[0].status, Status::Running);
 }
 
 #[tokio::test]
 async fn a_lent_terminal_needs_no_place_and_takes_none() {
     let bench = three_at_work().await;
-    bench.apply("t4", "e1", lend("b1")).unwrap();
-    assert_eq!(bench.work("t4").attempts[0].status, Status::Running);
+    bench.apply("t4", "e1", lend("b1")).await.unwrap();
+    assert_eq!(bench.work("t4").await.attempts[0].status, Status::Running);
     assert_eq!(bench.carry_out("t4", &working_executor()).await, 0);
 
-    let bench = Bench::new();
+    let bench = Bench::new().await;
     for id in ["t3", "t4"] {
-        bench.take_on(id);
+        bench.take_on(id).await;
     }
-    bench.apply("t1", "e1", lend("b1")).unwrap();
+    bench.apply("t1", "e1", lend("b1")).await.unwrap();
     for (id, name) in [("t2", "a2"), ("t3", "a3"), ("t4", "a4")] {
-        bench.apply(id, "e1", dispatch(name)).unwrap();
+        bench.apply(id, "e1", dispatch(name)).await.unwrap();
         assert_eq!(bench.carry_out(id, &working_executor()).await, 0, "{id}");
     }
 }
 
 #[tokio::test]
 async fn work_that_goes_on_waits_for_a_place_and_then_gets_its_feedback() {
-    let bench = Bench::new();
+    let bench = Bench::new().await;
     for id in ["t3", "t4"] {
-        bench.take_on(id);
+        bench.take_on(id).await;
     }
-    bench.presented();
+    bench.presented().await;
     assert_eq!(bench.carry_out("t1", &working_executor()).await, 0);
     for (id, name) in [("t2", "b1"), ("t3", "b2"), ("t4", "b3")] {
-        bench.apply(id, "e1", dispatch(name)).unwrap();
+        bench.apply(id, "e1", dispatch(name)).await.unwrap();
         assert_eq!(bench.carry_out(id, &working_executor()).await, 0);
     }
     bench
         .apply("t1", "changes", request_changes(1, "a2"))
+        .await
         .unwrap();
     let executor = working_executor();
     assert_eq!(bench.carry_out("t1", &executor).await, 1);
     assert_eq!(executor.effects(), []);
-    assert_eq!(bench.work("t1").attempts[1].status, Status::Queued);
+    assert_eq!(bench.work("t1").await.attempts[1].status, Status::Queued);
 
-    bench.apply("t2", "e3", reported("b1")).unwrap();
+    bench.apply("t2", "e3", reported("b1")).await.unwrap();
     assert_eq!(bench.carry_out("t1", &executor).await, 0);
     assert!(matches!(
         executor.effects()[..],
         [Effect::SendFeedback { .. }]
     ));
-    let (work, records) = bench.attempts.read(&task("t1")).unwrap();
+    let (work, records) = bench.attempts.read(&task("t1")).await.unwrap();
     assert_eq!(work.attempts[1].status, Status::Running);
     assert_eq!(records[1].started_at_ms, Some(1_000));
 }
 
-#[test]
-fn time_spent_waiting_for_a_limit_is_kept_apart() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
-    bench.apply("t1", "e2", started("a1")).unwrap();
-    let waited = |bench: &Bench| bench.attempts.read(&task("t1")).unwrap().1[0].limit_waited_ms;
+#[tokio::test]
+async fn time_spent_waiting_for_a_limit_is_kept_apart() {
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+    bench.apply("t1", "e2", started("a1")).await.unwrap();
+    let waited =
+        async |bench: &Bench| bench.attempts.read(&task("t1")).await.unwrap().1[0].limit_waited_ms;
     let reset = || {
         Input::System(System::LimitReset {
             attempt: attempt("a1"),
@@ -578,26 +591,35 @@ fn time_spent_waiting_for_a_limit_is_kept_apart() {
     let second = std::time::Duration::from_secs(1);
 
     bench.clock.advance(second);
-    bench.apply("t1", "e3", limit_reached("a1", 5_000)).unwrap();
+    bench
+        .apply("t1", "e3", limit_reached("a1", 5_000))
+        .await
+        .unwrap();
     bench.clock.advance(second);
     // The same wait, with a reset that moved.
-    bench.apply("t1", "e4", limit_reached("a1", 6_000)).unwrap();
+    bench
+        .apply("t1", "e4", limit_reached("a1", 6_000))
+        .await
+        .unwrap();
     bench.clock.advance(second);
-    assert_eq!(waited(&bench), 0);
-    bench.apply("t1", "e5", reset()).unwrap();
-    assert_eq!(waited(&bench), 2_000);
+    assert_eq!(waited(&bench).await, 0);
+    bench.apply("t1", "e5", reset()).await.unwrap();
+    assert_eq!(waited(&bench).await, 2_000);
 
     bench.clock.advance(second);
-    bench.apply("t1", "e6", limit_reached("a1", 9_000)).unwrap();
+    bench
+        .apply("t1", "e6", limit_reached("a1", 9_000))
+        .await
+        .unwrap();
     bench.clock.advance(second);
-    bench.apply("t1", "e7", reset()).unwrap();
-    assert_eq!(waited(&bench), 3_000);
+    bench.apply("t1", "e7", reset()).await.unwrap();
+    assert_eq!(waited(&bench).await, 3_000);
 }
 
 #[tokio::test]
 async fn two_callers_never_carry_out_one_effect_twice() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
     let executor = working_executor();
     let task = task("t1");
     let (one, two) = tokio::join!(
@@ -610,10 +632,11 @@ async fn two_callers_never_carry_out_one_effect_twice() {
 
 #[tokio::test]
 async fn an_agent_is_not_started_for_an_attempt_that_ended_meanwhile() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
     bench
         .apply("t1", "e2", Input::Owner(Owner::CancelTask))
+        .await
         .unwrap();
     let executor = working_executor();
     bench
@@ -631,37 +654,42 @@ async fn an_agent_is_not_started_for_an_attempt_that_ended_meanwhile() {
     );
 }
 
-#[test]
-fn one_terminal_has_one_unfinished_attempt_across_tasks() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", lend("a1")).unwrap();
-    let before = bench.work("t2");
-    let busy = bench.apply("t2", "e1", lend("a2")).unwrap_err();
+#[tokio::test]
+async fn one_terminal_has_one_unfinished_attempt_across_tasks() {
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", lend("a1")).await.unwrap();
+    let before = bench.work("t2").await;
+    let busy = bench.apply("t2", "e1", lend("a2")).await.unwrap_err();
     assert!(matches!(busy, AttemptsError::TerminalBusy), "{busy:?}");
-    assert_eq!(bench.work("t2"), before, "a refused loan left something");
+    assert_eq!(
+        bench.work("t2").await,
+        before,
+        "a refused loan left something"
+    );
 
     bench
         .apply("t1", "e2", Input::Owner(Owner::CancelTask))
+        .await
         .unwrap();
-    bench.apply("t2", "e2", lend("a2")).unwrap();
+    bench.apply("t2", "e2", lend("a2")).await.unwrap();
 }
 
-#[test]
-fn an_attempt_id_is_taken_on_every_task() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
-    let taken = bench.apply("t2", "e1", lend("a1")).unwrap_err();
+#[tokio::test]
+async fn an_attempt_id_is_taken_on_every_task() {
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+    let taken = bench.apply("t2", "e1", lend("a1")).await.unwrap_err();
     assert!(
         matches!(taken, AttemptsError::Refused(Refused::IdTaken { .. })),
         "{taken:?}"
     );
 }
 
-#[test]
-fn accepting_closes_the_task_in_the_same_commit() {
-    let bench = Bench::new();
-    bench.presented();
-    bench.apply("t1", "ok", accept(1)).unwrap();
+#[tokio::test]
+async fn accepting_closes_the_task_in_the_same_commit() {
+    let bench = Bench::new().await;
+    bench.presented().await;
+    bench.apply("t1", "ok", accept(1)).await.unwrap();
     assert_eq!(
         bench.outcome("t1"),
         TaskOutcome::Accepted(RevisionNumber(1))
@@ -669,57 +697,58 @@ fn accepting_closes_the_task_in_the_same_commit() {
     assert_eq!(bench.outcome("t2"), TaskOutcome::Open);
 }
 
-#[test]
-fn an_older_revision_cannot_be_accepted() {
-    let bench = Bench::new();
-    bench.presented();
+#[tokio::test]
+async fn an_older_revision_cannot_be_accepted() {
+    let bench = Bench::new().await;
+    bench.presented().await;
     bench
         .apply("t1", "changes", request_changes(1, "a2"))
+        .await
         .unwrap();
-    bench.apply("t1", "go", started("a2")).unwrap();
-    bench.apply("t1", "e5", reported("a2")).unwrap();
-    bench.apply("t1", "e6", present("a2")).unwrap();
+    bench.apply("t1", "go", started("a2")).await.unwrap();
+    bench.apply("t1", "e5", reported("a2")).await.unwrap();
+    bench.apply("t1", "e6", present("a2")).await.unwrap();
 
-    let stale = bench.apply("t1", "stale", accept(1)).unwrap_err();
+    let stale = bench.apply("t1", "stale", accept(1)).await.unwrap_err();
     assert!(
         matches!(stale, AttemptsError::Refused(Refused::DecisionClosed)),
         "{stale:?}"
     );
     assert_eq!(bench.outcome("t1"), TaskOutcome::Open);
-    bench.apply("t1", "ok", accept(2)).unwrap();
+    bench.apply("t1", "ok", accept(2)).await.unwrap();
 }
 
 /// The Task, the state, the input ID and the effects are four writes and one commit.
-#[test]
-fn a_failure_at_any_write_stores_nothing() {
+#[tokio::test]
+async fn a_failure_at_any_write_stores_nothing() {
     for write in [
         "UPDATE ON task_tasks",
         "INSERT ON bot_delivery_revisions",
         "INSERT ON bot_attempt_inputs",
         "INSERT ON bot_attempt_effects",
     ] {
-        let bench = Bench::new();
-        bench.apply("t1", "e1", dispatch("a1")).unwrap();
-        bench.apply("t1", "e2", started("a1")).unwrap();
-        bench.apply("t1", "e3", reported("a1")).unwrap();
-        let before = bench.work("t1");
+        let bench = Bench::new().await;
+        bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+        bench.apply("t1", "e2", started("a1")).await.unwrap();
+        bench.apply("t1", "e3", reported("a1")).await.unwrap();
+        let before = bench.work("t1").await;
         bench
             .sql(format!(
                 "CREATE TRIGGER fail BEFORE {write} BEGIN SELECT RAISE(ABORT, 'disk'); END"
             ))
             .unwrap();
-        bench.apply("t1", "e4", present("a1")).unwrap_err();
+        bench.apply("t1", "e4", present("a1")).await.unwrap_err();
         bench.sql("DROP TRIGGER fail").unwrap();
-        assert_eq!(bench.work("t1"), before, "{write}");
+        assert_eq!(bench.work("t1").await, before, "{write}");
         // The Task takes `r1` now, so it did not keep it from the failed try either.
-        bench.apply("t1", "e4", present("a1")).unwrap();
+        bench.apply("t1", "e4", present("a1")).await.unwrap();
     }
 }
 
-#[test]
-fn an_attempt_keeps_the_requirements_it_was_given() {
-    let bench = Bench::new();
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
+#[tokio::test]
+async fn an_attempt_keeps_the_requirements_it_was_given() {
+    let bench = Bench::new().await;
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
     let (tasks, id) = (bench.tasks, task("t1"));
     bench
         .sqlite()
@@ -740,12 +769,13 @@ fn an_attempt_keeps_the_requirements_it_was_given() {
     let given = bench
         .attempts
         .requirements_of(&task("t1"), &attempt("a1"))
+        .await
         .unwrap();
     assert_eq!(given.title.as_str(), "Fix the login page");
 }
 
-#[test]
-fn unfinished_work_and_waiting_effects_keep_the_runtime_awake() {
+#[tokio::test]
+async fn unfinished_work_and_waiting_effects_keep_the_runtime_awake() {
     struct TakesNothing;
     impl AttemptExecutor for TakesNothing {
         fn carry_out<'a>(
@@ -755,26 +785,31 @@ fn unfinished_work_and_waiting_effects_keep_the_runtime_awake() {
             unreachable!("it takes nothing")
         }
 
-        fn takes(&self, _effect: &PendingEffect) -> bool {
-            false
+        fn takes<'a>(
+            &'a self,
+            _effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            Box::pin(std::future::ready(false))
         }
     }
 
-    let bench = Bench::new();
+    let bench = Bench::new().await;
     let executor = working_executor();
-    let unfinished =
-        |executor: &dyn AttemptExecutor| bench.attempts.has_unfinished_work(executor).unwrap();
-    assert!(!unfinished(&executor));
-    bench.apply("t1", "e1", dispatch("a1")).unwrap();
-    assert!(unfinished(&executor) && unfinished(&TakesNothing));
+    let unfinished = async |executor: &dyn AttemptExecutor| {
+        bench.attempts.has_unfinished_work(executor).await.unwrap()
+    };
+    assert!(!unfinished(&executor).await);
+    bench.apply("t1", "e1", dispatch("a1")).await.unwrap();
+    assert!(unfinished(&executor).await && unfinished(&TakesNothing).await);
 
-    let bench = Bench::new();
-    bench.presented();
-    let unfinished =
-        |executor: &dyn AttemptExecutor| bench.attempts.has_unfinished_work(executor).unwrap();
-    assert!(unfinished(&executor));
+    let bench = Bench::new().await;
+    bench.presented().await;
+    let unfinished = async |executor: &dyn AttemptExecutor| {
+        bench.attempts.has_unfinished_work(executor).await.unwrap()
+    };
+    assert!(unfinished(&executor).await);
     // The Attempt has ended, and nobody here can carry out what is left.
-    assert!(!unfinished(&TakesNothing));
+    assert!(!unfinished(&TakesNothing).await);
 }
 
 #[tokio::test]
@@ -788,13 +823,19 @@ async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
             self.0.carry_out(effect)
         }
 
-        fn takes(&self, effect: &PendingEffect) -> bool {
-            !matches!(effect.effect, Effect::WakeBot(_))
+        fn takes<'a>(
+            &'a self,
+            effect: &'a PendingEffect,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            Box::pin(std::future::ready(!matches!(
+                effect.effect,
+                Effect::WakeBot(_)
+            )))
         }
     }
 
-    let bench = Bench::new();
-    bench.presented();
+    let bench = Bench::new().await;
+    bench.presented().await;
     let executor = TakesNoWake(FakeExecutor::new(|_| EffectOutcome::Done));
     bench
         .attempts
@@ -805,13 +846,16 @@ async fn an_effect_nobody_takes_stays_and_holds_nothing_back() {
         executor.0.effects().as_slice(),
         [Effect::AskOwner(_)]
     ));
-    assert_eq!(bench.attempts.tasks_with_effects().unwrap(), [task("t1")]);
+    assert_eq!(
+        bench.attempts.tasks_with_effects().await.unwrap(),
+        [task("t1")]
+    );
 }
 
-#[test]
-fn an_unreadable_row_is_an_error_and_never_a_default() {
-    let bench = Bench::new();
-    bench.presented();
+#[tokio::test]
+async fn an_unreadable_row_is_an_error_and_never_a_default() {
+    let bench = Bench::new().await;
+    bench.presented().await;
     for (damage, repair) in [
         (
             "UPDATE bot_attempts SET origin = '\"borrowed\"'",
@@ -827,25 +871,26 @@ fn an_unreadable_row_is_an_error_and_never_a_default() {
         ),
     ] {
         bench.sql(damage).unwrap();
-        let error = bench.attempts.read(&task("t1")).unwrap_err();
+        let error = bench.attempts.read(&task("t1")).await.unwrap_err();
         assert!(
             matches!(error, AttemptsError::Unreadable { .. }),
             "{damage}: {error:?}"
         );
-        bench.apply("t1", "ok", accept(1)).unwrap_err();
+        bench.apply("t1", "ok", accept(1)).await.unwrap_err();
         assert_eq!(bench.outcome("t1"), TaskOutcome::Open, "{damage}");
         bench.sql(repair).unwrap();
     }
-    bench.apply("t1", "ok", accept(1)).unwrap();
+    bench.apply("t1", "ok", accept(1)).await.unwrap();
 }
 
 /// The stored text is a contract (ADR-0090): changing it needs a migration.
-#[test]
-fn the_stored_form_is_pinned() {
-    let bench = Bench::new();
-    bench.presented();
+#[tokio::test]
+async fn the_stored_form_is_pinned() {
+    let bench = Bench::new().await;
+    bench.presented().await;
     bench
         .apply("t1", "changes", request_changes(1, "a2"))
+        .await
         .unwrap();
     let Input::Owner(Owner::Lend {
         attempt, terminal, ..
@@ -859,7 +904,7 @@ fn the_stored_form_is_pinned() {
         lendable: Ok(()),
         needs_draft: true,
     };
-    bench.apply("t2", "e1", Input::Owner(loan)).unwrap();
+    bench.apply("t2", "e1", Input::Owner(loan)).await.unwrap();
     let rows: Vec<String> = bench
         .sqlite()
         .read(|conn| {
@@ -895,14 +940,14 @@ fn the_stored_form_is_pinned() {
         ]
     );
     assert_eq!(
-        bench.work("t1").attempts[0].status,
+        bench.work("t1").await.attempts[0].status,
         Status::Ended(End::Delivered(EvidenceId::new("evidence")))
     );
 }
 
-#[test]
-fn a_store_error_reaches_the_client_as_one() {
-    let bench = Bench::new();
-    let missing = bench.attempts.read(&task("t9")).unwrap_err();
+#[tokio::test]
+async fn a_store_error_reaches_the_client_as_one() {
+    let bench = Bench::new().await;
+    let missing = bench.attempts.read(&task("t9")).await.unwrap_err();
     assert_eq!(DomainError::from(missing).code, "task_not_found");
 }

@@ -1,4 +1,4 @@
-//! Live Preview of a delivery proof (`LivePreviewService`): ask for a one-time link, keep its
+//! Live Preview of the result of a Local Task (`LivePreviewService`): ask for a one-time link, keep its
 //! session, end it (SIGO-1215).
 //!
 //! `sigo_protocol` types stay in this module.
@@ -8,6 +8,7 @@ use sigo_protocol::bots::v1::{
     EndLivePreviewRequest, OpenLivePreviewRequest, OpenLivePreviewResponse,
     RenewLivePreviewRequest, RenewLivePreviewResponse,
 };
+use sigo_types::id::{AttemptId, BotId, CoreId, PreviewSessionId, TerminalId};
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
@@ -17,11 +18,11 @@ const OPEN_PATH: &str = "/sigo.bots.v1.LivePreviewService/OpenLivePreview";
 const RENEW_PATH: &str = "/sigo.bots.v1.LivePreviewService/RenewLivePreview";
 const END_PATH: &str = "/sigo.bots.v1.LivePreviewService/EndLivePreview";
 
-/// The terminal that delivered a proof.
+/// The terminal that delivered a result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LivePreviewTerminal {
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
 }
 
 /// The computer's answer to a request for a preview.
@@ -36,7 +37,7 @@ pub enum LivePreviewOffer {
     },
     /// The preview sleeps, and the request did not ask to wake it.
     Asleep,
-    /// The proof is gone or has nothing to show.
+    /// The result is gone or has nothing to show.
     Gone,
 }
 
@@ -54,13 +55,13 @@ impl EnvironmentClient {
     /// Asks for a one-time link to the preview of a result, and wakes it when `wake` is set.
     pub async fn open_live_preview(
         &self,
-        bot_id: &str,
-        attempt_id: &str,
+        bot_id: &BotId,
+        attempt_id: &AttemptId,
         wake: bool,
     ) -> Result<LivePreviewOffer, EnvironmentClientError> {
         let request = OpenLivePreviewRequest {
-            bot_id: bot_id.to_owned(),
-            attempt_id: attempt_id.to_owned(),
+            bot_id: bot_id.to_string(),
+            attempt_id: attempt_id.to_string(),
             wake,
         }
         .encode_to_vec();
@@ -71,10 +72,10 @@ impl EnvironmentClient {
     /// Gives the session another full lifetime.
     pub async fn renew_live_preview(
         &self,
-        session_id: &str,
+        session_id: &PreviewSessionId,
     ) -> Result<LivePreviewRenewal, EnvironmentClientError> {
         let request = RenewLivePreviewRequest {
-            session_id: session_id.to_owned(),
+            session_id: session_id.to_string(),
         }
         .encode_to_vec();
         match self.unary_rpc_bytes(RENEW_PATH, request, true).await {
@@ -85,9 +86,12 @@ impl EnvironmentClient {
     }
 
     /// Ends the session. On a computer that cannot do it, the session runs out by itself.
-    pub async fn end_live_preview(&self, session_id: &str) -> Result<(), EnvironmentClientError> {
+    pub async fn end_live_preview(
+        &self,
+        session_id: &PreviewSessionId,
+    ) -> Result<(), EnvironmentClientError> {
         let request = EndLivePreviewRequest {
-            session_id: session_id.to_owned(),
+            session_id: session_id.to_string(),
         }
         .encode_to_vec();
         match self.unary_rpc_bytes(END_PATH, request, true).await {
@@ -111,10 +115,13 @@ fn decode_offer(bytes: &[u8]) -> Result<LivePreviewOffer, EnvironmentClientError
         });
     }
     let terminal = (!answer.terminal_core_id.is_empty() && !answer.terminal_address.is_empty())
-        .then_some(LivePreviewTerminal {
-            core_id: answer.terminal_core_id,
-            terminal_id: answer.terminal_address,
-        });
+        .then(|| {
+            Ok::<_, EnvironmentClientError>(LivePreviewTerminal {
+                core_id: answer.terminal_core_id.parse()?,
+                terminal_id: answer.terminal_address.parse()?,
+            })
+        })
+        .transpose()?;
     Ok(LivePreviewOffer::Ready {
         redeem_path: SecretString::new(answer.redeem_path),
         origin: answer.preview_origin,
@@ -159,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn names_a_terminal_only_when_the_proof_has_a_whole_one() {
+    fn names_a_terminal_only_when_the_result_has_a_whole_one() {
         let ready = |core: &str, address: &str| {
             let answer = offer(&OpenLivePreviewResponse {
                 ok: true,
@@ -179,8 +186,8 @@ mod tests {
         assert_eq!(
             ready("core", "t1"),
             Some(LivePreviewTerminal {
-                core_id: "core".into(),
-                terminal_id: "t1".into()
+                core_id: CoreId::from_static("core"),
+                terminal_id: TerminalId::from_static("t1")
             })
         );
     }

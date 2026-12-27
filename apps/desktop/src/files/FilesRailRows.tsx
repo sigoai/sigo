@@ -13,7 +13,7 @@ function changeClass(status: string | null | undefined): string | null {
 
 function nameClass(item: FilesRailEntrySliceVm): string {
   if (item.ignored) return "text-fg-subtle";
-  return changeClass(item.gitStatus) ?? (item.isDirectory ? "text-fg-muted" : "text-fg");
+  return changeClass(item.gitStatus) ?? (item.directory ? "text-fg-muted" : "text-fg");
 }
 
 /** The list keeps a cell for another file, so the cell tells its view whenever it is the chosen one. */
@@ -53,10 +53,10 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
       accessibilityLevel={props.item.depth + 1}
       accessibilityState={{
         selected: props.selected,
-        ...(props.item.isDirectory && { expanded: props.item.expanded }),
+        ...(props.item.directory && { expanded: props.item.directory.expanded }),
       }}
       accessibilityLabel={
-        props.item.isDirectory
+        props.item.directory
           ? `${props.item.name}, folder`
           : `${props.item.name}${markLabel() ? `, ${markLabel()}` : ""}`
       }
@@ -72,14 +72,18 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
       onPress={props.onPress}
       onContextMenu={(event) => props.onContextMenu(event.pagePosition)}
     >
-      {props.item.isDirectory ? (
+      {props.item.directory ? (
         <>
           <Icon
-            name={props.item.expanded ? "chevron-down" : "chevron-right"}
+            name={props.item.directory?.expanded ? "chevron-down" : "chevron-right"}
             size="xs"
             tone="subtle"
           />
-          <Icon name={props.item.expanded ? "folder-open" : "folder"} size="sm" tone="muted" />
+          <Icon
+            name={props.item.directory?.expanded ? "folder-open" : "folder"}
+            size="sm"
+            tone="muted"
+          />
         </>
       ) : (
         <>

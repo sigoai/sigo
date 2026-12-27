@@ -15,19 +15,19 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use sigo_host_core::SupervisionRegistry;
+use sigo_host_state::SupervisionRegistry;
 use sigo_inbox::{
     CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
     HandoffTitlePort, InboxEntry, InboxEntryIdentity, InboxMarksStore, PersistedMarkAction,
-    PortFuture as InboxPortFuture, ProjectedInbox, ProjectionOrigin, TerminalInbox,
-    TerminalReference, project_inbox,
+    ProjectedInbox, ProjectionOrigin, TerminalInbox, TerminalReference, project_inbox,
 };
 use sigo_notifications::{
     AccessEvent, BotLiveActivitySummary, BotPushAlert, BotPushSnapshotPort, DeviceAccessPort,
     DeviceObserveCallback, InboxPort, InboxPublishListener, LinkedEnvironment,
-    LinkedEnvironmentPort, PortFuture, TerminalPort,
+    LinkedEnvironmentPort, TerminalPort,
 };
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::EnvironmentSigner;
+use sigo_types::BoxFuture;
 use sigo_types::id::{CoreId, DeviceId, EnvironmentId, TerminalId};
 use sigo_types::secret::SecretBytes;
 use sigo_types::sync::MutexExt;
@@ -126,7 +126,7 @@ pub(crate) fn reference(address: &str) -> TerminalReference {
 struct SharedTitle(Arc<Mutex<Option<String>>>);
 
 impl HandoffTitlePort for SharedTitle {
-    fn title<'a>(&'a self, _target: &'a HandoffTarget) -> InboxPortFuture<'a, Option<String>> {
+    fn title<'a>(&'a self, _target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>> {
         let title = self.0.lock().unwrap().clone();
         Box::pin(async move { title })
     }
@@ -160,7 +160,8 @@ impl FakeInbox {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(state_dir, fs::Permissions::from_mode(0o700));
         }
-        let config = sigo_inbox::Config::new(ENV_ID, state_dir, tasks).with_clock(clock);
+        let config = sigo_inbox::Config::new(EnvironmentId::from_static(ENV_ID), state_dir, tasks)
+            .with_clock(clock);
         let marks =
             InboxMarksStore::with_snooze_ms(config.clone(), SupervisionRegistry::new(), snooze_ms);
         let title = Arc::new(Mutex::new(None));
@@ -185,9 +186,9 @@ impl FakeInbox {
 
     pub(crate) fn emit(&self, terminal: herdr_client::types::Terminal, origin: ProjectionOrigin) {
         let projected = project_inbox(
-            ENV_ID,
+            &EnvironmentId::from_static(ENV_ID),
             &[CoreTerminals {
-                core_id: CORE_ID.to_owned(),
+                core_id: CoreId::from_static(CORE_ID),
                 core_name: None,
                 terminals: vec![terminal],
                 placed: None,
@@ -206,14 +207,15 @@ impl FakeInbox {
         let _ = self.inner.version_tx.send(next);
     }
 
-    pub(crate) fn mark_snooze(&self, identity: &InboxEntryIdentity) {
+    pub(crate) async fn mark_snooze(&self, identity: &InboxEntryIdentity) {
         self.inner
             .marks
             .mark(PersistedMarkAction::Snooze, identity)
+            .await
             .unwrap();
     }
 
-    pub(crate) fn settle(&self) {
+    pub(crate) async fn settle(&self) {
         let projected = self
             .inner
             .current
@@ -221,7 +223,7 @@ impl FakeInbox {
             .as_ref()
             .map(|(p, _)| p.clone());
         if let Some(projected) = projected {
-            let _ = self.inner.marks.settle(&projected);
+            let _ = self.inner.marks.settle(&projected).await;
         }
     }
 
@@ -238,8 +240,8 @@ impl FakeInbox {
         self.inner.handoff.current()
     }
 
-    pub(crate) fn close(&self) {
-        self.inner.marks.close();
+    pub(crate) async fn close(&self) {
+        self.inner.marks.close().await;
         self.inner.handoff.close();
     }
 }
@@ -257,7 +259,7 @@ impl InboxPort for FakeInbox {
         self.inner.version_tx.subscribe()
     }
 
-    fn ensure_projected(&self) -> PortFuture<'_, ()> {
+    fn ensure_projected(&self) -> BoxFuture<'_, ()> {
         Box::pin(std::future::ready(()))
     }
 
@@ -269,19 +271,19 @@ impl InboxPort for FakeInbox {
         self.inner.handoff.subscribe()
     }
 
-    fn decorate(&self, inbox: &TerminalInbox) -> TerminalInbox {
-        self.inner.marks.decorate(inbox)
+    fn decorate<'a>(&'a self, inbox: &'a TerminalInbox) -> BoxFuture<'a, TerminalInbox> {
+        Box::pin(self.inner.marks.decorate(inbox))
     }
 
-    fn mark(
-        &self,
+    fn mark<'a>(
+        &'a self,
         action: PersistedMarkAction,
-        identity: &InboxEntryIdentity,
-    ) -> Result<(), sigo_types::error::DomainError> {
-        self.inner.marks.mark(action, identity)
+        identity: &'a InboxEntryIdentity,
+    ) -> BoxFuture<'a, Result<(), sigo_types::error::DomainError>> {
+        Box::pin(self.inner.marks.mark(action, identity))
     }
 
-    fn read_inbox_fresh(&self) -> PortFuture<'_, Option<ProjectedInbox>> {
+    fn read_inbox_fresh(&self) -> BoxFuture<'_, Option<ProjectedInbox>> {
         let current = self
             .inner
             .current
@@ -292,9 +294,7 @@ impl InboxPort for FakeInbox {
     }
 
     fn handoff_opened(&self, core_id: &CoreId, terminal_id: &TerminalId) {
-        self.inner
-            .handoff
-            .opened(core_id.as_str(), terminal_id.as_str());
+        self.inner.handoff.opened(core_id, terminal_id);
     }
 
     fn handoff_focus(&self, target: Option<HandoffTarget>, since: UnixMs) {
@@ -348,7 +348,7 @@ impl TerminalPort for FakeTerminal {
         &'a self,
         _reference: &'a TerminalReference,
         max_lines: usize,
-    ) -> PortFuture<'a, Vec<String>> {
+    ) -> BoxFuture<'a, Vec<String>> {
         let mut lines = self.tail.lock_unpoisoned().clone();
         if lines.len() > max_lines {
             lines.drain(0..lines.len() - max_lines);
@@ -359,7 +359,7 @@ impl TerminalPort for FakeTerminal {
     fn is_observed_by_device<'a>(
         &'a self,
         _reference: &'a TerminalReference,
-    ) -> PortFuture<'a, bool> {
+    ) -> BoxFuture<'a, bool> {
         let observed = self.observed.load(Ordering::SeqCst);
         Box::pin(async move { observed })
     }
@@ -373,7 +373,7 @@ impl TerminalPort for FakeTerminal {
 #[derive(Default)]
 pub(crate) struct FakeAccess {
     trusted: Mutex<HashSet<DeviceId>>,
-    subscribers: Mutex<Vec<mpsc::UnboundedSender<AccessEvent>>>,
+    subscribers: Mutex<Vec<mpsc::Sender<AccessEvent>>>,
 }
 
 impl FakeAccess {
@@ -388,7 +388,10 @@ impl FakeAccess {
     pub(crate) fn revoke(&self, device: &DeviceId) {
         self.trusted.lock_unpoisoned().remove(device);
         let mut subscribers = self.subscribers.lock_unpoisoned();
-        subscribers.retain(|tx| tx.send(AccessEvent::DeviceRevoked(device.clone())).is_ok());
+        subscribers.retain(|tx| {
+            tx.try_send(AccessEvent::DeviceRevoked(device.clone()))
+                .is_ok()
+        });
     }
 
     pub(crate) fn trusted_ids(&self) -> Vec<DeviceId> {
@@ -397,16 +400,20 @@ impl FakeAccess {
 }
 
 impl DeviceAccessPort for FakeAccess {
-    fn trusted_device_ids(&self) -> Vec<DeviceId> {
-        self.trusted.lock_unpoisoned().iter().cloned().collect()
+    fn trusted_device_ids(&self) -> BoxFuture<'_, Vec<DeviceId>> {
+        Box::pin(std::future::ready(
+            self.trusted.lock_unpoisoned().iter().cloned().collect(),
+        ))
     }
 
-    fn is_trusted(&self, device_id: &DeviceId) -> bool {
-        self.trusted.lock_unpoisoned().contains(device_id)
+    fn is_trusted<'a>(&'a self, device_id: &'a DeviceId) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(
+            self.trusted.lock_unpoisoned().contains(device_id),
+        ))
     }
 
-    fn subscribe_access_events(&self) -> mpsc::UnboundedReceiver<AccessEvent> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    fn subscribe_access_events(&self) -> mpsc::Receiver<AccessEvent> {
+        let (tx, rx) = mpsc::channel(64);
         self.subscribers.lock_unpoisoned().push(tx);
         rx
     }
@@ -436,8 +443,8 @@ impl FakeLink {
 }
 
 impl LinkedEnvironmentPort for FakeLink {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        self.current.lock_unpoisoned().clone()
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move { self.current.lock_unpoisoned().clone() })
     }
 }
 
@@ -572,7 +579,9 @@ pub(crate) fn decrypt_sealed(key_bytes: &[u8; 32], registration: &str, sealed_b6
     let plain = key
         .open_in_place(
             Nonce::assume_unique_for_key(iv),
-            Aad::from(sigo_notifications::push_associated_data(registration).as_bytes()),
+            Aad::from(
+                sigo_notifications::push_associated_data(&registration.parse().unwrap()).as_bytes(),
+            ),
             &mut ct_tag,
         )
         .unwrap();

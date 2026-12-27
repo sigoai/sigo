@@ -1,7 +1,7 @@
 //! Property tests for `sigo-routines` schedule parsing (ADR-0085 P1 item 6).
 
 use proptest::prelude::*;
-use sigo_protocol::routines::v1::ScheduleTrigger;
+use sigo_routines::ScheduleTrigger;
 use sigo_routines::{
     ParsedCron, civil_from_days, compute_next_schedule_at, days_from_civil, parse_cron_expression,
 };
@@ -11,8 +11,7 @@ use sigo_types::time::{UnixMs, format_rfc3339_millis};
 fn cron_trigger(expr: &str) -> ScheduleTrigger {
     ScheduleTrigger {
         schedule_kind: "cron".to_owned(),
-        has_interval_ms: false,
-        interval_ms: 0,
+        interval_ms: None,
         cron: expr.to_owned(),
         timezone: "UTC".to_owned(),
     }
@@ -150,8 +149,7 @@ proptest! {
     ) {
         let trigger = ScheduleTrigger {
             schedule_kind: "interval".to_owned(),
-            has_interval_ms: true,
-            interval_ms: interval,
+            interval_ms: Some(interval),
             cron: String::new(),
             timezone: String::new(),
         };

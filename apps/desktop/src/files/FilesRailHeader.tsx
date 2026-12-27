@@ -28,7 +28,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
   });
   const matches = () => {
     const slice = props.slice();
-    return slice.filterQuery.trim().length > 0 ? (slice.filterTotalMatches ?? null) : null;
+    return slice.filter.query.trim().length > 0 ? (slice.filter.totalMatches ?? null) : null;
   };
 
   return (
@@ -63,10 +63,10 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
         />
         <IconButton
           testID="files-pin-toggle"
-          icon={props.slice().pinned ? "pin-off" : "pin"}
+          icon={props.slice().root.pinned ? "pin-off" : "pin"}
           iconSize="md"
           tone="subtle"
-          selected={props.slice().pinned}
+          selected={props.slice().root.pinned}
           accessibilityLabel="Keep this folder"
           onPress={props.onTogglePin}
         />
@@ -89,7 +89,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             onCompositionChange={(event) => composing.set(event.composing)}
             accessibilityLabel="Filter files"
             placeholder="Filter files..."
-            value={props.slice().filterQuery}
+            value={props.slice().filter.query}
             onChange={(event) => props.onFilterChange(event.value)}
             class="flex-1 bg-transparent text-(--text-body-sm) text-fg"
           />
@@ -108,13 +108,13 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
       </If>
 
       {() =>
-        props.filterOpen() && matches() !== null && props.slice().filterTruncated ? (
+        props.filterOpen() && matches() !== null && props.slice().filter.truncated ? (
           <Text
             testID="files-filter-truncated"
             role="status"
             class="shrink-0 px-3 pb-1.5 text-(--text-label) text-fg-subtle select-none"
           >
-            {`Showing the first ${props.slice().filterLimit.toLocaleString("en-US")}`}
+            {`Showing the first ${props.slice().filter.limit.toLocaleString("en-US")}`}
           </Text>
         ) : null
       }

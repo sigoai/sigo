@@ -27,7 +27,7 @@ const approval = makeFixtureApproval({
   computerName: "MacBook Pro",
   target: "Mac mini",
   action: "Restart Sigo on Mac mini",
-  state: over,
+  state: over === "expired" || over === "unavailable" ? over : "pending",
 });
 
 mountChat(

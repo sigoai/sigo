@@ -154,9 +154,11 @@ fn unreadable(task: &TaskId, detail: &dyn Display) -> LocalTaskError {
 
 impl LocalTasks {
     /// Brings the `task_` tables of `store` to this build.
-    pub fn open(store: &SqliteStore) -> Result<Self, StoreError> {
+    pub async fn open(store: &SqliteStore) -> Result<Self, StoreError> {
         let path = store.path().to_path_buf();
-        store.write(move |conn| rehearse_and_apply(&path, conn, &PLAN))?;
+        store
+            .write_async(move |conn| rehearse_and_apply(&path, conn, &PLAN))
+            .await?;
         Ok(Self(()))
     }
 

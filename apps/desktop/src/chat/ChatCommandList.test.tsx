@@ -355,7 +355,7 @@ test("Tab is Try again while no list loaded, and the keyboard stays in the field
 });
 
 test("a terminal without a list has no menu", async () => {
-  const { app } = await openWith(notListed("", 2));
+  const { app } = await openWith(notListed("", "unsupported"));
   await app.type(FIELD, "/");
   expect(app.shows(MENU)).toBe(false);
 });

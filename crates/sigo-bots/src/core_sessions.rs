@@ -5,25 +5,28 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
-use sigo_host_core::EnvironmentStore;
+use sigo_types::id::CoreId;
+
+use crate::config::SavedCoreSelectionPort;
 
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Open sessions, made when they are first needed and again after a core went away.
 pub(crate) struct CoreSessions {
-    state_dir: PathBuf,
+    saved_core: Arc<dyn SavedCoreSelectionPort>,
     open: tokio::sync::Mutex<HashMap<PathBuf, CoreSession>>,
 }
 
 impl CoreSessions {
-    pub(crate) fn new(state_dir: PathBuf) -> Self {
+    pub(crate) fn new(saved_core: Arc<dyn SavedCoreSelectionPort>) -> Self {
         Self {
-            state_dir,
+            saved_core,
             open: tokio::sync::Mutex::default(),
         }
     }
@@ -33,13 +36,13 @@ impl CoreSessions {
         self.matching(|_| true).await
     }
 
-    pub(crate) async fn with_id(&self, core_id: &str) -> Option<CoreSession> {
+    pub(crate) async fn with_id(&self, core_id: &CoreId) -> Option<CoreSession> {
         self.matching(|session| session.core_id() == core_id).await
     }
 
     async fn matching(&self, wanted: impl Fn(&CoreSession) -> bool) -> Option<CoreSession> {
         let mut open = self.open.lock().await;
-        for socket in discover_core_sockets(&self.state_dir) {
+        for socket in discover_core_sockets(self.saved_core.as_ref()).await {
             let session = match open.get(&socket).filter(|session| session.is_open()) {
                 Some(session) => session.clone(),
                 None => match connect_core(&socket).await {
@@ -76,15 +79,25 @@ pub(crate) async fn connect_core(socket: &Path) -> Result<CoreSession, CoreError
 
 /// Discovers local `herdr-core` Unix sockets matching `sigo-daemon` precedence:
 /// 1. Explicit `HC_SOCKET` (+ optional `SIGO_CORE_SOCKETS` JSON array)
-/// 2. Saved selection in `<state_dir>/environment.sqlite` (`core_selection` table)
+/// 2. The Host's current saved selection
 /// 3. Standard local socket directories (`XDG_RUNTIME_DIR/herdr-core`, `XDG_STATE_HOME/herdr-core`, `~/.herdr`)
-pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
-    if let Ok(primary) = std::env::var("HC_SOCKET")
+async fn discover_core_sockets(saved_core: &dyn SavedCoreSelectionPort) -> Vec<PathBuf> {
+    let primary = std::env::var("HC_SOCKET").ok();
+    let extra = std::env::var("SIGO_CORE_SOCKETS").ok();
+    discover_with_selection(saved_core, primary.as_deref(), extra.as_deref()).await
+}
+
+async fn discover_with_selection(
+    saved_core: &dyn SavedCoreSelectionPort,
+    primary: Option<&str>,
+    extra: Option<&str>,
+) -> Vec<PathBuf> {
+    if let Some(primary) = primary
         && !primary.trim().is_empty()
     {
         let mut out = vec![PathBuf::from(primary.trim())];
-        if let Ok(extra_raw) = std::env::var("SIGO_CORE_SOCKETS")
-            && let Ok(extra) = serde_json::from_str::<Vec<String>>(&extra_raw)
+        if let Some(extra_raw) = extra
+            && let Ok(extra) = serde_json::from_str::<Vec<String>>(extra_raw)
         {
             for s in extra {
                 let p = PathBuf::from(s.trim());
@@ -96,20 +109,13 @@ pub(crate) fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
         return out;
     }
 
-    if let Some(saved) = read_saved_core_selection(state_dir) {
+    if let Ok(Some(saved)) = saved_core.saved_core_socket().await
+        && saved.is_absolute()
+    {
         return vec![saved];
     }
 
     scan_local_core_sockets()
-}
-
-fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
-    let socket = EnvironmentStore::new(state_dir)
-        .read_core_selection()
-        .ok()
-        .flatten()?;
-    let p = PathBuf::from(socket.trim());
-    p.is_absolute().then_some(p)
 }
 
 fn scan_local_core_sockets() -> Vec<PathBuf> {
@@ -220,5 +226,56 @@ fn is_candidate_socket(path: &Path) -> bool {
     {
         let _ = meta;
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Host(std::sync::Mutex<Vec<sigo_service_client::ServiceResult<Option<PathBuf>>>>);
+
+    impl SavedCoreSelectionPort for Host {
+        fn saved_core_socket(
+            &self,
+        ) -> sigo_types::BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>>
+        {
+            Box::pin(async { self.0.lock().unwrap().remove(0) })
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_sockets_win_and_saved_selection_is_refreshed_on_every_discovery() {
+        let host = Host(std::sync::Mutex::new(vec![
+            Ok(Some("/first.sock".into())),
+            Ok(Some("/second.sock".into())),
+            Ok(Some("relative.sock".into())),
+            Ok(None),
+            Err(sigo_service_client::ServiceError::Protocol(
+                "Host unavailable".into(),
+            )),
+        ]));
+        let explicit = discover_with_selection(
+            &host,
+            Some(" /primary.sock "),
+            Some(r#"["/extra.sock", " /primary.sock ", "", "/extra.sock"]"#),
+        )
+        .await;
+        assert_eq!(
+            explicit,
+            [PathBuf::from("/primary.sock"), PathBuf::from("/extra.sock")]
+        );
+        for expected in ["/first.sock", "/second.sock"] {
+            assert_eq!(
+                discover_with_selection(&host, None, None).await,
+                [PathBuf::from(expected)]
+            );
+        }
+        for _ in 0..3 {
+            assert_eq!(
+                discover_with_selection(&host, None, None).await,
+                scan_local_core_sockets()
+            );
+        }
     }
 }

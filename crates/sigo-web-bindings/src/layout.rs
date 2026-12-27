@@ -14,6 +14,7 @@ use sigo_layout_machine::{
     ClosedEntry, LayoutIntent, PaneSource, SplitDirection, VersionedLayoutDocument,
     WorkbenchSceneMachine, plan_pane_to_new_tab, plan_pane_to_tab,
 };
+use sigo_types::id::{PaneId, TerminalId};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -63,7 +64,11 @@ impl ClosedPlace {
     /// Terminals that no pane shows any more once it is closed.
     #[wasm_bindgen(getter)]
     pub fn terminals(&self) -> Vec<String> {
-        self.inner.hidden_terminals()
+        self.inner
+            .hidden_terminals()
+            .into_iter()
+            .map(TerminalId::into_inner)
+            .collect()
     }
 
     #[wasm_bindgen(getter, js_name = terminalCount)]
@@ -142,32 +147,44 @@ impl LayoutScene {
     #[wasm_bindgen(js_name = selectTab)]
     pub fn select_tab(
         &mut self,
-        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
-        #[wasm_bindgen(js_name = tabId)] tab_id: &str,
+        #[wasm_bindgen(js_name = spaceId)] raw_space: &str,
+        #[wasm_bindgen(js_name = tabId)] raw_tab: &str,
     ) -> bool {
-        self.inner.select_tab(space_id, tab_id)
+        let (Ok(space_id), Ok(tab_id)) = (raw_space.parse(), raw_tab.parse()) else {
+            return false;
+        };
+        self.inner.select_tab(&space_id, &tab_id)
     }
 
     #[wasm_bindgen(js_name = frontTab)]
-    pub fn front_tab(&self, #[wasm_bindgen(js_name = spaceId)] space_id: &str) -> Option<String> {
-        self.inner.front_tab_in_space(space_id).map(str::to_owned)
+    pub fn front_tab(&self, #[wasm_bindgen(js_name = spaceId)] raw_space: &str) -> Option<String> {
+        self.inner
+            .front_tab_in_space(&raw_space.parse().ok()?)
+            .map(ToString::to_string)
     }
 
     /// Focuses a pane of the tab in front.
     #[wasm_bindgen(js_name = focusPane)]
-    pub fn focus_pane(&mut self, #[wasm_bindgen(js_name = paneId)] pane_id: &str) -> bool {
-        self.inner.focus_pane(pane_id)
+    pub fn focus_pane(&mut self, #[wasm_bindgen(js_name = paneId)] raw_pane: &str) -> bool {
+        raw_pane
+            .parse()
+            .is_ok_and(|pane| self.inner.focus_pane(&pane))
     }
 
     #[wasm_bindgen(js_name = focusedPane)]
-    pub fn focused_pane(&self, #[wasm_bindgen(js_name = tabId)] tab_id: &str) -> Option<String> {
-        self.inner.focused_pane_in_tab(tab_id).map(str::to_owned)
+    pub fn focused_pane(&self, #[wasm_bindgen(js_name = tabId)] raw_tab: &str) -> Option<String> {
+        self.inner
+            .focused_pane_in_tab(&raw_tab.parse().ok()?)
+            .map(ToString::to_string)
     }
 
     /// A terminal shows over the panes. Its program does not end with the pane that it had.
     #[wasm_bindgen(js_name = openPeek)]
-    pub fn open_peek(&mut self, #[wasm_bindgen(js_name = terminalId)] terminal_id: String) {
+    pub fn open_peek(&mut self, #[wasm_bindgen(js_name = terminalId)] raw_terminal: String) {
         // The page draws the peek itself; only which terminal it shows matters to the scene.
+        let Ok(terminal_id) = raw_terminal.parse() else {
+            return;
+        };
         self.inner.open_peek(
             terminal_id,
             String::new(),
@@ -198,7 +215,7 @@ impl LayoutScene {
             "down" => SplitDirection::Down,
             _ => return None,
         };
-        self.inner.pane_toward(direction)
+        self.inner.pane_toward(direction).map(PaneId::into_inner)
     }
 
     /// The edits that move a pane into another tab of its Space, or into a new one without
@@ -207,20 +224,29 @@ impl LayoutScene {
     pub fn plan_pane_move(
         &self,
         id: &str,
-        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
-        #[wasm_bindgen(js_name = tabId)] tab_id: &str,
-        #[wasm_bindgen(js_name = paneId)] pane_id: &str,
-        #[wasm_bindgen(js_name = targetTabId)] target_tab_id: Option<String>,
+        #[wasm_bindgen(js_name = spaceId)] raw_space: &str,
+        #[wasm_bindgen(js_name = tabId)] raw_tab: &str,
+        #[wasm_bindgen(js_name = paneId)] raw_pane: &str,
+        #[wasm_bindgen(js_name = targetTabId)] raw_target_tab: Option<String>,
     ) -> Result<JsValue, JsError> {
+        let (Ok(id), Ok(space), Ok(tab), Ok(pane), Ok(target)) = (
+            id.parse(),
+            raw_space.parse(),
+            raw_tab.parse(),
+            raw_pane.parse(),
+            raw_target_tab.map(|target| target.parse()).transpose(),
+        ) else {
+            return Ok(JsValue::UNDEFINED);
+        };
         let model = self.inner.model();
         let source = PaneSource {
-            space_id,
-            tab_id,
-            pane_id,
+            space_id: &space,
+            tab_id: &tab,
+            pane_id: &pane,
         };
-        let plan = match target_tab_id {
-            Some(target) => plan_pane_to_tab(model, source, &target, id),
-            None => plan_pane_to_new_tab(model, source, id),
+        let plan = match target {
+            Some(target) => plan_pane_to_tab(model, source, &target, &id),
+            None => plan_pane_to_new_tab(model, source, &id),
         };
         let Ok(plan) = plan else {
             return Ok(JsValue::UNDEFINED);
@@ -242,26 +268,29 @@ impl LayoutScene {
     #[wasm_bindgen(js_name = captureClose)]
     pub fn capture_close(
         &self,
-        #[wasm_bindgen(js_name = restoreId)] restore_id: String,
-        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
-        #[wasm_bindgen(js_name = tabId)] tab_id: &str,
-        #[wasm_bindgen(js_name = paneId)] pane_id: Option<String>,
+        #[wasm_bindgen(js_name = restoreId)] raw_restore: String,
+        #[wasm_bindgen(js_name = spaceId)] raw_space: &str,
+        #[wasm_bindgen(js_name = tabId)] raw_tab: &str,
+        #[wasm_bindgen(js_name = paneId)] raw_pane: Option<String>,
         #[wasm_bindgen(js_name = titlesJson)] titles_json: &str,
     ) -> Result<Option<ClosedPlace>, JsError> {
-        let titles: BTreeMap<String, String> = serde_json::from_str(titles_json)?;
+        let titles: BTreeMap<TerminalId, String> = serde_json::from_str(titles_json)?;
+        let (Ok(restore), Ok(space), Ok(tab), Ok(pane)) = (
+            raw_restore.parse(),
+            raw_space.parse(),
+            raw_tab.parse(),
+            raw_pane.map(|pane| pane.parse()).transpose(),
+        ) else {
+            return Ok(None);
+        };
         let raw = self.inner.document().raw.as_ref();
         let mut closed = raw.and_then(|raw| {
-            engine::capture_closed_entry(
-                raw,
-                restore_id,
-                space_id,
-                tab_id,
-                pane_id.as_deref(),
-                |terminal_id| titles.get(terminal_id).cloned(),
-            )
+            engine::capture_closed_entry(raw, restore, &space, &tab, pane.as_ref(), |terminal_id| {
+                titles.get(terminal_id).cloned()
+            })
         });
         if let Some(entry) = closed.as_mut().filter(|entry| entry.is_tab) {
-            entry.focused_pane_id = self.focused_pane(tab_id);
+            entry.focused_pane_id = self.inner.focused_pane_in_tab(&tab).cloned();
         }
         Ok(closed.map(|inner| ClosedPlace { inner }))
     }
@@ -271,11 +300,14 @@ impl LayoutScene {
     pub fn record_closed(
         &mut self,
         closed: ClosedPlace,
-        #[wasm_bindgen(js_name = spaceId)] space_id: &str,
+        #[wasm_bindgen(js_name = spaceId)] raw_space: &str,
         #[wasm_bindgen(js_name = spaceName)] space_name: &str,
     ) {
+        let Ok(space) = raw_space.parse() else {
+            return;
+        };
         self.inner.record_closed(closed.inner);
-        if self.inner.model().space(space_id).is_none() {
+        if self.inner.model().space(&space).is_none() {
             self.inner.note_space_closed(space_name);
         }
     }
@@ -343,11 +375,21 @@ impl LayoutScene {
     /// Takes the terminals whose programs have to end now.
     #[wasm_bindgen(js_name = startEnding)]
     pub fn start_ending(&mut self) -> Vec<String> {
-        self.inner.start_ending()
+        self.inner
+            .start_ending()
+            .into_iter()
+            .map(TerminalId::into_inner)
+            .collect()
     }
 
     #[wasm_bindgen(js_name = endingFailed)]
     pub fn ending_failed(&mut self, terminals: Vec<String>) {
-        self.inner.ending_failed(&terminals);
+        if let Ok(ids) = terminals
+            .into_iter()
+            .map(TerminalId::try_from)
+            .collect::<Result<Vec<_>, _>>()
+        {
+            self.inner.ending_failed(&ids);
+        }
     }
 }

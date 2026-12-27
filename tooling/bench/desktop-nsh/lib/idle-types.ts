@@ -200,6 +200,7 @@ export const gate10ResultSchema = z.object({
   reasons: z.array(z.string()),
   candidate: candidateIdentitySchema,
   steadyDurationSec: z.number().positive(),
+  recoveryDurationSec: z.number().positive(),
   warmupSec: z.number().nonnegative(),
   requestedScenarios: z.array(idleScenarioIdSchema),
   scenarios: z.array(idleScenarioResultSchema),

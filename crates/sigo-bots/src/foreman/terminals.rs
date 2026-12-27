@@ -1,30 +1,23 @@
 //! What the agents of a Bot do right now. The Host daemon reads and types in their terminals.
 
 use std::fmt::Write;
-use std::future::Future;
-use std::pin::Pin;
 use std::time::Duration;
 
-use sigo_protocol::bots::v1::LentTerminalRef;
-use sigo_protocol::chat::v1::chat_status::Phase;
-use sigo_protocol::chat::v1::{ChatQuestionAnswer, ChatRefusal, ChatStatus};
-use sigo_protocol::runtime::v1::{
-    AgentTerminal, AttemptRecord, AttemptTerminal, ExamineTerminalResponse,
-};
-use sigo_types::id::BotId;
+use sigo_types::BoxFuture;
+use sigo_types::id::{BotId, ChatRequestId, ChatSendId, TerminalRef};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
+use super::agent_status::{
+    AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal, RequestAnswer, TerminalFacts,
+};
 use super::state::fence;
-use crate::attempt_machine::{AttemptTerminal as WorksIn, LentTerminal, TaskOutcome};
-use crate::attempts::Attempts;
+use crate::attempt_machine::{AttemptTerminal, TaskOutcome};
+use crate::attempts::{Attempts, AttemptsError};
 use crate::local_tasks::LocalTaskWork;
 
 /// The Bot answers without the terminals when they take longer than this together.
 const LOOK_TIMEOUT: Duration = Duration::from_secs(5);
-
-pub type TerminalCallFuture<'a, T> =
-    Pin<Box<dyn Future<Output = Result<T, TerminalCallError>> + Send + 'a>>;
 
 /// Why a call about the terminal of an Attempt did not work.
 #[derive(Debug, Error)]
@@ -38,7 +31,7 @@ pub enum TerminalCallError {
     #[error("The Host daemon does not answer: {0}")]
     Unavailable(String),
     #[error("{}", .0.text)]
-    Refused(ChatRefusal),
+    Refused(AgentRefusal),
     /// The conversation of the agent cannot be read. Says why.
     #[error("{0}")]
     Unreadable(String),
@@ -47,61 +40,66 @@ pub enum TerminalCallError {
     Unknown,
 }
 
+/// The terminal of an Attempt, for the Bot that reads and types there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BotsTerminal {
+    pub bot_id: BotId,
+    /// Shown as the one who answered.
+    pub bot_name: String,
+    pub terminal: AttemptTerminal,
+}
+
+impl BotsTerminal {
+    pub(crate) fn new(bot: &BotId, bot_name: &str, terminal: &AttemptTerminal) -> Self {
+        Self {
+            bot_id: bot.clone(),
+            bot_name: bot_name.to_owned(),
+            terminal: terminal.clone(),
+        }
+    }
+
+    pub(crate) const fn is_lent(&self) -> bool {
+        matches!(self.terminal, AttemptTerminal::Lent(_))
+    }
+}
+
 /// The terminals of Attempts, as the Host daemon reads them and types into them for a Bot.
 pub trait AttemptTerminalsPort: Send + Sync + 'static {
     /// The status now and after every change. It ends when the terminal or the connection is gone;
     /// `look` then tells which.
     fn watch(
         &self,
-        terminal: AttemptTerminal,
-    ) -> TerminalCallFuture<'_, mpsc::Receiver<ChatStatus>>;
-    fn look(&self, terminal: AttemptTerminal) -> TerminalCallFuture<'_, ChatStatus>;
+        terminal: BotsTerminal,
+    ) -> BoxFuture<'_, Result<mpsc::Receiver<AgentStatus>, TerminalCallError>>;
+    fn look(&self, terminal: BotsTerminal)
+    -> BoxFuture<'_, Result<AgentStatus, TerminalCallError>>;
     /// What the agent did since `since`, in Unix milliseconds.
     fn record(
         &self,
-        terminal: AttemptTerminal,
+        terminal: BotsTerminal,
         since: i64,
-    ) -> TerminalCallFuture<'_, AttemptRecord>;
-    /// `send_id` is made up once per message.
+    ) -> BoxFuture<'_, Result<AgentRecord, TerminalCallError>>;
+    /// `send` is made up once per message.
     fn send(
         &self,
-        terminal: AttemptTerminal,
-        send_id: String,
+        terminal: BotsTerminal,
+        send: ChatSendId,
         text: String,
-    ) -> TerminalCallFuture<'_, ()>;
-    /// Answers the request `request_id`, which a `ChatStatus` named.
+    ) -> BoxFuture<'_, Result<(), TerminalCallError>>;
+    /// Answers `request`, which an `AgentStatus` named.
     fn answer(
         &self,
-        terminal: AttemptTerminal,
-        request_id: String,
-        answers: Vec<ChatQuestionAnswer>,
-    ) -> TerminalCallFuture<'_, ()>;
+        terminal: BotsTerminal,
+        request: ChatRequestId,
+        answers: Vec<RequestAnswer>,
+    ) -> BoxFuture<'_, Result<(), TerminalCallError>>;
     /// What is known of a terminal that a person may want to lend.
-    fn examine(&self, terminal: LentTerminalRef)
-    -> TerminalCallFuture<'_, ExamineTerminalResponse>;
+    fn examine(
+        &self,
+        terminal: TerminalRef,
+    ) -> BoxFuture<'_, Result<TerminalFacts, TerminalCallError>>;
     /// The terminals with an agent that no Bot started, also those on Remote machines.
-    fn agents(&self) -> TerminalCallFuture<'_, Vec<AgentTerminal>>;
-}
-
-/// How the Host daemon knows the terminal of an Attempt.
-pub(crate) fn reach(bot: &BotId, bot_name: &str, terminal: &WorksIn) -> AttemptTerminal {
-    let (label, lent) = match terminal {
-        WorksIn::Bot(terminal) => (terminal.label().as_str().to_owned(), None),
-        WorksIn::Lent(terminal) => (String::new(), Some(lent_ref(terminal))),
-    };
-    AttemptTerminal {
-        bot_id: bot.to_string(),
-        bot_name: bot_name.to_owned(),
-        attempt_id: label,
-        lent,
-    }
-}
-
-pub(crate) fn lent_ref(terminal: &LentTerminal) -> LentTerminalRef {
-    LentTerminalRef {
-        core_id: terminal.0.core_id.to_string(),
-        terminal_id: terminal.0.terminal_id.to_string(),
-    }
+    fn agents(&self) -> BoxFuture<'_, Result<Vec<AgentTerminal>, TerminalCallError>>;
 }
 
 /// One line for every agent that works for `bot` now, as untrusted text. `None` without any.
@@ -111,19 +109,17 @@ pub(crate) async fn describe_agents(
     bot: &BotId,
     bot_name: &str,
 ) -> Option<String> {
-    let (work, id) = (work.clone(), bot.clone());
-    let running = tokio::task::spawn_blocking(move || running_attempts(&work, &id)).await;
+    let running = running_attempts(work, bot).await.unwrap_or_default();
     let mut text = String::new();
     let look = async {
-        for (attempt, terminal) in running.ok()?.unwrap_or_default() {
-            let terminal = reach(bot, bot_name, &terminal);
+        for (attempt, terminal) in running {
+            let terminal = BotsTerminal::new(bot, bot_name, &terminal);
             let doing = match terminals.look(terminal).await {
                 Ok(status) => describe(&status),
                 Err(error) => error.to_string(),
             };
             let _ = writeln!(text, "Attempt {attempt}: {doing}");
         }
-        Some(())
     };
     let _ = tokio::time::timeout(LOOK_TIMEOUT, look).await;
     (!text.is_empty()).then(|| {
@@ -133,29 +129,32 @@ pub(crate) async fn describe_agents(
 }
 
 /// The running Attempts of the Bot, each with its terminal.
-fn running_attempts(
+async fn running_attempts(
     work: &LocalTaskWork,
     bot: &BotId,
-) -> Result<Vec<(String, WorksIn)>, crate::attempts::AttemptsError> {
-    work.attempts.snapshot(|conn| {
-        let mut running = Vec::new();
-        for task in Attempts::tasks_of(conn, bot)? {
-            let (state, _) = work.attempts.read_in(conn, &task)?;
-            if state.outcome != TaskOutcome::Open {
-                continue;
+) -> Result<Vec<(String, AttemptTerminal)>, AttemptsError> {
+    let bot = bot.clone();
+    work.attempts
+        .snapshot(move |attempts, conn| {
+            let mut running = Vec::new();
+            for task in Attempts::tasks_of(conn, &bot)? {
+                let (state, _) = attempts.read_in(conn, &task)?;
+                if state.outcome != TaskOutcome::Open {
+                    continue;
+                }
+                if let Some(attempt) = state.unfinished_attempt()
+                    && attempt.has_agent()
+                {
+                    running.push((attempt.id.as_str().to_owned(), attempt.terminal.clone()));
+                }
             }
-            if let Some(attempt) = state.unfinished_attempt()
-                && attempt.has_agent()
-            {
-                running.push((attempt.id.as_str().to_owned(), attempt.terminal.clone()));
-            }
-        }
-        Ok(running)
-    })
+            Ok(running)
+        })
+        .await
 }
 
-fn describe(status: &ChatStatus) -> String {
-    let doing = doing(status);
+fn describe(status: &AgentStatus) -> String {
+    let doing = doing(&status.phase);
     match &status.limits {
         // The numbers may come from another agent of this computer, so this is a hint for the Bot.
         Some(limits) if limits.used_up => {
@@ -165,22 +164,21 @@ fn describe(status: &ChatStatus) -> String {
     }
 }
 
-fn doing(status: &ChatStatus) -> String {
-    match &status.phase {
-        Some(Phase::NotStarted(_)) => "has not started".to_owned(),
-        Some(Phase::Idle(_)) => "idle, with nothing reported".to_owned(),
-        Some(Phase::Working(working)) if working.line.is_empty() => "working".to_owned(),
-        Some(Phase::Working(working)) => format!("working: {}", working.line),
-        Some(Phase::Asking(asking)) => {
-            let request = asking.request.as_ref();
-            let asked = request.map_or("", |request| match request.questions.first() {
+fn doing(phase: &AgentPhase) -> String {
+    match phase {
+        AgentPhase::NotStarted => "has not started".to_owned(),
+        AgentPhase::Idle { .. } => "idle, with nothing reported".to_owned(),
+        AgentPhase::Working { line } if line.is_empty() => "working".to_owned(),
+        AgentPhase::Working { line } => format!("working: {line}"),
+        AgentPhase::Asking(request) => {
+            let asked = match request.questions.first() {
                 Some(question) if request.command.is_empty() => question.text.as_str(),
                 _ => request.command.as_str(),
-            });
+            };
             format!("waits for an answer: {asked}")
         }
-        Some(Phase::Panel(_)) => "waits on a screen of its own".to_owned(),
-        Some(Phase::Unavailable(why)) => why.text.clone(),
-        None => "unknown".to_owned(),
+        AgentPhase::Panel(_) => "waits on a screen of its own".to_owned(),
+        AgentPhase::Unavailable { text, .. } => text.clone(),
+        AgentPhase::Unknown => "unknown".to_owned(),
     }
 }

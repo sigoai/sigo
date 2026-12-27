@@ -14,33 +14,29 @@ use std::time::Duration;
 use common::{open_state_with_terminals, start_rpc};
 use serde_json::{Value, json};
 use sigo_bots::{
-    AttemptTerminalsPort, BotsServiceState, Patience, TerminalCallError, TerminalCallFuture,
+    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
+    AnsweredRequest, AttemptTerminalsPort, BotsServiceState, BotsTerminal, LimitWindow, Patience,
+    RefusalCode, RequestAnswer, RequestOption, RequestQuestion, ShownRequest, ShownRequestKind,
+    TerminalCallError, TerminalFacts,
 };
 use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptReportOutcome,
     AttemptRequest, BotAvatar, BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest,
-    DecideAgentGuardrailRequest, GetBotRequest, LentTerminalRef, ListLocalTasksRequest, LocalTask,
+    DecideAgentGuardrailRequest, GetBotRequest, ListLocalTasksRequest, LocalTask,
     LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, ReportAttemptRequest,
     SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
 };
-use sigo_protocol::chat::v1::chat_status::Phase;
-use sigo_protocol::chat::v1::{
-    ChatAnswered, ChatAsking, ChatIdle, ChatLimitGroup, ChatLimitWindow, ChatLimits, ChatOption,
-    ChatPanel, ChatQuestion, ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, ChatRequest,
-    ChatRequestKind, ChatStatus, ChatWorking,
-};
-use sigo_protocol::runtime::v1::{
-    AgentTerminal, AttemptRecord, AttemptTerminal, ExamineTerminalResponse,
-};
 use sigo_rpc::RpcCallOptions;
+use sigo_types::BoxFuture;
+use sigo_types::id::{ChatRequestId, ChatSendId, TerminalRef};
 use sigo_types::time::{Clock, FakeClock};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
 use tokio::sync::{mpsc, watch};
 
 /// What the terminal of the agent shows, and what was typed into it.
 struct Desk {
-    status: watch::Sender<ChatStatus>,
-    answers: Mutex<Vec<(String, Vec<ChatQuestionAnswer>)>>,
+    status: watch::Sender<AgentStatus>,
+    answers: Mutex<Vec<(ChatRequestId, Vec<RequestAnswer>)>>,
     sent: Mutex<Vec<String>>,
     /// What the next calls that type end with, instead of success.
     refusals: Mutex<VecDeque<TerminalCallError>>,
@@ -60,7 +56,7 @@ enum Dies {
 impl Desk {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            status: watch::Sender::new(working()),
+            status: watch::Sender::new(status(working())),
             answers: Mutex::default(),
             sent: Mutex::default(),
             refusals: Mutex::default(),
@@ -69,35 +65,27 @@ impl Desk {
         })
     }
 
-    fn shows(&self, request: ChatRequest) {
-        let request = Some(request);
-        self.phase(Phase::Asking(ChatAsking { request }));
+    fn shows(&self, request: ShownRequest) {
+        self.phase(AgentPhase::Asking(request));
     }
 
-    fn phase(&self, phase: Phase) {
-        self.status.send_replace(ChatStatus {
-            phase: Some(phase),
-            ..ChatStatus::default()
-        });
+    fn phase(&self, phase: AgentPhase) {
+        self.status.send_replace(status(phase));
     }
 
-    fn answered_by(&self, request: &str, device: &str) {
-        self.status.send_replace(ChatStatus {
-            answered: Some(ChatAnswered {
-                request_id: request.to_owned(),
+    fn answered_by(&self, request: &ChatRequestId, device: &str) {
+        self.status.send_replace(AgentStatus {
+            answered: Some(AnsweredRequest {
+                request: request.clone(),
                 device: device.to_owned(),
-                ..ChatAnswered::default()
             }),
-            ..working()
+            ..status(working())
         });
     }
 
-    fn refuses(&self, code: ChatRefusalCode) {
-        let refusal = ChatRefusal {
-            code: code.into(),
-            ..ChatRefusal::default()
-        };
-        self.fails(TerminalCallError::Refused(refusal));
+    fn refuses(&self, code: RefusalCode) {
+        let text = String::new();
+        self.fails(TerminalCallError::Refused(AgentRefusal { code, text }));
     }
 
     fn fails(&self, error: TerminalCallError) {
@@ -126,7 +114,7 @@ impl Desk {
     }
 
     /// The options and the text of every answer that was typed, also of the refused ones.
-    fn typed(&self) -> Vec<(String, Vec<String>, String)> {
+    fn typed(&self) -> Vec<(String, Vec<usize>, String)> {
         let answers = self.answers.lock().unwrap();
         answers
             .iter()
@@ -135,15 +123,15 @@ impl Desk {
                     panic!("{answers:?}")
                 };
                 (
-                    request.clone(),
-                    answer.option_ids.clone(),
+                    request.to_string(),
+                    answer.options.clone(),
                     answer.text.clone(),
                 )
             })
             .collect()
     }
 
-    async fn typed_once(&self) -> (String, Vec<String>, String) {
+    async fn typed_once(&self) -> (String, Vec<usize>, String) {
         eventually("an answer", async || self.typed().pop()).await;
         let mut typed = self.typed();
         assert_eq!(typed.len(), 1, "{typed:?}");
@@ -152,7 +140,10 @@ impl Desk {
 }
 
 impl AttemptTerminalsPort for Desk {
-    fn watch(&self, _: AttemptTerminal) -> TerminalCallFuture<'_, mpsc::Receiver<ChatStatus>> {
+    fn watch(
+        &self,
+        _: BotsTerminal,
+    ) -> BoxFuture<'_, Result<mpsc::Receiver<AgentStatus>, TerminalCallError>> {
         let mut status = self.status.subscribe();
         status.mark_changed();
         let (to, statuses) = mpsc::channel(8);
@@ -167,24 +158,33 @@ impl AttemptTerminalsPort for Desk {
         Box::pin(async { Ok(statuses) })
     }
 
-    fn look(&self, _: AttemptTerminal) -> TerminalCallFuture<'_, ChatStatus> {
+    fn look(&self, _: BotsTerminal) -> BoxFuture<'_, Result<AgentStatus, TerminalCallError>> {
         let status = self.status.borrow().clone();
         Box::pin(async { Ok(status) })
     }
 
-    fn record(&self, _: AttemptTerminal, _: i64) -> TerminalCallFuture<'_, AttemptRecord> {
+    fn record(
+        &self,
+        _: BotsTerminal,
+        _: i64,
+    ) -> BoxFuture<'_, Result<AgentRecord, TerminalCallError>> {
         let messages = self.sent.lock().unwrap().clone();
         let mut slow = self.reads_slowly.subscribe();
         Box::pin(async move {
             slow.wait_for(|slow| !slow).await.unwrap();
-            Ok(AttemptRecord {
+            Ok(AgentRecord {
                 messages,
-                ..AttemptRecord::default()
+                ..AgentRecord::default()
             })
         })
     }
 
-    fn send(&self, _: AttemptTerminal, _: String, text: String) -> TerminalCallFuture<'_, ()> {
+    fn send(
+        &self,
+        _: BotsTerminal,
+        _: ChatSendId,
+        text: String,
+    ) -> BoxFuture<'_, Result<(), TerminalCallError>> {
         Box::pin(async move {
             if let Some(error) = self.refusals.lock().unwrap().pop_front() {
                 return Err(error);
@@ -198,10 +198,10 @@ impl AttemptTerminalsPort for Desk {
 
     fn answer(
         &self,
-        terminal: AttemptTerminal,
-        request: String,
-        answers: Vec<ChatQuestionAnswer>,
-    ) -> TerminalCallFuture<'_, ()> {
+        terminal: BotsTerminal,
+        request: ChatRequestId,
+        answers: Vec<RequestAnswer>,
+    ) -> BoxFuture<'_, Result<(), TerminalCallError>> {
         Box::pin(async move {
             self.may_die(Dies::BeforeTyping).await;
             let typed = (request.clone(), answers);
@@ -215,39 +215,52 @@ impl AttemptTerminalsPort for Desk {
         })
     }
 
-    fn examine(&self, _: LentTerminalRef) -> TerminalCallFuture<'_, ExamineTerminalResponse> {
-        Box::pin(async { Ok(ExamineTerminalResponse::default()) })
+    fn examine(&self, _: TerminalRef) -> BoxFuture<'_, Result<TerminalFacts, TerminalCallError>> {
+        Box::pin(async { Err(TerminalCallError::Gone) })
     }
 
-    fn agents(&self) -> TerminalCallFuture<'_, Vec<AgentTerminal>> {
+    fn agents(&self) -> BoxFuture<'_, Result<Vec<AgentTerminal>, TerminalCallError>> {
         Box::pin(async { Ok(Vec::new()) })
     }
 }
 
-fn working() -> ChatStatus {
-    ChatStatus {
-        phase: Some(Phase::Working(ChatWorking::default())),
-        ..ChatStatus::default()
+/// The status of an agent that is in `phase`.
+fn status(phase: AgentPhase) -> AgentStatus {
+    AgentStatus {
+        everything_else: format!("{phase:?}").into_bytes(),
+        phase,
+        ..AgentStatus::default()
     }
 }
 
-fn question(id: &str, text: &str, options: &[&str]) -> ChatRequest {
-    ChatRequest {
-        id: id.to_owned(),
-        kind: ChatRequestKind::Question.into(),
-        questions: vec![chat_question("1", text, options)],
-        ..ChatRequest::default()
+fn idle(unsent_text: bool) -> AgentPhase {
+    AgentPhase::Idle { unsent_text }
+}
+
+fn working() -> AgentPhase {
+    AgentPhase::Working {
+        line: String::new(),
     }
 }
 
-fn chat_question(id: &str, text: &str, options: &[&str]) -> ChatQuestion {
-    let options = options.iter().enumerate().map(|(place, label)| ChatOption {
-        id: (place + 1).to_string(),
+fn question(id: &str, text: &str, options: &[&str]) -> ShownRequest {
+    ShownRequest {
+        request: id.parse().unwrap(),
+        kind: ShownRequestKind::Question,
+        about: String::new(),
+        command: String::new(),
+        files: Vec::new(),
+        questions: vec![one_question("1", text, options)],
+    }
+}
+
+fn one_question(id: &str, text: &str, options: &[&str]) -> RequestQuestion {
+    let options = options.iter().map(|label| RequestOption {
         label: (*label).to_owned(),
         description: String::new(),
     });
-    ChatQuestion {
-        id: id.to_owned(),
+    RequestQuestion {
+        question: id.parse().unwrap(),
         text: text.to_owned(),
         several: false,
         options: options.collect(),
@@ -255,14 +268,14 @@ fn chat_question(id: &str, text: &str, options: &[&str]) -> ChatQuestion {
     }
 }
 
-fn permission(id: &str, command: &str) -> ChatRequest {
+fn permission(id: &str, command: &str) -> ShownRequest {
     let options = [
         "Yes",
         "Yes, and don't ask again for similar commands",
         "No, and tell Claude what to do differently",
     ];
-    ChatRequest {
-        kind: ChatRequestKind::Permission.into(),
+    ShownRequest {
+        kind: ShownRequestKind::Permission,
         about: "Do the next step".to_owned(),
         command: command.to_owned(),
         ..question(id, "Do you want to proceed?", &options)
@@ -300,7 +313,7 @@ fn options() -> RpcCallOptions {
 }
 
 impl Office {
-    fn open(
+    async fn open(
         bench: &TestBench,
         bot: String,
         desk: Arc<Desk>,
@@ -313,7 +326,9 @@ impl Office {
             Arc::<Desk>::clone(&desk),
             Arc::<FakeClock>::clone(&clock),
             patience,
-        );
+            common::SavedSocket(None),
+        )
+        .await;
         let (client, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
@@ -334,7 +349,7 @@ impl Office {
 
     async fn at_work_with(bench: &TestBench, patience: Patience) -> (Self, Script) {
         let (desk, clock) = (Desk::new(), common::clock());
-        let mut office = Self::open(bench, String::new(), desk, clock, patience);
+        let mut office = Self::open(bench, String::new(), desk, clock, patience).await;
         let request = CreateBotRequest {
             name: "Iris".to_owned(),
             preset: "blank".to_owned(),
@@ -361,14 +376,14 @@ impl Office {
     }
 
     async fn restart(self, bench: &TestBench) -> Self {
-        self.stop();
+        self.stop().await;
         tokio::time::sleep(Duration::from_millis(200)).await;
-        Self::open(bench, self.bot, self.desk, self.clock, self.patience)
+        Self::open(bench, self.bot, self.desk, self.clock, self.patience).await
     }
 
-    fn stop(&self) {
+    async fn stop(&self) {
         self.state.shutdown();
-        self.state.close();
+        self.state.close().await;
     }
 
     async fn says(&self, text: &str) {
@@ -441,8 +456,9 @@ impl Office {
     }
 }
 
-fn option(place: &str) -> Vec<String> {
-    vec![place.to_owned()]
+/// The option at `place`, counted from 1 as a person does.
+fn option(place: usize) -> Vec<usize> {
+    vec![place - 1]
 }
 
 /// Long enough for a second answer or a second turn to show up.
@@ -457,7 +473,7 @@ fn the_bot_answers_and_the_owner_corrects_it() {
         let judge = bench.brain_replies(&judges("Where should", json!({ "option": 2 })));
         let asks = question("q1", "Where should the page live?", &["/old", "/login"]);
         office.desk.shows(asks);
-        let expected = ("q1".to_owned(), option("2"), String::new());
+        let expected = ("q1".to_owned(), option(2), String::new());
         assert_eq!(office.desk.typed_once().await, expected);
         let prompt = judge.event("prompted").await["prompt"].to_string();
         assert!(prompt.contains("Keep the old links."), "{prompt}");
@@ -472,7 +488,7 @@ fn the_bot_answers_and_the_owner_corrects_it() {
         assert_eq!(office.task().await.state(), LocalTaskState::Working);
 
         // The agent gets it once nobody types there.
-        office.desk.refuses(ChatRefusalCode::Draft);
+        office.desk.refuses(RefusalCode::Draft);
         let correct = CorrectAgentAnswerRequest {
             task_id: office.task().await.id,
             request_id: answered.id,
@@ -497,7 +513,7 @@ fn the_bot_answers_and_the_owner_corrects_it() {
         assert_eq!(shown.correction, "Use /sign-in.");
         settle().await;
         assert_eq!(office.desk.sent.lock().unwrap().len(), 1);
-        office.stop();
+        office.stop().await;
     });
 }
 
@@ -546,7 +562,7 @@ fn a_guardrail_never_reaches_the_bot() {
         refused.await.unwrap_err();
         let decided = office.client.decide_agent_guardrail(&decide, options());
         decided.await.unwrap();
-        let expected = ("p1".to_owned(), option("1"), String::new());
+        let expected = ("p1".to_owned(), option(1), String::new());
         assert_eq!(office.desk.typed_once().await, expected);
 
         // Nobody approves what Sigo could not show whole.
@@ -580,8 +596,8 @@ fn a_guardrail_never_reaches_the_bot() {
         let declined = office.client.decide_agent_guardrail(&decline, options());
         declined.await.unwrap();
         eventually("the refusal", async || (office.typed() == 2).then_some(())).await;
-        assert_eq!(office.desk.typed()[1].1, option("3"));
-        office.stop();
+        assert_eq!(office.desk.typed()[1].1, option(3));
+        office.stop().await;
     });
 }
 
@@ -635,9 +651,9 @@ fn the_inbox_says_what_the_agent_asks_the_owner() {
             office.desk.shows(permission("p1", "git push origin main"));
             until(&[LocalTaskWait::Guardrail]).await;
             // A person answers in the terminal.
-            office.desk.answered_by("p1", "terminal");
+            office.desk.answered_by(&"p1".parse().unwrap(), "terminal");
             until(&[]).await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -659,8 +675,8 @@ fn what_the_bot_may_not_take_goes_to_the_owner() {
         assert_eq!(office.typed(), 0);
         // The owner may.
         office.answer(&shown, &[1]).await;
-        assert_eq!(office.desk.typed_once().await.1, option("2"));
-        office.stop();
+        assert_eq!(office.desk.typed_once().await.1, option(2));
+        office.stop().await;
     });
 }
 
@@ -671,14 +687,14 @@ fn what_the_bot_cannot_judge_never_reaches_it() {
         let mut several = question("q1", "Which color?", &["Red", "Blue"]);
         several
             .questions
-            .push(chat_question("2", "Which size?", &["Small", "Large"]));
+            .push(one_question("2", "Which size?", &["Small", "Large"]));
         office.desk.shows(several);
         let shown = office.request(AgentRequestState::WaitsForOwner).await;
         assert_eq!(shown.questions.len(), 2);
 
-        office.desk.phase(Phase::Panel(ChatPanel {
-            id: "panel-1".to_owned(),
-            ..ChatPanel::default()
+        office.desk.phase(AgentPhase::Panel(AgentPanel {
+            panel: "panel-1".parse().unwrap(),
+            lines: Vec::new(),
         }));
         eventually("the panel", async || {
             let requests = office.task().await.agent_requests;
@@ -696,7 +712,7 @@ fn what_the_bot_cannot_judge_never_reaches_it() {
         .await;
         settle().await;
         assert_eq!(office.typed(), 0);
-        office.stop();
+        office.stop().await;
     });
 }
 
@@ -707,7 +723,7 @@ fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
         async |bench| {
             let (office, _agent) = Office::at_work(&bench).await;
             bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
-            office.desk.refuses(ChatRefusalCode::NotConfirmed);
+            office.desk.refuses(RefusalCode::NotConfirmed);
             office
                 .desk
                 .shows(question("q1", "Which color?", &["Red", "Blue"]));
@@ -718,15 +734,15 @@ fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
             assert_eq!(office.typed(), 1);
 
             // An answer of the owner waits as long as somebody types in the terminal.
-            office.desk.refuses(ChatRefusalCode::Draft);
+            office.desk.refuses(RefusalCode::Draft);
             office.answer(&shown, &[1]).await;
             eventually("the answer", async || (office.typed() == 3).then_some(())).await;
-            assert_eq!(office.desk.typed()[2].1, option("2"));
+            assert_eq!(office.desk.typed()[2].1, option(2));
             eventually("the agent at work", async || {
                 (office.task().await.state() == LocalTaskState::Working).then_some(())
             })
             .await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -752,7 +768,7 @@ fn the_answer_of_a_person_in_the_terminal_wins() {
             .desk
             .shows(question("q1", "Which color?", &["Red", "Blue"]));
         judge.event("prompted").await;
-        office.desk.answered_by("q1", "Mac");
+        office.desk.answered_by(&"q1".parse().unwrap(), "Mac");
         eventually("the request to go", async || {
             office.task().await.agent_requests.is_empty().then_some(())
         })
@@ -762,7 +778,7 @@ fn the_answer_of_a_person_in_the_terminal_wins() {
         assert_eq!(refused["result"]["isError"], true, "{refused}");
         settle().await;
         assert_eq!(office.typed(), 0);
-        office.stop();
+        office.stop().await;
     });
 }
 
@@ -804,7 +820,7 @@ fn a_judgement_that_takes_too_long_goes_to_the_owner() {
             assert_eq!(refused["result"]["isError"], true, "{refused}");
             settle().await;
             assert_eq!(office.typed(), 0);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -822,13 +838,13 @@ fn a_judgement_that_a_long_restart_cut_off_goes_to_the_owner() {
             judge.event("prompted").await;
             // The time runs on while the Runtime is down.
             let clock = Arc::clone(&office.clock);
-            office.stop();
+            office.stop().await;
             clock.advance(Duration::from_secs(181));
             let office = office.restart(&bench).await;
             office.request(AgentRequestState::WaitsForOwner).await;
             assert_eq!(office.typed(), 0);
             office.has_no_card().await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -846,12 +862,12 @@ fn a_judgement_that_a_short_restart_cut_off_is_made_again() {
             judge.event("prompted").await;
             bench.brain_replies(&judges("Which color", json!({ "option": 2 })));
             let office = office.restart(&bench).await;
-            let expected = ("q1".to_owned(), option("2"), String::new());
+            let expected = ("q1".to_owned(), option(2), String::new());
             assert_eq!(office.desk.typed_once().await, expected);
             let answered = office.request(AgentRequestState::Answered).await;
             assert!(answered.answered_by_bot);
             office.has_no_card().await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -879,7 +895,7 @@ fn a_turn_that_ends_without_an_answer_passes_the_request_on() {
             settle().await;
             assert_eq!(office.typed(), 1);
             office.has_no_card().await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -895,7 +911,7 @@ fn without_a_ready_model_the_request_goes_to_the_owner_at_once() {
                 .desk
                 .shows(question("q1", "Which color?", &["Red", "Blue"]));
             office.request(AgentRequestState::WaitsForOwner).await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -909,29 +925,22 @@ fn hasty() -> Patience {
     }
 }
 
-fn idle_with(limits: ChatLimits) -> ChatStatus {
-    ChatStatus {
-        phase: Some(Phase::Idle(ChatIdle::default())),
+fn idle_with(limits: AgentLimits) -> AgentStatus {
+    AgentStatus {
         limits: Some(limits),
-        ..ChatStatus::default()
+        ..status(idle(false))
     }
 }
 
-fn used_up(resets_at: i64) -> ChatLimits {
-    ChatLimits {
-        groups: vec![ChatLimitGroup {
-            windows: vec![ChatLimitWindow {
-                name: "5 hours".to_owned(),
-                used_percent: Some(100),
-                resets_at,
-                ..ChatLimitWindow::default()
-            }],
-            ..ChatLimitGroup::default()
-        }],
+fn used_up(resets_at: i64) -> AgentLimits {
+    AgentLimits {
+        groups: vec![vec![LimitWindow {
+            used_percent: Some(100),
+            resets_at,
+        }]],
         line: "5 hours is used up".to_owned(),
         used_up: true,
         own: true,
-        ..ChatLimits::default()
     }
 }
 
@@ -989,13 +998,13 @@ fn an_agent_at_its_limit_waits_in_silence_until_the_reset() {
                 "{sent}"
             );
             assert!(sent.contains(" report "), "{sent}");
-            office.desk.phase(Phase::Working(ChatWorking::default()));
+            office.desk.phase(working());
             let running = office.until_attempt(TaskAttemptState::Running).await;
             assert_eq!(running.attempts.len(), 1, "it is the same Attempt");
             assert_eq!(running.attempts[0].limit_resets_at, None);
             settle().await;
             assert_eq!(office.sent().len(), 1);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1014,12 +1023,12 @@ fn an_agent_that_a_person_had_go_on_gets_no_message_at_the_reset() {
             office
                 .until_attempt(TaskAttemptState::WaitingForLimit)
                 .await;
-            office.desk.phase(Phase::Working(ChatWorking::default()));
+            office.desk.phase(working());
             office.until_attempt(TaskAttemptState::Running).await;
             office.clock.advance(HOUR);
             settle().await;
             assert_eq!(office.sent(), Vec::<String>::new());
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1034,7 +1043,7 @@ fn a_limit_that_may_be_of_another_agent_counts_as_quiet() {
                 &Reply::when("stopped again without a report").say("It waits for its limit."),
             );
             let resets_at = office.clock.now().0 + HOUR_MS;
-            office.desk.status.send_replace(idle_with(ChatLimits {
+            office.desk.status.send_replace(idle_with(AgentLimits {
                 own: false,
                 ..used_up(resets_at)
             }));
@@ -1050,7 +1059,7 @@ fn a_limit_that_may_be_of_another_agent_counts_as_quiet() {
                 office.task().await.attempts[0].state(),
                 TaskAttemptState::Running
             );
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1075,7 +1084,7 @@ fn an_agent_without_progress_wakes_the_bot_and_is_left_alone() {
             office.until_attempt(TaskAttemptState::Running).await;
             assert_eq!(bench.terminals()[0]["state"], "live");
             drop(agent);
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1101,7 +1110,7 @@ fn an_attempt_that_works_for_hours_wakes_the_bot_each_time() {
             office.until_attempt(TaskAttemptState::Running).await;
             assert_eq!(office.sent(), Vec::<String>::new());
             assert_eq!(bench.terminals()[0]["state"], "live");
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1136,7 +1145,7 @@ fn an_answer_is_given_once_although_sigo_dies_while_it_answers() {
                 assert_eq!(given.count(), 1, "{dies:?}: {typed:?}");
             }
             office.has_no_card().await;
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1148,9 +1157,9 @@ fn an_agent_is_told_once_although_sigo_dies_while_it_types() {
         async |bench| {
             let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
             *office.desk.dies.lock().unwrap() = Some(Dies::AfterTyping);
-            office.desk.phase(Phase::Idle(ChatIdle::default()));
+            office.desk.phase(idle(false));
             office.desk.dead().await;
-            office.desk.phase(Phase::Working(ChatWorking::default()));
+            office.desk.phase(working());
             let office = office.restart(&bench).await;
             settle().await;
             let sent = office.sent();
@@ -1164,7 +1173,7 @@ fn an_agent_is_told_once_although_sigo_dies_while_it_types() {
             office.until_attempt(waits).await;
             office.clock.advance(HOUR);
             office.desk.dead().await;
-            office.desk.phase(Phase::Working(ChatWorking::default()));
+            office.desk.phase(working());
             let office = office.restart(&bench).await;
             eventually("the message to go on", async || {
                 (office.sent().len() == 2).then_some(())
@@ -1174,7 +1183,7 @@ fn an_agent_is_told_once_although_sigo_dies_while_it_types() {
             let sent = office.sent();
             assert_eq!(sent.len(), 2, "{sent:?}");
             assert!(sent[1].contains("your usage limit has reset"), "{sent:?}");
-            office.stop();
+            office.stop().await;
         },
     );
 }
@@ -1208,7 +1217,7 @@ fn a_report_counts_although_its_terminal_ends_meanwhile() {
             office.until_attempt(TaskAttemptState::Delivered).await;
             settle().await;
             office.until_attempt(TaskAttemptState::Delivered).await;
-            office.stop();
+            office.stop().await;
         },
     );
 }

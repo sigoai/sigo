@@ -5,6 +5,7 @@ import { type ComputerSnapshot, type HostService, SigoShortcuts } from "sigo-nat
 import { DesktopShell } from "../DesktopShell.tsx";
 import { SettingsWindow } from "../settings/index.ts";
 import {
+  fixtureShellSignals,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -67,11 +68,15 @@ mount(() => (
       defaultSize={FIXTURE_SIZE}
       titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     >
-      <DesktopShell snapshot={snapshot} computerSnapshot={computer} updaterSnapshot={updater} />
+      <DesktopShell
+        snapshot={fixtureShellSignals(snapshot)}
+        computerSnapshot={computer}
+        updaterSnapshot={updater}
+      />
     </Window>
     <SettingsWindow
       theme={theme}
-      snapshot={snapshot}
+      snapshot={fixtureShellSignals(snapshot)}
       layout={layout}
       shortcuts={shortcuts}
       computerSnapshot={computer}

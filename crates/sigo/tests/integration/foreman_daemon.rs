@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::json;
-use sigo_host_core::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, BotAvatar, CheckLendableRequest,
     CheckLendableResponse, CreateBotRequest, CreateBotResponse, LendTerminalRequest,
@@ -37,14 +37,14 @@ pub(crate) const SIGO: &str = env!("CARGO_BIN_EXE_sigo");
 pub(crate) const TASK: &str = r"on Task (\S+) has ended";
 pub(crate) const ATTEMPT: &str = r"Attempt (\S+) on Task \S+ has ended";
 
-pub(crate) async fn connect(state_dir: &Path) -> LocalDaemonClient {
-    LocalDaemonClient::connect(state_dir, Duration::from_secs(5))
+pub(crate) async fn connect(state_dir: &Path) -> CliDaemonClient {
+    CliDaemonClient::connect(state_dir, Duration::from_secs(5))
         .await
         .unwrap()
 }
 
 /// A Bot that thinks with the fake brain and hands work to the fake agent.
-pub(crate) async fn create_bot(local: &LocalDaemonClient) -> String {
+pub(crate) async fn create_bot(local: &CliDaemonClient) -> String {
     let create = CreateBotRequest {
         name: "Iris".to_owned(),
         preset: "blank".to_owned(),
@@ -62,7 +62,7 @@ pub(crate) async fn create_bot(local: &LocalDaemonClient) -> String {
     bot
 }
 
-pub(crate) async fn say(local: &LocalDaemonClient, bot: &str, text: &str) {
+pub(crate) async fn say(local: &CliDaemonClient, bot: &str, text: &str) {
     let message = SendBotMessageRequest {
         bot_id: bot.to_owned(),
         text: text.to_owned(),
@@ -79,7 +79,7 @@ pub(crate) async fn say(local: &LocalDaemonClient, bot: &str, text: &str) {
 
 /// The only Task of the Bot, once it `fits`.
 pub(crate) async fn task(
-    local: &LocalDaemonClient,
+    local: &CliDaemonClient,
     bot: &str,
     what: &str,
     fits: impl Fn(&LocalTask) -> bool,
@@ -249,7 +249,7 @@ sys.exit(runtime.wait())
 "#;
 
 /// A Host daemon whose Runtime this test can speak for.
-async fn as_runtime(bench: &TestBench) -> (crate::test_bench::Daemon, LocalDaemonClient) {
+async fn as_runtime(bench: &TestBench) -> (crate::test_bench::Daemon, CliDaemonClient) {
     use std::os::unix::fs::DirBuilderExt as _;
 
     let folder = bench.root().join("stand-in");
@@ -341,7 +341,7 @@ async fn seen<T>(
 
 /// What the Inbox calls the request that the only terminal waits on. It lists no terminal of a Bot, so this names it
 /// from what core says.
-async fn inbox_request(bench: &TestBench, local: &LocalDaemonClient) -> PreviewInboxRequest {
+async fn inbox_request(bench: &TestBench, local: &CliDaemonClient) -> PreviewInboxRequest {
     let store = rusqlite::Connection::open(bench.state_dir().join("bots.sqlite")).unwrap();
     let core_id = store
         .query_row("SELECT core_id FROM bot_attempt_launches", [], |row| {
@@ -353,7 +353,7 @@ async fn inbox_request(bench: &TestBench, local: &LocalDaemonClient) -> PreviewI
     PreviewInboxRequest {
         request: Some(AgentRequest {
             reference: Some(TerminalRef {
-                environment_id: computer.unwrap().id,
+                environment_id: computer.unwrap().id.into_inner(),
                 core_id,
                 terminal_id: terminal["address"].as_str().unwrap().to_owned(),
             }),
@@ -381,7 +381,7 @@ fn status_code(error: &RpcError) -> i32 {
 /// Starts an agent with `steps` for a new Task, and names its terminal.
 pub(crate) async fn dispatch(
     bench: &TestBench,
-    local: &LocalDaemonClient,
+    local: &CliDaemonClient,
     steps: impl IntoIterator<Item = Step>,
 ) -> (Script, AttemptTerminal) {
     let bot = create_bot(local).await;
@@ -490,7 +490,7 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
             let (daemon, local) = as_runtime(&bench).await;
             let (_agent, terminal) = dispatch(&bench, &local, [Step::Stop]).await;
             let runtime = connect(&bench.root().join("stand-in")).await;
-            let look = async |client: &LocalDaemonClient, terminal: &AttemptTerminal| {
+            let look = async |client: &CliDaemonClient, terminal: &AttemptTerminal| {
                 let service = AttemptTerminalServiceClient::new(client.rpc().clone());
                 let attempt = Attempt {
                     service: &service,
@@ -517,7 +517,7 @@ fn only_the_runtime_reaches_the_terminals_of_attempts() {
 
 /// The only agent in `Agents`, once it `fits`.
 async fn listed(
-    local: &LocalDaemonClient,
+    local: &CliDaemonClient,
     what: &str,
     fits: impl Fn(&InboxEntry) -> bool,
 ) -> InboxEntry {

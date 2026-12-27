@@ -18,18 +18,21 @@ pub(crate) struct RunningAttempt {
 }
 
 impl Attempts {
-    pub(crate) fn running(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
-        let rows: Vec<(String, String, String, String)> = self.sqlite().read(|conn| {
-            let mut statement = conn.prepare_cached(
-                "SELECT work.bot_id, attempt.task_id, attempt.id, attempt.terminal
+    pub(crate) async fn running(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
+        let rows: Vec<(String, String, String, String)> = self
+            .sqlite()
+            .read_async(|conn| {
+                let mut statement = conn.prepare_cached(
+                    "SELECT work.bot_id, attempt.task_id, attempt.id, attempt.terminal
                  FROM bot_attempts attempt JOIN bot_task_work work ON work.task_id = attempt.task_id
                  WHERE attempt.status = 'running'",
-            )?;
-            let rows = statement.query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })?;
-            Ok(rows.collect::<Result<_, _>>()?)
-        })?;
+                )?;
+                let rows = statement.query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .await?;
         let mut running = Vec::new();
         for (bot, task, attempt, terminal) in rows {
             let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;

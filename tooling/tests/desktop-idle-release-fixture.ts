@@ -293,6 +293,7 @@ export function makeGate10Fixture(
     reasons: evaluation.reasons,
     candidate: overrides.candidate ?? makeCandidateIdentity(),
     steadyDurationSec: overrides.steadyDurationSec ?? 300,
+    recoveryDurationSec: 60,
     warmupSec: overrides.warmupSec ?? 15,
     requestedScenarios: [...IDLE_SCENARIO_IDS],
     scenarios: scenariosWithVerdicts,
@@ -302,7 +303,7 @@ export function makeGate10Fixture(
 
 export function makePendingIdleReleasePolicy(overrides: Record<string, unknown> = {}) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     policyId: "adr-0093-desktop-idle-release-gate",
     engineeringTargets: {
       desktopCpuPercentMean: 1,
@@ -310,6 +311,7 @@ export function makePendingIdleReleasePolicy(overrides: Record<string, unknown> 
     },
     requiredReferenceRuns: 3,
     requiredSteadyDurationSec: 300,
+    requiredRecoveryDurationSec: 60,
     status: "pending-reference-signoff",
     releaseLimits: null,
     referenceRunner: null,
@@ -342,6 +344,7 @@ export function makeReferenceRunSummary(index = 1) {
     packageDigestSha256: IDLE_RELEASE_TEST_PACKAGE_DIGEST,
     recordedAt: "2026-12-21T00:00:00.000Z",
     steadyDurationSec: 300,
+    recoveryDurationSec: 60,
     quietValid: true,
     observed: {
       desktopCpuPercentMeanMax: 0.42,
@@ -357,7 +360,7 @@ export function makeReferenceRunSummary(index = 1) {
 
 export function makeSignedOffIdleReleasePolicy(overrides: Record<string, unknown> = {}) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     policyId: "adr-0093-desktop-idle-release-gate",
     engineeringTargets: {
       desktopCpuPercentMean: 1,
@@ -365,6 +368,7 @@ export function makeSignedOffIdleReleasePolicy(overrides: Record<string, unknown
     },
     requiredReferenceRuns: 3,
     requiredSteadyDurationSec: 300,
+    requiredRecoveryDurationSec: 60,
     status: "signed-off",
     releaseLimits: makeIdleReleaseLimits(),
     referenceRunner: {

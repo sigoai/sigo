@@ -15,6 +15,7 @@ mod evidence_daemon;
 mod foreman_daemon;
 mod foreman_requests;
 mod formatting;
+mod isolated_hc;
 mod migration_drift;
 mod migration_lock;
 mod model_access_runtime;

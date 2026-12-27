@@ -5,13 +5,11 @@ use super::moved_work::write_moved_rows;
 use crate::earlier_tasks::{self, SnapshotWork};
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, count_memory_notes};
 use crate::store::query_bot_by_id;
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
+use sigo_types::id::{BotId, ConversationItemId, EnvironmentId};
 
+use crate::records::BotSummary;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use sigo_protocol::bots::v1::BotSummary;
-use sigo_protocol::routines::v1::{RoutineTrigger, routine_trigger::Trigger as TriggerOneof};
 use sigo_store::StoreError;
 use uuid::Uuid;
 
@@ -35,96 +33,9 @@ pub(super) fn is_valid_sha256_hex(raw: &str) -> bool {
     raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-pub(super) fn invalid_request(msg: impl Into<String>) -> Trailer {
-    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
-}
-
-pub(super) fn internal_err(err: impl std::fmt::Display) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
-pub(super) fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
-    match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Schedule(s)) => {
-            let mut obj = json!({
-                "kind": "schedule",
-                "scheduleKind": s.schedule_kind,
-            });
-            if let Some(m) = obj.as_object_mut() {
-                if s.has_interval_ms {
-                    m.insert("intervalMs".to_owned(), Value::from(s.interval_ms));
-                }
-                if !s.cron.is_empty() {
-                    m.insert("cron".to_owned(), Value::String(s.cron.clone()));
-                }
-                if !s.timezone.is_empty() {
-                    m.insert("timezone".to_owned(), Value::String(s.timezone.clone()));
-                }
-            }
-            obj
-        }
-        Some(TriggerOneof::Condition(c)) => {
-            let source = match c.source.as_ref() {
-                Some(src) if src.source_kind == "connector" => {
-                    let args =
-                        serde_json::from_str::<Value>(&src.args_json).unwrap_or_else(|_| json!({}));
-                    json!({
-                        "sourceKind": "connector",
-                        "connectionId": src.connection_id,
-                        "toolName": src.tool_name,
-                        "args": args,
-                        "metric": src.metric,
-                    })
-                }
-                Some(src) => json!({
-                    "sourceKind": "repository",
-                    "repoPath": src.repo_path,
-                    "metric": src.metric,
-                }),
-                None => json!({ "sourceKind": "repository", "repoPath": "", "metric": "" }),
-            };
-            let mut obj = json!({
-                "kind": "condition",
-                "source": source,
-                "operator": c.operator,
-                "pollIntervalMs": c.poll_interval_ms,
-            });
-            if let Some(m) = obj.as_object_mut() {
-                if c.has_threshold {
-                    m.insert("threshold".to_owned(), Value::from(c.threshold));
-                }
-                if c.has_rearm_threshold {
-                    m.insert("rearmThreshold".to_owned(), Value::from(c.rearm_threshold));
-                }
-            }
-            obj
-        }
-        Some(TriggerOneof::Webhook(w)) => {
-            let mut obj = json!({
-                "kind": "webhook",
-                "routeId": w.route_id,
-                "maskedUrl": w.masked_url,
-                "hmacAlgorithm": if w.hmac_algorithm.is_empty() { "sha256" } else { w.hmac_algorithm.as_str() },
-                "hasHmacSecret": w.has_hmac_secret,
-                "relayRegistered": w.relay_registered,
-            });
-            if let Some(m) = obj.as_object_mut()
-                && !w.hmac_header.is_empty()
-            {
-                m.insert(
-                    "hmacHeader".to_owned(),
-                    Value::String(w.hmac_header.clone()),
-                );
-            }
-            obj
-        }
-        None => json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }),
-    }
-}
-
 pub(super) fn export_skills_bundle(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
 ) -> Result<SkillsMigrationBundle, StoreError> {
     let bindings = sigo_skills::export_migration_bindings(conn, bot_id)
         .map_err(|err| StoreError::Io(std::io::Error::other(err)))?
@@ -155,8 +66,30 @@ pub(super) fn json_opt_i64(obj: &Value, key: &str) -> Option<i64> {
 }
 
 /// The Environment that a moved Bot arrives at.
+fn migration_item_payload(item: &Value, kind: &str) -> Result<String, StoreError> {
+    // Normalize legacy assistant_message with top-level `text` into `parts` shape.
+    let normalized_item = if kind == "assistant_message" && item.get("parts").is_none() {
+        let mut cloned = item.clone();
+        if let Some(map) = cloned.as_object_mut() {
+            let text = map
+                .remove("text")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            map.insert(
+                "parts".to_owned(),
+                json!([{ "id": "reply", "kind": "text", "text": text }]),
+            );
+        }
+        cloned
+    } else {
+        item.clone()
+    };
+    serde_json::to_string(&normalized_item).map_err(|e| StoreError::Io(std::io::Error::other(e)))
+}
+
 pub(super) struct ImportDestination<'a> {
-    pub(super) environment_id: &'a str,
+    pub(super) bot_id: &'a BotId,
+    pub(super) environment_id: &'a EnvironmentId,
     pub(super) environment_name: Option<&'a str>,
     pub(super) runtime: &'a str,
 }
@@ -170,7 +103,7 @@ pub(super) fn import_bot_core_tx(
     timestamp: i64,
 ) -> Result<BotSummary, StoreError> {
     let b = &core.bot;
-    let bot_id = json_str(b, "id", "");
+    let bot_id = destination.bot_id;
     let dest_label = if destination.runtime == "cloud" {
         "cloud environment"
     } else {
@@ -182,12 +115,15 @@ pub(super) fn import_bot_core_tx(
 
     tx.execute(
         "DELETE FROM task_tasks WHERE id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
-        params![bot_id],
+        params![bot_id.as_str()],
     )?;
-    tx.execute("DELETE FROM bot_bots WHERE id = ?1", params![bot_id])?;
+    tx.execute(
+        "DELETE FROM bot_bots WHERE id = ?1",
+        params![bot_id.as_str()],
+    )?;
     tx.execute(
         "DELETE FROM bot_decision_cards WHERE scope_id = ?1",
-        params![bot_id],
+        params![bot_id.as_str()],
     )?;
 
     let raw_status = json_str(b, "status", "active");
@@ -236,8 +172,8 @@ pub(super) fn import_bot_core_tx(
             ?25, ?26
          )",
         params![
-            bot_id,
-            destination.environment_id,
+            bot_id.as_str(),
+            destination.environment_id.as_str(),
             json_str(b, "name", "Bot"),
             json_str(b, "preset", "blank"),
             avatar_seed,
@@ -265,6 +201,81 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
+    let max_seq = import_bot_history(tx, bot_id, core, timestamp)?;
+
+    // Append migration activity receipt item matching TS `bot-service-migration.ts`.
+    let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
+    let migrated_turn_id: sigo_types::id::TurnId = format!("turn_mig_{}", &short_hex_12()[..10])
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let item_id: ConversationItemId = format!("item_{}", short_hex_12())
+        .parse()
+        .map_err(std::io::Error::other)?;
+    let next_seq = max_seq + 1;
+    let receipt_entry = |summary: &str| {
+        json!({
+            "kind": "migration_receipt",
+            "id": format!("mig_{}", short_hex_12()),
+            "summary": summary,
+            "sourceEnvironmentName": source_env_name,
+            "targetEnvironmentName": dest_label,
+            "createdAt": timestamp,
+        })
+    };
+    let mut entries = vec![receipt_entry(&migration_line)];
+    entries.extend(webhook_secrets_needed.iter().map(|routine| {
+        receipt_entry(&format!(
+            "Enter the webhook secret of {routine} again. Its deliveries are rejected until then."
+        ))
+    }));
+    let receipt_payload = json!({
+        "kind": "activity_summary",
+        "id": item_id,
+        "botId": bot_id,
+        "seq": next_seq,
+        "turnId": migrated_turn_id,
+        "label": migration_line,
+        "durationMs": 0,
+        "entries": entries,
+        "createdAt": timestamp,
+    });
+    let receipt_json = serde_json::to_string(&receipt_payload)
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    tx.execute(
+        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
+        params![
+            bot_id.as_str(),
+            next_seq,
+            item_id.as_str(),
+            migrated_turn_id.as_str(),
+            receipt_json,
+            timestamp
+        ],
+    )?;
+    let preview = truncate_preview(&migration_line, 160);
+    tx.execute(
+        "UPDATE bot_bots
+         SET last_message_seq = ?1,
+             last_message_preview = ?2,
+             last_activity_at = MAX(last_activity_at, ?3),
+             updated_at = ?3
+         WHERE id = ?4",
+        params![next_seq, preview, timestamp, bot_id.as_str()],
+    )?;
+
+    sync_bot_task_counts_tx(tx, bot_id)?;
+    query_bot_by_id(tx, bot_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("Imported bot could not be reloaded")))
+}
+
+fn import_bot_history(
+    tx: &Connection,
+    bot_id: &BotId,
+    core: &BotCoreMigrationData,
+    timestamp: i64,
+) -> Result<i64, StoreError> {
+    let b = &core.bot;
     let mut max_seq: i64 = json_i64(b, "lastMessageSeq", 0);
     for item in &core.items {
         let seq = json_i64(item, "seq", 0);
@@ -275,29 +286,11 @@ pub(super) fn import_bot_core_tx(
         let kind = json_str(item, "kind", "system_notice");
         let turn_id = json_opt_str(item, "turnId");
         let created_at = json_i64(item, "createdAt", timestamp);
-        // Normalize legacy assistant_message with top-level `text` into `parts` shape.
-        let normalized_item = if kind == "assistant_message" && item.get("parts").is_none() {
-            let mut cloned = item.clone();
-            if let Some(map) = cloned.as_object_mut() {
-                let text = map
-                    .remove("text")
-                    .and_then(|v| v.as_str().map(str::to_owned))
-                    .unwrap_or_default();
-                map.insert(
-                    "parts".to_owned(),
-                    json!([{ "id": "reply", "kind": "text", "text": text }]),
-                );
-            }
-            cloned
-        } else {
-            item.clone()
-        };
-        let payload_json = serde_json::to_string(&normalized_item)
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+        let payload_json = migration_item_payload(item, kind)?;
         tx.execute(
             "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![bot_id, seq, item_id, kind, turn_id, payload_json, created_at],
+            params![bot_id.as_str(), seq, item_id, kind, turn_id, payload_json, created_at],
         )?;
     }
 
@@ -319,7 +312,7 @@ pub(super) fn import_bot_core_tx(
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, ?11, ?12, ?13, ?14)",
             params![
                 card_id,
-                bot_id,
+                bot_id.as_str(),
                 json_str(card, "kind", "question"),
                 format!("migrated:{card_id}"),
                 json_str(card, "status", "pending"),
@@ -362,7 +355,7 @@ pub(super) fn import_bot_core_tx(
             compacted_through_seq, tainted, updated_at
          ) VALUES (?1, 0, ?2, ?3, ?4, ?5, ?6)",
         params![
-            bot_id,
+            bot_id.as_str(),
             context.summary,
             constraints_json,
             // A position after the last item would hide the messages that follow.
@@ -372,71 +365,12 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
-    // Append migration activity receipt item matching TS `bot-service-migration.ts`.
-    let migration_line = format!("Migrated from {source_env_name} to {dest_label}");
-    let migrated_turn_id = format!("turn_mig_{}", &short_hex_12()[..10]);
-    let item_id = format!("item_{}", short_hex_12());
-    let next_seq = max_seq + 1;
-    let receipt_entry = |summary: &str| {
-        json!({
-            "kind": "migration_receipt",
-            "id": format!("mig_{}", short_hex_12()),
-            "summary": summary,
-            "sourceEnvironmentName": source_env_name,
-            "targetEnvironmentName": dest_label,
-            "createdAt": timestamp,
-        })
-    };
-    let mut entries = vec![receipt_entry(&migration_line)];
-    entries.extend(webhook_secrets_needed.iter().map(|routine| {
-        receipt_entry(&format!(
-            "Enter the webhook secret of {routine} again. Its deliveries are rejected until then."
-        ))
-    }));
-    let receipt_payload = json!({
-        "kind": "activity_summary",
-        "id": item_id,
-        "botId": bot_id,
-        "seq": next_seq,
-        "turnId": migrated_turn_id,
-        "label": migration_line,
-        "durationMs": 0,
-        "entries": entries,
-        "createdAt": timestamp,
-    });
-    let receipt_json = serde_json::to_string(&receipt_payload)
-        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-    tx.execute(
-        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
-         VALUES (?1, ?2, ?3, 'activity_summary', ?4, ?5, ?6)",
-        params![
-            bot_id,
-            next_seq,
-            item_id,
-            migrated_turn_id,
-            receipt_json,
-            timestamp
-        ],
-    )?;
-    let preview = truncate_preview(&migration_line, 160);
-    tx.execute(
-        "UPDATE bot_bots
-         SET last_message_seq = ?1,
-             last_message_preview = ?2,
-             last_activity_at = MAX(last_activity_at, ?3),
-             updated_at = ?3
-         WHERE id = ?4",
-        params![next_seq, preview, timestamp, bot_id],
-    )?;
-
-    sync_bot_task_counts_tx(tx, bot_id)?;
-    query_bot_by_id(tx, bot_id)?
-        .ok_or_else(|| StoreError::Io(std::io::Error::other("Imported bot could not be reloaded")))
+    Ok(max_seq)
 }
 
 pub(super) fn import_skills_tx(
     tx: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     skills: &SkillsMigrationBundle,
     timestamp: i64,
 ) -> Result<u32, StoreError> {

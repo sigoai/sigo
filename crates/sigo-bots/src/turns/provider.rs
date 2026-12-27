@@ -4,6 +4,7 @@
 //!   tool bridge.
 //! - Direct HTTP SSE / JSON streaming for BYOK API keys and custom HTTPS endpoints (OpenAI-compatible
 //!   and Anthropic Messages) with redirects disabled.
+use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +15,7 @@ use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
-use super::adapters::{CliTurnDeadlines, invoke_coding_plan_cli, is_quota_text};
+use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +23,7 @@ pub struct BrainMessage {
     pub role: String,
     pub text: String,
     pub tool_name: Option<String>,
-    pub tool_call_id: Option<String>,
+    pub tool_call_id: Option<ToolCallId>,
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
@@ -45,7 +46,7 @@ pub(crate) enum ProviderStreamEvent {
 /// Tool invocation requested by the model.
 #[derive(Debug, Clone)]
 pub(crate) struct ModelToolCall {
-    pub id: String,
+    pub id: ToolCallId,
     pub name: String,
     pub arguments: Value,
 }
@@ -68,7 +69,7 @@ pub(crate) enum ProviderStepOutcome {
     Completed {
         text: String,
         tool_calls: Vec<ModelToolCall>,
-        cli_session_id: Option<String>,
+        cli_session_id: Option<CliSessionId>,
     },
     Aborted {
         partial_text: String,
@@ -83,28 +84,28 @@ pub enum ResolvedBrainTarget {
         adapter: String,
         cli_kind: String,
         executable_path: String,
-        model_id: String,
+        model_id: ModelId,
         effort: Option<String>,
     },
     HttpApi {
-        credential_id: String,
+        credential_id: CredentialId,
         provider: String,
         protocol: String,
         base_url: String,
         api_key: SecretString,
-        model_id: String,
+        model_id: ModelId,
     },
 }
 
 /// Request for a single model generation step.
 #[derive(Clone)]
 pub(crate) struct ProviderInvokeRequest {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub target: ResolvedBrainTarget,
     pub system_prompt: String,
     pub messages: Vec<BrainMessage>,
     pub tools: Vec<BrainToolSpec>,
-    pub cli_session_id: Option<String>,
+    pub cli_session_id: Option<CliSessionId>,
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
 }
@@ -113,7 +114,7 @@ pub(crate) struct ProviderInvokeRequest {
 /// incremental events to `event_tx` and honoring cooperative cancellation via `cancel_rx`.
 pub(crate) async fn invoke_brain_provider(
     req: ProviderInvokeRequest,
-    event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
     cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
     match req.target.clone() {
@@ -124,15 +125,12 @@ pub(crate) async fn invoke_brain_provider(
             effort,
             ..
         } => {
-            let deadlines = CliTurnDeadlines::from_env();
             invoke_coding_plan_cli(
                 &req,
                 &adapter,
                 &executable_path,
                 &model_id,
                 effort.as_deref(),
-                deadlines,
-                req.mcp_executor.clone(),
                 event_tx,
                 cancel_rx,
             )
@@ -171,8 +169,8 @@ async fn invoke_http_provider(
     protocol: &str,
     base_url: &str,
     api_key: &str,
-    model_id: &str,
-    event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
+    model_id: &ModelId,
+    event_tx: mpsc::Sender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
     let trimmed_base = base_url.trim_end_matches('/');
@@ -379,7 +377,9 @@ async fn invoke_http_provider(
     };
 
     if !text.is_empty() {
-        let _ = event_tx.send(ProviderStreamEvent::TextDelta(text.clone()));
+        let _ = event_tx
+            .send(ProviderStreamEvent::TextDelta(text.clone()))
+            .await;
     }
 
     ProviderStepOutcome::Completed {

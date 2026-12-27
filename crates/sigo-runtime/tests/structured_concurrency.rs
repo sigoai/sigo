@@ -48,7 +48,7 @@ async fn runtime_clean_drain_cancels_hierarchy_and_leaves_zero_tracked_tasks() {
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-runtime-drain".to_owned(),
+            environment_id: "env-runtime-drain".parse().unwrap(),
             environment_name: Some("Drain Test".to_owned()),
         },
         lifecycle.clone(),
@@ -120,7 +120,7 @@ async fn cancelling_runtime_root_token_drains_server_with_zero_lingering_tasks()
         server_sock,
         RuntimeHostConfig {
             state_dir: state_dir.clone(),
-            environment_id: "env-runtime-cancel".to_owned(),
+            environment_id: "env-runtime-cancel".parse().unwrap(),
             environment_name: None,
         },
         lifecycle.clone(),

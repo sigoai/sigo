@@ -1,697 +1,188 @@
-use super::{
-    AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
-    CompactBotContextRequest, CompactBotContextResponse, DecisionCardView, Duration,
-    InsertUserTurnInput, IntoDomainError, MarkBotReadRequest, MarkBotReadResponse,
-    ReplyDecisionCardRequest, ReplyDecisionCardResponse, SendBotMessageRequest,
-    SendBotMessageResponse, StartCleanBotContextRequest, StartCleanBotContextResponse, StatusCode,
-    StopBotTurnRequest, StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json,
-    bot_not_found, bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
-    scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
+use serde_json::Value;
+use sigo_protocol::bots::v1::{
+    AnswerDecisionCardRequest, AnswerDecisionCardResponse, CompactBotContextRequest,
+    CompactBotContextResponse, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
+    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse,
 };
+use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::{IntoDomainError, codes};
+use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
+
+use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
+
+fn invalid_request(message: &'static str) -> Trailer {
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+}
 
 impl TurnEngine {
     pub async fn send_message(
         &self,
         req: SendBotMessageRequest,
     ) -> Result<SendBotMessageResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
         let text = req.text.trim();
-        let op_id = req.operation_id.trim();
-        if !is_valid_bot_id(bot_id)
-            || text.is_empty()
-            || text.chars().count() > 32_000
-            || op_id.is_empty()
-            || op_id.len() > 128
-        {
+        let op_id: OperationId = req
+            .operation_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid SendBotMessageRequest."))?;
+        if text.is_empty() || text.chars().count() > 32_000 {
             return Err(invalid_request("Invalid SendBotMessageRequest."));
         }
+
         let untrusted_source = req.untrusted_source.trim();
         if untrusted_source.len() > 160 {
             return Err(invalid_request("untrustedSource exceeds 160 characters."));
         }
-
-        let Some(bot) = self.core.bot_store.get_bot(bot_id).map_err(internal_err)? else {
-            return Err(bot_not_found());
-        };
-        if bot.status == "paused" || bot.status == "quota_exhausted" {
-            return Err(Trailer::error(
-                StatusCode::FailedPrecondition,
-                codes::BOT_PAUSED,
-                format!("Bot \"{}\" is paused.", bot.name),
-            ));
-        }
-
-        // Idempotent replay before model-readiness check.
-        if let Some(existing_turn) = self
-            .core
-            .turn_store
-            .get_turn_by_operation_id(op_id)
-            .map_err(internal_err)?
-            && existing_turn.bot_id == bot_id
-            && let Some(item) = self
-                .core
-                .turn_store
-                .find_user_item_for_turn(bot_id, &existing_turn.id)
-                .map_err(internal_err)?
-        {
-            let steered = serde_json::from_str::<Value>(&item.payload_json)
-                .ok()
-                .and_then(|v| v.get("steered").and_then(Value::as_bool))
-                .unwrap_or(false);
-            return Ok(SendBotMessageResponse {
-                bot: Some(bot),
-                turn_id: existing_turn.id,
-                user_item: Some(item),
-                steered,
-            });
-        }
-
-        self.require_ready_model(&bot).await?;
-
-        let now_ms = self.core.now_ms();
-        let turn_id = format!("turn_{}", short_hex_12());
-        let (raw_prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
-            let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
-            (wrapped.wrapped, true, Some(wrapped.source))
-        } else if let Some(preprocessed) = self
-            .ports
-            .skills
-            .as_ref()
-            .and_then(|s| s.preprocess_user_message(bot_id, text))
-        {
-            (
-                preprocessed.content,
-                preprocessed.tainted,
-                preprocessed.taint_source,
-            )
-        } else {
-            (text.to_owned(), false, None)
-        };
-        let (display_text, _) = scrub_webhook_tokens(text);
-        let (prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
-
-        let steered_turn_id = self.supervisor.steered_turn_id(bot_id);
-
-        let turn_store = self.core.turn_store.clone();
-        let input = InsertUserTurnInput {
-            bot_id: bot_id.to_owned(),
-            turn_id: turn_id.clone(),
-            operation_id: op_id.to_owned(),
-            display_text,
-            prompt_text,
-            steered_turn_id: steered_turn_id.clone(),
-            tainted,
-            taint_source,
-            reply_to_card_id: None,
-            reply_to_title: None,
-            now_ms,
-        };
-        let Some(outcome) =
-            tokio::task::spawn_blocking(move || turn_store.insert_user_turn_and_message(input))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?
-        else {
-            return Err(bot_not_found());
-        };
-
-        if outcome.replayed {
-            return Ok(SendBotMessageResponse {
-                bot: Some(outcome.bot),
-                turn_id: outcome.turn.id,
-                user_item: Some(outcome.user_item),
-                steered: outcome.steered,
-            });
-        }
-
-        // Emit user_message & bots_updated immediately.
-        let rev = self.next_revision();
-        self.emit_event(
-            "conversation_item",
-            rev,
-            Some(bot_id),
-            &serde_json::json!({
-                "kind": "conversation_item",
-                "revision": rev,
-                "botId": bot_id,
-                "item": bot_item_to_json(&outcome.user_item),
-            }),
-        );
-        self.emit_bots_updated();
-
-        if outcome.steered {
-            // Record steer activity on the active turn.
-            let steer_entry = serde_json::json!({
-                "kind": "turn_steered",
-                "id": format!("steer_{}", short_hex_12()),
-                "summary": format!("Steered active turn with: {}", truncate_preview(text, 80)),
-                "createdAt": now_ms,
-            });
-            self.push_live_activity(bot_id, steer_entry);
-        }
-
-        // Spawn the durable turn execution loop (holding an active lease until completion or park).
-        let engine = self.clone();
-        let turn_for_bg = outcome.turn.clone();
-        let user_item_id = outcome.user_item.id.clone();
-        let _ = self
-            .supervisor
-            .spawn_task(Box::pin(async move {
-                engine
-                    .execute_turn_async(turn_for_bg, Some(user_item_id), None)
-                    .await;
-            }))
-            .await;
-
+        let sent = self
+            .submit_message(bot_id, op_id, text, untrusted_source)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(SendBotMessageResponse {
-            bot: Some(outcome.bot),
-            turn_id: outcome.turn.id,
-            user_item: Some(outcome.user_item),
-            steered: outcome.steered,
+            bot: Some(sent.bot.into()),
+            turn_id: sent.turn_id.into_inner(),
+            user_item: Some(sent.user_item.into()),
+            steered: sent.steered,
         })
     }
 
     pub async fn stop_turn(&self, req: StopBotTurnRequest) -> Result<StopBotTurnResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let turn_id = req.turn_id.trim();
-        if !is_valid_bot_id(bot_id) || turn_id.is_empty() || turn_id.len() > 128 {
-            return Err(invalid_request("Invalid StopBotTurnRequest."));
-        }
-
-        let active_wait = self.supervisor.cancel_matching(bot_id, turn_id).await;
-
-        if let Some(done) = active_wait {
-            let waited = tokio::time::timeout(Duration::from_secs(10), done.cancelled()).await;
-            if waited.is_err() {
-                return Ok(StopBotTurnResponse {
-                    status: "failed".to_owned(),
-                    reason: "still_working".to_owned(),
-                });
-            }
-            let settled = self
-                .core
-                .turn_store
-                .get_turn(turn_id)
-                .map_err(internal_err)?;
-            return if settled.as_ref().is_some_and(|t| t.status == "aborted") {
-                Ok(StopBotTurnResponse {
-                    status: "stopped".to_owned(),
-                    reason: String::new(),
-                })
-            } else {
-                Ok(StopBotTurnResponse {
-                    status: "failed".to_owned(),
-                    reason: "finished".to_owned(),
-                })
-            };
-        }
-
-        // Check if the turn is durably parked waiting for a DecisionCard.
-        if let Some(turn) = self
-            .core
-            .turn_store
-            .get_turn(turn_id)
-            .map_err(internal_err)?
-            && turn.bot_id == bot_id
-            && turn.status == "parked_decision"
-        {
-            let now_ms = self.core.now_ms();
-            let duration = (now_ms - turn.started_at).max(0);
-            let ts = self.core.turn_store.clone();
-            let bid = bot_id.to_owned();
-            let tid = turn_id.to_owned();
-            let settled = tokio::task::spawn_blocking(move || {
-                ts.settle_turn_aborted(&bid, &tid, "", &[], duration, now_ms)
-            })
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
+        let turn_id: TurnId = req
+            .turn_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid StopBotTurnRequest."))?;
+        let outcome = self
+            .stop_bot_turn(bot_id, turn_id)
             .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
-            if let Some((items, cards, bot)) = settled {
-                for item in items {
-                    let rev = self.next_revision();
-                    self.emit_event(
-                        "conversation_item",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "conversation_item",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "item": bot_item_to_json(&item),
-                        }),
-                    );
-                }
-                for card in cards {
-                    let rev = self.next_revision();
-                    self.emit_event(
-                        "decision_card_updated",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "decision_card_updated",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "card": card,
-                            "bot": bot_summary_to_json(&bot),
-                        }),
-                    );
-                }
-                let rev = self.next_revision();
-                self.emit_event(
-                    "turn_finished",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "turn_finished",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "turnId": turn_id,
-                        "status": "stopped",
-                        "bot": bot_summary_to_json(&bot),
-                    }),
-                );
-                self.emit_bots_updated();
-            }
-            return Ok(StopBotTurnResponse {
-                status: "stopped".to_owned(),
-                reason: String::new(),
-            });
-        }
-
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        let (status, reason) = match outcome {
+            StopOutcome::StillWorking => ("failed", "still_working"),
+            StopOutcome::Finished => ("failed", "finished"),
+            StopOutcome::Stopped => ("stopped", ""),
+            StopOutcome::Noop => ("noop", ""),
+        };
         Ok(StopBotTurnResponse {
-            status: "noop".to_owned(),
-            reason: String::new(),
+            status: status.to_owned(),
+            reason: reason.to_owned(),
         })
     }
 
-    pub fn mark_read(&self, req: &MarkBotReadRequest) -> Result<MarkBotReadResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
-        let Some(bot) = self
-            .core
-            .turn_store
-            .mark_bot_read(bot_id, req.read_seq, self.core.now_ms())
-            .map_err(internal_err)?
-        else {
-            return Err(bot_not_found());
-        };
-        self.emit_bots_updated();
-        Ok(MarkBotReadResponse { bot: Some(bot) })
+    pub async fn mark_read(
+        &self,
+        req: &MarkBotReadRequest,
+    ) -> Result<MarkBotReadResponse, Trailer> {
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+        let bot = self
+            .mark_conversation_read(bot_id, req.read_seq)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        Ok(MarkBotReadResponse {
+            bot: Some(bot.into()),
+        })
     }
 
     pub async fn answer_decision(
         &self,
         req: AnswerDecisionCardRequest,
     ) -> Result<AnswerDecisionCardResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let card_id = req.card_id.trim();
-        if !is_valid_bot_id(bot_id)
-            || card_id.is_empty()
-            || card_id.len() > 128
-            || req.expected_version == 0
-        {
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid AnswerDecisionCardRequest."))?;
+        let card_id: DecisionCardId = req
+            .card_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid AnswerDecisionCardRequest."))?;
+        if req.expected_version == 0 {
             return Err(invalid_request("Invalid AnswerDecisionCardRequest."));
         }
+
         let answer: Value = serde_json::from_str(&req.answer_json)
             .map_err(|_| invalid_request("answer_json must be valid JSON."))?;
-
-        // Preflight: if this is an Error turn Retry, verify the Bot's model is Ready first.
-        let is_turn_retry = answer.get("decision").and_then(Value::as_str) == Some("retry");
-        if is_turn_retry
-            && let Some(card) = self
-                .core
-                .turn_store
-                .get_decision_card(card_id)
-                .map_err(internal_err)?
-            && card.bot_id == bot_id
-            && card.kind == "error"
-            && card.status == "pending"
-            && ["retryItemId", "retryTurnId"]
-                .iter()
-                .any(|field| card.payload.get(*field).is_some())
-            && let Some(bot) = self.core.bot_store.get_bot(bot_id).map_err(internal_err)?
-        {
-            self.require_ready_model(&bot).await?;
-        }
-
-        // Preflight: if this is an automation SettingsCard Confirm, apply the routine proposal
-        // before settling the card so version conflicts mark the card stale atomically.
-        if answer.get("decision").and_then(Value::as_str) == Some("confirm")
-            && let Some(routines) = self.ports.routines.as_ref()
-            && let Some(card) = self
-                .core
-                .turn_store
-                .get_decision_card(card_id)
-                .map_err(internal_err)?
-            && card.bot_id == bot_id
-            && card.kind == "setting"
-            && card.status == "pending"
-            && card.version == req.expected_version
-            && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
-            && let Err(err) = routines.apply_proposal_by_card_id(card_id).await
-        {
-            return self
-                .reject_stale_card(bot_id, card_id, req.expected_version, err.to_string())
-                .await;
-        }
-
-        // Preflight: approving a tool call only means something while its turn is parked on it.
-        if answer.get("decision").and_then(Value::as_str) == Some("approve")
-            && let Some(card) = self
-                .core
-                .turn_store
-                .get_decision_card(card_id)
-                .map_err(internal_err)?
-            && card.bot_id == bot_id
-            && card.kind == "guardrail"
-            && card.status == "pending"
-            && card.version == req.expected_version
-            && let Some(turn_id) = card
-                .payload
-                .get("signalKey")
-                .and_then(Value::as_str)
-                .and_then(|key| key.strip_prefix("gate:"))
-                .and_then(|key| key.split(':').next())
-            && self
-                .core
-                .turn_store
-                .get_turn(turn_id)
-                .map_err(internal_err)?
-                .is_none_or(|turn| turn.parked_card_id.as_deref() != Some(card_id))
-        {
-            let reason = "The turn that asked for this has already ended, so nothing ran. Ask the Bot again.";
-            return self
-                .reject_stale_card(bot_id, card_id, req.expected_version, reason.to_owned())
-                .await;
-        }
-
-        let answered_by = if req.device_label.trim().is_empty() {
-            "This computer".to_owned()
-        } else {
-            req.device_label.trim().to_owned()
-        };
-        let now_ms = self.core.now_ms();
-        let ts = self.core.turn_store.clone();
-        let bid = bot_id.to_owned();
-        let cid = card_id.to_owned();
-        let ans_clone = answer.clone();
-        let outcome = tokio::task::spawn_blocking(move || {
-            ts.answer_decision_card(
-                &bid,
-                &cid,
+        let outcome = self
+            .settle_decision(
+                bot_id,
+                card_id,
                 req.expected_version,
-                &ans_clone,
-                &answered_by,
-                now_ms,
+                answer,
+                &req.device_label,
             )
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
-
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
         match outcome {
-            AnswerCardOutcome::Rejected {
+            CardAnswer::Rejected {
                 reason,
                 detail,
                 card,
-                bot,
-            } => {
-                if reason == "expired"
-                    && let (Some(c), Some(b)) = (card.as_ref(), bot.as_ref())
-                {
-                    let rev = self.next_revision();
-                    self.emit_event(
-                        "decision_card_updated",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "decision_card_updated",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "card": c,
-                            "bot": bot_summary_to_json(b),
-                        }),
-                    );
-                    self.emit_bots_updated();
-                }
-                let card_json = card
+            } => Ok(AnswerDecisionCardResponse {
+                ok: false,
+                reason: reason.to_owned(),
+                detail: detail.unwrap_or_default(),
+                card_json: card
                     .as_ref()
                     .and_then(|c| serde_json::to_string(c).ok())
-                    .unwrap_or_default();
-                Ok(AnswerDecisionCardResponse {
-                    ok: false,
-                    reason: reason.to_owned(),
-                    detail: detail.unwrap_or_default(),
-                    card_json,
-                    bot: None,
-                })
-            }
-            AnswerCardOutcome::Answered {
-                card,
-                bot,
-                resumed_turn,
-            } => {
-                let rev = self.next_revision();
-                self.emit_event(
-                    "decision_card_updated",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "decision_card_updated",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "card": card,
-                        "bot": bot_summary_to_json(&bot),
-                    }),
-                );
-
-                if card.kind == "setting"
-                    && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
-                    && answer.get("decision").and_then(Value::as_str) == Some("later")
-                    && let Some(routines) = self.ports.routines.as_ref()
-                {
-                    routines.reject_proposal_by_card_id(&card.id);
-                }
-                self.emit_bots_updated();
-
-                // Resume parked guardrail turn OR retry failed turn!
-                if let Some(resumed) = resumed_turn {
-                    let engine = self.clone();
-                    let _ = self
-                        .supervisor
-                        .spawn_task(Box::pin(async move {
-                            engine.resume_parked_turn_async(*resumed).await;
-                        }))
-                        .await;
-                } else if card.kind == "error"
-                    && answer.get("decision").and_then(Value::as_str) == Some("retry")
-                {
-                    self.start_retry_turn_from_card(&bot, &card).await;
-                } else if let Some(text) = answer_for_bot(&card, &answer) {
-                    self.start_answer_turn(&card, text).await;
-                }
-
-                let card_json = serde_json::to_string(&card).map_err(internal_err)?;
-                Ok(AnswerDecisionCardResponse {
-                    ok: true,
-                    reason: String::new(),
-                    detail: String::new(),
-                    card_json,
-                    bot: Some(bot),
-                })
-            }
+                    .unwrap_or_default(),
+                bot: None,
+            }),
+            CardAnswer::Answered { bot, card } => Ok(AnswerDecisionCardResponse {
+                ok: true,
+                reason: String::new(),
+                detail: String::new(),
+                card_json: serde_json::to_string(&card)
+                    .map_err(|error| Trailer::error(StatusCode::Internal, "", error.to_string()))?,
+                bot: Some((*bot).into()),
+            }),
         }
-    }
-
-    /// Settles a pending card as `stale` and tells the caller why its answer did not apply.
-    async fn reject_stale_card(
-        &self,
-        bot_id: &str,
-        card_id: &str,
-        expected_version: u32,
-        stale_reason: String,
-    ) -> Result<AnswerDecisionCardResponse, Trailer> {
-        let store = self.core.turn_store.clone();
-        let (bid, cid, reason) = (bot_id.to_owned(), card_id.to_owned(), stale_reason.clone());
-        let now_ms = self.core.now_ms();
-        let updated = tokio::task::spawn_blocking(move || {
-            store.mark_decision_card_stale(&bid, &cid, expected_version, &reason, now_ms)
-        })
-        .await
-        .map_err(internal_err)?
-        .map_err(internal_err)?;
-        let mut card_json = String::new();
-        if let Some((stale_card, stale_bot)) = updated {
-            let rev = self.next_revision();
-            self.emit_event(
-                "decision_card_updated",
-                rev,
-                Some(bot_id),
-                &serde_json::json!({
-                    "kind": "decision_card_updated",
-                    "revision": rev,
-                    "botId": bot_id,
-                    "card": stale_card,
-                    "bot": bot_summary_to_json(&stale_bot),
-                }),
-            );
-            self.emit_bots_updated();
-            card_json = serde_json::to_string(&stale_card).unwrap_or_default();
-        }
-        Ok(AnswerDecisionCardResponse {
-            ok: false,
-            reason: "stale".to_owned(),
-            detail: stale_reason,
-            card_json,
-            bot: None,
-        })
     }
 
     pub async fn reply_decision(
         &self,
         req: ReplyDecisionCardRequest,
     ) -> Result<ReplyDecisionCardResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        let card_id = req.card_id.trim();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid ReplyDecisionCardRequest."))?;
+        let card_id: DecisionCardId = req
+            .card_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid ReplyDecisionCardRequest."))?;
         let text = req.text.trim();
-        let op_id = req.operation_id.trim();
-        if !is_valid_bot_id(bot_id) || card_id.is_empty() || text.is_empty() || op_id.is_empty() {
+        let op_id: OperationId = req
+            .operation_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid ReplyDecisionCardRequest."))?;
+        if text.is_empty() {
             return Err(invalid_request("Invalid ReplyDecisionCardRequest."));
         }
-        let Some(card) = self
-            .core
-            .turn_store
-            .get_decision_card(card_id)
-            .map_err(internal_err)?
-        else {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
-                codes::DECISION_NOT_FOUND,
-                "Decision card not found.",
-            ));
-        };
-        if card.bot_id != bot_id {
-            return Err(Trailer::error(
-                StatusCode::NotFound,
-                codes::DECISION_NOT_FOUND,
-                "Decision card not found.",
-            ));
-        }
-
-        let now_ms = self.core.now_ms();
-
-        // A reply quoted from an open card can settle it (decision 0141).
-        if let Some(answer) = answer_of_reply(&card, text) {
-            let store = self.core.turn_store.clone();
-            let bid = bot_id.to_owned();
-            let card_clone = card.clone();
-            let text_owned = text.to_owned();
-            let user_item_and_bot = tokio::task::spawn_blocking(move || {
-                store.append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
-            })
+        let reply = self
+            .post_decision_reply(bot_id, card_id, op_id, text, &req.device_label)
             .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
-            if let Some((user_item, bot)) = user_item_and_bot {
-                let rev = self.next_revision();
-                self.emit_event(
-                    "conversation_item",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "conversation_item",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "item": bot_item_to_json(&user_item),
-                    }),
-                );
-                self.emit_bots_updated();
-
-                let answer_resp = Box::pin(self.answer_decision(AnswerDecisionCardRequest {
-                    bot_id: bot_id.to_owned(),
-                    card_id: card.id.clone(),
-                    expected_version: card.version,
-                    answer_json: answer.to_string(),
-                    device_label: req.device_label.clone(),
-                }))
-                .await?;
-                if answer_resp.ok {
-                    return Ok(ReplyDecisionCardResponse {
-                        bot: answer_resp.bot,
-                        user_item: Some(user_item),
-                    });
-                }
-                return Ok(ReplyDecisionCardResponse {
-                    bot: Some(bot),
-                    user_item: Some(user_item),
-                });
-            }
-        }
-
-        let title = card
-            .payload
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("Decision")
-            .to_owned();
-        let turn_id = format!("turn_{}", short_hex_12());
-        let prompt = format!("[Reply to {title}]: {text}");
-        let ts = self.core.turn_store.clone();
-        let input = InsertUserTurnInput {
-            bot_id: bot_id.to_owned(),
-            turn_id,
-            operation_id: op_id.to_owned(),
-            display_text: text.to_owned(),
-            prompt_text: prompt,
-            steered_turn_id: None,
-            tainted: false,
-            taint_source: None,
-            reply_to_card_id: Some(card.id.clone()),
-            reply_to_title: Some(title),
-            now_ms,
-        };
-        let Some(outcome) =
-            tokio::task::spawn_blocking(move || ts.insert_user_turn_and_message(input))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?
-        else {
-            return Err(bot_not_found());
-        };
-
-        if !outcome.replayed {
-            let rev = self.next_revision();
-            self.emit_event(
-                "conversation_item",
-                rev,
-                Some(bot_id),
-                &serde_json::json!({
-                    "kind": "conversation_item",
-                    "revision": rev,
-                    "botId": bot_id,
-                    "item": bot_item_to_json(&outcome.user_item),
-                }),
-            );
-            self.emit_bots_updated();
-
-            let engine = self.clone();
-            let turn = outcome.turn.clone();
-            let user_item_id = outcome.user_item.id.clone();
-            let _ = self
-                .supervisor
-                .spawn_task(Box::pin(async move {
-                    engine
-                        .execute_turn_async(turn, Some(user_item_id), None)
-                        .await;
-                }))
-                .await;
-        }
-
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(ReplyDecisionCardResponse {
-            bot: Some(outcome.bot),
-            user_item: Some(outcome.user_item),
+            bot: Some(reply.bot.into()),
+            user_item: Some(reply.user_item.into()),
         })
     }
 
@@ -701,25 +192,15 @@ impl TurnEngine {
         &self,
         req: StartCleanBotContextRequest,
     ) -> Result<StartCleanBotContextResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
-        let store = self.core.turn_store.clone();
-        let (bid, now_ms) = (bot_id.to_owned(), self.core.now_ms());
-        let checkpoint =
-            tokio::task::spawn_blocking(move || store.start_clean_context(&bid, now_ms))
-                .await
-                .map_err(internal_err)?
-                .map_err(internal_err)?
-                .ok_or_else(bot_not_found)?
-                .map_err(|_| {
-                    Trailer::error(
-                        StatusCode::FailedPrecondition,
-                        codes::BOT_TURN_ACTIVE,
-                        "The Bot is still answering or waiting for a decision. Stop the turn or answer the card first.",
-                    )
-                })?;
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+        let checkpoint = self
+            .reset_context(&bot_id)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(StartCleanBotContextResponse {
             compaction_epoch: checkpoint.compaction_epoch,
             compacted_through_seq: checkpoint.compacted_through_seq,
@@ -732,25 +213,17 @@ impl TurnEngine {
         &self,
         req: CompactBotContextRequest,
     ) -> Result<CompactBotContextResponse, Trailer> {
-        let bot_id = req.bot_id.trim();
-        if !is_valid_bot_id(bot_id) {
-            return Err(invalid_request("Invalid botId."));
-        }
-        if self
-            .core
-            .bot_store
-            .get_bot(bot_id)
-            .map_err(internal_err)?
-            .is_none()
-        {
-            return Err(bot_not_found());
-        }
-        let _lease = self.core.activity.acquire_lease();
+        let bot_id: BotId = req
+            .bot_id
+            .trim()
+            .parse()
+            .map_err(|_| invalid_request("Invalid botId."))?;
+
         let instructions = (!req.instructions.trim().is_empty()).then_some(req.instructions.trim());
         let mirror = self
-            .run_compaction_checkpoint(bot_id, None, instructions)
+            .compact_bot_context(&bot_id, instructions)
             .await
-            .map_err(|err| Trailer::from(err.into_domain_error()))?;
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
         Ok(CompactBotContextResponse {
             compaction_epoch: mirror.compaction_epoch,
             compacted_through_seq: mirror.compacted_through_seq,
@@ -761,17 +234,71 @@ impl TurnEngine {
     }
 }
 
-/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
-fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
-    if card.kind != "question" || card.payload.get("taskId").is_none() {
-        return None;
-    }
-    let text = answer.get("text").or_else(|| answer.get("label"))?;
-    text.as_str()
-}
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
 
-/// The answer that a quoted reply gives to an open card, or `None` when it only sends the text.
-fn answer_of_reply(card: &DecisionCardView, text: &str) -> Option<Value> {
-    (card.status == "pending" && card.kind == "question")
-        .then(|| serde_json::json!({ "kind": "text", "text": text }))
+    use sigo_model_access::{ModelReadiness, ModelReadinessFix};
+
+    use super::*;
+    use crate::turns::{ModelNotReady, TurnCommandError, TurnSnapshotError};
+
+    #[test]
+    fn model_refusal_keeps_the_recovery_action_and_http_status() {
+        let error = ModelNotReady {
+            name: "Ada".to_owned(),
+            readiness: Box::new(ModelReadiness {
+                state: "no_model".to_owned(),
+                fix: Some(ModelReadinessFix::OpenModelSettings),
+                ..Default::default()
+            }),
+        };
+        let trailer = Trailer::from(TurnCommandError::from(error).into_domain_error());
+        assert_eq!(trailer.status_code(), StatusCode::FailedPrecondition);
+        assert_eq!(trailer.domain_code, "model_not_ready");
+        assert_eq!(
+            trailer.message,
+            "Ada cannot answer until its model is ready."
+        );
+        assert_eq!(trailer.details.len(), 2);
+        assert_eq!(trailer.details["http_status"], "412");
+        assert_eq!(
+            trailer.details["model_readiness"],
+            r#"{"state":"no_model","fix":{"kind":"open_model_settings"},"checkedAt":null}"#
+        );
+    }
+
+    #[test]
+    fn active_turn_keeps_the_reset_refusal_and_cause() {
+        use crate::turn_machine::TurnError;
+        let error = TurnCommandError::TurnActive(TurnError::TurnNotSettled {
+            turn_id: "turn_1".parse().unwrap(),
+        });
+        assert!(error.source().unwrap().is::<TurnError>());
+        let trailer = Trailer::from(error.into_domain_error());
+        assert_eq!(trailer.status_code(), StatusCode::FailedPrecondition);
+        assert_eq!(trailer.domain_code, "bot_turn_active");
+        assert_eq!(
+            trailer.message,
+            "The Bot is still answering or waiting for a decision. Stop the turn or answer the card first."
+        );
+        assert!(trailer.details.is_empty());
+    }
+
+    #[test]
+    fn snapshot_errors_keep_their_source_and_wire_contract() {
+        let missing = Trailer::from(TurnSnapshotError::BotNotFound.into_domain_error());
+        assert_eq!(missing.status_code(), StatusCode::NotFound);
+        assert_eq!(missing.domain_code, "bot_not_found");
+        assert_eq!(missing.message, "Bot not found.");
+        assert!(missing.details.is_empty());
+
+        let error = TurnSnapshotError::from(std::io::Error::other("cannot read SOUL.md"));
+        assert!(error.source().unwrap().is::<std::io::Error>());
+        let trailer = Trailer::from(error.into_domain_error());
+        assert_eq!(trailer.status_code(), StatusCode::Internal);
+        assert_eq!(trailer.domain_code, "");
+        assert_eq!(trailer.message, "cannot read SOUL.md");
+        assert!(trailer.details.is_empty());
+    }
 }

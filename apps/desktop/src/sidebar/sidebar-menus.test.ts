@@ -26,7 +26,7 @@ const [local] = makeFixtureSidebarSpaces().computers as [ComputerGroupSliceVm];
 const [git] = local.spaces as [SidebarSpaceSliceVm];
 const notGit = { ...git, spaceId: "space-notes", branch: null, checkoutPath: null };
 const other = { ...local, environmentId: "tokyo", name: "vps-tokyo", isSelf: false };
-const off = { status: "offline", online: false, lastSeenAtMs: NOW_MS - 12 * 60_000 };
+const off = { status: "offline" as const, online: false, lastSeenAtMs: NOW_MS - 12 * 60_000 };
 
 function recordingActions() {
   const calls: unknown[][] = [];
@@ -116,9 +116,17 @@ test("a computer menu: this computer, another online, offline, and not reachable
 
 test("a computer that cannot work with this version says which side to update", () => {
   const { calls, actions } = recordingActions();
-  const menuOf = (status: string) =>
+  const menuOf = (status: ComputerGroupSliceVm["status"]) =>
     computerMenu(
-      { kind: "computer", computer: { ...other, status, online: false, canCreate: false } },
+      {
+        kind: "computer",
+        computer: {
+          ...other,
+          status,
+          online: false,
+          permissions: { ...other.permissions, canCreate: false },
+        },
+      },
       actions,
       { serviceOrigin: "", nowMs: NOW_MS },
     );
@@ -242,8 +250,7 @@ test("a Space can change its icon and close, and a worktree can be removed", () 
   const worktree = {
     ...git,
     spaceId: "pay",
-    linked: true,
-    nested: true,
+    worktree: { ...git.worktree, linked: true, nested: true },
     parentSpaceId: git.spaceId,
     branch: "fix/pay",
   };
@@ -409,7 +416,7 @@ test("a Remote machine out of reach says why and can be tried again or removed",
     sinceMs: NOW_MS - 3_600_000,
     host: null,
     online: false,
-    freshness: "live",
+    freshness: "fresh",
     terminalCount: 0,
     spaceCount: 0,
   };
@@ -461,7 +468,12 @@ test("a question says what is lost and what stays", () => {
 });
 
 test("closing names the agent it would end", () => {
-  const asks = (working: string[], waiting: string[], kind = "tab", name = "") => {
+  const asks = (
+    working: string[],
+    waiting: string[],
+    kind: "tab" | "pane" | "space" = "tab",
+    name = "",
+  ) => {
     const { title, description, action } = closeQuestion(
       { seq: 1, kind, name, working, waiting },
       async () => undefined,

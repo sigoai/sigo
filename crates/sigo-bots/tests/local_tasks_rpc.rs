@@ -38,7 +38,15 @@ impl Bench {
     /// A Bot with one Local Task whose first result `r1` waits for the owner.
     async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-local-tasks-{}", Uuid::new_v4()));
-        let state = open_state(&dir, "env", None, &FakeActivity::new(), Some(clock()));
+        let state = open_state(
+            &dir,
+            "env",
+            None,
+            &FakeActivity::new(),
+            Some(clock()),
+            common::SavedSocket(None),
+        )
+        .await;
         let (client, session, revocation, _dispatch) = start_rpc(&state);
         let bot = client
             .create_bot(
@@ -67,6 +75,7 @@ impl Bench {
             .take_on(&bot, &task(), move |conn, now| {
                 Ok(tasks.create(conn, &new, now)?)
             })
+            .await
             .unwrap();
         let bench = Self {
             state,
@@ -76,24 +85,28 @@ impl Bench {
             _session: session,
             _revocation: revocation,
         };
-        bench.apply(Input::Bot(Bot::Dispatch {
-            attempt: AttemptId::new("a1"),
-            directory: WorkDirectory::Named("/repo".into()),
-        }));
-        bench.apply(Input::System(System::Started {
-            attempt: AttemptId::new("a1"),
-        }));
-        bench.deliver("a1");
+        bench
+            .apply(Input::Bot(Bot::Dispatch {
+                attempt: AttemptId::new("a1"),
+                directory: WorkDirectory::Named("/repo".into()),
+            }))
+            .await;
+        bench
+            .apply(Input::System(System::Started {
+                attempt: AttemptId::new("a1"),
+            }))
+            .await;
+        bench.deliver("a1").await;
         bench
     }
 
-    fn apply(&self, input: Input) {
+    async fn apply(&self, input: Input) {
         let event = EventId::new(Uuid::new_v4().to_string());
         let work = self.state.local_tasks().unwrap();
-        work.attempts.apply(&task(), event, input).unwrap();
+        work.attempts.apply(&task(), event, input).await.unwrap();
     }
 
-    fn deliver(&self, attempt: &str) {
+    async fn deliver(&self, attempt: &str) {
         // The report writes it together with the event.
         rusqlite::Connection::open(&self.database)
             .unwrap()
@@ -106,10 +119,12 @@ impl Bench {
         self.apply(Input::System(System::ReportedDone {
             attempt: AttemptId::new(attempt),
             evidence: EvidenceId::new(attempt),
-        }));
+        }))
+        .await;
         self.apply(Input::Bot(Bot::Present {
             result: AttemptId::new(attempt),
-        }));
+        }))
+        .await;
     }
 
     async fn show(&self) -> LocalTask {
@@ -216,7 +231,7 @@ async fn changes_start_one_attempt_and_make_the_old_revision_stale() {
     while bench.show().await.attempts[1].state() != TaskAttemptState::Running {
         tokio::task::yield_now().await;
     }
-    bench.deliver(&working.attempts[1].id);
+    bench.deliver(&working.attempts[1].id).await;
     assert_eq!(
         code(bench.accept(1, "stale").await.unwrap_err()),
         "version_conflict"
@@ -354,6 +369,7 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
         .take_on(&bench.bot, &lent, move |conn, now| {
             Ok(tasks.create(conn, &new, now)?)
         })
+        .await
         .unwrap();
     let terminal = TerminalRef {
         core_id: "core".parse().unwrap(),
@@ -367,6 +383,7 @@ async fn only_a_worktree_that_sigo_made_can_be_discarded() {
     });
     work.attempts
         .apply(&lent, EventId::new("lend"), lend)
+        .await
         .unwrap();
     assert_eq!(code(discard(&lent, "b1").await), "invalid_request");
 }

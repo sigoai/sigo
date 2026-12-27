@@ -1,7 +1,7 @@
 //! How much of its subscription an agent says is used, and the words for it (ADR-0102).
 
+use crate::chat::{ChatLimitGroup, ChatLimitWindow, ChatLimits};
 use serde_json::Value;
-use sigo_protocol::chat::v1::{ChatLimitGroup, ChatLimitWindow, ChatLimits};
 
 use crate::words;
 

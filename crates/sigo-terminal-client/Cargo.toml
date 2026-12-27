@@ -10,10 +10,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-records = { workspace = true }
 sigo-terminal-input = { workspace = true }
 sigo-terminal-machine = { workspace = true }
+sigo-types = { workspace = true }
 sigo-vt = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
@@ -22,6 +25,7 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
-sigo-host-core = { workspace = true }
-sigo-types = { workspace = true }
+prost = { workspace = true }
+sigo-protocol = { workspace = true }
+sigo-logging = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util", "time"] }

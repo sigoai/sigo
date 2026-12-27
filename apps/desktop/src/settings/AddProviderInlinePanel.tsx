@@ -1,7 +1,6 @@
 import { cleanup, computed, signal, View } from "nsh";
 import { SigoModels } from "sigo-native";
 
-import { parseJsonRecord } from "../platform/json-record.ts";
 import { SettingsMenuButton } from "../ui/index.ts";
 import { AddProviderKeyForm } from "./AddProviderKeyForm.tsx";
 import {
@@ -20,6 +19,7 @@ import {
   formatErrorCopy,
   getProviderMeta,
   mapRpcErrorToCode,
+  replacementTarget,
   type ModelCredentialSummaryData,
   type ModelsComputerOverviewEntry,
 } from "./models-types.ts";
@@ -138,16 +138,12 @@ export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
   function discoverModels() {
     void attempt(
       async () => {
-        const raw = await SigoModels.discoverCustomModels(
+        const { models: names } = await SigoModels.discoverCustomModels(
           environmentId,
           baseUrl().trim(),
           protocol(),
           apiKey().trim(),
         );
-        const found = parseJsonRecord(raw)["models"];
-        const names = Array.isArray(found)
-          ? found.filter((item): item is string => typeof item === "string")
-          : [];
         models.set(names);
         model.set(names[0] ?? "");
         if (names.length === 0) errorText.set("This server has no models yet");
@@ -182,10 +178,8 @@ export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
     checked.set("");
     void attempt(
       async () => {
-        const { ok, errorCode: reason } = parseJsonRecord(
-          await SigoModels.recheckCredential(environmentId, id),
-        );
-        const code = mapRpcErrorToCode(typeof reason === "string" ? reason : "");
+        const { ok, errorCode } = await SigoModels.recheckCredential(environmentId, id);
+        const code = mapRpcErrorToCode(errorCode);
         checked.set(
           ok === true ? "Working, checked now" : formatErrorCopy(code, meta(), computerName).title,
         );
@@ -201,7 +195,7 @@ export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
         await SigoModels.disconnectCredential(
           environmentId,
           id,
-          replacement ? JSON.stringify(replacement.target) : "",
+          replacement ? replacementTarget(replacement.target) : null,
         );
         props.onClose();
         props.onChanged?.();

@@ -275,7 +275,6 @@ struct Sim {
 impl Drop for Sim {
     fn drop(&mut self) {
         self.state.shutdown();
-        self.state.close();
         // A failure to clean up is no failure of the test.
         let _ = std::fs::remove_dir_all(&self.dir);
     }
@@ -296,13 +295,13 @@ fn feedback() -> Feedback {
 }
 
 impl Sim {
-    fn new() -> Self {
+    async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-sim-attempts-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
         let world = Arc::<Mutex<World>>::default();
         let hands = Arc::new(Hands(Arc::clone(&world)));
         let mut sim = Self {
-            state: common::open_state_with_executor(&dir, hands),
+            state: common::open_state_with_executor(&dir, hands).await,
             dir,
             world,
             model: Model::default(),
@@ -322,7 +321,7 @@ impl Sim {
             Ok(())
         });
         inserted.unwrap();
-        sim.next_task();
+        sim.next_task().await;
         sim
     }
 
@@ -330,7 +329,7 @@ impl Sim {
         format!("t{}", self.tasks).parse().unwrap()
     }
 
-    fn next_task(&mut self) {
+    async fn next_task(&mut self) {
         self.tasks += 1;
         self.model = Model::default();
         let new = NewLocalTask {
@@ -341,12 +340,11 @@ impl Sim {
         };
         let work = self.state.local_tasks().unwrap();
         let tasks = work.tasks;
-        let taken = work
-            .attempts
-            .take_on(&bot(), &self.task(), move |conn, now| {
-                Ok(tasks.create(conn, &new, now)?)
-            });
-        taken.unwrap();
+        let (bot, task) = (bot(), self.task());
+        let taken = work.attempts.take_on(&bot, &task, move |conn, now| {
+            Ok(tasks.create(conn, &new, now)?)
+        });
+        taken.await.unwrap();
     }
 
     fn fresh(&mut self, prefix: &str) -> String {
@@ -459,12 +457,15 @@ impl Sim {
     }
 
     /// Gives the same input to the service and to the model.
-    fn apply(&mut self, op: Op, detail: u8) {
+    async fn apply(&mut self, op: Op, detail: u8) {
         let input = self.input(op, detail);
         self.events += 1;
         let id = EventId::new(format!("e{}", self.events));
         let work = self.state.local_tasks().unwrap();
-        let stored = work.attempts.apply(&self.task(), id.clone(), input.clone());
+        let stored = work
+            .attempts
+            .apply(&self.task(), id.clone(), input.clone())
+            .await;
         let taken = self.model.take(id, input);
         assert_eq!(stored.is_ok(), taken, "{op:?}: {stored:?}");
         if taken && matches!(op, Op::Lost) {
@@ -514,7 +515,7 @@ impl Sim {
                     return true;
                 }
                 let work = self.state.local_tasks().unwrap();
-                if work.attempts.tasks_with_effects().unwrap().is_empty() {
+                if work.attempts.tasks_with_effects().await.unwrap().is_empty() {
                     return false;
                 }
                 tokio::time::sleep(Duration::from_micros(200)).await;
@@ -530,7 +531,7 @@ impl Sim {
     /// The process dies, and the Runtime starts again. `crash` hits an effect after that.
     async fn restart(&mut self, crash: Option<Boundary>) {
         self.state.shutdown();
-        self.state.close();
+        self.state.close().await;
         // Whatever was under way goes with its process.
         tokio::task::yield_now().await;
         {
@@ -540,35 +541,35 @@ impl Sim {
             world.crash = crash;
         }
         let hands = Arc::new(Hands(Arc::clone(&self.world)));
-        self.state = common::open_state_with_executor(&self.dir, hands);
+        self.state = common::open_state_with_executor(&self.dir, hands).await;
     }
 
     async fn play(&mut self, trace: Vec<Step>) {
         let mut trace = trace.into_iter().peekable();
         while let Some(step) = trace.next() {
             self.world.lock_unpoisoned().crash = step.crash;
-            self.apply(step.op, step.detail);
+            self.apply(step.op, step.detail).await;
             while self.settle().await {
                 let next = trace.next_if(|next| next.during_crash);
                 if let Some(next) = next {
-                    self.apply(next.op, next.detail);
+                    self.apply(next.op, next.detail).await;
                 }
                 self.restart(next.and_then(|next| next.crash)).await;
             }
-            self.check();
+            self.check().await;
             if self.model.work.outcome != TaskOutcome::Open {
-                self.next_task();
+                self.next_task().await;
             }
         }
         self.restart(None).await;
         assert!(!self.settle().await);
-        self.check();
+        self.check().await;
     }
 
     /// What holds whenever nothing is under way.
-    fn check(&self) {
+    async fn check(&self) {
         let work = self.state.local_tasks().unwrap();
-        let (stored, _) = work.attempts.read(&self.task()).unwrap();
+        let (stored, _) = work.attempts.read(&self.task()).await.unwrap();
         let model = &self.model;
         assert_eq!(stored, model.work, "memory and SQLite differ");
 
@@ -608,7 +609,7 @@ fn run(trace: Vec<Step>) -> BTreeSet<String> {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let mut sim = Sim::new();
+        let mut sim = Sim::new().await;
         sim.play(trace).await;
         std::mem::take(&mut sim.world.lock_unpoisoned().hit)
     })

@@ -11,12 +11,13 @@
 //! - `routine_proposals`
 //! - `routine_execution_ledger` (cross-restart idempotent operation ledger)
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::{Deserialize, Serialize};
-use sigo_protocol::routines::v1::{
-    ConditionSource, ConditionStateSnapshot, ConditionTrigger, RoutineOutputRecord, RoutineSummary,
-    RoutineTrigger, ScheduleTrigger, WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
+use sigo_types::id::{
+    BotId, DecisionCardId, EnvironmentId, RoutineId, RoutineOutputId, RoutineProposalId, TurnId,
+    WebhookDeliveryId, WebhookRouteId,
 };
+
+use crate::model::{ConditionStateSnapshot, RoutineOutputRecord, RoutineSummary, RoutineTrigger};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
 use sigo_types::patch::Patch;
 use sigo_types::secret::SecretString;
@@ -30,16 +31,16 @@ use rows::{
     attach_condition_state_if_needed, decrypt_webhook_row, encode_trigger_json,
     invalidate_proposals_tx, map_delivery_row, map_output_row, map_raw_webhook_row,
     map_routine_row, query_condition_state, query_routine_by_id, query_webhook_endpoint,
-    trigger_kind_str, upsert_webhook_tx,
+    upsert_webhook_tx,
 };
 
 /// Non-suppressed Routine output retained for Bot push alerts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushableRoutineOutput {
-    pub output_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub turn_id: Option<String>,
+    pub output_id: RoutineOutputId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub turn_id: Option<TurnId>,
     pub routine_name: String,
     pub trigger_summary: String,
     pub output_text: String,
@@ -209,10 +210,10 @@ pub(crate) const ROUTINES_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 /// Decrypted webhook endpoint material loaded from `routine_webhook_endpoints`.
 #[derive(Debug, Clone)]
 pub struct WebhookEndpointRecord {
-    pub route_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub token_hash: String,
     pub url_origin: String,
     pub ingress_public_key: String,
@@ -226,10 +227,10 @@ pub struct WebhookEndpointRecord {
 /// Parameters for creating or rotating a webhook endpoint row.
 #[derive(Debug, Clone)]
 pub(crate) struct UpsertWebhookEndpoint {
-    pub route_id: String,
-    pub routine_id: String,
-    pub bot_id: String,
-    pub environment_id: String,
+    pub route_id: WebhookRouteId,
+    pub routine_id: RoutineId,
+    pub bot_id: BotId,
+    pub environment_id: EnvironmentId,
     pub token_hash: String,
     pub url_origin: String,
     pub ingress_public_key: String,
@@ -244,8 +245,8 @@ pub(crate) struct UpsertWebhookEndpoint {
 /// Persisted inbound webhook delivery record (`routine_inbound_deliveries`).
 #[derive(Debug, Clone)]
 pub(crate) struct InboundDeliveryRecord {
-    pub delivery_id: String,
-    pub routine_id: String,
+    pub delivery_id: WebhookDeliveryId,
+    pub routine_id: RoutineId,
     pub received_at: i64,
     pub coalesced_count: u32,
     pub payload_summary: Option<String>,
@@ -254,9 +255,9 @@ pub(crate) struct InboundDeliveryRecord {
 /// Parameters for inserting a new Routine.
 #[derive(Debug, Clone)]
 pub(crate) struct InsertRoutineParams {
-    pub id: String,
-    pub environment_id: String,
-    pub bot_id: String,
+    pub id: RoutineId,
+    pub environment_id: EnvironmentId,
+    pub bot_id: BotId,
     pub name: String,
     pub instructions: String,
     pub trigger: RoutineTrigger,
@@ -271,7 +272,7 @@ pub(crate) struct InsertRoutineParams {
 /// Parameters for updating an existing Routine with CAS version guard.
 #[derive(Debug, Clone)]
 pub(crate) struct UpdateRoutineParams {
-    pub routine_id: String,
+    pub routine_id: RoutineId,
     pub expected_version: Option<u32>,
     pub name: Option<String>,
     pub instructions: Option<String>,
@@ -309,63 +310,67 @@ impl RoutineStore {
         &self.vault
     }
 
-    pub(crate) fn list_routines(
+    pub(crate) async fn list_routines(
         &self,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
     ) -> Result<Vec<RoutineSummary>, StoreError> {
-        let bot_id = bot_id.map(str::to_owned);
-        self.sqlite.read(|conn| {
-            let mut out = Vec::new();
-            if let Some(ref bid) = bot_id {
-                let mut stmt = conn.prepare(
-                    "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
+        let bot_id = bot_id.cloned();
+        self.sqlite
+            .read_async(move |conn| {
+                let mut out = Vec::new();
+                if let Some(ref bid) = bot_id {
+                    let mut stmt = conn.prepare(
+                        "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                             trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
                             last_fired_at, next_run_at, version, created_at, updated_at
                      FROM routine_routines
                      WHERE bot_id = ?1
                      ORDER BY created_at ASC",
-                )?;
-                let rows = stmt.query_map(params![bid], map_routine_row)?;
-                for r in rows {
-                    out.push(r?);
-                }
-            } else {
-                let mut stmt = conn.prepare(
-                    "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
+                    )?;
+                    let rows = stmt.query_map(params![bid.as_str()], map_routine_row)?;
+                    for r in rows {
+                        out.push(r?);
+                    }
+                } else {
+                    let mut stmt = conn.prepare(
+                        "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
                             trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
                             last_fired_at, next_run_at, version, created_at, updated_at
                      FROM routine_routines
                      ORDER BY created_at ASC",
-                )?;
-                let rows = stmt.query_map([], map_routine_row)?;
-                for r in rows {
-                    out.push(r?);
+                    )?;
+                    let rows = stmt.query_map([], map_routine_row)?;
+                    for r in rows {
+                        out.push(r?);
+                    }
                 }
-            }
-            for routine in &mut out {
-                attach_condition_state_if_needed(conn, routine)?;
-            }
-            Ok(out)
-        })
+                for routine in &mut out {
+                    attach_condition_state_if_needed(conn, routine)?;
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub(crate) fn get_routine(
+    pub(crate) async fn get_routine(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
     ) -> Result<Option<RoutineSummary>, StoreError> {
         let routine_id = routine_id.to_owned();
         self.sqlite
-            .read(|conn| query_routine_by_id(conn, &routine_id))
+            .read_async(move |conn| query_routine_by_id(conn, &routine_id))
+            .await
     }
 
-    pub(crate) fn list_due_routines(
+    pub(crate) async fn list_due_routines(
         &self,
         trigger_kind: &str,
         now_ms: i64,
     ) -> Result<Vec<RoutineSummary>, StoreError> {
         let kind = trigger_kind.to_owned();
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
                 "SELECT r.id, r.environment_id, r.bot_id, r.name, r.instructions, r.trigger_kind,
                         r.trigger_json, r.model_slot, r.enabled, r.cooldown_ms, r.last_notified_at,
                         r.last_fired_at, r.next_run_at, r.version, r.created_at, r.updated_at
@@ -376,44 +381,47 @@ impl RoutineStore {
                    AND r.next_run_at <= ?2
                  ORDER BY r.next_run_at ASC",
             )?;
-            let rows = stmt.query_map(params![kind, now_ms], map_routine_row)?;
-            let mut out = Vec::new();
-            for r in rows {
-                out.push(r?);
-            }
-            for routine in &mut out {
-                attach_condition_state_if_needed(conn, routine)?;
-            }
-            Ok(out)
-        })
+                let rows = stmt.query_map(params![kind, now_ms], map_routine_row)?;
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r?);
+                }
+                for routine in &mut out {
+                    attach_condition_state_if_needed(conn, routine)?;
+                }
+                Ok(out)
+            })
+            .await
     }
 
     /// Lists `(bot_id, next_run_at)` for every enabled schedule or condition routine due to wake.
-    pub(crate) fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
-        self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT bot_id, next_run_at
+    pub(crate) async fn list_scheduled_wakes(&self) -> Result<Vec<(BotId, i64)>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT bot_id, next_run_at
                  FROM routine_routines
                  WHERE enabled = 1
                    AND trigger_kind IN ('schedule', 'condition')
                    AND next_run_at IS NOT NULL",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((sigo_store::row_id(row, 0)?, row.get::<_, i64>(1)?))
+                })?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row?);
+                }
+                Ok(out)
+            })
+            .await
     }
 
-    pub(crate) fn insert_routine(
+    pub(crate) async fn insert_routine(
         &self,
         input: InsertRoutineParams,
     ) -> Result<RoutineSummary, StoreError> {
-        let trigger_kind = trigger_kind_str(&input.trigger).to_owned();
+        let trigger_kind = input.trigger.kind().to_owned();
         let trigger_json = encode_trigger_json(&input.trigger)?;
         let vault = self.vault.clone();
 
@@ -434,7 +442,7 @@ impl RoutineStore {
             None
         };
 
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             tx.execute(
                 "INSERT INTO routine_routines (
@@ -447,9 +455,9 @@ impl RoutineStore {
                     ?11, 1, ?12, ?12
                  )",
                 params![
-                    input.id,
-                    input.environment_id,
-                    input.bot_id,
+                    input.id.as_str(),
+                    input.environment_id.as_str(),
+                    input.bot_id.as_str(),
                     input.name,
                     input.instructions,
                     trigger_kind,
@@ -469,7 +477,7 @@ impl RoutineStore {
                         last_checked_at, triggered_at, rearmed_at, consecutive_errors,
                         last_error, updated_at
                      ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
-                    params![input.id, input.now_ms],
+                    params![input.id.as_str(), input.now_ms],
                 )?;
             }
 
@@ -482,16 +490,16 @@ impl RoutineStore {
             })?;
             tx.commit()?;
             Ok(routine)
-        })
+        }).await
     }
 
-    pub(crate) fn update_routine(
+    pub(crate) async fn update_routine(
         &self,
         input: UpdateRoutineParams,
     ) -> Result<Result<RoutineSummary, CasFailure>, StoreError> {
         let vault = self.vault.clone();
         let encoded_trigger = match input.trigger.as_ref() {
-            Some(t) => Some((trigger_kind_str(t).to_owned(), encode_trigger_json(t)?)),
+            Some(t) => Some((t.kind().to_owned(), encode_trigger_json(t)?)),
             None => None,
         };
         let encrypted_webhook = if let Some(wh) = input.upsert_webhook {
@@ -511,7 +519,7 @@ impl RoutineStore {
             None
         };
 
-        self.sqlite.write(move |conn| {
+        self.sqlite.write_async(move |conn| {
             let tx = conn.transaction()?;
             let Some(current) = query_routine_by_id(&tx, &input.routine_id)? else {
                 return Ok(Err(CasFailure::NotFound));
@@ -524,12 +532,9 @@ impl RoutineStore {
             let next_name = input.name.unwrap_or(current.name);
             let next_instructions = input.instructions.unwrap_or(current.instructions);
             let (next_kind, next_trigger_json) = if let Some(pair) = encoded_trigger { pair } else {
-                let cur_trig = current.trigger.as_ref().ok_or_else(|| {
-                    StoreError::Io(std::io::Error::other("stored routine missing trigger"))
-                })?;
                 (
-                    trigger_kind_str(cur_trig).to_owned(),
-                    encode_trigger_json(cur_trig)?,
+                    current.trigger.kind().to_owned(),
+                    encode_trigger_json(&current.trigger)?,
                 )
             };
             let next_model_slot = input.model_slot.unwrap_or(current.model_slot);
@@ -537,7 +542,7 @@ impl RoutineStore {
             let next_cooldown = input.cooldown_ms.unwrap_or(current.cooldown_ms);
             let next_run_at = match input.next_run_at {
                 Patch::Set(explicit) => explicit,
-                Patch::Keep => current.has_next_run_at.then_some(current.next_run_at),
+                Patch::Keep => current.next_run_at,
             };
 
             let changed = tx.execute(
@@ -563,7 +568,7 @@ impl RoutineStore {
                     next_cooldown,
                     next_run_at,
                     input.now_ms,
-                    input.routine_id,
+                    input.routine_id.as_str(),
                     check_version,
                 ],
             )?;
@@ -578,7 +583,7 @@ impl RoutineStore {
                         last_checked_at, triggered_at, rearmed_at, consecutive_errors,
                         last_error, updated_at
                      ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
-                    params![input.routine_id, input.now_ms],
+                    params![input.routine_id.as_str(), input.now_ms],
                 )?;
             }
 
@@ -587,7 +592,7 @@ impl RoutineStore {
             } else if input.delete_webhook {
                 tx.execute(
                     "DELETE FROM routine_webhook_endpoints WHERE routine_id = ?1",
-                    params![input.routine_id],
+                    params![input.routine_id.as_str()],
                 )?;
             }
 
@@ -598,60 +603,62 @@ impl RoutineStore {
             })?;
             tx.commit()?;
             Ok(Ok(updated))
-        })
+        }).await
     }
 
-    pub(crate) fn delete_routine(
+    pub(crate) async fn delete_routine(
         &self,
-        routine_id: &str,
+        routine_id: &RoutineId,
         expected_version: Option<u32>,
         now_ms: i64,
     ) -> Result<Result<(), CasFailure>, StoreError> {
         let routine_id = routine_id.to_owned();
-        self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let existing: Option<u32> = tx
-                .query_row(
-                    "SELECT version FROM routine_routines WHERE id = ?1",
-                    params![routine_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(current_version) = existing else {
-                return Ok(Err(CasFailure::NotFound));
-            };
-            if let Some(exp) = expected_version
-                && exp != current_version
-            {
-                return Ok(Err(CasFailure::VersionConflict));
-            }
-            invalidate_proposals_tx(&tx, &routine_id, now_ms)?;
-            let changed = if let Some(exp) = expected_version {
-                tx.execute(
-                    "DELETE FROM routine_routines WHERE id = ?1 AND version = ?2",
-                    params![routine_id, exp],
-                )?
-            } else {
-                tx.execute(
-                    "DELETE FROM routine_routines WHERE id = ?1",
-                    params![routine_id],
-                )?
-            };
-            if changed == 0 {
-                return Ok(Err(CasFailure::VersionConflict));
-            }
-            tx.commit()?;
-            Ok(Ok(()))
-        })
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let existing: Option<u32> = tx
+                    .query_row(
+                        "SELECT version FROM routine_routines WHERE id = ?1",
+                        params![routine_id.as_str()],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(current_version) = existing else {
+                    return Ok(Err(CasFailure::NotFound));
+                };
+                if let Some(exp) = expected_version
+                    && exp != current_version
+                {
+                    return Ok(Err(CasFailure::VersionConflict));
+                }
+                invalidate_proposals_tx(&tx, &routine_id, now_ms)?;
+                let changed = if let Some(exp) = expected_version {
+                    tx.execute(
+                        "DELETE FROM routine_routines WHERE id = ?1 AND version = ?2",
+                        params![routine_id.as_str(), exp],
+                    )?
+                } else {
+                    tx.execute(
+                        "DELETE FROM routine_routines WHERE id = ?1",
+                        params![routine_id.as_str()],
+                    )?
+                };
+                if changed == 0 {
+                    return Ok(Err(CasFailure::VersionConflict));
+                }
+                tx.commit()?;
+                Ok(Ok(()))
+            })
+            .await
     }
 }
 
 pub(crate) struct InsertRoutineProposal {
-    pub id: String,
-    pub bot_id: String,
-    pub card_id: Option<String>,
+    pub id: RoutineProposalId,
+    pub bot_id: BotId,
+    pub card_id: Option<DecisionCardId>,
     pub action: String,
-    pub target_routine_id: Option<String>,
+    pub target_routine_id: Option<RoutineId>,
     pub expected_version: Option<u32>,
     pub proposal_json: String,
     pub now_ms: i64,
@@ -659,8 +666,8 @@ pub(crate) struct InsertRoutineProposal {
 
 #[derive(Debug, Clone)]
 pub(crate) struct RoutineProposalRecord {
-    pub id: String,
-    pub bot_id: String,
+    pub id: RoutineProposalId,
+    pub bot_id: BotId,
     pub proposal_json: String,
     pub status: String,
     pub stale_reason: Option<String>,

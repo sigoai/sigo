@@ -67,7 +67,7 @@ for (const surface of ["peek", "pane"]) {
         surface,
         name: "README.md",
         resolvedPath: "/Users/dev/sigo/README.md",
-        isMarkdown: true,
+        views: { hasDiff: false, isMarkdown: true },
         viewMode: "preview",
         content: MARKDOWN,
       },
@@ -112,7 +112,12 @@ for (const surface of ["peek", "pane"]) {
 
 test("a link to a file of an offline computer says why it does not open", async () => {
   const app = await openFile({
-    file: { name: "README.md", isMarkdown: true, viewMode: "preview", content: MARKDOWN },
+    file: {
+      name: "README.md",
+      views: { hasDiff: false, isMarkdown: true },
+      viewMode: "preview",
+      content: MARKDOWN,
+    },
     native: { "SigoFiles.openFileLink": "/Users/dev/sigo/docs/GLOSSARY.md" },
   });
   await app.press("text:glossary");
@@ -122,7 +127,12 @@ test("a link to a file of an offline computer says why it does not open", async 
 
 test("a pane switches Markdown between the article and its source", async () => {
   const app = await openFile({
-    file: { surface: "pane", name: "README.md", isMarkdown: true, content: MARKDOWN },
+    file: {
+      surface: "pane",
+      name: "README.md",
+      views: { hasDiff: false, isMarkdown: true },
+      content: MARKDOWN,
+    },
   });
   expect(app.shows("id:file-pane-markdown-p1")).toBe(true);
   await app.press("id:file-pane-tab-file-p1");
@@ -210,7 +220,7 @@ test("an image is drawn from the bytes the computer sent, and one that cannot be
       name: "a.png",
       mime: "image/png",
       imageId: 7,
-      isLocal: false,
+      actions: { isLocal: false, canOpenExternally: true, canPinAsPane: true },
       content: "",
     },
     next: { imageId: 8 },

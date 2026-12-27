@@ -12,14 +12,18 @@ ego-tree.workspace = true
 html5ever.workspace = true
 reqwest = { workspace = true, features = ["rustls-tls-webpki-roots-no-provider"] }
 rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { workspace = true, features = ["derive"] }
 sha2.workspace = true
+sigo-git.workspace = true
+sigo-platform = { workspace = true, features = ["digest"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "time"] }
+tokio = { workspace = true, features = ["fs", "net", "sync", "time"] }
 url.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
+uuid = { workspace = true, features = ["v4"] }
 
 [lints]
 workspace = true

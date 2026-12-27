@@ -3,13 +3,12 @@
 //! Binds exclusively to `127.0.0.1:0`, authenticates every request with a 32-byte CSPRNG Bearer
 //! token verified in constant time, writes a `0600` temporary `--mcp-config` file for strict
 //! isolation, and routes `tools/call` strictly to declared Sigo Bot / Connector tools.
+use sigo_types::id::ToolCallId;
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,6 +19,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -41,17 +41,14 @@ pub(crate) struct McpToolCallResult {
     pub is_error: bool,
 }
 
-/// Boxed async future returned by `McpToolExecutor::execute`.
-pub(crate) type BoxMcpToolFuture<'a> = Pin<Box<dyn Future<Output = McpToolCallResult> + Send + 'a>>;
-
 /// Async executor wired by `TurnEngine` to handle MCP `tools/call` invocations from CLI subprocesses.
 pub(crate) trait McpToolExecutor: Send + Sync {
     fn execute<'a>(
         &'a self,
-        call_id: &'a str,
+        call_id: &'a ToolCallId,
         name: &'a str,
         arguments: Value,
-    ) -> BoxMcpToolFuture<'a>;
+    ) -> BoxFuture<'a, McpToolCallResult>;
 }
 
 /// Fallback executor when a caller invokes the CLI provider without a live tool runtime.
@@ -60,10 +57,10 @@ struct UnavailableToolExecutor;
 impl McpToolExecutor for UnavailableToolExecutor {
     fn execute<'a>(
         &'a self,
-        _call_id: &'a str,
+        _call_id: &'a ToolCallId,
         name: &'a str,
         _arguments: Value,
-    ) -> BoxMcpToolFuture<'a> {
+    ) -> BoxFuture<'a, McpToolCallResult> {
         let name = name.to_owned();
         Box::pin(async move {
             McpToolCallResult {
@@ -421,7 +418,9 @@ async fn handle_mcp_http_conn(
                 let seq = state.call_seq.fetch_add(1, Ordering::Relaxed) + 1;
                 let mut hex_buf = Uuid::encode_buffer();
                 let hex = Uuid::new_v4().simple().encode_lower(&mut hex_buf);
-                let call_id = format!("mcp_{seq}_{}", &hex[..8]);
+                let call_id = format!("mcp_{seq}_{}", &hex[..8])
+                    .parse()
+                    .map_err(std::io::Error::other)?;
                 let result = state.executor.execute(&call_id, name, args).await;
                 serde_json::json!({
                     "jsonrpc": "2.0",
@@ -474,10 +473,10 @@ mod tests {
     impl McpToolExecutor for EchoExecutor {
         fn execute<'a>(
             &'a self,
-            call_id: &'a str,
+            call_id: &'a ToolCallId,
             name: &'a str,
             arguments: Value,
-        ) -> BoxMcpToolFuture<'a> {
+        ) -> BoxFuture<'a, McpToolCallResult> {
             let text = format!("{name}({call_id}): {arguments}");
             Box::pin(async move {
                 McpToolCallResult {

@@ -9,7 +9,6 @@ import type {
   LayoutShellSnapshot,
   PaletteIndexSliceVm,
   ScratchSnapshot,
-  ShellSnapshot,
   ShortcutsSnapshot,
   SidebarChromeSnapshot,
   SidebarBotsSliceVm,
@@ -22,9 +21,10 @@ import type {
 } from "sigo-native";
 
 import type { DeskShellSlots, ShellChromeActions } from "./shell/index.ts";
+import type { ShellSignals } from "./shell/shell-signals.ts";
 
 export interface DesktopShellProps {
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly windowChrome?: Accessor<WindowChromeSliceVm>;
   /** What the person chose for the sidebar and the Files rail. The native controller owns it. */
   readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;

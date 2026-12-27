@@ -11,22 +11,28 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
+use crate::daemon_rpc::CliDaemonClient;
 use reqwest::redirect::Policy;
-use sigo_host_core::{
-    CutoverOptions, DaemonOwner, LocalClientError, LocalDaemonClient, RuntimeInstallResult,
-    ServiceOutcome, UpdateError, UpdateLine, UpdateProgress, account_state_dir, canonical_path,
-    daemon_registration, default_platform_verifier, install_bundled_runtime, install_command_shim,
-    install_verified_archive_release, installed_runtime_version, installed_state_dir,
-    noop_platform_verifier, run_internal_runtime_cutover as execute_internal_cutover,
-    spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive,
+use sigo_daemon_client::LocalClientError;
+use sigo_environment_store::account_state_dir;
+use sigo_host_state::{canonical_path, installed_state_dir};
+use sigo_os_service::{
+    daemon_registration, install_command_shim, installed_runtime_version,
     unregister_legacy_ts_services,
 };
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_store::read_instance_holder;
+use sigo_store::read_instance_holder_async;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
+use sigo_types::update_lines::{ServiceOutcome, UpdateLine, UpdateProgress};
+use sigo_updater::{
+    CutoverOptions, DaemonOwner, RuntimeInstallResult, UpdateError, default_platform_verifier,
+    install_bundled_runtime, install_verified_archive_release, noop_platform_verifier,
+    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
+    stage_downloaded_archive,
+};
 use url::Url;
 use uuid::Uuid;
 
@@ -172,7 +178,7 @@ pub enum SignedUpdateError {
     #[error("Failed syncing downloaded release archive: {0}")]
     ArchiveSync(std::io::Error),
     #[error("Remote update staging task panicked: {0}")]
-    StagingTask(tokio::task::JoinError),
+    StagingTask(std::io::Error),
     #[error("Could not locate the running Sigo executable: {0}")]
     CurrentExecutable(std::io::Error),
     #[error(transparent)]
@@ -337,19 +343,6 @@ async fn download_archive_bounded(
     write_res
 }
 
-fn build_cli_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| {
-            CliError::new(
-                ErrorCode::Failed,
-                format!("Could not initialize async runtime: {err}"),
-                UPDATE_NEXT,
-            )
-        })
-}
-
 async fn perform_signed_update(
     home: &Path,
     state_dir: &Path,
@@ -450,29 +443,17 @@ pub async fn trigger_remote_signed_update(
         default_platform_verifier()
     };
 
-    let stage_home = home.clone();
-    let stage_state_dir = state_dir.clone();
-    let stage_version = manifest.version.clone();
-    let stage_archive = temp_archive.clone();
-    let stage_artifact = artifact.clone();
-    let staged_res = tokio::task::spawn_blocking(move || {
-        let res = stage_and_rehearse_verified_archive(
-            &stage_home,
-            &stage_state_dir,
-            &stage_version,
-            minimum,
-            &stage_archive,
-            &stage_artifact,
-            &verifier,
-            None,
-        );
-        let _ = fs::remove_file(&stage_archive);
-        res
-    })
+    let staged = stage_downloaded_archive(
+        home,
+        state_dir.clone(),
+        manifest.version.clone(),
+        minimum,
+        temp_archive,
+        artifact.clone(),
+        verifier,
+    )
     .await
-    .map_err(SignedUpdateError::StagingTask)?;
-
-    let staged = staged_res?;
+    .map_err(SignedUpdateError::StagingTask)??;
     let running_older = match (
         SemVer::parse(&cfg.version).ok(),
         SemVer::parse(&staged.version).ok(),
@@ -571,7 +552,7 @@ fn report_progress(output: &mut OutputWriter<'_>, progress: UpdateProgress) {
 }
 
 /// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>] [--computer <computer>]`.
-pub fn run_update(
+pub async fn run_update(
     bootstrap: bool,
     install_command: bool,
     bin_dir: Option<String>,
@@ -586,7 +567,8 @@ pub fn run_update(
                 "sigo computer update --help",
             ));
         }
-        return crate::computer::run_update_remote(&target_computer, output);
+        let result = crate::computer::run_update_remote(&target_computer, output).await;
+        return output.finish(result);
     }
     if bin_dir.is_some() && !install_command {
         return output.failure(&CliError::new(
@@ -610,11 +592,6 @@ pub fn run_update(
         Err(err) => return output.failure(&err),
     };
     let state_dir = cli_state_dir();
-    let rt = match build_cli_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
     let result = if bootstrap {
         let exe = match std::env::current_exe() {
             Ok(path) => path,
@@ -643,19 +620,17 @@ pub fn run_update(
             owner,
             ..CutoverOptions::default()
         };
-        let res = rt.block_on(async {
-            install_bundled_runtime(
-                &home,
-                &state_dir,
-                &version,
-                &exe,
-                None,
-                &verifier,
-                &cutover_options,
-                &mut |progress| report_progress(output, progress),
-            )
-            .await
-        });
+        let res = install_bundled_runtime(
+            &home,
+            &state_dir,
+            &version,
+            &exe,
+            None,
+            &verifier,
+            &cutover_options,
+            &mut |progress| report_progress(output, progress),
+        )
+        .await;
         match res {
             Ok(installed) => installed,
             Err(err) => {
@@ -671,12 +646,10 @@ pub fn run_update(
             ));
         };
         let mut progress_msgs = Vec::<String>::new();
-        let res = rt.block_on(async {
-            perform_signed_update(&home, &state_dir, &cfg, |msg| {
-                progress_msgs.push(msg.to_owned());
-            })
-            .await
-        });
+        let res = perform_signed_update(&home, &state_dir, &cfg, |msg| {
+            progress_msgs.push(msg.to_owned());
+        })
+        .await;
         for msg in progress_msgs {
             output.progress(&msg);
         }
@@ -758,7 +731,7 @@ pub fn run_update(
 
 /// Automatically updates an older running local CLI daemon when a newer signed CLI invokes `status`
 /// (parity with `apps/cli/src/update-command.ts#updateOlderLocalDaemon`).
-pub fn maybe_update_older_local_daemon(
+pub async fn maybe_update_older_local_daemon(
     state_dir: &Path,
     daemon_version: &str,
     output: &mut OutputWriter<'_>,
@@ -777,14 +750,11 @@ pub fn maybe_update_older_local_daemon(
     }
     let home = home_dir()?;
     output.progress("Updating the Host daemon.");
-    let rt = build_cli_runtime()?;
     let mut progress_msgs = Vec::<String>::new();
-    let res = rt.block_on(async {
-        perform_signed_update(&home, state_dir, &cfg, |msg| {
-            progress_msgs.push(msg.to_owned());
-        })
-        .await
-    });
+    let res = perform_signed_update(&home, state_dir, &cfg, |msg| {
+        progress_msgs.push(msg.to_owned());
+    })
+    .await;
     for msg in progress_msgs {
         output.progress(&msg);
     }
@@ -793,7 +763,7 @@ pub fn maybe_update_older_local_daemon(
 
 /// Probes a running local CLI-hosted daemon over its Unix socket and automatically triggers a
 /// signed update when this CLI is newer (parity with `apps/cli/src/update-command.ts#updateOlderLocalDaemon`).
-pub fn maybe_update_older_local_daemon_if_running(
+pub async fn maybe_update_older_local_daemon_if_running(
     state_dir: &Path,
     output: &mut OutputWriter<'_>,
 ) -> Result<bool, CliError> {
@@ -803,16 +773,15 @@ pub fn maybe_update_older_local_daemon_if_running(
     let Ok(cli_ver) = SemVer::parse(&cfg.version) else {
         return Ok(false);
     };
-    let Some(holder) = read_instance_holder(state_dir, false).ok().flatten() else {
+    let Some(holder) = read_instance_holder_async(state_dir).await.ok().flatten() else {
         return Ok(false);
     };
     if holder.host != "cli" {
         return Ok(false);
     }
 
-    let rt = build_cli_runtime()?;
-    let probe: Result<Option<String>, ()> = rt.block_on(async {
-        let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
+    let probe: Result<Option<String>, ()> = async {
+        let Ok(client) = CliDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
             return Err(());
         };
         let hello = client
@@ -844,7 +813,8 @@ pub fn maybe_update_older_local_daemon_if_running(
             Err(LocalClientError::UpdateDaemon { .. }) => Ok(None),
             Err(_) => Err(()),
         }
-    });
+    }
+    .await;
 
     let should_update = match probe {
         Ok(Some(daemon_version)) => SemVer::parse(&daemon_version).is_ok_and(|v| v < cli_ver),
@@ -858,35 +828,28 @@ pub fn maybe_update_older_local_daemon_if_running(
     let home = home_dir()?;
     output.progress("Updating the Host daemon.");
     let mut progress_msgs = Vec::<String>::new();
-    let res = rt.block_on(async {
-        perform_signed_update(&home, state_dir, &cfg, |msg| {
-            progress_msgs.push(msg.to_owned());
-        })
-        .await
-    });
+    let res = perform_signed_update(&home, state_dir, &cfg, |msg| {
+        progress_msgs.push(msg.to_owned());
+    })
+    .await;
     for msg in progress_msgs {
         output.progress(&msg);
     }
     res.map(|_| true).map_err(update_failure)
 }
 
-/// Registers the signed remote updater with `sigo-host-core` when this build has a feed config.
-pub fn maybe_register_remote_updater(
-    state_dir: &Path,
-) -> Option<sigo_host_core::RemoteUpdaterGuard> {
+/// Build a host-scoped callback only when this build has a signed feed.
+pub fn remote_updater(state_dir: &Path) -> Option<sigo_types::RemoteUpdateCallback> {
     resolve_release_feed_config()?;
-    let update_state_dir = state_dir.to_path_buf();
-    Some(sigo_host_core::register_remote_updater(
-        state_dir,
-        Arc::new(move |listening_port| {
-            let dir = update_state_dir.clone();
-            Box::pin(async move {
-                trigger_remote_signed_update(dir, listening_port)
-                    .await
-                    .map_err(Into::into)
-            })
-        }),
-    ))
+    let state_dir = state_dir.to_path_buf();
+    Some(Arc::new(move |listening_port| {
+        let dir = state_dir.clone();
+        Box::pin(async move {
+            trigger_remote_signed_update(dir, listening_port)
+                .await
+                .map_err(Into::into)
+        })
+    }))
 }
 
 /// Hidden internal command: `sigo --internal-runtime-cutover <version> [previousTarget]`.
@@ -906,23 +869,19 @@ pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
         return 1;
     };
     let state_dir = cli_state_dir();
-    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    else {
-        crate::output::error_line("Could not initialize async runtime for cutover.");
-        return 1;
-    };
-
-    match rt.block_on(execute_internal_cutover(
+    match crate::run_async(execute_internal_cutover(
         &home,
         &state_dir,
         version,
         previous,
         &CutoverOptions::default(),
     )) {
-        Ok(_) => 0,
+        Ok(Ok(_)) => 0,
         Err(err) => {
+            crate::output::error_line(format!("{}\nNext: {}", err.message, err.next));
+            1
+        }
+        Ok(Err(err)) => {
             crate::output::error_line(err);
             1
         }
@@ -992,7 +951,7 @@ mod tests {
         assert_eq!(code(UpdateError::LockBusy), ErrorCode::Failed);
 
         let blocked =
-            update_failure(UpdateError::from(sigo_host_core::ServiceError::Blocked).into());
+            update_failure(UpdateError::from(sigo_os_service::ServiceError::Blocked).into());
         assert_eq!(blocked.code, ErrorCode::ServiceBlocked);
         assert!(blocked.next.contains("Login Items"), "{}", blocked.next);
     }
@@ -1001,7 +960,8 @@ mod tests {
     fn json_lines_parse_with_the_shared_types() {
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut output = OutputWriter::new(true, false, true, &mut stdout, &mut stderr);
-        let progress = UpdateProgress::new(sigo_host_core::UpdateStage::Starting, "Starting.");
+        let progress =
+            UpdateProgress::new(sigo_types::update_lines::UpdateStage::Starting, "Starting.");
         report_progress(&mut output, progress);
         output.failure(&update_failure(UpdateError::LockBusy.into()));
         let lines: Vec<UpdateLine> = std::str::from_utf8(&stdout)

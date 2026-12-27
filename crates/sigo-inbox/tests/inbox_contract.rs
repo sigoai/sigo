@@ -4,23 +4,25 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
-use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
+use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 use sigo_inbox::{
-    AgentContext, ApprovalAuthority, ApprovalExecutionOutcome, ApprovalOriginPort,
-    ApprovalScopePort, CallerClassifierPort, CallerOrigin, CallerPane, CallerPeer, Config,
-    CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffTarget,
-    HandoffTitlePort, INBOX_DB_FILE, INBOX_MARKS_MODULE, InboxEntryIdentity, InboxGroup,
-    InboxMarksStore, OperationAdmissionError, OperationApprovalDecision, OperationApprovalFacts,
-    OperationApprovalState, OperationApprovals, PersistedMarkAction, PortFuture, TerminalReference,
-    classify_lineage, inbox_group_of, project_inbox, read_local_agents_cache, schema_plan,
-    walk_ancestry, write_local_agents_cache,
+    AgentContext, ApprovalAuthority, ApprovalExecutionOutcome, ApprovalScope, CallerClassifierPort,
+    CallerPane, Config, CoreTerminals, DesktopHandoffTracker, HANDOFF_DWELL_MS, HANDOFF_TTL_MS,
+    HandoffTarget, HandoffTitlePort, INBOX_DB_FILE, INBOX_MARKS_MODULE, InboxEntryIdentity,
+    InboxGroup, InboxMarksStore, OperationAdmissionError, OperationApprovalDecision,
+    OperationApprovalFacts, OperationApprovalState, OperationApprovals, PersistedMarkAction,
+    TerminalReference, classify_lineage, inbox_group_of, project_inbox, read_local_agents_cache,
+    schema_plan, walk_ancestry, write_local_agents_cache,
 };
 use sigo_platform::peer_auth::{FakePeerAuth, PeerAuth};
 use sigo_platform::process::ProcessIdentity;
+use sigo_types::BoxFuture;
+use sigo_types::peer::{PeerCredentials, PeerOrigin};
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -66,9 +68,9 @@ fn make_terminal(
 
 fn projected_from(terminals: Vec<herdr_client::types::Terminal>) -> sigo_inbox::ProjectedInbox {
     project_inbox(
-        "env-1",
+        &"env-1".parse().unwrap(),
         &[CoreTerminals {
-            core_id: "core-1".to_owned(),
+            core_id: "core-1".parse().unwrap(),
             core_name: None,
             terminals,
             placed: None,
@@ -77,8 +79,8 @@ fn projected_from(terminals: Vec<herdr_client::types::Terminal>) -> sigo_inbox::
     )
 }
 
-#[test]
-fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
+#[tokio::test]
+async fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
     let plan = schema_plan();
     assert_eq!(plan.namespace, "inbox_marks");
     assert_eq!(INBOX_DB_FILE, "inbox.sqlite");
@@ -86,13 +88,17 @@ fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
     let dir = temp_dir("marks");
     let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
     let config =
-        Config::new("env-1", &dir, TaskTracker::new()).with_clock(Arc::<FakeClock>::clone(&clock));
+        Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new())
+            .with_clock(Arc::<FakeClock>::clone(&clock));
     let mut events = config.subscribe_events();
     let store = InboxMarksStore::with_snooze_ms(config, SupervisionRegistry::new(), 60_000);
 
     let first = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
     let identity = InboxEntryIdentity::from_entry(&first.inbox.entries[0]);
-    store.mark(PersistedMarkAction::Read, &identity).unwrap();
+    store
+        .mark(PersistedMarkAction::Read, &identity)
+        .await
+        .unwrap();
     assert!(matches!(
         events.try_recv(),
         Ok(sigo_inbox::InboxEvent::MarkChanged)
@@ -100,101 +106,97 @@ fn schema_plan_owns_inbox_sqlite_and_marks_use_it_not_notifications_sqlite() {
     assert!(dir.join(INBOX_DB_FILE).exists());
     assert!(!dir.join("notifications.sqlite").exists());
 
-    let decorated = store.decorate(&first.inbox);
+    let decorated = store.decorate(&first.inbox).await;
     assert!(decorated.entries[0].mark.read);
 
     let new_turn = projected_from(vec![make_terminal("t1", "blocked", 2, 100, 1000)]);
-    assert!(!store.decorate(&new_turn.inbox).entries[0].mark.read);
+    assert!(!store.decorate(&new_turn.inbox).await.entries[0].mark.read);
 
     // Snooze hides until due, then returns unread with reminded_at set.
-    store.mark(PersistedMarkAction::Read, &identity).unwrap();
-    store.mark(PersistedMarkAction::Snooze, &identity).unwrap();
+    store
+        .mark(PersistedMarkAction::Read, &identity)
+        .await
+        .unwrap();
+    store
+        .mark(PersistedMarkAction::Snooze, &identity)
+        .await
+        .unwrap();
     assert_eq!(
-        store.decorate(&first.inbox).entries[0].mark.snoozed_until,
+        store.decorate(&first.inbox).await.entries[0]
+            .mark
+            .snoozed_until,
         Some(70_000)
     );
-    assert_eq!(store.next_due_ms(), Some(70_000));
+    assert_eq!(store.next_due_ms().await, Some(70_000));
     clock.set(UnixMs(69_999));
-    assert!(!store.settle(&first).unwrap());
+    assert!(!store.settle(&first).await.unwrap());
     clock.set(UnixMs(70_000));
-    assert!(store.settle(&first).unwrap());
-    let after = store.decorate(&first.inbox);
+    assert!(store.settle(&first).await.unwrap());
+    let after = store.decorate(&first.inbox).await;
     assert!(!after.entries[0].mark.read);
     assert_eq!(after.entries[0].mark.snoozed_until, None);
     assert_eq!(after.entries[0].mark.reminded_at, Some(70_000));
 
     // Mute persists across turns and clears when the terminal exits.
-    store.mark(PersistedMarkAction::Mute, &identity).unwrap();
+    store
+        .mark(PersistedMarkAction::Mute, &identity)
+        .await
+        .unwrap();
     let turn_five = projected_from(vec![make_terminal("t1", "blocked", 5, 100, 2000)]);
-    assert!(store.decorate(&turn_five.inbox).entries[0].mark.muted);
-    let disconnected = project_inbox("env-1", &[]);
-    assert!(!store.settle(&disconnected).unwrap());
-    assert!(store.decorate(&turn_five.inbox).entries[0].mark.muted);
+    assert!(store.decorate(&turn_five.inbox).await.entries[0].mark.muted);
+    let disconnected = project_inbox(&"env-1".parse().unwrap(), &[]);
+    assert!(!store.settle(&disconnected).await.unwrap());
+    assert!(store.decorate(&turn_five.inbox).await.entries[0].mark.muted);
     let empty_core = projected_from(vec![]);
-    assert!(store.settle(&empty_core).unwrap());
-    assert!(!store.decorate(&turn_five.inbox).entries[0].mark.muted);
+    assert!(store.settle(&empty_core).await.unwrap());
+    assert!(!store.decorate(&turn_five.inbox).await.entries[0].mark.muted);
 
-    store.close();
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
+#[tokio::test]
+async fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
     let dir = temp_dir("corrupt");
     fs::write(dir.join(INBOX_DB_FILE), b"corrupt sqlite bytes").unwrap();
     let supervision = SupervisionRegistry::new();
-    let config = Config::new("env-1", &dir, TaskTracker::new());
+    let config = Config::new("env-1".parse().unwrap(), &dir, TaskTracker::new());
     let store = InboxMarksStore::new(config, supervision.clone());
+    store.initialize().await;
     let degraded = supervision.snapshot();
     assert_eq!(degraded.len(), 1);
     assert_eq!(degraded[0].module, INBOX_MARKS_MODULE);
     let projected = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
-    assert_eq!(store.decorate(&projected.inbox), projected.inbox);
-    store.close();
+    assert_eq!(store.decorate(&projected.inbox).await, projected.inbox);
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
 struct FakeClassifier(AgentContext);
 
 impl CallerClassifierPort for FakeClassifier {
-    fn classify(&self, _peer: CallerPeer) -> PortFuture<'_, AgentContext> {
+    fn classify(&self, _peer: PeerCredentials) -> BoxFuture<'_, AgentContext> {
         let context = self.0.clone();
         Box::pin(async move { context })
-    }
-}
-
-struct FakeOrigin;
-
-impl ApprovalOriginPort for FakeOrigin {
-    fn origin(&self) -> String {
-        "My Mac".to_owned()
-    }
-}
-
-struct FakeScope(Arc<StdMutex<String>>);
-
-impl ApprovalScopePort for FakeScope {
-    fn scope(&self) -> String {
-        self.0.lock().unwrap().clone()
     }
 }
 
 struct StaticTitle;
 
 impl HandoffTitlePort for StaticTitle {
-    fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>> {
+    fn title<'a>(&'a self, target: &'a HandoffTarget) -> BoxFuture<'a, Option<String>> {
         let title = format!("Agent {}", target.address);
         Box::pin(async move { Some(title) })
     }
 }
 
-fn sample_peer() -> CallerPeer {
-    CallerPeer {
+fn sample_peer() -> PeerCredentials {
+    PeerCredentials {
         uid: 501,
         pid: 4242,
         start_time_us: 1_700_000_000_000_000,
         is_local_owner: true,
-        origin: CallerOrigin::UnixSocket,
+        origin: PeerOrigin::UnixSocket,
     }
 }
 
@@ -218,15 +220,16 @@ fn sample_pane() -> CallerPane {
 
 fn approvals_for(
     context: AgentContext,
-    scope: Arc<StdMutex<String>>,
-) -> (OperationApprovals, tokio::sync::watch::Sender<bool>) {
-    let (tx, rx) = tokio::sync::watch::channel(false);
-    let config = Config::new("env-1", "/tmp", TaskTracker::new());
+    scope: tokio::sync::watch::Receiver<String>,
+) -> (OperationApprovals, CancellationToken) {
+    let tx = CancellationToken::new();
+    let rx = tx.clone();
+    let config = Config::new("env-1".parse().unwrap(), "/tmp", TaskTracker::new());
     let approvals = OperationApprovals::with_timings(
         config,
         Arc::new(FakeClassifier(context)),
-        Arc::new(FakeOrigin),
-        Arc::new(FakeScope(scope)),
+        "My Mac".to_owned(),
+        ApprovalScope::Watched(scope),
         rx,
         Duration::from_secs(60),
         Duration::from_secs(30),
@@ -239,7 +242,7 @@ fn approvals_for(
 async fn operation_approvals_admit_executes_ordinary_immediately_fails_closed_and_approves_once() {
     let (ordinary, _tx) = approvals_for(
         AgentContext::Ordinary,
-        Arc::new(StdMutex::new("scope-1".to_owned())),
+        tokio::sync::watch::channel("scope-1".to_owned()).1,
     );
     let ran = Arc::new(AtomicUsize::new(0));
     let ran_imm = Arc::clone(&ran);
@@ -263,7 +266,7 @@ async fn operation_approvals_admit_executes_ordinary_immediately_fails_closed_an
 
     let (unknown, _tx) = approvals_for(
         AgentContext::Unknown,
-        Arc::new(StdMutex::new("scope-1".to_owned())),
+        tokio::sync::watch::channel("scope-1".to_owned()).1,
     );
     let res = unknown
         .admit(
@@ -284,7 +287,7 @@ async fn operation_approvals_admit_executes_ordinary_immediately_fails_closed_an
 
     let (agent, _tx) = approvals_for(
         AgentContext::Agent(sample_pane()),
-        Arc::new(StdMutex::new("scope-1".to_owned())),
+        tokio::sync::watch::channel("scope-1".to_owned()).1,
     );
     let executed = Arc::new(AtomicUsize::new(0));
     let exec = Arc::clone(&executed);
@@ -387,12 +390,12 @@ fn agent_context_lineage_classifies_ordinary_agent_and_bot_fail_closed() {
     assert!(fake.is_same_process(root.pid, root.start_time_us));
     assert_eq!(
         walk_ancestry(
-            &CallerPeer {
+            &PeerCredentials {
                 uid: table[&300].uid,
                 pid: 300,
                 start_time_us: table[&300].start_time_us,
                 is_local_owner: true,
-                origin: CallerOrigin::UnixSocket,
+                origin: PeerOrigin::UnixSocket,
             },
             &read,
         )
@@ -410,7 +413,7 @@ fn agent_context_lineage_classifies_ordinary_agent_and_bot_fail_closed() {
 async fn handoff_tracker_fake_clock_dwell_ttl_and_clear_paths() {
     let t0 = 1_700_000_000_000u64;
     let clock = Arc::new(FakeClock::new(UnixMs(i64::try_from(t0).unwrap())));
-    let config = Config::new("env-1", "/tmp", TaskTracker::new())
+    let config = Config::new("env-1".parse().unwrap(), "/tmp", TaskTracker::new())
         .with_clock(Arc::<FakeClock>::clone(&clock));
     let tracker = DesktopHandoffTracker::with_title_port(
         config,
@@ -421,8 +424,8 @@ async fn handoff_tracker_fake_clock_dwell_ttl_and_clear_paths() {
     tracker.presence(false, UnixMs(i64::try_from(t0).unwrap()));
     tracker.focus(
         Some(HandoffTarget {
-            core_id: "c1".to_owned(),
-            address: "t1".to_owned(),
+            core_id: "c1".parse().unwrap(),
+            address: "t1".parse().unwrap(),
         }),
         UnixMs(i64::try_from(t0).unwrap()),
     );
@@ -434,7 +437,7 @@ async fn handoff_tracker_fake_clock_dwell_ttl_and_clear_paths() {
     let handoff = tracker.current().expect("handoff");
     assert_eq!(handoff.title, "Agent t1");
     assert_eq!(handoff.expires_at, away + HANDOFF_TTL_MS);
-    tracker.opened("c1", "t1");
+    tracker.opened(&"c1".parse().unwrap(), &"t1".parse().unwrap());
     assert!(tracker.current().is_none());
 }
 

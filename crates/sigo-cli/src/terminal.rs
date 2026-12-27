@@ -1,22 +1,23 @@
 //! Local CLI terminal catalog, reference resolution, `terminal list`, `terminal send`, and
 //! `terminal exec` (ADR-0063, ADR-0072).
 
-use std::collections::{HashMap, HashSet};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use serde::Serialize;
-use sigo_host_core::git_support::{NO_FETCH_ENV, build_hardened_readonly_git_args};
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
+use sigo_git::{NO_FETCH_ENV, build_hardened_readonly_git_args};
 use sigo_protocol::terminals::v1::{
     EnvironmentCatalog, ExecProgramRequest, SendInputRequest, TerminalRef,
 };
 use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
 use sigo_records::reference::{
-    ReferenceComputer, ReferenceContext, ReferenceContextPane, ReferenceLocation, ReferencePane,
-    ReferenceResolution, ReferenceSpace, ReferenceTab, ReferenceTarget, ResourceKind,
-    parse_reference, reference_selector, resolve_reference,
+    ReferenceComputer, ReferenceContext, ReferenceContextPane, ReferenceLocation,
+    ReferenceResolution, ResourceKind, parse_reference, resolve_reference,
 };
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -25,7 +26,7 @@ use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{exec_remote_terminal_program, send_remote_terminal_input};
 use crate::table::format_table;
-use crate::workbench::read_workbench_catalog;
+use crate::workbench::{project_workbench_catalog, read_workbench_catalog};
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(10);
@@ -36,23 +37,23 @@ const DEFAULT_EXEC_TIMEOUT_SECS: u32 = 10;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalRow {
-    pub computer_id: String,
-    pub target_id: String,
+    pub computer_id: EnvironmentId,
+    pub target_id: CoreId,
     pub computer: String,
     pub target: Option<String>,
     pub selector: String,
     pub name: String,
     pub title: String,
-    pub address: String,
+    pub address: TerminalId,
     pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkbenchIssue {
-    pub computer_id: Option<String>,
+    pub computer_id: Option<EnvironmentId>,
     pub computer_name: Option<String>,
-    pub target_id: Option<String>,
+    pub target_id: Option<CoreId>,
     pub error: CliError,
 }
 
@@ -93,19 +94,6 @@ pub struct ProjectedCatalog {
     pub context: ReferenceContext,
 }
 
-pub fn build_current_thread_runtime() -> Result<tokio::runtime::Runtime, CliError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| {
-            CliError::new(
-                ErrorCode::Failed,
-                format!("Could not start async runtime: {err}"),
-                "sigo status",
-            )
-        })
-}
-
 pub fn map_daemon_connect_error(err: LocalClientError) -> CliError {
     CliError::from_domain(local_client_failure(err), FailureContext::LocalDaemon)
 }
@@ -121,7 +109,7 @@ pub fn read_reference_context() -> ReferenceContext {
     ) {
         (Some(socket_path), Some(terminal_address)) => Some(ReferenceContextPane {
             socket_path,
-            terminal_address,
+            terminal_address: terminal_address.into(),
         }),
         _ => None,
     };
@@ -148,165 +136,21 @@ pub fn read_reference_context() -> ReferenceContext {
     }
 }
 
-/// Projects a daemon `EnvironmentCatalog` into ADR-0063 `ReferenceComputer`s and `TerminalRow`s,
-/// matching `apps/cli/src/workbench-projection.ts`.
 pub fn project_local_catalog(
     resp: &EnvironmentCatalog,
     context: ReferenceContext,
-) -> ProjectedCatalog {
-    let computer_id = resp.environment_id.clone();
-    let computer_name = if resp.name.is_empty() {
-        "This computer".to_owned()
-    } else {
-        resp.name.clone()
-    };
-
-    let default_target_idx = resp.targets.iter().position(|t| t.name.is_empty());
-    let mut ref_targets = Vec::with_capacity(resp.targets.len());
-    let mut terminal_rows = Vec::new();
-    let mut issues = Vec::new();
-
-    for (idx, target) in resp.targets.iter().enumerate() {
-        let target_name = (!target.name.is_empty()).then(|| target.name.clone());
-        let mut placement: HashMap<String, String> = HashMap::new();
-        let mut ref_spaces = Vec::with_capacity(target.spaces.len());
-
-        for space in &target.spaces {
-            let mut ref_tabs = Vec::with_capacity(space.tabs.len());
-            for tab in &space.tabs {
-                let mut ref_panes = Vec::with_capacity(tab.panes.len());
-                for pane in &tab.panes {
-                    placement
-                        .entry(pane.terminal_id.clone())
-                        .or_insert_with(|| {
-                            reference_selector(&ReferenceLocation {
-                                computer_id: computer_id.clone(),
-                                target_id: Some(target.id.clone()),
-                                space_id: Some(space.id.clone()),
-                                tab_id: Some(tab.id.clone()),
-                                pane_id: Some(pane.id.clone()),
-                                terminal_address: Some(pane.terminal_id.clone()),
-                            })
-                        });
-                    ref_panes.push(ReferencePane {
-                        id: pane.id.clone(),
-                        name: (!pane.name.is_empty()).then(|| pane.name.clone()),
-                        terminal_address: Some(pane.terminal_id.clone()),
-                    });
-                }
-                ref_tabs.push(ReferenceTab {
-                    id: tab.id.clone(),
-                    name: (!tab.name.is_empty()).then(|| tab.name.clone()),
-                    panes: ref_panes,
-                });
-            }
-            ref_spaces.push(ReferenceSpace {
-                id: space.id.clone(),
-                name: (!space.name.is_empty()).then(|| space.name.clone()),
-                checkout_directory: (!space.checkout_directory.is_empty())
-                    .then(|| space.checkout_directory.clone()),
-                tabs: ref_tabs,
-            });
-        }
-
-        let space_ids: HashSet<&str> = ref_spaces.iter().map(|s| s.id.as_str()).collect();
-        let mut unplaced_id = "unplaced".to_owned();
-        while space_ids.contains(unplaced_id.as_str()) {
-            unplaced_id.push('-');
-        }
-
-        let mut unplaced_panes = Vec::new();
-        for term in &target.terminals {
-            let selector = if let Some(sel) = placement.get(&term.terminal_id) {
-                sel.clone()
-            } else {
-                unplaced_panes.push(ReferencePane {
-                    id: term.terminal_id.clone(),
-                    name: Some(term.name.clone()),
-                    terminal_address: Some(term.terminal_id.clone()),
-                });
-                reference_selector(&ReferenceLocation {
-                    computer_id: computer_id.clone(),
-                    target_id: Some(target.id.clone()),
-                    space_id: Some(unplaced_id.clone()),
-                    tab_id: Some("terminals".to_owned()),
-                    pane_id: Some(term.terminal_id.clone()),
-                    terminal_address: Some(term.terminal_id.clone()),
-                })
-            };
-            terminal_rows.push(TerminalRow {
-                computer_id: computer_id.clone(),
-                target_id: target.id.clone(),
-                computer: computer_name.clone(),
-                target: target_name.clone(),
-                selector,
-                name: term.name.clone(),
-                title: term.title.clone(),
-                address: term.terminal_id.clone(),
-                state: term.state.clone(),
-            });
-        }
-
-        if !unplaced_panes.is_empty() {
-            ref_spaces.push(ReferenceSpace {
-                id: unplaced_id,
-                name: Some("Unplaced Terminals".to_owned()),
-                checkout_directory: None,
-                tabs: vec![ReferenceTab {
-                    id: "terminals".to_owned(),
-                    name: None,
-                    panes: unplaced_panes,
-                }],
-            });
-        }
-
-        if target.status != "ready" {
-            let err = if target.status == "offline" {
-                CliError::new(
-                    ErrorCode::ComputerOffline,
-                    "The selected core is offline.",
-                    "sigo status",
-                )
-            } else {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "The selected core's Space layout is unavailable.",
-                    "sigo space list",
-                )
-            };
-            issues.push(WorkbenchIssue {
-                computer_id: Some(computer_id.clone()),
-                computer_name: Some(computer_name.clone()),
-                target_id: Some(target.id.clone()),
-                error: err,
-            });
-        }
-
-        ref_targets.push(ReferenceTarget {
-            id: target.id.clone(),
-            name: target_name,
-            default: default_target_idx == Some(idx),
-            socket_path: (!target.socket_path.is_empty()).then(|| target.socket_path.clone()),
-            spaces: ref_spaces,
-        });
-    }
-
-    let catalog = vec![ReferenceComputer {
-        id: computer_id,
-        name: Some(computer_name),
-        targets: ref_targets,
-    }];
-
-    ProjectedCatalog {
-        catalog,
-        terminal_rows,
-        issues,
-        context,
-    }
+) -> Result<ProjectedCatalog, CliError> {
+    let projected = project_workbench_catalog(resp, None, context)?;
+    Ok(ProjectedCatalog {
+        catalog: projected.catalog,
+        terminal_rows: projected.terminal_rows,
+        issues: projected.issues,
+        context: projected.context,
+    })
 }
 
 pub async fn fetch_local_catalog(state_dir: &Path) -> Result<ProjectedCatalog, CliError> {
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
         .await
         .map_err(map_daemon_connect_error)?;
     let resp = client
@@ -316,7 +160,7 @@ pub async fn fetch_local_catalog(state_dir: &Path) -> Result<ProjectedCatalog, C
         .catalog
         .unwrap_or_default();
     client.close();
-    Ok(project_local_catalog(&resp, read_reference_context()))
+    project_local_catalog(&resp, read_reference_context())
 }
 
 pub fn resolve_pane_or_fail<'a>(
@@ -359,18 +203,18 @@ fn resolve_pane_in_catalog<'a>(
     let res = resolve_reference(catalog, ResourceKind::Pane, selector, Some(context));
     match res {
         ReferenceResolution::Resolved { location } => {
-            let Some(target_id) = location.target_id.as_deref() else {
+            let Some(target_id) = location.target_id.as_ref() else {
                 return Err(terminal_write_error("terminal_unavailable"));
             };
-            let Some(address) = location.terminal_address.as_deref() else {
+            let Some(address) = location.terminal_address.as_ref() else {
                 return Err(terminal_write_error("terminal_unavailable"));
             };
             let row = terminal_rows
                 .iter()
                 .find(|r| {
-                    r.computer_id == location.computer_id
-                        && r.target_id == target_id
-                        && r.address == address
+                    r.computer_id.as_str() == location.computer_id.as_str()
+                        && r.target_id.as_str() == target_id.as_str()
+                        && r.address.as_str() == address.as_str()
                 })
                 .ok_or_else(|| terminal_write_error("terminal_unavailable"))?;
             Ok((row, location))
@@ -427,13 +271,9 @@ pub fn terminal_write_error(code: &str) -> CliError {
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
-pub fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    let projected = match rt.block_on(fetch_local_catalog(&state_dir)) {
+    let projected = match fetch_local_catalog(&state_dir).await {
         Ok(p) => p,
         Err(err) => return output.failure(&err),
     };
@@ -487,7 +327,7 @@ pub fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) ->
 }
 
 /// Runs `sigo terminal send <reference> <text>`.
-pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) -> ExitCode {
     if text.is_empty() || text.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -497,12 +337,7 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let result = rt.block_on(async {
+    let result = async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
@@ -524,15 +359,15 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
         }
         let send_req = SendInputRequest {
             reference: Some(TerminalRef {
-                environment_id: row.computer_id.clone(),
-                core_id: row.target_id.clone(),
-                terminal_id: row.address.clone(),
+                environment_id: row.computer_id.to_string(),
+                core_id: row.target_id.to_string(),
+                terminal_id: row.address.to_string(),
             }),
             data: text.into_bytes(),
         };
         let comp = multi.computers.iter().find(|c| c.id == row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -559,7 +394,8 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
             return Err(terminal_write_error(&resp.error_code));
         }
         Ok(row.clone())
-    });
+    }
+    .await;
 
     match result {
         Ok(row) => {
@@ -577,7 +413,7 @@ pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) ->
 }
 
 /// Runs `sigo terminal exec <reference> -- <argv...>`.
-pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
     let Some((selector, rest)) = args.split_first() else {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -598,12 +434,7 @@ pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
     }
 
     let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
-    let result = rt.block_on(async {
+    let result = async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
@@ -625,16 +456,16 @@ pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
         }
         let exec_req = ExecProgramRequest {
             reference: Some(TerminalRef {
-                environment_id: row.computer_id.clone(),
-                core_id: row.target_id.clone(),
-                terminal_id: row.address.clone(),
+                environment_id: row.computer_id.to_string(),
+                core_id: row.target_id.to_string(),
+                terminal_id: row.address.to_string(),
             }),
             argv: argv.to_vec(),
             timeout_seconds: DEFAULT_EXEC_TIMEOUT_SECS,
         };
         let comp = multi.computers.iter().find(|c| c.id == row.computer_id);
         let resp = if comp.is_some_and(|c| c.local) {
-            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+            let client = CliDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
                 .await
                 .map_err(map_daemon_connect_error)?;
             let r = client
@@ -661,7 +492,8 @@ pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             return Err(terminal_write_error(&resp.error_code));
         }
         Ok((row.clone(), resp))
-    });
+    }
+    .await;
 
     match result {
         Ok((row, resp)) => {

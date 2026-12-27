@@ -25,7 +25,12 @@ const localTask: InboxTargetVm = {
   taskId: "local",
 };
 
-function entry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
+function entry({
+  muted = false,
+  snoozed = false,
+  pinned = false,
+  ...over
+}: Partial<InboxEntrySliceVm & InboxEntrySliceVm["attention"]>): InboxEntrySliceVm {
   return {
     target: terminal,
     botAvatar: null,
@@ -44,9 +49,7 @@ function entry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
     parentTerminalId: null,
     depth: 0,
     unread: true,
-    muted: false,
-    snoozed: false,
-    pinned: false,
+    attention: { muted, snoozed, pinned },
     since: NOW - 1_000,
     turn: 1,
     request: null,

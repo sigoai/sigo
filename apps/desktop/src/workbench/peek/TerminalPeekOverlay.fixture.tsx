@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 import type { LayoutShellSnapshot } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
@@ -60,12 +61,13 @@ const layout = signal<LayoutShellSnapshot>({
     parentTitle: isNested ? "Run e2e regression" : "Review MR 769",
     agentState: isExited ? "Done" : "In progress",
     controlMode: isControl ? "Controlled" : "Observing",
-    fitMode: isFitted ? "fitted" : "auto",
+    fitMode: isFitted ? "fitted" : "actual",
     boardState: boot.peek,
-    loading: isLoading,
-    exited: isExited,
-    exitCode: 0,
-    hasExitCode: isExited,
+    terminal: isLoading
+      ? { kind: "loading" }
+      : isExited
+        ? { kind: "exited", exitCode: 0 }
+        : { kind: "ready" },
     cols: isControl ? 128 : 175,
     rows: isControl ? 38 : 54,
     menuOpen: isMenu,
@@ -82,7 +84,7 @@ function FixtureApp() {
       <View class="relative flex-1 bg-surface-ground">
         <TerminalPeekOverlay
           layout={layout}
-          snapshot={() => shell}
+          snapshot={fixtureShellSignals(() => shell)}
           sidebarCollapsed={() => false}
         />
       </View>

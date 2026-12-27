@@ -1,12 +1,13 @@
 //! Terminal alert delivery, badge counts, and "Handled elsewhere" withdrawals.
 
+use sigo_types::id::DeviceId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ids::{AlertKey, DeliveryId, ForwardId};
 use sigo_inbox::{AgentState, InboxEntry, InboxRequest, ProjectedInbox};
 use sigo_types::sync::MutexExt;
-use uuid::Uuid;
 
 use super::{NotificationsManager, alerts_of, base_alert, is_withdrawn, serialize_target};
 use crate::crypto::{
@@ -34,8 +35,8 @@ pub(crate) async fn read_terminal_tail(
 }
 
 impl NotificationsManager {
-    pub(super) fn badge_count_for(&self, entries: &[InboxEntry], device: &str) -> u32 {
-        let mut active_groups: HashMap<String, Vec<String>> = HashMap::new();
+    pub(super) fn badge_count_for(&self, entries: &[InboxEntry], device: &DeviceId) -> u32 {
+        let mut active_groups: HashMap<AlertKey, Vec<AlertKey>> = HashMap::new();
         for entry in entries {
             if entry.state != Some(AgentState::Blocked)
                 || entry.mark.read
@@ -69,7 +70,7 @@ impl NotificationsManager {
         &self,
         entries: &[InboxEntry],
         projected: &ProjectedInbox,
-        trusted: &HashSet<String>,
+        trusted: &HashSet<DeviceId>,
     ) {
         let cutoff = self.now_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let rows = self.inner.store.list_withdrawable_blocked(cutoff);
@@ -86,11 +87,11 @@ impl NotificationsManager {
                 continue;
             }
             self.inner.store.mark_replaced(&row.id, self.now_ms());
-            if !trusted.contains(row.recipient.device.as_str()) {
+            if !trusted.contains(&row.recipient.device) {
                 continue;
             }
             let collapse = collapse_of(&request);
-            let dedup = format!("{}\n{collapse}", row.recipient.device.as_str());
+            let dedup = (row.recipient.device.clone(), collapse.clone());
             if !sent.insert(dedup) {
                 continue;
             }
@@ -119,7 +120,7 @@ impl NotificationsManager {
             ) else {
                 continue;
             };
-            let badge = self.badge_count_for(entries, row.recipient.device.as_str());
+            let badge = self.badge_count_for(entries, &row.recipient.device);
             let msg = build_push_message(
                 row.recipient.token.expose_secret(),
                 row.recipient.platform,
@@ -127,7 +128,7 @@ impl NotificationsManager {
                 &content,
                 badge,
             );
-            let forward_id = Uuid::new_v4().to_string();
+            let forward_id = ForwardId::withdrawal();
             if let Err(err) = self
                 .inner
                 .transport
@@ -146,7 +147,7 @@ impl NotificationsManager {
     pub(super) async fn send_pending(
         &self,
         entries: &[InboxEntry],
-        trusted: &HashSet<String>,
+        trusted: &HashSet<DeviceId>,
     ) -> bool {
         let recipients = self.inner.store.list_recipients(trusted);
         let mut sent_count = 0usize;
@@ -180,10 +181,10 @@ impl NotificationsManager {
                         continue;
                     }
                     let quiet = viewing || (present && recipient.done_only_when_away);
-                    let id = Uuid::new_v4().to_string();
+                    let id = DeliveryId::generate();
                     let reserved = self.inner.store.reserve_delivery(
                         &id,
-                        recipient.device.as_str(),
+                        &recipient.device,
                         &alert.key,
                         &target_json,
                         if quiet {
@@ -236,7 +237,7 @@ impl NotificationsManager {
                         },
                         MAX_PUSH_PLAINTEXT_BYTES,
                     );
-                    let badge = self.badge_count_for(entries, recipient.device.as_str());
+                    let badge = self.badge_count_for(entries, &recipient.device);
                     if self
                         .inner
                         .transport

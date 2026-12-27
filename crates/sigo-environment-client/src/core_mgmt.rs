@@ -4,15 +4,15 @@
 //! No generated `sigo_protocol` types appear in this module (ADR-0087 section 9).
 
 use sigo_environment_machine::CoreHealthEvent;
+use sigo_types::id::{AccountId, CoreId, EnvironmentId, ExplainerId, PaneId, TerminalId};
 
-use crate::EnvironmentClient;
 use crate::error::EnvironmentClientError;
-use crate::transport::BoxFuture;
+use crate::{EnvironmentClient, EnvironmentStream};
 
 /// Domain view of `CoreManagementService/GetLocalEnvironment`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalEnvironmentInfo {
-    pub id: String,
+    pub id: EnvironmentId,
     pub name: String,
 }
 
@@ -20,7 +20,7 @@ pub struct LocalEnvironmentInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedAccountSummary {
     pub service: String,
-    pub account_id: String,
+    pub account_id: AccountId,
     pub account_name: Option<String>,
 }
 
@@ -43,7 +43,7 @@ pub struct CoreSourceInfo {
 pub struct CoreReportInfo {
     pub source: CoreSourceInfo,
     pub state: String,
-    pub core_ids: Vec<String>,
+    pub core_ids: Vec<CoreId>,
 }
 
 /// One discovered local `herdr-core` candidate socket.
@@ -51,7 +51,7 @@ pub struct CoreReportInfo {
 pub struct CoreCandidateInfo {
     pub socket: String,
     pub state: String,
-    pub core_id: Option<String>,
+    pub core_id: Option<CoreId>,
     pub terminals: Option<u32>,
 }
 
@@ -205,9 +205,9 @@ pub struct ProjectedTerminalScratchInfo {
 /// Remote machine target (`hc machine`) status attached to a projected core or stream update.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedMachineTargetInfo {
-    pub id: String,
+    pub id: CoreId,
     pub name: String,
-    pub source_core_id: Option<String>,
+    pub source_core_id: Option<CoreId>,
     pub state: String,
     pub raw_state: Option<String>,
     pub freshness: Option<DirectoryFreshnessKind>,
@@ -217,21 +217,21 @@ pub struct ProjectedMachineTargetInfo {
     pub version: Option<String>,
     pub generation: Option<u64>,
     pub last_synced_at_ms: Option<i64>,
-    pub expected_id: Option<String>,
-    pub actual_id: Option<String>,
+    pub expected_id: Option<CoreId>,
+    pub actual_id: Option<CoreId>,
 }
 
 /// Original pane binding for a confirmed interactive shell exit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedShellCompletionInfo {
-    pub pane_id: String,
+    pub pane_id: PaneId,
     pub created_ms: u64,
 }
 
 /// Projected terminal summary from `EnvironmentStreamService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedTerminalInfo {
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
     pub name: Option<String>,
     pub title: String,
     pub state: String,
@@ -247,7 +247,7 @@ pub struct ProjectedTerminalInfo {
 /// Projected local or remote core directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedCoreDirectoryInfo {
-    pub core_id: String,
+    pub core_id: CoreId,
     pub name: String,
     pub machine: Option<ProjectedMachineTargetInfo>,
     pub freshness: DirectoryFreshnessKind,
@@ -257,7 +257,7 @@ pub struct ProjectedCoreDirectoryInfo {
 /// Full projected environment directory snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentDirectoryInfo {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub freshness: DirectoryFreshnessKind,
     pub core_status: Option<LocalCoreStatusInfo>,
@@ -267,11 +267,11 @@ pub struct EnvironmentDirectoryInfo {
 /// An Explainer that a terminal of this Environment published just now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadyExplainer {
-    pub explainer_id: String,
+    pub explainer_id: ExplainerId,
     pub version: u32,
     pub title: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub published_at_ms: i64,
     /// `None` when the Sigo service does not say.
     pub has_thumbnail: Option<bool>,
@@ -290,9 +290,9 @@ pub enum EnvironmentStreamEvent {
     Delta {
         revision: u64,
         generation: u64,
-        core_id: String,
+        core_id: CoreId,
         upserts: Vec<ProjectedTerminalInfo>,
-        removes: Vec<String>,
+        removes: Vec<TerminalId>,
         core: Option<Box<ProjectedCoreDirectoryInfo>>,
         remove_core: bool,
         freshness: DirectoryFreshnessKind,
@@ -316,17 +316,6 @@ pub enum EnvironmentStreamEvent {
         cursor: Option<EnvironmentStreamCursor>,
     },
     ExplainerReady(ReadyExplainer),
-}
-
-/// Object-safe server stream port for `EnvironmentStreamService/StreamEnvironment`.
-pub trait EnvironmentStreamPort: Send + Sync {
-    /// Receives the next typed environment stream event, or `None` on clean stream end.
-    fn next_event(
-        &self,
-    ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>>;
-
-    /// Closes/cancels the underlying stream.
-    fn close(&self);
 }
 
 impl EnvironmentClient {
@@ -445,7 +434,7 @@ impl EnvironmentClient {
     pub async fn stream_environment(
         &self,
         resume_cursor: Option<EnvironmentStreamCursor>,
-    ) -> Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError> {
+    ) -> Result<EnvironmentStream, EnvironmentClientError> {
         self.call_replayable(move |conn, options| {
             let resume_cursor = resume_cursor.clone();
             Box::pin(async move {

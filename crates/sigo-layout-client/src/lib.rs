@@ -6,19 +6,35 @@
 //! private `proto_edge` module and never appear in the public API.
 
 mod client;
+mod file_actions;
+mod files_root;
 mod naming;
+mod pane_resize;
 mod port;
 mod proto_edge;
+mod sessions;
+mod shell_completion;
 mod types;
 mod watch_hub;
+mod worktree_picker;
 
-pub use client::{LayoutClient, LayoutSceneView};
-pub use naming::{
-    GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelTerminalInfo, TabTerminalProgramInfo,
-    group_spaces_by_worktree, is_default_branch, space_display_name, tab_display_title,
+pub use client::{LayoutClient, LayoutDividerDrag, LayoutSceneView};
+pub use file_actions::{
+    FileActionError, FileActionPort, FileDestination, FileOnComputer, insert_file,
 };
-pub use port::{BoxFuture, LayoutTransportPort, LayoutWatchStreamPort};
+pub use files_root::{
+    FilesRootTarget, FilesRootTargetKind, TerminalCwdIndex, canonical_local_root_hint,
+    fallback_retained, resolve_target_from_scene, target_root_hint, workspace_space_target,
+};
+pub use naming::{
+    GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelPane, TabLabelTerminalInfo,
+    TabTerminalProgramInfo, group_spaces_by_worktree, is_default_branch, space_display_name,
+    tab_display_title,
+};
+pub use port::{LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;
+pub use sessions::{ActiveLayout, LayoutSessions};
+pub use shell_completion::ShellCompletions;
 pub use sigo_layout_machine::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, CreateTerminalPlacement,
     DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, DividerDragSession, LayoutIntent, LayoutModel,
@@ -35,8 +51,12 @@ pub use sigo_layout_machine::{
 };
 pub use types::{
     ClosedHistoryStore, LayoutClientConfig, LayoutClientError, LayoutEditResult, LayoutReadResult,
-    LayoutTopicCursor, LayoutWatchFrame, MemoryClosedHistoryStore, ReleaseFailureInfo,
-    RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation, SpaceRepositoryInfo,
-    VerifiedCreatePlacement,
+    LayoutTopicCursor, LayoutTransportError, LayoutWatchFrame, MemoryClosedHistoryStore,
+    ReleaseFailureInfo, RepositoryCheckoutInfo, RepositoryWorktreeInfo, RestoredLocation,
+    SpaceRepositoryInfo, VerifiedCreatePlacement,
 };
 pub use watch_hub::{CoreLayout, CoreLayouts, LayoutWatchHub};
+pub use worktree_picker::{
+    PickerError, PickerMode, WorktreeAction, WorktreeCheckout, WorktreeEntry, WorktreePicker,
+    WorktreePickerSnapshot,
+};

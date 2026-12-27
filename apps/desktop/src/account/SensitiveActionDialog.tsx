@@ -23,22 +23,22 @@ export function SensitiveActionPresenter(props: {
 }) {
   let presentedConfirmId = 0;
   effect(() => {
-    const snap = props.account();
-    if (!snap.hasPendingConfirmation) {
+    const confirmation = props.account().confirmation;
+    if (!confirmation.hasPendingConfirmation) {
       presentedConfirmId = 0;
       return;
     }
-    if (snap.confirmId === presentedConfirmId) return;
-    presentedConfirmId = snap.confirmId;
+    if (confirmation.confirmId === presentedConfirmId) return;
+    presentedConfirmId = confirmation.confirmId;
     props.onTargetWindow(focusedWindow()?.id ?? Window.get("settings")?.id ?? "main");
     if (SigoShell.automationEnabled()) return;
-    const id = snap.confirmId;
+    const id = confirmation.confirmId;
     void confirmAlert({
-      title: snap.confirmTitle || "Confirm action",
-      description: snap.confirmMessage,
-      confirmLabel: snap.confirmLabel || "Confirm",
-      cancelLabel: snap.confirmCancelLabel || "Cancel",
-      destructive: snap.confirmDestructive,
+      title: confirmation.confirmTitle || "Confirm action",
+      description: confirmation.confirmMessage,
+      confirmLabel: confirmation.confirmLabel || "Confirm",
+      cancelLabel: confirmation.confirmCancelLabel || "Cancel",
+      destructive: confirmation.confirmDestructive,
     })
       .then((confirmed) => SigoAccount.resolveConfirmation(id, confirmed))
       .catch(() => {
@@ -53,12 +53,16 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
   return (
     <>
       {() => {
-        const snap = props.account();
-        if (!props.active() || !snap.hasPendingConfirmation || !SigoShell.automationEnabled()) {
+        const confirmation = props.account().confirmation;
+        if (
+          !props.active() ||
+          !confirmation.hasPendingConfirmation ||
+          !SigoShell.automationEnabled()
+        ) {
           return null;
         }
-        const confirmId = snap.confirmId;
-        const title = snap.confirmTitle || "Confirm action";
+        const confirmId = confirmation.confirmId;
+        const title = confirmation.confirmTitle || "Confirm action";
         const resolve = (confirmed: boolean) => {
           void SigoAccount.resolveConfirmation(confirmId, confirmed);
         };
@@ -69,7 +73,7 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
             closeOnBackdropPress={false}
             role="alertdialog"
             accessibilityLabel={title}
-            accessibilityDescription={snap.confirmMessage}
+            accessibilityDescription={confirmation.confirmMessage}
             testID="desktop-sensitive-action-dialog"
             onOpenChange={({ open }) => {
               if (!open) resolve(false);
@@ -78,16 +82,16 @@ export function SensitiveActionDialog(props: SensitiveActionDialogProps) {
             <DialogBody
               title={title}
               titleTestID="desktop-sensitive-action-title"
-              description={snap.confirmMessage}
+              description={confirmation.confirmMessage}
               cancel={{
                 testID: "desktop-sensitive-action-cancel",
-                label: snap.confirmCancelLabel || "Cancel",
+                label: confirmation.confirmCancelLabel || "Cancel",
                 onPress: () => resolve(false),
               }}
               action={{
                 testID: "desktop-sensitive-action-confirm",
-                label: snap.confirmLabel || "Confirm",
-                ...(snap.confirmDestructive && { tone: "danger" }),
+                label: confirmation.confirmLabel || "Confirm",
+                ...(confirmation.confirmDestructive && { tone: "danger" }),
                 onPress: () => resolve(true),
               }}
             />

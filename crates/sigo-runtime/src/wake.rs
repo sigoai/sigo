@@ -7,7 +7,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use sigo_protocol::runtime::v1::WakeSource;
 use sigo_types::sync::MutexExt;
 
 /// Trigger source for waking the on-demand Runtime process.
@@ -17,20 +16,6 @@ pub(crate) enum RuntimeWakeSource {
     Schedule,
     Webhook,
     ConditionCheck,
-}
-
-impl TryFrom<WakeSource> for RuntimeWakeSource {
-    type Error = &'static str;
-
-    fn try_from(value: WakeSource) -> Result<Self, Self::Error> {
-        match value {
-            WakeSource::Unspecified => Err("WakeSource must not be unspecified."),
-            WakeSource::Request => Ok(Self::Request),
-            WakeSource::Schedule => Ok(Self::Schedule),
-            WakeSource::Webhook => Ok(Self::Webhook),
-            WakeSource::ConditionCheck => Ok(Self::ConditionCheck),
-        }
-    }
 }
 
 /// Shared Runtime activity and wake-hook tracker.

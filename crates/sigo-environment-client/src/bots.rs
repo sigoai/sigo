@@ -9,11 +9,13 @@ use sigo_protocol::bots::v1::{
     DeleteBotRequest, GetBotInboxRequest, GetBotInboxResponse, LocalTaskInbox, LocalTaskWait,
     StreamBotsRequest, StreamBotsResponse,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::codes;
+use sigo_types::id::{BotId, EnvironmentId, TaskId};
 
 use crate::EnvironmentClient;
 use crate::error::{CallError, EnvironmentClientError};
-use crate::transport::{BoxFuture, RpcResponseStreamPort};
+use crate::transport::RpcResponseStreamPort;
 
 pub(crate) const BOTS_STREAM_PATH: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub(crate) const BOTS_GET_INBOX_PATH: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
@@ -28,27 +30,45 @@ pub struct BotAvatarInfo {
 }
 
 /// Read-only summary of a Bot projected for the native Desktop sidebar and palette.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BotSummaryInfo {
-    pub id: String,
-    pub environment_id: String,
+    pub id: BotId,
+    #[serde(default)]
+    pub environment_id: Option<EnvironmentId>,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub preset: String,
+    #[serde(default)]
     pub avatar: BotAvatarInfo,
+    #[serde(default)]
     pub responsibility: String,
+    #[serde(default)]
     pub runtime: String,
+    #[serde(default)]
     pub agent_driver: String,
+    #[serde(default)]
     pub status: String,
+    #[serde(default)]
     pub created_at: i64,
+    #[serde(default)]
     pub updated_at: i64,
+    #[serde(default)]
     pub last_activity_at: i64,
+    #[serde(default)]
     pub last_message_preview: String,
+    #[serde(default)]
     pub last_message_seq: u32,
+    #[serde(default)]
     pub read_seq: u32,
+    #[serde(default)]
     pub unread: bool,
+    #[serde(default)]
     pub needs_you_count: u32,
+    #[serde(default)]
     pub in_progress_count: u32,
+    #[serde(default)]
     pub paused_at: Option<i64>,
 }
 
@@ -69,18 +89,18 @@ pub enum LocalTaskWaitKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalTaskInboxEntryInfo {
-    pub task_id: String,
-    pub bot_id: String,
+    pub task_id: TaskId,
+    pub bot_id: BotId,
     pub title: String,
     pub waits_for: LocalTaskWaitKind,
     pub since: i64,
 }
 
 /// Response from `BotsService/GetBotInbox`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotInboxInfo {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub revision: i64,
     pub local_tasks: Vec<LocalTaskInboxEntryInfo>,
 }
@@ -97,6 +117,7 @@ pub struct BotsStreamEvent {
     pub inbox: Option<Vec<LocalTaskInboxEntryInfo>>,
 }
 
+/// Shell projections receive either these RPC events or scripted events from a test feed.
 /// Server-streaming port for `BotsService/StreamBots`.
 pub trait BotsStreamPort: Send {
     /// Receives the next Bots stream event, or `None` on clean EOF.
@@ -167,12 +188,15 @@ fn decode_bots_stream_event(
         inbox: frame
             .inbox
             .and_then(|change| change.local_tasks)
-            .map(decode_local_tasks),
+            .map(decode_local_tasks)
+            .transpose()?,
     })
 }
 
 /// Leaves out what a newer Host daemon asks and this client cannot name.
-fn decode_local_tasks(inbox: LocalTaskInbox) -> Vec<LocalTaskInboxEntryInfo> {
+fn decode_local_tasks(
+    inbox: LocalTaskInbox,
+) -> Result<Vec<LocalTaskInboxEntryInfo>, EnvironmentClientError> {
     inbox
         .entries
         .into_iter()
@@ -185,9 +209,12 @@ fn decode_local_tasks(inbox: LocalTaskInbox) -> Vec<LocalTaskInboxEntryInfo> {
                 LocalTaskWait::Question => LocalTaskWaitKind::Question,
                 LocalTaskWait::Guardrail => LocalTaskWaitKind::Guardrail,
             };
-            Some(LocalTaskInboxEntryInfo {
-                task_id: entry.task_id,
-                bot_id: entry.bot_id,
+            Some((entry, waits_for))
+        })
+        .map(|(entry, waits_for)| {
+            Ok(LocalTaskInboxEntryInfo {
+                task_id: entry.task_id.parse()?,
+                bot_id: entry.bot_id.parse()?,
                 title: entry.title,
                 waits_for,
                 since: entry.since,
@@ -200,9 +227,9 @@ pub(crate) fn encode_get_bot_inbox_request() -> Vec<u8> {
     GetBotInboxRequest {}.encode_to_vec()
 }
 
-pub(crate) fn encode_delete_bot_request(bot_id: &str) -> Vec<u8> {
+pub(crate) fn encode_delete_bot_request(bot_id: &BotId) -> Vec<u8> {
     DeleteBotRequest {
-        bot_id: bot_id.to_owned(),
+        bot_id: bot_id.to_string(),
     }
     .encode_to_vec()
 }
@@ -226,9 +253,13 @@ pub(crate) fn decode_get_bot_inbox_response(
         )))
     })?;
     Ok(BotInboxInfo {
-        environment_id: resp.environment_id,
+        environment_id: resp.environment_id.parse()?,
         revision: resp.revision,
-        local_tasks: resp.local_tasks.map(decode_local_tasks).unwrap_or_default(),
+        local_tasks: resp
+            .local_tasks
+            .map(decode_local_tasks)
+            .transpose()?
+            .unwrap_or_default(),
     })
 }
 
@@ -307,8 +338,8 @@ mod tests {
         assert_eq!(
             event.inbox,
             Some(vec![LocalTaskInboxEntryInfo {
-                task_id: "local-1".into(),
-                bot_id: "bot-1".into(),
+                task_id: TaskId::from_static("local-1"),
+                bot_id: BotId::from_static("bot-1"),
                 title: "Fix the login page".into(),
                 waits_for: LocalTaskWaitKind::Review,
                 since: 7,
@@ -340,6 +371,7 @@ mod tests {
             local_tasks: Some(LocalTaskInbox {
                 entries: vec![LocalTaskInboxEntry {
                     task_id: "local-1".into(),
+                    bot_id: "bot-1".into(),
                     waits_for: LocalTaskWait::Guardrail.into(),
                     ..Default::default()
                 }],
@@ -348,9 +380,9 @@ mod tests {
         .encode_to_vec();
 
         let decoded = decode_get_bot_inbox_response(&raw).unwrap();
-        assert_eq!(decoded.environment_id, "env-1");
+        assert_eq!(decoded.environment_id.as_str(), "env-1");
         assert_eq!(decoded.revision, 9);
-        assert_eq!(decoded.local_tasks[0].task_id, "local-1");
+        assert_eq!(decoded.local_tasks[0].task_id.as_str(), "local-1");
         assert_eq!(
             decoded.local_tasks[0].waits_for,
             LocalTaskWaitKind::Guardrail

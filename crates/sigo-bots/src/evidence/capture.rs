@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{Changes, Commands, Evidence};
 use crate::attempts::{Attempts, AttemptsError, Reporting};
-use crate::foreman::{AttemptTerminalsPort, reach};
+use crate::foreman::{AttemptTerminalsPort, BotsTerminal};
 use crate::store::BotStore;
 
 /// Together less than the report command waits (`sigo attempt report`): a slow repository costs the
@@ -32,20 +32,15 @@ impl EvidenceCapture {
         outcome: ReportOutcome,
         summary: String,
     ) -> Result<(), AttemptsError> {
-        let (attempts, bots, asked) = (self.attempts.clone(), self.bots.clone(), token.clone());
-        let (reporting, bot_name) = tokio::task::spawn_blocking(move || {
-            let reporting = attempts.reporting(&asked)?;
-            let bot = bots.get_bot(reporting.bot.as_str())?;
-            Ok::<_, AttemptsError>((reporting, bot.map_or_else(String::new, |bot| bot.name)))
-        })
-        .await??;
+        let reporting = self.attempts.reporting(&token).await?;
+        let bot = self.bots.get_bot(&reporting.bot).await?;
+        let bot_name = bot.map_or_else(String::new, |bot| bot.name);
         let _held = self.attempts.hold_for_report(&reporting.attempt);
         let evidence = match outcome {
             ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
             ReportOutcome::GaveUp => None,
         };
-        let attempts = self.attempts.clone();
-        tokio::task::spawn_blocking(move || attempts.report(&token, summary, evidence)).await?
+        self.attempts.report(&token, summary, evidence).await
     }
 
     async fn capture(&self, reporting: &Reporting, bot_name: String, summary: String) -> Evidence {
@@ -78,7 +73,7 @@ impl EvidenceCapture {
         let Some(terminals) = &self.terminals else {
             return not_read("Sigo cannot read this agent's conversation.".to_owned());
         };
-        let terminal = reach(&reporting.bot, &bot_name, &reporting.terminal);
+        let terminal = BotsTerminal::new(&reporting.bot, &bot_name, &reporting.terminal);
         let read = terminals.record(terminal, reporting.created_at_ms);
         match tokio::time::timeout(CAPTURE_TIMEOUT, read).await {
             Ok(Ok(record)) => Commands::from_record(record),

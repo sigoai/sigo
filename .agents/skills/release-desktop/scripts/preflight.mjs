@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 
-const repository = "sigoai/sigo";
-const prefix = "desktop-v";
-const stableVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+export const repository = "sigoai/sigo";
+export const prefix = "desktop-v";
+export const stableVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
-function compareVersions(left, right) {
+export function compareVersions(left, right) {
   const rightParts = right.split(".").map(BigInt);
   for (const [index, part] of left.split(".").map(BigInt).entries()) {
     if (part !== rightParts[index]) return part > rightParts[index] ? 1 : -1;
@@ -12,7 +12,7 @@ function compareVersions(left, right) {
   return 0;
 }
 
-function githubApi(endpoint, paginated = false) {
+export function githubApi(endpoint, paginated = false) {
   const flags = paginated ? ["--paginate", "--slurp"] : [];
   return JSON.parse(
     execFileSync("gh", ["api", ...flags, `repos/${repository}/${endpoint}`], {
@@ -22,7 +22,7 @@ function githubApi(endpoint, paginated = false) {
   );
 }
 
-function workflowRuns(api, workflow, filters) {
+export function workflowRuns(api, workflow, filters) {
   return api(`actions/workflows/${workflow}/runs?${filters}&per_page=100`, true).flatMap(
     (page) => page.workflow_runs,
   );
@@ -94,7 +94,21 @@ function signingConfiguration(api) {
   return { missing, mismatchedPins };
 }
 
-export function candidate(commit, api = githubApi) {
+/** Versions that have a release tag, the highest first. */
+export function taggedVersions(api = githubApi) {
+  return api(`git/matching-refs/tags/${prefix}`)
+    .map(({ ref }) => ref.slice(`refs/tags/${prefix}`.length))
+    .filter((version) => stableVersion.test(version) && version !== "0.0.0")
+    .sort((left, right) => compareVersions(right, left));
+}
+
+export function nextPatch(version) {
+  const [major, minor, patch] = version.split(".");
+  return `${major}.${minor}.${BigInt(patch) + 1n}`;
+}
+
+/** The CI and macOS checks that a commit needs before it is released. */
+export function commitChecks(commit, api = githubApi) {
   const filters = `branch=main&head_sha=${commit}`;
   const ci = workflowRuns(api, "ci.yml", `${filters}&event=push`);
   const gate = ci
@@ -107,7 +121,14 @@ export function candidate(commit, api = githubApi) {
   const macos = macosRuns.find((run) => run.conclusion === "success");
   if (!macos)
     return { state: "waiting-for-macos", ciUrl: gate.html_url, macos: macosRuns[0] ?? null };
+  return { state: "ready", ciUrl: gate.html_url, macosUrl: macos.html_url };
+}
 
+export function candidate(commit, api = githubApi) {
+  const checks = commitChecks(commit, api);
+  if (checks.state !== "ready") return checks;
+
+  const filters = `branch=main&head_sha=${commit}`;
   const previews = workflowRuns(
     api,
     "desktop-nsh-package.yml",
@@ -122,17 +143,11 @@ export function candidate(commit, api = githubApi) {
   );
   if (!preview)
     return {
+      ...checks,
       state: "waiting-for-preview",
-      ciUrl: gate.html_url,
-      macosUrl: macos.html_url,
       preview: previews[0] ?? null,
     };
-  return {
-    state: "ready",
-    ciUrl: gate.html_url,
-    macosUrl: macos.html_url,
-    previewUrl: preview.html_url,
-  };
+  return { ...checks, previewUrl: preview.html_url };
 }
 
 export function preflight(
@@ -144,10 +159,7 @@ export function preflight(
     throw new Error("Specify a stable X.Y.Z version greater than 0.0.0.");
   }
 
-  const versions = api(`git/matching-refs/tags/${prefix}`)
-    .map(({ ref }) => ref.slice(`refs/tags/${prefix}`.length))
-    .filter((version) => stableVersion.test(version) && version !== "0.0.0")
-    .sort((left, right) => compareVersions(right, left));
+  const versions = taggedVersions(api);
   const highest = versions[0];
   if (!requested && !highest) throw new Error("Specify a version for the first Desktop release.");
 
@@ -201,8 +213,7 @@ export function preflight(
   if (!version) {
     const previous = tagged(highest);
     if (previous.state !== "published") return previous;
-    const [major, minor, patch] = highest.split(".");
-    version = `${major}.${minor}.${BigInt(patch) + 1n}`;
+    version = nextPatch(highest);
   }
   if (versions.includes(version)) return tagged(version);
   if (highest && compareVersions(version, highest) <= 0) {

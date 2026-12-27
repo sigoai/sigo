@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sigo_host_core::git_support::{
+use sigo_git::{
     GitReadScope, GitRunOutcome, SnapshotError, SnapshotLimits, run_scoped_readonly_git,
     snapshot_worktree,
 };

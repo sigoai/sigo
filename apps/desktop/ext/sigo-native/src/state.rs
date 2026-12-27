@@ -1,17 +1,24 @@
 //! Shell view-model snapshots, typed intents, and test capability state for `sigo-native`.
 
+use crate::binding_id::{JsId, OptionalJsId};
+pub use crate::bindings::shell::snapshot::{
+    PaneSummarySnapshot, ShellConnectionSnapshot, ShellSnapshot, ShellWindowSnapshot,
+    TerminalSettingsSnapshot, TrayItemProjection, TrayProjection,
+};
+use sigo_shell_client::state::{self, Effect, ShellState, ShellView, WindowCommand, WindowState};
+use sigo_types::id::{PaneId, TerminalId};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
-use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
-use sigo_environment_client::{CallError, ChannelError, EnvironmentClientError, ErrorKind};
+use sigo_environment_client::{ChannelError, EnvironmentClientError, ErrorKind};
 use sigo_types::error::codes;
 use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::refusal;
+use crate::menu_probe::MenuItemId;
 
 use crate::terminal_keys::TerminalScrollTarget;
 
@@ -54,6 +61,10 @@ pub enum ShellError {
     #[error("workbench error: {0}")]
     Workbench(String),
 
+    /// Supervision keeps the underlying Environment or workbench error available to callers.
+    #[error("workbench error: {0}")]
+    Supervisor(#[from] sigo_desktop_supervisor::supervisor::SupervisorError),
+
     /// A typed split placement failure for `Open as pane`.
     #[error("split placement failed: {detail}")]
     SplitPlacement {
@@ -92,161 +103,48 @@ impl ShellError {
             }
             EnvironmentClientError::Channel(
                 ChannelError::DeviceRevoked | ChannelError::PermissionDenied(_),
-            )
-            | EnvironmentClientError::Call(CallError {
-                kind: ErrorKind::PermissionDenied,
-                domain_code: None,
-                ..
-            }) => String::from("The computer does not let this device do that."),
+            ) => String::from("The computer does not let this device do that."),
+            EnvironmentClientError::Call(call)
+                if call.domain.kind == ErrorKind::PermissionDenied
+                    && call.domain_code().is_none() =>
+            {
+                String::from("The computer does not let this device do that.")
+            }
             EnvironmentClientError::Call(call) if !call.is_unanswered() => match call.code() {
                 code @ (codes::CONTROL_DENIED | codes::CORE_UNAVAILABLE) => {
-                    refusal(computer, code, &call.message)
+                    refusal(computer, code, &call.domain.message)
                 }
-                _ => call.message,
+                _ => call.domain.message,
             },
             _ => String::from("The computer did not answer. Try again."),
         })
     }
 }
 
-/// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct PaneSummarySnapshot {
-    /// Stable UI pane identifier (e.g. `"pane-0"`).
-    pub pane_id: String,
-    /// Backing terminal identifier in `herdr-core`.
-    pub terminal_id: String,
-    /// Changes each time a terminal is mounted into this pane, even the same terminal id.
-    pub mount_key: u32,
-    /// Coalesced terminal title.
-    pub title: String,
-    /// Current terminal columns.
-    pub cols: u16,
-    /// Current terminal rows.
-    pub rows: u16,
-    /// Whether the pane surface is visible (hidden panes perform 0 GPU renders).
-    pub visible: bool,
-    /// Whether this pane currently holds focus.
-    pub focused: bool,
-    /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
-    pub control_state: String,
-    /// Whether this pane is suppressing input while the terminal reconnects.
-    pub input_gated: bool,
-    /// Display name of the other holder when `Observing` (empty when none or controlled).
-    pub other_holder: String,
-    /// Display names of other viewers currently observing this terminal (`DP-075`).
-    pub viewers: Vec<String>,
-    /// Canonical observer presence label (e.g. `"iPhone is observing"`), or empty when alone.
-    pub viewer_presence_label: String,
-    /// Rows currently scrolled back from live bottom (`0` = pinned at latest).
-    pub scrollback_rows_from_bottom: u64,
-    /// True when the viewport is pinned to the live bottom.
-    pub at_bottom: bool,
-    /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
-    /// at the retention limit, or empty away from the top and without scrollable history.
-    pub history_boundary: String,
-    /// Whether the in-pane search bar is open.
-    pub search_open: bool,
-    /// Current search query string.
-    pub search_query: String,
-    /// Whether terminal search is case sensitive.
-    pub search_case_sensitive: bool,
-    /// Total search matches found across scrollback + screen.
-    pub search_match_total: u32,
-    /// 1-based active search match index (`0` when no matches).
-    pub search_active_index: u32,
-    /// Current terminal font family.
-    pub font_family: String,
-    /// Current terminal font size in CSS pixels (`10..=20`).
-    pub font_size_px: u16,
-    /// Whether the VT currently reports password/no-echo input (`NT-10`).
-    pub password_input: bool,
-    /// Active keyboard access mode (`"input"` or `"output"`, `DP-101`).
-    pub keyboard_access: String,
-    /// Whether this pane targets a Remote machine (`hc machine` alias).
-    pub is_remote_machine: bool,
-    /// Active Kitty graphics placements currently tracked in `sigo-vt`.
-    pub kitty_placement_count: u32,
-}
-
-/// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
-pub struct ShellSnapshot {
-    /// Window title shown in the desktop shell.
-    pub window_title: String,
-    /// Current status copy displayed in the shell skeleton.
-    pub status_label: String,
-    /// Monotonically increasing intent counter proving live Rust-to-TSX reactivity.
-    pub counter: u32,
-    /// Snapshot revision incremented on every state mutation.
-    pub revision: u64,
-    /// Whether reduced motion mode is active.
-    pub reduced_motion: bool,
-    /// Whether login-item auto-launch is enabled (or stubbed in test mode).
-    pub open_at_login: bool,
-    /// Most recent external URL captured or opened, or empty when none.
-    pub last_external_url: String,
-    /// Whether the owned Tokio runtime is ready.
-    pub runtime_ready: bool,
-    /// Whether the test-only automation seam is compiled in and active.
-    pub automation_active: bool,
-    /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
-    pub connection_state: String,
-    /// Connected local environment identifier, or empty while disconnected.
-    pub environment_id: String,
-    /// Connected Host daemon PID, or `0` while disconnected.
-    pub daemon_pid: u64,
-    /// Global terminal font family (`NT-08`, `DP-080`).
-    pub terminal_font_family: String,
-    /// Global terminal font size in CSS pixels (`10..=20`, `NT-08`, `DP-080`).
-    pub terminal_font_size_px: u16,
-    /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
-    pub terminal_option_as_alt: String,
-    /// Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme).
-    pub terminal_color_scheme: String,
-    /// Whether finishing a mouse selection in a terminal copies it.
-    pub terminal_copy_on_select: bool,
-    /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
-    pub secure_keyboard_entry: bool,
-    /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
-    pub secure_keyboard_entry_manual: bool,
-    /// Mounted terminal panes rendered by `sigo.pane` components.
-    pub panes: Vec<PaneSummarySnapshot>,
-}
-
 impl Default for ShellSnapshot {
     fn default() -> Self {
         Self {
-            window_title: String::from("Sigo"),
-            status_label: String::from("Workbench ready"),
-            counter: 0,
-            revision: 0,
-            reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
-                .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
-            open_at_login: false,
-            last_external_url: String::new(),
+            window: WindowState::new(
+                std::env::var("SIGO_TEST_REDUCED_MOTION")
+                    .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
+            )
+            .into(),
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
-            connection_state: String::from("disconnected"),
-            environment_id: String::new(),
-            daemon_pid: 0,
-            terminal_font_family: String::from("JetBrains Mono"),
-            terminal_font_size_px: 14,
-            terminal_option_as_alt: String::from("true"),
-            terminal_color_scheme: String::from("theme"),
-            terminal_copy_on_select: false,
-            secure_keyboard_entry: false,
-            secure_keyboard_entry_manual: false,
+            connection: ShellConnectionSnapshot {
+                connection_state: crate::bindings::labels::ConnectionLabel::Disconnected,
+                environment_id: OptionalJsId::default(),
+                daemon_pid: 0,
+            },
+            terminal: TerminalSettingsSnapshot {
+                terminal_font_family: String::from("JetBrains Mono"),
+                terminal_font_size_px: 14,
+                terminal_option_as_alt: "true".into(),
+                terminal_color_scheme: "theme".into(),
+                terminal_copy_on_select: false,
+                secure_keyboard_entry: false,
+                secure_keyboard_entry_manual: false,
+            },
             panes: Vec::new(),
         }
     }
@@ -286,7 +184,7 @@ pub enum ShellIntent {
     /// Trigger a tray menu action by item identifier.
     TriggerTrayItem {
         /// Tray menu item identifier.
-        id: String,
+        id: JsId<MenuItemId>,
     },
     /// Connect to the local Host daemon (optional `stateDir` override) and mount discovered terminals.
     ConnectLocal {
@@ -297,9 +195,9 @@ pub enum ShellIntent {
     /// Mount a local terminal into a named pane slot.
     MountPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         #[serde(rename = "terminalId")]
-        terminal_id: Option<String>,
+        terminal_id: Option<TerminalId>,
         cols: Option<u16>,
         rows: Option<u16>,
         visible: Option<bool>,
@@ -308,29 +206,29 @@ pub enum ShellIntent {
     /// Unmount a terminal pane and join its render thread.
     UnmountPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Focus a mounted pane (switches render QoS and active focus state).
     FocusPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Show or hide a mounted pane (hidden panes perform 0 GPU renders while VT keeps feeding).
     SetPaneVisibility {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         visible: bool,
     },
     /// Send UTF-8 input text directly to a mounted terminal pane.
     SendPaneInput {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         text: String,
     },
     /// Encode and send a W3C key event through `sigo-vt::KeyEncoder` to a mounted terminal pane.
     SendPaneKey {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         code: String,
         text: Option<String>,
         mods: Option<u16>,
@@ -338,7 +236,7 @@ pub enum ShellIntent {
     /// Resize a mounted terminal pane explicitly.
     ResizePane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         cols: u16,
         rows: u16,
     },
@@ -350,13 +248,13 @@ pub enum ShellIntent {
     /// Open or close in-pane terminal search (`Cmd+F` / `Esc`, `NT-04`, `DP-103`).
     SetPaneSearchOpen {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         open: bool,
     },
     /// Update search query and case sensitivity for a pane (`NT-04`).
     UpdatePaneSearch {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         query: String,
         #[serde(rename = "caseSensitive")]
         case_sensitive: bool,
@@ -364,18 +262,18 @@ pub enum ShellIntent {
     /// Navigate to next or previous search match (`direction > 0` next, `direction < 0` prev).
     NavigatePaneSearch {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         direction: i8,
     },
     /// Snap a pane's scrollback viewport back to live bottom ("Back to latest", `NT-01`).
     ScrollPaneToBottom {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Move a pane's scrollback viewport (`"pageUp" | "pageDown" | "top" | "bottom"`).
     ScrollPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         target: TerminalScrollTarget,
     },
     /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
@@ -397,12 +295,12 @@ pub enum ShellIntent {
     /// Trigger one redraw `SIGWINCH` cycle on a controlled pane (`DP-082`).
     RedrawPane {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Set keyboard access mode (`"input"` or `"output"`, `DP-101`).
     SetPaneKeyboardAccess {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
         mode: String,
     },
     /// Close active File Peek (`DP-083`).
@@ -410,7 +308,7 @@ pub enum ShellIntent {
     /// Explicitly take write control of an `Observing` pane (`SIGO-1056`).
     TakeControl {
         #[serde(rename = "paneId")]
-        pane_id: String,
+        pane_id: PaneId,
     },
     /// Leave the terminal workbench view, releasing all mounts and viewer presence immediately (`DP-075`).
     LeaveTerminalView,
@@ -423,7 +321,7 @@ pub enum ShellIntent {
 #[serde(rename_all = "camelCase")]
 pub struct PaneGridSnapshot {
     /// Stable pane identifier.
-    pub pane_id: String,
+    pub pane_id: PaneId,
     /// Terminal column count.
     pub cols: u16,
     /// Terminal row count.
@@ -450,8 +348,8 @@ pub(crate) fn last_take_label(pane: &sigo_terminal_client::TerminalPane) -> Stri
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneMetricsSnapshot {
-    pub pane_id: String,
-    pub terminal_id: String,
+    pub pane_id: PaneId,
+    pub terminal_id: OptionalJsId<TerminalId>,
     pub cols: u16,
     pub rows: u16,
     pub visible: bool,
@@ -475,43 +373,18 @@ pub struct PaneMetricsSnapshot {
 
 /// Stable action keys carried by tray projection items.
 pub mod tray_action {
-    pub const NONE: &str = "none";
-    pub const OPEN_WINDOW: &str = "open-window";
-    pub const TURN_OFF: &str = "turn-off";
-    pub const TURN_ON: &str = "turn-on";
-    pub const RECONNECT: &str = "reconnect";
-    pub const SIGN_IN: &str = "sign-in";
-    pub const NEW_AGENT: &str = "new-agent";
-    pub const UPDATE_DOWNLOAD: &str = "update-download";
-    pub const UPDATE_INSTALL: &str = "update-install";
-    pub const UPDATE_OPEN_DOWNLOAD: &str = "update-open-download";
-    pub const QUIT: &str = "quit";
-}
-
-/// One displayed tray menu item in the typed latest-value projection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TrayItemProjection {
-    /// Stable menu item identifier.
-    pub id: String,
-    /// Visible menu label.
-    pub label: String,
-    /// Whether the item is enabled.
-    pub enabled: bool,
-    /// Canonical action key dispatched for a click on this displayed item.
-    pub action: String,
-}
-
-/// Typed latest-value tray projection; excludes revisions, labels cache and click diagnostics.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct TrayProjection {
-    /// Current tray status line shown in the menu and tooltip.
-    pub status: String,
-    /// The terminals of this computer are off, or not there yet.
-    pub dimmed: bool,
-    /// Ordered displayed menu items.
-    pub items: Vec<TrayItemProjection>,
+    use crate::bindings::shell::snapshot::TrayItemAction;
+    pub const NONE: TrayItemAction = TrayItemAction::None;
+    pub const OPEN_WINDOW: TrayItemAction = TrayItemAction::OpenWindow;
+    pub const TURN_OFF: TrayItemAction = TrayItemAction::TurnOff;
+    pub const TURN_ON: TrayItemAction = TrayItemAction::TurnOn;
+    pub const RECONNECT: TrayItemAction = TrayItemAction::Reconnect;
+    pub const SIGN_IN: TrayItemAction = TrayItemAction::SignIn;
+    pub const NEW_AGENT: TrayItemAction = TrayItemAction::NewAgent;
+    pub const UPDATE_DOWNLOAD: TrayItemAction = TrayItemAction::UpdateDownload;
+    pub const UPDATE_INSTALL: TrayItemAction = TrayItemAction::UpdateInstall;
+    pub const UPDATE_OPEN_DOWNLOAD: TrayItemAction = TrayItemAction::UpdateOpenDownload;
+    pub const QUIT: TrayItemAction = TrayItemAction::Quit;
 }
 
 impl Default for TrayProjection {
@@ -521,16 +394,16 @@ impl Default for TrayProjection {
             dimmed: true,
             items: vec![
                 TrayItemProjection {
-                    id: String::from("open-sigo"),
+                    id: MenuItemId::from_static("open-sigo").into(),
                     label: String::from("Open Sigo"),
                     enabled: true,
-                    action: String::from(tray_action::OPEN_WINDOW),
+                    action: tray_action::OPEN_WINDOW,
                 },
                 TrayItemProjection {
-                    id: String::from("quit-sigo"),
+                    id: MenuItemId::from_static("quit-sigo").into(),
                     label: String::from("Quit Sigo"),
                     enabled: true,
-                    action: String::from(tray_action::QUIT),
+                    action: tray_action::QUIT,
                 },
             ],
         }
@@ -560,25 +433,12 @@ pub struct TraySnapshot {
     /// Structured menu items.
     pub items: Vec<TrayItemProjection>,
     /// Ordered log of clicked tray item ids.
-    pub clicked_ids: Vec<String>,
+    pub clicked_ids: Vec<JsId<MenuItemId>>,
 }
 
 impl Default for TraySnapshot {
     fn default() -> Self {
-        let items = vec![
-            TrayItemProjection {
-                id: String::from("open-sigo"),
-                label: String::from("Open Sigo"),
-                enabled: true,
-                action: String::from(tray_action::OPEN_WINDOW),
-            },
-            TrayItemProjection {
-                id: String::from("quit-sigo"),
-                label: String::from("Quit Sigo"),
-                enabled: true,
-                action: String::from(tray_action::QUIT),
-            },
-        ];
+        let items = TrayProjection::default().items;
         let labels = items.iter().map(|item| item.label.clone()).collect();
         Self {
             status: String::from("idle"),
@@ -594,7 +454,7 @@ impl Default for TraySnapshot {
 #[derive(Debug, Default)]
 pub struct AutomationHooksState {
     /// Optional registered pane snapshots keyed by pane id.
-    pub panes: BTreeMap<String, PaneGridSnapshot>,
+    pub panes: BTreeMap<PaneId, PaneGridSnapshot>,
     /// Optional registered Web surface evaluation results (populated by `sigo.webview` in later tickets).
     pub web_surface_mounted: bool,
     /// Test-mode isolated keychain entries (never touches macOS Keychain).
@@ -615,13 +475,61 @@ struct InnerState {
     hooks: AutomationHooksState,
 }
 
-/// Thread-safe shell state store with a `tokio::sync::watch` publisher for reactive NSH updates.
+impl ShellView for InnerState {
+    type Window = ShellWindowSnapshot;
+    type Connection = ShellConnectionSnapshot;
+    type Terminal = TerminalSettingsSnapshot;
+    type Panes = Vec<PaneSummarySnapshot>;
+    type Tray = TrayProjection;
+
+    fn window(&self) -> &Self::Window {
+        &self.snapshot.window
+    }
+    fn connection(&self) -> &Self::Connection {
+        &self.snapshot.connection
+    }
+    fn terminal(&self) -> &Self::Terminal {
+        &self.snapshot.terminal
+    }
+    fn panes(&self) -> &Self::Panes {
+        &self.snapshot.panes
+    }
+    fn tray(&self) -> Self::Tray {
+        TrayProjection::from(&self.hooks.tray)
+    }
+}
+
+impl From<WindowState> for ShellWindowSnapshot {
+    fn from(window: WindowState) -> Self {
+        Self {
+            window_title: window.window_title,
+            status_label: window.status_label,
+            counter: window.counter,
+            reduced_motion: window.reduced_motion,
+            open_at_login: window.open_at_login,
+            last_external_url: window.last_external_url,
+        }
+    }
+}
+
+impl From<&ShellWindowSnapshot> for WindowState {
+    fn from(window: &ShellWindowSnapshot) -> Self {
+        Self {
+            window_title: window.window_title.clone(),
+            status_label: window.status_label.clone(),
+            counter: window.counter,
+            reduced_motion: window.reduced_motion,
+            open_at_login: window.open_at_login,
+            last_external_url: window.last_external_url.clone(),
+        }
+    }
+}
+
+/// Native shell snapshot and diagnostic hooks.
 #[derive(Clone)]
 pub struct ShellStore {
-    inner: Arc<RwLock<InnerState>>,
-    snapshot_tx: watch::Sender<ShellSnapshot>,
+    inner: Arc<ShellState<InnerState>>,
     quit_tx: watch::Sender<bool>,
-    tray_projection_tx: watch::Sender<TrayProjection>,
 }
 
 impl Default for ShellStore {
@@ -631,30 +539,35 @@ impl Default for ShellStore {
 }
 
 impl ShellStore {
-    /// Creates a new shell store initialized with default snapshot and capability hooks.
     pub fn new() -> Self {
-        let snapshot = ShellSnapshot::default();
-        let (snapshot_tx, _) = watch::channel(snapshot.clone());
-        let (quit_tx, _) = watch::channel(false);
-        let hooks = AutomationHooksState::default();
-        let (tray_projection_tx, _) = watch::channel(TrayProjection::from(&hooks.tray));
+        let initial = InnerState {
+            snapshot: ShellSnapshot::default(),
+            hooks: AutomationHooksState::default(),
+        };
         Self {
-            inner: Arc::new(RwLock::new(InnerState { snapshot, hooks })),
-            snapshot_tx,
-            quit_tx,
-            tray_projection_tx,
+            inner: Arc::new(ShellState::new(initial)),
+            quit_tx: watch::channel(false).0,
         }
     }
 
-    /// Returns the latest view-model snapshot.
     pub fn snapshot(&self) -> Result<ShellSnapshot, ShellError> {
-        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(guard.snapshot.clone())
+        Ok(self.inner.read(|state| state.snapshot.clone()))
     }
 
-    /// Subscribes to future view-model snapshot updates.
-    pub fn subscribe_snapshots(&self) -> watch::Receiver<ShellSnapshot> {
-        self.snapshot_tx.subscribe()
+    pub fn subscribe_window(&self) -> watch::Receiver<ShellWindowSnapshot> {
+        self.inner.subscribe_window()
+    }
+
+    pub fn subscribe_connection(&self) -> watch::Receiver<ShellConnectionSnapshot> {
+        self.inner.subscribe_connection()
+    }
+
+    pub fn subscribe_terminal(&self) -> watch::Receiver<TerminalSettingsSnapshot> {
+        self.inner.subscribe_terminal()
+    }
+
+    pub fn subscribe_panes(&self) -> watch::Receiver<Vec<PaneSummarySnapshot>> {
+        self.inner.subscribe_panes()
     }
 
     /// Subscribes to graceful app quit requests.
@@ -665,31 +578,18 @@ impl ShellStore {
     /// Returns the latest typed tray projection.
     #[must_use]
     pub fn tray_projection(&self) -> TrayProjection {
-        self.tray_projection_tx.borrow().clone()
+        self.inner.tray()
     }
 
     /// Subscribes to typed tray projection changes (notified only when displayed state changes).
     #[must_use]
     pub fn subscribe_tray_projection(&self) -> watch::Receiver<TrayProjection> {
-        self.tray_projection_tx.subscribe()
+        self.inner.subscribe_tray()
     }
 
     /// Requests graceful application exit.
     pub fn request_app_quit(&self) {
         let _ = self.quit_tx.send_replace(true);
-    }
-
-    /// Seeds initial snapshot fields at boot without bumping `revision` from `0`.
-    pub fn seed_initial_workbench(
-        &self,
-        f: impl FnOnce(&mut ShellSnapshot),
-    ) -> Result<(), ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        f(&mut guard.snapshot);
-        let updated = guard.snapshot.clone();
-        drop(guard);
-        let _ = self.snapshot_tx.send_replace(updated);
-        Ok(())
     }
 
     /// Updates workbench projection fields (connection state, environment id, daemon pid, panes)
@@ -698,54 +598,33 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&mut ShellSnapshot),
     ) -> Result<ShellSnapshot, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        let before = guard.snapshot.clone();
-        f(&mut guard.snapshot);
-        if guard.snapshot == before {
-            return Ok(before);
-        }
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-        let updated = guard.snapshot.clone();
-        drop(guard);
-        let _ = self.snapshot_tx.send_replace(updated.clone());
-        Ok(updated)
+        self.inner
+            .update(|state| {
+                f(&mut state.snapshot);
+                state.snapshot.clone()
+            })
+            .ok_or(ShellError::StatePoisoned)
     }
 
-    /// Applies a pure shell intent and broadcasts the updated snapshot to NSH subscribers.
+    /// Convert the automation wire intent once, before applying it to the shell.
     pub fn dispatch(&self, intent: ShellIntent) -> Result<ShellSnapshot, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        match intent {
-            ShellIntent::SetStatusLabel { label } => {
-                guard.snapshot.status_label = label;
-            }
-            ShellIntent::IncrementCounter => {
-                guard.snapshot.counter = guard.snapshot.counter.saturating_add(1);
-            }
-            ShellIntent::SetWindowTitle { title } => {
-                guard.snapshot.window_title = title;
-            }
-            ShellIntent::SetReducedMotion { enabled } => {
-                guard.snapshot.reduced_motion = enabled;
-            }
-            ShellIntent::OpenExternal { url } => {
-                validate_external_url(&url)?;
-                guard.hooks.opened_urls.push(url.clone());
-                guard.snapshot.last_external_url = url;
-            }
-            ShellIntent::OpenLink { url } => {
-                validate_link_url(&url)?;
-                guard.hooks.opened_urls.push(url.clone());
-                guard.snapshot.last_external_url = url;
-            }
-            ShellIntent::TriggerTrayItem { id } => {
-                guard.hooks.tray.clicked_ids.push(id.clone());
-                guard.snapshot.status_label = format!("Tray action: {id}");
-            }
+        let command = match intent {
+            ShellIntent::SetStatusLabel { label } => WindowCommand::Status(label),
+            ShellIntent::IncrementCounter => WindowCommand::Increment,
+            ShellIntent::SetWindowTitle { title } => WindowCommand::Title(title),
+            ShellIntent::SetReducedMotion { enabled } => WindowCommand::ReducedMotion(enabled),
+            ShellIntent::OpenExternal { url } => WindowCommand::External(url),
+            ShellIntent::OpenLink { url } => WindowCommand::Link(url),
+            ShellIntent::TriggerTrayItem { id } => WindowCommand::TrayItem(id.as_str().to_owned()),
             ShellIntent::Reset => {
-                guard.snapshot = ShellSnapshot::default();
-                guard.hooks = AutomationHooksState::default();
-                let projection = TrayProjection::from(&guard.hooks.tray);
-                self.publish_tray_projection(projection);
+                return self
+                    .inner
+                    .update(|state| {
+                        state.snapshot = ShellSnapshot::default();
+                        state.hooks = AutomationHooksState::default();
+                        state.snapshot.clone()
+                    })
+                    .ok_or(ShellError::StatePoisoned);
             }
             ShellIntent::ConnectLocal { .. }
             | ShellIntent::MountPane { .. }
@@ -776,37 +655,48 @@ impl ShellStore {
                     "workbench intent must be dispatched through WorkbenchManager",
                 )));
             }
-        }
-        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-        let updated = guard.snapshot.clone();
-        drop(guard);
-        let _ = self.snapshot_tx.send_replace(updated.clone());
-        Ok(updated)
+        };
+        self.inner
+            .update(|state| {
+                let mut window = WindowState::from(&state.snapshot.window);
+                match window
+                    .apply(command)
+                    .map_err(|error| ShellError::InvalidExternalUrl(error.0))?
+                {
+                    Some(Effect::Open(url)) => state.hooks.opened_urls.push(url),
+                    Some(Effect::TrayClick(id)) => {
+                        let item = id
+                            .parse::<MenuItemId>()
+                            .map_err(|error| ShellError::InvalidIntent(error.to_owned()))?;
+                        state.hooks.tray.clicked_ids.push(item.into());
+                    }
+                    None => {}
+                }
+                state.snapshot.window = window.into();
+                Ok(state.snapshot.clone())
+            })
+            .ok_or(ShellError::StatePoisoned)?
     }
 
     /// Parses a JSON-encoded `ShellIntent` and dispatches it.
     pub fn dispatch_json(&self, intent_json: &str) -> Result<ShellSnapshot, ShellError> {
-        let intent: ShellIntent = serde_json::from_str(intent_json)
-            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let intent: ShellIntent = serde_json::from_str(intent_json).map_err(|err| {
+            ShellError::InvalidIntent(format!("{err} Refresh the workbench and try again."))
+        })?;
         self.dispatch(intent)
     }
 
     /// Reads a pane grid snapshot by pane identifier.
-    pub fn pane_grid_text(&self, pane_id: &str) -> Result<PaneGridSnapshot, ShellError> {
-        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
-        guard
-            .hooks
-            .panes
-            .get(pane_id)
-            .cloned()
-            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))
+    pub fn pane_grid_text(&self, pane_id: &PaneId) -> Result<PaneGridSnapshot, ShellError> {
+        self.with_hooks(|hooks| hooks.panes.get(pane_id).cloned())?
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_string()))
     }
 
     /// Updates a pane grid snapshot (called by terminal pane mounts).
     pub fn set_pane_grid(&self, grid: PaneGridSnapshot) -> Result<(), ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        guard.hooks.panes.insert(grid.pane_id.clone(), grid);
-        Ok(())
+        self.with_hooks_mut(|hooks| {
+            hooks.panes.insert(grid.pane_id.clone(), grid);
+        })
     }
 
     /// Mutates tray state and publishes the typed projection only when displayed fields change.
@@ -814,22 +704,10 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&mut TraySnapshot),
     ) -> Result<TraySnapshot, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        f(&mut guard.hooks.tray);
-        let tray = guard.hooks.tray.clone();
-        self.publish_tray_projection(TrayProjection::from(&tray));
-        Ok(tray)
-    }
-
-    fn publish_tray_projection(&self, projection: TrayProjection) {
-        let _ = self.tray_projection_tx.send_if_modified(|current| {
-            if *current == projection {
-                false
-            } else {
-                *current = projection;
-                true
-            }
-        });
+        self.with_hooks_mut(|hooks| {
+            f(&mut hooks.tray);
+            hooks.tray.clone()
+        })
     }
 
     /// Runs a closure with mutable access to test capability hook state.
@@ -837,8 +715,9 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&mut AutomationHooksState) -> R,
     ) -> Result<R, ShellError> {
-        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(f(&mut guard.hooks))
+        self.inner
+            .update(|state| f(&mut state.hooks))
+            .ok_or(ShellError::StatePoisoned)
     }
 
     /// Runs a closure with read access to test capability hook state.
@@ -846,30 +725,19 @@ impl ShellStore {
         &self,
         f: impl FnOnce(&AutomationHooksState) -> R,
     ) -> Result<R, ShellError> {
-        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
-        Ok(f(&guard.hooks))
+        Ok(self.inner.read(|state| f(&state.hooks)))
     }
 }
 
 /// Validates a URL the app opens by itself, such as account sign-in and update pages: `http` and
 /// `https` only (ADR-0087 section 5). Links the user clicks use [`validate_link_url`].
 pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
-    let trimmed = url.trim();
-    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-        Ok(())
-    } else {
-        Err(ShellError::InvalidExternalUrl(trimmed.to_owned()))
-    }
+    state::validate_external_url(url).map_err(|error| ShellError::InvalidExternalUrl(error.0))
 }
 
-/// Validates a link the user clicked in a terminal or Web surface: `http`, `https`, or `mailto`
-/// (ADR-0087 section 5).
+/// User-clicked links also support mail addresses.
 pub fn validate_link_url(url: &str) -> Result<(), ShellError> {
-    if sigo_terminal_client::is_allowed_link_url(url) {
-        Ok(())
-    } else {
-        Err(ShellError::InvalidExternalUrl(url.trim().to_owned()))
-    }
+    state::validate_link_url(url).map_err(|error| ShellError::InvalidExternalUrl(error.0))
 }
 
 #[cfg(test)]

@@ -1,9 +1,9 @@
 //! Remote diffs and working-tree changes.
 
-use sigo_protocol::files::v1::{
-    FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
-    FilesChangesUnavailableReason, FilesDiffStatus, FilesFileDiffMeta, FilesFileKind,
-    FilesRootKind,
+use crate::RootHandle;
+use crate::model::{
+    ChangeEntry, ChangeStatus, ChangesSnapshot, ChangesSummary, ChangesUnavailableReason,
+    DiffStatus, FileDiffMeta, FileKind, RootKind,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -28,36 +28,34 @@ use crate::git_changes::{
 use crate::local_source::ResolvedLocalRoot;
 use crate::paths::{is_sensitive_file_path, validate_relative_path};
 
-fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
+fn map_change_status_to_diff(status: ChangeStatus) -> DiffStatus {
     match status {
-        FilesChangeStatus::Added => FilesDiffStatus::Added,
-        FilesChangeStatus::Deleted => FilesDiffStatus::Deleted,
-        FilesChangeStatus::Modified | FilesChangeStatus::Unspecified => FilesDiffStatus::Modified,
+        ChangeStatus::Added => DiffStatus::Added,
+        ChangeStatus::Deleted => DiffStatus::Deleted,
+        ChangeStatus::Modified => DiffStatus::Modified,
     }
 }
 
 struct DiffMetaSpec<'a> {
-    root: &'a str,
+    root: &'a RootHandle,
     path: &'a str,
-    status: FilesDiffStatus,
+    status: DiffStatus,
     added: u64,
     removed: u64,
     binary: bool,
     oversized: bool,
-    untracked: bool,
     revision: u64,
 }
 
-fn build_diff_meta(spec: &DiffMetaSpec<'_>) -> FilesFileDiffMeta {
-    FilesFileDiffMeta {
-        root: spec.root.to_owned(),
+fn build_diff_meta(spec: &DiffMetaSpec<'_>) -> FileDiffMeta {
+    FileDiffMeta {
+        root: spec.root.clone(),
         path: spec.path.to_owned(),
-        status: spec.status as i32,
+        status: spec.status,
         added: spec.added,
         removed: spec.removed,
         binary: spec.binary,
         oversized: spec.oversized,
-        untracked: spec.untracked,
         sensitive: is_sensitive_file_path(spec.path),
         revision: spec.revision,
     }
@@ -67,10 +65,98 @@ fn build_diff_meta(spec: &DiffMetaSpec<'_>) -> FilesFileDiffMeta {
 pub(crate) struct RemoteFileDiffRequest<'a> {
     pub root: &'a ResolvedLocalRoot,
     pub platform: RemotePlatform,
-    pub root_handle: &'a str,
+    pub root_handle: &'a RootHandle,
     pub revision: u64,
     pub relative_path: &'a str,
     pub timeout_secs: u32,
+}
+
+fn limited_diff(
+    root: &RootHandle,
+    path: &str,
+    revision: u64,
+    status: DiffStatus,
+    binary: bool,
+) -> LocalFileDiffResult {
+    LocalFileDiffResult {
+        meta: build_diff_meta(&DiffMetaSpec {
+            root,
+            path,
+            status,
+            added: 0,
+            removed: 0,
+            binary,
+            oversized: !binary,
+            revision,
+        }),
+        hunks: Vec::new(),
+    }
+}
+
+fn untracked_diff(
+    root_handle: &RootHandle,
+    checked: &str,
+    revision: u64,
+    text: &str,
+) -> LocalFileDiffResult {
+    let raw_bytes = text.as_bytes();
+    let sniff = byte_prefix(raw_bytes, SNIFF_BYTES);
+    if classify_file_bytes(sniff, raw_bytes.len() as u64).kind != FileKind::Text {
+        return limited_diff(root_handle, checked, revision, DiffStatus::Untracked, true);
+    }
+    let synthesized = synthesize_untracked_diff(text);
+    LocalFileDiffResult {
+        meta: build_diff_meta(&DiffMetaSpec {
+            root: root_handle,
+            path: checked,
+            status: DiffStatus::Untracked,
+            added: synthesized.added,
+            removed: synthesized.removed,
+            binary: false,
+            oversized: false,
+            revision,
+        }),
+        hunks: synthesized.hunks,
+    }
+}
+
+fn tracked_diff(
+    root_handle: &RootHandle,
+    checked: &str,
+    revision: u64,
+    status: Option<DiffStatus>,
+    bytes: &[u8],
+) -> LocalFileDiffResult {
+    if bytes.len() > FILES_DIFF_MAX_PAYLOAD_BYTES {
+        let status = match status {
+            None | Some(DiffStatus::Unchanged) => DiffStatus::Modified,
+            Some(status) => status,
+        };
+        return limited_diff(root_handle, checked, revision, status, false);
+    }
+    let parsed = parse_unified_diff(&String::from_utf8_lossy(bytes));
+    let default_status = if !parsed.hunks.is_empty() || parsed.binary {
+        DiffStatus::Modified
+    } else {
+        DiffStatus::Unchanged
+    };
+    let resolved_status = status.or(parsed.detected_status).unwrap_or(default_status);
+    if parsed.binary {
+        return limited_diff(root_handle, checked, revision, resolved_status, true);
+    }
+    LocalFileDiffResult {
+        meta: build_diff_meta(&DiffMetaSpec {
+            root: root_handle,
+            path: checked,
+            status: resolved_status,
+            added: parsed.added,
+            removed: parsed.removed,
+            binary: false,
+            oversized: false,
+            revision,
+        }),
+        hunks: parsed.hunks,
+    }
 }
 
 /// Computes a structured unified diff relative to `HEAD` on a remote `hc machine` Git root.
@@ -88,7 +174,7 @@ pub(crate) async fn compute_remote_file_diff(
         timeout_secs,
     } = req;
     check_cancelled(cancel)?;
-    if root.kind != FilesRootKind::Git {
+    if root.kind != RootKind::Git {
         return Err(FilesError::unavailable(
             "Diff is only available inside a Git repository.",
         ));
@@ -149,121 +235,50 @@ pub(crate) async fn compute_remote_file_diff(
         {
             Ok(r) => r,
             Err(CoreFileReadFailure::NotText) => {
-                return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(&DiffMetaSpec {
-                        root: root_handle,
-                        path: checked,
-                        status: FilesDiffStatus::Untracked,
-                        added: 0,
-                        removed: 0,
-                        binary: true,
-                        oversized: false,
-                        untracked: true,
-                        revision,
-                    }),
-                    hunks: Vec::new(),
-                });
+                return Ok(limited_diff(
+                    root_handle,
+                    checked,
+                    revision,
+                    DiffStatus::Untracked,
+                    true,
+                ));
             }
             Err(CoreFileReadFailure::Error(err)) => return Err(err),
         };
-
         let mut text = first_read.text;
-        let mut byte_size = text.len() as u64;
-        if byte_size > FILES_DIFF_MAX_BYTES {
-            return Ok(LocalFileDiffResult {
-                meta: build_diff_meta(&DiffMetaSpec {
-                    root: root_handle,
-                    path: checked,
-                    status: FilesDiffStatus::Untracked,
-                    added: 0,
-                    removed: 0,
-                    binary: false,
-                    oversized: true,
-                    untracked: true,
-                    revision,
-                }),
-                hunks: Vec::new(),
-            });
+        if text.len() as u64 > FILES_DIFF_MAX_BYTES {
+            return Ok(limited_diff(
+                root_handle,
+                checked,
+                revision,
+                DiffStatus::Untracked,
+                false,
+            ));
         }
         if first_read.last < first_read.lines {
             match read_core_file_on_machine(machine, &abs_path, None, None, timeout, cancel).await {
-                Ok(full) => {
-                    text = full.text;
-                    byte_size = text.len() as u64;
-                }
-                Err(CoreFileReadFailure::Error(err))
-                    if err.code == sigo_types::error::codes::CANCELLED
-                        || err.message.contains("disconnected") =>
-                {
+                Ok(full) if full.text.len() as u64 <= FILES_DIFF_MAX_BYTES => text = full.text,
+                Err(CoreFileReadFailure::Error(err)) if super::interrupted(&err) => {
                     return Err(err);
                 }
-                Err(_) => {
-                    byte_size = FILES_DIFF_MAX_BYTES + 1;
+                _ => {
+                    return Ok(limited_diff(
+                        root_handle,
+                        checked,
+                        revision,
+                        DiffStatus::Untracked,
+                        false,
+                    ));
                 }
             }
-            if byte_size > FILES_DIFF_MAX_BYTES {
-                return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(&DiffMetaSpec {
-                        root: root_handle,
-                        path: checked,
-                        status: FilesDiffStatus::Untracked,
-                        added: 0,
-                        removed: 0,
-                        binary: false,
-                        oversized: true,
-                        untracked: true,
-                        revision,
-                    }),
-                    hunks: Vec::new(),
-                });
-            }
         }
-
-        let raw_bytes = text.as_bytes();
-        let sniff = byte_prefix(raw_bytes, SNIFF_BYTES);
-        let classified = classify_file_bytes(sniff, raw_bytes.len() as u64);
-        if classified.kind != FilesFileKind::Text {
-            return Ok(LocalFileDiffResult {
-                meta: build_diff_meta(&DiffMetaSpec {
-                    root: root_handle,
-                    path: checked,
-                    status: FilesDiffStatus::Untracked,
-                    added: 0,
-                    removed: 0,
-                    binary: true,
-                    oversized: false,
-                    untracked: true,
-                    revision,
-                }),
-                hunks: Vec::new(),
-            });
-        }
-
-        let synthesized = synthesize_untracked_diff(&text);
-        return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(&DiffMetaSpec {
-                root: root_handle,
-                path: checked,
-                status: FilesDiffStatus::Untracked,
-                added: synthesized.added,
-                removed: synthesized.removed,
-                binary: false,
-                oversized: false,
-                untracked: true,
-                revision,
-            }),
-            hunks: synthesized.hunks,
-        });
+        return Ok(untracked_diff(root_handle, checked, revision, &text));
     }
-
-    let fallback_status = status_entry
-        .as_ref()
-        .map_or(FilesDiffStatus::Unchanged, |e| {
-            map_change_status_to_diff(e.status)
-        });
+    let status = status_entry.map(|e| map_change_status_to_diff(e.status));
+    let fallback_status = status.unwrap_or(DiffStatus::Unchanged);
 
     // Best-effort POSIX size pre-check so >512 KiB modified files skip `git diff` cleanly.
-    if platform == RemotePlatform::Posix && fallback_status != FilesDiffStatus::Deleted {
+    if platform == RemotePlatform::Posix && fallback_status != DiffStatus::Deleted {
         let wc_argv = vec!["wc".to_owned(), "-c".to_owned(), abs_path.clone()];
         match exec_on_machine(
             machine,
@@ -305,17 +320,13 @@ pub(crate) async fn compute_remote_file_diff(
                             removed: 0,
                             binary: is_binary,
                             oversized: !is_binary,
-                            untracked: false,
                             revision,
                         }),
                         hunks: Vec::new(),
                     });
                 }
             }
-            Err(err)
-                if err.code == sigo_types::error::codes::CANCELLED
-                    || err.message.contains("disconnected") =>
-            {
+            Err(err) if super::interrupted(&err) => {
                 return Err(err);
             }
             _ => {}
@@ -370,91 +381,29 @@ pub(crate) async fn compute_remote_file_diff(
         .await;
     }
 
-    let diff_out = match diff_res {
-        Ok(res) if res.code == Some(0) => {
-            if res.stdout.len() > FILES_DIFF_MAX_PAYLOAD_BYTES {
-                return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(&DiffMetaSpec {
-                        root: root_handle,
-                        path: checked,
-                        status: if fallback_status == FilesDiffStatus::Unchanged {
-                            FilesDiffStatus::Modified
-                        } else {
-                            fallback_status
-                        },
-                        added: 0,
-                        removed: 0,
-                        binary: false,
-                        oversized: true,
-                        untracked: false,
-                        revision,
-                    }),
-                    hunks: Vec::new(),
-                });
-            }
-            String::from_utf8_lossy(&res.stdout).into_owned()
-        }
-        Ok(_) => {
-            return Err(FilesError::unavailable(
-                "Could not compute remote Git diff.",
-            ));
-        }
-        Err(err) => return Err(err),
-    };
-
-    let parsed = parse_unified_diff(&diff_out);
-    let default_status = if !parsed.hunks.is_empty() || parsed.binary {
-        FilesDiffStatus::Modified
-    } else {
-        FilesDiffStatus::Unchanged
-    };
-    let resolved_status = status_entry
-        .as_ref()
-        .map(|e| map_change_status_to_diff(e.status))
-        .or(parsed.detected_status)
-        .unwrap_or(default_status);
-
-    if parsed.binary {
-        return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(&DiffMetaSpec {
-                root: root_handle,
-                path: checked,
-                status: resolved_status,
-                added: 0,
-                removed: 0,
-                binary: true,
-                oversized: false,
-                untracked: false,
-                revision,
-            }),
-            hunks: Vec::new(),
-        });
-    }
-
-    Ok(LocalFileDiffResult {
-        meta: build_diff_meta(&DiffMetaSpec {
-            root: root_handle,
-            path: checked,
-            status: resolved_status,
-            added: parsed.added,
-            removed: parsed.removed,
-            binary: false,
-            oversized: false,
-            untracked: false,
+    match diff_res {
+        Ok(res) if res.code == Some(0) => Ok(tracked_diff(
+            root_handle,
+            checked,
             revision,
-        }),
-        hunks: parsed.hunks,
-    })
+            status,
+            &res.stdout,
+        )),
+        Ok(_) => Err(FilesError::unavailable(
+            "Could not compute remote Git diff.",
+        )),
+        Err(err) => Err(err),
+    }
 }
 
 /// Computes a remote Git working-tree changes snapshot for `RemoteFilesPoller`.
 pub(crate) async fn compute_remote_working_tree_changes(
     machine: &ConnectedRemoteMachine,
-    root_handle: &str,
+    root_handle: &RootHandle,
     root_path: &str,
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
-) -> Result<FilesChangesSnapshot, FilesChangesUnavailableReason> {
+) -> Result<ChangesSnapshot, ChangesUnavailableReason> {
     let status_res = match exec_hardened_remote_git(
         machine,
         &[
@@ -473,10 +422,10 @@ pub(crate) async fn compute_remote_working_tree_changes(
     .await
     {
         Ok(r) if r.code == Some(0) => r,
-        Err(err) if err.code == sigo_types::error::codes::TIMEOUT => {
-            return Err(FilesChangesUnavailableReason::Timeout);
+        Err(err) if err.code() == sigo_types::error::codes::TIMEOUT => {
+            return Err(ChangesUnavailableReason::Timeout);
         }
-        _ => return Err(FilesChangesUnavailableReason::Failed),
+        _ => return Err(ChangesUnavailableReason::Failed),
     };
 
     let mut numstat_res = exec_hardened_remote_git(
@@ -512,55 +461,45 @@ pub(crate) async fn compute_remote_working_tree_changes(
 
     let numstat_stdout = match numstat_res {
         Ok(r) if r.code == Some(0) => r.stdout,
-        Err(err) if err.code == sigo_types::error::codes::TIMEOUT => {
-            return Err(FilesChangesUnavailableReason::Timeout);
+        Err(err) if err.code() == sigo_types::error::codes::TIMEOUT => {
+            return Err(ChangesUnavailableReason::Timeout);
         }
-        _ => return Err(FilesChangesUnavailableReason::Failed),
+        _ => return Err(ChangesUnavailableReason::Failed),
     };
 
     let status_entries = parse_porcelain_v2_status(&status_res.stdout);
     let numstats = parse_diff_numstat(&numstat_stdout);
 
-    let mut by_path: BTreeMap<String, FilesChangeEntry> = BTreeMap::new();
+    let mut by_path: BTreeMap<String, ChangeEntry> = BTreeMap::new();
     for item in status_entries {
         if item.untracked {
             by_path.insert(
                 item.path.clone(),
-                FilesChangeEntry {
+                ChangeEntry {
                     path: item.path,
-                    status: item.status as i32,
+                    status: item.status,
                     untracked: true,
-                    added: 0,
-                    has_added: false,
-                    removed: 0,
-                    has_removed: false,
+                    added: None,
+                    removed: None,
                     binary: false,
                 },
             );
             continue;
         }
         let stat = numstats.get(&item.path);
-        let (added, has_added, removed, has_removed, binary) = match stat {
-            Some(s) if s.binary => (0, false, 0, false, true),
-            Some(s) => (
-                s.added.unwrap_or(0),
-                s.added.is_some(),
-                s.removed.unwrap_or(0),
-                s.removed.is_some(),
-                false,
-            ),
-            None => (0, false, 0, false, false),
+        let (added, removed, binary) = match stat {
+            Some(s) if s.binary => (None, None, true),
+            Some(s) => (s.added, s.removed, false),
+            None => (None, None, false),
         };
         by_path.insert(
             item.path.clone(),
-            FilesChangeEntry {
+            ChangeEntry {
                 path: item.path,
-                status: item.status as i32,
+                status: item.status,
                 untracked: false,
                 added,
-                has_added,
                 removed,
-                has_removed,
                 binary,
             },
         );
@@ -568,7 +507,7 @@ pub(crate) async fn compute_remote_working_tree_changes(
 
     let total_entries = by_path.len();
     let truncated = total_entries > FILES_CHANGES_MAX_ENTRIES;
-    let entries: Vec<FilesChangeEntry> = by_path
+    let entries: Vec<ChangeEntry> = by_path
         .into_values()
         .take(FILES_CHANGES_MAX_ENTRIES)
         .collect();
@@ -576,25 +515,20 @@ pub(crate) async fn compute_remote_working_tree_changes(
     let mut sum_added = 0u64;
     let mut sum_removed = 0u64;
     for e in &entries {
-        if e.has_added {
-            sum_added = sum_added.saturating_add(e.added);
-        }
-        if e.has_removed {
-            sum_removed = sum_removed.saturating_add(e.removed);
-        }
+        sum_added = sum_added.saturating_add(e.added.unwrap_or_default());
+        sum_removed = sum_removed.saturating_add(e.removed.unwrap_or_default());
     }
 
-    Ok(FilesChangesSnapshot {
-        root: root_handle.to_owned(),
+    Ok(ChangesSnapshot {
+        root: root_handle.clone(),
         is_git_repo: true,
         entries,
-        summary: Some(FilesChangesSummary {
+        summary: ChangesSummary {
             file_count: total_entries as u64,
             added: sum_added,
             removed: sum_removed,
-        }),
+        },
         truncated,
-        unavailable: false,
-        unavailable_reason: FilesChangesUnavailableReason::Unspecified as i32,
+        unavailable_reason: None,
     })
 }

@@ -1,0 +1,25 @@
+[package]
+name = "sigo-daemon-client"
+description = "Local Host daemon client over its owner-only Unix socket."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost.workspace = true
+sigo-channel.workspace = true
+sigo-host-state.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-service-client.workspace = true
+sigo-types.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

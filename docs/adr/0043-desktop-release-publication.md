@@ -8,6 +8,8 @@ Sigo Desktop ships for Apple Silicon Macs running macOS 14 or later through the 
 
 ## Candidate and tag
 
+> [ADR-0106](./0106-desktop-release-candidates-before-the-tag.md) replaces this section once its cutover is done: the candidate is built, signed and verified before the tag, and the tag only publishes it.
+
 A maintainer selects a stable version and a commit on `main`. The commit must have a successful `ci-ok` job from a push to `main` ([ADR-0041](./0041-ci-tiers-and-trunk-promotion.md)) and a verified unsigned packaging preview from the [Desktop workflow](../../.github/workflows/desktop-nsh-package.yml). The preview builds the same package shape on the native target, with an ad-hoc signature and without access to production signing credentials.
 
 The protected `desktop-vX.Y.Z` tag pins both source and release version. Its workflow checks the candidate evidence before building a signed package. Finish the pending release before bumping the patch, or explicitly select a higher version when a source fix must replace a failed release. Existing tags continue to identify their original commits.

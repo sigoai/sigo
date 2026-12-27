@@ -6,6 +6,7 @@
 //! Time is explicitly passed in (`now_ms`) so coalescing is deterministic and unit-testable
 //! without wall-clock sleeps.
 
+use sigo_types::id::PaneId;
 use sigo_types::patch::Patch;
 use std::collections::BTreeMap;
 
@@ -36,7 +37,7 @@ struct PaneCoalesceEntry {
 /// Pure, time-injected coalescer for high-frequency per-pane title, `cwd`, and `progress` values.
 #[derive(Debug, Default)]
 pub struct MetadataCoalescer {
-    entries: BTreeMap<String, PaneCoalesceEntry>,
+    entries: BTreeMap<PaneId, PaneCoalesceEntry>,
 }
 
 impl MetadataCoalescer {
@@ -49,7 +50,7 @@ impl MetadataCoalescer {
     /// Records an incoming terminal title update for `pane_id`.
     ///
     /// Returns `true` if the published title changed immediately (first update or >= 50ms elapsed).
-    pub fn push_title(&mut self, pane_id: &str, title: String, now_ms: u64) -> bool {
+    pub fn push_title(&mut self, pane_id: &PaneId, title: String, now_ms: u64) -> bool {
         let entry = self.entries.entry(pane_id.to_owned()).or_default();
         let due = entry
             .last_title_flush_ms
@@ -68,7 +69,7 @@ impl MetadataCoalescer {
     }
 
     /// Records an incoming `cwd` update for `pane_id` (frame-coalesced at 16ms).
-    pub fn push_cwd(&mut self, pane_id: &str, cwd: Option<String>, now_ms: u64) -> bool {
+    pub fn push_cwd(&mut self, pane_id: &PaneId, cwd: Option<String>, now_ms: u64) -> bool {
         let entry = self.entries.entry(pane_id.to_owned()).or_default();
         let due = entry
             .last_frame_flush_ms
@@ -87,7 +88,7 @@ impl MetadataCoalescer {
     }
 
     /// Records an incoming `progress` update for `pane_id` (frame-coalesced at 16ms).
-    pub fn push_progress(&mut self, pane_id: &str, progress: Option<u32>, now_ms: u64) -> bool {
+    pub fn push_progress(&mut self, pane_id: &PaneId, progress: Option<u32>, now_ms: u64) -> bool {
         let entry = self.entries.entry(pane_id.to_owned()).or_default();
         let due = entry
             .last_frame_flush_ms
@@ -107,7 +108,7 @@ impl MetadataCoalescer {
 
     /// Flushes any pending title / cwd / progress values whose coalescing window has elapsed by
     /// `now_ms`. Returns the list of `pane_id`s whose published metadata actually changed.
-    pub fn flush_due(&mut self, now_ms: u64) -> Vec<String> {
+    pub fn flush_due(&mut self, now_ms: u64) -> Vec<PaneId> {
         let mut changed_panes = Vec::new();
         for (pane_id, entry) in &mut self.entries {
             let mut changed = false;
@@ -155,12 +156,12 @@ impl MetadataCoalescer {
 
     /// Returns the currently published coalesced metadata for `pane_id`, if any.
     #[must_use]
-    pub fn published(&self, pane_id: &str) -> Option<&TerminalCoalescedMetadata> {
+    pub fn published(&self, pane_id: &PaneId) -> Option<&TerminalCoalescedMetadata> {
         self.entries.get(pane_id).map(|e| &e.published)
     }
 
     /// Removes coalesced state for a closed/unmounted pane.
-    pub fn remove(&mut self, pane_id: &str) {
+    pub fn remove(&mut self, pane_id: &PaneId) {
         self.entries.remove(pane_id);
     }
 }

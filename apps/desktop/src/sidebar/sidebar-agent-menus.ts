@@ -16,7 +16,7 @@ export function markRows(
   if (!entry || target.kind !== "terminal") return [];
   const mark = (name: InboxMark) => () => actions.markAgent(target, name);
   return [
-    entry.pinned
+    entry.attention.pinned
       ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }
       : { id: "agent-pin", label: "Pin", icon: "pin", onSelect: mark("pin") },
     {
@@ -25,7 +25,7 @@ export function markRows(
       icon: "check",
       ...(entry.unread ? { disabled: true } : { onSelect: mark("unread") }),
     },
-    entry.snoozed
+    entry.attention.snoozed
       ? {
           id: "agent-unsnooze",
           label: "Cancel reminder",
@@ -36,9 +36,9 @@ export function markRows(
     { type: "separator" },
     {
       id: "agent-mute",
-      label: entry.muted ? "Unmute" : "Mute (push only)",
-      icon: entry.muted ? "bell" : "bell-off",
-      onSelect: mark(entry.muted ? "unmute" : "mute"),
+      label: entry.attention.muted ? "Unmute" : "Mute (push only)",
+      icon: entry.attention.muted ? "bell" : "bell-off",
+      onSelect: mark(entry.attention.muted ? "unmute" : "mute"),
     },
     loanRow(entry, actions),
   ];
@@ -96,8 +96,8 @@ export function agentMenu(
 }
 
 function isMarked(entry: NonNullable<SidebarAgentTarget["entry"]>, mark: InboxMark): boolean {
-  if (mark === "pin") return entry.pinned;
-  return mark === "read" ? !entry.unread : entry.snoozed;
+  if (mark === "pin") return entry.attention.pinned;
+  return mark === "read" ? !entry.unread : entry.attention.snoozed;
 }
 
 /** Several selected agents (decision 0184). Its rows mean all of them. */

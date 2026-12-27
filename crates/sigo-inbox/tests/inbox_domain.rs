@@ -48,9 +48,9 @@ fn sample_core_terminal(
 #[test]
 fn project_inbox_ignores_finished_terminal_pin_and_honors_live_herdr_labels() {
     let projected = project_inbox(
-        "env-1",
+        &"env-1".parse().unwrap(),
         &[CoreTerminals {
-            core_id: "core-1".to_owned(),
+            core_id: "core-1".parse().unwrap(),
             core_name: None,
             terminals: vec![
                 sample_core_terminal(
@@ -168,9 +168,9 @@ fn effective_agent_state_label_reflects_seen_group_and_error() {
 #[test]
 fn scratch_terminal_is_excluded_from_inbox_rows() {
     let projected = project_inbox(
-        "env-1",
+        &"env-1".parse().unwrap(),
         &[CoreTerminals {
-            core_id: "core-1".to_owned(),
+            core_id: "core-1".parse().unwrap(),
             core_name: None,
             terminals: vec![
                 sample_core_terminal(
@@ -205,7 +205,7 @@ fn scratch_terminal_is_excluded_from_inbox_rows() {
 /// The entry of an agent in `state` whose terminal is lent.
 fn lent_entry(state: &str, bot_answers: bool, asks_person: bool) -> InboxEntry {
     let core = CoreTerminals {
-        core_id: "core-1".to_owned(),
+        core_id: "core-1".parse().unwrap(),
         core_name: None,
         terminals: vec![sample_core_terminal(
             "agent-term",
@@ -218,21 +218,23 @@ fn lent_entry(state: &str, bot_answers: bool, asks_person: bool) -> InboxEntry {
         machine: None,
     };
     let held = HeldTerminal {
-        core_id: "core-1".to_owned(),
-        address: "agent-term".to_owned(),
+        core_id: "core-1".parse().unwrap(),
+        address: "agent-term".parse().unwrap(),
         loan: InboxLoan {
-            bot_id: "bot-1".to_owned(),
+            bot_id: "bot-1".parse().unwrap(),
             bot_name: "Iris".to_owned(),
             avatar_seed: 1,
             avatar_tone: 1,
-            task_id: "t1".to_owned(),
+            task_id: "t1".parse().unwrap(),
             since: 1,
             answering: false,
         },
         bot_answers,
         asks_person,
     };
-    let mut entries = project_lent_inbox("env-1", &[core], &[held]).inbox.entries;
+    let mut entries = project_lent_inbox(&"env-1".parse().unwrap(), &[core], &[held])
+        .inbox
+        .entries;
     assert_eq!(entries.len(), 1);
     entries.remove(0)
 }

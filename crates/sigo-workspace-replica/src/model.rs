@@ -4,7 +4,7 @@ use crate::types::{
     TaskComment, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
     WorkspaceDocumentListItem,
 };
-use sigo_service_client::workspaces::Workspace;
+use sigo_service_client::Workspace;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncResult {
@@ -24,7 +24,7 @@ pub enum EnqueueResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogSnapshot {
     pub workspaces: Vec<Workspace>,
-    pub default_id: Option<String>,
+    pub default_id: Option<sigo_types::id::WorkspaceId>,
     pub cache: CacheInfo,
 }
 

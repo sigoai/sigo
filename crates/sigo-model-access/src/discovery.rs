@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::process::Stdio;
 use std::time::Duration;
 
-use sigo_protocol::model_access::v1::DetectedCliAgent;
+use crate::catalog::DetectedCliAgent;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::process::Command;
 
@@ -155,7 +155,7 @@ pub(crate) async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
                 })
                 .unwrap_or_else(|| setup.primary_binary());
             DetectedCliAgent {
-                id: setup.id.to_owned(),
+                id: sigo_types::id::CliAgentId::from_static(setup.id),
                 binary: binary.to_owned(),
                 display_name: setup.display_name.to_owned(),
                 detected: line.is_some(),
@@ -188,9 +188,15 @@ mod tests {
         );
         let parsed = parse_probe_lines(sample);
         assert!(!parsed.contains_key("claude-code"));
-        assert_eq!(parsed["codex"].status, "ready");
-        assert_eq!(parsed["codex"].executable_path, "/tmp/bin/codex");
-        assert_eq!(parsed["codex"].version, "codex 0.99.0");
-        assert_eq!(parsed["antigravity"].status, "sign_in_required");
+        assert_eq!(parsed.get("codex").unwrap().status, "ready");
+        assert_eq!(
+            parsed.get("codex").unwrap().executable_path,
+            "/tmp/bin/codex"
+        );
+        assert_eq!(parsed.get("codex").unwrap().version, "codex 0.99.0");
+        assert_eq!(
+            parsed.get("antigravity").unwrap().status,
+            "sign_in_required"
+        );
     }
 }

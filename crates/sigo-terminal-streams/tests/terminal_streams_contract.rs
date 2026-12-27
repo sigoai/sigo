@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_host_core::EnvironmentStore;
+use sigo_environment_store::EnvironmentStore;
 use sigo_terminal_streams::{
     Config, CoreHostPort, PowerSignal, TerminalStreams, resolve_local_environment_id,
 };
@@ -76,13 +76,19 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 async fn local_environment_id_reads_host_environment_sqlite_without_creating_files() {
     let state = temp_state_dir("sigo-ts-env");
     let store = EnvironmentStore::new(&state);
-    let created = store.load_or_create_environment_id().unwrap();
+    let created = store.load_or_create_environment_id().await.unwrap();
     let clock = FakeClock::new(UnixMs(1_735_000_000_000));
     assert_eq!(clock.now(), UnixMs(1_735_000_000_000));
     let port: Arc<dyn CoreHostPort> = Arc::new(FakeCoreHostPort::new(false));
     let streams = TerminalStreams::new(Config::new(state.clone()), port);
-    assert_eq!(streams.local_environment_id(), created);
-    assert_eq!(resolve_local_environment_id(&state), created);
+    assert_eq!(
+        streams.local_environment_id().await.as_str(),
+        created.as_str()
+    );
+    assert_eq!(
+        resolve_local_environment_id(&state).await.as_str(),
+        created.as_str()
+    );
     assert!(state.join("environment.sqlite").exists());
     let _ = std::fs::remove_dir_all(&state);
 }
@@ -92,12 +98,15 @@ async fn blocked_machines_and_clean_shutdown_keep_state_isolated() {
     let state = temp_state_dir("sigo-ts-close");
     let port: Arc<dyn CoreHostPort> = Arc::new(FakeCoreHostPort::new(false));
     let streams = TerminalStreams::new(Config::new(state.clone()), port);
-    streams.set_blocked_machines("host-1", HashSet::from(["impostor".to_owned()]));
-    assert!(streams.is_machine_blocked("host-1", "impostor"));
-    assert!(!streams.is_machine_blocked("host-1", "other"));
-    assert!(!streams.is_machine_blocked("host-2", "impostor"));
-    streams.set_blocked_machines("host-1", HashSet::new());
-    assert!(!streams.is_machine_blocked("host-1", "impostor"));
+    streams.set_blocked_machines(
+        &"host-1".parse().unwrap(),
+        HashSet::from(["impostor".to_owned()]),
+    );
+    assert!(streams.is_machine_blocked(&"host-1".parse().unwrap(), "impostor"));
+    assert!(!streams.is_machine_blocked(&"host-1".parse().unwrap(), "other"));
+    assert!(!streams.is_machine_blocked(&"host-2".parse().unwrap(), "impostor"));
+    streams.set_blocked_machines(&"host-1".parse().unwrap(), HashSet::new());
+    assert!(!streams.is_machine_blocked(&"host-1".parse().unwrap(), "impostor"));
     let mut events = streams.subscribe_events();
     assert!(
         tokio::time::timeout(Duration::from_millis(10), events.recv())

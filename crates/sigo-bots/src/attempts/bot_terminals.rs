@@ -18,7 +18,8 @@ use herdr_client::labels::{SIGO_BOT_ATTEMPT_LABEL, SIGO_BOT_EARLIER_ATTEMPT_LABE
 use herdr_client::session::{CoreEventSubscription, CoreSession};
 use herdr_client::types::{EventsSubscribeParams, Terminal, TerminalListParams, TerminalState};
 use rusqlite::{Connection, OptionalExtension};
-use sigo_types::id::TaskId;
+use sigo_store::row_id;
+use sigo_types::id::{CoreId, TaskId};
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::watch;
@@ -38,7 +39,7 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 /// Where a Bot terminal was started. Stored before core is asked, so that a second hand-out of the
 /// effect looks for the terminal in the right place.
 pub(super) struct Launch {
-    pub(super) core_id: String,
+    pub(super) core_id: CoreId,
     pub(super) directory: PathBuf,
 }
 
@@ -62,39 +63,37 @@ impl Attempts {
         &self,
         attempt: &AttemptId,
     ) -> Result<Option<Launch>, AttemptsError> {
-        let (attempts, attempt) = (self.clone(), attempt.clone());
-        tokio::task::spawn_blocking(move || {
-            attempts.snapshot(|conn| {
-                Ok(conn
-                    .query_row(
-                        "SELECT core_id, directory FROM bot_attempt_launches WHERE attempt_id = ?1",
-                        [attempt.as_str()],
-                        |row| {
-                            Ok(Launch {
-                                core_id: row.get(0)?,
-                                directory: row.get::<_, String>(1)?.into(),
-                            })
-                        },
-                    )
-                    .optional()?)
-            })
+        let attempt = attempt.clone();
+        self.snapshot(move |_, conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT core_id, directory FROM bot_attempt_launches WHERE attempt_id = ?1",
+                    [attempt.as_str()],
+                    |row| {
+                        Ok(Launch {
+                            core_id: row_id(row, 0)?,
+                            directory: row.get::<_, String>(1)?.into(),
+                        })
+                    },
+                )
+                .optional()?)
         })
-        .await?
+        .await
     }
 
     /// Every unfinished Attempt that has a terminal, by the ID of its core.
-    fn in_terminals(&self) -> Result<HashMap<String, Vec<Held>>, AttemptsError> {
-        self.snapshot(|conn| {
-            let mut by_core: HashMap<String, Vec<Held>> = HashMap::new();
+    async fn in_terminals(&self) -> Result<HashMap<CoreId, Vec<Held>>, AttemptsError> {
+        self.snapshot(|this, conn| {
+            let mut by_core: HashMap<CoreId, Vec<Held>> = HashMap::new();
             for task in unfinished_tasks(conn)? {
-                let (work, _) = self.read_in(conn, &task)?;
+                let (work, _) = this.read_in(conn, &task)?;
                 let Some(attempt) = work.unfinished_attempt() else {
                     continue;
                 };
                 let terminal = match &attempt.terminal {
                     AttemptTerminal::Bot(terminal) => terminal,
                     AttemptTerminal::Lent(LentTerminal(place)) => {
-                        let core_id = place.core_id.to_string();
+                        let core_id = place.core_id.clone();
                         by_core.entry(core_id).or_default().push(Held {
                             task,
                             attempt: attempt.id.clone(),
@@ -118,6 +117,7 @@ impl Attempts {
             }
             Ok(by_core)
         })
+        .await
     }
 
     /// Notes whether the core that `attempt` needs can be reached. It is not stored: it says something
@@ -158,12 +158,12 @@ fn unfinished_tasks(conn: &Connection) -> Result<Vec<TaskId>, AttemptsError> {
     super::parse_tasks(ids)
 }
 
-fn core_of(conn: &Connection, label: &AttemptId) -> Result<Option<String>, AttemptsError> {
+fn core_of(conn: &Connection, label: &AttemptId) -> Result<Option<CoreId>, AttemptsError> {
     Ok(conn
         .query_row(
             "SELECT core_id FROM bot_attempt_launches WHERE attempt_id = ?1",
             [label.as_str()],
-            |row| row.get(0),
+            |row| row_id(row, 0),
         )
         .optional()?)
 }
@@ -213,12 +213,11 @@ impl TerminalGuard {
         // Before the first look, so that no change falls between them.
         let mut news = self.attempts.watch_stored();
         let mut guards: JoinSet<()> = JoinSet::new();
-        let mut guarded: HashMap<String, (watch::Sender<Vec<Held>>, AbortHandle)> = HashMap::new();
+        let mut guarded: HashMap<CoreId, (watch::Sender<Vec<Held>>, AbortHandle)> = HashMap::new();
         loop {
             news.borrow_and_update();
-            let attempts = self.attempts.clone();
-            match tokio::task::spawn_blocking(move || attempts.in_terminals()).await {
-                Ok(Ok(by_core)) => {
+            match self.attempts.in_terminals().await {
+                Ok(by_core) => {
                     guarded.retain(|core, (_, guard)| {
                         let needed = by_core.contains_key(core);
                         if !needed {
@@ -240,7 +239,6 @@ impl TerminalGuard {
                         }
                     }
                 }
-                Ok(Err(error)) => tracing::error!(%error, "Unfinished Attempts cannot be read"),
                 Err(error) => tracing::error!(%error, "Unfinished Attempts cannot be read"),
             }
             while guards.try_join_next().is_some() {}
@@ -251,13 +249,13 @@ impl TerminalGuard {
     }
 
     /// Looks after the terminals on one core until no Attempt needs it, which aborts this.
-    async fn guard(self: Arc<Self>, core_id: String, mut held: watch::Receiver<Vec<Held>>) {
+    async fn guard(self: Arc<Self>, core_id: CoreId, mut held: watch::Receiver<Vec<Held>>) {
         let mut delay = FIRST_RETRY;
         loop {
             let (all_known, events) = match self.look(&core_id, &mut held).await {
                 Ok(looked) => looked,
                 Err(why) => {
-                    tracing::warn!(core_id, %why, "The terminals of Attempts cannot be looked at");
+                    tracing::warn!(%core_id, %why, "The terminals of Attempts cannot be looked at");
                     for it in held.borrow().iter() {
                         self.attempts.note_core(&it.attempt, false);
                     }
@@ -283,7 +281,7 @@ impl TerminalGuard {
     /// them, and returns what core tells from before the look on.
     async fn look(
         &self,
-        core_id: &str,
+        core_id: &CoreId,
         held: &mut watch::Receiver<Vec<Held>>,
     ) -> Result<(bool, CoreEventSubscription), Unknown> {
         let core = self.cores.with_id(core_id).await.ok_or(Unknown::NoCore)?;
@@ -313,7 +311,8 @@ async fn until_something_ends(mut events: CoreEventSubscription) {
     while let Some(Ok(event)) = events.next_event().await {
         match event {
             CoreEventNotification::Event {
-                event_type: CoreEventType::Finished | CoreEventType::Removed | CoreEventType::Lost,
+                event_type:
+                    CoreEventType::Finished { .. } | CoreEventType::Removed | CoreEventType::Lost,
                 ..
             }
             | CoreEventNotification::Missed { .. } => return,
@@ -346,20 +345,18 @@ impl Attempts {
         if self.is_reported_on(attempt) {
             return false;
         }
-        let (attempts, task, attempt) = (self.clone(), task.clone(), attempt.clone());
-        let lost = tokio::task::spawn_blocking(move || {
-            let event = EventId::new(format!("gone:{}", attempt.as_str()));
-            let gone = SystemEvent::TerminalLost { attempt };
-            attempts.apply(&task, event, AttemptInput::System(gone))
-        });
-        let error: AttemptsError = match lost.await {
-            // Refused: it ended in another way meanwhile.
-            Ok(Ok(_) | Err(AttemptsError::Refused(_))) => return true,
-            Ok(Err(error)) => error,
-            Err(error) => error.into(),
+        let event = EventId::new(format!("gone:{}", attempt.as_str()));
+        let gone = SystemEvent::TerminalLost {
+            attempt: attempt.clone(),
         };
-        tracing::error!(%error, "A lost terminal could not be noted");
-        false
+        match self.apply(task, event, AttemptInput::System(gone)).await {
+            // Refused: it ended in another way meanwhile.
+            Ok(_) | Err(AttemptsError::Refused(_)) => true,
+            Err(error) => {
+                tracing::error!(%error, "A lost terminal could not be noted");
+                false
+            }
+        }
     }
 
     fn is_reported_on(&self, attempt: &AttemptId) -> bool {

@@ -342,11 +342,11 @@ export function formatPlaywrightSummary(summary, { asList = false } = {}) {
 /**
  * Renders the ticket comment: heading + machine facts + implementer body (comments and heading stripped).
  * @param {{id: string, branch: string, commits: {sha: string, subject: string}[],
- *   check: {tree: string, durationMs: number, finishedAt: string, playwright?: import("../check/playwright-summary.mjs").PlaywrightSummary} | null, quickCheck?: boolean, ci?: {url: string} | null}} facts
+ *   check: {tree: string, durationMs: number, finishedAt: string, playwright?: import("../check/playwright-summary.mjs").PlaywrightSummary} | null, quickCheck?: boolean, deferred?: boolean, ci?: {url: string} | null}} facts
  */
 export function renderEvidence(
   content,
-  { id, branch, commits, check, quickCheck = false, ci = null },
+  { id, branch, commits, check, quickCheck = false, deferred = false, ci = null },
 ) {
   const body = stripComments(content)
     .split("\n")
@@ -359,7 +359,9 @@ export function renderEvidence(
       ? `CI passed for this commit (${ci.url}); \`pnpm check\` was not run locally`
       : quickCheck
         ? "`pnpm check` passed; the full suite is left to scheduled CI"
-        : "Not run (ticket blocked externally)";
+        : deferred
+          ? "`pnpm check` deferred for integration review. Completion requires verification."
+          : "Not run (ticket blocked externally)";
   return [
     headingOf(id),
     "",

@@ -1,4 +1,7 @@
-use super::rpc::{binding_map_for, to_stored_summary};
+use sigo_types::id::{BotId, SkillId, SkillVersionId, TurnId};
+use sigo_types::tool_args::ToolArgumentError;
+
+use super::projection::{binding_map_for, to_stored_summary};
 use super::{
     CommitSkillVersionInput, ExecutedSkillTool, MAX_SKILL_FILE_BYTES, MAX_SKILL_REFERENCE_FILES,
     MutexExt, SkillReferenceFile, SkillRuntimeEvent, SkillToolResult, SkillsServiceState,
@@ -6,45 +9,129 @@ use super::{
     is_safe_relative_reference_path, is_valid_skill_slug,
 };
 
-impl SkillsServiceState {
-    pub fn execute_read_skill(&self, bot_id: &str, args: &Value) -> ExecutedSkillTool {
-        let slug = args
-            .get("slug")
-            .and_then(Value::as_str)
-            .map_or("", str::trim);
-        if !is_valid_skill_slug(slug) {
-            return ExecutedSkillTool {
-                result: SkillToolResult {
-                    text: format!("Invalid skill slug \"{slug}\"."),
-                    is_error: true,
-                    details: None,
-                },
-                activity_receipt: None,
-                tainted_output: false,
-            };
-        }
-        let reference_path = args
-            .get("referencePath")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        if let Some(ref_path) = reference_path
-            && !is_safe_relative_reference_path(ref_path)
-        {
-            return ExecutedSkillTool {
-                result: SkillToolResult {
-                    text: format!(
-                        "Reference path \"{ref_path}\" is not a safe relative text file."
-                    ),
-                    is_error: true,
-                    details: None,
-                },
-                activity_receipt: None,
-                tainted_output: false,
-            };
-        }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReadSkillArguments {
+    slug: String,
+    reference_path: Option<String>,
+}
 
-        let detail = match self.get_skill_detail(slug, Some(bot_id), None) {
+impl ReadSkillArguments {
+    fn parse(args: &Value) -> Result<Self, ToolArgumentError> {
+        let mut input: Self = ToolArgumentError::decode(args)?;
+        input.slug = input.slug.trim().to_owned();
+        if !is_valid_skill_slug(&input.slug) {
+            return Err(ToolArgumentError::new("slug", "provide a valid skill slug"));
+        }
+        input.reference_path = input
+            .reference_path
+            .map(|path| path.trim().to_owned())
+            .filter(|path| !path.is_empty());
+        if let Some(path) = &input.reference_path
+            && !is_safe_relative_reference_path(path)
+        {
+            return Err(ToolArgumentError::new(
+                "referencePath",
+                "provide a safe relative text file",
+            ));
+        }
+        Ok(input)
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveSkillArguments {
+    slug: String,
+    name: String,
+    description: String,
+    body: String,
+    #[serde(default)]
+    references: Vec<ReferenceArgument>,
+    derived_from_skill_id: Option<SkillId>,
+    derived_from_version_id: Option<SkillVersionId>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReferenceArgument {
+    path: String,
+    content: String,
+    sha256: Option<String>,
+}
+
+impl SaveSkillArguments {
+    fn parse(args: &Value) -> Result<Self, ToolArgumentError> {
+        let mut input: Self = ToolArgumentError::decode(args)?;
+        input.slug = input.slug.trim().to_owned();
+        input.name = input.name.trim().to_owned();
+        input.description = input.description.trim().to_owned();
+        if !is_valid_skill_slug(&input.slug) {
+            return Err(ToolArgumentError::new("slug", "provide a valid skill slug"));
+        }
+        for (field, text, limit) in [
+            ("name", &input.name, 120),
+            ("description", &input.description, 500),
+        ] {
+            if text.is_empty() || text.chars().count() > limit {
+                return Err(ToolArgumentError::new(
+                    field,
+                    "provide nonempty text within the length limit",
+                ));
+            }
+        }
+        if input.body.is_empty() || input.body.len() > MAX_SKILL_FILE_BYTES {
+            return Err(ToolArgumentError::new(
+                "body",
+                "provide nonempty text within the file size limit",
+            ));
+        }
+        if input.references.len() > MAX_SKILL_REFERENCE_FILES {
+            return Err(ToolArgumentError::new(
+                "references",
+                "reduce the number of reference files",
+            ));
+        }
+        for (index, file) in input.references.iter_mut().enumerate() {
+            file.path = file.path.trim().to_owned();
+            if !is_safe_relative_reference_path(&file.path) {
+                return Err(ToolArgumentError::new(
+                    format!("references[{index}].path"),
+                    "provide a safe relative text file",
+                ));
+            }
+            if file.content.len() > MAX_SKILL_FILE_BYTES {
+                return Err(ToolArgumentError::new(
+                    format!("references[{index}].content"),
+                    "reduce the file size",
+                ));
+            }
+        }
+        Ok(input)
+    }
+}
+
+fn invalid_arguments(error: &ToolArgumentError) -> ExecutedSkillTool {
+    ExecutedSkillTool {
+        result: SkillToolResult {
+            text: error.to_string(),
+            is_error: true,
+            details: None,
+        },
+        activity_receipt: None,
+        tainted_output: false,
+    }
+}
+
+impl SkillsServiceState {
+    pub async fn execute_read_skill(&self, bot_id: &BotId, args: &Value) -> ExecutedSkillTool {
+        let input = match ReadSkillArguments::parse(args) {
+            Ok(input) => input,
+            Err(error) => return invalid_arguments(&error),
+        };
+        let slug = input.slug.as_str();
+        let reference_path = input.reference_path.as_deref();
+        let detail = match self.get_skill_detail(slug, Some(bot_id), None).await {
             Ok(Some(d)) => d,
             Ok(None) => {
                 return ExecutedSkillTool {
@@ -69,17 +156,7 @@ impl SkillsServiceState {
                 };
             }
         };
-        let Some(summary) = detail.summary.as_ref() else {
-            return ExecutedSkillTool {
-                result: SkillToolResult {
-                    text: format!("Skill \"{slug}\" was not found."),
-                    is_error: true,
-                    details: None,
-                },
-                activity_receipt: None,
-                tainted_output: false,
-            };
-        };
+        let summary = &detail.summary;
         if !summary.enabled || !summary.enabled_for_bot {
             return ExecutedSkillTool {
                 result: SkillToolResult {
@@ -127,37 +204,36 @@ impl SkillsServiceState {
             let wrapped = self
                 .runtime_events
                 .wrap_untrusted_content(raw_text, Some(&format!("skill:{}", summary.slug)));
-            if let (Some(bot_id), Some(skill_id)) =
-                (Self::bot_id(bot_id), Self::skill_id(&summary.id))
             {
+                let skill_id = summary.id.clone();
                 self.runtime_events
                     .on_event(SkillRuntimeEvent::UntrustedSkillRead {
-                        bot_id,
-                        skill_id,
+                        bot_id: bot_id.clone(),
+                        skill_id: skill_id.clone(),
                         slug: summary.slug.clone(),
                         taint_source: taint_source.clone(),
                     });
+                self.turn_taint_lineage.lock_unpoisoned().insert(
+                    bot_id.clone(),
+                    TurnTaintLineage {
+                        skill_id,
+                        version_id: summary.active_version_id.clone(),
+                        taint_source: Some(taint_source.clone()),
+                    },
+                );
             }
-            self.turn_taint_lineage.lock_unpoisoned().insert(
-                bot_id.to_owned(),
-                TurnTaintLineage {
-                    skill_id: summary.id.clone(),
-                    version_id: summary.active_version_id.clone(),
-                    taint_source: Some(taint_source.clone()),
-                },
-            );
             return ExecutedSkillTool {
                 result: SkillToolResult {
                     text: wrapped.wrapped,
                     is_error: false,
                     details: Some(serde_json::json!({
-                        "skillId": summary.id,
+                        "skillId": summary.id.as_str(),
                         "slug": summary.slug,
                         "target": target_label,
                         "tainted": true,
                         "taintSource": taint_source,
                         "nonce": wrapped.nonce,
-                        "versionId": summary.active_version_id,
+                        "versionId": summary.active_version_id.as_ref().map(SkillVersionId::as_str),
                         "references": ref_paths,
                     })),
                 },
@@ -183,12 +259,12 @@ impl SkillsServiceState {
                 text: format!("{}{ref_list}", raw_text.trim_end()),
                 is_error: false,
                 details: Some(serde_json::json!({
-                    "skillId": summary.id,
+                    "skillId": summary.id.as_str(),
                     "slug": summary.slug,
                     "target": target_label,
                     "tainted": false,
                     "sourceKind": summary.source_kind,
-                    "versionId": summary.active_version_id,
+                    "versionId": summary.active_version_id.as_ref().map(SkillVersionId::as_str),
                     "references": ref_paths,
                 })),
             },
@@ -198,44 +274,21 @@ impl SkillsServiceState {
     }
 
     /// Executes `save_skill` on the Bot brain path (after CapabilityGate approval if tainted).
-    pub fn execute_save_skill(
+    pub async fn execute_save_skill(
         &self,
-        bot_id: &str,
-        turn_id: &str,
+        bot_id: &BotId,
+        turn_id: &TurnId,
         tainted: bool,
         args: &Value,
     ) -> ExecutedSkillTool {
-        let slug = args
-            .get("slug")
-            .and_then(Value::as_str)
-            .map_or("", str::trim);
-        let name = args
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or("", str::trim);
-        let description = args
-            .get("description")
-            .and_then(Value::as_str)
-            .map_or("", str::trim);
-        let body = args.get("body").and_then(Value::as_str).unwrap_or("");
-        if !is_valid_skill_slug(slug)
-            || name.is_empty()
-            || name.chars().count() > 120
-            || description.is_empty()
-            || description.chars().count() > 500
-            || body.is_empty()
-            || body.len() > MAX_SKILL_FILE_BYTES
-        {
-            return ExecutedSkillTool {
-                result: SkillToolResult {
-                    text: "save_skill requires valid slug, name, description, and body.".to_owned(),
-                    is_error: true,
-                    details: None,
-                },
-                activity_receipt: None,
-                tainted_output: false,
-            };
-        }
+        let input = match SaveSkillArguments::parse(args) {
+            Ok(input) => input,
+            Err(error) => return invalid_arguments(&error),
+        };
+        let slug = input.slug.as_str();
+        let name = input.name.as_str();
+        let description = input.description.as_str();
+        let body = input.body.as_str();
         if is_official_skill_slug(slug) {
             return ExecutedSkillTool {
                 result: SkillToolResult {
@@ -250,49 +303,15 @@ impl SkillsServiceState {
             };
         }
 
-        let mut references = Vec::new();
-        if let Some(arr) = args.get("references").and_then(Value::as_array) {
-            if arr.len() > MAX_SKILL_REFERENCE_FILES {
-                return ExecutedSkillTool {
-                    result: SkillToolResult {
-                        text: format!(
-                            "Skill cannot have more than {MAX_SKILL_REFERENCE_FILES} reference files."
-                        ),
-                        is_error: true,
-                        details: None,
-                    },
-                    activity_receipt: None,
-                    tainted_output: false,
-                };
-            }
-            for item in arr {
-                let Some(path) = item.get("path").and_then(Value::as_str).map(str::trim) else {
-                    continue;
-                };
-                let Some(content) = item.get("content").and_then(Value::as_str) else {
-                    continue;
-                };
-                if !is_safe_relative_reference_path(path) || content.len() > MAX_SKILL_FILE_BYTES {
-                    return ExecutedSkillTool {
-                        result: SkillToolResult {
-                            text: format!("Invalid reference file \"{path}\"."),
-                            is_error: true,
-                            details: None,
-                        },
-                        activity_receipt: None,
-                        tainted_output: false,
-                    };
-                }
-                references.push(SkillReferenceFile {
-                    path: path.to_owned(),
-                    content: content.to_owned(),
-                    sha256: item
-                        .get("sha256")
-                        .and_then(Value::as_str)
-                        .map(ToOwned::to_owned),
-                });
-            }
-        }
+        let references = input
+            .references
+            .into_iter()
+            .map(|file| SkillReferenceFile {
+                path: file.path,
+                content: file.content,
+                sha256: file.sha256,
+            })
+            .collect();
 
         let lineage = if tainted {
             self.turn_taint_lineage
@@ -302,15 +321,11 @@ impl SkillsServiceState {
         } else {
             None
         };
-        let derived_from_skill_id = args
-            .get("derivedFromSkillId")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
+        let derived_from_skill_id = input
+            .derived_from_skill_id
             .or_else(|| lineage.as_ref().map(|l| l.skill_id.clone()));
-        let derived_from_version_id = args
-            .get("derivedFromVersionId")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
+        let derived_from_version_id = input
+            .derived_from_version_id
             .or_else(|| lineage.as_ref().and_then(|l| l.version_id.clone()));
         let taint_source = if tainted {
             lineage
@@ -321,44 +336,48 @@ impl SkillsServiceState {
             None
         };
 
-        let existing = self.store.get_skill_by_slug(slug).ok().flatten();
+        let existing = self.store.get_skill_by_slug(slug).await.ok().flatten();
         let is_tainted = tainted || existing.as_ref().is_some_and(|e| e.tainted);
         let now_ms = self.now_ms();
         let skill_markdown = format_skill_markdown(name, description, body, None);
 
-        let committed = match self.store.commit_skill_version_with_bindings(
-            CommitSkillVersionInput {
-                slug: slug.to_owned(),
-                name: name.to_owned(),
-                description: description.to_owned(),
-                user_authored_description: !is_tainted,
-                skill_markdown,
-                references,
-                source_kind: if is_tainted {
-                    "tainted_turn".to_owned()
-                } else {
-                    existing
-                        .as_ref()
-                        .map_or_else(|| "user".to_owned(), |e| e.source_kind.clone())
+        let committed = match self
+            .store
+            .commit_skill_version_with_bindings(
+                CommitSkillVersionInput {
+                    slug: slug.to_owned(),
+                    name: name.to_owned(),
+                    description: description.to_owned(),
+                    user_authored_description: !is_tainted,
+                    skill_markdown,
+                    references,
+                    source_kind: if is_tainted {
+                        "tainted_turn".to_owned()
+                    } else {
+                        existing
+                            .as_ref()
+                            .map_or_else(|| "user".to_owned(), |e| e.source_kind.clone())
+                    },
+                    tainted: is_tainted,
+                    taint_source: if is_tainted {
+                        taint_source
+                            .or_else(|| existing.as_ref().and_then(|e| e.taint_source.clone()))
+                            .or_else(|| Some("tainted_turn".to_owned()))
+                    } else {
+                        None
+                    },
+                    forked_from_official_slug: None,
+                    origin_turn_id: Some(turn_id.clone()),
+                    derived_from_skill_id,
+                    derived_from_version_id,
+                    created_by: "bot".to_owned(),
+                    enabled: None,
+                    now_ms,
                 },
-                tainted: is_tainted,
-                taint_source: if is_tainted {
-                    taint_source
-                        .or_else(|| existing.as_ref().and_then(|e| e.taint_source.clone()))
-                        .or_else(|| Some("tainted_turn".to_owned()))
-                } else {
-                    None
-                },
-                forked_from_official_slug: None,
-                origin_turn_id: Some(turn_id.to_owned()),
-                derived_from_skill_id,
-                derived_from_version_id,
-                created_by: "bot".to_owned(),
-                enabled: None,
-                now_ms,
-            },
-            &[(bot_id.to_owned(), "__SELF__".to_owned(), true)],
-        ) {
+                &[(bot_id.clone(), "__SELF__".to_owned(), true)],
+            )
+            .await
+        {
             Ok(res) => res,
             Err(err) => {
                 return ExecutedSkillTool {
@@ -373,26 +392,27 @@ impl SkillsServiceState {
             }
         };
 
-        let _ = self.sync_stored_skill_to_disk(&committed.skill);
-        if let (Some(bot_id), Some(skill_id)) =
-            (Self::bot_id(bot_id), Self::skill_id(&committed.skill.id))
+        let _ = self.sync_stored_skill_to_disk(&committed.skill).await;
         {
+            let version_id = committed.version.id.clone();
             self.runtime_events.on_event(SkillRuntimeEvent::SkillSaved {
-                bot_id,
-                skill_id,
+                bot_id: bot_id.clone(),
+                skill_id: committed.skill.id.clone(),
                 slug: committed.skill.slug.clone(),
-                version_id: committed.version.id.clone(),
+                version_id,
                 tainted: committed.skill.tainted,
             });
         }
         let bindings = self
             .store
             .list_bot_bindings(bot_id)
+            .await
             .ok()
             .map(|b| binding_map_for(&b));
         let versions = self
             .store
             .list_versions(&committed.skill.id)
+            .await
             .unwrap_or_default();
         let summary = to_stored_summary(&committed.skill, &versions, bindings.as_ref());
         let catalog_note = if summary.in_catalog {
@@ -422,9 +442,9 @@ impl SkillsServiceState {
                 ),
                 is_error: false,
                 details: Some(serde_json::json!({
-                    "skillId": summary.id,
+                    "skillId": summary.id.as_str(),
                     "slug": summary.slug,
-                    "versionId": committed.version.id,
+                    "versionId": committed.version.id.as_str(),
                     "versionNumber": committed.version.version_number,
                     "tainted": summary.tainted,
                     "inCatalog": summary.in_catalog,

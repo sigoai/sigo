@@ -7,7 +7,7 @@
 //   evidence <ID> [--blocked]                        Validate evidence format only (no gate check, no tracker writes)
 //   start    <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
 //                                                    Verify preconditions -> create/reuse worktree (or start on main) -> in_progress -> evidence template
-//   close    <ID> [--in-review | --blocked <reason>] [--dry-run] [--attachment <path>]...
+//   close    <ID> [--in-review [--defer-check] | --blocked <reason>] [--dry-run] [--attachment <path>]...
 //                                                    Verify commits/checks/evidence → check boxes → post comment → advance status → audit
 //   audit    <ID>                                    Read-only ticket audit with numbered follow-up actions
 //   land     <ID> [--branch <branch>]                Fast-forward merge ticket branch into main from primary checkout
@@ -44,7 +44,7 @@ const USAGE = `Usage:
   ticket show <ID> [--summary]
   ticket evidence <ID> [--blocked]
   ticket start <ID> [--here | --on-main] [--dry-run] [--board <Board>]...
-  ticket close <ID> [--in-review | --blocked <reason>] [--dry-run] [--attachment <path>]...
+  ticket close <ID> [--in-review [--defer-check] | --blocked <reason>] [--dry-run] [--attachment <path>]...
   ticket audit <ID>
   ticket land|cleanup <ID> [--branch <branch>]
   ticket pipeline plan <PARENT> [--resolved SIGO-N]...
@@ -61,7 +61,10 @@ const FLAGS = {
   show: { bool: ["--summary"], value: [] },
   evidence: { bool: ["--blocked"], value: [] },
   start: { bool: ["--here", "--on-main", "--dry-run"], value: ["--board"] },
-  close: { bool: ["--in-review", "--dry-run"], value: ["--blocked", "--attachment"] },
+  close: {
+    bool: ["--in-review", "--defer-check", "--dry-run"],
+    value: ["--blocked", "--attachment"],
+  },
   audit: { bool: [], value: [] },
   land: { bool: [], value: ["--branch"] },
   cleanup: { bool: [], value: ["--branch"] },
@@ -104,6 +107,9 @@ export function parseArgs(argv) {
   }
   if (flags.has("--in-review") && values.has("--blocked")) {
     return { error: `--in-review and --blocked are mutually exclusive\n${USAGE}` };
+  }
+  if (flags.has("--defer-check") && !flags.has("--in-review")) {
+    return { error: `--defer-check requires --in-review\n${USAGE}` };
   }
   return { command, id: positional[0], flags, values, boards, attachments };
 }
@@ -241,7 +247,7 @@ export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, e
           })}\n`,
         );
         warn(
-          "Next: implement (iterate with pnpm check:affected), run pnpm check and targeted verification, commit, and fill .scratch/ticket/<ID>/evidence.md; then run `close` when every acceptance criterion is verified, or `close --in-review` when manual checks remain.\n",
+          "Next: implement, run targeted checks, commit, and fill .scratch/ticket/<ID>/evidence.md. Use `close --in-review` for pending checks or `close` with passing evidence and a matching check record or green ci-ok.\n",
         );
         return 0;
       case "close": {
@@ -249,6 +255,7 @@ export function main(argv, { cwd = process.cwd(), tracker, harnessStatus, out, e
           cwd,
           tracker: trackerOf(),
           inReview: args.flags.has("--in-review"),
+          deferCheck: args.flags.has("--defer-check"),
           blocked: args.values.get("--blocked") ?? null,
           attachments: args.attachments,
         });

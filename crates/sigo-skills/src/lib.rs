@@ -10,6 +10,7 @@ mod error;
 mod files;
 mod model;
 mod official;
+mod records;
 mod service;
 mod store;
 
@@ -30,7 +31,7 @@ pub const fn schema_plan() -> sigo_store::SchemaPlan {
 /// Runtime migration bridge: exports one Bot's skill bindings from `bots.sqlite`.
 pub fn export_migration_bindings(
     conn: &rusqlite::Connection,
-    bot_id: &str,
+    bot_id: &sigo_types::id::BotId,
 ) -> Result<Vec<(String, bool)>, SkillError> {
     store::export_bot_bindings(conn, bot_id).map_err(SkillError::from)
 }
@@ -38,7 +39,7 @@ pub fn export_migration_bindings(
 /// Runtime migration bridge: imports one Bot's skill bindings inside an atomic transaction.
 pub fn import_migration_bindings(
     conn: &rusqlite::Connection,
-    bot_id: &str,
+    bot_id: &sigo_types::id::BotId,
     bindings: &[(String, bool)],
     now_ms: i64,
 ) -> Result<u32, SkillError> {

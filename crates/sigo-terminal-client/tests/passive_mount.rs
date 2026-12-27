@@ -1,12 +1,11 @@
 //! Mounting and becoming visible are passive: only the user's attention takes control (ADR-0016,
 //! ADR-0095, SIGO-1159). Asserts the records a pane sends on a fake records stream.
 
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, TerminalId};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_environment_client::{
-    BoxFuture, EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
-};
+use sigo_environment_client::{EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority};
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION,
     TakeResult, TerminalGrid, UpstreamRecord, encode_downstream,
@@ -15,6 +14,7 @@ use sigo_terminal_client::{
     GridSize, KeyMods, MouseAction, MouseButton, MouseInput, PendingTextSubmission,
     TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{Mutex, mpsc};
 
 struct FakeStream {
@@ -106,11 +106,11 @@ async fn open(grid: Option<GridSize>, visible: bool) -> (TerminalSession, Arc<Te
     let (stream, host) = Host::open();
     let session = TerminalSession::from_streams(stream, None).await.unwrap();
     let address = TerminalAddress {
-        environment_id: String::from("env-1"),
-        core_id: String::from("core-1"),
-        terminal_id: String::from("t7"),
+        environment_id: EnvironmentId::from_static("env-1"),
+        core_id: CoreId::from_static("core-1"),
+        terminal_id: TerminalId::from_static("t7"),
     };
-    let mut config = TerminalPaneConfig::new("pane-0", address, grid);
+    let mut config = TerminalPaneConfig::new(PaneId::from_static("pane-0"), address, grid);
     config.visible = visible;
     let pane = session
         .mount_pane(config, TerminalStreamPriority::Interactive)
@@ -186,7 +186,9 @@ async fn a_pane_without_a_measured_grid_does_not_mount() {
 #[tokio::test]
 async fn a_pane_that_closed_before_it_was_measured_never_mounts() {
     let (session, pane, mut host) = open(None, true).await;
-    session.unmount_pane("pane-0").unwrap();
+    session
+        .unmount_pane(&PaneId::from_static("pane-0"))
+        .unwrap();
     pane.resize(90, 28, 16, 34);
     assert_eq!(host.sent().await, Vec::new());
     session.shutdown().await;

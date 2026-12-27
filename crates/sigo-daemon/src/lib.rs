@@ -1,42 +1,32 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
 mod access_ports;
-mod account_link;
-mod attempt_terminals;
-mod clock;
+mod attempt_terminals_rpc;
+#[cfg(test)]
 mod cloud_host;
-mod computer;
 mod conversations_port;
-mod core_manage;
-mod core_probe;
 mod daemon;
 mod drain;
-mod environment_service;
-mod explainer_follow_ups;
-mod explainer_native;
-mod explainer_outbox;
 mod files_wiring;
 mod foreground;
 mod handoff;
 mod inbox_wiring;
-mod live_preview;
 mod notifications_wiring;
 mod peer;
 mod peer_environment_wiring;
-mod relay_link;
+mod relay;
+#[cfg(test)]
 mod relay_responder;
 mod rpc_auth;
 mod rpc_router;
 mod rpc_server;
-mod runtime_bot_push;
-mod runtime_supervisor;
 mod session_prompts;
-mod snapshot_key_rotation;
-mod source_comparison_rpc;
+#[cfg(test)]
+mod snapshot_key_rotation_tests;
 mod streams;
+mod supervision;
 #[cfg(test)]
 mod test_support;
-mod workbench;
 mod workbench_wiring;
 mod workspace_replica_wiring;
 
@@ -57,21 +47,28 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
 /// Every module that the Host daemon can report as degraded by itself. Clients have a name for each
 /// of them; `sigo`'s `module_names` test compares the lists.
 pub fn supervised_modules() -> Vec<&'static str> {
-    ["core", "relay", runtime_supervisor::RUNTIME_MODULE_NAME]
-        .into_iter()
-        .chain(daemon::owned_stores().map(|store| store.module))
-        .chain(
-            daemon::SUPERVISED_NON_CORE_STORES
-                .iter()
-                .map(|&(module, _)| module),
-        )
-        .collect()
+    [
+        "core",
+        "relay",
+        sigo_runtime_supervisor::RUNTIME_MODULE_NAME,
+    ]
+    .into_iter()
+    .chain(daemon::owned_stores().map(|store| store.module))
+    .chain(
+        daemon::SUPERVISED_NON_CORE_STORES
+            .iter()
+            .map(|&(module, _)| module),
+    )
+    .collect()
 }
 
-pub use core_probe::CoreConfig;
+pub use sigo_environment::CoreConfig;
+
+#[cfg(test)]
+mod core_management_tests;
 pub use daemon::{
     DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
-    RestartError, RunningDaemon, start_daemon, start_daemon_speaking,
+    RestartError, RestartReceipt, RunningDaemon, start_daemon, start_daemon_speaking,
 };
 pub use drain::{DrainConfig, DrainDeadline};
 pub use foreground::{
@@ -104,16 +101,12 @@ mod tests {
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
-    use crate::core_probe::CoreConfig;
     use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon, start_daemon_speaking};
     use crate::peer::PeerCredentials;
-    use crate::relay_link::RelayState;
     use crate::relay_responder::serve_mux_session;
-    use crate::rpc_router::DaemonRouter;
-    use crate::rpc_router::DaemonWiring;
-    use sigo_host_core::{
-        LocalClientError, LocalDaemonClient, SupervisionRegistry, ensure_private_socket_dir,
-    };
+    use sigo_daemon_client::{LocalClientError, LocalDaemonClient, LocalHost};
+    use sigo_environment::CoreConfig;
+    use sigo_host_state::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -141,6 +134,7 @@ mod tests {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await;
 
@@ -157,14 +151,21 @@ mod tests {
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
             .await
             .unwrap();
-        let hello = client
-            .hello(
-                "0.1.0",
-                vec!["diagnostics".to_owned()],
-                Duration::from_secs(2),
-            )
-            .await
-            .unwrap();
+        let hello =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .hello(
+                    &HelloRequest {
+                        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                        app_version: "0.1.0".to_owned(),
+                        features: vec!["diagnostics".to_owned()],
+                    },
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         let elapsed = started.elapsed();
 
         assert_eq!(
@@ -183,11 +184,62 @@ mod tests {
             "start->hello took {elapsed:?}"
         );
 
-        let status = client.status(Duration::from_secs(2)).await.unwrap();
+        let status =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .status(
+                    &StatusRequest {},
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(status.link_state, "not_linked");
         assert_eq!(status.workbench_origin, "");
 
-        let diag = client.diagnostics(Duration::from_secs(2)).await.unwrap();
+        assert!(LocalHost::account_link(&state).await.is_none());
+        let service = sigo_service_client::ServiceOrigin::parse("https://api.sigo.test").unwrap();
+        let account = "acct-1".parse().unwrap();
+        let origin = LocalHost::reported_environment_origin(&state, &service, &account)
+            .await
+            .unwrap();
+        let timeout = Duration::from_secs(2);
+        assert_eq!(
+            origin,
+            client
+                .reported_environment_origin(&service, &account, timeout)
+                .await
+                .unwrap()
+        );
+        let other = sigo_service_client::ServiceOrigin::parse("https://other.sigo.test").unwrap();
+        assert_ne!(
+            origin,
+            client
+                .reported_environment_origin(&other, &account, timeout)
+                .await
+                .unwrap()
+        );
+        assert_ne!(
+            origin,
+            client
+                .reported_environment_origin(&service, &"acct-2".parse().unwrap(), timeout)
+                .await
+                .unwrap()
+        );
+        assert!(LocalHost::account_link(&state).await.is_none());
+
+        let diag =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .diagnostics(
+                    &sigo_protocol::environment::v1::DiagnosticsRequest {},
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
         assert_eq!(
             diag.core.unwrap().state,
             sigo_protocol::environment::v1::CoreHealthState::Unreachable as i32
@@ -220,6 +272,7 @@ mod tests {
                 handoff_path: None,
                 inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
                 replica_credential_reader: None,
+                remote_updater: None,
             },
             &[1],
         )
@@ -254,7 +307,16 @@ mod tests {
                 if domain_code == codes::UPDATE_DAEMON
         ));
         // The refusal ends no session: other calls need no hello.
-        client.status(Duration::from_secs(2)).await.unwrap();
+        sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+            .status(
+                &StatusRequest {},
+                RpcCallOptions {
+                    deadline_ms: 2_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
         assert_eq!(hello(&[1]).await.unwrap().protocol_version, 1);
 
         client.close();
@@ -280,6 +342,7 @@ mod tests {
             handoff_path: None,
             inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await
         else {
@@ -289,10 +352,21 @@ mod tests {
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))
             .await
             .unwrap();
-        let hello = client
-            .hello("0.1.0", vec![], Duration::from_secs(2))
-            .await
-            .unwrap();
+        let hello =
+            sigo_protocol::environment::v1::EnvironmentServiceClient::new(client.rpc().clone())
+                .hello(
+                    &HelloRequest {
+                        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+                        app_version: "0.1.0".to_owned(),
+                        features: vec![],
+                    },
+                    RpcCallOptions {
+                        deadline_ms: 2_000,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
 
         let degraded = hello
             .degraded
@@ -332,70 +406,15 @@ mod tests {
                 sockets: vec![],
             },
         );
-        let access = crate::access_ports::daemon_access(state.clone());
-        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
-            "env-test".to_owned(),
+        let router = Arc::new(crate::test_support::test_router(
             &state,
+            &"env-test".parse().unwrap(),
             &streams,
             SupervisionRegistry::new(),
-            sigo_inbox::DEFAULT_SNOOZE_MS,
-            access.clone(),
-            tokio::sync::watch::channel(false).1,
-            tokio_util::task::TaskTracker::new(),
-        );
-        let agents = inbox_stack.agents;
-        let inbox = inbox_stack.inbox;
-        let notifications = inbox_stack.notifications;
-        let operation_approvals = inbox_stack.operation_approvals;
-        let wb_config = crate::workbench_wiring::workbench_config(
-            &state,
-            &streams,
-            &agents,
-            tokio_util::task::TaskTracker::new(),
+            &[],
             false,
-        );
-        let (layout, terminal_directory, worktree) =
-            crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonWiring {
-            state_dir: state.clone(),
-            app_version: "0.1.0".to_owned(),
-            host: "cli".to_owned(),
-            pid: 1,
-            started_at_ms: 1000,
-            protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
-            features: vec![],
-            workbench_origin: "http://127.0.0.1:1".to_owned(),
-            relay_state: RelayState::new(),
-            supervision: SupervisionRegistry::new(),
-            access,
-            files: crate::files_wiring::new_files_manager(
-                &streams,
-                &agents,
-                "env-test",
-                tokio_util::task::TaskTracker::new(),
-            ),
-            streams,
-            agents,
-            inbox,
-            operation_approvals,
-            notifications,
-            layout,
-            terminal_directory,
-            worktree,
-            workspace_replica: crate::new_workspace_replica_manager(&state, None),
-            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
-                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
-                    state.clone(),
-                    "env-test".to_owned(),
-                ),
-                SupervisionRegistry::new(),
-            ),
-            restart_tx: None,
-            allow_remote_writes: false,
-            claude_home: sigo_conversations::resolve_claude_home(),
-            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
-            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
-        });
+            None,
+        ));
 
         let foreign_peer = PeerCredentials {
             uid: 999_999,
@@ -408,7 +427,7 @@ mod tests {
         let (_disconnect_tx, disconnect_rx) = tokio::sync::watch::channel(false);
         let dispatch = tokio::spawn(serve_mux_session(
             server_session,
-            DaemonRouter::new(&rpc_state),
+            router,
             foreign_peer,
             disconnect_rx,
         ));

@@ -11,11 +11,13 @@ use sigo_environment_client::{
     BackoffConfig, BotInboxInfo, BotsStreamPort, CallError, EnvironmentClient,
     EnvironmentClientError, InboxStreamEvent, InboxStreamPort, jitter_seed,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
+use sigo_types::id::EnvironmentId;
 use tokio::sync::Notify;
 
 use crate::error::ShellClientError;
-use crate::ports::{BoxFuture, ShellInboxStreamPort};
+use crate::ports::ShellInboxStreamPort;
 use crate::projection::WorkbenchProjection;
 
 /// Why a feature of an online Computer is unavailable, by who can end it.
@@ -33,9 +35,9 @@ pub enum FeatureProblem {
 
 impl FeatureProblem {
     fn of(error: &CallError) -> Self {
-        if error.domain_code.as_deref() == Some(codes::STORE_MIGRATION_DRIFT) {
+        if error.domain_code() == Some(codes::STORE_MIGRATION_DRIFT) {
             Self::NeedsFix
-        } else if error.kind == ErrorKind::Unimplemented {
+        } else if error.domain.kind == ErrorKind::Unimplemented {
             Self::NeedsUpdate
         } else {
             Self::Failing
@@ -115,7 +117,7 @@ impl WorkbenchProjection {
     /// is lost; `retry` ends the pause between two tries.
     pub async fn watch_bots(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
@@ -126,7 +128,7 @@ impl WorkbenchProjection {
     /// Follows the agents of a connected Computer, like [`Self::watch_bots`].
     pub async fn watch_inbox(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
     ) -> EnvironmentClientError {
@@ -136,7 +138,7 @@ impl WorkbenchProjection {
 
     async fn watch_feature(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         feature: Feature,
         port: &dyn ShellFeaturesPort,
         retry: &Notify,
@@ -178,7 +180,7 @@ impl WorkbenchProjection {
 
     async fn follow_bots(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         worked: &mut bool,
     ) -> Result<(), EnvironmentClientError> {
@@ -207,7 +209,7 @@ impl WorkbenchProjection {
 
     async fn follow_inbox(
         &self,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         port: &dyn ShellFeaturesPort,
         worked: &mut bool,
     ) -> Result<(), EnvironmentClientError> {
@@ -229,7 +231,7 @@ impl WorkbenchProjection {
 struct WorkingStream<'a> {
     stream: Box<dyn InboxStreamPort>,
     projection: &'a WorkbenchProjection,
-    environment_id: &'a str,
+    environment_id: &'a EnvironmentId,
     worked: &'a mut bool,
 }
 

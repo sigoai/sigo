@@ -4,10 +4,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
-use sigo_host_core::{
-    ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState, daemon_registration,
-    install_service, query_service_status, read_service_logs, restart_service, start_service,
-    stop_service, uninstall_service,
+use sigo_os_service::{
+    ServiceController, ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState,
+    daemon_registration, query_service_status, read_service_logs,
 };
 use sigo_store::HolderRecord;
 use sigo_workspace_replica::StoredReplicaCredential;
@@ -18,7 +17,6 @@ use crate::failure::{FailureContext, daemon_service_failure};
 use crate::local_state::{cli_state_dir, format_iso_utc_ms, read_environment_id_if_exists};
 use crate::open_place::{OpenFlags, Place, open_place};
 use crate::output::{CliError, OutputWriter};
-use crate::terminal::build_current_thread_runtime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonServiceAction {
@@ -56,15 +54,24 @@ struct DaemonLogsRecord<'a> {
 /// Builds the lazy replica credential reader injected into the foreground Host daemon.
 pub fn replica_credential_reader(
     state_dir: &Path,
-) -> impl Fn(&str) -> Option<StoredReplicaCredential> + Send + Sync + 'static {
+) -> impl Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>>
++ Send
++ Sync
++ 'static {
     let state_dir = state_dir.to_path_buf();
     move |service| {
-        let store = AccountCredentialStore::open(&state_dir, service);
-        let saved = store.read().ok()??;
-        Some(StoredReplicaCredential {
-            receipt_id: saved.receipt_id().to_owned(),
-            bearer: saved.bearer,
-            account_id: saved.account_id,
+        let state_dir = state_dir.clone();
+        let service = service.to_owned();
+        Box::pin(async move {
+            let saved =
+                AccountCredentialStore::run(&state_dir, &service, AccountCredentialStore::read)
+                    .await
+                    .ok()??;
+            Some(StoredReplicaCredential {
+                receipt_id: saved.receipt_id(),
+                bearer: saved.bearer,
+                account_id: saved.account_id,
+            })
         })
     }
 }
@@ -87,15 +94,16 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
         Err(err) => return emit_service_error(&err, output),
     };
 
+    let service = ServiceController::new(&reg, sigo_store::acquire_registration_lock);
     let (status, removed_legacy) = match action {
-        DaemonServiceAction::Install => match install_service(&reg) {
+        DaemonServiceAction::Install => match service.install() {
             Ok(outcome) => (Ok(outcome.status), outcome.removed_legacy_services),
             Err(err) => (Err(err), Vec::new()),
         },
-        DaemonServiceAction::Uninstall => (uninstall_service(&reg), Vec::new()),
-        DaemonServiceAction::Start => (start_service(&reg), Vec::new()),
-        DaemonServiceAction::Stop => (stop_service(&reg), Vec::new()),
-        DaemonServiceAction::Restart => (restart_service(&reg), Vec::new()),
+        DaemonServiceAction::Uninstall => (service.uninstall(), Vec::new()),
+        DaemonServiceAction::Start => (service.start(), Vec::new()),
+        DaemonServiceAction::Stop => (service.stop(), Vec::new()),
+        DaemonServiceAction::Restart => (service.restart(), Vec::new()),
         DaemonServiceAction::Status => (query_service_status(&reg), Vec::new()),
         DaemonServiceAction::Logs => return print_service_logs(&reg, output),
     };
@@ -167,16 +175,14 @@ fn emit_service_error(err: &ServiceError, output: &mut OutputWriter<'_>) -> Exit
 }
 
 /// Runs `sigo open [--web] [--print]`.
-pub fn run_open(flags: OpenFlags, output: &mut OutputWriter<'_>) -> ExitCode {
+pub async fn run_open(flags: OpenFlags, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
-    let place = read_environment_id_if_exists(&state_dir).map_or(Place::Home, |environment_id| {
-        Place::Computer { environment_id }
-    });
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-    match rt.block_on(open_place(&place, &state_dir, None, flags)) {
+    let place = read_environment_id_if_exists(&state_dir)
+        .await
+        .map_or(Place::Home, |environment_id| Place::Computer {
+            environment_id,
+        });
+    match open_place(&place, &state_dir, None, flags).await {
         Ok(opened) => {
             opened.report(output);
             ExitCode::Success

@@ -25,7 +25,7 @@ export interface TabStripActions extends LendActions {
 
 export const nativeTabStripActions: TabStripActions = {
   ...nativeLendActions,
-  dispatch: (intent) => SigoLayout.dispatch(JSON.stringify(intent)),
+  dispatch: (intent) => SigoLayout.dispatch(intent),
   toggleScratch: () => SigoScratch.toggle(),
   agentAvailability: () => SigoLayout.agentAvailability(),
   markAgent: nativeSidebarActions.markAgent,

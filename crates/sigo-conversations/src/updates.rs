@@ -3,10 +3,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use prost::Message as _;
-use sigo_protocol::chat::v1::{
-    ChatChanged, ChatFull, ChatRow, ChatStatus, chat_service_watch_response::Update,
-};
+use crate::chat::{ChatChanged, ChatFull, ChatRow, ChatStatus};
+use sigo_types::id::{ChatRowId, CliSessionId};
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Update {
+    Full(ChatFull),
+    Changed(ChatChanged),
+}
 
 /// Fewer rows go out at once when they are long, because a phone reads them over the relay.
 pub(crate) const LARGEST_UPDATE: usize = 1024 * 1024;
@@ -16,7 +20,7 @@ pub(crate) const LARGEST_UPDATE: usize = 1024 * 1024;
 pub(crate) struct Snapshot {
     pub agent: String,
     pub agent_name: String,
-    pub conversation: String,
+    pub conversation: Option<CliSessionId>,
     /// Rows went away since another epoch.
     pub epoch: u64,
     pub rows: Arc<Vec<ChatRow>>,
@@ -30,7 +34,7 @@ pub(crate) struct Follower {
     rows: usize,
     seen: Option<(Arc<Snapshot>, bool)>,
     /// The first row it was given.
-    first: Option<String>,
+    first: Option<ChatRowId>,
 }
 
 impl Follower {
@@ -66,7 +70,7 @@ impl Follower {
             .rev()
             .take(self.rows)
             .take_while(|row| {
-                size += row.encoded_len();
+                size += crate::proto::row_bytes(row);
                 size <= LARGEST_UPDATE
             })
             .count();
@@ -80,7 +84,7 @@ impl Follower {
             conversation: now.conversation.clone(),
             older: now.older || from > 0,
             rows,
-            status: Some(now.status.clone()),
+            status: now.status.clone(),
             may_type,
         })
     }
@@ -128,19 +132,21 @@ impl Follower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sigo_protocol::chat::v1::{ChatReply, chat_row::Kind};
+    use crate::chat::{ChatReply, Kind};
 
     fn snapshot(rows: &[(&str, &str)]) -> Arc<Snapshot> {
         Arc::new(Snapshot {
-            conversation: "c1".to_owned(),
+            conversation: Some("c1".parse().unwrap()),
             rows: Arc::new(
                 rows.iter()
                     .map(|(id, text)| ChatRow {
-                        id: (*id).to_owned(),
-                        kind: Some(Kind::Reply(ChatReply {
+                        id: id.parse().unwrap(),
+                        kind: Kind::Reply(ChatReply {
                             text: (*text).to_owned(),
-                        })),
-                        ..Default::default()
+                        }),
+                        at: 0,
+                        end: None,
+                        opens: false,
                     })
                     .collect(),
             ),

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::Connection;
-use sigo_host_core::git_support::{
+use sigo_git::{
     GitReadScope, GitRunOutcome, run_readonly_git_full, run_scoped_readonly_git, run_worktree_git,
 };
 use sigo_types::id::TaskId;
@@ -51,8 +51,10 @@ pub(super) async fn clean_up(
     task: &TaskId,
     stopped: &BotTerminal,
 ) -> Result<(), AttemptsError> {
-    let (this, id, last) = (attempts.clone(), task.clone(), stopped.clone());
-    let worktrees = tokio::task::spawn_blocking(move || to_remove(&this, &id, &last)).await??;
+    let (id, last) = (task.clone(), stopped.clone());
+    let worktrees = attempts
+        .snapshot(move |this, conn| to_remove(this, conn, &id, &last))
+        .await?;
     for worktree in worktrees {
         if !was_made_by_sigo(state_dir, &worktree.directory) || !worktree.directory.exists() {
             continue;
@@ -152,73 +154,70 @@ pub(crate) fn others_work_in(
 
 fn to_remove(
     attempts: &Attempts,
+    conn: &Connection,
     task: &TaskId,
     stopped: &BotTerminal,
 ) -> Result<Vec<Worktree>, AttemptsError> {
-    attempts.snapshot(|conn| {
-        let (work, records) = attempts.read_in(conn, task)?;
-        let TaskOutcome::Accepted(accepted) = work.outcome else {
-            return Ok(Vec::new());
-        };
-        // An agent that may still run writes in its Worktree. Its own stop comes back here.
-        let others_run = Rows { conn, task }
-            .effects()?
-            .iter()
-            .any(|(_, effect)| matches!(effect, AttemptEffect::StopTerminal(it) if it != stopped));
-        if others_run {
-            return Ok(Vec::new());
-        }
-        let accepted = work
-            .revisions
-            .iter()
-            .find(|revision| revision.number == accepted)
-            .and_then(|revision| work.attempt(&revision.attempt));
-        let accepted_in = match accepted.map(|attempt| &attempt.terminal) {
-            Some(AttemptTerminal::Bot(it)) => Attempts::launch_directory(conn, it.label())?,
-            _ => None,
-        };
-        let accepted_end = match accepted {
-            Some(attempt) => match Attempts::evidence_in(conn, &attempt.id)? {
-                Some(evidence) => match evidence.changes {
-                    Changes::Captured(changes) => Some(changes.end),
-                    _ => None,
-                },
-                None => None,
+    let (work, records) = attempts.read_in(conn, task)?;
+    let TaskOutcome::Accepted(accepted) = work.outcome else {
+        return Ok(Vec::new());
+    };
+    // An agent that may still run writes in its Worktree. Its own stop comes back here.
+    let others_run = Rows { conn, task }
+        .effects()?
+        .iter()
+        .any(|(_, effect)| matches!(effect, AttemptEffect::StopTerminal(it) if it != stopped));
+    if others_run {
+        return Ok(Vec::new());
+    }
+    let accepted = work
+        .revisions
+        .iter()
+        .find(|revision| revision.number == accepted)
+        .and_then(|revision| work.attempt(&revision.attempt));
+    let accepted_in = match accepted.map(|attempt| &attempt.terminal) {
+        Some(AttemptTerminal::Bot(it)) => Attempts::launch_directory(conn, it.label())?,
+        _ => None,
+    };
+    let accepted_end = match accepted {
+        Some(attempt) => match Attempts::evidence_in(conn, &attempt.id)? {
+            Some(evidence) => match evidence.changes {
+                Changes::Captured(changes) => Some(changes.end),
+                _ => None,
             },
             None => None,
+        },
+        None => None,
+    };
+    let mut worktrees: Vec<Worktree> = Vec::new();
+    for record in records {
+        let Some(directory) = Attempts::launch_directory(conn, &record.id)? else {
+            continue;
         };
-        let mut worktrees: Vec<Worktree> = Vec::new();
-        for record in records {
-            let Some(directory) = Attempts::launch_directory(conn, &record.id)? else {
-                continue;
-            };
-            let start = match (&record.directory, Attempts::baseline_in(conn, &record.id)?) {
-                (Some(WorkDirectory::NewWorktree { .. }), Some(Baseline::Taken(start))) => {
-                    Some(start)
-                }
-                _ => None,
-            };
-            if let Some(known) = worktrees.iter_mut().find(|it| it.directory == directory) {
-                known.attempt = record.id;
-                continue;
-            }
-            // Another Task made it, and its owner has not decided about it.
-            if others_work_in(attempts, conn, task, &directory)?
-                || Attempts::is_kept_for_another(conn, task, &directory)?
-            {
-                continue;
-            }
-            worktrees.push(Worktree {
-                attempt: record.id,
-                accepted: accepted_end
-                    .clone()
-                    .filter(|_| accepted_in.as_ref() == Some(&directory)),
-                directory,
-                start,
-            });
+        let start = match (&record.directory, Attempts::baseline_in(conn, &record.id)?) {
+            (Some(WorkDirectory::NewWorktree { .. }), Some(Baseline::Taken(start))) => Some(start),
+            _ => None,
+        };
+        if let Some(known) = worktrees.iter_mut().find(|it| it.directory == directory) {
+            known.attempt = record.id;
+            continue;
         }
-        Ok(worktrees)
-    })
+        // Another Task made it, and its owner has not decided about it.
+        if others_work_in(attempts, conn, task, &directory)?
+            || Attempts::is_kept_for_another(conn, task, &directory)?
+        {
+            continue;
+        }
+        worktrees.push(Worktree {
+            attempt: record.id,
+            accepted: accepted_end
+                .clone()
+                .filter(|_| accepted_in.as_ref() == Some(&directory)),
+            directory,
+            start,
+        });
+    }
+    Ok(worktrees)
 }
 
 /// Whether `directory`, by its real path, is one that [`super::worktree`] makes. It may be gone.
@@ -266,7 +265,7 @@ fn content_token(directory: &Path, now: &Snapshot) -> Option<String> {
         let written = file.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         let _ = writeln!(content, "{path}\0{}\0{}", file.len(), written.as_nanos());
     }
-    Some(sigo_host_core::sha256_hex(content.as_bytes()))
+    Some(sigo_platform::digest::sha256_hex(content.as_bytes()))
 }
 
 /// What becomes of a Worktree after its Task was accepted.
@@ -373,29 +372,23 @@ async fn kept(worktree: Worktree, seen: Seen, reason: String) -> KeptWorktree {
 }
 
 async fn store_kept(attempts: &Attempts, kept: KeptWorktree) -> Result<(), AttemptsError> {
-    let this = attempts.clone();
-    tokio::task::spawn_blocking(move || {
-        this.store(move |_, tx, now_ms| Attempts::keep_worktree(tx, &kept, now_ms))
-    })
-    .await?
+    attempts
+        .store(move |_, tx, now_ms| Attempts::keep_worktree(tx, &kept, now_ms))
+        .await
 }
 
 async fn store_result(attempts: &Attempts, worktree: Worktree) -> Result<(), AttemptsError> {
-    let this = attempts.clone();
-    tokio::task::spawn_blocking(move || {
-        this.store(move |_, tx, now_ms| {
+    attempts
+        .store(move |_, tx, now_ms| {
             Attempts::name_result(tx, &worktree.attempt, &worktree.directory, now_ms)
         })
-    })
-    .await?
+        .await
 }
 
 async fn forget(attempts: &Attempts, attempt: AttemptId) -> Result<(), AttemptsError> {
-    let this = attempts.clone();
-    tokio::task::spawn_blocking(move || {
-        this.store(move |_, tx, _| Attempts::forget_worktree(tx, &attempt))
-    })
-    .await?
+    attempts
+        .store(move |_, tx, _| Attempts::forget_worktree(tx, &attempt))
+        .await
 }
 
 #[derive(Debug, Error)]

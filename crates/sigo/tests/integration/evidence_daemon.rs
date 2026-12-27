@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use serde_json::{Value, json};
-use sigo_host_core::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, ChecklistCheck, ChecklistFinding,
     LocalTaskState, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
@@ -51,7 +51,7 @@ async fn refusal(brain: &Script, count: usize) -> String {
     text_of(&called)
 }
 
-async fn patch(local: &LocalDaemonClient, task: &str, attempt: &str, path: &str) -> String {
+async fn patch(local: &CliDaemonClient, task: &str, attempt: &str, path: &str) -> String {
     let request = ReadDeliveryChangeRequest {
         task_id: task.to_owned(),
         attempt_id: attempt.to_owned(),

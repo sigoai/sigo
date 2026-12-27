@@ -78,7 +78,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
 
   const tabs = computed(() => fileViewTabs(file()));
   const viewMode = computed<FileViewMode>(
-    () => chosenMode() ?? (file().isMarkdown ? "preview" : "file"),
+    () => chosenMode() ?? (file().views.isMarkdown ? "preview" : "file"),
   );
 
   return (
@@ -100,7 +100,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
         <View class="flex-row items-center gap-2 shrink-0">
           {tabs().length > 0 ? (
             <View class="flex-row items-center gap-1.5">
-              {file().hasDiff ? (
+              {file().views.hasDiff ? (
                 <>
                   <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
                     {`+${file().added}`}

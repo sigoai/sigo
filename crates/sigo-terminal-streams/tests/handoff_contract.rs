@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use sigo_records::records::TerminalGrid;
 use sigo_terminal_streams::{
     HANDOFF_FORMAT_VERSION, HandoffControl, HandoffController, HandoffCore, HandoffCredit,
-    HandoffDevice, HandoffEnvelope, HandoffGridError, HandoffSizeEvent, HandoffStream, SizeEvent,
-    take_handoff_file, write_handoff_file,
+    HandoffDevice, HandoffEnvelope, HandoffGridError, HandoffSizeEvent, HandoffStream,
+    HandoffStreamExt, SizeEvent, take_handoff_file, write_handoff_file,
 };
 
 fn temp_dir(prefix: &str) -> PathBuf {

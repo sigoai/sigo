@@ -28,10 +28,7 @@ pub fn step(
     event: TurnEvent,
     now: UnixMs,
 ) -> Result<(TurnSnapshot, Vec<TurnEffect>), TurnError> {
-    let effects = decide::decide(&state, event, now.0)?;
-    let mut next: BotDurableState = state;
-    for effect in &effects {
-        apply_effect(&mut next, effect);
-    }
+    let mut next = state;
+    let effects = decide::decide(&mut next, event, now.0)?;
     Ok((next, effects))
 }

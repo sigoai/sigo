@@ -15,7 +15,31 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::{NSError, NSNotification, NSNotificationCenter};
 
-use crate::login_item::{LoginItemError, LoginItemStatus};
+use sigo_desktop_supervisor::login_item::{LoginItemError, LoginItemPort, LoginItemStatus};
+
+/// The login item of the installed app.
+pub(crate) struct SystemLoginItem;
+
+impl LoginItemPort for SystemLoginItem {
+    fn status(&self) -> LoginItemStatus {
+        status()
+    }
+
+    fn set(&self, enabled: bool) -> Result<(), LoginItemError> {
+        set(enabled)
+    }
+
+    fn open_system_settings(&self) {
+        open_system_settings();
+    }
+
+    fn remove_legacy_item(&self) -> Result<u32, LoginItemError> {
+        if !in_app_bundle() {
+            return Err(LoginItemError::NotInAppBundle);
+        }
+        crate::appkit::login_item_legacy::remove_system_events_item()
+    }
+}
 
 // `SMAppServiceStatus` (`SMAppService.h`).
 const SM_NOT_REGISTERED: isize = 0;

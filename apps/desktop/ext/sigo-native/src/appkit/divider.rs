@@ -7,6 +7,7 @@
 //! directly to flat-stage `NSView` frames, and presented inside one main-thread `CATransaction`
 //! (`presentsWithTransaction = YES`); layout persistence and PTY presize commit once on `mouseUp:`.
 
+use sigo_types::id::SplitId;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -27,7 +28,7 @@ use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use sigo_layout_client::StageSize;
 
 use crate::appkit::pane::resize_tx;
-use crate::layout::NativeDividerDrag;
+use crate::appkit::ports::{DividerDrag, Registration};
 
 /// Registered NSH native component tag consumed by `nativeComponent("sigo.divider", ...)`.
 pub(crate) const NAME: &str = "sigo.divider";
@@ -45,12 +46,15 @@ pub(crate) fn is_drag_active() -> bool {
 thread_local! {
     /// Main-thread registry of live `SigoDividerView` instances keyed by `(split_id, divider_index)`
     /// so `resize_tx::apply_solved_geometry_for_live_resize` can reposition dividers synchronously.
-    static LIVE_DIVIDERS: RefCell<BTreeMap<(String, usize), Retained<SigoDividerView>>> =
+    static LIVE_DIVIDERS: RefCell<BTreeMap<(SplitId, usize), Retained<SigoDividerView>>> =
         const { RefCell::new(BTreeMap::new()) };
 }
 
 /// Looks up the NSH layout slot that hosts a live divider.
-pub(crate) fn live_divider_slot(split_id: &str, divider_index: usize) -> Option<Retained<NSView>> {
+pub(crate) fn live_divider_slot(
+    split_id: &SplitId,
+    divider_index: usize,
+) -> Option<Retained<NSView>> {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow()
             .get(&(split_id.to_owned(), divider_index))
@@ -83,20 +87,14 @@ pub(crate) fn update_projected_dividers(
     });
 }
 
-fn register_divider(split_id: &str, divider_index: usize, view: Retained<SigoDividerView>) {
-    if split_id.is_empty() {
-        return;
-    }
+fn register_divider(split_id: &SplitId, divider_index: usize, view: Retained<SigoDividerView>) {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow_mut()
             .insert((split_id.to_owned(), divider_index), view);
     });
 }
 
-fn unregister_divider(split_id: &str, divider_index: usize) {
-    if split_id.is_empty() {
-        return;
-    }
+fn unregister_divider(split_id: &SplitId, divider_index: usize) {
     LIVE_DIVIDERS.with(|cell| {
         cell.borrow_mut()
             .remove(&(split_id.to_owned(), divider_index));
@@ -105,15 +103,16 @@ fn unregister_divider(split_id: &str, divider_index: usize) {
 
 #[derive(Default)]
 struct DividerDragState {
-    split_id: String,
+    split_id: Option<SplitId>,
     vertical_split: bool,
     divider_index: usize,
     start_point: NSPoint,
     cursor_released_at: Option<NSPoint>,
-    drag: Option<NativeDividerDrag>,
+    drag: Option<Box<dyn DividerDrag>>,
 }
 
 pub(crate) struct DividerIvars {
+    ports: Registration,
     state: RefCell<DividerDragState>,
     _context: ComponentContext,
 }
@@ -176,15 +175,15 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            let split_id = self.ivars().state.borrow().split_id.clone();
-            if split_id.is_empty() || is_drag_active() {
+            let Some(split_id) = self.ivars().state.borrow().split_id.clone() else { return };
+            if is_drag_active() {
                 return;
             }
 
             // Double-click equalizes all children of this split container (SIGO-1117).
             if event.clickCount() >= 2 {
-                if let Ok((spawner, layout)) = crate::layout_handles() {
-                    layout.handle_native_divider_double_click(split_id, &spawner);
+                if let Some(layout) = self.ivars().ports.layout() {
+                    layout.equalize(split_id);
                 }
                 return;
             }
@@ -194,10 +193,10 @@ define_class!(
             };
             let stage_size = stage.bounds().size;
             let divider_index = self.ivars().state.borrow().divider_index;
-            let Ok((_, layout)) = crate::layout_handles() else {
+            let Some(layout) = self.ivars().ports.layout() else {
                 return;
             };
-            let Some(drag) = layout.begin_native_divider_drag(
+            let Some(drag) = layout.begin_drag(
                 &split_id,
                 divider_index,
                 StageSize::new(stage_size.width, stage_size.height),
@@ -231,17 +230,12 @@ define_class!(
                 return;
             };
 
-            let Ok((spawner, layout)) = crate::layout_handles() else {
-                DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
-                return;
-            };
-
-            spawner.spawn_tracked(async move {
-                layout.finish_native_divider_drag(&drag).await;
+            drag.finish(Box::new(move |settled| {
                 DispatchQueue::main().exec_async(move || {
                     DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
-                    if let Some(solved) = layout.settled_divider_geometry(&drag)
-                        && let Some(slot) = live_divider_slot(&split_id, index)
+                    if let Some(solved) = settled
+                        && let Some(split) = split_id.as_ref()
+                        && let Some(slot) = live_divider_slot(split, index)
                         // SAFETY: This callback runs on the AppKit main queue.
                         && let Some(stage) = (unsafe { slot.superview() })
                     {
@@ -249,7 +243,7 @@ define_class!(
                         resize_tx::resume_grid_sync(&solved, &stage);
                     }
                 });
-            });
+            }));
         }
     }
 );
@@ -334,10 +328,15 @@ impl SigoDividerView {
         unsafe { slot.superview() }
     }
 
-    fn new(mtm: MainThreadMarker, context: ComponentContext) -> Retained<Self> {
+    fn new(
+        mtm: MainThreadMarker,
+        context: ComponentContext,
+        ports: Registration,
+    ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(DividerIvars {
             state: RefCell::new(DividerDragState::default()),
             _context: context,
+            ports,
         });
         // SAFETY: Invokes `NSView`'s designated initializer `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -376,7 +375,9 @@ impl Drop for DividerComponent {
         if was_dragging {
             DIVIDER_DRAG_ACTIVE.store(false, Ordering::Release);
         }
-        unregister_divider(&split_id, divider_index);
+        if let Some(split) = split_id.as_ref() {
+            unregister_divider(split, divider_index);
+        }
     }
 }
 
@@ -392,10 +393,9 @@ impl NativeComponent for DividerComponent {
             let prev_idx = st.divider_index;
             match name {
                 "splitId" => {
-                    value
+                    st.split_id = value
                         .and_then(JsonValue::as_str)
-                        .unwrap_or("")
-                        .clone_into(&mut st.split_id);
+                        .and_then(|v| v.parse().ok());
                 }
                 "axis" => {
                     st.vertical_split = value.and_then(JsonValue::as_str) == Some("column");
@@ -411,20 +411,24 @@ impl NativeComponent for DividerComponent {
             (prev_split, prev_idx, st.split_id.clone(), st.divider_index)
         };
         if prev_split != next_split || prev_idx != next_idx {
-            unregister_divider(&prev_split, prev_idx);
-            register_divider(&next_split, next_idx, self.view.clone());
+            if let Some(split) = prev_split.as_ref() {
+                unregister_divider(split, prev_idx);
+            }
+            if let Some(split) = next_split.as_ref() {
+                register_divider(split, next_idx, self.view.clone());
+            }
         }
     }
 }
 
 /// Registers the Sigo-owned `sigo.divider` native component with NSH's macOS backend.
-pub(crate) fn register(components: &Components) {
+pub(crate) fn register(components: &Components, ports: Registration) {
     components.register(
         NAME,
-        Rc::new(|cx: ComponentContext| -> Box<dyn NativeComponent> {
+        Rc::new(move |cx: ComponentContext| -> Box<dyn NativeComponent> {
             let mtm = crate::appkit::require_main_thread();
             Box::new(DividerComponent {
-                view: SigoDividerView::new(mtm, cx),
+                view: SigoDividerView::new(mtm, cx, ports.clone()),
             })
         }),
     );

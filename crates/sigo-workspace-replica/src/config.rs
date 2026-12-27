@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_types::id::AccountId;
+use sigo_types::BoxFuture;
+use sigo_types::id::{AccountId, ReceiptId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 const DEFAULT_IDLE_TIMEOUT_MS: u64 = 15_000;
@@ -19,13 +21,13 @@ const DEFAULT_SERVICE_DEADLINE_MS: u64 = 2_500;
 #[derive(Debug, Clone)]
 pub struct StoredReplicaCredential {
     pub bearer: SecretString,
-    pub account_id: String,
-    pub receipt_id: String,
+    pub account_id: AccountId,
+    pub receipt_id: ReceiptId,
 }
 
 /// Narrow port injected by the host shell to read stored account credentials lazily.
 pub trait ReplicaCredentialPort: Send + Sync {
-    fn read(&self, service: &str) -> Option<StoredReplicaCredential>;
+    fn read<'a>(&'a self, service: &'a str) -> BoxFuture<'a, Option<StoredReplicaCredential>>;
 }
 
 /// Active account link exposed by the host shell without this crate reading `environment.sqlite`.
@@ -37,14 +39,14 @@ pub struct ActiveAccountLink {
 
 /// Narrow port for the host's active account link.
 pub trait ActiveAccountLinkPort: Send + Sync {
-    fn active_account_link(&self) -> Option<ActiveAccountLink>;
+    fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>>;
 }
 
 struct NoActiveAccountLink;
 
 impl ActiveAccountLinkPort for NoActiveAccountLink {
-    fn active_account_link(&self) -> Option<ActiveAccountLink> {
-        None
+    fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>> {
+        Box::pin(async { None })
     }
 }
 
@@ -53,6 +55,7 @@ impl ActiveAccountLinkPort for NoActiveAccountLink {
 pub struct Config {
     pub state_dir: PathBuf,
     pub tasks: TaskTracker,
+    pub shutdown: CancellationToken,
     pub clock: Arc<dyn Clock>,
     pub credential_port: Option<Arc<dyn ReplicaCredentialPort>>,
     pub account_link_port: Arc<dyn ActiveAccountLinkPort>,
@@ -66,6 +69,7 @@ impl Config {
         Self {
             state_dir,
             tasks,
+            shutdown: CancellationToken::new(),
             clock: Arc::new(SystemClock),
             credential_port: None,
             account_link_port: Arc::new(NoActiveAccountLink),

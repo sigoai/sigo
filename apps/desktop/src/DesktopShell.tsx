@@ -58,18 +58,18 @@ export function DesktopShell(props: DesktopShellProps) {
   const chrome = computed(() => props.sidebarChrome?.() ?? DEFAULT_SIDEBAR_CHROME);
   const chromeActions = props.chromeActions ?? nativeShellChromeActions;
   const sidebarManualOverlayOpen = signal(false);
-  const newTerminalOpen = signal(Boolean(props.shortcuts?.().newTerminalDialogOpen));
+  const newTerminalOpen = signal(Boolean(props.shortcuts?.().dialogs.newTerminalDialogOpen));
   const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
   // menu, Command palette `New terminal…`, and shortcut bindings for `new-terminal`).
-  let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().newTerminalDialogOpen);
+  let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().dialogs.newTerminalDialogOpen);
   effect(() => {
     const snap = props.shortcuts?.();
     if (!snap) return;
-    if (snap.newTerminalDialogOpen === lastShortcutNewTerminalOpen) return;
-    lastShortcutNewTerminalOpen = snap.newTerminalDialogOpen;
-    newTerminalOpen.set(snap.newTerminalDialogOpen);
+    if (snap.dialogs.newTerminalDialogOpen === lastShortcutNewTerminalOpen) return;
+    lastShortcutNewTerminalOpen = snap.dialogs.newTerminalDialogOpen;
+    newTerminalOpen.set(snap.dialogs.newTerminalDialogOpen);
   });
 
   const windowWidth = computed(() => props.windowWidth?.() ?? 1280);
@@ -102,8 +102,9 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
-    if (!snap || snap.plannedRestartInFlight) return "connected";
-    if (snap.transportBannerVisible || snap.corePhase === "reconnecting") return "reconnecting";
+    if (!snap || snap.transport === "plannedRestart") return "connected";
+    if (snap.transport === "reconnecting" || snap.corePhase === "reconnecting")
+      return "reconnecting";
     if (snap.corePhase === "warning") return "warning";
     if (snap.corePhase === "grace") return "grace";
     return "connected";
@@ -120,8 +121,9 @@ export function DesktopShell(props: DesktopShellProps) {
       return layout.tabs.length === 0 ? "emptySpace" : null;
     }
     // Panes that are there stay in view while the connection comes back.
-    if (!layout?.connected && props.snapshot().panes.length > 0) return null;
-    const loading = props.snapshot().connectionState !== "connected" || layout?.connected === false;
+    if (!layout?.connected && props.snapshot.panes().length > 0) return null;
+    const loading =
+      props.snapshot.connection().connectionState !== "connected" || layout?.connected === false;
     return loading ? "loading" : "noSpace";
   });
   const emptyWorkKind = computed<EmptyWorkKind>(() => emptyWork() ?? "loading");

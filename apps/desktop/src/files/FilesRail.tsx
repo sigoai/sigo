@@ -51,7 +51,7 @@ function copy(text: string): void {
  */
 export function FilesRail(props: FilesRailProps) {
   const isChangesTab = computed(() => props.slice().activeTab === "changes");
-  const filterOpen = computed(() => props.slice().filterOpen);
+  const filterOpen = computed(() => props.slice().filter.open);
   const refusedFile = signal<string | null>(props.initialRefusedFile ?? null);
   const go = props.navigation ?? nativeFilesNavigation;
   const refuseOffline = (path: string) => refusedFile.set(path.split("/").at(-1) ?? path);
@@ -60,7 +60,7 @@ export function FilesRail(props: FilesRailProps) {
     toggleDir: (path) => {
       const { offline, entries } = props.slice();
       const row = offline ? entries.find((entry) => entry.path === path) : undefined;
-      if (row && !row.listed) refuseOffline(path);
+      if (row && !row.directory?.listed) refuseOffline(path);
       else go.toggleDir(path);
     },
     refuseOffline,
@@ -122,7 +122,7 @@ export function FilesRail(props: FilesRailProps) {
     const fullPath = absolutePath(snap, path);
     const items = buildFileContextMenuItems({
       kind,
-      isLocal: snap.isLocal,
+      isLocal: snap.root.isLocal,
       offline: snap.offline,
       insertTarget: props.insertTarget(),
       onPeek: () => peekFile(props.slice(), path, navigation),
@@ -154,7 +154,7 @@ export function FilesRail(props: FilesRailProps) {
         isChangesTab={isChangesTab}
         filterOpen={filterOpen}
         onToggleFilter={() =>
-          setFilter(!filterOpen(), filterOpen() ? "" : props.slice().filterQuery)
+          setFilter(!filterOpen(), filterOpen() ? "" : props.slice().filter.query)
         }
         onFilterChange={(query) => setFilter(true, query)}
         onCloseFilter={closeFilter}

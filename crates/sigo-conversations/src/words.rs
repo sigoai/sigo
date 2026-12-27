@@ -3,7 +3,7 @@
 
 use std::time::SystemTime;
 
-use sigo_protocol::chat::v1::{ChatStep, ChatStepKind, ChatWorkState};
+use crate::chat::{ChatStep, ChatStepKind, ChatWorkState};
 
 use crate::model::{ToolCallEntry, ToolKind, ToolResultEntry, ToolResultStatus};
 
@@ -188,30 +188,28 @@ fn search_note(result: &ToolResultEntry) -> String {
 
 /// One call as a step, with its result when there is one.
 pub(crate) fn step(
+    id: sigo_types::id::ChatRowId,
     call: &ToolCallEntry,
     result: Option<&ToolResultEntry>,
     state: ChatWorkState,
 ) -> ChatStep {
     let running = state == ChatWorkState::Running;
     let (verb, subject) = verb_and_subject(call, result, running);
+    let kind = match call.tool {
+        ToolKind::Command => ChatStepKind::Command,
+        ToolKind::File => ChatStepKind::File,
+        ToolKind::Edit => ChatStepKind::Edit,
+        ToolKind::Search => ChatStepKind::Search,
+        ToolKind::Agent => ChatStepKind::Agent,
+        ToolKind::Other if !call.ask.is_empty() => ChatStepKind::Question,
+        ToolKind::Other => ChatStepKind::Other,
+    };
     let mut step = ChatStep {
-        id: call.id.clone(),
-        kind: match call.tool {
-            ToolKind::Command => ChatStepKind::Command,
-            ToolKind::File => ChatStepKind::File,
-            ToolKind::Edit => ChatStepKind::Edit,
-            ToolKind::Search => ChatStepKind::Search,
-            ToolKind::Agent => ChatStepKind::Agent,
-            ToolKind::Other if !call.ask.is_empty() => ChatStepKind::Question,
-            ToolKind::Other => ChatStepKind::Other,
-        } as i32,
-        verb,
         subject,
-        state: state as i32,
         opens: call.tool == ToolKind::Command
             || !call.input.is_empty()
             || result.is_some_and(|result| !result.text.is_empty() || !result.hunks.is_empty()),
-        ..Default::default()
+        ..ChatStep::new(id, kind, verb, state)
     };
     if let Some(result) = result {
         step.added = result.added;
@@ -291,16 +289,16 @@ pub(crate) fn summary(steps: &[ChatStep]) -> (String, String) {
         steps
             .iter()
             .filter(|step| {
-                step.kind == kind as i32
-                    && step.state != ChatWorkState::Running as i32
-                    && step.state != ChatWorkState::Stopped as i32
+                step.kind == kind
+                    && step.state != ChatWorkState::Running
+                    && step.state != ChatWorkState::Stopped
             })
             .count()
     };
     let files = |kind: ChatStepKind| {
         let mut names: Vec<&str> = steps
             .iter()
-            .filter(|step| step.kind == kind as i32 && step.state != ChatWorkState::Running as i32)
+            .filter(|step| step.kind == kind && step.state != ChatWorkState::Running)
             .map(|step| step.subject.as_str())
             .collect();
         names.sort_unstable();
@@ -327,7 +325,7 @@ pub(crate) fn summary(steps: &[ChatStep]) -> (String, String) {
     let done = capital(&parts.join(", "));
     let runs = steps
         .iter()
-        .rfind(|step| step.state == ChatWorkState::Running as i32)
+        .rfind(|step| step.state == ChatWorkState::Running)
         .map(|step| {
             format!("{} {}", step.verb, step.subject)
                 .trim_end()
@@ -340,10 +338,7 @@ pub(crate) fn summary(steps: &[ChatStep]) -> (String, String) {
         (true, None) => plural(steps.len(), "step", "steps"),
     };
     let ended = |state: ChatWorkState, word: &str| {
-        let count = steps
-            .iter()
-            .filter(|step| step.state == state as i32)
-            .count();
+        let count = steps.iter().filter(|step| step.state == state).count();
         (count > 0).then(|| format!("{count} {word}"))
     };
     let problem = [

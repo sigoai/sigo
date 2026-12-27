@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message;
+use sigo_channel::limits::MAX_STREAMS;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
 use tokio::sync::mpsc;
@@ -14,7 +15,7 @@ use crate::framing::{
     ResponseFrame, decode_open_header, decode_response_frame, encode_open_header,
 };
 use crate::stream::{BidiStream, ClientRequestSink, ServerResponseStream};
-use crate::trace::outgoing_trace_id;
+use crate::trace::{TraceId, outgoing_trace_id};
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
 /// Options for an outgoing RPC call.
@@ -23,7 +24,7 @@ pub struct RpcCallOptions {
     /// Relative deadline, enforced by both peers. `0` means none.
     pub deadline_ms: u64,
     /// When empty, the call inherits the trace ID of the RPC handler making it, or gets a new one.
-    pub trace_id: String,
+    pub trace_id: TraceId,
     pub priority: StreamPriority,
     pub compressible: bool,
 }
@@ -32,7 +33,7 @@ impl Default for RpcCallOptions {
     fn default() -> Self {
         Self {
             deadline_ms: 0,
-            trace_id: String::new(),
+            trace_id: TraceId::default(),
             priority: StreamPriority::Control,
             compressible: false,
         }
@@ -40,11 +41,7 @@ impl Default for RpcCallOptions {
 }
 
 pub(crate) fn decode_response<M: Message + Default>(bytes: &[u8]) -> Result<M, RpcError> {
-    M::decode(bytes).map_err(|err| invalid_response(&err))
-}
-
-fn invalid_response(err: &prost::DecodeError) -> RpcError {
-    RpcError::Protocol(format!("failed to decode response protobuf: {err}"))
+    M::decode(bytes).map_err(RpcError::Decode)
 }
 
 /// Client-side handle for an active RPC call or server-initiated push stream. Dropping it before the
@@ -190,7 +187,7 @@ impl Drop for RpcCallStream {
 #[derive(Clone)]
 pub struct RpcClient {
     session: MuxSession,
-    server_streams_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>>,
+    server_streams_rx: Option<Arc<tokio::sync::Mutex<mpsc::Receiver<RpcCallStream>>>>,
     _tasks: TaskTracker,
 }
 
@@ -198,7 +195,7 @@ impl RpcClient {
     /// Creates an `RpcClient` attached to `session`. Automatically routes incoming server-initiated
     /// even-ID streams (`2, 4, ...`) to `accept_server_stream()`.
     pub fn new(session: MuxSession) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(MAX_STREAMS);
         let accept_session = session.clone();
         let tasks = TaskTracker::new();
         tasks.spawn(async move {
@@ -217,15 +214,28 @@ impl RpcClient {
                     saw_trailer: false,
                     deadline: None,
                 };
-                if tx.send(call).is_err() {
-                    break;
+                // A peer can reset streams faster than the consumer accepts them. Keep
+                // dispatching on overflow. Dropping the rejected call sends RESET.
+                match tx.try_send(call) {
+                    Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => {}
+                    Err(mpsc::error::TrySendError::Closed(_)) => break,
                 }
             }
         });
         Self {
             session,
-            server_streams_rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            server_streams_rx: Some(Arc::new(tokio::sync::Mutex::new(rx))),
             _tasks: tasks,
+        }
+    }
+
+    /// Make calls on a bidirectional session whose incoming streams belong to an RPC router.
+    /// The router is the sole acceptor, including for calls initiated by the other peer.
+    pub fn for_routed_session(session: MuxSession) -> Self {
+        Self {
+            session,
+            server_streams_rx: None,
+            _tasks: TaskTracker::new(),
         }
     }
 
@@ -238,7 +248,7 @@ impl RpcClient {
         let header = OpenHeader {
             method: method.into(),
             deadline_ms: options.deadline_ms,
-            trace_id: outgoing_trace_id(options.trace_id),
+            trace_id: outgoing_trace_id(options.trace_id).to_string(),
         };
         let metadata = encode_open_header(&header);
         let stream = self.session.open_stream(
@@ -327,8 +337,8 @@ impl RpcClient {
         self.open_call(method, options).map(BidiStream::new)
     }
 
-    /// Accepts the next server-initiated push stream (even stream ID).
+    /// Accepts the next server-initiated push stream (even stream ID). Returns None on routed sessions.
     pub async fn accept_server_stream(&self) -> Option<RpcCallStream> {
-        self.server_streams_rx.lock().await.recv().await
+        self.server_streams_rx.as_ref()?.lock().await.recv().await
     }
 }

@@ -2,6 +2,7 @@
 //!
 //! Uses `reqwest` + `rustls` (`aws-lc-rs`, `webpki-roots`, plus optional `NODE_EXTRA_CA_CERTS`
 //! PEM certificates for local HTTPS test fixtures) with automatic redirects disabled.
+use sigo_types::id::ModelId;
 
 use std::time::Duration;
 
@@ -15,10 +16,10 @@ use crate::readiness::NormalizedModelError;
 mod http;
 mod requests;
 
-pub(crate) use http::build_http_client;
+pub(crate) use http::{HttpClientError, build_http_client};
 pub(crate) use requests::{
-    discover_custom_endpoint_models, fetch_credential_balance, probe_custom_endpoint,
-    probe_model_provider,
+    CredentialBalance, discover_custom_endpoint_models, fetch_credential_balance,
+    probe_custom_endpoint, probe_model_provider,
 };
 
 pub(crate) const PROVIDER_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -30,14 +31,27 @@ const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderProbeSuccess {
-    pub model_id: String,
+    pub model_id: ModelId,
     pub region: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, thiserror::Error)]
+enum ProbeSource {
+    #[error("{0}")]
+    Client(#[from] crate::error::ModelAccessHttpError),
+    #[error("{0}")]
+    Request(#[from] reqwest::Error),
+    #[error("{0}")]
+    Header(#[from] reqwest::header::InvalidHeaderValue),
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
 pub(crate) struct ProviderProbeFailure {
     pub error_code: String,
     pub error: Box<NormalizedModelError>,
+    #[source]
+    source: Option<ProbeSource>,
 }
 
 impl ProviderProbeFailure {
@@ -45,14 +59,20 @@ impl ProviderProbeFailure {
         Self {
             error_code: error_code.into(),
             error: Box::new(error),
+            source: None,
         }
+    }
+
+    fn with_source(mut self, source: impl Into<ProbeSource>) -> Self {
+        self.source = Some(source.into());
+        self
     }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct CustomDiscoverySuccess {
     pub normalized_url: String,
-    pub models: Vec<String>,
+    pub models: Vec<ModelId>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,7 +123,7 @@ pub(crate) fn build_custom_models_url(normalized_url: &str, protocol: &str) -> S
 
 fn build_probe_body(
     protocol: &str,
-    model_id: &str,
+    model_id: &ModelId,
     max_tokens: u32,
     use_completion_tokens: bool,
 ) -> Value {
@@ -492,20 +512,22 @@ fn build_auth_headers(
             HeaderValue::from_static(ANTHROPIC_API_VERSION),
         );
         if !trimmed.is_empty() {
-            let val = HeaderValue::from_str(trimmed).map_err(|_| {
+            let val = HeaderValue::from_str(trimmed).map_err(|error| {
                 ProviderProbeFailure::new(
                     "invalid_key",
                     build_provider_probe_error("invalid_key", "byok_api"),
                 )
+                .with_source(error)
             })?;
             headers.insert("x-api-key", val);
         }
     } else if !trimmed.is_empty() {
-        let val = HeaderValue::from_str(&format!("Bearer {trimmed}")).map_err(|_| {
+        let val = HeaderValue::from_str(&format!("Bearer {trimmed}")).map_err(|error| {
             ProviderProbeFailure::new(
                 "invalid_key",
                 build_provider_probe_error("invalid_key", "byok_api"),
             )
+            .with_source(error)
         })?;
         headers.insert(AUTHORIZATION, val);
     }

@@ -47,9 +47,8 @@ test("Scratch menu states and disabled hints", () => {
   expect(
     scratchMenuStateFromSnapshot({
       open: true,
-      canOpen: true,
+      availability: { canOpen: true, foregroundBusy: false, hasLiveSession: true },
       disabledReason: "",
-      foregroundBusy: false,
     }),
   ).toEqual({
     open: true,

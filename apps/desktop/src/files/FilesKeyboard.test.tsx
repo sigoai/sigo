@@ -1,4 +1,5 @@
 import { type App, expect, open, test } from "nsh/test";
+import type { LayoutCommand } from "sigo-native";
 
 import { type FileKeyPress, readFileKey } from "./files-keyboard.ts";
 
@@ -15,8 +16,8 @@ async function openFiles(platform: "linux" | "macos" = "linux") {
     platform,
     modules: {
       "sigo-native": {
-        "SigoLayout.dispatch": (intent: string) => {
-          panes.push(JSON.parse(intent).path);
+        "SigoLayout.dispatch": (intent: LayoutCommand) => {
+          if (intent.type === "openFilePane") panes.push(intent.path);
           return {};
         },
       },

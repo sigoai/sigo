@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
-use sigo_channel::carrier::{BoxFuture, CarrierParts, CarrierSender, memory_carrier_pair};
+use sigo_channel::carrier::{CarrierParts, CarrierSender, memory_carrier_pair};
 use sigo_channel::compression::decompress_message;
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider};
 use sigo_channel::error::MuxError;
@@ -11,10 +11,13 @@ use sigo_channel::handshake::{
     DeviceAdmission, EnvironmentKey, InitiatorConfig, ResponderConfig, ResponderKeySelector,
     StaticEnvironmentKey,
 };
-use sigo_channel::limits::{HEARTBEAT_DEAD_TIMEOUT, HEARTBEAT_INTERVAL, MAX_SECURE_CHANNEL_FRAME};
+use sigo_channel::limits::{
+    HEARTBEAT_DEAD_TIMEOUT, HEARTBEAT_INTERVAL, MAX_SECURE_CHANNEL_FRAME, MAX_STREAMS,
+};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::transport::RekeyConfig;
+use sigo_types::BoxFuture;
 
 #[derive(Deserialize)]
 struct MuxVectors {
@@ -616,14 +619,14 @@ async fn noise_session_rekeys_after_one_hour_and_continues_working() {
     let (client, host) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let init_cfg = InitiatorConfig::new(
         EnvironmentKey {
-            environment_id: "rekey-time-env".into(),
+            environment_id: "rekey-time-env".parse().unwrap(),
             public_key: rs_pub,
         },
         device,
     );
     let mut resp_cfg = ResponderConfig::new(
         ResponderKeySelector::Static(StaticEnvironmentKey {
-            environment_id: "rekey-time-env".into(),
+            environment_id: "rekey-time-env".parse().unwrap(),
             public_key: rs_pub,
             private_scalar: rs_scalar.into(),
         }),
@@ -651,6 +654,37 @@ async fn noise_session_rekeys_after_one_hour_and_continues_working() {
 
     s.send(b"after-1h-rekey".to_vec()).await.unwrap();
     assert_eq!(r.recv().await.unwrap().unwrap(), b"after-1h-rekey");
+}
+
+#[tokio::test]
+async fn unaccepted_reset_streams_cannot_grow_the_accept_queue() {
+    let (client, host) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+    let init = MuxSession::open_local(client, SessionRole::Initiator, SessionOptions::default());
+    let resp = MuxSession::open_local(host, SessionRole::Responder, SessionOptions::default());
+    let options = StreamOptions::new(StreamPriority::Control);
+    let first = init.open_stream(&options).unwrap();
+    first.send(vec![1]).await.unwrap();
+    for _ in 1..MAX_STREAMS {
+        let stream = init.open_stream(&options).unwrap();
+        stream.send(vec![1]).await.unwrap();
+        stream.reset();
+    }
+    let rejected = init.open_stream(&options).unwrap();
+    let _ = rejected.send(vec![1]).await;
+    tokio::time::timeout(Duration::from_secs(2), rejected.cancelled())
+        .await
+        .unwrap();
+    assert!(!first.is_cancelled());
+    let accepted = resp.accept_stream().await.unwrap();
+    assert_eq!(accepted.id(), first.id());
+    assert_eq!(accepted.recv().await.unwrap(), Some(vec![1]));
+    let next = init.open_stream(&options).unwrap();
+    next.send(vec![2]).await.unwrap();
+    for _ in 1..MAX_STREAMS {
+        assert!(resp.accept_stream().await.unwrap().is_cancelled());
+    }
+    assert_eq!(resp.accept_stream().await.unwrap().id(), next.id());
+    init.close("test complete");
 }
 
 #[tokio::test]

@@ -16,7 +16,8 @@ pub(crate) use self::changes::{
     Baseline, CapturedChanges, ChangeKind, ChangedFile, Changes, NoPatch, Snapshot, snapshot,
 };
 pub(crate) use self::checks::{Basis, CheckRefused, Finding, GivenCheck, ItemCheck, judge};
-pub(crate) use self::commands::{Commands, RanCommand};
+pub(crate) use self::commands::Commands;
+pub use self::commands::{CommandOutcome, RanCommand};
 
 /// Everything stored about the result of an Attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]

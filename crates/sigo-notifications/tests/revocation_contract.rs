@@ -7,6 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -19,7 +20,6 @@ use sigo_notifications::{
 use sigo_types::error::{DomainError, codes};
 use sigo_types::id::DeviceId;
 use sigo_types::time::{Clock, FakeClock, UnixMs};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 use url::Url;
 use uuid::Uuid;
@@ -62,13 +62,13 @@ fn direct_expo_config(state_dir: &Path, clock: Arc<dyn Clock>, tasks: TaskTracke
 fn sample_registration(with_live_activity: bool) -> PushRegistrationInput {
     let key_b64 = STANDARD.encode([5u8; 32]);
     PushRegistrationInput {
-        registration: Uuid::new_v4().to_string(),
+        registration: Uuid::new_v4().to_string().parse().unwrap(),
         encryption_key: key_b64.into(),
         token: "ExpoPushToken[clock-test]".to_owned().into(),
         platform: PushPlatform::Ios,
         done_only_when_away: true,
         live_activity: with_live_activity.then(|| LiveActivityKeyInput {
-            installation: Uuid::new_v4().to_string(),
+            installation: Uuid::new_v4().to_string().parse().unwrap(),
             display_key: STANDARD.encode([6u8; 32]).into(),
         }),
         gateway_credential: None,
@@ -127,7 +127,7 @@ async fn schema_plan_owns_notifications_sqlite_and_registration_uses_injected_cl
         .unwrap();
     assert_eq!(live_activity_keys, 1);
 
-    inbox.close();
+    inbox.close().await;
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -150,7 +150,8 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
         Arc::new(FakeTerminal::new()),
         Arc::new(FakeLink::new()),
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_tx = CancellationToken::new();
+    let shutdown_rx = shutdown_tx.clone();
     let notif_task = manager.spawn_loop(shutdown_rx);
 
     manager
@@ -165,9 +166,9 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
     .await;
     assert_eq!(live_activity_key_count(&state_dir, &device), 0);
 
-    let _ = shutdown_tx.send(true);
+    shutdown_tx.cancel();
     let _ = notif_task.await;
-    inbox.close();
+    inbox.close().await;
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -199,7 +200,7 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
         assert_eq!(registration_count(&state_dir, &device), 1);
         access.revoke(&device);
         manager.shutdown().await;
-        inbox.close();
+        inbox.close().await;
     }
 
     // Immediate restart: the new daemon reconciles registrations against current trusted devices.
@@ -213,7 +214,8 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
         Arc::new(FakeTerminal::new()),
         Arc::new(FakeLink::new()),
     );
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let shutdown_tx = CancellationToken::new();
+    let shutdown_rx = shutdown_tx.clone();
     let notif_task = manager2.spawn_loop(shutdown_rx);
 
     wait_for(Duration::from_secs(5), || {
@@ -222,9 +224,9 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
     .await;
     assert_eq!(live_activity_key_count(&state_dir, &device), 0);
 
-    let _ = shutdown_tx.send(true);
+    shutdown_tx.cancel();
     let _ = notif_task.await;
-    inbox2.close();
+    inbox2.close().await;
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -286,7 +288,7 @@ async fn a_database_from_before_the_ledger_becomes_its_baseline() {
         manager
             .register_push(&device, &sample_registration(true))
             .unwrap();
-        inbox.close();
+        inbox.close().await;
     }
 
     let conn = Connection::open(&path).unwrap();
@@ -334,7 +336,7 @@ async fn a_drifted_database_is_refused_and_left_alone() {
     manager
         .register_push(&device, &sample_registration(false))
         .unwrap();
-    inbox.close();
+    inbox.close().await;
     drop(manager);
     let conn = Connection::open(state_dir.join(NOTIFICATIONS_DB_FILE)).unwrap();
     conn.execute("UPDATE schema_migrations SET checksum = 'other'", [])
@@ -354,6 +356,6 @@ async fn a_drifted_database_is_refused_and_left_alone() {
         })
         .unwrap();
     assert_eq!(live_activity_keys, 0);
-    inbox.close();
+    inbox.close().await;
     let _ = fs::remove_dir_all(&root);
 }

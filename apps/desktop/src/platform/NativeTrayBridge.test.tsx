@@ -63,48 +63,42 @@ function recordingHandlers(events: string[]): TrayMenuHandlers {
 }
 
 test("parseTrayProjection requires typed actions and drops diagnostic-only fields", () => {
-  const raw = JSON.stringify({
+  const raw = {
     ...onlineProjection(),
     revision: 99,
     clickedIds: ["open-sigo"],
-  });
+  };
   const parsed = parseTrayProjection(raw);
   expect(parsed?.items[2]?.action).toBe("turn-off");
+  expect(parseTrayProjection({ status: "Online", dimmed: false, items: [] })?.items).toEqual([]);
   expect(
-    parseTrayProjection(JSON.stringify({ status: "Online", dimmed: false, items: [] }))?.items,
-  ).toEqual([]);
-  expect(
-    parseTrayProjection(
-      JSON.stringify({
-        status: "Online",
-        dimmed: false,
-        items: [
-          { id: "turn-off", label: "Turn off on this computer", enabled: true, action: "unknown" },
-        ],
-      }),
-    ),
+    parseTrayProjection({
+      status: "Online",
+      dimmed: false,
+      items: [
+        { id: "turn-off", label: "Turn off on this computer", enabled: true, action: "unknown" },
+      ],
+    }),
   ).toBe(null);
   for (const bad of [{ status: 7 }, { items: "nope" }, { dimmed: "no" }]) {
     const value = { status: "Online", dimmed: false, items: [], ...bad };
-    expect(parseTrayProjection(JSON.stringify(value))).toBe(null);
+    expect(parseTrayProjection(value)).toBe(null);
   }
   expect(
-    parseTrayProjection(
-      JSON.stringify({
-        status: "Online",
-        dimmed: false,
-        items: [
-          {
-            id: "turn-off",
-            label: "Turn off on this computer",
-            enabled: "yes",
-            action: "turn-off",
-          },
-        ],
-      }),
-    ),
+    parseTrayProjection({
+      status: "Online",
+      dimmed: false,
+      items: [
+        {
+          id: "turn-off",
+          label: "Turn off on this computer",
+          enabled: "yes",
+          action: "turn-off",
+        },
+      ],
+    }),
   ).toBe(null);
-  expect(parseTrayProjection("{not-json")).toBe(null);
+  expect(parseTrayProjection("invalid projection")).toBe(null);
 });
 
 test("equal tray projections commit once and diagnostic revisions commit zero times", () => {
@@ -120,9 +114,11 @@ test("equal tray projections commit once and diagnostic revisions commit zero ti
   // Fresh equal-value projection from a signal update.
   expect(present(onlineProjection())).toBe(false);
   // Diagnostics that are not part of the typed projection.
-  const withDiagnostics = parseTrayProjection(
-    JSON.stringify({ ...projection, revision: 7, clickedIds: ["turn-off"] }),
-  );
+  const withDiagnostics = parseTrayProjection({
+    ...projection,
+    revision: 7,
+    clickedIds: ["turn-off"],
+  });
   expect(withDiagnostics).not.toBe(null);
   expect(present(withDiagnostics!)).toBe(false);
   expect(commits.length).toBe(1);

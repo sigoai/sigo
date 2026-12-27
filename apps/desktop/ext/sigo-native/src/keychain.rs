@@ -208,7 +208,7 @@ impl DesktopKeychain {
     }
 
     #[cfg(any(debug_assertions, feature = "automation", test))]
-    fn with_isolated_backend(path: Option<PathBuf>) -> Self {
+    pub(crate) fn with_isolated_backend(path: Option<PathBuf>) -> Self {
         let backend = FileTestKeychain::open(path);
         let port: Arc<dyn KeychainPort> = Arc::new(PlatformKeychainPort::with_backend(
             backend.clone(),

@@ -10,8 +10,8 @@ use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerTaskFailureRequest, DeliveryPreview, ListLocalTasksRequest,
     LocalTask, LocalTaskState, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
 };
-use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
 use sigo_store::{SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use sigo_types::BoxFuture;
 use sigo_types::time::SystemClock;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -21,8 +21,9 @@ use super::soul_without_time_limit;
 use crate::attempt_machine::{AttemptEffect, AttemptId, BotWake};
 use crate::attempts::{AttemptExecutor, EffectOutcome, PendingEffect};
 use crate::bots_service::BotsServiceState;
-use crate::config::{ActivityLease, ActivityPort, Config};
+use crate::config::{ActivityLease, ActivityPort, Config, SavedCoreSelectionPort};
 use crate::evidence::Changes;
+use crate::live_preview::LivePreview;
 use crate::local_tasks::LocalTaskWork;
 use crate::store::{BOTS_MIGRATIONS, BotStore, BotsStore};
 
@@ -68,9 +69,10 @@ impl Folder {
         folder
     }
 
-    fn open(&self) -> (BotStore, LocalTaskWork) {
-        let store = BotStore::open_path(self.database()).unwrap();
+    async fn open(&self) -> (BotStore, LocalTaskWork) {
+        let store = BotStore::open_path(self.database()).await.unwrap();
         let work = LocalTaskWork::open(store.sqlite(), Arc::new(SystemClock))
+            .await
             .unwrap()
             .unwrap();
         (store, work)
@@ -112,11 +114,11 @@ impl Drop for Folder {
     }
 }
 
-fn tasks_of(work: &LocalTaskWork, bot: &str) -> BTreeMap<String, LocalTask> {
+async fn tasks_of(work: &LocalTaskWork, bot: &str) -> BTreeMap<String, LocalTask> {
     let request = ListLocalTasksRequest {
         bot_id: bot.to_owned(),
     };
-    let listed = work.list(request).unwrap();
+    let listed = work.list(request).await.unwrap();
     listed
         .tasks
         .into_iter()
@@ -155,11 +157,11 @@ fn effects(store: &BotStore) -> Vec<(String, AttemptEffect)> {
         .collect()
 }
 
-#[test]
-fn a_finished_task_keeps_its_text_its_work_and_its_result() {
+#[tokio::test]
+async fn a_finished_task_keeps_its_text_its_work_and_its_result() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, work) = folder.open();
-    let tasks = tasks_of(&work, "bot_iris");
+    let (store, work) = folder.open().await;
+    let tasks = tasks_of(&work, "bot_iris").await;
     let done = &tasks["task_done"];
 
     assert_eq!(done.title, "Fix the login page");
@@ -221,8 +223,13 @@ fn a_finished_task_keeps_its_text_its_work_and_its_result() {
             ("Docs", "CHECKLIST_FINDING_NOT_VERIFIED", ""),
         ]
     );
-    let Changes::Captured(changes) = work
-        .changes_of("task_done".to_owned(), "run_done2".to_owned())
+    let Some((Changes::Captured(changes), _)) = work
+        .changes_of(
+            "task_done".parse().unwrap(),
+            AttemptId::new("run_done2"),
+            String::new(),
+        )
+        .await
         .unwrap()
     else {
         panic!("not captured");
@@ -249,14 +256,14 @@ fn a_finished_task_keeps_its_text_its_work_and_its_result() {
     let quiet = &tasks["task_quiet"];
     assert_eq!(quiet.state(), LocalTaskState::Done);
     assert_eq!(quiet.revisions[0].summary, "Nothing is wrong");
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn answers_of_the_bot_stay_with_the_attempt_that_asked() {
+#[tokio::test]
+async fn answers_of_the_bot_stay_with_the_attempt_that_asked() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, work) = folder.open();
-    let done = &tasks_of(&work, "bot_iris")["task_done"];
+    let (store, work) = folder.open().await;
+    let done = &tasks_of(&work, "bot_iris").await["task_done"];
     let answers: Vec<_> = done
         .agent_requests
         .iter()
@@ -286,16 +293,16 @@ fn answers_of_the_bot_stay_with_the_attempt_that_asked() {
             ),
         ]
     );
-    let lost = &tasks_of(&work, "bot_nova")["task_no_runs"];
+    let lost = &tasks_of(&work, "bot_nova").await["task_no_runs"];
     assert_eq!(lost.agent_requests[0].attempt_id, "task_no_runs-earlier");
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn work_in_progress_is_lost_and_the_bot_goes_on_from_there() {
+#[tokio::test]
+async fn work_in_progress_is_lost_and_the_bot_goes_on_from_there() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, work) = folder.open();
-    let tasks = tasks_of(&work, "bot_iris");
+    let (store, work) = folder.open().await;
+    let tasks = tasks_of(&work, "bot_iris").await;
 
     // The Bot starts it again by itself.
     let running = &tasks["task_running"];
@@ -339,6 +346,7 @@ fn work_in_progress_is_lost_and_the_bot_goes_on_from_there() {
             restart: true,
             text: String::new(),
         })
+        .await
         .unwrap();
     assert_eq!(answered.state(), LocalTaskState::Working);
     let after: Vec<_> = self::effects(&store)
@@ -357,14 +365,14 @@ fn work_in_progress_is_lost_and_the_bot_goes_on_from_there() {
         serde_json::to_value(directory).unwrap(),
         json!({"new_worktree": {"repository": "/repo"}})
     );
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn what_waited_for_the_owner_waits_on_the_task() {
+#[tokio::test]
+async fn what_waited_for_the_owner_waits_on_the_task() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, work) = folder.open();
-    let tasks = tasks_of(&work, "bot_iris");
+    let (store, work) = folder.open().await;
+    let tasks = tasks_of(&work, "bot_iris").await;
 
     let review = &tasks["task_review"];
     assert_eq!(review.state(), LocalTaskState::NeedsYou);
@@ -409,7 +417,11 @@ fn what_waited_for_the_owner_waits_on_the_task() {
     }
     assert_eq!(cards["card_done"], "answered");
     // Two cards of the Bot itself, one Review and three failures.
-    let iris = store.get_bot("bot_iris").unwrap().unwrap();
+    let iris = store
+        .get_bot(&"bot_iris".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!((iris.needs_you_count, iris.in_progress_count), (6, 0));
 
     // An answer works like on any other Task.
@@ -419,16 +431,17 @@ fn what_waited_for_the_owner_waits_on_the_task() {
             revision: 2,
             operation_id: "op".to_owned(),
         })
+        .await
         .unwrap();
     assert_eq!(accepted.state(), LocalTaskState::Done);
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn damaged_rows_are_read_as_far_as_they_go() {
+#[tokio::test]
+async fn damaged_rows_are_read_as_far_as_they_go() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, work) = folder.open();
-    let tasks = tasks_of(&work, "bot_nova");
+    let (store, work) = folder.open().await;
+    let tasks = tasks_of(&work, "bot_nova").await;
 
     let torn = &tasks["task_torn"];
     assert_eq!(torn.title, "Two lines");
@@ -473,14 +486,14 @@ fn damaged_rows_are_read_as_far_as_they_go() {
 
     let no_runs = &tasks["task_no_runs"];
     assert_eq!(no_runs.state(), LocalTaskState::NeedsYou);
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn every_earlier_row_is_kept_whole() {
+#[tokio::test]
+async fn every_earlier_row_is_kept_whole() {
     let folder = Folder::earlier(EARLIER_ROWS);
     let before = folder.dump();
-    let (store, _) = folder.open();
+    let (store, _) = folder.open().await;
     let (records, left): (BTreeMap<String, u32>, Option<String>) = store
         .sqlite()
         .read(|conn| {
@@ -546,17 +559,24 @@ fn every_earlier_row_is_kept_whole() {
         })
         .unwrap();
     assert_eq!(patch, "@@ -1 +1 @@\n-a\n+b\n");
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn both_earlier_levels_let_the_bot_answer() {
+#[tokio::test]
+async fn both_earlier_levels_let_the_bot_answer() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, _) = folder.open();
-    let level = |bot: &str| store.get_bot(bot).unwrap().unwrap().autonomy_level;
-    assert_eq!(level("bot_iris"), "answer_for_me");
-    assert_eq!(level("bot_nova"), "answer_for_me");
-    assert_eq!(level("bot_vega"), "ask_everything");
+    let (store, _) = folder.open().await;
+    let level = async |bot: &str| {
+        store
+            .get_bot(&bot.parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap()
+            .autonomy_level
+    };
+    assert_eq!(level("bot_iris").await, "answer_for_me");
+    assert_eq!(level("bot_nova").await, "answer_for_me");
+    assert_eq!(level("bot_vega").await, "ask_everything");
     let stored: Vec<(String, String)> = store
         .sqlite()
         .read(|conn| {
@@ -578,20 +598,20 @@ fn both_earlier_levels_let_the_bot_answer() {
     assert_eq!(rules[1]["enabled"], false);
     // A text that is no list stays as it is.
     assert_eq!(stored[1].1, "not json");
-    store.close();
+    store.close().await;
 }
 
-#[test]
-fn opening_again_changes_nothing() {
+#[tokio::test]
+async fn opening_again_changes_nothing() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    folder.open().0.close();
+    folder.open().await.0.close().await;
     let once = folder.dump();
-    folder.open().0.close();
+    folder.open().await.0.close().await;
     assert_eq!(folder.dump(), once);
 }
 
-#[test]
-fn a_failure_in_the_middle_changes_nothing() {
+#[tokio::test]
+async fn a_failure_in_the_middle_changes_nothing() {
     // The ID is taken, so the Tasks cannot be written after half of the work is done.
     let taken = "INSERT INTO bot_bots SELECT 'bot_x', environment_id, name, preset, avatar_seed,
             avatar_tone, responsibility, runtime, agent_driver, status, created_at, updated_at,
@@ -621,15 +641,15 @@ fn a_failure_in_the_middle_changes_nothing() {
 
     let refused = BotStore::open_path(folder.database());
     assert!(matches!(
-        refused.err(),
+        refused.await.err(),
         Some(StoreError::MigrationRehearsalFailed { .. })
     ));
     assert_eq!(folder.dump(), before);
     assert_eq!(before["bot_tasks"].len(), 13);
 }
 
-#[test]
-fn nothing_moves_while_the_tables_of_the_tasks_have_drifted() {
+#[tokio::test]
+async fn nothing_moves_while_the_tables_of_the_tasks_have_drifted() {
     let folder = Folder::earlier(EARLIER_ROWS);
     let tasks = SqliteStore::open(
         folder.database(),
@@ -649,15 +669,21 @@ fn nothing_moves_while_the_tables_of_the_tasks_have_drifted() {
     tasks.close();
     let before = folder.dump();
     let refused = BotStore::open_path(folder.database());
-    assert!(matches!(refused.err(), Some(StoreError::MigrationDrift(_))));
+    assert!(matches!(
+        refused.await.err(),
+        Some(StoreError::MigrationDrift(_))
+    ));
     assert_eq!(folder.dump(), before);
 }
 
-#[test]
-fn a_bot_takes_what_is_left_of_its_earlier_tasks_with_it() {
+#[tokio::test]
+async fn a_bot_takes_what_is_left_of_its_earlier_tasks_with_it() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let (store, _) = folder.open();
-    store.delete_bot("bot_iris").unwrap();
+    let (store, _) = folder.open().await;
+    store
+        .delete_bot(&"bot_iris".parse().unwrap())
+        .await
+        .unwrap();
     let left: i64 = store
         .sqlite()
         .read(|conn| {
@@ -671,7 +697,7 @@ fn a_bot_takes_what_is_left_of_its_earlier_tasks_with_it() {
         })
         .unwrap();
     assert_eq!(left, 0);
-    store.close();
+    store.close().await;
 }
 
 #[test]
@@ -721,26 +747,37 @@ impl ActivityPort for NoActivity {
     }
 }
 
-fn serve(folder: &Folder) -> BotsServiceState {
+struct NoSavedCore;
+
+impl SavedCoreSelectionPort for NoSavedCore {
+    fn saved_core_socket(
+        &self,
+    ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+}
+
+async fn serve(folder: &Folder) -> BotsServiceState {
     let config = Config::new(
         &folder.0,
-        "env",
+        "env".parse().unwrap(),
         None,
-        BotsStore::open_in_state_dir(&folder.0).unwrap(),
+        BotsStore::open_in_state_dir(&folder.0).await.unwrap(),
         Arc::new(NoActivity),
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
+        Arc::new(NoSavedCore),
     )
     .with_attempt_executor(Arc::new(NoTerminals));
-    BotsServiceState::open(config).unwrap()
+    BotsServiceState::open(config).await.unwrap()
 }
 
 #[tokio::test]
 async fn an_earlier_preview_opens_from_the_result_it_came_with() {
     let folder = Folder::earlier(EARLIER_ROWS);
-    let bots = serve(&folder);
-    let shown = tasks_of(bots.local_tasks().unwrap(), "bot_iris");
+    let bots = serve(&folder).await;
+    let shown = tasks_of(bots.local_tasks().unwrap(), "bot_iris").await;
     let previews: Vec<_> = shown["task_review"]
         .attempts
         .iter()
@@ -752,21 +789,22 @@ async fn an_earlier_preview_opens_from_the_result_it_came_with() {
     };
     assert_eq!(previews, [None, Some(app)]);
 
-    let open = |attempt: &str| {
-        let request = PrepareLivePreviewRequest {
-            bot_id: "bot_iris".to_owned(),
-            attempt_id: attempt.to_owned(),
-            wake: false,
-        };
-        bots.prepare_live_preview(&request).unwrap()
+    let bot = "bot_iris".parse().unwrap();
+    let open = async |attempt: &str| {
+        let attempt = AttemptId::new(attempt);
+        bots.prepare_live_preview(&bot, &attempt, false)
+            .await
+            .unwrap()
     };
-    let opened = open("run_review2");
-    assert!(opened.ok);
-    assert_eq!(opened.target_url.as_deref(), Some("http://127.0.0.1:3000/"));
+    let opened = open("run_review2").await;
+    let LivePreview::Ready { target_url, .. } = opened else {
+        panic!("{opened:?}");
+    };
+    assert_eq!(target_url, "http://127.0.0.1:3000/");
     // It never had an address to open.
-    assert_eq!(open("run_review1").reason.as_deref(), Some("not_found"));
-    assert_eq!(open("run_done1").reason.as_deref(), Some("not_found"));
-    bots.close();
+    assert!(matches!(open("run_review1").await, LivePreview::NotFound));
+    assert!(matches!(open("run_done1").await, LivePreview::NotFound));
+    bots.close().await;
 }
 
 #[tokio::test]
@@ -785,7 +823,7 @@ async fn the_start_drops_the_time_limit_that_sigo_wrote_into_soul_md() {
         fs::write(soul(bot), text).unwrap();
     }
 
-    serve(&folder).close();
+    serve(&folder).await.close().await;
 
     let kept = fs::read_to_string(soul("bot_iris")).unwrap();
     assert!(kept.ends_with("credential prompts.\n"), "{kept}");

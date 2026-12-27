@@ -1,6 +1,7 @@
 //! Document editing HTTP endpoints (`GET`/`POST /v1/workspaces/:ws/rooms/document-body%3A<id>/document`).
 
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{DocumentId, WorkspaceId};
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
@@ -64,7 +65,7 @@ pub enum SaveDocumentEditResult {
     },
 }
 
-pub fn document_edit_path(workspace_id: &str, document_id: &str) -> String {
+pub(crate) fn document_edit_path(workspace_id: &WorkspaceId, document_id: &DocumentId) -> String {
     format!("/v1/workspaces/{workspace_id}/rooms/document-body%3A{document_id}/document")
 }
 
@@ -72,8 +73,8 @@ impl ServiceClient {
     pub async fn get_document_edit(
         &self,
         bearer: &str,
-        workspace_id: &str,
-        document_id: &str,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
     ) -> ServiceResult<DocumentEditSnapshot> {
         let url = self.endpoint(&document_edit_path(workspace_id, document_id))?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
@@ -81,7 +82,7 @@ impl ServiceClient {
             200 => response
                 .json::<DocumentEditSnapshot>()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+                .map_err(ServiceError::invalid_http_response),
             401 => Err(ServiceError::Unauthorized),
             403 => Err(ServiceError::Forbidden { code: None }),
             404 => Err(ServiceError::NotFound),
@@ -97,8 +98,8 @@ impl ServiceClient {
     pub async fn save_document_edit(
         &self,
         bearer: &str,
-        workspace_id: &str,
-        document_id: &str,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
         input: &SaveDocumentEditInput,
     ) -> ServiceResult<SaveDocumentEditResult> {
         let url = self.endpoint(&document_edit_path(workspace_id, document_id))?;
@@ -116,7 +117,7 @@ impl ServiceClient {
             200 | 409 => response
                 .json::<SaveDocumentEditResult>()
                 .await
-                .map_err(|err| ServiceError::InvalidResponse(err.to_string())),
+                .map_err(ServiceError::invalid_http_response),
             400 | 403 | 404 | 413 => {
                 let text = response.text().await.unwrap_or_default();
                 if let Ok(parsed) = serde_json::from_str::<SaveDocumentEditResult>(&text) {

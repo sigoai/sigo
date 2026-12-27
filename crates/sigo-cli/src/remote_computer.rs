@@ -1,11 +1,13 @@
 //! Cross-Computer initiator CLI client over the local Host daemon's `PeerEnvironmentService`
 //! and raw `AttachTerminal` Unix socket tunnel (ADR-0063, ADR-0072).
 
+use sigo_types::id::EnvironmentId;
 use std::path::Path;
 use std::time::Duration;
 
+use crate::daemon_rpc::CliDaemonClient;
 use sigo_channel::session::MuxStream;
-use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_daemon_client::LocalClientError;
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, ConnectPeerEnvironmentRequest, ExecRemoteTerminalProgramRequest,
@@ -76,12 +78,12 @@ pub struct RemoteConnectInfo {
 
 /// Active remote terminal attach stream bridged through the local Host daemon Unix socket.
 pub struct RemoteAttachStream {
-    pub client: LocalDaemonClient,
+    pub client: CliDaemonClient,
     pub stream: MuxStream,
     pub writable: bool,
 }
 
-fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
+fn pending_approval_error(code: &str, computer_id: &EnvironmentId) -> RemoteConnectError {
     RemoteConnectError::PendingApproval {
         verification_code: code.to_owned(),
         error: CliError::new(
@@ -94,7 +96,7 @@ fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
     }
 }
 
-pub(crate) fn report_remote_failure(code: &str, computer_id: &str) -> RemoteConnectError {
+pub(crate) fn report_remote_failure(code: &str, computer_id: &EnvironmentId) -> RemoteConnectError {
     let error = CliError::from_domain(
         reported_failure(code),
         FailureContext::RemoteComputer { computer_id },
@@ -152,7 +154,7 @@ pub(crate) fn build_remote_target(
         require_generation(entry.generation.as_deref()).map_err(RemoteConnectError::Other)?;
     Ok(PeerEnvironmentTarget {
         service_origin: catalog.service.as_str().to_owned(),
-        environment_id: entry.computer.id.clone(),
+        environment_id: entry.computer.id.to_string(),
         generation: generation.to_owned(),
         bearer: catalog.bearer.expose_secret().to_owned(),
     })
@@ -161,7 +163,7 @@ pub(crate) fn build_remote_target(
 /// Checks that the originating local Host daemon is running before performing remote access
 /// or spending Cloud runtime on a wake request.
 pub async fn ensure_local_daemon_running(state_dir: &Path) -> Result<(), RemoteConnectError> {
-    match LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT).await {
+    match CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT).await {
         Ok(client) => {
             client.close();
             Ok(())
@@ -180,7 +182,7 @@ pub(crate) async fn connect_remote_computer(
     timeout: Duration,
 ) -> Result<RemoteConnectInfo, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let resp = client
@@ -216,7 +218,7 @@ pub(crate) async fn list_remote_devices(
     timeout: Duration,
 ) -> Result<ListRemoteDevicesResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let resp = client
@@ -248,7 +250,7 @@ pub(crate) async fn get_remote_workbench_catalog(
     timeout: Duration,
 ) -> Result<EnvironmentCatalog, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let resp = client
@@ -306,7 +308,7 @@ pub(crate) async fn read_remote_workbench_screen(
     timeout: Duration,
 ) -> Result<ReadScreenResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let query = RemoteWorkbenchScreenQuery {
@@ -363,14 +365,14 @@ pub(crate) async fn open_remote_terminal_attach(
     timeout: Duration,
 ) -> Result<RemoteAttachStream, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, timeout)
+    let client = CliDaemonClient::connect(state_dir, timeout)
         .await
         .map_err(map_local_client_error)?;
     let init = RemoteTerminalAttachInit {
         target: Some(target),
-        environment_id: reference.environment_id.clone(),
-        core_id: reference.core_id.clone(),
-        terminal_id: reference.address.clone(),
+        environment_id: reference.environment_id.to_string(),
+        core_id: reference.core_id.to_string(),
+        terminal_id: reference.address.to_string(),
     };
     let (stream, reply) = match client.open_remote_terminal_attach(&init, timeout).await {
         Ok(pair) => pair,
@@ -404,7 +406,7 @@ pub(crate) async fn open_remote_terminal_attach(
 
 /// Active remote agent wait RPC stream through the local Host daemon Unix socket.
 pub struct RemoteAgentWaitStream {
-    pub client: LocalDaemonClient,
+    pub client: CliDaemonClient,
     pub stream: ServerResponseStream<sigo_protocol::environment::v1::WaitRemoteAgentResponse>,
 }
 
@@ -416,7 +418,7 @@ pub(crate) async fn list_remote_agents(
     timeout: Duration,
 ) -> Result<ListAgentsResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let resp = client
@@ -452,7 +454,7 @@ pub(crate) async fn open_remote_agent_wait(
     timeout: Duration,
 ) -> Result<RemoteAgentWaitStream, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let wait_req = WaitRemoteAgentRequest {
@@ -481,7 +483,7 @@ pub(crate) async fn reply_remote_agent(
     timeout: Duration,
 ) -> Result<ReplyAgentResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let remote_req = ReplyRemoteAgentRequest {
@@ -517,7 +519,7 @@ pub(crate) async fn stop_remote_agent(
     timeout: Duration,
 ) -> Result<StopAgentResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let remote_req = StopRemoteAgentRequest {
@@ -556,7 +558,7 @@ pub(crate) async fn send_remote_terminal_input(
     timeout: Duration,
 ) -> Result<SendInputResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let remote_req = SendRemoteTerminalInputRequest {
@@ -593,7 +595,7 @@ pub(crate) async fn exec_remote_terminal_program(
     timeout: Duration,
 ) -> Result<ExecProgramResponse, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let remote_req = ExecRemoteTerminalProgramRequest {
@@ -635,7 +637,7 @@ pub(crate) async fn update_remote_computer(
     timeout: Duration,
 ) -> Result<(), RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
-    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+    let client = CliDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
         .map_err(map_local_client_error)?;
     let resp = client
@@ -659,6 +661,6 @@ pub(crate) async fn update_remote_computer(
     }
 }
 
-pub(crate) fn pending_remote_approval_error(code: &str, computer_id: &str) -> CliError {
+pub(crate) fn pending_remote_approval_error(code: &str, computer_id: &EnvironmentId) -> CliError {
     pending_approval_error(code, computer_id).into_cli_error()
 }

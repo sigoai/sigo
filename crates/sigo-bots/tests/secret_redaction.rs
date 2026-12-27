@@ -16,22 +16,22 @@ fn sentinel<T: From<String>>() -> T {
 #[test]
 fn runtime_provider_target_secret_never_renders() {
     assert_redacted(&ResolvedBrainTarget::HttpApi {
-        credential_id: "cred_1".to_owned(),
+        credential_id: "cred_1".parse().unwrap(),
         provider: "openai".to_owned(),
         protocol: "openai-chat".to_owned(),
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel(),
-        model_id: "m".to_owned(),
+        model_id: "m".parse().unwrap(),
     });
 }
 
 #[test]
 fn routine_webhook_secrets_never_render() {
     assert_redacted(&WebhookEndpointRecord {
-        route_id: "route".to_owned(),
-        routine_id: "routine".to_owned(),
-        bot_id: "bot".to_owned(),
-        environment_id: "env".to_owned(),
+        route_id: "route".parse().unwrap(),
+        routine_id: "routine".parse().unwrap(),
+        bot_id: "bot".parse().unwrap(),
+        environment_id: "env".parse().unwrap(),
         token_hash: "hash".to_owned(),
         url_origin: "http://127.0.0.1".to_owned(),
         ingress_public_key: "public".to_owned(),
@@ -50,15 +50,15 @@ fn routine_webhook_secrets_never_render() {
     );
 }
 
-#[test]
-fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
+#[tokio::test]
+async fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
     assert_redacted(&SnapshotKeyMaterial {
-        key_id: "skey_1".to_owned(),
+        key_id: "skey_1".parse().unwrap(),
         key_base64_url: sentinel(),
     });
 
     let dir = std::env::temp_dir().join(format!("sigo-snapshot-key-{}", uuid::Uuid::new_v4()));
-    let created = load_or_create_snapshot_key(&dir, 0).unwrap();
+    let created = load_or_create_snapshot_key(&dir, 0).await.unwrap();
     let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
     let key = parsed["keyBase64Url"].as_str().unwrap();

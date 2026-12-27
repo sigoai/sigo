@@ -8,6 +8,7 @@ use sigo_protocol::bots::v1::{
     AgentPermissionMode, CannotLendReason as ProtoReason, CheckLendableRequest,
     CheckLendableResponse, LendTerminalRequest, LentTerminalRef, TakeBackTerminalRequest,
 };
+use sigo_types::id::{BotId, CoreId, OperationId, TerminalId};
 
 use crate::EnvironmentClient;
 use crate::bots::BotAvatarInfo;
@@ -47,7 +48,7 @@ pub enum CannotLendReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LendingBotInfo {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub name: String,
     pub avatar: BotAvatarInfo,
     pub model_ready: bool,
@@ -57,7 +58,7 @@ pub struct LendingBotInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalLoanInfo {
-    pub bot_id: String,
+    pub bot_id: BotId,
     pub bot_name: String,
     pub since: i64,
     pub lent_on: String,
@@ -77,10 +78,10 @@ pub struct LendableInfo {
     pub loan: Option<TerminalLoanInfo>,
 }
 
-fn address(core_id: &str, terminal_id: &str) -> LentTerminalRef {
+fn address(core_id: &CoreId, terminal_id: &TerminalId) -> LentTerminalRef {
     LentTerminalRef {
-        core_id: core_id.to_owned(),
-        terminal_id: terminal_id.to_owned(),
+        core_id: core_id.to_string(),
+        terminal_id: terminal_id.to_string(),
     }
 }
 
@@ -117,23 +118,28 @@ fn decode_lendable(raw: &[u8]) -> Result<LendableInfo, EnvironmentClientError> {
             .into_iter()
             .map(|bot| {
                 let avatar = bot.avatar.unwrap_or_default();
-                LendingBotInfo {
-                    bot_id: bot.bot_id,
+                Ok(LendingBotInfo {
+                    bot_id: bot.bot_id.parse()?,
                     name: bot.name,
                     avatar: BotAvatarInfo {
                         seed: avatar.seed,
                         tone: avatar.tone,
                     },
                     model_ready: bot.model_ready,
-                }
+                })
             })
-            .collect(),
-        loan: response.loan.map(|loan| TerminalLoanInfo {
-            bot_id: loan.bot_id,
-            bot_name: loan.bot_name,
-            since: loan.since,
-            lent_on: loan.lent_on,
-        }),
+            .collect::<Result<_, EnvironmentClientError>>()?,
+        loan: response
+            .loan
+            .map(|loan| {
+                Ok::<_, EnvironmentClientError>(TerminalLoanInfo {
+                    bot_id: loan.bot_id.parse()?,
+                    bot_name: loan.bot_name,
+                    since: loan.since,
+                    lent_on: loan.lent_on,
+                })
+            })
+            .transpose()?,
     })
 }
 
@@ -141,8 +147,8 @@ impl EnvironmentClient {
     /// Says whether a terminal can be lent, and to which Bots. It changes nothing.
     pub async fn check_lendable(
         &self,
-        core_id: &str,
-        terminal_id: &str,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
     ) -> Result<LendableInfo, EnvironmentClientError> {
         let request = CheckLendableRequest {
             terminal: Some(address(core_id, terminal_id)),
@@ -157,19 +163,19 @@ impl EnvironmentClient {
     /// repeat after a lost connection.
     pub async fn lend_terminal(
         &self,
-        core_id: &str,
-        terminal_id: &str,
-        bot_id: &str,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
+        bot_id: &BotId,
         device_label: &str,
-        operation_id: &str,
+        operation_id: &OperationId,
     ) -> Result<(), EnvironmentClientError> {
         let request = LendTerminalRequest {
             terminal: Some(address(core_id, terminal_id)),
-            bot_id: bot_id.to_owned(),
+            bot_id: bot_id.to_string(),
             task_id: None,
             proposal_id: None,
             device_label: device_label.to_owned(),
-            operation_id: operation_id.to_owned(),
+            operation_id: operation_id.to_string(),
         };
         self.unary_rpc_bytes(BOTS_LEND_PATH, request.encode_to_vec(), true)
             .await?;
@@ -179,13 +185,13 @@ impl EnvironmentClient {
     /// Ends the loan of a terminal. A terminal that is not lent any more counts as taken back.
     pub async fn take_back_terminal(
         &self,
-        core_id: &str,
-        terminal_id: &str,
-        operation_id: &str,
+        core_id: &CoreId,
+        terminal_id: &TerminalId,
+        operation_id: &OperationId,
     ) -> Result<(), EnvironmentClientError> {
         let request = TakeBackTerminalRequest {
             terminal: Some(address(core_id, terminal_id)),
-            operation_id: operation_id.to_owned(),
+            operation_id: operation_id.to_string(),
         };
         self.unary_rpc_bytes(BOTS_TAKE_BACK_PATH, request.encode_to_vec(), true)
             .await?;

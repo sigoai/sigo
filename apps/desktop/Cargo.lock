@@ -1922,6 +1922,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-types",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -5304,6 +5305,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa",
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "serde_repr"
 version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5457,6 +5469,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "prost",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2",
@@ -5468,6 +5481,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "uuid",
  "zeroize",
 ]
 
@@ -5492,7 +5506,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sigo-environment-client",
+ "sigo-platform",
  "sigo-protocol",
+ "sigo-types",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tracing",
@@ -5500,15 +5517,71 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-daemon-client"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "sigo-channel",
+ "sigo-host-state",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "sigo-desktop-supervisor"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sigo-environment-client",
+ "sigo-host-state",
+ "sigo-os-service",
+ "sigo-platform",
+ "sigo-store",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sigo-desktop-updater"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-environment-client",
+ "sigo-platform",
+ "sigo-release",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
 name = "sigo-environment-client"
 version = "0.1.0"
 dependencies = [
  "prost",
+ "qrcodegen",
  "serde",
  "serde_json",
  "sigo-channel",
+ "sigo-daemon-client",
  "sigo-environment-machine",
- "sigo-host-core",
+ "sigo-host-state",
  "sigo-protocol",
  "sigo-relay-initiator",
  "sigo-rpc",
@@ -5518,6 +5591,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -5528,30 +5602,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "sigo-host-core"
+name = "sigo-host-state"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "libc",
- "prost",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "sigo-channel",
  "sigo-platform",
- "sigo-protocol",
- "sigo-release",
- "sigo-rpc",
- "sigo-service-client",
- "sigo-store",
  "sigo-types",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -5579,7 +5634,32 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sigo-types",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sigo-live-preview-client"
+version = "0.1.0"
+dependencies = [
+ "sigo-environment-client",
+ "sigo-service-client",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sigo-logging"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sigo-platform",
+ "sigo-types",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5597,35 +5677,50 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-core-text",
  "objc2-quartz-core",
- "qrcodegen",
  "read-fonts 0.41.0",
- "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha2",
  "sigo-account-client",
  "sigo-chat-client",
+ "sigo-daemon-client",
+ "sigo-desktop-supervisor",
+ "sigo-desktop-updater",
  "sigo-environment-client",
- "sigo-host-core",
+ "sigo-host-state",
  "sigo-layout-client",
  "sigo-layout-machine",
+ "sigo-live-preview-client",
+ "sigo-logging",
  "sigo-platform",
  "sigo-relay-initiator",
- "sigo-release",
  "sigo-service-client",
  "sigo-shell-client",
  "sigo-terminal-client",
  "sigo-terminal-renderer",
  "sigo-types",
+ "sigo-web-surface-client",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tracing",
- "unicode-general-category",
  "url",
  "uuid",
- "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "sigo-os-service"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sigo-host-state",
+ "sigo-logging",
+ "sigo-platform",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -5634,8 +5729,10 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "secret-service",
+ "sha2",
  "sigo-types",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -5658,6 +5755,7 @@ name = "sigo-records"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "sigo-types",
  "thiserror 2.0.21",
 ]
 
@@ -5715,6 +5813,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "http",
  "reqwest",
@@ -5739,6 +5838,7 @@ dependencies = [
  "imara-diff",
  "serde",
  "serde_json",
+ "sha2",
  "sigo-environment-client",
  "sigo-layout-client",
  "sigo-service-client",
@@ -5759,6 +5859,7 @@ dependencies = [
  "sigo-platform",
  "sigo-types",
  "thiserror 2.0.21",
+ "tokio",
  "uuid",
 ]
 
@@ -5768,17 +5869,27 @@ version = "0.1.0"
 dependencies = [
  "sigo-environment-client",
  "sigo-records",
+ "sigo-terminal-input",
  "sigo-terminal-machine",
+ "sigo-types",
  "sigo-vt",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
 ]
+
+[[package]]
+name = "sigo-terminal-input"
+version = "0.1.0"
 
 [[package]]
 name = "sigo-terminal-machine"
 version = "0.1.0"
+dependencies = [
+ "sigo-types",
+]
 
 [[package]]
 name = "sigo-terminal-renderer"
@@ -5797,6 +5908,8 @@ name = "sigo-types"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "serde_path_to_error",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -5805,6 +5918,7 @@ dependencies = [
 name = "sigo-vt"
 version = "0.1.0"
 dependencies = [
+ "sigo-terminal-input",
  "sigo-vt-sys",
  "thiserror 2.0.21",
 ]
@@ -5812,6 +5926,14 @@ dependencies = [
 [[package]]
 name = "sigo-vt-sys"
 version = "0.1.0"
+
+[[package]]
+name = "sigo-web-surface-client"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "simd-adler32"

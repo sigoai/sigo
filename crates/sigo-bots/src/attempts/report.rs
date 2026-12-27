@@ -51,7 +51,7 @@ impl ReportToken {
 }
 
 pub(super) fn hash(token: &str) -> String {
-    sigo_host_core::sha256_hex(token.as_bytes())
+    sigo_platform::digest::sha256_hex(token.as_bytes())
 }
 
 /// An Attempt whose agent reports now, with what its evidence is captured from.
@@ -66,10 +66,11 @@ pub(crate) struct Reporting {
 
 impl Attempts {
     /// The Attempt that `token` lets an agent report on. Fails when it has ended.
-    pub(crate) fn reporting(&self, token: &str) -> Result<Reporting, AttemptsError> {
-        self.snapshot(|conn| {
-            let (task, attempt) = attempt_of(conn, token)?;
-            let (work, records) = self.read_in(conn, &task)?;
+    pub(crate) async fn reporting(&self, token: &str) -> Result<Reporting, AttemptsError> {
+        let token = token.to_owned();
+        self.snapshot(move |this, conn| {
+            let (task, attempt) = attempt_of(conn, &token)?;
+            let (work, records) = this.read_in(conn, &task)?;
             let at = work.attempts.iter().zip(records);
             let (state, record) = at
                 .into_iter()
@@ -97,10 +98,11 @@ impl Attempts {
                 baseline,
             })
         })
+        .await
     }
 
     /// Ends the Attempt that `token` belongs to: delivered with `evidence`, or given up without.
-    pub(crate) fn report(
+    pub(crate) async fn report(
         &self,
         token: &str,
         summary: String,
@@ -134,25 +136,29 @@ impl Attempts {
             system(id, event)?;
             Ok(())
         })
+        .await
     }
 
     /// Whether one of `messages` starts with `opening` and holds the report command that works for
     /// `attempt` now.
-    pub(crate) fn has_been_told(
+    pub(crate) async fn has_been_told(
         &self,
         attempt: &AttemptId,
         opening: &str,
         messages: &[String],
     ) -> Result<bool, AttemptsError> {
-        let stored: Option<String> = self.snapshot(|conn| {
-            Ok(conn
-                .query_row(
-                    "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1",
-                    [attempt.as_str()],
-                    |row| row.get(0),
-                )
-                .optional()?)
-        })?;
+        let attempt = attempt.clone();
+        let stored: Option<String> = self
+            .snapshot(move |_, conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1",
+                        [attempt.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            })
+            .await?;
         Ok(messages
             .iter()
             .filter(|message| message.trim_start().starts_with(opening))
@@ -162,13 +168,17 @@ impl Attempts {
     }
 
     /// Makes a new token for `attempt`. The one the agent had stops working.
-    pub(crate) fn replace_token(&self, attempt: &AttemptId) -> Result<ReportToken, AttemptsError> {
+    pub(crate) async fn replace_token(
+        &self,
+        attempt: &AttemptId,
+    ) -> Result<ReportToken, AttemptsError> {
         let attempt = attempt.clone();
         self.store(move |_, tx, _| {
             let token = ReportToken::new();
             token.give_to(tx, &attempt)?;
             Ok(token)
         })
+        .await
     }
 }
 

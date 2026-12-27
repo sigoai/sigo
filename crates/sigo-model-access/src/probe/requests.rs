@@ -1,8 +1,8 @@
 //! Provider verification, custom endpoint discovery/probing, and live balance requests.
+use sigo_types::id::{CredentialId, ModelId};
 
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use serde_json::Value;
-use sigo_protocol::model_access::v1::GetCredentialBalanceResponse;
 use std::collections::HashSet;
 
 use super::http::build_http_client;
@@ -15,19 +15,29 @@ use super::{
     validate_custom_endpoint_url,
 };
 
+pub(crate) struct CredentialBalance {
+    pub credential_id: CredentialId,
+    pub provider: String,
+    pub status: String,
+    pub amount: Option<f64>,
+    pub currency: String,
+    pub formatted: String,
+}
+
 async fn probe_single_listed_endpoint(
     provider: &str,
     protocol: &str,
     base_url: &str,
     region: Option<&str>,
     api_key: &str,
-    model_id: &str,
+    model_id: &ModelId,
 ) -> Result<ProviderProbeSuccess, ProviderProbeFailure> {
-    let client = build_http_client().map_err(|_| {
+    let client = build_http_client().map_err(|error| {
         ProviderProbeFailure::new(
             "network_error",
             build_provider_probe_error("network_error", "byok_api"),
         )
+        .with_source(crate::error::ModelAccessHttpError(error))
     })?;
     let url = build_probe_endpoint_url(base_url, protocol);
     let headers = build_auth_headers(protocol, Some(api_key), true)?;
@@ -41,11 +51,12 @@ async fn probe_single_listed_endpoint(
         .json(&body)
         .send()
         .await
-        .map_err(|_| {
+        .map_err(|error| {
             ProviderProbeFailure::new(
                 "network_error",
                 build_provider_probe_error("network_error", "byok_api"),
             )
+            .with_source(error)
         })?;
 
     let status = response.status().as_u16();
@@ -93,7 +104,7 @@ async fn probe_single_listed_endpoint(
 pub(crate) async fn probe_model_provider(
     provider: &str,
     api_key: &str,
-    model_id_override: Option<&str>,
+    model_id_override: Option<&ModelId>,
     base_url_override: Option<&str>,
 ) -> Result<ProviderProbeSuccess, ProviderProbeFailure> {
     let Some(def) = get_model_provider(provider) else {
@@ -103,9 +114,8 @@ pub(crate) async fn probe_model_provider(
         ));
     };
     let model_id = model_id_override
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(def.recommended_model);
+        .cloned()
+        .unwrap_or_else(|| ModelId::from_static(def.recommended_model));
 
     let endpoints: Vec<(String, Option<String>)> = if let Some(override_url) = base_url_override {
         vec![(
@@ -134,7 +144,7 @@ pub(crate) async fn probe_model_provider(
             &base_url,
             region.as_deref(),
             api_key,
-            model_id,
+            &model_id,
         )
         .await
         {
@@ -152,7 +162,7 @@ pub(crate) async fn probe_model_provider(
     Err(last_err)
 }
 
-fn extract_model_ids(payload: &Value) -> Vec<String> {
+fn extract_model_ids(payload: &Value) -> Vec<ModelId> {
     let items = payload
         .get("data")
         .and_then(Value::as_array)
@@ -168,10 +178,13 @@ fn extract_model_ids(payload: &Value) -> Vec<String> {
             .and_then(Value::as_str)
             .or_else(|| item.get("name").and_then(Value::as_str))
             .map_or("", str::trim);
-        if id.is_empty() || id.len() > 200 || !seen.insert(id.to_owned()) {
+        let Ok(id) = id.parse::<ModelId>() else {
+            continue;
+        };
+        if !seen.insert(id.clone()) {
             continue;
         }
-        out.push(id.to_owned());
+        out.push(id);
     }
     out
 }
@@ -187,11 +200,12 @@ pub(crate) async fn discover_custom_endpoint_models(
         .await
         .map_err(|error| ProviderProbeFailure::new("network_error", error))?;
 
-    let client = build_http_client().map_err(|_| {
+    let client = build_http_client().map_err(|error| {
         ProviderProbeFailure::new(
             "network_error",
             build_provider_probe_error("network_error", "custom_https"),
         )
+        .with_source(crate::error::ModelAccessHttpError(error))
     })?;
     let url = build_custom_models_url(&normalized_url, protocol);
     let headers = build_auth_headers(protocol, api_key, false)?;
@@ -202,11 +216,12 @@ pub(crate) async fn discover_custom_endpoint_models(
         .headers(headers)
         .send()
         .await
-        .map_err(|_| {
+        .map_err(|error| {
             ProviderProbeFailure::new(
                 "network_error",
                 build_provider_probe_error("network_error", "custom_https"),
             )
+            .with_source(error)
         })?;
 
     let status = response.status().as_u16();
@@ -243,18 +258,19 @@ pub(crate) async fn probe_custom_endpoint(
     base_url: &str,
     protocol: &str,
     api_key: Option<&str>,
-    model_id: &str,
+    model_id: &ModelId,
     allow_loopback_for_tests: bool,
 ) -> Result<CustomProbeSuccess, ProviderProbeFailure> {
     let normalized_url = validate_custom_endpoint_url(base_url, allow_loopback_for_tests)
         .await
         .map_err(|error| ProviderProbeFailure::new("network_error", error))?;
 
-    let client = build_http_client().map_err(|_| {
+    let client = build_http_client().map_err(|error| {
         ProviderProbeFailure::new(
             "network_error",
             build_provider_probe_error("network_error", "custom_https"),
         )
+        .with_source(crate::error::ModelAccessHttpError(error))
     })?;
     let url = build_probe_endpoint_url(&normalized_url, protocol);
     let headers = build_auth_headers(protocol, api_key, true)?;
@@ -267,11 +283,12 @@ pub(crate) async fn probe_custom_endpoint(
         .json(&body)
         .send()
         .await
-        .map_err(|_| {
+        .map_err(|error| {
             ProviderProbeFailure::new(
                 "network_error",
                 build_provider_probe_error("network_error", "custom_https"),
             )
+            .with_source(error)
         })?;
 
     let status = response.status().as_u16();
@@ -389,17 +406,12 @@ pub(super) fn parse_provider_balance(
     }
 }
 
-fn balance_status(
-    credential_id: &str,
-    provider: &str,
-    status: &str,
-) -> GetCredentialBalanceResponse {
-    GetCredentialBalanceResponse {
-        credential_id: credential_id.to_owned(),
+fn balance_status(credential_id: &CredentialId, provider: &str, status: &str) -> CredentialBalance {
+    CredentialBalance {
+        credential_id: credential_id.clone(),
         provider: provider.to_owned(),
         status: status.to_owned(),
-        has_amount: false,
-        amount: 0.0,
+        amount: None,
         currency: String::new(),
         formatted: String::new(),
     }
@@ -407,12 +419,12 @@ fn balance_status(
 
 /// Fetches live on-demand balance for OpenRouter, DeepSeek, or Kimi (never persisted).
 pub(crate) async fn fetch_credential_balance(
-    credential_id: &str,
+    credential_id: &CredentialId,
     provider: &str,
     api_key: &str,
     region: Option<&str>,
     base_url_override: Option<&str>,
-) -> GetCredentialBalanceResponse {
+) -> CredentialBalance {
     let Some(def) = get_model_provider(provider) else {
         return balance_status(credential_id, provider, "unsupported");
     };
@@ -453,12 +465,11 @@ pub(crate) async fn fetch_credential_balance(
         return balance_status(credential_id, provider, "unavailable");
     };
 
-    GetCredentialBalanceResponse {
-        credential_id: credential_id.to_owned(),
+    CredentialBalance {
+        credential_id: credential_id.clone(),
         provider: provider.to_owned(),
         status: "available".to_owned(),
-        has_amount: true,
-        amount,
+        amount: Some(amount),
         currency: currency.to_owned(),
         formatted: format_credential_balance(amount, currency),
     }

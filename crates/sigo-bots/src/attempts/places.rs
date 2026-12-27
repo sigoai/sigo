@@ -31,17 +31,16 @@ impl Attempts {
             AttemptEffect::SendCorrection { attempt, .. } => (attempt.clone(), false),
             _ => return Ok(true),
         };
-        let (this, task) = (self.clone(), effect.task.clone());
-        tokio::task::spawn_blocking(move || {
-            match this.snapshot(|conn| place_of(conn, &attempt))? {
-                Place::Has => Ok(true),
-                Place::Free if takes => {
-                    this.store(move |this, tx, now_ms| this.take_place(tx, &task, &attempt, now_ms))
-                }
-                Place::Free | Place::Full => Ok(false),
+        let task = effect.task.clone();
+        let asked = attempt.clone();
+        match self.snapshot(move |_, conn| place_of(conn, &asked)).await? {
+            Place::Has => Ok(true),
+            Place::Free if takes => {
+                self.store(move |this, tx, now_ms| this.take_place(tx, &task, &attempt, now_ms))
+                    .await
             }
-        })
-        .await?
+            Place::Free | Place::Full => Ok(false),
+        }
     }
 
     fn take_place(

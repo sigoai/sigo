@@ -1,6 +1,7 @@
 //! Bot presets, guardrails, validation constants, and Markdown builders (parity with `@sigo/bots/contract`).
 
-use sigo_protocol::bots::v1::BotGuardrailRule;
+use crate::records::BotGuardrailRule;
+use sigo_types::id::GuardrailRuleId;
 
 /// Major version of the live Bot conversation protocol (`contexts/bots/src/contract/core-schemas.ts`).
 pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 3;
@@ -50,22 +51,6 @@ impl AutonomyLevel {
     }
 }
 
-/// Validates a Bot identifier against `^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$`.
-pub(crate) fn is_valid_bot_id(bot_id: &str) -> bool {
-    let bytes = bot_id.as_bytes();
-    if bytes.len() < 2 || bytes.len() > 64 {
-        return false;
-    }
-    let Some((first, rest)) = bytes.split_first() else {
-        return false;
-    };
-    if !first.is_ascii_alphanumeric() {
-        return false;
-    }
-    rest.iter()
-        .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
-}
-
 pub(crate) fn is_valid_preset(preset: &str) -> bool {
     matches!(
         preset,
@@ -112,23 +97,23 @@ pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
 pub(crate) fn create_default_bot_guardrails() -> Vec<BotGuardrailRule> {
     vec![
         BotGuardrailRule {
-            id: "merge_main".to_owned(),
+            id: GuardrailRuleId::from_static("merge_main"),
             label: "No unapproved merge to main branch".to_owned(),
             description:
                 "Merging or pushing directly to the main branch requires explicit approval."
                     .to_owned(),
             enabled: true,
             non_delegable: true,
-            pattern: String::new(),
+            pattern: None,
         },
         BotGuardrailRule {
-            id: "signin_2fa".to_owned(),
+            id: GuardrailRuleId::from_static("signin_2fa"),
             label: "Pause on sign-in or 2FA prompt".to_owned(),
             description: "Authentication, OAuth, password, and 2FA prompts always pause for you."
                 .to_owned(),
             enabled: true,
             non_delegable: true,
-            pattern: String::new(),
+            pattern: None,
         },
     ]
 }
@@ -241,13 +226,14 @@ mod tests {
 
     #[test]
     fn validates_bot_ids_strictly() {
-        assert!(is_valid_bot_id("bot_123456abcdef"));
-        assert!(is_valid_bot_id("a1"));
-        assert!(!is_valid_bot_id("a"));
-        assert!(!is_valid_bot_id("_leading"));
-        assert!(!is_valid_bot_id("../escape"));
-        assert!(!is_valid_bot_id("bot/slash"));
-        assert!(!is_valid_bot_id(&"a".repeat(65)));
+        use sigo_types::id::BotId;
+        assert!(BotId::try_from("bot_123456abcdef").is_ok());
+        assert!(BotId::try_from("a1").is_ok());
+        assert!(BotId::try_from("a").is_err());
+        assert!(BotId::try_from("_leading").is_err());
+        assert!(BotId::try_from("../escape").is_err());
+        assert!(BotId::try_from("bot/slash").is_err());
+        assert!(BotId::try_from("a".repeat(65)).is_err());
     }
 
     #[test]

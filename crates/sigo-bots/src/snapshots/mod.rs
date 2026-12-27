@@ -6,6 +6,7 @@ pub(crate) mod migration;
 mod migration_helpers;
 mod moved_work;
 pub(crate) mod publisher;
+mod rpc;
 pub(crate) mod service;
 
 #[cfg(test)]

@@ -2,12 +2,15 @@
 //!
 //! No generated `sigo_protocol` types appear anywhere in this module.
 
+use sigo_types::id::{
+    AccountId, CoreId, DeviceId, EnvironmentId, LayoutIntentId, PaneId, SpaceId, TabId, TerminalId,
+};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason, HostActivity};
+use sigo_service_client::ChannelKeyCertificate;
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::signing::ChannelKeyCertificate;
 
 /// Mux priority lane for opening a rev-7 binary terminal records stream (ADR-0087 Gate 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -75,7 +78,7 @@ impl Default for EnvironmentClientOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelayTarget {
     /// Target Environment identifier.
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     /// User-facing Computer display name.
     pub environment_name: String,
     /// Service-advertised Relay origin (`/.well-known/sigo`).
@@ -120,7 +123,7 @@ pub struct EnvironmentConnectionSnapshot {
     /// Active Host daemon PID (`0` when disconnected).
     pub daemon_pid: u64,
     /// Environment identifier reported by the Host daemon.
-    pub environment_id: String,
+    pub environment_id: Option<EnvironmentId>,
     /// Negotiated protocol version (`0` when disconnected).
     pub protocol_version: u32,
     /// `true` while draining across a planned seamless restart (`DP-023`).
@@ -168,7 +171,7 @@ impl Default for EnvironmentConnectionSnapshot {
             failure_reason: None,
             version_mismatch: None,
             daemon_pid: 0,
-            environment_id: String::new(),
+            environment_id: None,
             protocol_version: 0,
             planned_restart: false,
             power_suspended: false,
@@ -181,7 +184,7 @@ impl Default for EnvironmentConnectionSnapshot {
 /// Host daemon identity descriptor returned in `Hello`, `Status`, and `Diagnostics`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonDescriptorInfo {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub app_version: String,
     pub pid: u64,
     pub started_at_ms: i64,
@@ -241,7 +244,7 @@ pub struct DaemonDiagnostics {
 /// Terminal entry in a workbench catalog target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogTerminalInfo {
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
     pub name: String,
     pub title: String,
     pub state: String,
@@ -250,15 +253,15 @@ pub struct CatalogTerminalInfo {
 /// Pane placement inside a catalog tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogPaneInfo {
-    pub id: String,
+    pub id: PaneId,
     pub name: String,
-    pub terminal_id: String,
+    pub terminal_id: TerminalId,
 }
 
 /// Tab inside a catalog Space.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogTabInfo {
-    pub id: String,
+    pub id: TabId,
     pub name: String,
     pub panes: Vec<CatalogPaneInfo>,
 }
@@ -266,7 +269,7 @@ pub struct CatalogTabInfo {
 /// Space inside a catalog target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogSpaceInfo {
-    pub id: String,
+    pub id: SpaceId,
     pub name: String,
     pub checkout_directory: String,
     pub tabs: Vec<CatalogTabInfo>,
@@ -275,7 +278,7 @@ pub struct CatalogSpaceInfo {
 /// Local or remote core target discovered by the Host daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogTargetInfo {
-    pub id: String,
+    pub id: CoreId,
     pub name: String,
     pub socket_path: String,
     pub status: String,
@@ -297,7 +300,7 @@ impl CatalogTargetInfo {
 /// Domain view of `WorkbenchService/GetCatalog`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentCatalog {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub name: String,
     pub targets: Vec<CatalogTargetInfo>,
 }
@@ -313,13 +316,13 @@ pub struct LayoutSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateTerminalSpec {
     /// Client-generated idempotency intent identifier.
-    pub intent_id: String,
+    pub intent_id: LayoutIntentId,
     /// Optional space name (creates a new Space if `tab_space_id` is `None`).
     pub space_name: Option<String>,
     /// Optional initial folder for a newly created Space.
     pub folder: Option<String>,
     /// Existing space id to place the new terminal tab in, if any.
-    pub tab_space_id: Option<String>,
+    pub tab_space_id: Option<SpaceId>,
     /// Optional git worktree path inside the Space's repository.
     pub worktree: Option<String>,
     /// Optional shell command to run (default interactive shell when `None`).
@@ -333,9 +336,9 @@ pub struct CreateTerminalSpec {
 pub enum LayoutEditOutcome {
     Settled {
         version: u64,
-        created_tab_id: Option<String>,
-        created_pane_id: Option<String>,
-        focused_pane_id: Option<String>,
+        created_tab_id: Option<TabId>,
+        created_pane_id: Option<PaneId>,
+        focused_pane_id: Option<PaneId>,
     },
     Conflict {
         current_version: u64,
@@ -348,9 +351,9 @@ pub enum LayoutEditOutcome {
 /// Pure domain projection of an Inbox agent entry (`InboxService/GetInbox`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxEntryInfo {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub title: String,
     pub agent: String,
     pub state: String,
@@ -368,18 +371,18 @@ pub struct EnvironmentInbox {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LinkAccountResult {
     pub linked_service: Option<String>,
-    pub linked_account_id: Option<String>,
+    pub linked_account_id: Option<AccountId>,
     pub linked_account_name: Option<String>,
     pub login_state: Option<String>,
     pub login_reason: Option<String>,
     /// The running link in the way when `login_state` is `computer_active`.
-    pub active_computer: Option<sigo_service_client::environments::ActiveComputer>,
+    pub active_computer: Option<sigo_service_client::ActiveComputer>,
 }
 
 /// Trusted device record surfaced by `OwnerAccessService` or `DeviceAccessService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceAccessInfo {
-    pub id: String,
+    pub id: DeviceId,
     pub name: Option<String>,
     pub kind: Option<String>,
     pub added_via: String,
@@ -392,7 +395,7 @@ pub struct DeviceAccessInfo {
 /// Pending new-device approval entry surfaced by `OwnerAccessService` or `DeviceAccessService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingDeviceApprovalInfo {
-    pub device_id: String,
+    pub device_id: DeviceId,
     pub name: Option<String>,
     pub kind: Option<String>,
     pub code: String,
@@ -402,7 +405,7 @@ pub struct PendingDeviceApprovalInfo {
 /// Revoked device record surfaced by `OwnerAccessService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RevokedDeviceInfo {
-    pub id: String,
+    pub id: DeviceId,
     pub revoked_at_ms: i64,
 }
 
@@ -410,9 +413,9 @@ pub struct RevokedDeviceInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnvironmentDevicesInfo {
     pub policy: String,
-    pub current_device_id: Option<String>,
+    pub current_device_id: Option<DeviceId>,
     pub approvals: Vec<PendingDeviceApprovalInfo>,
     pub devices: Vec<DeviceAccessInfo>,
-    pub revoked_ids: Vec<String>,
+    pub revoked_ids: Vec<DeviceId>,
     pub revoked: Vec<RevokedDeviceInfo>,
 }

@@ -4,7 +4,6 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -15,14 +14,14 @@ use sigo_bots::{
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
+use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{BotsServiceClient, BotsServiceServer};
-use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{
     RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, StatusCode, Trailer,
     WorkbenchCall,
 };
-use sigo_types::id::BotId;
+use sigo_types::BoxFuture;
+use sigo_types::id::{BotId, CredentialId};
 use sigo_types::time::{FakeClock, SystemClock, UnixMs};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -64,51 +63,82 @@ impl ActivityPort for FakeActivity {
     }
 }
 
-pub(crate) fn open_state(
+pub(crate) struct SavedSocket(pub Option<PathBuf>);
+
+impl sigo_bots::SavedCoreSelectionPort for SavedSocket {
+    fn saved_core_socket(
+        &self,
+    ) -> BoxFuture<'_, sigo_service_client::ServiceResult<Option<PathBuf>>> {
+        Box::pin(async { Ok(self.0.clone()) })
+    }
+}
+
+pub(crate) async fn open_state(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
     activity: &FakeActivity,
     clock: Option<Arc<FakeClock>>,
+    saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
-    let config = config(state_dir, environment_id, environment_name, activity, clock);
-    Arc::new(BotsServiceState::open(config).unwrap())
+    let config = config(
+        state_dir,
+        environment_id,
+        environment_name,
+        activity,
+        clock,
+        saved,
+    )
+    .await;
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 /// Like [`open_state`] with a world of the test's own, in which `executor` carries out what the Bots
 /// decided.
-pub(crate) fn open_state_with_executor(
+pub(crate) async fn open_state_with_executor(
     state_dir: &Path,
     executor: Arc<dyn AttemptExecutor>,
 ) -> Arc<BotsServiceState> {
     let activity = FakeActivity::new();
-    let config =
-        config(state_dir, "env", None, &activity, Some(clock())).with_attempt_executor(executor);
-    Arc::new(BotsServiceState::open(config).unwrap())
+    let saved = SavedSocket(None);
+    let config = config(state_dir, "env", None, &activity, Some(clock()), saved)
+        .await
+        .with_attempt_executor(executor);
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 /// Like [`open_state`] for the test bench: with the core there, a Bot brain that the program
 /// `executable` plays, and a stand-in for `sigo` that agents report with.
-pub(crate) fn open_state_with_brain(
+pub(crate) async fn open_state_with_brain(
     state_dir: &Path,
     activity: &FakeActivity,
     executable: PathBuf,
+    saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
-    let mut config = config(state_dir, "env-bench", Some("Bench Mac"), activity, None)
-        .with_sigo_program(executable.with_file_name("sigo"))
-        .with_model_access(Arc::new(CliModelAccess { executable }));
+    let mut config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        activity,
+        None,
+        saved,
+    )
+    .await
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }));
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).unwrap())
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 /// Like [`open_state_with_brain`] with a stand-in for what the Host daemon reads and types in the
 /// terminals of agents.
-pub(crate) fn open_state_with_terminals(
+pub(crate) async fn open_state_with_terminals(
     state_dir: &Path,
     executable: PathBuf,
     terminals: Arc<dyn AttemptTerminalsPort>,
     clock: Arc<FakeClock>,
     patience: Patience,
+    saved: SavedSocket,
 ) -> Arc<BotsServiceState> {
     let activity = FakeActivity::new();
     let mut config = config(
@@ -117,23 +147,22 @@ pub(crate) fn open_state_with_terminals(
         Some("Bench Mac"),
         &activity,
         Some(clock),
+        saved,
     )
+    .await
     .with_sigo_program(executable.with_file_name("sigo"))
     .with_model_access(Arc::new(CliModelAccess { executable }))
     .with_attempt_terminals(terminals)
     .with_patience(patience);
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).unwrap())
+    Arc::new(BotsServiceState::open(config).await.unwrap())
 }
 
 /// Starts and stops nothing. A test that is not on the test bench must not reach the user's core.
 struct NoTerminals;
 
 impl AttemptExecutor for NoTerminals {
-    fn carry_out<'a>(
-        &'a self,
-        effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
         // Nothing was started, so nothing is left to stop.
         let stops = matches!(effect.effect, AttemptEffect::StopTerminal(_));
         let outcome = if stops {
@@ -145,23 +174,25 @@ impl AttemptExecutor for NoTerminals {
     }
 }
 
-fn config(
+async fn config(
     state_dir: &Path,
     environment_id: &str,
     environment_name: Option<&str>,
     activity: &FakeActivity,
     clock: Option<Arc<FakeClock>>,
+    saved: SavedSocket,
 ) -> Config {
-    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
+    let store = BotsStore::open_in_state_dir(state_dir).await.unwrap();
     Config::new(
         state_dir,
-        environment_id,
+        environment_id.parse().unwrap(),
         environment_name.map(ToOwned::to_owned),
         store,
         Arc::new(activity.clone()),
         CancellationToken::new(),
         CancellationToken::new(),
         TaskTracker::new(),
+        Arc::new(saved),
     )
     .with_attempt_executor(Arc::new(NoTerminals))
     .with_clock(match clock {
@@ -200,8 +231,8 @@ impl WorkbenchCall for Capability {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "test".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 
@@ -290,46 +321,59 @@ pub(crate) struct CliModelAccess {
 }
 
 impl ModelAccessPort for CliModelAccess {
-    fn auto_assign_ready_coding_plan(&self, _bot_id: &BotId) {}
+    fn auto_assign_ready_coding_plan<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 
-    fn model_readiness(&self, _bot_id: &BotId) -> ModelReadiness {
+    fn model_readiness<'a>(&'a self, _bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
         // As after a sign-out: what a test takes away is not there.
         let state = if self.executable.exists() {
             "ready"
         } else {
             "needs_attention"
         };
-        ModelReadiness {
-            state: state.to_owned(),
-            ..Default::default()
-        }
-    }
-
-    fn resolve_model_target(
-        &self,
-        _bot_id: &BotId,
-    ) -> Result<ResolvedModelTarget, ModelTargetError> {
-        Ok(ResolvedModelTarget::SubscriptionCli {
-            adapter: "codex-app-server".to_owned(),
-            cli_kind: "codex".to_owned(),
-            executable_path: self.executable.to_string_lossy().into_owned(),
-            model_id: "gpt-5-codex".to_owned(),
-            effort: None,
+        Box::pin(async move {
+            ModelReadiness {
+                state: state.to_owned(),
+                ..Default::default()
+            }
         })
     }
 
-    fn report_cli_quota_exhausted(
-        &self,
-        _cli_kind: &str,
-        _summary: &str,
-        _resets_at: Option<UnixMs>,
-        _affected_bot_ids: Vec<String>,
-    ) {
+    fn resolve_model_target<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(async move {
+            Ok(ResolvedModelTarget::SubscriptionCli {
+                adapter: "codex-app-server".to_owned(),
+                cli_kind: "codex".to_owned(),
+                executable_path: self.executable.to_string_lossy().into_owned(),
+                model_id: "gpt-5-codex".parse().unwrap(),
+                effort: None,
+            })
+        })
     }
 
-    fn report_credential_runtime_failure(&self, _credential_id: &str, _status: &str) {}
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        _cli_kind: &'a str,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 
-    fn refresh_host_runtimes(&self, _fresh: bool) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _status: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
 }

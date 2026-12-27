@@ -30,7 +30,7 @@ fn question_hits(question: &str, options: &[&str]) -> Option<String> {
 }
 
 fn hits(request: &RequestText) -> Option<String> {
-    hit(&create_default_bot_guardrails(), request).map(|rule| rule.id.clone())
+    hit(&create_default_bot_guardrails(), request).map(|rule| rule.id.to_string())
 }
 
 #[test]
@@ -206,8 +206,8 @@ fn a_question_hits_a_guardrail_by_what_it_asks_for() {
 fn a_rule_of_the_owner_looks_at_every_word_and_only_while_it_is_on() {
     let mut rules = create_default_bot_guardrails();
     let mut own = rules[0].clone();
-    "own".clone_into(&mut own.id);
-    "npm publish | Terraform".clone_into(&mut own.pattern);
+    own.id = "own".parse().unwrap();
+    own.pattern = Some("npm publish | Terraform".to_owned());
     rules.push(own);
     let command = |text: &str| RequestText {
         command: text.to_owned(),
@@ -217,14 +217,15 @@ fn a_rule_of_the_owner_looks_at_every_word_and_only_while_it_is_on() {
         files: vec!["infra/terraform/main.tf".to_owned()],
         ..RequestText::default()
     };
-    let id = |rules: &[_], request: &RequestText| hit(rules, request).map(|rule| rule.id.clone());
+    let id =
+        |rules: &[_], request: &RequestText| hit(rules, request).map(|rule| rule.id.to_string());
     assert_eq!(id(&rules, &command("NPM publish")).as_deref(), Some("own"));
     assert_eq!(id(&rules, &file).as_deref(), Some("own"));
     assert_eq!(id(&rules, &command("npm test")), None);
     rules[2].enabled = false;
     assert_eq!(id(&rules, &command("npm publish")), None);
     rules[2].enabled = true;
-    " | ".clone_into(&mut rules[2].pattern);
+    rules[2].pattern = Some(" | ".to_owned());
     assert_eq!(
         id(&rules, &command("npm publish")),
         None,
@@ -367,7 +368,7 @@ fn asked(kind: AskedKind, text: &str, options: &[&str]) -> Asked {
         command: String::new(),
         files: Vec::new(),
         questions: vec![AskedQuestion {
-            id: "1".to_owned(),
+            id: "1".parse().unwrap(),
             text: text.to_owned(),
             several: false,
             options: options.collect(),

@@ -2,17 +2,17 @@
 //! correction of an answer, that its limit has reset, and the question where its report is.
 
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 
-use sigo_protocol::runtime::v1::AttemptTerminal;
+use rusqlite::Connection;
 use sigo_tasks::TaskRequirements;
+use sigo_types::BoxFuture;
 use sigo_types::report_command::ReportCommand;
 use thiserror::Error;
 
 use super::lender::{look, send};
 use super::requests::{Records, may_have_arrived};
-use super::terminals::{AttemptTerminalsPort, TerminalCallError, reach};
+use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
 use crate::attempt_machine::{AttemptEffect, AttemptId};
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, CONTINUE_OPENING, EffectOutcome, FEEDBACK_OPENING,
@@ -50,7 +50,7 @@ pub(super) enum NotSent {
 
 /// Where the agent is, and what it has to be told.
 struct Letter {
-    terminal: AttemptTerminal,
+    terminal: BotsTerminal,
     since_ms: i64,
     words: Words,
 }
@@ -81,10 +81,7 @@ impl Words {
 }
 
 impl AttemptExecutor for Messenger {
-    fn carry_out<'a>(
-        &'a self,
-        effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
         let (Some(terminals), Some(attempt)) = (&self.terminals, told(&effect.effect)) else {
             return self.next.carry_out(effect);
         };
@@ -100,18 +97,19 @@ impl AttemptExecutor for Messenger {
         })
     }
 
-    fn takes(&self, effect: &PendingEffect) -> bool {
+    fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
         match told(&effect.effect) {
             // The watcher stores what a lent agent does, which has this asked again.
-            Some(attempt) => {
+            Some(attempt) => Box::pin(async move {
                 self.terminals.is_some()
                     && self
                         .attempts
                         .lent_agent(&effect.task, attempt)
+                        .await
                         .is_ok_and(|agent| {
                             agent.is_none_or(|agent| agent.lets_type(while_working(effect)))
                         })
-            }
+            }),
             None => self.next.takes(effect),
         }
     }
@@ -143,7 +141,7 @@ impl Messenger {
     ) -> Result<bool, NotSent> {
         let letter = self.letter(effect, attempt).await?;
         // What was stored may be old by now.
-        if letter.terminal.lent.is_some()
+        if letter.terminal.is_lent()
             && !look(&self.attempts, terminals, &effect.task, &letter.terminal)
                 .await?
                 .lets_type(while_working(effect))
@@ -163,18 +161,13 @@ impl Messenger {
                     .await;
             }
         };
-        let (attempts, id) = (self.attempts.clone(), attempt.clone());
-        let token = tokio::task::spawn_blocking(move || {
-            if attempts.has_been_told(&id, opening, &record.messages)? {
-                return Ok(None);
-            }
-            attempts.replace_token(&id).map(Some)
-        })
-        .await
-        .map_err(AttemptsError::from)??;
-        let Some(token) = token else {
+        let told = self
+            .attempts
+            .has_been_told(attempt, opening, &record.messages);
+        if told.await? {
             return Ok(true);
-        };
+        }
+        let token = self.attempts.replace_token(attempt).await?;
         let report = ReportCommand {
             program: utf8(&self.sigo_program)?,
             state_dir: utf8(&self.state_dir)?,
@@ -197,7 +190,7 @@ impl Messenger {
         &self,
         effect: &PendingEffect,
         terminals: &dyn AttemptTerminalsPort,
-        terminal: AttemptTerminal,
+        terminal: BotsTerminal,
         text: &str,
         messages: &[String],
     ) -> Result<bool, NotSent> {
@@ -225,71 +218,78 @@ impl Messenger {
     }
 
     async fn letter(&self, effect: &PendingEffect, attempt: &AttemptId) -> Result<Letter, NotSent> {
-        let (attempts, bots) = (self.attempts.clone(), self.bots.clone());
-        let (task, bot, attempt) = (effect.task.clone(), effect.bot.clone(), attempt.clone());
-        let what = effect.effect.clone();
-        tokio::task::spawn_blocking(move || {
-            let (work, records) = attempts.read(&task)?;
-            let mut known = work.attempts.iter().zip(&records);
-            let (state, record) = known
-                .find(|(state, _)| state.id == attempt)
-                .ok_or(AttemptsError::NotFound)?;
-            if !work.holds(&state.terminal) {
-                return Err(NotSent::TakenBack);
-            }
-            let mut since_ms = record.created_at_ms;
-            let words = match what {
-                AttemptEffect::SendCorrection { request, text, .. } => {
-                    let asked = attempts
-                        .snapshot(|conn| Records { conn, task: &task }.find(&request))?
-                        .ok_or(AttemptsError::NotFound)?;
-                    // What was typed before says nothing about this message.
-                    since_ms = asked.corrected_at.unwrap_or(since_ms);
-                    Words::Correction(correction_text(
-                        asked.asked.title(),
-                        asked.answer.as_deref().unwrap_or_default(),
-                        &text,
-                    ))
-                }
-                AttemptEffect::SendFeedback { feedback, .. } => {
-                    let earlier = work
-                        .attempts
-                        .iter()
-                        .zip(&records)
-                        .take_while(|(state, _)| state.id != attempt)
-                        .filter(|(earlier, _)| earlier.terminal == state.terminal)
-                        .last();
-                    let known = earlier.map(|(_, earlier)| earlier.requirements);
-                    Words::Feedback {
-                        feedback: feedback.into(),
-                        changed: if known == Some(record.requirements) {
-                            None
-                        } else {
-                            Some(attempts.requirements_of(&task, &attempt)?)
-                        },
-                    }
-                }
-                AttemptEffect::Continue {
-                    since_ms: reset_at, ..
-                } => {
-                    since_ms = reset_at;
-                    Words::Continue
-                }
-                _ => Words::Nudge,
-            };
-            let name = bots
-                .get_bot(bot.as_str())
-                .map_err(AttemptsError::from)?
-                .map_or_else(String::new, |bot| bot.name);
-            Ok(Letter {
-                terminal: reach(&bot, &name, &state.terminal),
-                since_ms,
-                words,
-            })
-        })
-        .await
-        .map_err(AttemptsError::from)?
+        let bot = self.bots.get_bot(&effect.bot).await;
+        let name = bot
+            .map_err(AttemptsError::from)?
+            .map_or_else(String::new, |bot| bot.name);
+        let (pending, attempt) = (effect.clone(), attempt.clone());
+        self.attempts
+            .snapshot(move |attempts, conn| Ok(letter(attempts, conn, &pending, &attempt, &name)))
+            .await?
     }
+}
+
+fn letter(
+    attempts: &Attempts,
+    conn: &Connection,
+    pending: &PendingEffect,
+    attempt: &AttemptId,
+    bot_name: &str,
+) -> Result<Letter, NotSent> {
+    let task = &pending.task;
+    let (work, records) = attempts.read_in(conn, task)?;
+    let mut known = work.attempts.iter().zip(&records);
+    let (state, record) = known
+        .find(|(state, _)| state.id == *attempt)
+        .ok_or(AttemptsError::NotFound)?;
+    if !work.holds(&state.terminal) {
+        return Err(NotSent::TakenBack);
+    }
+    let mut since_ms = record.created_at_ms;
+    let words = match &pending.effect {
+        AttemptEffect::SendCorrection { request, text, .. } => {
+            let asked = Records { conn, task }
+                .find(request)?
+                .ok_or(AttemptsError::NotFound)?;
+            // What was typed before says nothing about this message.
+            since_ms = asked.corrected_at.unwrap_or(since_ms);
+            Words::Correction(correction_text(
+                asked.asked.title(),
+                asked.answer.as_deref().unwrap_or_default(),
+                text,
+            ))
+        }
+        AttemptEffect::SendFeedback { feedback, .. } => {
+            let earlier = work
+                .attempts
+                .iter()
+                .zip(&records)
+                .take_while(|(state, _)| state.id != *attempt)
+                .filter(|(earlier, _)| earlier.terminal == state.terminal)
+                .last();
+            let known = earlier.map(|(_, earlier)| earlier.requirements);
+            Words::Feedback {
+                feedback: feedback.clone().into(),
+                changed: if known == Some(record.requirements) {
+                    None
+                } else {
+                    Some(attempts.requirements_at(conn, task, record.requirements)?)
+                },
+            }
+        }
+        AttemptEffect::Continue {
+            since_ms: reset_at, ..
+        } => {
+            since_ms = *reset_at;
+            Words::Continue
+        }
+        _ => Words::Nudge,
+    };
+    Ok(Letter {
+        terminal: BotsTerminal::new(&pending.bot, bot_name, &state.terminal),
+        since_ms,
+        words,
+    })
 }
 
 pub(super) fn utf8(path: &Path) -> Result<String, NotSent> {

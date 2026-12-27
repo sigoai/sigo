@@ -17,20 +17,22 @@ use std::time::{Duration, Instant};
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_conversations::ChatTerminal;
 use sigo_conversations::{
     AccessPort, AdapterPaths, CallerContextPort, Chats, InboxPort, InputFailure, NativeCallerInput,
-    PortFuture, TerminalFacts, TerminalPort,
+    TerminalFacts, TerminalPort,
 };
 use sigo_platform::process::is_process_alive;
 use sigo_protocol::chat::v1::{
     ChatCommand, ChatServiceClient, ChatServiceReadCommandsRequest,
     ChatServiceReadCommandsResponse, ChatServiceServer, ChatServiceWatchRequest,
 };
-use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_protocol::terminals::v1::TerminalRef as WireTerminal;
 use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcRouter, Trailer,
     WorkbenchCall,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -141,58 +143,58 @@ cat '{there}/answer'
 #[derive(Default)]
 struct OneTerminal {
     facts: Mutex<Option<TerminalFacts>>,
-    told: Mutex<Vec<mpsc::UnboundedSender<()>>>,
+    told: Mutex<Vec<mpsc::Sender<()>>>,
     looks: AtomicUsize,
 }
 
 impl TerminalPort for OneTerminal {
-    fn environment_id(&self) -> String {
-        "environment".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(std::future::ready("environment".parse().unwrap()))
     }
 
-    fn facts<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<TerminalFacts>> {
+    fn facts<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>> {
         self.looks.fetch_add(1, Ordering::Relaxed);
         let facts = self.facts.lock().unwrap().clone();
         Box::pin(async { facts })
     }
 
-    fn paint<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Option<String>> {
+    fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { None })
     }
 
     fn keys<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         _: Vec<String>,
-    ) -> PortFuture<'a, Result<(), InputFailure>> {
+    ) -> BoxFuture<'a, Result<(), InputFailure>> {
         unreachable!("a list never presses a key")
     }
 
     fn send<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         _: String,
         _: bool,
-    ) -> PortFuture<'a, Result<Option<bool>, InputFailure>> {
+    ) -> BoxFuture<'a, Result<Option<bool>, InputFailure>> {
         unreachable!("a list never types")
     }
 
-    fn stop<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, Result<bool, InputFailure>> {
+    fn stop<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Result<bool, InputFailure>> {
         unreachable!("a list never stops the agent")
     }
 
-    fn changes<'a>(&'a self, _: &'a TerminalRef) -> PortFuture<'a, mpsc::UnboundedReceiver<()>> {
-        let (tell, changes) = mpsc::unbounded_channel();
+    fn changes<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, mpsc::Receiver<()>> {
+        let (tell, changes) = mpsc::channel(1);
         self.told.lock().unwrap().push(tell);
         Box::pin(async { changes })
     }
 
     fn save_image<'a>(
         &'a self,
-        _: &'a TerminalRef,
+        _: &'a ChatTerminal,
         _: &'a str,
         _: &'a [u8],
-    ) -> PortFuture<'a, Result<String, InputFailure>> {
+    ) -> BoxFuture<'a, Result<String, InputFailure>> {
         unreachable!("a list never saves an image")
     }
 }
@@ -202,36 +204,50 @@ struct Nobody;
 impl InboxPort for Nobody {
     fn answering<'a>(
         &'a self,
-        _: &'a TerminalRef,
-        _: &'a str,
-    ) -> PortFuture<'a, Box<dyn Send + 'a>> {
+        _: &'a ChatTerminal,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, Box<dyn Send + 'a>> {
         Box::pin(async {
             let none: Box<dyn Send> = Box::new(());
             none
         })
     }
 
-    fn typed(&self, _: &TerminalRef, _: &str) {}
+    fn typed<'a>(
+        &'a self,
+        _: &'a ChatTerminal,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
 
-    fn answered(&self, _: &TerminalRef, _: u64, _: u64, _: &str) {}
+    fn answered<'a>(
+        &'a self,
+        _: &'a ChatTerminal,
+        _: u64,
+        _: u64,
+        _: &'a sigo_types::id::WorkbenchSession,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(std::future::ready(()))
+    }
 }
 
 impl AccessPort for Nobody {
     /// A device that may only watch can still read the list.
-    fn may_type(&self, _: &str) -> bool {
-        false
+    fn may_type<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(false))
     }
 
-    fn device_name(&self, _: &str) -> String {
-        String::new()
+    fn device_name<'a>(&'a self, _: &'a sigo_types::id::WorkbenchSession) -> BoxFuture<'a, String> {
+        Box::pin(std::future::ready(String::new()))
     }
 }
 
 impl CallerContextPort for Nobody {
     fn native_caller_input(
         &self,
-        _: Arc<dyn std::any::Any + Send + Sync>,
-    ) -> PortFuture<'_, NativeCallerInput> {
+        _: sigo_types::peer::PeerCredentials,
+    ) -> BoxFuture<'_, NativeCallerInput> {
         Box::pin(async { NativeCallerInput::default() })
     }
 }
@@ -251,8 +267,8 @@ impl WorkbenchCall for Device {
 
     fn record_activity(&self) {}
 
-    fn session_id(&self) -> String {
-        "device".to_owned()
+    fn session_id(&self) -> sigo_types::id::WorkbenchSession {
+        sigo_types::id::WorkbenchSession::Local
     }
 }
 
@@ -302,7 +318,7 @@ impl RpcAuthorizer for Everybody {
 
 /// The Host daemon's Chat service around one terminal, with the homes of the agents in `home`.
 pub struct Service {
-    client: ChatServiceClient,
+    pub client: ChatServiceClient,
     terminal: Arc<OneTerminal>,
     pub home: Folder,
 }
@@ -342,11 +358,21 @@ impl Service {
         }
     }
 
+    pub async fn caller_context(&self) -> (sigo_conversations::CallerContext, Option<u64>) {
+        let paths = AdapterPaths::new(self.home.join("claude"), self.home.join("reports"));
+        let input = NativeCallerInput {
+            account_id: Some("account".parse().unwrap()),
+            service_origin: Some("https://service.example".to_owned()),
+            ..Default::default()
+        };
+        sigo_conversations::caller_context(self.terminal.as_ref(), &paths, input).await
+    }
+
     /// What core says about the terminal from now on.
     pub fn becomes(&self, terminal: TerminalFacts) {
         *self.terminal.facts.lock().unwrap() = Some(terminal);
         for tell in &*self.terminal.told.lock().unwrap() {
-            let _ = tell.send(());
+            let _ = tell.try_send(());
         }
     }
 
@@ -382,8 +408,8 @@ impl Service {
     }
 }
 
-fn the_terminal() -> TerminalRef {
-    TerminalRef {
+pub fn the_terminal() -> WireTerminal {
+    WireTerminal {
         environment_id: "environment".to_owned(),
         core_id: "core".to_owned(),
         terminal_id: "t1".to_owned(),

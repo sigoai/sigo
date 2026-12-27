@@ -45,6 +45,8 @@ jobs:
           SIGO_CHECK_PLAYWRIGHT_REPORT: "1"
         run: |
           pnpm --filter @sigo/desktop check
+          # NSH is the source of the native declaration. Other jobs use the committed copy.
+          diff -u apps/desktop/types/sigo-native.d.ts apps/desktop/.nsh/types/sigo-native.d.ts
           # Audit the NSH-generated Desktop workspace (committed apps/desktop/Cargo.lock) with the
           # root deny.toml, cargo-deny's default from the repository root (ADR-0097 section 1).
           # `bans` stays root-only: duplicates and the nsh quarantine describe Sigo's own graph.
@@ -52,7 +54,8 @@ jobs:
           pnpm --filter @sigo/desktop package:automation
           pnpm --filter @sigo/desktop package:mac
           pnpm test:e2e --project=desktop-native --forbid-only desktop-native-smoke.spec.ts
-          jq -e '.stats | .skipped == 0 and .expected == 3 and .unexpected == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+          # No number of tests here: one that the spec had outgrown failed a night in which every test passed.
+          jq -e '.stats | .expected > 0 and .skipped == 0 and .flaky == 0 and .unexpected == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:

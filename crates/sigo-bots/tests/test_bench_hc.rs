@@ -43,7 +43,13 @@ fn an_agent_starts_asks_is_answered_and_stops() {
             Step::Stop,
         ]);
         let activity = FakeActivity::new();
-        let state = open_state_with_brain(&bench.state_dir(), &activity, bench.brain_program());
+        let state = open_state_with_brain(
+            &bench.state_dir(),
+            &activity,
+            bench.brain_program(),
+            common::SavedSocket(None),
+        )
+        .await;
         let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
         let bot_id = create_bot(&bots).await;
 
@@ -91,7 +97,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
             "it stopped, and said nothing"
         );
         state.shutdown();
-        state.close();
+        state.close().await;
     });
 }
 
@@ -153,7 +159,13 @@ fn an_agent_works_reports_goes_quiet_takes_a_message_and_exits() {
 fn the_brain_replies_as_scripted() {
     isolated(the_brain_replies_as_scripted, async |bench| {
         let activity = FakeActivity::new();
-        let state = open_state_with_brain(&bench.state_dir(), &activity, bench.brain_program());
+        let state = open_state_with_brain(
+            &bench.state_dir(),
+            &activity,
+            bench.brain_program(),
+            common::SavedSocket(None),
+        )
+        .await;
         let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
         let bot_id = create_bot(&bots).await;
         // The first reply waits for words that come second.
@@ -205,7 +217,7 @@ fn the_brain_replies_as_scripted() {
         let prompt = &second.event("prompted").await["prompt"];
         assert!(prompt.as_str().unwrap().contains("And now?"));
         state.shutdown();
-        state.close();
+        state.close().await;
     });
 }
 

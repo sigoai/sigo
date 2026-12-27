@@ -35,7 +35,7 @@ export function SidebarAccountRow(props: SidebarAccountRowProps) {
     () => props.deviceWaiting() || Boolean(props.bots()?.footerAttentionDot),
   );
   const notice = computed(() => props.computerNotice() || deviceNotice());
-  const explainers = computed(() => Boolean(props.bots()?.explainerEntryVisible));
+  const explainers = computed(() => Boolean(props.bots()?.explainer.explainerEntryVisible));
   const workspaces = computed(() => Boolean(props.bots()?.hasWorkspacesEntry));
 
   const openSettings = () =>

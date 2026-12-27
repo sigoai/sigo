@@ -8,6 +8,7 @@
 //!
 //! Nothing here logs an address: the first one carries the grant.
 
+use sigo_types::id::PreviewSessionId;
 use std::cell::RefCell;
 use std::ffi::c_void;
 
@@ -23,8 +24,9 @@ use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use crate::appkit::webkit::ensure_webkit_loaded;
 use crate::appkit::webview::delegate::followed_by_user;
 use crate::appkit::webview::policy::PERMISSION_DENY;
-use crate::live_preview::{
-    self, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation, PreviewPage,
+use sigo_live_preview_client::{
+    self as live_preview, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation,
+    PreviewPage,
 };
 
 const POLICY_CANCEL: isize = 0;
@@ -34,7 +36,7 @@ const POLICY_ALLOW: isize = 1;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PreviewViewEvent {
     /// The one-time link opened this session.
-    SessionStarted { id: String },
+    SessionStarted { id: PreviewSessionId },
     /// A page of the preview is on screen.
     PageShown,
     /// The pages that Back and Forward have changed.
@@ -84,7 +86,7 @@ define_class!(
                 let had_session = guard.session().is_some();
                 let decision =
                     guard.decide(&url, navigation_target(action), followed_by_user(action));
-                let started = guard.session().filter(|_| !had_session).map(str::to_owned);
+                let started = guard.session().filter(|_| !had_session).cloned();
                 (decision, started)
             };
             decide.call((if decision == PreviewNavigation::Allow {

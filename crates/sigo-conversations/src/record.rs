@@ -3,8 +3,6 @@
 
 use std::collections::HashMap;
 
-use sigo_protocol::runtime::v1::{AttemptCommand, AttemptCommandOutcome, AttemptRecord};
-
 use crate::model::{
     Entry, MessageKind, ToolCallEntry, ToolKind, ToolResultEntry, ToolResultStatus,
 };
@@ -21,6 +19,43 @@ const LONGEST_WORDS: usize = 8_000;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct NoRecord(pub String);
+
+/// What an agent did. All text in it was written by an agent or a tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttemptRecord {
+    /// The commands of the agent and its subagents, oldest first.
+    pub commands: Vec<AttemptCommand>,
+    /// Older commands that are not listed.
+    pub commands_left_out: u32,
+    /// What was typed to the agent, oldest first.
+    pub messages: Vec<String>,
+    /// The end of what the agent said.
+    pub last_words: String,
+    /// The conversation is too long to be read back to the asked moment.
+    pub cut_off: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AttemptCommand {
+    pub command: String,
+    pub outcome: CommandOutcome,
+    /// `None` when the agent did not write it down.
+    pub exit_code: Option<i32>,
+    /// The end of what is known of the output.
+    pub output: String,
+    pub output_cut: bool,
+    pub started_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommandOutcome {
+    /// It ended without an error. Whether it checked anything is another question.
+    Done,
+    Failed,
+    Interrupted,
+    /// It still runs, or went on in the background and its end is not known.
+    Unfinished,
+}
 
 /// Reads `transcripts`, the main one first and then those of its subagents, from `since` on.
 pub(crate) fn record(transcripts: &[&[Entry]], since: i64) -> AttemptRecord {
@@ -76,15 +111,15 @@ pub(crate) fn record(transcripts: &[&[Entry]], since: i64) -> AttemptRecord {
 
 fn command(call: &ToolCallEntry, result: Option<&ToolResultEntry>, at: i64) -> AttemptCommand {
     let outcome = match result {
-        None => AttemptCommandOutcome::Unfinished,
+        None => CommandOutcome::Unfinished,
         // It only says that the command was started.
-        Some(result) if result.background => AttemptCommandOutcome::Unfinished,
+        Some(result) if result.background => CommandOutcome::Unfinished,
         Some(result) => match result.status {
             ToolResultStatus::Done if result.exit_code.is_none_or(|code| code == 0) => {
-                AttemptCommandOutcome::Done
+                CommandOutcome::Done
             }
-            ToolResultStatus::Done | ToolResultStatus::Failed => AttemptCommandOutcome::Failed,
-            ToolResultStatus::Interrupted => AttemptCommandOutcome::Interrupted,
+            ToolResultStatus::Done | ToolResultStatus::Failed => CommandOutcome::Failed,
+            ToolResultStatus::Interrupted => CommandOutcome::Interrupted,
         },
     };
     let output = result.map_or("", |result| result.text.as_str());
@@ -92,7 +127,7 @@ fn command(call: &ToolCallEntry, result: Option<&ToolResultEntry>, at: i64) -> A
     let lines = u32::try_from(output.lines().count()).unwrap_or(u32::MAX);
     AttemptCommand {
         command: start_of(&call.text, LONGEST_COMMAND),
-        outcome: outcome.into(),
+        outcome,
         exit_code: result.and_then(|result| result.exit_code),
         output_cut: shown.len() < output.len() || result.is_some_and(|it| it.line_count > lines),
         output: shown,
@@ -119,7 +154,7 @@ mod tests {
 
     fn call(id: &str, second: u32, text: &str) -> Entry {
         Entry::ToolCall(ToolCallEntry {
-            tool_use_id: id.to_owned(),
+            tool_use_id: id.parse().unwrap(),
             tool: ToolKind::Command,
             text: text.to_owned(),
             at: Some(format!("{T}{second:02}Z")),
@@ -129,7 +164,7 @@ mod tests {
 
     fn result(id: &str, status: ToolResultStatus, exit_code: Option<i32>, text: &str) -> Entry {
         Entry::ToolResult(ToolResultEntry {
-            tool_use_id: id.to_owned(),
+            tool_use_id: id.parse().unwrap(),
             status,
             exit_code,
             text: text.to_owned(),
@@ -149,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_record_has_what_happened_since_with_how_it_ended() {
-        use AttemptCommandOutcome as Outcome;
+        use CommandOutcome as Outcome;
         let main = [
             message(MessageKind::User, 1, "before"),
             call("old", 2, "make old"),
@@ -175,7 +210,7 @@ mod tests {
         let commands: Vec<_> = read
             .commands
             .iter()
-            .map(|it| (it.command.as_str(), it.outcome(), it.output.as_str()))
+            .map(|it| (it.command.as_str(), it.outcome, it.output.as_str()))
             .collect();
         assert_eq!(
             commands,
@@ -195,7 +230,7 @@ mod tests {
     #[test]
     fn a_background_command_has_no_known_end() {
         let started = ToolResultEntry {
-            tool_use_id: "a".to_owned(),
+            tool_use_id: "a".parse().unwrap(),
             background: true,
             ..ToolResultEntry::default()
         };
@@ -203,10 +238,7 @@ mod tests {
             &[&[call("a", 1, "make test &"), Entry::ToolResult(started)]],
             0,
         );
-        assert_eq!(
-            read.commands[0].outcome(),
-            AttemptCommandOutcome::Unfinished
-        );
+        assert_eq!(read.commands[0].outcome, CommandOutcome::Unfinished);
     }
 
     #[test]

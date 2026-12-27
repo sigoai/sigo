@@ -5,15 +5,24 @@
 //! peek and the file panes that show one root share a single `Watch` (`live`), which ends with
 //! the last of them. `views` opens, reads and re-reads the files themselves.
 
+pub mod access;
+mod actor;
+pub mod connection;
+mod entry;
 mod links;
 mod live;
+pub mod local_files;
+pub mod navigation;
+mod slices;
 mod snapshot;
+pub mod snapshot_store;
+pub mod terminal_insert;
 mod views;
 mod written_lines;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -25,12 +34,18 @@ use sigo_environment_client::{
     FilesTerminalTarget, FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo,
     OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
-use sigo_types::error::codes;
+use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use sigo_types::time::{Clock, UnixMs};
+use sigo_types::{BoxFuture, error::codes};
 use tokio_util::sync::CancellationToken;
 
+pub use self::connection::{FilesConnection, FilesConnector, ShellFilesPort};
 pub use self::links::{FileLink, parse_file_link};
 use self::live::{LiveRoot, LiveRootId};
+pub use self::slices::{
+    build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
+};
+use self::slices::{build_rail_slice, is_markdown_path, join_root_and_rel, split_name_and_dir};
 pub use self::snapshot::{
     FILES_SNAPSHOT_MAX_ROWS, FILES_SNAPSHOT_VERSION, FilesDirSnapshot, FilesSnapshotCache,
     FilesSnapshotQuery, FilesTreeSnapshot,
@@ -39,7 +54,7 @@ use self::views::OpenFile;
 pub use self::views::{FileRequest, FileViewId};
 pub use self::written_lines::FileLineRange;
 use crate::error::ShellClientError;
-use crate::ports::{BoxFuture, SliceReceiver, SliceSlot};
+use crate::ports::{SliceReceiver, SliceSlot};
 
 /// The largest image Host serves. It shortens text on its own, whatever this asks for.
 const READ_MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -99,10 +114,13 @@ pub struct FilesRailSlice {
     pub open: bool,
     /// `"files"` | `"changes"`.
     pub active_tab: String,
-    pub environment_id: String,
+    #[serde(default, with = "crate::slices::optional_id")]
+    pub environment_id: Option<EnvironmentId>,
     /// Core of the listed root. A Remote machine shares its Environment and differs by this.
-    pub core_id: String,
-    pub space_id: String,
+    #[serde(default, with = "crate::slices::optional_id")]
+    pub core_id: Option<CoreId>,
+    #[serde(default, with = "crate::slices::optional_id")]
+    pub space_id: Option<SpaceId>,
     pub root_handle: String,
     pub root_name: String,
     pub root_detail: String,
@@ -140,9 +158,9 @@ impl Default for FilesRailSlice {
         Self {
             open: false,
             active_tab: String::from("files"),
-            environment_id: String::new(),
-            core_id: String::new(),
-            space_id: String::new(),
+            environment_id: None,
+            core_id: None,
+            space_id: None,
             root_handle: String::new(),
             root_name: String::new(),
             root_detail: String::new(),
@@ -205,8 +223,10 @@ pub struct FilePeekSlice {
     pub open: bool,
     /// `"rail"` | `"terminal"` | `"chat"` | `"link"` | `"pane"`.
     pub source: String,
-    pub environment_id: String,
-    pub core_id: String,
+    #[serde(default, with = "crate::slices::optional_id")]
+    pub environment_id: Option<EnvironmentId>,
+    #[serde(default, with = "crate::slices::optional_id")]
+    pub core_id: Option<CoreId>,
     pub root_handle: String,
     pub path: String,
     pub resolved_path: String,
@@ -247,8 +267,8 @@ impl Default for FilePeekSlice {
         Self {
             open: false,
             source: String::from("rail"),
-            environment_id: String::new(),
-            core_id: String::new(),
+            environment_id: None,
+            core_id: None,
             root_handle: String::new(),
             path: String::new(),
             resolved_path: String::new(),
@@ -332,8 +352,7 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
         EnvironmentClientError::Call(_) if err.is_deadline() => {
             "The computer took too long to answer. Try again."
         }
-        EnvironmentClientError::Call(call) => match call.domain_code.as_deref().unwrap_or_default()
-        {
+        EnvironmentClientError::Call(call) => match call.domain_code().unwrap_or_default() {
             codes::NOT_FOUND | codes::NOT_FILE | codes::NOT_DIRECTORY => FILE_MISSING_MESSAGE,
             codes::ROOT_NOT_FOUND => {
                 "The folder is not available. Open a terminal in it and try again."
@@ -348,7 +367,7 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
             codes::TIMEOUT => "The computer took too long to answer. Try again.",
             // Host writes these for the user, for example "Remote machine is disconnected."
             codes::UNAVAILABLE | codes::REMOTE_MACHINE_UNSUPPORTED => {
-                return format!("{} Check the computer and try again.", call.message);
+                return format!("{} Check the computer and try again.", call.domain.message);
             }
             _ => "The computer could not read it. Try again.",
         },
@@ -416,122 +435,24 @@ impl Backoff {
     }
 }
 
-/// An open connection to the computer of one [`FilesTarget`].
-pub struct FilesConnection {
-    pub port: Arc<dyn ShellFilesPort>,
-    /// Name of the Computer or Remote machine; empty when it is not known.
-    pub computer_name: String,
-    /// `true` only for files confirmed to be on this Mac.
-    pub is_local: bool,
-}
-
-/// Consumer-owned port that reaches computers and runs the background work of `FilesProjection`.
-pub trait FilesConnector: Send + Sync {
-    /// Connects again when the connection was lost.
-    fn connect<'a>(
-        &'a self,
-        target: &'a FilesTarget,
-    ) -> BoxFuture<'a, Result<FilesConnection, ChannelError>>;
-
-    fn spawn(&self, task: BoxFuture<'static, ()>);
-}
-
-/// Consumer-owned async port wrapping `FilesService` RPCs for `FilesProjection`.
-pub trait ShellFilesPort: Send + Sync {
-    fn open_root_for_space<'a>(
-        &'a self,
-        files_target: &'a FilesTarget,
-        space_id: &'a str,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<FilesRootInfo, EnvironmentClientError>>;
-
-    fn open_root_for_file<'a>(
-        &'a self,
-        files_target: &'a FilesTarget,
-        path: &'a str,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<OpenRootForFileInfo, EnvironmentClientError>>;
-
-    fn resolve_terminal_path<'a>(
-        &'a self,
-        source: &'a FilesTerminalSource,
-        target: &'a FilesTerminalTarget,
-        mode: FilesTerminalResolveModeInfo,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<ResolveTerminalPathInfo, EnvironmentClientError>>;
-
-    fn list_dir<'a>(
-        &'a self,
-        root: &'a str,
-        path: &'a str,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<ListDirInfo, EnvironmentClientError>>;
-
-    fn read_file<'a>(
-        &'a self,
-        root: &'a str,
-        path: &'a str,
-        max_bytes: Option<u64>,
-        purpose: FilesReadPurpose,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<FilesReadFileResult, EnvironmentClientError>>;
-
-    fn read_diff<'a>(
-        &'a self,
-        root: &'a str,
-        path: &'a str,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>>;
-
-    fn watch_files<'a>(
-        &'a self,
-        root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
-    ) -> BoxFuture<'a, Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError>>;
-
-    fn watch_changes<'a>(
-        &'a self,
-        root: &'a str,
-        operation_id: &'a str,
-        session_id: &'a str,
-    ) -> BoxFuture<'a, Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError>>;
-
-    fn search_files<'a>(
-        &'a self,
-        root: &'a str,
-        query: &'a str,
-        limit: Option<u32>,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>>;
-
-    fn set_open_files<'a>(
-        &'a self,
-        session_id: &'a str,
-        root: &'a str,
-        paths: &'a [String],
-    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>>;
-
-    fn cancel_operation<'a>(
-        &'a self,
-        operation_id: &'a str,
-    ) -> BoxFuture<'a, Result<bool, EnvironmentClientError>>;
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum RailPhase {
+    #[default]
+    Closed,
+    Loading,
+    Online,
+    Offline,
 }
 
 #[derive(Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
-)]
 struct FilesState {
-    open: bool,
+    phase: RailPhase,
     active_tab: String,
     target: Option<FilesTarget>,
-    space_id: String,
+    space_id: Option<SpaceId>,
     root: Option<FilesRootInfo>,
     is_local: bool,
     pinned: bool,
-    offline: bool,
     computer_name: String,
     /// When the shown tree was last right; `None` while it follows the computer.
     as_of: Option<UnixMs>,
@@ -539,13 +460,13 @@ struct FilesState {
     snapshot_scope: Option<String>,
     /// Changes when snapshots are deleted, so a write that started before is dropped.
     snapshot_epoch: u64,
-    loading: bool,
     filter_open: bool,
+    search_ticket: u64,
     filter_query: String,
     selected_path: Option<String>,
     dir_cache: BTreeMap<String, CachedDir>,
     expanded_dirs: BTreeSet<String>,
-    loading_dirs: BTreeSet<String>,
+    loading_dirs: BTreeMap<String, u64>,
     /// The answer to the filter query, `None` until there is one.
     search: Option<SearchResult>,
     changes: Option<FilesChangesSnapshotInfo>,
@@ -567,6 +488,7 @@ impl FilesState {
         self.loading_dirs.clear();
         self.changes = None;
         self.search = None;
+        self.search_ticket = 0;
         self.as_of = None;
     }
 
@@ -603,7 +525,7 @@ struct CachedDir {
 
 /// On-demand projection controller for the `Files` right rail, `FilePeek` and the file panes.
 pub struct FilesProjection {
-    session_id: String,
+    session_id: FilesSessionId,
     connector: Arc<dyn FilesConnector>,
     snapshots: Arc<dyn FilesSnapshotCache>,
     clock: Arc<dyn Clock>,
@@ -613,7 +535,8 @@ pub struct FilesProjection {
     snapshot_io: tokio::sync::Mutex<()>,
     /// Something in the rail changed, or it went offline.
     tree_changed: tokio::sync::Notify,
-    state: Mutex<FilesState>,
+    state: actor::Owner,
+    rail_wait: tokio::sync::watch::Sender<CancellationToken>,
     rail_slot: SliceSlot<FilesRailSlice>,
     peek_slot: Arc<SliceSlot<FilePeekSlice>>,
 }
@@ -623,7 +546,7 @@ impl FilesProjection {
     /// Cancelling `shutdown` ends all background work.
     #[must_use]
     pub fn new(
-        session_id: impl Into<String>,
+        session_id: FilesSessionId,
         connector: Arc<dyn FilesConnector>,
         snapshots: Arc<dyn FilesSnapshotCache>,
         clock: Arc<dyn Clock>,
@@ -635,15 +558,16 @@ impl FilesProjection {
             ..Default::default()
         };
         Self {
-            session_id: session_id.into(),
+            session_id,
             connector,
             snapshots,
             clock,
+            rail_wait: tokio::sync::watch::Sender::new(shutdown.child_token()),
             shutdown,
             next_id: AtomicU64::new(1),
             snapshot_io: tokio::sync::Mutex::new(()),
             tree_changed: tokio::sync::Notify::new(),
-            state: Mutex::new(initial_state),
+            state: actor::Owner::start(initial_state),
             rail_slot: SliceSlot::new(FilesRailSlice::default()),
             peek_slot: Arc::new(SliceSlot::new(FilePeekSlice::default())),
         }
@@ -655,8 +579,8 @@ impl FilesProjection {
     }
 
     /// Host registers operations of all its clients in one map, so the id names the session.
-    fn next_operation_id(&self, prefix: &str) -> String {
-        format!("{}-{prefix}-{}", self.session_id, self.next_id())
+    fn next_operation_id(&self, prefix: &str) -> Result<OperationId, EnvironmentClientError> {
+        Ok(format!("{}-{prefix}-{}", self.session_id, self.next_id()).parse()?)
     }
 
     #[must_use]
@@ -686,34 +610,37 @@ impl FilesProjection {
 
     /// Opens the `Files` right rail for a Space: lists the root directory and keeps the tree and
     /// `Changes` live until the rail closes. While the computer is away it keeps trying.
-    pub fn open_rail(self: &Arc<Self>, target: &FilesTarget, space_id: &str) {
-        let mut guard = self.lock_state();
-        self.retire_tree(&mut guard);
-        guard.leave_rail_root();
-        guard.open = true;
-        if guard.target.as_ref() != Some(target) || guard.space_id != space_id {
-            // Never show the tree of one computer or Space under another one's error.
-            guard.forget_root();
-        }
-        guard.target = Some(target.clone());
-        space_id.clone_into(&mut guard.space_id);
-        guard.loading = true;
-        guard.offline = false;
-        guard.error = None;
-        self.start_rail(&mut guard);
-        self.publish_rail(&guard);
+    pub fn open_rail(self: &Arc<Self>, target: &FilesTarget, space_id: &SpaceId) {
+        let target = target.clone();
+        let space_id = space_id.clone();
+        self.transition(move |this, guard| {
+            this.retire_tree(guard);
+            guard.leave_rail_root();
+            guard.search_ticket = 0;
+            guard.loading_dirs.clear();
+            if guard.target.as_ref() != Some(&target) || guard.space_id.as_ref() != Some(&space_id)
+            {
+                // Never show the tree of one computer or Space under another one's error.
+                guard.forget_root();
+            }
+            guard.target = Some(target);
+            guard.space_id = Some(space_id);
+            guard.phase = RailPhase::Loading;
+            guard.error = None;
+            this.start_rail(guard);
+            this.publish_rail(guard);
+        });
     }
 
     /// Loads the rail's target in the background, in place of any earlier load.
     fn start_rail(self: &Arc<Self>, state: &mut FilesState) {
-        let Some(target) = state.target.clone() else {
+        let Some((target, space_id)) = state.target.clone().zip(state.space_id.clone()) else {
             return;
         };
         let cancel = self.shutdown.child_token();
         if let Some(prev) = state.rail_cancel.replace(cancel.clone()) {
             prev.cancel();
         }
-        let space_id = state.space_id.clone();
         self.connector.spawn(Box::pin(
             Arc::clone(self).load_rail(cancel, target, space_id),
         ));
@@ -723,7 +650,7 @@ impl FilesProjection {
         self: Arc<Self>,
         cancel: CancellationToken,
         target: FilesTarget,
-        space_id: String,
+        space_id: SpaceId,
     ) {
         let load = async {
             let mut backoff = Backoff::new();
@@ -733,10 +660,13 @@ impl FilesProjection {
                     err,
                     EnvironmentClientError::Channel(ChannelError::DeviceRevoked)
                 ) {
-                    let mut guard = self.lock_state();
-                    if !cancel.is_cancelled() {
-                        self.delete_environment(&mut guard, target.environment_id());
-                    }
+                    let cancel = cancel.clone();
+                    let environment = target.environment_id().clone();
+                    self.transition(move |this, guard| {
+                        if !cancel.is_cancelled() {
+                            this.delete_environment(guard, &environment);
+                        }
+                    });
                 } else if is_retryable(&err) && !std::mem::replace(&mut restored, true) {
                     let query = FilesSnapshotQuery {
                         target: Some(target.clone()),
@@ -744,27 +674,32 @@ impl FilesProjection {
                     };
                     self.restore_tree(&cancel, query).await;
                 }
-                {
-                    let mut guard = self.lock_state();
-                    if cancel.is_cancelled() {
-                        return;
+
+                let current = cancel.clone();
+                let retry = self.transition(move |this, guard| {
+                    if current.is_cancelled() {
+                        return false;
                     }
                     // A Remote machine that is away is offline too, once there is a tree to show.
                     let away = is_offline(&err)
                         || (is_retryable(&err) && guard.dir_cache.contains_key(""));
                     if away {
-                        self.retire_tree(&mut guard);
+                        this.retire_tree(guard);
                     }
-                    guard.loading = false;
-                    guard.offline = away;
+                    guard.phase = if away {
+                        RailPhase::Offline
+                    } else {
+                        RailPhase::Online
+                    };
                     guard.error = (!away).then(|| files_error_message(&err));
-                    self.publish_rail(&guard);
-                    self.tree_changed.notify_one();
-                }
-                // A Host that just restarted can refuse a folder it will serve a moment later.
-                if !is_retryable(&err) && self.lock_state().dir_cache.is_empty() {
+                    this.publish_rail(guard);
+                    this.tree_changed.notify_one();
+                    is_retryable(&err) || !guard.dir_cache.is_empty()
+                });
+                if !retry {
                     return;
                 }
+
                 backoff.pause().await;
             }
             self.follow_changes(&cancel).await;
@@ -780,101 +715,120 @@ impl FilesProjection {
         self: &Arc<Self>,
         cancel: &CancellationToken,
         target: &FilesTarget,
-        space_id: &str,
+        space_id: &SpaceId,
     ) -> Result<(), EnvironmentClientError> {
         let connection = self.connector.connect(target).await?;
         let port = connection.port.as_ref();
-        let open_op = self.next_operation_id("open-root");
+        let open_op = self.next_operation_id("open-root")?;
         let root = port.open_root_for_space(target, space_id, &open_op).await?;
-        {
-            let mut guard = self.lock_state();
-            if cancel.is_cancelled() {
-                return Ok(());
+
+        let target = target.clone();
+        let current = cancel.clone();
+        let opened = root.clone();
+        let name = connection.computer_name.clone();
+        let is_local = connection.is_local;
+        let accepted = self.transition(move |this, guard| {
+            if current.is_cancelled() {
+                return false;
             }
             // Handles end with the Host process; the folder is what the tree belongs to.
             let same_root = guard
                 .root
                 .as_ref()
-                .is_some_and(|prev| prev.name == root.name && prev.root_path == root.root_path);
+                .is_some_and(|prev| prev.name == opened.name && prev.root_path == opened.root_path);
             if !same_root {
                 guard.clear_tree();
             }
-            guard.is_local = connection.is_local;
-            guard.computer_name.clone_from(&connection.computer_name);
-            self.join_rail_root(&mut guard, target, &root);
-            guard.root = Some(root.clone());
+            guard.is_local = is_local;
+            guard.computer_name.clone_from(&name);
+            this.join_rail_root(guard, &target, &opened);
+            guard.root = Some(opened);
+            true
+        });
+        if !accepted {
+            return Ok(());
         }
-
         let ticket = self.next_id();
-        let list_op = self.next_operation_id("list-dir");
+        let list_op = self.next_operation_id("list-dir")?;
         let dir = port.list_dir(&root.handle, "", &list_op).await?;
-        let mut guard = self.lock_state();
-        if !cancel.is_cancelled() {
-            guard.store_dir("", ticket, dir.entries);
-            guard.loading = false;
-            guard.offline = false;
-            guard.as_of = None;
-            guard.error = None;
-            self.publish_rail(&guard);
-        }
+
+        let cancel = cancel.clone();
+        self.transition(move |this, guard| {
+            if !cancel.is_cancelled() {
+                guard.store_dir("", ticket, dir.entries);
+                guard.phase = RailPhase::Online;
+                guard.as_of = None;
+                guard.error = None;
+                this.publish_rail(guard);
+            }
+        });
         Ok(())
     }
 
     /// Closes the `Files` right rail. Its `WatchChanges` ends now; its `Watch` ends unless an
     /// open file still uses the root.
     pub fn close_rail(self: &Arc<Self>) {
-        let mut guard = self.lock_state();
-        self.retire_tree(&mut guard);
-        if let Some(token) = guard.rail_cancel.take() {
-            token.cancel();
-        }
-        guard.leave_rail_root();
-        guard.open = false;
-        guard.loading = false;
-        self.publish_rail(&guard);
+        self.transition(move |this, guard| {
+            this.retire_tree(guard);
+            if let Some(token) = guard.rail_cancel.take() {
+                token.cancel();
+            }
+            guard.leave_rail_root();
+            guard.phase = RailPhase::Closed;
+            guard.search_ticket = 0;
+            guard.loading_dirs.clear();
+            this.publish_rail(guard);
+        });
     }
 
     /// Switches the active right rail tab between `"files"` and `"changes"`.
-    pub fn set_rail_tab(&self, tab: &str) {
+    pub fn set_rail_tab(self: &Arc<Self>, tab: &str) {
         let normalized = if tab == "changes" { "changes" } else { "files" };
-        let mut guard = self.lock_state();
-        normalized.clone_into(&mut guard.active_tab);
-        self.publish_rail(&guard);
+
+        self.transition(move |this, guard| {
+            normalized.clone_into(&mut guard.active_tab);
+            this.publish_rail(guard);
+        });
     }
 
     /// Toggles whether the Files rail stays pinned to its current root when focus moves.
-    pub fn toggle_pin(&self) {
-        let mut guard = self.lock_state();
-        guard.pinned = !guard.pinned;
-        self.publish_rail(&guard);
+    pub fn toggle_pin(self: &Arc<Self>) {
+        self.transition(move |this, guard| {
+            guard.pinned = !guard.pinned;
+            this.publish_rail(guard);
+        });
     }
 
     /// Sets the selected file/directory path in the right rail.
-    pub fn select_path(&self, path: Option<&str>) {
-        let mut guard = self.lock_state();
-        guard.selected_path = path.map(ToOwned::to_owned);
-        self.publish_rail(&guard);
+    pub fn select_path(self: &Arc<Self>, path: Option<&str>) {
+        let path = path.map(ToOwned::to_owned);
+        self.transition(move |this, guard| {
+            guard.selected_path = path;
+            this.publish_rail(guard);
+        });
     }
 
     /// Opens the rail offline: no Space can be asked, so only the last known tree can be shown,
     /// that of `target` when it is known.
     pub fn open_rail_offline(self: &Arc<Self>, target: Option<&FilesTarget>) {
-        let cancel = {
-            let mut guard = self.lock_state();
-            self.open_rail_without_target(&mut guard);
-            if target.is_some_and(|target| guard.target.as_ref() != Some(target)) {
+        let selected = target.cloned();
+        let cancel = self.transition(move |this, guard| {
+            this.open_rail_without_target(guard);
+            if selected
+                .as_ref()
+                .is_some_and(|target| guard.target.as_ref() != Some(target))
+            {
                 guard.forget_root();
-                guard.target = target.cloned();
-                guard.space_id.clear();
+                guard.target = selected;
+                guard.space_id = None;
             }
-            guard.offline = true;
-            guard.loading = false;
+            guard.phase = RailPhase::Offline;
             guard.error = None;
-            self.publish_rail(&guard);
-            let cancel = self.shutdown.child_token();
+            this.publish_rail(guard);
+            let cancel = this.shutdown.child_token();
             guard.rail_cancel = Some(cancel.clone());
             cancel
-        };
+        });
         let this = Arc::clone(self);
         let query = FilesSnapshotQuery {
             target: target.cloned(),
@@ -895,11 +849,11 @@ impl FilesProjection {
 
     /// Opens the rail before its Space is known: it shows that it loads.
     pub fn open_rail_loading(self: &Arc<Self>) {
-        let mut guard = self.lock_state();
-        self.open_rail_without_target(&mut guard);
-        guard.offline = false;
-        guard.loading = true;
-        self.publish_rail(&guard);
+        self.transition(move |this, guard| {
+            this.open_rail_without_target(guard);
+            guard.phase = RailPhase::Loading;
+            this.publish_rail(guard);
+        });
     }
 
     fn open_rail_without_target(self: &Arc<Self>, guard: &mut FilesState) {
@@ -908,52 +862,60 @@ impl FilesProjection {
             token.cancel();
         }
         guard.leave_rail_root();
-        guard.open = true;
+        guard.search_ticket = 0;
+        guard.loading_dirs.clear();
     }
 
     /// Opens or closes the inline file filter bar.
-    pub fn set_filter_open(&self, open: bool) {
-        let mut guard = self.lock_state();
-        guard.filter_open = open;
-        if !open {
-            guard.filter_query.clear();
-            guard.search = None;
-        }
-        self.publish_rail(&guard);
+    pub fn set_filter_open(self: &Arc<Self>, open: bool) {
+        self.transition(move |this, guard| {
+            guard.filter_open = open;
+            if !open {
+                guard.filter_query.clear();
+                guard.search = None;
+                guard.search_ticket = 0;
+            }
+            this.publish_rail(guard);
+        });
     }
 
     /// The computer and root handle the rail shows now.
-    async fn rail_connection(&self) -> Result<(FilesConnection, String), EnvironmentClientError> {
-        let (target, handle) = {
-            let guard = self.lock_state();
+    async fn rail_connection(
+        self: &Arc<Self>,
+    ) -> Result<(FilesConnection, String), EnvironmentClientError> {
+        let (target, handle) = self.transition(move |_, guard| {
             guard
                 .target
                 .clone()
                 .zip(guard.root.as_ref().map(|root| root.handle.clone()))
                 // A restored root has no handle until the computer opens it again.
                 .filter(|(_, handle)| !handle.is_empty())
-                .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))?
-        };
+                .ok_or(EnvironmentClientError::Channel(ChannelError::NotConnected))
+        })?;
         Ok((self.connector.connect(&target).await?, handle))
     }
 
     /// Updates the filter query and streams matching paths via `FilesService/Search`.
-    pub async fn set_filter_query(&self, query: &str) -> Result<(), ShellClientError> {
+    pub async fn set_filter_query(self: &Arc<Self>, query: &str) -> Result<(), ShellClientError> {
         let trimmed = query.trim();
-        {
-            let mut guard = self.lock_state();
-            query.clone_into(&mut guard.filter_query);
-            if trimmed.is_empty() {
+        let ticket = self.next_id();
+
+        let query = query.to_owned();
+        self.transition(move |this, guard| {
+            guard.filter_query = query;
+            guard.search_ticket = ticket;
+            if guard.filter_query.trim().is_empty() {
                 guard.search = None;
+                guard.search_ticket = 0;
             }
-            self.publish_rail(&guard);
-        }
+            this.publish_rail(guard);
+        });
         if trimmed.is_empty() {
             return Ok(());
         }
 
         let (connection, root_handle) = self.rail_connection().await?;
-        let op_id = self.next_operation_id("search");
+        let op_id = self.next_operation_id("search")?;
         let mut stream = connection
             .port
             .search_files(&root_handle, trimmed, Some(SEARCH_LIMIT), &op_id)
@@ -971,395 +933,90 @@ impl FilesProjection {
                 break;
             }
         }
-        let mut guard = self.lock_state();
-        if guard.filter_query.trim() == trimmed {
-            guard.search = Some(result);
-            self.publish_rail(&guard);
-        }
+
+        self.transition(move |this, guard| {
+            if guard.search_ticket == ticket {
+                guard.search = Some(result);
+                this.publish_rail(guard);
+            }
+        });
         Ok(())
     }
 
     /// Expands or collapses a directory in the tree; expanding an uncached directory triggers
     /// a lazy `FilesService/ListDir` call.
-    pub async fn toggle_dir(&self, path: &str) {
-        {
-            let mut guard = self.lock_state();
-            let collapse = guard.expanded_dirs.remove(path);
-            if !collapse {
-                guard.expanded_dirs.insert(path.to_owned());
-            }
-            let fetch = !collapse && !guard.dir_cache.contains_key(path);
-            if fetch {
-                guard.loading_dirs.insert(path.to_owned());
-            }
-            self.publish_rail(&guard);
-            if !fetch {
-                return;
-            }
-        }
-
+    pub async fn toggle_dir(self: &Arc<Self>, path: &str) {
         let ticket = self.next_id();
+
+        let dir = path.to_owned();
+        let fetch = self.transition(move |this, guard| {
+            let collapse = guard.expanded_dirs.remove(&dir);
+            if !collapse {
+                guard.expanded_dirs.insert(dir.clone());
+            }
+            let fetch = !collapse && !guard.dir_cache.contains_key(&dir);
+            if fetch {
+                guard.loading_dirs.insert(dir.clone(), ticket);
+            }
+            this.publish_rail(guard);
+            fetch
+        });
+        if !fetch {
+            return;
+        }
         let listed = async {
             let (connection, root_handle) = self.rail_connection().await?;
-            let op_id = self.next_operation_id("list-dir");
+            let op_id = self.next_operation_id("list-dir")?;
             let listing = connection.port.list_dir(&root_handle, path, &op_id).await?;
             Ok::<_, EnvironmentClientError>((root_handle, listing))
         }
         .await;
-        let mut guard = self.lock_state();
-        guard.loading_dirs.remove(path);
-        match listed {
-            Ok((root_handle, listing)) => {
-                // The rail may have moved to another root meanwhile.
-                if guard
-                    .root
-                    .as_ref()
-                    .is_some_and(|root| root.handle == root_handle)
-                {
-                    guard.store_dir(path, ticket, listing.entries);
-                    guard.error = None;
+
+        let path = path.to_owned();
+        self.transition(move |this, guard| {
+            if guard.loading_dirs.get(&path) != Some(&ticket) {
+                return;
+            }
+            guard.loading_dirs.remove(&path);
+            match listed {
+                Ok((root_handle, listing)) => {
+                    // The rail may have moved to another root meanwhile.
+                    if guard
+                        .root
+                        .as_ref()
+                        .is_some_and(|root| root.handle == root_handle)
+                    {
+                        guard.store_dir(&path, ticket, listing.entries);
+                        guard.error = None;
+                    }
+                }
+                Err(err) => {
+                    // Collapse the folder so pressing it again reads it again.
+                    guard.expanded_dirs.remove(&path);
+                    guard.error = Some(files_error_message(&err));
                 }
             }
-            Err(err) => {
-                // Collapse the folder so pressing it again reads it again.
-                guard.expanded_dirs.remove(path);
-                guard.error = Some(files_error_message(&err));
-            }
-        }
-        self.publish_rail(&guard);
+            this.publish_rail(guard);
+        });
     }
 
-    /// Publishes under the state lock, so an older slice never replaces a newer one.
+    /// Publishes on the state owner, so an older slice never replaces a newer one.
     fn publish_rail(&self, state: &FilesState) {
         let _ = self
             .rail_slot
             .publish(build_rail_slice(state, self.clock.now()));
-        if !state.offline {
+        if state.phase != RailPhase::Offline {
             self.tree_changed.notify_one();
         }
     }
 
-    fn lock_state(&self) -> MutexGuard<'_, FilesState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn transition<T: Send + 'static>(
+        self: &Arc<Self>,
+        command: impl FnOnce(&Arc<Self>, &mut FilesState) -> T + Send + 'static,
+    ) -> T {
+        let this = Arc::clone(self);
+        self.state.apply(move |state| command(&this, state))
     }
-}
-
-fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
-    let (offline_title, offline_detail) = state.offline_notice(now);
-    let (root_handle, root_name, root_detail, root_path, is_git_repo, is_local) = match &state.root
-    {
-        Some(root) => (
-            root.handle.clone(),
-            root.name.clone(),
-            root.branch.clone().unwrap_or_default(),
-            root.root_path.clone().unwrap_or_default(),
-            root.kind == FilesRootKindInfo::Git,
-            state.is_local && !root.is_machine_target,
-        ),
-        None => (
-            String::new(),
-            String::new(),
-            String::new(),
-            String::new(),
-            false,
-            state.is_local,
-        ),
-    };
-
-    let no_agents = BTreeMap::new();
-    let live_agents = state.live_agents().unwrap_or(&no_agents);
-    let mut status_by_path: BTreeMap<String, FilesChangeStatusInfo> = BTreeMap::new();
-    let mut dirty_ancestors: BTreeSet<String> = BTreeSet::new();
-    let mut changes = Vec::new();
-    let mut changes_file_count = 0;
-    let mut changes_added = 0;
-    let mut changes_removed = 0;
-
-    if let Some(snap) = &state.changes {
-        changes_file_count = snap.file_count;
-        changes_added = snap.added;
-        changes_removed = snap.removed;
-        for entry in &snap.entries {
-            status_by_path.insert(entry.path.clone(), entry.status);
-            collect_ancestors(&entry.path, &mut dirty_ancestors);
-            changes.push(map_change_entry_slice(entry, live_agents));
-        }
-    }
-
-    let entries = if let Some(search) = &state.search {
-        search
-            .entries
-            .iter()
-            .map(|hit| {
-                let (name, _) = split_name_and_dir(&hit.path);
-                let first_span = hit.matches.first();
-                FilesRailEntrySlice {
-                    path: hit.path.clone(),
-                    name,
-                    is_directory: hit.kind == FilesEntryKindInfo::Directory,
-                    expanded: false,
-                    loading: false,
-                    listed: false,
-                    depth: 0,
-                    git_status: status_by_path
-                        .get(&hit.path)
-                        .map(|s| s.short_code().to_owned()),
-                    contains_changes: dirty_ancestors.contains(&hit.path),
-                    ignored: false,
-                    live_agent: live_agents.get(&hit.path).cloned(),
-                    match_start: first_span.map(|s| s.start),
-                    match_end: first_span.map(|s| s.end),
-                }
-            })
-            .collect()
-    } else {
-        let mut flat = Vec::new();
-        flatten_dir_tree(
-            state,
-            "",
-            0,
-            &status_by_path,
-            &dirty_ancestors,
-            live_agents,
-            &mut flat,
-        );
-        flat
-    };
-
-    FilesRailSlice {
-        open: state.open,
-        active_tab: state.active_tab.clone(),
-        environment_id: state
-            .target
-            .as_ref()
-            .map(|target| target.environment_id().to_owned())
-            .unwrap_or_default(),
-        core_id: state
-            .target
-            .as_ref()
-            .map(|target| target.core_id().to_owned())
-            .unwrap_or_default(),
-        space_id: state.space_id.clone(),
-        root_handle,
-        root_name,
-        root_detail,
-        root_path,
-        is_git_repo,
-        is_local,
-        pinned: state.pinned,
-        offline: state.offline,
-        offline_title,
-        offline_detail,
-        loading: state.loading,
-        filter_open: state.filter_open,
-        filter_query: state.filter_query.clone(),
-        filter_total_matches: state.search.as_ref().map(|search| search.total_matches),
-        filter_truncated: state.search.as_ref().is_some_and(|search| search.truncated),
-        filter_limit: SEARCH_LIMIT,
-        selected_path: state.selected_path.clone(),
-        entries,
-        changes,
-        changes_state: changes_state(state).to_owned(),
-        changes_file_count,
-        changes_added,
-        changes_removed,
-        error: state.error.clone(),
-    }
-}
-
-/// A folder outside Git never has changes, so its answer needs no `WatchChanges` snapshot.
-fn changes_state(state: &FilesState) -> &'static str {
-    match (&state.root, &state.changes) {
-        (Some(root), _) if root.kind != FilesRootKindInfo::Git => "notGit",
-        (_, Some(changes)) if !changes.is_git_repo => "notGit",
-        (_, Some(changes)) if changes.unavailable => "unavailable",
-        (_, Some(_)) => "ready",
-        (_, None) => CHANGES_LOADING,
-    }
-}
-
-fn flatten_dir_tree(
-    state: &FilesState,
-    dir_path: &str,
-    depth: u32,
-    status_by_path: &BTreeMap<String, FilesChangeStatusInfo>,
-    dirty_ancestors: &BTreeSet<String>,
-    live_agents: &BTreeMap<String, String>,
-    out: &mut Vec<FilesRailEntrySlice>,
-) {
-    let Some(cached) = state.dir_cache.get(dir_path) else {
-        return;
-    };
-    for entry in &cached.entries {
-        let is_dir = entry.kind == FilesEntryKindInfo::Directory;
-        let expanded = is_dir && state.expanded_dirs.contains(&entry.path);
-        let loading = is_dir && state.loading_dirs.contains(&entry.path);
-        let display_name = if entry.chain.len() > 1 {
-            entry.chain.join("/")
-        } else {
-            entry.name.clone()
-        };
-        out.push(FilesRailEntrySlice {
-            path: entry.path.clone(),
-            name: display_name,
-            is_directory: is_dir,
-            expanded,
-            loading,
-            listed: is_dir && state.dir_cache.contains_key(&entry.path),
-            depth,
-            git_status: status_by_path
-                .get(&entry.path)
-                .map(|s| s.short_code().to_owned()),
-            contains_changes: is_dir && dirty_ancestors.contains(&entry.path),
-            ignored: entry.ignored,
-            live_agent: live_agents.get(&entry.path).cloned(),
-            match_start: None,
-            match_end: None,
-        });
-        if expanded {
-            flatten_dir_tree(
-                state,
-                &entry.path,
-                depth + 1,
-                status_by_path,
-                dirty_ancestors,
-                live_agents,
-                out,
-            );
-        }
-    }
-}
-
-fn map_change_entry_slice(
-    entry: &FilesChangeEntryInfo,
-    live_agents: &BTreeMap<String, String>,
-) -> FilesChangeEntrySlice {
-    let (name, dir) = split_name_and_dir(&entry.path);
-    FilesChangeEntrySlice {
-        path: entry.path.clone(),
-        name,
-        dir,
-        status: entry.status.short_code().to_owned(),
-        untracked: entry.untracked,
-        added: entry.added.unwrap_or(0),
-        removed: entry.removed.unwrap_or(0),
-        binary: entry.binary,
-        live_agent: live_agents.get(&entry.path).cloned(),
-    }
-}
-
-fn collect_ancestors(path: &str, out: &mut BTreeSet<String>) {
-    let mut current = path;
-    while let Some((parent, _)) = current.rsplit_once('/') {
-        if parent.is_empty() {
-            break;
-        }
-        out.insert(parent.to_owned());
-        current = parent;
-    }
-}
-
-fn split_name_and_dir(path: &str) -> (String, String) {
-    match path.rsplit_once('/') {
-        Some((dir, name)) => (name.to_owned(), dir.to_owned()),
-        None => (path.to_owned(), String::new()),
-    }
-}
-
-fn join_root_and_rel(root_path: Option<&str>, rel: &str) -> String {
-    if rel.starts_with('/') {
-        return rel.to_owned();
-    }
-    match root_path {
-        Some(root) if !root.is_empty() => {
-            format!(
-                "{}/{}",
-                root.trim_end_matches('/'),
-                rel.trim_start_matches('/')
-            )
-        }
-        _ => rel.to_owned(),
-    }
-}
-
-/// Builds a `FilePeekSlice` directly from a Chat turn-change diff patch when `FilesService`
-/// is unavailable.
-#[must_use]
-pub fn build_direct_chat_patch_peek(path: &str, patch: &str, is_local: bool) -> FilePeekSlice {
-    let (name, dir) = split_name_and_dir(path);
-    let (added, removed) = count_patch_lines(patch);
-    FilePeekSlice {
-        open: true,
-        source: String::from("chat"),
-        path: path.to_owned(),
-        resolved_path: path.to_owned(),
-        name,
-        dir,
-        view_mode: String::from("diff"),
-        has_diff: true,
-        is_markdown: is_markdown_path(path),
-        kind: String::from("text"),
-        diff_patch: patch.to_owned(),
-        added,
-        removed,
-        is_local,
-        can_open_externally: is_local,
-        can_pin_as_pane: true,
-        origin_label: Some(String::from("Opened from Chat")),
-        ..Default::default()
-    }
-}
-
-/// Builds the `"loading"` slice shown while a file is read. `source` is a `FilePeekSlice` source.
-#[must_use]
-pub fn build_loading_file_slice(source: &str, path: &str, is_local: bool) -> FilePeekSlice {
-    let (name, dir) = split_name_and_dir(path);
-    FilePeekSlice {
-        open: true,
-        source: source.to_owned(),
-        path: path.to_owned(),
-        resolved_path: path.to_owned(),
-        name,
-        dir,
-        view_mode: String::from("file"),
-        is_markdown: is_markdown_path(path),
-        kind: String::from("loading"),
-        is_local,
-        can_open_externally: is_local,
-        can_pin_as_pane: source != "pane",
-        ..Default::default()
-    }
-}
-
-/// Builds the `"error"` slice for a file whose computer could not be asked at all.
-#[must_use]
-pub fn build_failed_file_slice(
-    source: &str,
-    path: &str,
-    err: &EnvironmentClientError,
-) -> FilePeekSlice {
-    build_loading_file_slice(source, path, false).failed(files_error_message(err))
-}
-
-fn is_markdown_path(path: &str) -> bool {
-    std::path::Path::new(path).extension().is_some_and(|ext| {
-        ["md", "mdx", "markdown"]
-            .iter()
-            .any(|markdown| ext.eq_ignore_ascii_case(markdown))
-    })
-}
-
-fn count_patch_lines(patch: &str) -> (u64, u64) {
-    let mut added = 0_u64;
-    let mut removed = 0_u64;
-    for line in patch.lines() {
-        if line.starts_with('+') && !line.starts_with("+++") {
-            added += 1;
-        } else if line.starts_with('-') && !line.starts_with("---") {
-            removed += 1;
-        }
-    }
-    (added, removed)
 }
 
 #[cfg(test)]

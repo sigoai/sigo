@@ -12,7 +12,7 @@ import {
   READY_CARD_PICTURE_MIN_WIDTH,
   readyCardBottom,
 } from "./ready-card-place.ts";
-import { readyExplainerOn, shortcutPreferencesJson } from "./ready-explainers.ts";
+import { readyExplainerOn, shortcutPreferences } from "./ready-explainers.ts";
 
 export interface ExplainerReadyCardProps {
   readonly card: ExplainerReadyCardVm;
@@ -121,7 +121,7 @@ export function PaneReadyExplainer(props: PaneReadyExplainerProps) {
     },
   );
   const keys = computed(() => {
-    const preferences = shortcutPreferencesJson();
+    const preferences = shortcutPreferences();
     if (!shown() || !props.focused() || preferences === undefined) return "";
     const { bindings } = resolveDesktopBindings(parseDesktopKeyboardPreferences(preferences));
     const binding = bindings.find(({ action }) => action === "open-ready-explainer");

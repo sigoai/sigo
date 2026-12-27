@@ -7,9 +7,49 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use herdr_client::types::{TerminalAttachParams, TerminalState};
-use sigo_protocol::terminals::v1::{
-    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
-};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+
+#[derive(Clone)]
+pub struct CommandTarget {
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+}
+
+#[derive(Clone)]
+pub struct SendInput {
+    pub target: CommandTarget,
+    pub data: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub struct ExecProgram {
+    pub target: CommandTarget,
+    pub argv: Vec<String>,
+    pub timeout_seconds: u32,
+}
+
+pub struct ProgramOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum CommandError {
+    #[error("Terminal unavailable")]
+    TerminalUnavailable,
+    #[error("Core unavailable")]
+    CoreUnavailable,
+    #[error("Unsupported operation")]
+    Unsupported,
+    #[error("Program failed to start")]
+    ExecFailed,
+    #[error("Outcome unknown")]
+    OutcomeUnknown,
+}
 
 use crate::manager::TerminalStreams;
 use crate::stream::SharedTerminalStream;
@@ -22,56 +62,36 @@ pub const TERMINAL_EXEC_OUTPUT_BYTES: usize = 512 * 1024;
 const DEFAULT_EXEC_TIMEOUT_SECS: u32 = 10;
 
 impl TerminalStreams {
-    pub async fn send_input(&self, req: SendInputRequest) -> SendInputResponse {
+    pub async fn send_input(&self, req: SendInput) -> Result<(), CommandError> {
         tracing::debug!(
-            payload = %sigo_host_core::RedactedTerminalPayload(req.data.len()),
+            payload = %sigo_types::RedactedTerminalPayload(req.data.len()),
             "forwarding terminal input RPC"
         );
-        let Some(reference) = req.reference else {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "terminal_unavailable".to_owned(),
-            };
-        };
-        if reference.environment_id != self.local_environment_id()
-            || reference.terminal_id.contains('/')
+        let reference = req.target;
+        if reference.environment_id != self.local_environment_id().await
+            || reference.terminal_id.as_str().contains('/')
         {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "terminal_unavailable".to_owned(),
-            };
+            return Err(CommandError::TerminalUnavailable);
         }
         let Some((_, session)) = self.find_core(&reference.core_id).await else {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "core_unavailable".to_owned(),
-            };
+            return Err(CommandError::CoreUnavailable);
         };
-        let term = match session.terminal_get(&reference.terminal_id).await {
+        let term = match session.terminal_get(reference.terminal_id.as_str()).await {
             Ok(t) => t,
             Err(err) => {
                 let code = if is_not_found_or_finished(&err) {
-                    "terminal_unavailable"
+                    CommandError::TerminalUnavailable
                 } else {
-                    "core_unavailable"
+                    CommandError::CoreUnavailable
                 };
-                return SendInputResponse {
-                    accepted: false,
-                    error_code: code.to_owned(),
-                };
+                return Err(code);
             }
         };
         if term.state != TerminalState::Live {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "terminal_unavailable".to_owned(),
-            };
+            return Err(CommandError::TerminalUnavailable);
         }
         if term.cols == 0 || term.rows == 0 {
-            return SendInputResponse {
-                accepted: false,
-                error_code: "unsupported".to_owned(),
-            };
+            return Err(CommandError::Unsupported);
         }
 
         let attach_params = TerminalAttachParams {
@@ -83,7 +103,7 @@ impl TerminalStreams {
             resize_notifications: Some(false),
             resumed: None,
             rows: term.rows,
-            terminal: reference.terminal_id.clone(),
+            terminal: reference.terminal_id.to_string(),
             size_control: None,
         };
         let mut channel = match session
@@ -93,70 +113,49 @@ impl TerminalStreams {
             Ok(ch) => ch,
             Err(err) => {
                 let code = if is_not_found_or_finished(&err) {
-                    "terminal_unavailable"
+                    CommandError::TerminalUnavailable
                 } else {
-                    "core_unavailable"
+                    CommandError::CoreUnavailable
                 };
-                return SendInputResponse {
-                    accepted: false,
-                    error_code: code.to_owned(),
-                };
+                return Err(code);
             }
         };
         if channel.send_input(&req.data).is_err() {
             channel.close();
-            return SendInputResponse {
-                accepted: false,
-                error_code: "outcome_unknown".to_owned(),
-            };
+            return Err(CommandError::OutcomeUnknown);
         }
         // Issue a fast round-trip `terminal.get` on the same framed socket so all queued outbound
         // `DATA` frames are guaranteed written and processed by `herdr-core` before closing.
-        let _ = session.terminal_get(&reference.terminal_id).await;
+        let _ = session.terminal_get(reference.terminal_id.as_str()).await;
         channel.close();
-        SendInputResponse {
-            accepted: true,
-            error_code: String::new(),
-        }
+        Ok(())
     }
 
     /// Handles `TerminalService/ExecProgram` RPC (executes argv in terminal's foreground cwd,
     /// truncating stdout + stderr combined to 512 KiB).
-    pub async fn exec_program(&self, req: ExecProgramRequest) -> ExecProgramResponse {
-        let err_resp = |code: &str| ExecProgramResponse {
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-            has_exit_code: false,
-            exit_code: 0,
-            timed_out: false,
-            truncated: false,
-            error_code: code.to_owned(),
-        };
-
-        let Some(reference) = req.reference else {
-            return err_resp("terminal_unavailable");
-        };
-        if reference.environment_id != self.local_environment_id()
-            || reference.terminal_id.contains('/')
+    pub async fn exec_program(&self, req: ExecProgram) -> Result<ProgramOutput, CommandError> {
+        let reference = req.target;
+        if reference.environment_id != self.local_environment_id().await
+            || reference.terminal_id.as_str().contains('/')
             || req.argv.is_empty()
         {
-            return err_resp("terminal_unavailable");
+            return Err(CommandError::TerminalUnavailable);
         }
         let Some((_, session)) = self.find_core(&reference.core_id).await else {
-            return err_resp("core_unavailable");
+            return Err(CommandError::CoreUnavailable);
         };
-        let term = match session.terminal_get(&reference.terminal_id).await {
+        let term = match session.terminal_get(reference.terminal_id.as_str()).await {
             Ok(t) => t,
             Err(err) => {
-                return err_resp(if is_not_found_or_finished(&err) {
-                    "terminal_unavailable"
+                return Err(if is_not_found_or_finished(&err) {
+                    CommandError::TerminalUnavailable
                 } else {
-                    "core_unavailable"
+                    CommandError::CoreUnavailable
                 });
             }
         };
         if term.state != TerminalState::Live {
-            return err_resp("terminal_unavailable");
+            return Err(CommandError::TerminalUnavailable);
         }
         let cwd = term
             .foreground
@@ -165,7 +164,7 @@ impl TerminalStreams {
             .filter(|s| !s.is_empty())
             .unwrap_or(term.cwd.as_str());
         if cwd.is_empty() || !Path::new(cwd).is_absolute() {
-            return err_resp("unsupported");
+            return Err(CommandError::Unsupported);
         }
 
         let timeout_secs = if req.timeout_seconds == 0 {
@@ -188,17 +187,19 @@ impl TerminalStreams {
             Err(herdr_client::error::CoreError::Rpc(rpc)) => {
                 let code = match rpc.kind {
                     herdr_client::types::CoreErrorKind::NotFound
-                    | herdr_client::types::CoreErrorKind::Finished => "terminal_unavailable",
-                    herdr_client::types::CoreErrorKind::SpawnFailed => "exec_failed",
-                    _ if rpc.rpc_code == Some(-32601) => "unsupported",
-                    _ => "core_unavailable",
+                    | herdr_client::types::CoreErrorKind::Finished => {
+                        CommandError::TerminalUnavailable
+                    }
+                    herdr_client::types::CoreErrorKind::SpawnFailed => CommandError::ExecFailed,
+                    _ if rpc.rpc_code == Some(-32601) => CommandError::Unsupported,
+                    _ => CommandError::CoreUnavailable,
                 };
-                return err_resp(code);
+                return Err(code);
             }
             Err(herdr_client::error::CoreError::Session(s)) if s.outcome_unknown => {
-                return err_resp("outcome_unknown");
+                return Err(CommandError::OutcomeUnknown);
             }
-            Err(_) => return err_resp("core_unavailable"),
+            Err(_) => return Err(CommandError::CoreUnavailable),
         };
 
         let raw_stdout = BASE64_STD.decode(&exec_res.stdout).unwrap_or_default();
@@ -211,7 +212,7 @@ impl TerminalStreams {
             || kept_stdout_len < raw_stdout.len()
             || kept_stderr_len < raw_stderr.len();
 
-        ExecProgramResponse {
+        Ok(ProgramOutput {
             stdout: raw_stdout
                 .get(..kept_stdout_len)
                 .unwrap_or_default()
@@ -220,12 +221,10 @@ impl TerminalStreams {
                 .get(..kept_stderr_len)
                 .unwrap_or_default()
                 .to_vec(),
-            has_exit_code: exec_res.code.is_some(),
-            exit_code: exec_res.code.unwrap_or(0),
+            exit_code: exec_res.code,
             timed_out: exec_res.timed_out,
             truncated,
-            error_code: String::new(),
-        }
+        })
     }
 
     /// Evicts and closes all retained resumable terminal streams belonging to `resume_scope`
@@ -233,7 +232,7 @@ impl TerminalStreams {
     pub async fn evict_resume_scope(&self, resume_scope: &str) {
         let evicted: Vec<Arc<SharedTerminalStream>> = {
             let mut map = self.inner.streams.lock().await;
-            let keys: Vec<String> = map
+            let keys: Vec<sigo_types::id::StreamId> = map
                 .iter()
                 .filter(|(_, s)| s.resume_scope == resume_scope)
                 .map(|(k, _)| k.clone())

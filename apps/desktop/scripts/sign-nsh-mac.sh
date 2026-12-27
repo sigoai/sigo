@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Signs the Sigo.app that build-nsh-mac.sh left in --out inside-out with Hardened Runtime, optionally
+# notarizes and staples it, and produces the complete-app update archive and the DMG (ADR-0087
+# sections 1 & 7). It compiles nothing, so signing credentials meet no dependency's build script (ADR-0106).
+set +x
+set -euo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+
+VERSION=""
+OUT_DIR=""
+MODE="release"
+CREATE_DMG="false"
+SIGNED="false"
+SIGN_IDENTITY="${SIGO_MAC_SIGN_IDENTITY:-}"
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: bash apps/desktop/scripts/sign-nsh-mac.sh \
+  --version <X.Y.Z> \
+  --out <dir-with-unsigned-Sigo.app> \
+  [--mode release|automation] \
+  [--signed true|false] \
+  [--sign-identity "<Developer ID Application: ...>"] \
+  [--dmg]
+EOF
+  exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --version) VERSION=${2:-}; shift 2 ;;
+    --out) OUT_DIR=${2:-}; shift 2 ;;
+    --mode) MODE=${2:-}; shift 2 ;;
+    --signed) SIGNED=${2:-}; shift 2 ;;
+    --sign-identity) SIGN_IDENTITY=${2:-}; shift 2 ;;
+    --dmg) CREATE_DMG="true"; shift ;;
+    -h|--help) usage ;;
+    *) echo "Unknown argument: $1" >&2; usage ;;
+  esac
+done
+
+if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
+  echo "Sigo NSH Desktop targets Apple Silicon macOS (arm64) only (got $(uname -s)/$(uname -m))." >&2
+  exit 1
+fi
+
+if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$VERSION" == "0.0.0" ]]; then
+  echo "Provide a valid three-part semver --version (e.g. 0.1.0), got: $VERSION" >&2
+  exit 1
+fi
+
+if [[ "$MODE" != "release" && "$MODE" != "automation" ]]; then
+  echo "--mode must be release or automation, got: $MODE" >&2
+  exit 1
+fi
+
+if [[ "$SIGNED" != "true" && "$SIGNED" != "false" ]]; then
+  echo "--signed must be true or false, got: $SIGNED" >&2
+  exit 1
+fi
+
+if [[ -z "$OUT_DIR" ]]; then
+  echo "Provide the output directory with --out." >&2
+  exit 1
+fi
+OUT_DIR=$(cd "$OUT_DIR" && pwd)
+APP_BUNDLE="$OUT_DIR/Sigo.app"
+DAEMON_DEST="$APP_BUNDLE/Contents/Resources/host-daemon/sigo"
+if [[ ! -x "$APP_BUNDLE/Contents/MacOS/Sigo" || ! -x "$DAEMON_DEST" ]]; then
+  echo "Missing the app that build-nsh-mac.sh builds: $APP_BUNDLE" >&2
+  exit 1
+fi
+
+umask 077
+WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/sigo-nsh-package.XXXXXX")
+KEYCHAIN="$WORK_DIR/signing.keychain-db"
+PREVIOUS_KEYCHAINS=()
+SEARCH_LIST_CHANGED="false"
+NOTARY_API_KEY_FILE=""
+
+cleanup() {
+  if [[ "$SEARCH_LIST_CHANGED" == "true" ]]; then
+    security list-keychains -d user -s ${PREVIOUS_KEYCHAINS[@]+"${PREVIOUS_KEYCHAINS[@]}"} || true
+  fi
+  if [[ -f "$KEYCHAIN" ]]; then
+    security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true
+  fi
+  rm -rf -- "$WORK_DIR"
+}
+trap cleanup EXIT
+
+# 1. Prepare signing identity & optional ephemeral keychain (Developer ID vs ad-hoc local mode).
+CODESIGN_KEYCHAIN_ARGS=()
+CODESIGN_TIMESTAMP_ARGS=(--timestamp=none)
+EFFECTIVE_IDENTITY="-"
+
+if [[ "$SIGNED" == "true" ]]; then
+  : "${APPLE_API_KEY_ID:?Missing App Store Connect API key ID}"
+  : "${APPLE_API_ISSUER:?Missing App Store Connect API issuer ID}"
+  if [[ -n "${APPLE_API_KEY:-}" && -f "${APPLE_API_KEY}" ]]; then
+    NOTARY_API_KEY_FILE="$APPLE_API_KEY"
+  else
+    : "${APPLE_API_KEY_BASE64:?Missing App Store Connect API private key (APPLE_API_KEY_BASE64 or APPLE_API_KEY)}"
+    NOTARY_API_KEY_FILE="$WORK_DIR/notary-api.p8"
+    printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D -o "$NOTARY_API_KEY_FILE"
+    unset APPLE_API_KEY_BASE64
+  fi
+
+  if [[ -z "$SIGN_IDENTITY" ]]; then
+    : "${CSC_LINK:?Missing base64 Developer ID Application certificate (CSC_LINK)}"
+    : "${CSC_KEY_PASSWORD:?Missing Developer ID Application certificate password (CSC_KEY_PASSWORD)}"
+
+    keychains=$(security list-keychains -d user)
+    while IFS= read -r path; do
+      [[ -z "$path" ]] || PREVIOUS_KEYCHAINS+=("$path")
+    done < <(printf '%s\n' "$keychains" | sed -E 's/^[[:space:]]*"//; s/"$//')
+
+    cert_file="$WORK_DIR/developer-id.p12"
+    printf '%s' "$CSC_LINK" | base64 -D -o "$cert_file"
+    unset CSC_LINK
+
+    kc_password=$(openssl rand -hex 24)
+    security create-keychain -p "$kc_password" "$KEYCHAIN" >/dev/null
+    security unlock-keychain -p "$kc_password" "$KEYCHAIN" >/dev/null
+    SEARCH_LIST_CHANGED="true"
+    security list-keychains -d user -s "$KEYCHAIN" ${PREVIOUS_KEYCHAINS[@]+"${PREVIOUS_KEYCHAINS[@]}"}
+    security import "$cert_file" -k "$KEYCHAIN" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign >/dev/null
+    security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_password" "$KEYCHAIN" >/dev/null
+    unset CSC_KEY_PASSWORD kc_password
+    rm -f -- "$cert_file"
+
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" |
+      awk '/"Developer ID Application:/ { print $2; count++ } END { if (count != 1) exit 1 }') || {
+      echo "Expected exactly one valid Developer ID Application identity in signing keychain." >&2
+      exit 1
+    }
+    CODESIGN_KEYCHAIN_ARGS=(--keychain "$KEYCHAIN")
+  fi
+
+  EFFECTIVE_IDENTITY="$SIGN_IDENTITY"
+  CODESIGN_TIMESTAMP_ARGS=(--timestamp)
+fi
+
+sign_item() {
+  local target=$1
+  shift
+  codesign --force --sign "$EFFECTIVE_IDENTITY" \
+    ${CODESIGN_KEYCHAIN_ARGS[@]+"${CODESIGN_KEYCHAIN_ARGS[@]}"} \
+    --options runtime \
+    "${CODESIGN_TIMESTAMP_ARGS[@]}" \
+    "$@" \
+    "$target"
+}
+
+# 2. Inside-out codesign:
+#    a) Bundled Host daemon binary first (Hardened Runtime, sh.sigo.cli identifier)
+sign_item "$DAEMON_DEST" --identifier sh.sigo.cli
+
+#    b) Any embedded dylibs, shared objects, frameworks, or app extensions (deepest first)
+if [[ -d "$APP_BUNDLE/Contents/Frameworks" ]]; then
+  while IFS= read -r nested; do
+    sign_item "$nested"
+  done < <(find "$APP_BUNDLE/Contents/Frameworks" \( -name "*.dylib" -o -name "*.so" -o -name "*.framework" \) -depth)
+fi
+if [[ -d "$APP_BUNDLE/Contents/PlugIns" ]]; then
+  while IFS= read -r plugin; do
+    sign_item "$plugin"
+  done < <(find "$APP_BUNDLE/Contents/PlugIns" -name "*.appex" -depth)
+fi
+
+#    c) Outer Sigo.app bundle with Hardened Runtime (and NSH-generated entitlements if present)
+ENTITLEMENTS_ARGS=()
+if [[ -f "$OUT_DIR/Sigo.entitlements" ]]; then
+  ENTITLEMENTS_ARGS=(--entitlements "$OUT_DIR/Sigo.entitlements")
+fi
+sign_item "$APP_BUNDLE" ${ENTITLEMENTS_ARGS[@]+"${ENTITLEMENTS_ARGS[@]}"}
+
+# 3. Verify deep strict signature before notarization.
+codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+# 4. Notarize and staple Sigo.app when Developer ID signed (BEFORE building update archive!).
+if [[ "$SIGNED" == "true" ]]; then
+  notary_zip="$WORK_DIR/Sigo-$VERSION-notary.zip"
+  ditto -c -k --keepParent "$APP_BUNDLE" "$notary_zip"
+  if ! xcrun notarytool submit "$notary_zip" \
+    --key "$NOTARY_API_KEY_FILE" \
+    --key-id "$APPLE_API_KEY_ID" \
+    --issuer "$APPLE_API_ISSUER" \
+    --wait --output-format json > "$WORK_DIR/notarization.json"; then
+    echo "macOS NSH app notarization submission failed." >&2
+    jq -r '.id // empty' "$WORK_DIR/notarization.json" >&2 || true
+    exit 1
+  fi
+  jq -e '.status == "Accepted"' "$WORK_DIR/notarization.json" >/dev/null
+  xcrun stapler staple "$APP_BUNDLE"
+  xcrun stapler validate "$APP_BUNDLE"
+  spctl --assess --type execute --verbose=4 "$APP_BUNDLE"
+  codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+fi
+
+# 5. Build the complete-app update archive ONLY AFTER stapling and verification (zero .nshpkg).
+UPDATE_ARCHIVE="$OUT_DIR/Sigo-$VERSION-macos-aarch64.tar.gz"
+COPYFILE_DISABLE=1 tar -czf "$UPDATE_ARCHIVE" -C "$OUT_DIR" Sigo.app
+(cd "$OUT_DIR" && shasum -a 256 "$(basename "$UPDATE_ARCHIVE")" > "$(basename "$UPDATE_ARCHIVE").sha256")
+
+# 6. Optional DMG installer for manual downloads (signed, notarized, stapled when SIGNED=true).
+if [[ "$CREATE_DMG" == "true" ]]; then
+  DMG_PATH="$OUT_DIR/Sigo-$VERSION-macos-aarch64.dmg"
+  DMG_STAGE="$WORK_DIR/dmg-stage"
+  mkdir -p "$DMG_STAGE"
+  ditto "$APP_BUNDLE" "$DMG_STAGE/Sigo.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  hdiutil create -volname "Sigo" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+  if [[ "$SIGNED" == "true" ]]; then
+    sign_item "$DMG_PATH"
+    xcrun notarytool submit "$DMG_PATH" \
+      --key "$NOTARY_API_KEY_FILE" \
+      --key-id "$APPLE_API_KEY_ID" \
+      --issuer "$APPLE_API_ISSUER" \
+      --wait --output-format json > "$WORK_DIR/dmg-notarization.json"
+    jq -e '.status == "Accepted"' "$WORK_DIR/dmg-notarization.json" >/dev/null
+    xcrun stapler staple "$DMG_PATH"
+    xcrun stapler validate "$DMG_PATH"
+  fi
+fi
+
+# 7. Final verification pass via verify-nsh-bundle.sh.
+SIGO_DESKTOP_SIGNED="$SIGNED" bash "$SCRIPT_DIR/verify-nsh-bundle.sh" \
+  --app "$APP_BUNDLE" \
+  --archive "$UPDATE_ARCHIVE" \
+  --mode "$MODE" \
+  --expected-version "$VERSION"
+
+echo "Packaged Apple Silicon NSH Desktop app ($MODE, signed=$SIGNED):"
+echo "  App:     $APP_BUNDLE"
+echo "  Archive: $UPDATE_ARCHIVE"

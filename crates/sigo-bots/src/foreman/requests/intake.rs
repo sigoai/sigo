@@ -4,9 +4,7 @@
 use std::time::Duration;
 
 use rusqlite::Transaction;
-use sigo_protocol::bots::v1::BotGuardrailRule;
-use sigo_protocol::chat::v1::chat_status::Phase;
-use sigo_protocol::chat::v1::{ChatRequestKind, ChatStatus};
+use sigo_types::id::ChatRequestId;
 use sigo_types::report_command::{ReportCommand, parse_report_line};
 use tokio::time::Instant;
 
@@ -17,7 +15,9 @@ use crate::attempt_machine::{
     TaskOutcome,
 };
 use crate::attempts::{Attempts, AttemptsError, RunningAttempt};
+use crate::foreman::{AgentPhase, AgentStatus, ShownRequestKind};
 use crate::presets::AutonomyLevel;
+use crate::records::BotGuardrailRule;
 use crate::store::BotStore;
 use crate::turns::TurnEngine;
 
@@ -45,7 +45,7 @@ enum Shown {
     /// It cannot be read now, which says nothing about its Requests.
     Unknown,
     Request {
-        chat_id: String,
+        chat_id: ChatRequestId,
         asked: Asked,
         /// The whole command is one report command. `asked` does not show its token.
         report: Option<ReportCommand>,
@@ -53,25 +53,24 @@ enum Shown {
 }
 
 impl Shown {
-    fn of(status: &ChatStatus) -> Self {
+    fn of(status: &AgentStatus) -> Self {
         match &status.phase {
-            Some(Phase::NotStarted(_) | Phase::Idle(_) | Phase::Working(_)) => Self::Nothing,
-            Some(Phase::Asking(asking)) => match &asking.request {
-                Some(request) => Self::Request {
-                    chat_id: request.id.clone(),
-                    asked: Asked::of_request(request),
-                    report: parse_report_line(&request.command)
-                        .filter(|_| request.kind() == ChatRequestKind::Permission)
-                        .map(|line| line.command),
-                },
-                None => Self::Unknown,
+            AgentPhase::NotStarted | AgentPhase::Idle { .. } | AgentPhase::Working { .. } => {
+                Self::Nothing
+            }
+            AgentPhase::Asking(request) => Self::Request {
+                chat_id: request.request.clone(),
+                asked: Asked::of_request(request),
+                report: parse_report_line(&request.command)
+                    .filter(|_| request.kind == ShownRequestKind::Permission)
+                    .map(|line| line.command),
             },
-            Some(Phase::Panel(panel)) => Self::Request {
-                chat_id: panel.id.clone(),
+            AgentPhase::Panel(panel) => Self::Request {
+                chat_id: panel.panel.clone(),
                 asked: Asked::of_panel(panel),
                 report: None,
             },
-            Some(Phase::Unavailable(_)) | None => Self::Unknown,
+            AgentPhase::Unavailable { .. } | AgentPhase::Unknown => Self::Unknown,
         }
     }
 
@@ -121,7 +120,7 @@ impl Sight {
         }
     }
 
-    pub(crate) fn see(&mut self, status: &ChatStatus) {
+    pub(crate) fn see(&mut self, status: &AgentStatus) {
         let now = Shown::of(status);
         if !now.is_same(&self.shown) {
             self.due = Some(Instant::now() + now.settles_in());
@@ -151,37 +150,43 @@ impl RequestIntake {
         if matches!(shown, Shown::Unknown) {
             return Ok(());
         }
-        let (attempts, it, shown) = (self.attempts.clone(), it.clone(), shown.clone());
-        let (bots, turns, report) = (self.bots.clone(), self.turns.clone(), self.report.clone());
-        tokio::task::spawn_blocking(move || {
-            if attempts.snapshot(|conn| Ok(Step::next(&attempts, conn, &it, &shown)?.is_none()))? {
-                return Ok(());
-            }
-            let bot = bots.get_bot(it.bot.as_str())?;
-            let (level, rules) = bot.map_or_else(Default::default, |bot| {
-                (
-                    AutonomyLevel::of_stored(&bot.autonomy_level),
-                    bot.guardrails,
-                )
-            });
-            let judge = if level == AutonomyLevel::AskEverything || !turns.can_judge(&it.bot) {
-                Judge::Owner
-            } else {
-                Judge::Bot
+        let known = {
+            let (it, shown) = (it.clone(), shown.clone());
+            let read = move |attempts: &Attempts, conn: &rusqlite::Connection| {
+                Ok(Step::next(attempts, conn, &it, &shown)?.is_none())
             };
-            let sorter = Sorter {
-                rules,
-                judge,
-                report,
-            };
-            attempts.transaction(move |attempts, tx, now_ms| {
+            self.attempts.snapshot(read).await?
+        };
+        if known {
+            return Ok(());
+        }
+        let bot = self.bots.get_bot(&it.bot).await?;
+        let (level, rules) = bot.map_or_else(Default::default, |bot| {
+            (
+                AutonomyLevel::of_stored(&bot.autonomy_level),
+                bot.guardrails,
+            )
+        });
+        let judge = if level == AutonomyLevel::AskEverything || !self.turns.can_judge(&it.bot).await
+        {
+            Judge::Owner
+        } else {
+            Judge::Bot
+        };
+        let sorter = Sorter {
+            rules,
+            judge,
+            report: self.report.clone(),
+        };
+        let (it, shown) = (it.clone(), shown.clone());
+        self.attempts
+            .transaction(move |attempts, tx, now_ms| {
                 while let Some(step) = Step::next(attempts, tx, &it, &shown)? {
                     sorter.take(attempts, tx, &it, step, now_ms)?;
                 }
                 Ok(())
             })
-        })
-        .await?
+            .await
     }
 }
 
@@ -192,7 +197,7 @@ enum Step {
     /// It says something else than before.
     Changed(RequestId, Asked),
     New {
-        chat_id: String,
+        chat_id: ChatRequestId,
         asked: Asked,
         report: Option<ReportCommand>,
         /// It was answered already, and still or again stands there.
@@ -322,7 +327,7 @@ impl Sorter {
                 let request = if again || asked.kind == AskedKind::Screen {
                     RequestId::new(format!("{chat_id}@{now_ms}"))
                 } else {
-                    RequestId::new(chat_id.clone())
+                    RequestId::new(chat_id.as_str())
                 };
                 let sorted = if Attempts::is_report_of(tx, it, report.as_ref(), &self.report)? {
                     Sorted::report()

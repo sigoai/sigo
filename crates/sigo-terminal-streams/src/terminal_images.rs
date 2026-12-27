@@ -7,10 +7,9 @@
 //!   and buffered transfer to `hc machine` targets (`terminal.put` with 30s timeout).
 //! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_uploads, dispose.
 
+use sigo_types::id::CoreId;
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +23,7 @@ use sigo_records::records::{
     FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, MAX_TERMINAL_UPLOAD_PATH_BYTES, PasteResult,
     TerminalImageType,
 };
+use sigo_types::BoxFuture;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::task::TaskTracker;
 
@@ -38,7 +38,7 @@ const CORE_FILE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub(crate) struct TerminalLandingRoute {
     pub socket_path: PathBuf,
-    pub core_id: String,
+    pub core_id: CoreId,
     pub address: String,
     pub pid: u32,
     pub created_ms: u64,
@@ -48,7 +48,7 @@ pub(crate) struct TerminalLandingRoute {
 /// Additional routing metadata when the terminal lives on a remote `hc machine`.
 #[derive(Debug, Clone)]
 pub(crate) struct MachineLandingTarget {
-    pub host_core_id: String,
+    pub host_core_id: CoreId,
     pub machine_name: String,
 }
 
@@ -89,7 +89,7 @@ struct LocalCoreFileTransfer {
     expected_pid: u32,
     expected_created_ms: u64,
     total_bytes: u32,
-    transfer_id: String,
+    transfer_id: sigo_types::id::TransferId,
     begun: bool,
 }
 
@@ -114,7 +114,11 @@ impl LocalCoreFileTransfer {
             expected_pid: route.pid,
             expected_created_ms: route.created_ms,
             total_bytes: total,
-            transfer_id: uuid::Uuid::new_v4().simple().to_string(),
+            transfer_id: uuid::Uuid::new_v4()
+                .simple()
+                .to_string()
+                .parse()
+                .map_err(|_| FileLandingError::Rejected("Invalid transfer identity"))?,
             begun: false,
         };
         transfer.verify_instance().await?;
@@ -339,10 +343,10 @@ pub(crate) struct LandingChunk {
 
 /// Callbacks injected by the terminal records mount for settling pastes and writing paths.
 pub(crate) trait MountLandingCallbacks: Send + Sync + 'static {
-    fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+    fn holds(&self, epoch: u32) -> BoxFuture<'_, bool>;
     /// Writes a path at the cursor, after a text paste that is still open. Dropping the future
     /// before that withdraws the path.
-    fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+    fn write(&self, epoch: u32, bytes: &[u8]) -> BoxFuture<'_, bool>;
     fn reply_paste(&self, paste_id: u32, result: PasteResult);
     fn reply_file(&self, paste_id: u32, status: FileUploadStatus);
 }
@@ -353,9 +357,6 @@ enum WorkerMsg {
         data: Vec<u8>,
         finish_bracketed: Option<bool>,
     },
-    Cancel {
-        reply_rejected: bool,
-    },
 }
 
 struct ActiveTransfer {
@@ -365,8 +366,8 @@ struct ActiveTransfer {
     is_file_upload: bool,
     image_type: Option<TerminalImageType>,
     upload_name: Option<String>,
-    tx: mpsc::UnboundedSender<WorkerMsg>,
-    cancel_tx: Option<oneshot::Sender<()>>,
+    tx: mpsc::Sender<WorkerMsg>,
+    cancel_tx: Option<oneshot::Sender<bool>>,
 }
 
 /// Manages concurrent image pastes and file uploads on a single mounted terminal.
@@ -452,14 +453,17 @@ impl MountImages {
             LandingKind::Image { bracketed, .. } => *bracketed,
             LandingKind::FileUpload { .. } => false,
         });
-        let _ = existing.tx.send(WorkerMsg::Chunk {
-            offset: chunk.offset,
-            data: chunk.data,
-            finish_bracketed,
-        });
-        if finish_bracketed.is_some() {
-            // The worker finishes and replies by itself. The entry stays, so `cancel` can still stop
-            // a `terminal.put` or `terminal.put_finish` before the path is written.
+        if existing
+            .tx
+            .try_send(WorkerMsg::Chunk {
+                offset: chunk.offset,
+                data: chunk.data,
+                finish_bracketed,
+            })
+            .is_err()
+            && let Some(transfer) = self.transfers.remove(&chunk.paste_id)
+        {
+            Self::stop_transfer(transfer, true);
         }
     }
 
@@ -501,9 +505,8 @@ impl MountImages {
     }
 
     fn stop_transfer(mut transfer: ActiveTransfer, reply_rejected: bool) {
-        let _ = transfer.tx.send(WorkerMsg::Cancel { reply_rejected });
         if let Some(cancel_tx) = transfer.cancel_tx.take() {
-            let _ = cancel_tx.send(());
+            let _ = cancel_tx.send(reply_rejected);
         }
     }
 
@@ -547,9 +550,11 @@ impl MountImages {
             LandingKind::FileUpload { .. } => false,
         });
 
-        let (tx, rx) = mpsc::unbounded_channel();
+        // Bound queued chunks even if the core stalls. Cancellation has its
+        // own slot so an overloaded transfer still gets a rejection reply.
+        let (tx, rx) = mpsc::channel(256);
         let (cancel_tx, cancel_rx) = oneshot::channel();
-        let _ = tx.send(WorkerMsg::Chunk {
+        let _ = tx.try_send(WorkerMsg::Chunk {
             offset: 0,
             data: chunk.data,
             finish_bracketed,
@@ -588,8 +593,8 @@ async fn run_transfer_worker(
     file_name: String,
     image_type: Option<TerminalImageType>,
     callbacks: Arc<dyn MountLandingCallbacks>,
-    mut rx: mpsc::UnboundedReceiver<WorkerMsg>,
-    mut cancel_rx: oneshot::Receiver<()>,
+    mut rx: mpsc::Receiver<WorkerMsg>,
+    mut cancel_rx: oneshot::Receiver<bool>,
 ) {
     let is_file_upload = image_type.is_none();
     let is_machine = route.machine.is_some();
@@ -619,14 +624,8 @@ async fn run_transfer_worker(
     if !is_machine {
         let opened = tokio::select! {
             biased;
-            _ = &mut cancel_rx => {
-                // Check whether cancel requested a Rejected reply.
-                let mut should_reply = false;
-                while let Ok(msg) = rx.try_recv() {
-                    if let WorkerMsg::Cancel { reply_rejected } = msg {
-                        should_reply = reply_rejected;
-                    }
-                }
+            cancel = &mut cancel_rx => {
+                let should_reply = cancel.unwrap_or(false);
                 if should_reply {
                     reply_reject(&callbacks);
                 }
@@ -645,13 +644,8 @@ async fn run_transfer_worker(
     loop {
         let msg = tokio::select! {
             biased;
-            _ = &mut cancel_rx => {
-                let mut should_reply = false;
-                while let Ok(m) = rx.try_recv() {
-                    if let WorkerMsg::Cancel { reply_rejected } = m {
-                        should_reply = reply_rejected;
-                    }
-                }
+            cancel = &mut cancel_rx => {
+                let should_reply = cancel.unwrap_or(false);
                 if let Some(mut t) = local_transfer.take() {
                     t.close().await;
                 }
@@ -668,167 +662,138 @@ async fn run_transfer_worker(
             },
         };
 
-        match msg {
-            WorkerMsg::Cancel { reply_rejected } => {
+        let WorkerMsg::Chunk {
+            offset,
+            data,
+            finish_bracketed,
+        } = msg;
+        let end = offset as usize + data.len();
+        if !image_or_machine_buf.is_empty()
+            && let Some(slot) = image_or_machine_buf.get_mut(offset as usize..end)
+        {
+            slot.copy_from_slice(&data);
+        }
+
+        if !data.is_empty()
+            && let Some(t) = local_transfer.as_mut()
+        {
+            let res = tokio::select! {
+                biased;
+                cancel = &mut cancel_rx => {
+                    let should_reply = cancel.unwrap_or(false);
+                    t.close().await;
+                    if should_reply {
+                        reply_reject(&callbacks);
+                    }
+                    return;
+                }
+                r = t.chunk(offset, &data) => r,
+            };
+            if res.is_err() {
                 if let Some(mut t) = local_transfer.take() {
                     t.close().await;
                 }
-                if reply_rejected {
-                    reply_reject(&callbacks);
-                }
-                return;
-            }
-            WorkerMsg::Chunk {
-                offset,
-                data,
-                finish_bracketed,
-            } => {
-                let end = offset as usize + data.len();
-                if !image_or_machine_buf.is_empty()
-                    && let Some(slot) = image_or_machine_buf.get_mut(offset as usize..end)
-                {
-                    slot.copy_from_slice(&data);
-                }
-
-                if !data.is_empty()
-                    && let Some(t) = local_transfer.as_mut()
-                {
-                    let res = tokio::select! {
-                        biased;
-                        _ = &mut cancel_rx => {
-                            let mut should_reply = false;
-                            while let Ok(m) = rx.try_recv() {
-                                if let WorkerMsg::Cancel { reply_rejected } = m {
-                                    should_reply = reply_rejected;
-                                }
-                            }
-                            t.close().await;
-                            if should_reply {
-                                reply_reject(&callbacks);
-                            }
-                            return;
-                        }
-                        r = t.chunk(offset, &data) => r,
-                    };
-                    if res.is_err() {
-                        if let Some(mut t) = local_transfer.take() {
-                            t.close().await;
-                        }
-                        reply_fail(&callbacks);
-                        return;
-                    }
-                }
-
-                // Chunks reach the worker only after `offset + len <= total` was checked.
-                let received = offset.saturating_add(u32::try_from(data.len()).unwrap_or(u32::MAX));
-                if is_file_upload && received > 0 {
-                    callbacks.reply_file(paste_id, FileUploadStatus::Progress { received });
-                }
-
-                let Some(bracketed) = finish_bracketed else {
-                    continue;
-                };
-
-                // All bytes received: validate image structure before finishing core transfer.
-                if let Some(img_type) = image_type
-                    && !valid_terminal_image(&image_or_machine_buf, img_type)
-                {
-                    if let Some(mut t) = local_transfer.take() {
-                        t.close().await;
-                    }
-                    callbacks.reply_paste(paste_id, PasteResult::Invalid);
-                    return;
-                }
-
-                let landed_res = if let Some(machine) = route.machine.as_ref() {
-                    tokio::select! {
-                        biased;
-                        _ = &mut cancel_rx => {
-                            let mut should_reply = false;
-                            while let Ok(m) = rx.try_recv() {
-                                if let WorkerMsg::Cancel { reply_rejected } = m {
-                                    should_reply = reply_rejected;
-                                }
-                            }
-                            if should_reply {
-                                reply_reject(&callbacks);
-                            }
-                            return;
-                        }
-                        r = put_machine_terminal_file(&route, machine, &file_name, &image_or_machine_buf) => r,
-                    }
-                } else if let Some(mut t) = local_transfer.take() {
-                    tokio::select! {
-                        biased;
-                        _ = &mut cancel_rx => {
-                            let mut should_reply = false;
-                            while let Ok(m) = rx.try_recv() {
-                                if let WorkerMsg::Cancel { reply_rejected } = m {
-                                    should_reply = reply_rejected;
-                                }
-                            }
-                            t.close().await;
-                            if should_reply {
-                                reply_reject(&callbacks);
-                            }
-                            return;
-                        }
-                        r = t.finish() => r,
-                    }
-                } else {
-                    Err(FileLandingError::Rejected("missing transfer"))
-                };
-
-                let Ok(landed) = landed_res else {
-                    reply_fail(&callbacks);
-                    return;
-                };
-
-                if is_file_upload {
-                    if !callbacks.holds(epoch).await {
-                        callbacks.reply_file(paste_id, FileUploadStatus::Rejected);
-                    } else if landed.path.len() > MAX_TERMINAL_UPLOAD_PATH_BYTES {
-                        callbacks.reply_file(paste_id, FileUploadStatus::Failed);
-                    } else {
-                        callbacks
-                            .reply_file(paste_id, FileUploadStatus::Done { path: landed.path });
-                    }
-                    return;
-                }
-
-                let Some(argument) =
-                    terminal_image_path_argument(&landed.path, landed.foreground.as_deref())
-                else {
-                    callbacks.reply_paste(paste_id, PasteResult::PathInvalid);
-                    return;
-                };
-                let text = if bracketed {
-                    format!("\x1b[200~{argument}\x1b[201~")
-                } else {
-                    argument
-                };
-                let written = tokio::select! {
-                    biased;
-                    written = callbacks.write(epoch, text.as_bytes()) => written,
-                    _ = &mut cancel_rx => {
-                        // A mount that ended has nobody to tell.
-                        let told = std::iter::from_fn(|| rx.try_recv().ok())
-                            .any(|msg| matches!(msg, WorkerMsg::Cancel { reply_rejected: true }));
-                        if !told {
-                            return;
-                        }
-                        false
-                    }
-                };
-                let result = if written {
-                    PasteResult::Done
-                } else {
-                    PasteResult::Rejected
-                };
-                callbacks.reply_paste(paste_id, result);
+                reply_fail(&callbacks);
                 return;
             }
         }
+
+        // Chunks reach the worker only after `offset + len <= total` was checked.
+        let received = offset.saturating_add(u32::try_from(data.len()).unwrap_or(u32::MAX));
+        if is_file_upload && received > 0 {
+            callbacks.reply_file(paste_id, FileUploadStatus::Progress { received });
+        }
+
+        let Some(bracketed) = finish_bracketed else {
+            continue;
+        };
+
+        // All bytes received: validate image structure before finishing core transfer.
+        if let Some(img_type) = image_type
+            && !valid_terminal_image(&image_or_machine_buf, img_type)
+        {
+            if let Some(mut t) = local_transfer.take() {
+                t.close().await;
+            }
+            callbacks.reply_paste(paste_id, PasteResult::Invalid);
+            return;
+        }
+
+        let landed_res = if let Some(machine) = route.machine.as_ref() {
+            tokio::select! {
+                biased;
+                cancel = &mut cancel_rx => {
+                    let should_reply = cancel.unwrap_or(false);
+                    if should_reply {
+                        reply_reject(&callbacks);
+                    }
+                    return;
+                }
+                r = put_machine_terminal_file(&route, machine, &file_name, &image_or_machine_buf) => r,
+            }
+        } else if let Some(mut t) = local_transfer.take() {
+            tokio::select! {
+                biased;
+                cancel = &mut cancel_rx => {
+                    let should_reply = cancel.unwrap_or(false);
+                    t.close().await;
+                    if should_reply {
+                        reply_reject(&callbacks);
+                    }
+                    return;
+                }
+                r = t.finish() => r,
+            }
+        } else {
+            Err(FileLandingError::Rejected("missing transfer"))
+        };
+
+        let Ok(landed) = landed_res else {
+            reply_fail(&callbacks);
+            return;
+        };
+
+        if is_file_upload {
+            if !callbacks.holds(epoch).await {
+                callbacks.reply_file(paste_id, FileUploadStatus::Rejected);
+            } else if landed.path.len() > MAX_TERMINAL_UPLOAD_PATH_BYTES {
+                callbacks.reply_file(paste_id, FileUploadStatus::Failed);
+            } else {
+                callbacks.reply_file(paste_id, FileUploadStatus::Done { path: landed.path });
+            }
+            return;
+        }
+
+        let Some(argument) =
+            terminal_image_path_argument(&landed.path, landed.foreground.as_deref())
+        else {
+            callbacks.reply_paste(paste_id, PasteResult::PathInvalid);
+            return;
+        };
+        let text = if bracketed {
+            format!("\x1b[200~{argument}\x1b[201~")
+        } else {
+            argument
+        };
+        let written = tokio::select! {
+            biased;
+            written = callbacks.write(epoch, text.as_bytes()) => written,
+            cancel = &mut cancel_rx => {
+                // A mount that ended has nobody to tell.
+                let told = cancel.unwrap_or(false);
+                if !told {
+                    return;
+                }
+                false
+            }
+        };
+        let result = if written {
+            PasteResult::Done
+        } else {
+            PasteResult::Rejected
+        };
+        callbacks.reply_paste(paste_id, result);
+        return;
     }
 }
 
@@ -840,10 +805,10 @@ mod tests {
     struct Replies(mpsc::UnboundedSender<(u32, PasteResult)>);
 
     impl MountLandingCallbacks for Replies {
-        fn holds(&self, _: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        fn holds(&self, _: u32) -> BoxFuture<'_, bool> {
             Box::pin(async { true })
         }
-        fn write(&self, _: u32, _: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        fn write(&self, _: u32, _: &[u8]) -> BoxFuture<'_, bool> {
             Box::pin(async { true })
         }
         fn reply_paste(&self, paste_id: u32, result: PasteResult) {
@@ -871,15 +836,32 @@ mod tests {
     fn machine_route() -> TerminalLandingRoute {
         TerminalLandingRoute {
             socket_path: PathBuf::from("/nonexistent"),
-            core_id: "core".to_owned(),
+            core_id: "core".parse().unwrap(),
             address: "t1".to_owned(),
             pid: 1,
             created_ms: 1,
             machine: Some(MachineLandingTarget {
-                host_core_id: "host".to_owned(),
+                host_core_id: "host".parse().unwrap(),
                 machine_name: "machine".to_owned(),
             }),
         }
+    }
+
+    #[tokio::test]
+    async fn a_stalled_upload_is_rejected_once_even_when_the_chunk_queue_is_full() {
+        let (tx, mut replies) = mpsc::unbounded_channel();
+        let mut images = MountImages::new(Arc::new(Replies(tx)), TaskTracker::new());
+        // Do not yield to the worker until the upload has saturated its queue.
+        for offset in 0..512 {
+            let mut chunk = first_chunk(1, 5);
+            chunk.total = 1024;
+            chunk.offset = offset;
+            images.receive(chunk, Some(machine_route()));
+        }
+        let reply = tokio::time::timeout(Duration::from_secs(5), replies.recv()).await;
+        assert_eq!(reply, Ok(Some((1, PasteResult::Rejected))));
+        assert!(replies.try_recv().is_err());
+        assert!(images.transfers.is_empty());
     }
 
     #[tokio::test]

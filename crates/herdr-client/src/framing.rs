@@ -4,6 +4,7 @@ use crate::error::{CoreProtocolError, CoreRpcError};
 use crate::types::{CoreErrorKind, Display};
 use serde::Serialize;
 use serde_json::Value;
+use sigo_types::id::CoreId;
 
 /// Maximum wire message / frame payload length accepted by `herdr-core` (4 MiB).
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -74,7 +75,7 @@ pub fn encode_frame(
         return Err(CoreProtocolError::new("Core frame exceeds limit."));
     }
     let payload_len = u32::try_from(payload.len())
-        .map_err(|_| CoreProtocolError::new("Core frame exceeds limit."))?;
+        .map_err(|err| CoreProtocolError::new("Core frame exceeds limit.").with_source(err))?;
     let mut out = Vec::with_capacity(HEADER_BYTES + payload.len());
     out.extend_from_slice(&channel.to_le_bytes());
     out.push(kind.to_u8());
@@ -239,13 +240,14 @@ pub fn decode_size_control_payload(payload: &[u8]) -> Result<(Grid, bool), CoreP
 
 /// Encode a `FACTS` display payload as JSON.
 pub fn encode_facts_payload(display: &Display) -> Result<Vec<u8>, CoreProtocolError> {
-    serde_json::to_vec(display).map_err(|err| CoreProtocolError::new(err.to_string()))
+    serde_json::to_vec(display)
+        .map_err(|err| CoreProtocolError::new(err.to_string()).with_source(err))
 }
 
 /// Handshake identity negotiated via `hello`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HandshakeIdentity {
-    pub id: String,
+    pub id: CoreId,
     pub name: Option<String>,
     pub version: Option<String>,
     pub framed: bool,
@@ -273,9 +275,8 @@ pub fn parse_handshake_result(result: &Value) -> Result<HandshakeIdentity, CoreP
     let id = core
         .get("id")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| CoreProtocolError::new("Unsupported core handshake."))?
-        .to_owned();
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| CoreProtocolError::new("Unsupported core handshake."))?;
     let name = core
         .get("name")
         .and_then(Value::as_str)
@@ -341,7 +342,7 @@ pub fn encode_json_rpc_request<P: Serialize>(
         method,
         params,
     };
-    serde_json::to_vec(&req).map_err(|err| CoreProtocolError::new(err.to_string()))
+    serde_json::to_vec(&req).map_err(|err| CoreProtocolError::new(err.to_string()).with_source(err))
 }
 
 /// Decoded JSON-RPC 2.0 message arriving on channel 0 or an event channel.
@@ -354,8 +355,9 @@ pub enum JsonRpcIncoming {
 
 /// Parse one JSON-RPC 2.0 reply or notification payload.
 pub fn parse_json_rpc_message(payload: &[u8]) -> Result<JsonRpcIncoming, CoreProtocolError> {
-    let parsed: Value = serde_json::from_slice(payload)
-        .map_err(|err| CoreProtocolError::new(format!("Invalid core JSON-RPC message: {err}")))?;
+    let parsed: Value = serde_json::from_slice(payload).map_err(|err| {
+        CoreProtocolError::new(format!("Invalid core JSON-RPC message: {err}")).with_source(err)
+    })?;
     let obj = parsed
         .as_object()
         .ok_or_else(|| CoreProtocolError::new("Invalid core JSON-RPC message."))?;
@@ -573,7 +575,7 @@ mod tests {
             "extra_top_level": 123
         }))
         .unwrap();
-        assert_eq!(identity.id, "core-abc");
+        assert_eq!(identity.id.as_str(), "core-abc");
         assert_eq!(identity.name.as_deref(), Some("workstation"));
         assert!(identity.framed);
         assert!(identity.size_control);

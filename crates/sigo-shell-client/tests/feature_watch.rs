@@ -7,18 +7,20 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use sigo_environment_client::{
-    BotInboxInfo, BotSummaryInfo, BotsStreamEvent, BotsStreamPort, CallError, ChannelError,
-    EnvironmentClientError, InboxStreamEvent, InboxStreamPort, LocalTaskInboxEntryInfo,
-    LocalTaskWaitKind,
+    BotInboxInfo, BotsStreamEvent, BotsStreamPort, CallError, ChannelError, EnvironmentClientError,
+    InboxStreamEvent, InboxStreamPort, LocalTaskInboxEntryInfo, LocalTaskWaitKind,
 };
 use sigo_shell_client::{
-    BoxFuture, ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
+    ComputerMetadataInput, FeatureProblem, ShellFeaturesPort, WorkbenchProjection,
 };
+use sigo_types::BoxFuture;
 use sigo_types::error::{ErrorKind, codes};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-const ENV: &str = "env-self";
+fn env() -> sigo_types::id::EnvironmentId {
+    sigo_types::id::EnvironmentId::from_static("env-self")
+}
 
 type Failure = fn() -> EnvironmentClientError;
 
@@ -100,7 +102,8 @@ impl ShellFeaturesPort for FakeComputer {
         Box::pin(async {
             Ok(BotInboxInfo {
                 local_tasks: vec![entry("read", 1)],
-                ..Default::default()
+                environment_id: env(),
+                revision: 0,
             })
         })
     }
@@ -118,8 +121,8 @@ impl ShellFeaturesPort for FakeComputer {
 
 fn entry(task_id: &str, since: i64) -> LocalTaskInboxEntryInfo {
     LocalTaskInboxEntryInfo {
-        bot_id: "bot-1".into(),
-        task_id: task_id.into(),
+        bot_id: "bot-1".parse().unwrap(),
+        task_id: task_id.parse().unwrap(),
         title: task_id.into(),
         waits_for: LocalTaskWaitKind::Review,
         since,
@@ -129,11 +132,9 @@ fn entry(task_id: &str, since: i64) -> LocalTaskInboxEntryInfo {
 fn snapshot(inbox: Option<Vec<LocalTaskInboxEntryInfo>>) -> BotsStreamEvent {
     BotsStreamEvent {
         kind: "snapshot".into(),
-        bots: Some(vec![BotSummaryInfo {
-            id: "bot-1".into(),
-            name: "Iris".into(),
-            ..Default::default()
-        }]),
+        bots: Some(vec![
+            serde_json::from_value(serde_json::json!({"id":"bot-1", "name":"Iris"})).unwrap(),
+        ]),
         inbox,
     }
 }
@@ -142,7 +143,7 @@ fn projection() -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
     projection.set_shell_flags("connected", true, false);
     projection.upsert_computer(ComputerMetadataInput {
-        environment_id: ENV.into(),
+        environment_id: env(),
         name: "Mac".into(),
         is_self: true,
         status: "online".into(),
@@ -165,9 +166,10 @@ async fn watch(
     time: Duration,
 ) {
     let inbox_retry = Notify::new();
+    let environment_id = env();
     tokio::select! {
-        lost = projection.watch_bots(ENV, computer, retry) => panic!("Bots stopped: {lost}"),
-        lost = projection.watch_inbox(ENV, computer, &inbox_retry) => panic!("Inbox stopped: {lost}"),
+        lost = projection.watch_bots(&environment_id, computer, retry) => panic!("Bots stopped: {lost}"),
+        lost = projection.watch_inbox(&environment_id, computer, &inbox_retry) => panic!("Inbox stopped: {lost}"),
         () = tokio::time::sleep(time) => {}
     }
 }
@@ -295,7 +297,9 @@ async fn a_failing_inbox_leaves_the_computer_online() {
 async fn a_lost_channel_ends_the_watcher_without_a_problem_of_the_feature() {
     let (projection, computer) = (projection(), FakeComputer::default());
     *computer.bots_fail.lock().unwrap() = Some(|| ChannelError::Lost(String::from("gone")).into());
-    let lost = projection.watch_bots(ENV, &computer, &Notify::new()).await;
+    let lost = projection
+        .watch_bots(&env(), &computer, &Notify::new())
+        .await;
     assert!(matches!(lost, EnvironmentClientError::Channel(_)));
     assert_eq!(projection.sidebar_bots().problem, None);
 }

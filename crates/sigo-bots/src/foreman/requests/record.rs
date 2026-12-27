@@ -6,13 +6,14 @@
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::chat::v1::{ChatLineKind, ChatPanel, ChatRequest, ChatRequestKind};
-use sigo_types::id::TaskId;
+use sigo_store::row_id;
+use sigo_types::id::{ChatQuestionId, ChatRequestId, TaskId};
 
 use super::guardrails::RequestText;
 use super::options::{self, Asks, NotForBot};
 use crate::attempt_machine::{AgentReply, AttemptId, QuestionReply, RequestId};
 use crate::attempts::{AttemptsError, redact_report_tokens};
+use crate::foreman::{AgentPanel, ShownRequest, ShownRequestKind};
 
 const MAX_FILES: usize = 40;
 const MAX_DIFF_LINES: usize = 400;
@@ -40,7 +41,7 @@ pub(crate) struct AskedOption {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AskedQuestion {
     /// The ID the answer must name.
-    pub id: String,
+    pub id: ChatQuestionId,
     pub text: String,
     pub several: bool,
     pub options: Vec<AskedOption>,
@@ -75,7 +76,7 @@ fn shorten(text: &str, cut: &mut bool) -> String {
 }
 
 impl Asked {
-    pub(super) fn of_request(request: &ChatRequest) -> Self {
+    pub(super) fn of_request(request: &ShownRequest) -> Self {
         let mut cut = request.files.len() > MAX_FILES;
         let mut lines_left = MAX_DIFF_LINES;
         let files = request.files.iter().take(MAX_FILES).map(|file| {
@@ -84,14 +85,7 @@ impl Asked {
                 .lines
                 .iter()
                 .take(lines_left)
-                .map(|line| {
-                    let mark = match line.kind() {
-                        ChatLineKind::Added => "+",
-                        ChatLineKind::Removed => "-",
-                        _ => " ",
-                    };
-                    shorten(&format!("{mark}{}", line.text), &mut cut)
-                })
+                .map(|line| shorten(line, &mut cut))
                 .collect();
             lines_left -= lines.len();
             AskedFile {
@@ -106,7 +100,7 @@ impl Asked {
             .questions
             .iter()
             .map(|question| AskedQuestion {
-                id: question.id.clone(),
+                id: question.question.clone(),
                 text: shorten(&question.text, &mut cut),
                 several: question.several,
                 options: question
@@ -121,10 +115,10 @@ impl Asked {
             })
             .collect();
         Self {
-            kind: match request.kind() {
-                ChatRequestKind::Question => AskedKind::Question,
-                ChatRequestKind::Permission => AskedKind::Permission,
-                ChatRequestKind::List | ChatRequestKind::Unspecified => AskedKind::List,
+            kind: match request.kind {
+                ShownRequestKind::Question => AskedKind::Question,
+                ShownRequestKind::Permission => AskedKind::Permission,
+                ShownRequestKind::List => AskedKind::List,
             },
             about: shorten(&request.about, &mut cut),
             command: shorten(&request.command, &mut cut),
@@ -134,20 +128,12 @@ impl Asked {
         }
     }
 
-    pub(super) fn of_panel(panel: &ChatPanel) -> Self {
-        let lines: Vec<String> = match &panel.screen {
-            Some(screen) if !panel.secret => screen
-                .lines
-                .iter()
-                .map(|line| line.spans.iter().map(|span| span.text.as_str()).collect())
-                .map(|line: String| line.trim_end().to_owned())
-                .collect(),
-            _ => Vec::new(),
-        };
-        let mut shown: Vec<&str> = lines
+    pub(super) fn of_panel(panel: &AgentPanel) -> Self {
+        let mut shown: Vec<&str> = panel
+            .lines
             .iter()
             .rev()
-            .map(String::as_str)
+            .map(|line| line.trim_end())
             .skip_while(|line| line.is_empty())
             .take(MAX_SCREEN_LINES)
             .collect();
@@ -318,7 +304,7 @@ fn asks(question: &AskedQuestion) -> Asks {
 pub(crate) struct Record {
     pub request: RequestId,
     /// The ID the Host daemon knows it by. It can come up again for another Request.
-    pub chat_id: String,
+    pub chat_id: ChatRequestId,
     pub asked: Asked,
     /// The label of the Guardrail it hit.
     pub guardrail: Option<String>,
@@ -347,7 +333,7 @@ impl Records<'_> {
                 self.task.as_str(),
                 record.request.as_str(),
                 attempt.as_str(),
-                record.chat_id,
+                record.chat_id.as_str(),
                 json(&record.asked)?,
                 record.guardrail,
                 record.asked_at
@@ -417,7 +403,7 @@ fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
     let asked: String = row.get(2)?;
     Ok(Record {
         request: RequestId::new(row.get::<_, String>(0)?),
-        chat_id: row.get(1)?,
+        chat_id: row_id(row, 1)?,
         asked: serde_json::from_str(&asked).map_err(|error| {
             rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(error))
         })?,

@@ -100,10 +100,8 @@ impl EffectRunner {
 
     async fn tasks_with_effects(&self) -> Vec<TaskId> {
         loop {
-            let attempts = self.attempts.clone();
-            match tokio::task::spawn_blocking(move || attempts.tasks_with_effects()).await {
-                Ok(Ok(tasks)) => return tasks,
-                Ok(Err(error)) => tracing::error!(%error, "Attempt effects cannot be read"),
+            match self.attempts.tasks_with_effects().await {
+                Ok(tasks) => return tasks,
                 Err(error) => tracing::error!(%error, "Attempt effects cannot be read"),
             }
             tokio::time::sleep(LAST_RETRY).await;

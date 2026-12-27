@@ -4,6 +4,7 @@
 
 use rusqlite::{Connection, params};
 use serde_json::Value;
+use sigo_types::id::BotId;
 
 const CONVERT: &str = include_str!("earlier_tasks/convert.sql");
 
@@ -46,10 +47,10 @@ pub(crate) struct SnapshotWork<'a> {
     pub(crate) results: &'a [Value],
 }
 
-/// Turns the work in a snapshot into Local Tasks of `bot_id`, whose row and cards are stored.
+/// Turns the work in a snapshot into Local Tasks of `bot`, whose row and cards are stored.
 pub(crate) fn import(
     conn: &Connection,
-    bot_id: &str,
+    bot: &BotId,
     work: &SnapshotWork<'_>,
     now_ms: i64,
 ) -> rusqlite::Result<()> {
@@ -68,7 +69,7 @@ pub(crate) fn import(
                 COALESCE(task ->> 'createdAt', ?3), COALESCE(task ->> 'updatedAt', ?3),
                 task ->> 'completedAt'
              FROM (SELECT ?1 AS task)",
-            params![task.to_string(), bot_id, now_ms],
+            params![task.to_string(), bot.as_str(), now_ms],
         )?;
     }
     for answer in work.answers {
@@ -80,7 +81,7 @@ pub(crate) fn import(
                 COALESCE(answer ->> 'corrected', 0), answer ->> 'correctionText',
                 answer ->> 'correctedAt', COALESCE(answer ->> 'createdAt', ?3)
              FROM (SELECT ?1 AS answer)",
-            params![answer.to_string(), bot_id, now_ms],
+            params![answer.to_string(), bot.as_str(), now_ms],
         )?;
     }
     for result in work.results {
@@ -96,7 +97,7 @@ pub(crate) fn import(
                 result ->> 'prUrl', result ->> 'prLabel', NULL, NULL, NULL,
                 COALESCE(result ->> 'createdAt', ?3), COALESCE(result ->> 'updatedAt', ?3)
              FROM (SELECT ?1 AS result)",
-            params![result.to_string(), bot_id, now_ms],
+            params![result.to_string(), bot.as_str(), now_ms],
         )?;
     }
     conn.execute_batch(CONVERT)?;

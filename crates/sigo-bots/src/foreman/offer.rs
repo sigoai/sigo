@@ -9,7 +9,6 @@ use sigo_types::id::BotId;
 use super::state::fence;
 use super::terminals::AttemptTerminalsPort;
 use super::tools::{ForemanError, MAX_OFFERED, parse};
-use crate::attempts::AttemptsError;
 use crate::lending::{Found, Offer};
 use crate::local_tasks::LocalTaskWork;
 
@@ -30,11 +29,7 @@ async fn find(
     terminals: &dyn AttemptTerminalsPort,
 ) -> Result<Vec<Found>, ForemanError> {
     let agents = terminals.agents().await?;
-    let work = work.clone();
-    let found = tokio::task::spawn_blocking(move || work.offerable(agents))
-        .await
-        .map_err(AttemptsError::from)??;
-    Ok(found)
+    Ok(work.offerable(agents).await?)
 }
 
 /// Runs the tool `bot_read_terminals`. Titles are what agents wrote, so the answer is untrusted.
@@ -92,10 +87,7 @@ pub(crate) async fn propose_terminals(
         }
     }
     let count = offer.candidates.len();
-    let (work, bot, call) = (work.clone(), bot.clone(), call.to_owned());
-    tokio::task::spawn_blocking(move || work.propose(&bot, &call, &offer))
-        .await
-        .map_err(AttemptsError::from)??;
+    work.propose(bot, call, &offer).await?;
     Ok((
         match count {
             0 => "The owner sees that no terminal here can be lent, and can start one.",

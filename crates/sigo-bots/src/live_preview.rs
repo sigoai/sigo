@@ -4,16 +4,35 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use sigo_protocol::runtime::v1::{PrepareLivePreviewRequest, PrepareLivePreviewResponse};
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_store::StoreError;
-use sigo_types::error::codes;
+use sigo_store::{StoreError, row_optional_id};
+use sigo_types::id::{BotId, CoreId, TerminalId, TerminalRef};
 
+use crate::attempt_machine::AttemptId;
 use crate::core::BotCore;
-use crate::presets::is_valid_bot_id;
 
 const WOKEN: &str = "End-to-end encrypted, opens only on your trusted devices";
-const NOT_LOCAL: &str = "Preview target must be a local environment service.";
+
+/// What came of a wish to open a preview.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LivePreview {
+    Ready {
+        bot: BotId,
+        attempt: AttemptId,
+        title: String,
+        target_url: String,
+        /// The terminal that delivered the result.
+        terminal: Option<TerminalRef>,
+    },
+    NotFound,
+    NotPreviewable {
+        note: Option<String>,
+    },
+    Asleep {
+        note: Option<String>,
+    },
+    /// Its address is not on this computer.
+    InvalidTarget,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,26 +59,25 @@ pub(crate) struct DeliveryPreview {
 struct Found {
     preview: DeliveryPreview,
     task_title: String,
-    /// The computer and the address of the terminal that delivered the result.
-    terminal: Option<(String, String)>,
+    terminal: Option<TerminalRef>,
 }
 
 /// `None` also for a row that cannot be read: there is nothing to open then.
 pub(crate) fn preview_in(
     conn: &Connection,
-    attempt: &str,
+    attempt: &AttemptId,
 ) -> rusqlite::Result<Option<DeliveryPreview>> {
     let stored: Option<String> = conn
         .query_row(
             "SELECT preview FROM bot_delivery_previews WHERE attempt_id = ?1",
-            [attempt],
+            [attempt.as_str()],
             |row| row.get(0),
         )
         .optional()?;
     Ok(stored.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
-fn find(conn: &Connection, bot: &str, attempt: &str) -> Result<Option<Found>, StoreError> {
+fn find(conn: &Connection, bot: &BotId, attempt: &AttemptId) -> Result<Option<Found>, StoreError> {
     let Some(preview) = preview_in(conn, attempt)? else {
         return Ok(None);
     };
@@ -72,13 +90,19 @@ fn find(conn: &Connection, bot: &str, attempt: &str) -> Result<Option<Found>, St
                 AND words.version = attempt.requirements_version
              LEFT JOIN bot_attempt_launches launch ON launch.attempt_id = attempt.id
              WHERE attempt.id = ?1 AND work.bot_id = ?2",
-            [attempt, bot],
+            [attempt.as_str(), bot.as_str()],
             |row| {
-                let (core, address): (Option<String>, Option<String>) = (row.get(1)?, row.get(2)?);
+                let core: Option<CoreId> = row_optional_id(row, 1)?;
+                let terminal: Option<TerminalId> = row_optional_id(row, 2)?;
                 Ok(Found {
                     preview,
                     task_title: row.get(0)?,
-                    terminal: core.zip(address),
+                    terminal: core
+                        .zip(terminal)
+                        .map(|(core_id, terminal_id)| TerminalRef {
+                            core_id,
+                            terminal_id,
+                        }),
                 })
             },
         )
@@ -86,82 +110,64 @@ fn find(conn: &Connection, bot: &str, attempt: &str) -> Result<Option<Found>, St
 }
 
 /// Says whether the preview of a result can be opened and where it is, and wakes it when asked to.
-pub(crate) fn prepare(
+pub(crate) async fn prepare(
     core: &BotCore,
-    request: &PrepareLivePreviewRequest,
-) -> Result<PrepareLivePreviewResponse, Trailer> {
-    let (bot, attempt) = (request.bot_id.trim(), request.attempt_id.trim());
-    if !is_valid_bot_id(bot) || attempt.is_empty() || attempt.len() > 128 {
-        return Err(Trailer::error(
-            StatusCode::InvalidArgument,
-            codes::INVALID_REQUEST,
-            "Invalid OpenLivePreviewRequest.",
-        ));
-    }
+    bot: &BotId,
+    attempt: &AttemptId,
+    wake: bool,
+) -> Result<LivePreview, StoreError> {
     let sqlite = core.store.sqlite();
-    let internal = |error: StoreError| Trailer::error(StatusCode::Internal, "", error.to_string());
-    let (of_bot, of_attempt) = (bot.to_owned(), attempt.to_owned());
+    let (of_bot, of_attempt) = (bot.clone(), attempt.clone());
     let found = sqlite
-        .read(move |conn| find(conn, &of_bot, &of_attempt))
-        .map_err(internal)?;
+        .read_async(move |conn| find(conn, &of_bot, &of_attempt))
+        .await?;
     let Some(Found {
         preview,
         task_title,
         terminal,
     }) = found
     else {
-        return Ok(refused("not_found", None));
+        return Ok(LivePreview::NotFound);
     };
     match preview.state {
-        PreviewState::Unavailable => return Ok(refused("not_previewable", preview.note)),
-        PreviewState::Asleep if !request.wake => return Ok(refused("asleep", preview.note)),
+        PreviewState::Unavailable => {
+            return Ok(LivePreview::NotPreviewable { note: preview.note });
+        }
+        PreviewState::Asleep if !wake => return Ok(LivePreview::Asleep { note: preview.note }),
         PreviewState::Asleep => {
             let woken = DeliveryPreview {
                 state: PreviewState::Ready,
                 note: Some(WOKEN.to_owned()),
                 ..preview.clone()
             };
-            let text = serde_json::to_string(&woken)
-                .map_err(|error| internal(StoreError::Io(std::io::Error::other(error))))?;
-            let of_attempt = attempt.to_owned();
+            let text = serde_json::to_string(&woken).map_err(std::io::Error::other)?;
+            let of_attempt = attempt.clone();
             sqlite
-                .write(move |conn| {
+                .write_async(move |conn| {
                     conn.execute(
                         "UPDATE bot_delivery_previews SET preview = ?2 WHERE attempt_id = ?1",
-                        params![of_attempt, text],
+                        params![of_attempt.as_str(), text],
                     )?;
                     Ok(())
                 })
-                .map_err(internal)?;
-            core.emit_bots_updated();
+                .await?;
+            core.emit_bots_updated().await;
         }
         PreviewState::Ready => {}
     }
-    let Some(target) = preview
+    let Some(target_url) = preview
         .target_url
         .filter(|url| is_loopback_preview_url(url))
     else {
-        return Ok(refused("invalid_target", Some(NOT_LOCAL.to_owned())));
+        return Ok(LivePreview::InvalidTarget);
     };
-    let (terminal_core_id, terminal_address) = terminal.unzip();
-    Ok(PrepareLivePreviewResponse {
-        ok: true,
-        bot_id: Some(bot.to_owned()),
-        attempt_id: Some(attempt.to_owned()),
-        title: Some(preview.title.unwrap_or(task_title)),
-        target_url: Some(target),
-        terminal_core_id,
-        terminal_address,
-        ..PrepareLivePreviewResponse::default()
+    Ok(LivePreview::Ready {
+        bot: bot.clone(),
+        attempt: attempt.clone(),
+        title: preview.title.unwrap_or(task_title),
+        target_url,
+        terminal,
     })
-}
-
-fn refused(reason: &str, note: Option<String>) -> PrepareLivePreviewResponse {
-    PrepareLivePreviewResponse {
-        reason: Some(reason.to_owned()),
-        note,
-        ..PrepareLivePreviewResponse::default()
-    }
 }
 
 /// Whether a Live Preview may be fetched from `raw_url`: only a loopback HTTP(S) address, so no

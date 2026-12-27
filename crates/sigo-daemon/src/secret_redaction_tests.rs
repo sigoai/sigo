@@ -1,8 +1,7 @@
 use std::fs;
 
-use crate::live_preview::IssuedPreviewGrant;
-use crate::relay_link::LinkedEnvironmentSnapshot;
-use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
+use sigo_environment_store::EnvironmentLinkSnapshot;
+use sigo_logging::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_notifications::{
     GatewayCredentialInput, LiveActivityKeyInput, PushPlatform, PushRegistrationInput, Recipient,
 };
@@ -20,17 +19,17 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
     vec![
         Box::new(StoredReplicaCredential {
             bearer: sentinel(),
-            account_id: "acc".to_owned(),
-            receipt_id: "receipt".to_owned(),
+            account_id: "acc".parse().unwrap(),
+            receipt_id: "receipt".parse().unwrap(),
         }),
         Box::new(PushRegistrationInput {
-            registration: "reg".to_owned(),
+            registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Ios,
             done_only_when_away: false,
             live_activity: Some(LiveActivityKeyInput {
-                installation: "install".to_owned(),
+                installation: "a4500000-1111-4222-8333-555555555555".parse().unwrap(),
                 display_key: sentinel(),
             }),
             gateway_credential: Some(GatewayCredentialInput {
@@ -40,18 +39,12 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
         }),
         Box::new(Recipient {
             device: DeviceId::try_from("a".repeat(64)).unwrap(),
-            registration: "reg".to_owned(),
+            registration: "a4500000-1111-4222-8333-444444444444".parse().unwrap(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Android,
             registered_at: UnixMs(1),
             done_only_when_away: false,
-        }),
-        Box::new(IssuedPreviewGrant {
-            grant_token: sentinel(),
-            redeem_path: sentinel(),
-            preview_origin: None,
-            expires_at: 1,
         }),
     ]
 }
@@ -79,14 +72,14 @@ fn credential_carriers_render_only_redacted_in_debug_and_logs() {
 fn environment_identity_key_debug_is_redacted() {
     let rendered = format!(
         "{:?}",
-        LinkedEnvironmentSnapshot {
-            environment_id: "env".to_owned(),
+        EnvironmentLinkSnapshot {
+            environment_id: "env".parse().unwrap(),
             service_origin: "http://127.0.0.1".to_owned(),
-            account_id: "acc".to_owned(),
+            account_id: "acc".parse().unwrap(),
             linked_at: 1,
             ended: None,
             identity_pkcs8: Some(vec![0xA7; 4].into()),
-            trusted_devices: 0,
+            account_name: None,
         }
     );
     assert!(

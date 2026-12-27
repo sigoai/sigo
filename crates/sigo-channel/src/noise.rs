@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use sigo_types::id::EnvironmentId;
 use sigo_types::secret::{SecretBytes, SecretKey32};
 
 use crate::crypto::CryptoProvider;
@@ -121,7 +122,7 @@ pub struct HandshakeState<P: CryptoProvider> {
 impl<P: CryptoProvider> HandshakeState<P> {
     pub fn create(
         provider: Arc<P>,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         responder_static: &[u8; POINT_SIZE],
     ) -> Result<Self, HandshakeError> {
         // Noise section 5.2: a protocol name no longer than HASHLEN is zero-padded to HASHLEN.
@@ -136,7 +137,7 @@ impl<P: CryptoProvider> HandshakeState<P> {
             chaining_key: SecretKey32::new(initial),
             hash: initial,
         };
-        let env_ascii = encode_ascii8(environment_id, MAX_ENVIRONMENT_ID_LEN)?;
+        let env_ascii = encode_ascii8(environment_id.as_str(), MAX_ENVIRONMENT_ID_LEN)?;
         let version = CHANNEL_VERSION.to_be_bytes();
         let mut prologue = Vec::with_capacity(crate::numeric::capacity(&[
             PROLOGUE_PREFIX.len(),

@@ -27,7 +27,7 @@ pub struct PaneControlSnapshot {
 
 /// Maps wire `TakeResult` to sans-IO `TakeOutcome`.
 #[must_use]
-pub const fn map_take_result(result: TakeResult) -> TakeOutcome {
+pub(crate) const fn map_take_result(result: TakeResult) -> TakeOutcome {
     match result {
         TakeResult::None => TakeOutcome::None,
         TakeResult::Taken => TakeOutcome::Taken,
@@ -39,7 +39,7 @@ pub const fn map_take_result(result: TakeResult) -> TakeOutcome {
 /// Maps wire `UnmountReason` to the sans-IO `UnmountCause`: a stopping Host daemon or core reports
 /// `CoreUnavailable`, and its viewers mount again once the terminal is served.
 #[must_use]
-pub const fn map_unmount_reason(reason: UnmountReason) -> UnmountCause {
+pub(crate) const fn map_unmount_reason(reason: UnmountReason) -> UnmountCause {
     match reason {
         UnmountReason::CoreUnavailable => UnmountCause::ServiceLost,
         UnmountReason::Unmounted
@@ -52,7 +52,7 @@ pub const fn map_unmount_reason(reason: UnmountReason) -> UnmountCause {
 
 /// Maps wire `ControlOwner` to sans-IO `LeaseOwner`.
 #[must_use]
-pub fn map_control_owner(owner: ControlOwner) -> LeaseOwner {
+pub(crate) fn map_control_owner(owner: ControlOwner) -> LeaseOwner {
     match owner {
         ControlOwner::None => LeaseOwner::None,
         ControlOwner::SelfOwned => LeaseOwner::SelfOwned,
@@ -74,7 +74,7 @@ pub fn map_control_owner(owner: ControlOwner) -> LeaseOwner {
 
 /// Projects a pure [`PaneControlSnapshot`] from the pane's [`TerminalMachine`].
 #[must_use]
-pub fn project_control_snapshot(machine: &TerminalMachine) -> PaneControlSnapshot {
+pub(crate) fn project_control_snapshot(machine: &TerminalMachine) -> PaneControlSnapshot {
     PaneControlSnapshot {
         state_label: machine.state().phase().label(),
         epoch: machine.state().epoch(),

@@ -66,7 +66,7 @@ pub(crate) enum ForemanError {
     )]
     NoPlace,
     #[error("You have no Task with the ID {0}. Read your Tasks with bot_read_tasks.")]
-    UnknownTask(String),
+    UnknownTask(TaskId),
     #[error("Attempt {0} has no result that you can check.")]
     NoResult(String),
     #[error(transparent)]
@@ -98,7 +98,7 @@ pub(crate) enum ForemanError {
     #[error(
         "The Task {0} waits for no words of yours: the owner has written it, or took the terminal back."
     )]
-    NothingToWrite(String),
+    NothingToWrite(TaskId),
     #[error("Sigo cannot look at the terminals now: {0}")]
     Terminals(#[from] TerminalCallError),
     #[error("There is no agent in a terminal {0}. Read the terminals with bot_read_terminals.")]
@@ -124,7 +124,7 @@ struct Create {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WriteTask {
-    task_id: String,
+    task_id: TaskId,
     title: String,
     #[serde(default)]
     description: String,
@@ -135,7 +135,7 @@ struct WriteTask {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Start {
-    task_id: String,
+    task_id: TaskId,
     repository: Option<PathBuf>,
     directory: Option<PathBuf>,
 }
@@ -143,8 +143,8 @@ struct Start {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Present {
-    task_id: String,
-    attempt_id: String,
+    task_id: TaskId,
+    attempt_id: AttemptId,
     /// Items without a finding count as not verified.
     #[serde(default)]
     checks: Vec<GivenCheck>,
@@ -153,8 +153,8 @@ struct Present {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SendBack {
-    task_id: String,
-    attempt_id: String,
+    task_id: TaskId,
+    attempt_id: AttemptId,
     feedback: String,
     #[serde(default)]
     checks: Vec<GivenCheck>,
@@ -163,20 +163,20 @@ struct SendBack {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Stop {
-    task_id: String,
+    task_id: TaskId,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Read {
-    task_id: Option<String>,
+    task_id: Option<TaskId>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Answer {
-    task_id: String,
-    request_id: String,
+    task_id: TaskId,
+    request_id: RequestId,
     option: Option<usize>,
     reply: Option<String>,
     #[serde(default)]
@@ -351,7 +351,7 @@ fn checks() -> Value {
 }
 
 /// Runs the tool `name` for `bot`. `call` identifies the tool call, which changes a Task once.
-pub(crate) fn run_tool(
+pub(crate) async fn run_tool(
     work: &LocalTaskWork,
     bot: &BotId,
     call: &str,
@@ -360,28 +360,32 @@ pub(crate) fn run_tool(
 ) -> Result<ForemanAnswer, ForemanError> {
     let foreman = Foreman { work, bot, call };
     match name {
-        "bot_create_task" => foreman.create(parse(args)?),
-        "bot_read_tasks" => foreman.read(&parse(args)?),
+        "bot_create_task" => foreman.create(parse(args)?).await,
+        "bot_read_tasks" => foreman.read(&parse(args)?).await,
         "bot_dispatch_task" => {
             let start: Start = parse(args)?;
             let directory =
                 place(start.repository, start.directory)?.ok_or(ForemanError::NoPlace)?;
-            foreman.start(&start.task_id, Some(directory), |attempt, directory| {
-                BotCommand::Dispatch { attempt, directory }
-            })
+            foreman
+                .start(&start.task_id, Some(directory), |attempt, directory| {
+                    BotCommand::Dispatch { attempt, directory }
+                })
+                .await
         }
         "bot_restart_task" => {
             let start: Start = parse(args)?;
             let directory = place(start.repository, start.directory)?;
-            foreman.start(&start.task_id, directory, |attempt, directory| {
-                BotCommand::Restart { attempt, directory }
-            })
+            foreman
+                .start(&start.task_id, directory, |attempt, directory| {
+                    BotCommand::Restart { attempt, directory }
+                })
+                .await
         }
-        "bot_present_result" => foreman.present(parse(args)?),
-        "bot_send_back" => foreman.send_back(parse(args)?),
-        "bot_stop_task" => foreman.stop(&parse(args)?),
-        "bot_answer_request" => foreman.answer(parse(args)?),
-        "bot_write_task" => foreman.write(parse(args)?),
+        "bot_present_result" => foreman.present(parse(args)?).await,
+        "bot_send_back" => foreman.send_back(parse(args)?).await,
+        "bot_stop_task" => foreman.stop(&parse(args)?).await,
+        "bot_answer_request" => foreman.answer(parse(args)?).await,
+        "bot_write_task" => foreman.write(parse(args)?).await,
         _ => Err(ForemanError::UnknownTool),
     }
 }
@@ -427,21 +431,21 @@ impl Foreman<'_> {
     }
 
     /// The Task `id`, if this Bot works it.
-    pub(super) fn own(&self, id: &str) -> Result<TaskId, ForemanError> {
-        let unknown = || ForemanError::UnknownTask(id.to_owned());
-        let task = TaskId::try_from(id.to_owned()).map_err(|_| unknown())?;
+    pub(super) async fn own(&self, id: &TaskId) -> Result<TaskId, ForemanError> {
+        let task = id.clone();
         let bot = self
             .work
             .attempts
-            .snapshot(|conn| Attempts::bot_of(conn, &task));
+            .snapshot(move |_, conn| Attempts::bot_of(conn, &task))
+            .await;
         match bot {
-            Ok(bot) if bot == *self.bot => Ok(task),
-            Ok(_) | Err(AttemptsError::NotFound) => Err(unknown()),
+            Ok(bot) if bot == *self.bot => Ok(id.clone()),
+            Ok(_) | Err(AttemptsError::NotFound) => Err(ForemanError::UnknownTask(id.clone())),
             Err(error) => Err(error.into()),
         }
     }
 
-    fn create(&self, create: Create) -> Result<ForemanAnswer, ForemanError> {
+    async fn create(&self, create: Create) -> Result<ForemanAnswer, ForemanError> {
         let place = place(create.repository, create.directory)?;
         let title = TaskTitle::try_from(create.title.as_str())?;
         let task = TaskId::try_from(Uuid::new_v4().to_string())
@@ -469,7 +473,8 @@ impl Foreman<'_> {
                     attempts.apply_in(tx, &id, event, dispatch, now_ms)?;
                 }
                 Ok(())
-            })?;
+            })
+            .await?;
         if started {
             return Ok(ForemanAnswer::plain(
                 format!(
@@ -491,11 +496,12 @@ impl Foreman<'_> {
         })
     }
 
-    fn write(&self, write: WriteTask) -> Result<ForemanAnswer, ForemanError> {
-        let task = self.own(&write.task_id)?;
+    async fn write(&self, write: WriteTask) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&write.task_id).await?;
         let title = TaskTitle::try_from(write.title.as_str())?;
         let description = TaskDescription::with_checklist(&write.description, &write.checklist)?;
-        if !self.work.write_draft(&task, Some((title, description)))? {
+        let words = Some((title, description));
+        if !self.work.write_draft(&task, words).await? {
             return Err(ForemanError::NothingToWrite(write.task_id));
         }
         Ok(ForemanAnswer::plain(
@@ -505,12 +511,17 @@ impl Foreman<'_> {
         ))
     }
 
-    fn read(&self, read: &Read) -> Result<ForemanAnswer, ForemanError> {
-        let task = read.task_id.as_deref().map(|id| self.own(id)).transpose()?;
-        let text = self.work.attempts.snapshot(|conn| match &task {
-            Some(task) => state::describe_task(self.work, conn, task),
-            None => state::describe_tasks(self.work, conn, self.bot),
-        })?;
+    async fn read(&self, read: &Read) -> Result<ForemanAnswer, ForemanError> {
+        let task = match &read.task_id {
+            Some(id) => Some(self.own(id).await?),
+            None => None,
+        };
+        let (work, bot) = (self.work.clone(), self.bot.clone());
+        let text = self.work.attempts.snapshot(move |_, conn| match &task {
+            Some(task) => state::describe_task(&work, conn, task),
+            None => state::describe_tasks(&work, conn, &bot),
+        });
+        let text = text.await?;
         Ok(ForemanAnswer {
             text,
             details: None,
@@ -520,22 +531,23 @@ impl Foreman<'_> {
     }
 
     /// Starts an agent in `directory`, or where the last Attempt was asked to work.
-    fn start(
+    async fn start(
         &self,
-        task: &str,
+        task: &TaskId,
         directory: Option<WorkDirectory>,
         command: fn(AttemptId, WorkDirectory) -> BotCommand,
     ) -> Result<ForemanAnswer, ForemanError> {
-        let task = self.own(task)?;
+        let task = self.own(task).await?;
         let directory = if let Some(directory) = directory {
             directory
         } else {
-            let (_, records) = self.work.attempts.read(&task)?;
+            let (_, records) = self.work.attempts.read(&task).await?;
             let last = records.into_iter().rev().find_map(|it| it.directory);
             last.ok_or(ForemanError::NoPlace)?
         };
         let attempt = new_attempt();
-        self.apply(&task, command(attempt.clone(), directory))?;
+        self.apply(&task, command(attempt.clone(), directory))
+            .await?;
         Ok(ForemanAnswer::plain(
             format!(
                 "Gave Task {task} to an agent. {MAY_WAIT} Sigo wakes you when it is finished, so \
@@ -545,10 +557,10 @@ impl Foreman<'_> {
         ))
     }
 
-    fn present(&self, present: Present) -> Result<ForemanAnswer, ForemanError> {
-        let task = self.own(&present.task_id)?;
-        let result = AttemptId::new(present.attempt_id);
-        let (work, checks) = self.check(&task, &result, present.checks)?;
+    async fn present(&self, present: Present) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&present.task_id).await?;
+        let result = present.attempt_id;
+        let (work, checks) = self.check(&task, &result, present.checks).await?;
         let not_met = checks
             .iter()
             .position(|check| matches!(check.finding, Finding::NotMet { .. }));
@@ -568,7 +580,8 @@ impl Foreman<'_> {
             BotCommand::Present {
                 result: result.clone(),
             },
-        )?;
+        );
+        let work = work.await?;
         let number = work.revisions.last().map_or(0, |it| it.number.0);
         Ok(ForemanAnswer::plain(
             format!("The owner now has result r{number} of Task {task} to review."),
@@ -576,14 +589,14 @@ impl Foreman<'_> {
         ))
     }
 
-    fn send_back(&self, back: SendBack) -> Result<ForemanAnswer, ForemanError> {
-        let task = self.own(&back.task_id)?;
+    async fn send_back(&self, back: SendBack) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&back.task_id).await?;
         if back.feedback.chars().count() > MAX_FEEDBACK_CHARS {
             return Err(ForemanError::Feedback);
         }
         let feedback = Feedback::try_from(back.feedback).map_err(|_| ForemanError::Feedback)?;
-        let result = AttemptId::new(back.attempt_id);
-        let (_, checks) = self.check(&task, &result, back.checks)?;
+        let result = back.attempt_id;
+        let (_, checks) = self.check(&task, &result, back.checks).await?;
         let attempt = new_attempt();
         let work = self.decide(
             &task,
@@ -594,7 +607,8 @@ impl Foreman<'_> {
                 attempt: attempt.clone(),
                 feedback,
             },
-        )?;
+        );
+        let work = work.await?;
         let lent = work
             .attempt(&attempt)
             .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
@@ -609,31 +623,33 @@ impl Foreman<'_> {
     }
 
     /// Holds the findings against what Sigo captured for `result`.
-    fn check(
+    async fn check(
         &self,
         task: &TaskId,
         result: &AttemptId,
         given: Vec<GivenCheck>,
     ) -> Result<(TaskWork, Vec<ItemCheck>), ForemanError> {
         let attempts = &self.work.attempts;
-        let (work, evidence) = attempts.snapshot(|conn| {
-            let (work, _) = attempts.read_in(conn, task)?;
+        let (of_task, attempt) = (task.clone(), result.clone());
+        let read = attempts.snapshot(move |attempts, conn| {
+            let (work, _) = attempts.read_in(conn, &of_task)?;
             // The ID may name an Attempt on a Task of another Bot.
-            let evidence = match work.attempt(result) {
-                Some(_) => Attempts::evidence_in(conn, result)?,
+            let evidence = match work.attempt(&attempt) {
+                Some(_) => Attempts::evidence_in(conn, &attempt)?,
                 None => None,
             };
             Ok((work, evidence))
-        })?;
+        });
+        let (work, evidence) = read.await?;
         let evidence =
             evidence.ok_or_else(|| ForemanError::NoResult(result.as_str().to_owned()))?;
-        let asked = attempts.requirements_of(task, result)?;
+        let asked = attempts.requirements_of(task, result).await?;
         let checks = judge(&asked.description.checklist(), &evidence, given)?;
         Ok((work, checks))
     }
 
     /// Applies `command` and stores what the Bot found, or neither.
-    fn decide(
+    async fn decide(
         &self,
         task: &TaskId,
         result: &AttemptId,
@@ -649,34 +665,35 @@ impl Foreman<'_> {
                 let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
                 Attempts::set_checks(tx, &result, &checks)?;
                 Ok(work)
-            })?;
+            })
+            .await?;
         Ok(decided)
     }
 
-    fn stop(&self, stop: &Stop) -> Result<ForemanAnswer, ForemanError> {
-        let task = self.own(&stop.task_id)?;
-        let (work, _) = self.work.attempts.read(&task)?;
+    async fn stop(&self, stop: &Stop) -> Result<ForemanAnswer, ForemanError> {
+        let task = self.own(&stop.task_id).await?;
+        let (work, _) = self.work.attempts.read(&task).await?;
         let unfinished = work.unfinished_attempt().map(|it| it.terminal.clone());
         let Some(AttemptTerminal::Bot(terminal)) = unfinished else {
             return Err(ForemanError::NothingToStop);
         };
-        self.apply(&task, BotCommand::Stop { terminal })?;
+        self.apply(&task, BotCommand::Stop { terminal }).await?;
         Ok(ForemanAnswer::plain(
             format!("Stopped the agent on Task {task}. The Task is still open."),
             json!({ "taskId": task.as_str() }),
         ))
     }
 
-    fn answer(&self, answer: Answer) -> Result<ForemanAnswer, ForemanError> {
+    async fn answer(&self, answer: Answer) -> Result<ForemanAnswer, ForemanError> {
         let wants = match (answer.option, answer.reply, answer.pass_to_owner) {
             (Some(number), None, false) => ToBot::Option(number),
             (None, Some(text), false) => ToBot::Reply(text),
             (None, None, true) => ToBot::PassToOwner,
             _ => return Err(ForemanError::OneAnswer),
         };
-        let task = self.own(&answer.task_id)?;
-        let request = RequestId::new(answer.request_id.as_str());
-        let took = answer_of_bot(&self.work.attempts, &task, self.event(), request, wants)?;
+        let task = self.own(&answer.task_id).await?;
+        let (attempts, request) = (&self.work.attempts, answer.request_id.clone());
+        let took = answer_of_bot(attempts, &task, self.event(), request, wants).await?;
         let text = match took {
             Ok(Took::Sending) => "Sigo gives the agent this answer now.",
             Ok(Took::Passed) => "The owner decides this now.",
@@ -685,19 +702,21 @@ impl Foreman<'_> {
                  allows it only this one time. The owner decides it now, so do nothing more about it."
             }
             Err(BadAnswer::UnknownRequest) => {
-                return Err(ForemanError::UnknownRequest(answer.request_id));
+                return Err(ForemanError::UnknownRequest(
+                    answer.request_id.as_str().to_owned(),
+                ));
             }
             Err(BadAnswer::UnknownOption) => return Err(ForemanError::UnknownOption),
             Err(BadAnswer::Reply) => return Err(ForemanError::NoReply),
         };
         Ok(ForemanAnswer::plain(
             text.to_owned(),
-            json!({ "taskId": task.as_str(), "requestId": answer.request_id }),
+            json!({ "taskId": task.as_str(), "requestId": answer.request_id.as_str() }),
         ))
     }
 
-    fn apply(&self, task: &TaskId, command: BotCommand) -> Result<TaskWork, ForemanError> {
+    async fn apply(&self, task: &TaskId, command: BotCommand) -> Result<TaskWork, ForemanError> {
         let input = AttemptInput::Bot(command);
-        Ok(self.work.attempts.apply(task, self.event(), input)?)
+        Ok(self.work.attempts.apply(task, self.event(), input).await?)
     }
 }

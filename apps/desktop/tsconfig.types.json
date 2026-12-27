@@ -1,6 +1,6 @@
 {
-  // `pnpm types:check`: only the checked-in declarations, as in CI. `tsconfig.json` prefers the
-  // gitignored `.nsh/types`, which `nsh check` compares with Rust and Turbo does not hash.
+  // Type-check without a native build. Desktop CI regenerates the native declaration with
+  // NSH and compares it byte for byte with the checked-in file used by this configuration.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "paths": {

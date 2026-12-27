@@ -4,12 +4,32 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
-use sigo_protocol::bots::v1::{AgentPermissionMode, CannotLendReason};
+use tokio_util::sync::CancellationToken;
 
 use crate::adapter::{AdapterPaths, Found, TerminalFacts, Unreadable, adapter};
 
 /// The newest turn is near the end. A turn with long output can be some way up.
 const TAILS: [u64; 2] = [1024 * 1024, 32 * 1024 * 1024];
+
+/// How much an agent does without asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionMode {
+    Asks,
+    MayActWithoutAsking,
+    DoesNotAsk,
+    Unknown,
+}
+
+/// What about the terminal itself speaks against a loan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotLendable {
+    RemoteMachine,
+    NoAgent,
+    /// The agent has said nothing yet.
+    NoConversation,
+    ConversationUnknown,
+    AgentTooNew,
+}
 
 /// What is known of one terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,50 +37,50 @@ pub struct Examined {
     /// "Claude Code". Empty when no agent is known.
     pub agent_name: &'static str,
     /// Why no Bot can look after it. `None` when nothing about the terminal speaks against it.
-    pub reason: Option<CannotLendReason>,
-    pub mode: AgentPermissionMode,
+    pub reason: Option<NotLendable>,
+    pub mode: PermissionMode,
 }
 
 /// Looks at the conversation of a terminal. The mode is read again each time: an agent can change it
 /// in the middle of a conversation, and the flags it was started with do not say so.
 pub async fn examine(facts: TerminalFacts, paths: AdapterPaths) -> Examined {
-    tokio::task::spawn_blocking(move || examine_now(&facts, &paths))
-        .await
-        .unwrap_or(Examined {
-            agent_name: "",
-            reason: Some(CannotLendReason::ConversationUnknown),
-            mode: AgentPermissionMode::Unknown,
-        })
+    let stops = CancellationToken::new();
+    let read = crate::worker::run(&stops, move |stops| examine_now(&facts, &paths, stops));
+    read.await.unwrap_or(Examined {
+        agent_name: "",
+        reason: Some(NotLendable::ConversationUnknown),
+        mode: PermissionMode::Unknown,
+    })
 }
 
-fn examine_now(facts: &TerminalFacts, paths: &AdapterPaths) -> Examined {
+fn examine_now(facts: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToken) -> Examined {
     let known = facts.app.as_deref().and_then(adapter);
     let cannot = |reason| Examined {
         agent_name: known.map_or("", |known| known.name),
         reason: Some(reason),
-        mode: AgentPermissionMode::Unknown,
+        mode: PermissionMode::Unknown,
     };
     if !facts.live {
-        return cannot(CannotLendReason::NoAgent);
+        return cannot(NotLendable::NoAgent);
     }
     if facts.remote_machine {
-        return cannot(CannotLendReason::RemoteMachine);
+        return cannot(NotLendable::RemoteMachine);
     }
     if facts.app.is_none() {
-        return cannot(CannotLendReason::NoAgent);
+        return cannot(NotLendable::NoAgent);
     }
     let Some(agent) = known else {
-        return cannot(CannotLendReason::ConversationUnknown);
+        return cannot(NotLendable::ConversationUnknown);
     };
-    match (agent.find)(facts, paths) {
-        Found::NotStarted => cannot(CannotLendReason::NoConversation),
-        Found::Unreadable(Unreadable::NewerThanKnown) => cannot(CannotLendReason::AgentTooNew),
-        Found::Unreadable(Unreadable::Because(_)) => cannot(CannotLendReason::ConversationUnknown),
+    match (agent.find)(facts, paths, stops) {
+        Found::NotStarted => cannot(NotLendable::NoConversation),
+        Found::Unreadable(Unreadable::NewerThanKnown) => cannot(NotLendable::AgentTooNew),
+        Found::Unreadable(Unreadable::Because(_)) => cannot(NotLendable::ConversationUnknown),
         Found::Open(conversation) => Examined {
             agent_name: agent.name,
             reason: None,
             mode: newest_mode(&conversation.source.path, agent.permission_mode)
-                .unwrap_or(AgentPermissionMode::Unknown),
+                .unwrap_or(PermissionMode::Unknown),
         },
     }
 }
@@ -68,8 +88,8 @@ fn examine_now(facts: &TerminalFacts, paths: &AdapterPaths) -> Examined {
 /// The last line of a transcript that states how much its agent asks.
 fn newest_mode(
     transcript: &Path,
-    read: fn(&str) -> Option<AgentPermissionMode>,
-) -> Option<AgentPermissionMode> {
+    read: fn(&str) -> Option<PermissionMode>,
+) -> Option<PermissionMode> {
     let mut file = File::open(transcript).ok()?;
     let length = file.metadata().ok()?.len();
     for tail in TAILS {
@@ -133,27 +153,28 @@ mod tests {
     fn a_terminal_without_a_readable_conversation_says_why() {
         let home = TestDir::new();
         let (facts, paths) = claude(&home, "2.1.358", None);
-        let reason = |facts: &TerminalFacts| examine_now(facts, &paths).reason;
-        assert_eq!(reason(&facts), Some(CannotLendReason::NoConversation));
+        let reason =
+            |facts: &TerminalFacts| examine_now(facts, &paths, &CancellationToken::new()).reason;
+        assert_eq!(reason(&facts), Some(NotLendable::NoConversation));
         let ended = TerminalFacts {
             live: false,
             ..facts.clone()
         };
-        assert_eq!(reason(&ended), Some(CannotLendReason::NoAgent));
+        assert_eq!(reason(&ended), Some(NotLendable::NoAgent));
         let shell = TerminalFacts {
             app: None,
             ..facts.clone()
         };
-        assert_eq!(reason(&shell), Some(CannotLendReason::NoAgent));
+        assert_eq!(reason(&shell), Some(NotLendable::NoAgent));
         let remote = TerminalFacts::remote(Some("claude-code".to_owned()));
-        assert_eq!(reason(&remote), Some(CannotLendReason::RemoteMachine));
+        assert_eq!(reason(&remote), Some(NotLendable::RemoteMachine));
         let other = TerminalFacts {
             app: Some("some-agent".to_owned()),
             ..facts.clone()
         };
-        assert_eq!(reason(&other), Some(CannotLendReason::ConversationUnknown));
+        assert_eq!(reason(&other), Some(NotLendable::ConversationUnknown));
         claude(&home, "9.0.0", Some("{}"));
-        assert_eq!(reason(&facts), Some(CannotLendReason::AgentTooNew));
+        assert_eq!(reason(&facts), Some(NotLendable::AgentTooNew));
     }
 
     #[test]
@@ -162,27 +183,21 @@ mod tests {
         let turn = |mode: &str| format!(r#"{{"type":"user","permissionMode":"{mode}"}}"#);
         let last = r#"{"type":"assistant"}"#;
         for (modes, expected) in [
-            (
-                vec!["bypassPermissions", "default"],
-                AgentPermissionMode::Asks,
-            ),
+            (vec!["bypassPermissions", "default"], PermissionMode::Asks),
             (
                 vec!["default", "bypassPermissions"],
-                AgentPermissionMode::DoesNotAsk,
+                PermissionMode::DoesNotAsk,
             ),
-            (vec!["plan"], AgentPermissionMode::Asks),
-            (
-                vec!["acceptEdits"],
-                AgentPermissionMode::MayActWithoutAsking,
-            ),
-            (vec!["auto"], AgentPermissionMode::MayActWithoutAsking),
-            (vec!["something new"], AgentPermissionMode::Unknown),
-            (vec![], AgentPermissionMode::Unknown),
+            (vec!["plan"], PermissionMode::Asks),
+            (vec!["acceptEdits"], PermissionMode::MayActWithoutAsking),
+            (vec!["auto"], PermissionMode::MayActWithoutAsking),
+            (vec!["something new"], PermissionMode::Unknown),
+            (vec![], PermissionMode::Unknown),
         ] {
             let mut lines: Vec<String> = modes.iter().map(|mode| turn(mode)).collect();
             lines.push(last.to_owned());
             let (facts, paths) = claude(&home, "2.1.358", Some(&lines.join("\n")));
-            let examined = examine_now(&facts, &paths);
+            let examined = examine_now(&facts, &paths, &CancellationToken::new());
             assert_eq!(
                 (examined.reason, examined.mode),
                 (None, expected),

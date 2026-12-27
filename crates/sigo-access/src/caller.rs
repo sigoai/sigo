@@ -4,9 +4,9 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use sigo_channel::limits::POINT_SIZE;
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
+use sigo_types::error::{DomainError, ErrorKind, codes};
 use sigo_types::id::DeviceId;
+use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
@@ -16,45 +16,6 @@ use crate::manager::AccessManager;
 use crate::model::ApprovalPollStatus;
 use crate::store::EnrollmentStamp;
 use crate::watch::DeviceSessionWatch;
-
-/// Transport origin for a local owner session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PeerOrigin {
-    /// Authenticated via kernel peer credentials on the local Unix domain socket.
-    UnixSocket,
-}
-
-impl PeerOrigin {
-    /// Caller kind recorded in RPC tracing spans.
-    pub fn caller_kind(self) -> &'static str {
-        match self {
-            Self::UnixSocket => "local",
-        }
-    }
-}
-
-/// Verified identity of a peer connected over the local Unix domain socket.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PeerCredentials {
-    pub uid: u32,
-    pub pid: u32,
-    pub start_time_us: u64,
-    pub is_local_owner: bool,
-    pub origin: PeerOrigin,
-}
-
-impl PeerCredentials {
-    /// Constructs non-owner placeholder credentials (e.g. to reject Relay callers on owner-only RPCs).
-    pub fn non_owner() -> Self {
-        Self {
-            uid: 0,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: false,
-            origin: PeerOrigin::UnixSocket,
-        }
-    }
-}
 
 /// Opaque per-session attachment owned by bounded contexts built on the Access crate.
 #[derive(Clone)]
@@ -87,6 +48,7 @@ struct RelayDeviceMutable {
     pending_receipt: Option<SecretString>,
     approval_granted: bool,
     session_watch: Option<DeviceSessionWatch>,
+    closing_reply: Option<sigo_channel::session::CloseReceipt>,
     session_attachment: Option<SessionAttachment>,
 }
 
@@ -137,6 +99,7 @@ impl RelayDeviceContext {
                 pending_receipt: None,
                 approval_granted: false,
                 session_watch,
+                closing_reply: None,
                 session_attachment: None,
             }),
             logout_tx,
@@ -167,12 +130,12 @@ impl RelayDeviceContext {
     }
 
     /// Rejects the call unless [`Self::is_active_trusted`] holds.
-    pub fn require_trusted(&self, access: &AccessManager) -> Result<(), Trailer> {
+    pub fn require_trusted(&self, access: &AccessManager) -> Result<(), DomainError> {
         if self.is_active_trusted(access) {
             return Ok(());
         }
-        Err(Trailer::error(
-            StatusCode::Unauthenticated,
+        Err(DomainError::new(
+            ErrorKind::Unauthenticated,
             codes::SESSION_REQUIRED,
             "Trusted device session required.",
         ))
@@ -311,12 +274,29 @@ impl RelayDeviceContext {
         status
     }
 
-    pub fn logout(&self, access: &AccessManager) -> bool {
+    /// The reply that ends this session, if it was initiated by this device.
+    pub fn closing_reply(&self) -> Option<sigo_channel::session::CloseReceipt> {
+        self.state.lock_unpoisoned().closing_reply.clone()
+    }
+
+    pub(crate) fn preserve_sign_out_reply(&self, reply: sigo_channel::session::CloseReceipt) {
+        self.state.lock_unpoisoned().closing_reply = Some(reply);
+    }
+
+    pub fn logout(
+        &self,
+        access: &AccessManager,
+        reply: Option<sigo_channel::session::CloseReceipt>,
+    ) -> bool {
         let is_trusted = self.is_active_trusted(access);
         if is_trusted {
             {
                 let mut guard = self.state.lock_unpoisoned();
+                if guard.trust != DeviceTrust::Trusted {
+                    return false;
+                }
                 guard.trust = DeviceTrust::LoggedOut;
+                guard.closing_reply = reply;
                 guard.session_watch = None;
             }
             let _ = self.logout_tx.send(true);
@@ -379,26 +359,26 @@ impl SessionCaller {
         }
     }
 
-    pub fn require_owner_access(&self) -> Result<(), Trailer> {
+    pub fn require_owner_access(&self) -> Result<(), DomainError> {
         self.require_owner_peer().map(|_| ())
     }
 
-    pub fn require_owner_peer(&self) -> Result<&PeerCredentials, Trailer> {
+    pub fn require_owner_peer(&self) -> Result<&PeerCredentials, DomainError> {
         match self {
             Self::Local(peer) if peer.is_local_owner => Ok(peer),
-            Self::Local(_) | Self::Relay(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            Self::Local(_) | Self::Relay(_) => Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::OWNER_ONLY,
                 "Only the local owner may call this procedure.",
             )),
         }
     }
 
-    pub fn require_relay_device(&self) -> Result<&Arc<RelayDeviceContext>, Trailer> {
+    pub fn require_relay_device(&self) -> Result<&Arc<RelayDeviceContext>, DomainError> {
         match self {
             Self::Relay(ctx) => Ok(ctx),
-            Self::Local(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
+            Self::Local(_) => Err(DomainError::new(
+                ErrorKind::PermissionDenied,
                 codes::DEVICE_ONLY,
                 "Only a remote device over a Secure channel may call this procedure.",
             )),
@@ -408,13 +388,13 @@ impl SessionCaller {
     pub fn require_trusted_relay_device(
         &self,
         access: &AccessManager,
-    ) -> Result<&Arc<RelayDeviceContext>, Trailer> {
+    ) -> Result<&Arc<RelayDeviceContext>, DomainError> {
         let ctx = self.require_relay_device()?;
         ctx.require_trusted(access)?;
         Ok(ctx)
     }
 
-    pub fn require_workbench_access(&self, access: &AccessManager) -> Result<(), Trailer> {
+    pub fn require_workbench_access(&self, access: &AccessManager) -> Result<(), DomainError> {
         match self {
             Self::Local(_) => self.require_owner_access(),
             Self::Relay(ctx) => ctx.require_trusted(access),

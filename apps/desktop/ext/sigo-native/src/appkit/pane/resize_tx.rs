@@ -8,6 +8,7 @@
 //! frames), and restores `presentsWithTransaction = NO` after commit so idle keystroke echo keeps
 //! Gate 8's lowest latency.
 
+use sigo_types::id::PaneId;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::ptr;
@@ -32,19 +33,19 @@ const MAX_STAGE_ANCESTOR_HOPS: usize = 12;
 
 thread_local! {
     /// Main-thread registry of active `sigo.pane` surface views keyed by `pane_id`.
-    static LIVE_SURFACES: RefCell<BTreeMap<String, Retained<SigoPaneSurfaceView>>> =
+    static LIVE_SURFACES: RefCell<BTreeMap<PaneId, Retained<SigoPaneSurfaceView>>> =
         const { RefCell::new(BTreeMap::new()) };
 }
 
 /// Registers an active `SigoPaneSurfaceView` on the AppKit main thread for live-resize coordination.
-pub(crate) fn register_surface(pane_id: &str, view: Retained<SigoPaneSurfaceView>) {
+pub(crate) fn register_surface(pane_id: &PaneId, view: Retained<SigoPaneSurfaceView>) {
     LIVE_SURFACES.with(|cell| {
         cell.borrow_mut().insert(pane_id.to_owned(), view);
     });
 }
 
 /// Unregisters `view` before its owning `PaneComponent` drops.
-pub(crate) fn unregister_surface(pane_id: &str, view: &Retained<SigoPaneSurfaceView>) {
+pub(crate) fn unregister_surface(pane_id: &PaneId, view: &Retained<SigoPaneSurfaceView>) {
     LIVE_SURFACES.with(|cell| {
         remove_own(&mut cell.borrow_mut(), pane_id, view);
     });
@@ -52,8 +53,8 @@ pub(crate) fn unregister_surface(pane_id: &str, view: &Retained<SigoPaneSurfaceV
 
 /// Removes `view` from a registry keyed by `pane_id`, and leaves a newer view of the same pane.
 pub(crate) fn remove_own<T: Message>(
-    registry: &mut BTreeMap<String, Retained<T>>,
-    pane_id: &str,
+    registry: &mut BTreeMap<PaneId, Retained<T>>,
+    pane_id: &PaneId,
     view: &Retained<T>,
 ) {
     if registry
@@ -91,8 +92,8 @@ pub(crate) fn present_for_live_resize(
     CATransaction::commit();
     layer.setPresentsWithTransaction(false);
 
-    if let Ok((_, layout)) = crate::layout_handles() {
-        let _ = layout.record_live_resize_present();
+    if let Some(layout) = shared.ports.layout() {
+        layout.record_resize();
     }
 }
 
@@ -118,6 +119,7 @@ pub(crate) fn apply_solved_stage_geometry(
     CATransaction::setDisableActions(true);
     let mut pending = Vec::new();
     let mut moved = false;
+    let mut layout = None;
 
     for pane_rect in &solved.panes {
         if !pane_rect.visible {
@@ -127,6 +129,9 @@ pub(crate) fn apply_solved_stage_geometry(
         if let Some(surface) = surface
             && !surface.isHiddenOrHasHiddenAncestor()
         {
+            if layout.is_none() {
+                layout = surface.ports().layout();
+            }
             let target_frame = NSRect::new(
                 NSPoint::new(pane_rect.rect.x, pane_rect.rect.y),
                 NSSize::new(pane_rect.rect.width, pane_rect.rect.height),
@@ -193,9 +198,9 @@ pub(crate) fn apply_solved_stage_geometry(
 
     if synchronize
         && moved
-        && let Ok((_, layout)) = crate::layout_handles()
+        && let Some(layout) = layout
     {
-        let _ = layout.record_live_resize_present();
+        layout.record_resize();
     }
 }
 
@@ -221,7 +226,7 @@ struct PendingPresent {
 }
 
 /// Collects the native view and its wrappers up to the flat pane slot.
-pub(crate) fn pane_slot(pane_id: &str, stage_view: &NSView) -> Option<Retained<NSView>> {
+pub(crate) fn pane_slot(pane_id: &PaneId, stage_view: &NSView) -> Option<Retained<NSView>> {
     let stage_ptr = ptr::from_ref(stage_view).addr();
     let surface = LIVE_SURFACES.with(|cell| cell.borrow().get(pane_id).cloned())?;
     pane_slot_chain(&surface, stage_ptr)?.pop()
@@ -297,10 +302,10 @@ mod tests {
     #[test]
     fn a_replaced_view_leaves_the_registry_entry_of_the_next_one() {
         let (replaced, current) = (NSObject::new(), NSObject::new());
-        let mut registry = BTreeMap::from([("p1".to_owned(), current.clone())]);
-        remove_own(&mut registry, "p1", &replaced);
+        let mut registry = BTreeMap::from([(PaneId::from_static("p1"), current.clone())]);
+        remove_own(&mut registry, &PaneId::from_static("p1"), &replaced);
         assert!(registry.contains_key("p1"));
-        remove_own(&mut registry, "p1", &current);
+        remove_own(&mut registry, &PaneId::from_static("p1"), &current);
         assert!(registry.is_empty());
     }
 }

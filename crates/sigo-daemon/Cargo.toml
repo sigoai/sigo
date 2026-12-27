@@ -7,34 +7,37 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-aws-lc-rs.workspace = true
 base64.workspace = true
 herdr-client.workspace = true
 prost.workspace = true
-rusqlite.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-sha2.workspace = true
 sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-conversations.workspace = true
-sigo-explainer-capture.workspace = true
+sigo-explainers.workspace = true
 sigo-files.workspace = true
-sigo-host-core.workspace = true
+sigo-environment.workspace = true
+sigo-environment-store.workspace = true
+sigo-live-preview.workspace = true
+sigo-host-state.workspace = true
+sigo-logging.workspace = true
 sigo-inbox.workspace = true
 sigo-notifications.workspace = true
 sigo-peer-environment.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
+sigo-relay-host.workspace = true
 sigo-rpc.workspace = true
+sigo-runtime-supervisor.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
 sigo-terminal-streams.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
 sigo-workbench.workspace = true
 sigo-workspace-replica.workspace = true
-thiserror.workspace = true
 tokio = { workspace = true, features = [
+  "fs",
   "io-util",
   "net",
   "process",
@@ -46,9 +49,7 @@ tokio = { workspace = true, features = [
 ] }
 tokio-util.workspace = true
 tracing.workspace = true
-url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
-zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 sigo-platform = { workspace = true, features = [
@@ -63,7 +64,9 @@ sigo-platform = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-proptest.workspace = true
+url.workspace = true
+sigo-daemon-client.workspace = true
+sigo-runtime-supervisor = { workspace = true, features = ["test-support"] }
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 

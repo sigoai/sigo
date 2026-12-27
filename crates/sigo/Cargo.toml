@@ -11,7 +11,11 @@ name = "sigo"
 path = "src/main.rs"
 
 [dependencies]
-rusqlite.workspace = true
+sigo-updater.workspace = true
+sigo-logging.workspace = true
+sigo-host-state.workspace = true
+sigo-environment-store.workspace = true
+sigo-daemon-client.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
@@ -19,7 +23,6 @@ sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-cli.workspace = true
 sigo-daemon.workspace = true
-sigo-host-core.workspace = true
 sigo-inbox.workspace = true
 sigo-notifications.workspace = true
 sigo-platform = { workspace = true, features = ["host", "keychain", "tty"] }
@@ -50,12 +53,17 @@ libmimalloc-sys = { workspace = true, features = ["extended"] }
 mimalloc.workspace = true
 
 [dev-dependencies]
+rusqlite.workspace = true
+proptest.workspace = true
+sigo-terminal-streams.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
 flate2.workspace = true
 prost.workspace = true
 sigo-bots.workspace = true
 sigo-platform = { workspace = true, features = ["process", "test-support"] }
 sigo-tasks.workspace = true
 tar.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

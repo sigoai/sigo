@@ -21,7 +21,7 @@ const BODIES: Readonly<Record<string, { kind: keyof NotificationSettings; body: 
 
 /** Same rule as phone alerts: a muted, read, or snoozed entry stays quiet (ADR-0007). */
 function noticeOf(entry: InboxEntrySliceVm) {
-  if (entry.muted || entry.snoozed || !entry.unread) return undefined;
+  if (entry.attention.muted || entry.attention.snoozed || !entry.unread) return undefined;
   return BODIES[entry.state];
 }
 

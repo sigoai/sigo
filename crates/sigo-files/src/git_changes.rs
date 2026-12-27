@@ -8,6 +8,7 @@
 //! - Preserves the last known change set with `unavailable = true` on timeout or failure.
 //! - Releases watcher subscriptions, timers, and in-flight git runs immediately when the last client leaves.
 
+use crate::RootHandle;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,11 +16,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full};
-use sigo_protocol::files::v1::{
-    FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
-    FilesChangesUnavailableReason, FilesRootKind,
+use crate::model::{
+    ChangeEntry, ChangeStatus, ChangesSnapshot, ChangesSummary, ChangesUnavailableReason, RootKind,
 };
+use sigo_git::{GitRunOutcome, run_readonly_git_full};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::TaskTracker;
@@ -48,7 +48,7 @@ pub(crate) const GIT_EMPTY_TREE_HASH: &str = "4b825dc642cb6eb9a060e54bf8d69288fb
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ParsedStatusEntry {
     pub path: String,
-    pub status: FilesChangeStatus,
+    pub status: ChangeStatus,
     pub untracked: bool,
 }
 
@@ -79,26 +79,26 @@ fn index_of_nth_space(text: &str, count: usize) -> Option<usize> {
     None
 }
 
-fn classify_ordinary_xy(xy: &str) -> FilesChangeStatus {
+fn classify_ordinary_xy(xy: &str) -> ChangeStatus {
     let bytes = xy.as_bytes();
     let staged = bytes.first().copied().unwrap_or(b'.');
     let unstaged = bytes.get(1).copied().unwrap_or(b'.');
     if staged == b'A' && unstaged != b'D' {
-        return FilesChangeStatus::Added;
+        return ChangeStatus::Added;
     }
     if staged == b'D' || unstaged == b'D' {
-        return FilesChangeStatus::Deleted;
+        return ChangeStatus::Deleted;
     }
-    FilesChangeStatus::Modified
+    ChangeStatus::Modified
 }
 
-fn classify_unmerged_xy(xy: &str) -> FilesChangeStatus {
+fn classify_unmerged_xy(xy: &str) -> ChangeStatus {
     if xy == "AA" {
-        FilesChangeStatus::Added
+        ChangeStatus::Added
     } else if xy == "DD" {
-        FilesChangeStatus::Deleted
+        ChangeStatus::Deleted
     } else {
-        FilesChangeStatus::Modified
+        ChangeStatus::Modified
     }
 }
 
@@ -110,7 +110,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
     let tokens: Vec<&[u8]> = stdout.split(|&b| b == 0).collect();
     let mut by_path: BTreeMap<String, ParsedStatusEntry> = BTreeMap::new();
 
-    let mut record = |raw_path: &str, status: FilesChangeStatus, untracked: bool| {
+    let mut record = |raw_path: &str, status: ChangeStatus, untracked: bool| {
         let Ok(checked) = validate_relative_path(raw_path) else {
             return;
         };
@@ -118,10 +118,10 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
             return;
         }
         if let Some(existing) = by_path.get_mut(checked) {
-            if (existing.status == FilesChangeStatus::Deleted && untracked)
-                || (existing.untracked && status == FilesChangeStatus::Deleted)
+            if (existing.status == ChangeStatus::Deleted && untracked)
+                || (existing.untracked && status == ChangeStatus::Deleted)
             {
-                existing.status = FilesChangeStatus::Modified;
+                existing.status = ChangeStatus::Modified;
                 existing.untracked = false;
                 return;
             }
@@ -181,7 +181,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
                 );
             }
         } else if let Some(rest) = token.strip_prefix("? ") {
-            record(rest, FilesChangeStatus::Added, true);
+            record(rest, ChangeStatus::Added, true);
         }
     }
 
@@ -324,14 +324,15 @@ fn count_untracked_file_lines_sync(root_path: &Path, rel_path: &str) -> ParsedNu
 }
 
 pub(crate) enum ComputeChangesOutcome {
-    Ok(FilesChangesSnapshot),
-    Unavailable(FilesChangesUnavailableReason),
+    Ok(ChangesSnapshot),
+    Unavailable(ChangesUnavailableReason),
     Cancelled,
 }
 
 /// Computes working-tree changes relative to `HEAD` using hardened read-only Git subprocesses.
 pub(crate) async fn compute_working_tree_changes(
-    root_handle: &str,
+    scans: &crate::scans::Scans,
+    root_handle: &RootHandle,
     root_path: &Path,
     deadline: Duration,
     cancel: &mut watch::Receiver<bool>,
@@ -382,20 +383,20 @@ pub(crate) async fn compute_working_tree_changes(
     let status_stdout = match status_out {
         GitRunOutcome::Success { stdout, .. } => stdout,
         GitRunOutcome::Timeout => {
-            return ComputeChangesOutcome::Unavailable(FilesChangesUnavailableReason::Timeout);
+            return ComputeChangesOutcome::Unavailable(ChangesUnavailableReason::Timeout);
         }
         GitRunOutcome::Cancelled => return ComputeChangesOutcome::Cancelled,
         GitRunOutcome::Failed { .. }
         | GitRunOutcome::MaxBufferExceeded
         | GitRunOutcome::SpawnFailed => {
-            return ComputeChangesOutcome::Unavailable(FilesChangesUnavailableReason::Failed);
+            return ComputeChangesOutcome::Unavailable(ChangesUnavailableReason::Failed);
         }
     };
 
     let numstat_stdout = match diff_out {
         GitRunOutcome::Success { stdout, .. } => stdout,
         GitRunOutcome::Timeout => {
-            return ComputeChangesOutcome::Unavailable(FilesChangesUnavailableReason::Timeout);
+            return ComputeChangesOutcome::Unavailable(ChangesUnavailableReason::Timeout);
         }
         GitRunOutcome::Cancelled => return ComputeChangesOutcome::Cancelled,
         GitRunOutcome::Failed { stderr, .. } if is_unborn_head_stderr(&stderr) => {
@@ -418,9 +419,7 @@ pub(crate) async fn compute_working_tree_changes(
             {
                 GitRunOutcome::Success { stdout, .. } => stdout,
                 GitRunOutcome::Timeout => {
-                    return ComputeChangesOutcome::Unavailable(
-                        FilesChangesUnavailableReason::Timeout,
-                    );
+                    return ComputeChangesOutcome::Unavailable(ChangesUnavailableReason::Timeout);
                 }
                 GitRunOutcome::Cancelled => return ComputeChangesOutcome::Cancelled,
                 _ => Vec::new(),
@@ -429,7 +428,7 @@ pub(crate) async fn compute_working_tree_changes(
         GitRunOutcome::Failed { .. }
         | GitRunOutcome::MaxBufferExceeded
         | GitRunOutcome::SpawnFailed => {
-            return ComputeChangesOutcome::Unavailable(FilesChangesUnavailableReason::Failed);
+            return ComputeChangesOutcome::Unavailable(ChangesUnavailableReason::Failed);
         }
     };
 
@@ -440,74 +439,71 @@ pub(crate) async fn compute_working_tree_changes(
     bounded.truncate(FILES_CHANGES_MAX_ENTRIES);
 
     let root_owned = root_path.to_path_buf();
-    let root_handle_owned = root_handle.to_owned();
+    let root_handle_owned = root_handle.clone();
     let cancel_blocking = cancel.clone();
 
-    let snapshot = tokio::task::spawn_blocking(move || -> Option<FilesChangesSnapshot> {
-        let mut untracked_counted = 0usize;
-        let mut entries = Vec::with_capacity(bounded.len());
-        let mut total_added = 0u64;
-        let mut total_removed = 0u64;
+    let snapshot = scans
+        .run(move || -> Option<ChangesSnapshot> {
+            let mut untracked_counted = 0usize;
+            let mut entries = Vec::with_capacity(bounded.len());
+            let mut total_added = 0u64;
+            let mut total_removed = 0u64;
 
-        for item in bounded {
-            if *cancel_blocking.borrow() {
-                return None;
+            for item in bounded {
+                if *cancel_blocking.borrow() {
+                    return None;
+                }
+                let mut stat = numstat_by_path.get(&item.path).copied();
+                if stat.is_none()
+                    && item.untracked
+                    && untracked_counted < UNTRACKED_LINE_COUNT_MAX_FILES
+                {
+                    untracked_counted = untracked_counted.saturating_add(1);
+                    stat = Some(count_untracked_file_lines_sync(&root_owned, &item.path));
+                }
+
+                let added = match stat {
+                    Some(s) => s.added,
+                    None => (!item.untracked).then_some(0),
+                };
+                let removed = match stat {
+                    Some(s) => s.removed,
+                    None => (!item.untracked).then_some(0),
+                };
+                let binary = stat.is_some_and(|s| s.binary);
+
+                if let Some(a) = added {
+                    total_added = total_added.saturating_add(a);
+                }
+                if let Some(r) = removed {
+                    total_removed = total_removed.saturating_add(r);
+                }
+
+                entries.push(ChangeEntry {
+                    path: item.path,
+                    status: item.status,
+                    untracked: item.untracked,
+                    added,
+                    removed,
+                    binary,
+                });
             }
-            let mut stat = numstat_by_path.get(&item.path).copied();
-            if stat.is_none()
-                && item.untracked
-                && untracked_counted < UNTRACKED_LINE_COUNT_MAX_FILES
-            {
-                untracked_counted = untracked_counted.saturating_add(1);
-                stat = Some(count_untracked_file_lines_sync(&root_owned, &item.path));
-            }
 
-            let added = match stat {
-                Some(s) => s.added,
-                None => (!item.untracked).then_some(0),
-            };
-            let removed = match stat {
-                Some(s) => s.removed,
-                None => (!item.untracked).then_some(0),
-            };
-            let binary = stat.is_some_and(|s| s.binary);
-
-            if let Some(a) = added {
-                total_added = total_added.saturating_add(a);
-            }
-            if let Some(r) = removed {
-                total_removed = total_removed.saturating_add(r);
-            }
-
-            entries.push(FilesChangeEntry {
-                path: item.path,
-                status: item.status as i32,
-                untracked: item.untracked,
-                added: added.unwrap_or(0),
-                has_added: added.is_some(),
-                removed: removed.unwrap_or(0),
-                has_removed: removed.is_some(),
-                binary,
-            });
-        }
-
-        Some(FilesChangesSnapshot {
-            root: root_handle_owned,
-            is_git_repo: true,
-            summary: Some(FilesChangesSummary {
-                file_count: entries.len() as u64,
-                added: total_added,
-                removed: total_removed,
-            }),
-            entries,
-            truncated,
-            unavailable: false,
-            unavailable_reason: FilesChangesUnavailableReason::Unspecified as i32,
+            Some(ChangesSnapshot {
+                root: root_handle_owned,
+                is_git_repo: true,
+                summary: ChangesSummary {
+                    file_count: entries.len() as u64,
+                    added: total_added,
+                    removed: total_removed,
+                },
+                entries,
+                truncated,
+                unavailable_reason: None,
+            })
         })
-    })
-    .await
-    .ok()
-    .flatten();
+        .await
+        .flatten();
 
     match snapshot {
         Some(snap) => ComputeChangesOutcome::Ok(snap),
@@ -515,50 +511,47 @@ pub(crate) async fn compute_working_tree_changes(
     }
 }
 
-fn empty_non_git_snapshot(root_handle: &str) -> FilesChangesSnapshot {
-    FilesChangesSnapshot {
-        root: root_handle.to_owned(),
+fn empty_non_git_snapshot(root_handle: &RootHandle) -> ChangesSnapshot {
+    ChangesSnapshot {
+        root: root_handle.clone(),
         is_git_repo: false,
         entries: Vec::new(),
-        summary: Some(FilesChangesSummary {
+        summary: ChangesSummary {
             file_count: 0,
             added: 0,
             removed: 0,
-        }),
+        },
         truncated: false,
-        unavailable: false,
-        unavailable_reason: FilesChangesUnavailableReason::Unspecified as i32,
+        unavailable_reason: None,
     }
 }
 
 fn unavailable_fallback(
-    root_handle: &str,
-    previous: Option<&FilesChangesSnapshot>,
-    reason: FilesChangesUnavailableReason,
-) -> FilesChangesSnapshot {
+    root_handle: &RootHandle,
+    previous: Option<&ChangesSnapshot>,
+    reason: ChangesUnavailableReason,
+) -> ChangesSnapshot {
     if let Some(prev) = previous {
-        FilesChangesSnapshot {
-            root: root_handle.to_owned(),
+        ChangesSnapshot {
+            root: root_handle.clone(),
             is_git_repo: prev.is_git_repo,
             entries: prev.entries.clone(),
             summary: prev.summary,
             truncated: prev.truncated,
-            unavailable: true,
-            unavailable_reason: reason as i32,
+            unavailable_reason: Some(reason),
         }
     } else {
-        FilesChangesSnapshot {
-            root: root_handle.to_owned(),
+        ChangesSnapshot {
+            root: root_handle.clone(),
             is_git_repo: true,
             entries: Vec::new(),
-            summary: Some(FilesChangesSummary {
+            summary: ChangesSummary {
                 file_count: 0,
                 added: 0,
                 removed: 0,
-            }),
+            },
             truncated: false,
-            unavailable: true,
-            unavailable_reason: reason as i32,
+            unavailable_reason: Some(reason),
         }
     }
 }
@@ -568,8 +561,8 @@ fn unavailable_fallback(
 // ============================================================================
 
 struct ActiveChangesEntry {
-    listeners: HashMap<u64, mpsc::UnboundedSender<FilesChangesSnapshot>>,
-    latest: Option<FilesChangesSnapshot>,
+    listeners: HashMap<u64, watch::Sender<Option<ChangesSnapshot>>>,
+    latest: Option<ChangesSnapshot>,
     stop_tx: Option<oneshot::Sender<()>>,
 }
 
@@ -590,13 +583,14 @@ pub struct FilesChangesTracker {
 pub struct ChangesSubscription {
     root_path: PathBuf,
     listener_id: u64,
-    rx: mpsc::UnboundedReceiver<FilesChangesSnapshot>,
+    rx: watch::Receiver<Option<ChangesSnapshot>>,
     inner: Arc<ChangesTrackerInner>,
 }
 
 impl ChangesSubscription {
-    pub async fn recv(&mut self) -> Option<FilesChangesSnapshot> {
-        self.rx.recv().await
+    pub async fn recv(&mut self) -> Option<ChangesSnapshot> {
+        self.rx.changed().await.ok()?;
+        self.rx.borrow_and_update().clone()
     }
 }
 
@@ -632,9 +626,14 @@ impl FilesChangesTracker {
     }
 
     /// Subscribes to working-tree changes for a local root.
-    pub fn observe(&self, root_handle: String, resolved: ResolvedLocalRoot) -> ChangesSubscription {
+    pub fn observe(
+        &self,
+        root_handle: RootHandle,
+        resolved: ResolvedLocalRoot,
+    ) -> ChangesSubscription {
         let listener_id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::unbounded_channel();
+        // Only the newest complete snapshot matters when a subscriber falls behind.
+        let (tx, rx) = watch::channel(None);
         let root_path = resolved.root_path.clone();
 
         let should_spawn = {
@@ -643,13 +642,13 @@ impl FilesChangesTracker {
                 if let Some(ref cached) = existing.latest {
                     let mut cloned = cached.clone();
                     cloned.root = root_handle;
-                    let _ = tx.send(cloned);
+                    tx.send_replace(Some(cloned));
                 }
                 existing.listeners.insert(listener_id, tx);
                 None
-            } else if resolved.kind != FilesRootKind::Git {
+            } else if resolved.kind != RootKind::Git {
                 let snap = empty_non_git_snapshot(&root_handle);
-                let _ = tx.send(snap.clone());
+                tx.send_replace(Some(snap.clone()));
                 let mut listeners = HashMap::new();
                 listeners.insert(listener_id, tx);
                 entries.insert(
@@ -698,7 +697,7 @@ impl FilesChangesTracker {
 async fn run_changes_root_loop(
     inner: Arc<ChangesTrackerInner>,
     watcher: LocalFilesWatcher,
-    root_handle: String,
+    root_handle: RootHandle,
     resolved: ResolvedLocalRoot,
     mut stop_rx: oneshot::Receiver<()>,
 ) {
@@ -714,13 +713,14 @@ async fn run_changes_root_loop(
         res = watcher.watch(root_handle.clone(), &resolved, &mut cancel_rx) => res.ok(),
     };
 
-    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<ComputeChangesOutcome>();
+    // One computation per root. Wait for a slot if the previous result is pending.
+    let (done_tx, mut done_rx) = mpsc::channel::<ComputeChangesOutcome>(1);
     let mut in_flight = false;
     let mut rerun_after_flight = false;
     let mut debounce_deadline: Option<tokio::time::Instant> = None;
     let mut rate_limit_deadline: Option<tokio::time::Instant> = None;
     let mut last_run_started: Option<Instant> = None;
-    let mut latest_snapshot: Option<FilesChangesSnapshot> = None;
+    let mut latest_snapshot: Option<ChangesSnapshot> = None;
     let tasks = inner.tasks.clone();
 
     let start_run = |in_flight: &mut bool,
@@ -733,15 +733,17 @@ async fn run_changes_root_loop(
         let path = resolved.root_path.clone();
         let mut run_cancel = cancel_rx.clone();
         let tx = done_tx.clone();
+        let scans = watcher.scans().clone();
         tasks.spawn(async move {
             let outcome = compute_working_tree_changes(
+                &scans,
                 &handle,
                 &path,
                 FILES_CHANGES_DEADLINE,
                 &mut run_cancel,
             )
             .await;
-            let _ = tx.send(outcome);
+            let _ = tx.send(outcome).await;
         });
     };
 
@@ -846,9 +848,9 @@ async fn run_changes_root_loop(
 fn broadcast_changes_snapshot(
     inner: &ChangesTrackerInner,
     root_path: &Path,
-    snapshot: &FilesChangesSnapshot,
+    snapshot: &ChangesSnapshot,
 ) {
-    let senders: Vec<mpsc::UnboundedSender<FilesChangesSnapshot>> = {
+    let senders: Vec<watch::Sender<Option<ChangesSnapshot>>> = {
         let mut entries = inner.entries.lock_unpoisoned();
         let Some(entry) = entries.get_mut(root_path) else {
             return;
@@ -857,7 +859,7 @@ fn broadcast_changes_snapshot(
         entry.listeners.values().cloned().collect()
     };
     for tx in senders {
-        let _ = tx.send(snapshot.clone());
+        tx.send_replace(Some(snapshot.clone()));
     }
 }
 
@@ -911,18 +913,18 @@ mod tests {
         let parsed = parse_porcelain_v2_status(status_raw.as_bytes());
         assert_eq!(parsed.len(), 5);
         assert_eq!(parsed[0].path, "README.md");
-        assert_eq!(parsed[0].status, FilesChangeStatus::Modified);
+        assert_eq!(parsed[0].status, ChangeStatus::Modified);
         assert!(!parsed[0].untracked);
 
         let replaced = parsed.iter().find(|e| e.path == "replaced.txt").unwrap();
-        assert_eq!(replaced.status, FilesChangeStatus::Modified);
+        assert_eq!(replaced.status, ChangeStatus::Modified);
         assert!(!replaced.untracked);
 
         let untracked = parsed
             .iter()
             .find(|e| e.path == "src/untracked.ts")
             .unwrap();
-        assert_eq!(untracked.status, FilesChangeStatus::Added);
+        assert_eq!(untracked.status, ChangeStatus::Added);
         assert!(untracked.untracked);
 
         let numstat_raw =
@@ -971,7 +973,15 @@ mod tests {
 
     async fn changed_paths(repo: &Path) -> Vec<String> {
         let (_tx, mut cancel) = watch::channel(false);
-        match compute_working_tree_changes("h1", repo, Duration::from_secs(20), &mut cancel).await {
+        match compute_working_tree_changes(
+            &crate::scans::Scans::default(),
+            &"h1".parse().unwrap(),
+            repo,
+            Duration::from_secs(20),
+            &mut cancel,
+        )
+        .await
+        {
             ComputeChangesOutcome::Ok(snapshot) => {
                 snapshot.entries.into_iter().map(|e| e.path).collect()
             }

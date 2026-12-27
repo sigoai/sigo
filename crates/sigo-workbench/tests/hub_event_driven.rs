@@ -1,6 +1,7 @@
 //! Event-driven Environment projection supervisor: no periodic core rescans while waiting for
 //! a local `herdr-core` socket, and immediate rescan on filesystem change or selection update.
 
+use sigo_types::BoxFuture;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -69,14 +70,16 @@ impl CoreStatePort for RootsCoreState {
 struct TestScope;
 
 impl EnvironmentScopePort for TestScope {
-    fn local_environment(&self) -> LocalEnvironment {
-        LocalEnvironment {
-            id: "env-test".to_owned(),
-            name: "test-env".to_owned(),
-        }
+    fn local_environment(&self) -> BoxFuture<'_, LocalEnvironment> {
+        Box::pin(async move {
+            LocalEnvironment {
+                id: "env-test".parse().unwrap(),
+                name: "test-env".to_owned(),
+            }
+        })
     }
-    fn environment_id(&self) -> String {
-        "env-test".to_owned()
+    fn environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(async move { "env-test".parse().unwrap() })
     }
 }
 
@@ -222,10 +225,16 @@ async fn supervisor_waits_event_driven_without_polling_and_rescans_on_socket_cha
         root: watched.clone(),
         selection_tx,
     });
-    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+    let hub = EnvironmentProjectionHub::new(
+        core_state,
+        Arc::new(TestScope),
+        &tokio_util::sync::CancellationToken::new(),
+    );
 
     // No core is present, so subscribe returns None after starting the supervisor.
-    let subscribed = hub.subscribe_with_resume(&streams, "env-test", None).await;
+    let subscribed = hub
+        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
+        .await;
     assert!(subscribed.is_none());
 
     // Give the supervisor a moment to park on the filesystem watcher.
@@ -281,9 +290,15 @@ async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
         root: watched.clone(),
         selection_tx,
     });
-    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+    let hub = EnvironmentProjectionHub::new(
+        core_state,
+        Arc::new(TestScope),
+        &tokio_util::sync::CancellationToken::new(),
+    );
 
-    let subscribed = hub.subscribe_with_resume(&streams, "env-test", None).await;
+    let subscribed = hub
+        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
+        .await;
     assert!(
         subscribed.is_some(),
         "healthy watcher should produce a snapshot"
@@ -326,10 +341,14 @@ async fn hears(machine_states: &'static [&'static str], expected: &str) {
         root: watched.clone(),
         selection_tx,
     });
-    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+    let hub = EnvironmentProjectionHub::new(
+        core_state,
+        Arc::new(TestScope),
+        &tokio_util::sync::CancellationToken::new(),
+    );
 
     let (snapshot, _, _, mut updates) = hub
-        .subscribe_with_resume(&streams, "env-test", None)
+        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
         .await
         .expect("snapshot");
     let mut heard = format!("{snapshot:?}");

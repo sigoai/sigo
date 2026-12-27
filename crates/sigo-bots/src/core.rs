@@ -1,11 +1,12 @@
 //! Shared constructor-wired Bot aggregate state: stores, material files, clock, activity leases,
 //! and the revisioned live stream event bus (ADR-0082).
+use sigo_types::id::{BotId, EnvironmentId};
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use crate::records::{BotDocument, BotSummary};
 use serde_json::Value;
-use sigo_protocol::bots::v1::{BotDocument, BotSummary};
 use sigo_types::time::Clock;
 use tokio::sync::broadcast;
 
@@ -16,7 +17,7 @@ use crate::turns::store::TurnStore;
 use crate::turns::{StreamEventEnvelope, bot_document_to_json, bot_summary_to_json};
 
 pub(crate) struct BotCore {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub environment_name: Option<String>,
     pub store: BotsStore,
     pub bot_store: BotStore,
@@ -30,7 +31,7 @@ pub(crate) struct BotCore {
 
 impl BotCore {
     pub(crate) fn new(
-        environment_id: String,
+        environment_id: EnvironmentId,
         environment_name: Option<String>,
         store: BotsStore,
         state_dir: &std::path::Path,
@@ -76,7 +77,7 @@ impl BotCore {
         &self,
         kind: &str,
         revision: i64,
-        bot_id: Option<&str>,
+        bot_id: Option<&BotId>,
         payload: &Value,
     ) {
         if let Ok(event_json) = serde_json::to_string(payload) {
@@ -89,8 +90,8 @@ impl BotCore {
         }
     }
 
-    pub(crate) fn emit_bots_updated(&self) {
-        if let Ok(bots) = self.bot_store.list_bots() {
+    pub(crate) async fn emit_bots_updated(&self) {
+        if let Ok(bots) = self.bot_store.list_bots().await {
             let rev = self.next_revision();
             let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
             self.emit_event(
@@ -106,13 +107,18 @@ impl BotCore {
         }
     }
 
-    pub(crate) fn emit_documents_updated(&self, bot: &BotSummary, documents: &[BotDocument]) {
+    pub(crate) fn emit_documents_updated(
+        &self,
+        bot_id: &BotId,
+        bot: &BotSummary,
+        documents: &[BotDocument],
+    ) {
         let rev = self.next_revision();
         let docs_json: Vec<Value> = documents.iter().map(bot_document_to_json).collect();
         self.emit_event(
             "documents_updated",
             rev,
-            Some(&bot.id),
+            Some(bot_id),
             &serde_json::json!({
                 "kind": "documents_updated",
                 "revision": rev,
@@ -123,7 +129,7 @@ impl BotCore {
         );
     }
 
-    pub(crate) fn emit_bot_deleted(&self, bot_id: &str) {
+    pub(crate) async fn emit_bot_deleted(&self, bot_id: &BotId) {
         let rev = self.next_revision();
         self.emit_event(
             "bot_deleted",
@@ -135,6 +141,6 @@ impl BotCore {
                 "botId": bot_id,
             }),
         );
-        self.emit_bots_updated();
+        self.emit_bots_updated().await;
     }
 }

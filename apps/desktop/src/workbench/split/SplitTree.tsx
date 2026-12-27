@@ -1,13 +1,13 @@
 import { type Accessor, computed, effect, nativeComponent, signal, Text, View } from "nsh";
 import {
   type LayoutShellSnapshot,
-  type ShellSnapshot,
   type SidebarSpacesSliceVm,
   SigoLayout,
   type StageDividerRectVm,
   type StagePaneRectVm,
 } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { Button, CARD_CLASS, toast } from "../../ui/index.ts";
 import { resolvePaneSpace, type PaneSpace } from "../chrome/pane-space.ts";
 import { PaneChrome } from "../chrome/PaneChrome.tsx";
@@ -40,7 +40,7 @@ const SplitDivider = nativeComponent<{
 
 export interface SplitTreeProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly snapshot?: Accessor<ShellSnapshot>;
+  readonly snapshot?: ShellSignals;
   readonly stageHidden?: Accessor<boolean>;
   readonly spaces?: Accessor<SidebarSpacesSliceVm>;
   /** The window is too narrow for a split: only the pane with focus shows (rule M15). */
@@ -64,7 +64,7 @@ function dividerKey(div: StageDividerRectVm): string {
 function PaneStageSlot(props: {
   readonly paneId: string;
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly snapshot?: Accessor<ShellSnapshot>;
+  readonly snapshot?: ShellSignals;
   readonly stageHidden?: Accessor<boolean>;
   readonly space: Accessor<PaneSpace>;
   readonly tucked: Accessor<readonly TuckedPane[]>;
@@ -128,9 +128,7 @@ function PaneStageSlot(props: {
           <Button
             testID={`waiting-pane-${props.paneId}`}
             class={`flex-1 items-center justify-center bg-surface-pane ${CARD_CLASS}`}
-            onPress={() =>
-              void SigoLayout.dispatch(JSON.stringify({ type: "focusPane", paneId: props.paneId }))
-            }
+            onPress={() => void SigoLayout.dispatch({ type: "focusPane", paneId: props.paneId })}
           >
             <Text class="text-fg-muted">Waiting for terminal...</Text>
           </Button>
@@ -222,7 +220,7 @@ function handleStageDragLeave(): void {
  * - Panes are keyed by stable `paneId` via `<Each>` in insertion-stable order so split (including
  *   left/up), close-sibling, Zoom/unzoom, and Web-tab switches never unmount, reorder, or recreate
  *   `sigo.pane` instances or render threads.
- * - TSX never parses `activeTreeJson`; Rust solves all pane and divider rectangles.
+ * - Rust solves all pane and divider rectangles before publishing the layout.
  * - Live `sigo.divider` drags update AppKit `NSView` frames and present inside a main-thread
  *   `CATransaction` with 0 QuickJS commits per frame.
  */
@@ -241,7 +239,7 @@ export function SplitTree(props: SplitTreeProps) {
       return;
     reportedWidth = width;
     reportedHeight = height;
-    void SigoLayout.dispatch(JSON.stringify({ type: "setStageSize", width, height }));
+    void SigoLayout.dispatch({ type: "setStageSize", width, height });
   });
   const paneIds = createStableKeySelector(
     () => {
@@ -256,7 +254,7 @@ export function SplitTree(props: SplitTreeProps) {
     () => props.layout().stageDividers ?? [],
     (entry) => dividerKey(entry),
   );
-  const reducedMotion = computed(() => Boolean(props.snapshot?.().reducedMotion));
+  const reducedMotion = computed(() => Boolean(props.snapshot?.window().reducedMotion));
   const space = computed(() => resolvePaneSpace(props.spaces?.()));
   const { onlyPaneId, tucked } = createOnePane(props.layout, props.onePane);
 
@@ -338,17 +336,15 @@ export function SplitTree(props: SplitTreeProps) {
 
     if (resolved.target.kind === "outer" || resolved.target.kind === "pane") {
       const targetPaneId = resolved.target.kind === "outer" ? "root" : resolved.target.paneId;
-      void SigoLayout.dispatch(
-        JSON.stringify({
-          type: "movePane",
-          spaceId: payload.spaceId || undefined,
-          tabId: payload.tabId || undefined,
-          paneId: payload.paneId,
-          targetPaneId,
-          zone: resolved.target.zone,
-          expectedVersion: payload.layoutVersion,
-        }),
-      ).catch((error: unknown) => {
+      void SigoLayout.dispatch({
+        type: "movePane",
+        spaceId: payload.spaceId || null,
+        tabId: payload.tabId || null,
+        paneId: payload.paneId,
+        targetPaneId,
+        zone: resolved.target.zone,
+        expectedVersion: payload.layoutVersion,
+      }).catch((error: unknown) => {
         if (isRemoteVersionConflictError(error)) {
           toast({
             tone: "attention",

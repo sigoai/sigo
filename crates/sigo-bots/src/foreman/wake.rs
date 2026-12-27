@@ -1,16 +1,16 @@
 //! Starts a Bot turn when something happened to a Task, without a message from the owner.
 
 use std::fmt::Write;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use rusqlite::Connection;
-use sigo_protocol::runtime::v1::AttemptRecord;
+use sigo_types::BoxFuture;
 use sigo_types::id::TaskId;
 
+use super::agent_status::AgentRecord;
 use super::requests::{self, Records};
 use super::state::{describe_since, describe_task, fence};
-use super::terminals::{AttemptTerminalsPort, reach};
+use super::terminals::{AttemptTerminalsPort, BotsTerminal};
 use crate::attempt_machine::{
     AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, BotWake, MAX_SEND_BACKS,
     RequestId, SystemEvent, TaskOutcome, TaskWork,
@@ -50,10 +50,7 @@ pub(crate) struct BotWaker {
 }
 
 impl AttemptExecutor for BotWaker {
-    fn carry_out<'a>(
-        &'a self,
-        effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
         match &effect.effect {
             AttemptEffect::WakeBot(BotWake::Asked(request)) => {
                 Box::pin(self.have_judged(effect, request))
@@ -69,21 +66,22 @@ impl AttemptExecutor for BotWaker {
         }
     }
 
-    fn takes(&self, effect: &PendingEffect) -> bool {
-        match &effect.effect {
+    fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
+        let takes = match &effect.effect {
             AttemptEffect::WakeBot(
                 BotWake::AttemptEnded(_)
                 | BotWake::WentQuiet(_)
                 | BotWake::StoodStill(_)
                 | BotWake::RanLong(_)
                 | BotWake::OwnerAnsweredFailure { .. },
-            ) => self.turns.is_bot_active(effect.bot.as_str()),
+            ) => return Box::pin(self.turns.is_bot_active(&effect.bot)),
             // The agent stands still, so a paused Bot passes it on instead of keeping it.
             // The same for a Task that nobody else would write.
             AttemptEffect::WakeBot(BotWake::Asked(_) | BotWake::Lent(_))
             | AttemptEffect::AskOwner(_) => true,
             _ => false,
-        }
+        };
+        Box::pin(std::future::ready(takes))
     }
 }
 
@@ -97,22 +95,18 @@ impl BotWaker {
             })
         };
         let (work, task, id) = (self.work.clone(), effect.task.clone(), request.clone());
-        let read = tokio::task::spawn_blocking(move || {
-            work.attempts.snapshot(|conn| {
-                let asked_at = Records { conn, task: &task }
-                    .find(&id)?
-                    .map(|it| it.asked_at);
-                Ok((requests::prompt(&work, conn, &task, &id)?, asked_at))
-            })
-        })
-        .await;
-        let (prompt, asked_at) = match read {
-            Ok(Ok((Some(prompt), Some(asked_at)))) => (prompt, asked_at),
-            Ok(Ok(_)) => return EffectOutcome::Done,
-            Ok(Err(error)) => return not_yet(effect, &error),
+        let read = self.work.attempts.snapshot(move |_, conn| {
+            let asked_at = Records { conn, task: &task }
+                .find(&id)?
+                .map(|it| it.asked_at);
+            Ok((requests::prompt(&work, conn, &task, &id)?, asked_at))
+        });
+        let (prompt, asked_at) = match read.await {
+            Ok((Some(prompt), Some(asked_at))) => (prompt, asked_at),
+            Ok(_) => return EffectOutcome::Done,
             Err(error) => return not_yet(effect, &error),
         };
-        if !self.turns.can_judge(&effect.bot)
+        if !self.turns.can_judge(&effect.bot).await
             || self.work.attempts.now_ms() - asked_at > JUDGED_WITHIN_MS
         {
             return not_judged();
@@ -131,11 +125,13 @@ impl BotWaker {
         prompt: String,
     ) -> Option<EffectOutcome> {
         for turn in 1..=WAKE_TURNS {
-            let operation = wake_operation(effect.id, turn);
-            let started = self
-                .turns
-                .start_judging_turn(effect.bot.as_str(), &operation, prompt.clone())
-                .await;
+            let started = async {
+                let operation = wake_operation(effect.id, turn)?;
+                self.turns
+                    .start_judging_turn(&effect.bot, &operation, prompt.clone())
+                    .await
+            }
+            .await;
             return match started {
                 Ok(WakeTurn::StartedBefore(EarlierTurn::Interrupted)) => continue,
                 // The end of a turn has the effects looked at again.
@@ -152,37 +148,34 @@ impl BotWaker {
     /// Has the Bot write the Task of a loan. When it cannot or does not, the Task keeps the plain
     /// words it began with, so that the agent is always told how to report.
     async fn have_drafted(&self, effect: &PendingEffect, attempt: &AttemptId) -> EffectOutcome {
-        let (work, task, id) = (self.work.clone(), effect.task.clone(), attempt.clone());
-        let read = tokio::task::spawn_blocking(move || {
-            work.attempts.snapshot(|conn| {
-                let (state, records) = work.attempts.read_in(conn, &task)?;
-                let loan = Attempts::loan_for(conn, &task)?;
-                let wanted = loan
-                    .as_ref()
-                    .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
-                let lent = state.attempt(&id).map(|it| it.terminal.clone());
-                let since = records.iter().find(|it| it.id == id);
-                Ok(lent
-                    .filter(|_| wanted)
-                    .zip(since.map(|record| record.created_at_ms)))
-            })
-        })
-        .await;
-        let (terminal, lent_at) = match read {
-            Ok(Ok(Some(found))) => found,
+        let (task, id) = (effect.task.clone(), attempt.clone());
+        let read = self.work.attempts.snapshot(move |attempts, conn| {
+            let (state, records) = attempts.read_in(conn, &task)?;
+            let loan = Attempts::loan_for(conn, &task)?;
+            let wanted = loan
+                .as_ref()
+                .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
+            let lent = state.attempt(&id).map(|it| it.terminal.clone());
+            let since = records.iter().find(|it| it.id == id);
+            Ok(lent
+                .filter(|_| wanted)
+                .zip(since.map(|record| record.created_at_ms)))
+        });
+        let (terminal, lent_at) = match read.await {
+            Ok(Some(found)) => found,
             // The owner was faster, or took the terminal back.
-            Ok(Ok(None)) => return EffectOutcome::Done,
-            Ok(Err(error)) => return not_yet(effect, &error),
+            Ok(None) => return EffectOutcome::Done,
             Err(error) => return not_yet(effect, &error),
         };
-        if !self.turns.can_judge(&effect.bot)
+        if !self.turns.can_judge(&effect.bot).await
             || self.work.attempts.now_ms() - lent_at > DRAFTED_WITHIN_MS
         {
             return self.keep_plain_words(effect).await;
         }
         let said = match &self.terminals {
             Some(terminals) => {
-                let record = terminals.record(reach(&effect.bot, "", &terminal), 0).await;
+                let terminal = BotsTerminal::new(&effect.bot, "", &terminal);
+                let record = terminals.record(terminal, 0).await;
                 record.map_or_else(|why| why.to_string(), |record| conversation(&record))
             }
             None => String::new(),
@@ -195,10 +188,8 @@ impl BotWaker {
     }
 
     async fn keep_plain_words(&self, effect: &PendingEffect) -> EffectOutcome {
-        let (work, task) = (self.work.clone(), effect.task.clone());
-        match tokio::task::spawn_blocking(move || work.write_draft(&task, None)).await {
-            Ok(Ok(_)) => EffectOutcome::Done,
-            Ok(Err(error)) => not_yet(effect, &error),
+        match self.work.write_draft(&effect.task, None).await {
+            Ok(_) => EffectOutcome::Done,
             Err(error) => not_yet(effect, &error),
         }
     }
@@ -208,35 +199,34 @@ impl BotWaker {
     async fn wake(&self, effect: &PendingEffect, why: &BotWake) -> EffectOutcome {
         for turn in 1..=WAKE_TURNS {
             let (work, task, reason) = (self.work.clone(), effect.task.clone(), why.clone());
-            let (bot, first) = (effect.bot.clone(), wake_operation(effect.id, 1));
-            let prompt = tokio::task::spawn_blocking(move || {
-                work.attempts.snapshot(|conn| {
-                    let made = if turn > 1 {
-                        // The earlier ones were cut off too.
-                        let began = query_turn_by_op(conn, &first)?.map(|turn| turn.started_at);
-                        Some(match began {
-                            Some(began) => describe_since(&work, conn, &bot, began)?,
-                            None => String::new(),
-                        })
-                    } else {
-                        None
-                    };
-                    prompt(&work, conn, &task, &reason, made.as_deref())
-                })
-            })
-            .await;
-            let prompt = match prompt {
-                Ok(Ok(Some(prompt))) => prompt,
-                Ok(Ok(None)) => return EffectOutcome::Done,
-                Ok(Err(error)) => return not_yet(effect, &error),
+            let (bot, id) = (effect.bot.clone(), effect.id);
+            let prompt = self.work.attempts.snapshot(move |_, conn| {
+                let made = if turn > 1 {
+                    // The earlier ones were cut off too.
+                    let first = wake_operation(id, 1)?;
+                    let began = query_turn_by_op(conn, &first)?.map(|turn| turn.started_at);
+                    Some(match began {
+                        Some(began) => describe_since(&work, conn, &bot, began)?,
+                        None => String::new(),
+                    })
+                } else {
+                    None
+                };
+                prompt(&work, conn, &task, &reason, made.as_deref())
+            });
+            let prompt = match prompt.await {
+                Ok(Some(prompt)) => prompt,
+                Ok(None) => return EffectOutcome::Done,
                 Err(error) => return not_yet(effect, &error),
             };
             // The effect keeps its ID when it is handed out again, so a second call finds the turn.
-            let operation = wake_operation(effect.id, turn);
-            let started = self
-                .turns
-                .start_wake_turn(effect.bot.as_str(), &operation, prompt)
-                .await;
+            let started = async {
+                let operation = wake_operation(effect.id, turn)?;
+                self.turns
+                    .start_wake_turn(&effect.bot, &operation, prompt)
+                    .await
+            }
+            .await;
             return match started {
                 Ok(WakeTurn::StartedBefore(EarlierTurn::Interrupted)) => continue,
                 Ok(WakeTurn::StartedBefore(EarlierTurn::Over) | WakeTurn::NoBot) => {
@@ -372,7 +362,7 @@ fn prompt(
 }
 
 /// What was said in the conversation of a lent agent, for the Bot that writes down its Task.
-fn conversation(record: &AttemptRecord) -> String {
+fn conversation(record: &AgentRecord) -> String {
     let mut text = String::new();
     if record.cut_off {
         text.push_str("The beginning of the conversation is missing.\n");

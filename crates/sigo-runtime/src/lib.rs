@@ -3,8 +3,9 @@
 //! Thin process assembly shell: wires the `sigo-bots` aggregate and the four capability crates
 //! over a private inherited Unix socketpair.
 
-mod attempt_terminals;
+mod attempt_terminals_rpc;
 mod domain_ports;
+mod host_rpc;
 mod internal_runtime;
 mod namespace;
 mod rpc_auth;
@@ -24,14 +25,12 @@ pub use server::{
 
 /// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
-    vec![
-        sigo_bots::schema_plan(),
-        sigo_model_access::schema_plan(),
-        sigo_connectors::schema_plan(),
-        sigo_routines::schema_plan(),
-        sigo_skills::schema_plan(),
-        sigo_tasks::schema_plan(),
-    ]
+    // Local Tasks first: a migration of the Bots moves their earlier Tasks there.
+    let [tasks, capabilities @ ..] = namespace::capability_plans();
+    [tasks, sigo_bots::schema_plan()]
+        .into_iter()
+        .chain(capabilities)
+        .collect()
 }
 
 /// When `bots.sqlite` last changed. Every commit writes the WAL or the database file; the `-shm`
@@ -52,50 +51,12 @@ pub(crate) fn store_modified(state_dir: &std::path::Path) -> Option<std::time::S
 /// namespaces with migration drift, and connectors that need attention.
 pub fn degraded_capabilities(
     state_dir: &std::path::Path,
-) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
+) -> Vec<sigo_host_state::DegradedCapability> {
     let mut degraded = namespace::drifted_capabilities(state_dir);
-    degraded.extend(connector_degradations(state_dir));
+    degraded.extend(state_publisher::conversion::connector_degradations(
+        state_dir,
+    ));
     degraded
-}
-
-/// Connector degradations: reads the fresh `runtime-state.pb` snapshot when available and
-/// otherwise inspects the Runtime store directly.
-fn connector_degradations(
-    state_dir: &std::path::Path,
-) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
-    use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
-
-    let snapshot_path = sigo_protocol::runtime_state::runtime_state_path(state_dir);
-    let snapshot = sigo_protocol::runtime_state::read_runtime_state(state_dir)
-        .ok()
-        .flatten();
-    let snapshot_time = std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified());
-    let snapshot_is_fresh = match (snapshot_time, store_modified(state_dir)) {
-        (Ok(snapshot), Some(store)) => snapshot >= store,
-        (Ok(_), None) => true,
-        _ => false,
-    };
-    if let Some(snapshot) = snapshot.filter(|_| snapshot_is_fresh) {
-        return snapshot
-            .degraded_connectors
-            .into_iter()
-            .map(|item| DegradedCapability {
-                module: format!("connector:{}", item.connection_id),
-                code: DegradedCapabilityCode::CredentialUnavailable as i32,
-                message: item.message,
-                recovery_action: item.recovery_action,
-            })
-            .collect();
-    }
-    sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(state_dir)
-        .into_iter()
-        .map(|item| DegradedCapability {
-            module: format!("connector:{}", item.connection_id),
-            code: DegradedCapabilityCode::CredentialUnavailable as i32,
-            message: item.message,
-            recovery_action: item.recovery_action,
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -152,7 +113,7 @@ mod tests {
             .unwrap();
         sigo_protocol::runtime_state::write_runtime_state(&state_dir, &snapshot, as_of).unwrap();
 
-        let modules: Vec<String> = connector_degradations(&state_dir)
+        let modules: Vec<String> = state_publisher::conversion::connector_degradations(&state_dir)
             .into_iter()
             .map(|item| item.module)
             .collect();
@@ -171,7 +132,7 @@ mod tests {
             server_sock,
             RuntimeHostConfig {
                 state_dir: state_dir.clone(),
-                environment_id: "env-local-test".to_owned(),
+                environment_id: "env-local-test".parse().unwrap(),
                 environment_name: Some("Dev Mac".to_owned()),
             },
         ));

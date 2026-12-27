@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
-use sigo_host_core::git_support::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use sigo_git::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
 use thiserror::Error;
 use tokio::sync::watch;
 

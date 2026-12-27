@@ -1,17 +1,17 @@
-//! Bot execution aggregate crate (ADR-0082 Layer 3).
+//! Bot execution aggregate crate (ADR-0107 Layer 4).
 //!
 //! Owns the durable Turn engine, the Attempts at Local Tasks with their evidence,
 //! the Bots service, and encrypted Snapshots. The public facade exposes only service handles, [`Config`],
 //! narrow Port traits, public DTOs and errors, [`schema_plan()`], and generated service
 //! trait implementations.
 
-mod agent_requests;
 mod approval_text;
 mod attempt_machine;
 mod attempts;
 mod bots_rpc;
 mod bots_service;
 mod config;
+mod conversions;
 mod core;
 mod core_sessions;
 mod earlier_tasks;
@@ -19,17 +19,14 @@ mod error;
 mod evidence;
 mod files;
 mod foreman;
-mod leftovers;
 mod lending;
 mod live_preview;
-mod local_task_inbox;
 mod local_tasks;
-mod policy;
 mod presets;
+mod records;
 mod skills_sink;
 mod snapshots;
 mod store;
-mod stream_inbox;
 mod turn_machine;
 mod turns;
 
@@ -49,12 +46,23 @@ pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;
 pub use config::{
     ActivityLease, ActivityPort, Config, ConnectorsPort, ModelAccessPort, ProposalCardOpener,
-    RoutinesPort, SkillsPort,
+    RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
 pub use error::BotsOpenError;
-pub use foreman::{AttemptTerminalsPort, Patience, TerminalCallError, TerminalCallFuture};
+pub use evidence::{CommandOutcome, RanCommand};
+pub use foreman::{
+    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
+    AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow, Patience,
+    RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest,
+    ShownRequestKind, TerminalCallError, TerminalFacts,
+};
+pub use lending::{PermissionMode, ShownLoan};
+pub use live_preview::LivePreview;
 pub use local_tasks::LocalTaskWork;
 pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
+pub use records::{
+    BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
+};
 pub use skills_sink::BotSkillsEventSink;
 pub use snapshots::crypto::{
     SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey, generate_snapshot_key,
@@ -63,11 +71,13 @@ pub use snapshots::crypto::{
 pub use snapshots::migration::{BotMigrationBundle, BotMigrationGrantRecord};
 pub use snapshots::publisher::{
     BotSnapshotPublisher, DEFAULT_ARCHIVE_PAGE_SIZE, DEFAULT_HOT_WINDOW_SIZE,
-    DEFAULT_PUBLISH_DEBOUNCE_MS, RevocationEpochPort, SnapshotPublisherConfig,
+    DEFAULT_PUBLISH_DEBOUNCE_MS, PublishResult, RevocationEpochPort, SnapshotPublisherConfig,
     split_conversation_archive_pages,
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
-pub use store::{BotStore, BotsStore, InsertBotRecord, verify_bots_ledger};
+pub use store::{
+    BotStore, BotsStore, InsertBotRecord, repair_bots_for_rehearsal, verify_bots_ledger,
+};
 pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,
@@ -76,7 +86,7 @@ pub use turn_machine::{
 };
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
-pub use turns::{StreamEventEnvelope, TurnEngine, TurnSupervisor};
+pub use turns::{StreamEventEnvelope, TurnEngine, TurnSnapshotError, TurnSupervisor};
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

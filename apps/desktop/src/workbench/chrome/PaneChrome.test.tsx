@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { ShellCommand } from "sigo-native";
 
 test("the title row names the pane, opens its menu, and updates alone", async () => {
   const app = await open("./PaneChrome.fixture.tsx", {
@@ -146,22 +147,22 @@ test("an operation that needs approval is answered below the terminal, once at a
 });
 
 test("the search field steps through matches with its fixed keys", async () => {
-  const steps: string[] = [];
+  const steps: ShellCommand[] = [];
   const app = await open("./PaneChrome.fixture.tsx", {
     width: 1120,
     height: 560,
     platform: "macos",
     modules: {
       "sigo-native": {
-        "SigoShell.dispatch": (intent: string) => {
-          if (intent.includes("navigatePaneSearch")) steps.push(intent);
+        "SigoShell.dispatch": (intent: ShellCommand) => {
+          if (intent.type === "navigatePaneSearch") steps.push(intent);
           return null;
         },
       },
     },
   });
-  const next = '{"type":"navigatePaneSearch","direction":1,"paneId":"p1"}';
-  const previous = '{"type":"navigatePaneSearch","direction":-1,"paneId":"p1"}';
+  const next = { type: "navigatePaneSearch", direction: 1, paneId: "p1" };
+  const previous = { type: "navigatePaneSearch", direction: -1, paneId: "p1" };
   const press = async (key: string) => {
     steps.length = 0;
     await app.keyboard.press(key);

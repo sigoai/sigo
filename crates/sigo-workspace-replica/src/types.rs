@@ -1,9 +1,12 @@
 //! Canonical Workspace replica domain types matching `@sigo/tasks/contract` and
 //! `@sigo/workspaces/contract`.
 
+use crate::short_id::DocumentShortId;
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
+use sigo_types::id::ReceiptId;
+use sigo_types::id::{DocumentId, ProjectId, TaskCommentId, TaskId, TaskStatusId};
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
@@ -30,18 +33,28 @@ pub const WORKSPACE_MUTATION_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub struct WorkspaceReplicaScope {
     pub service: String,
     pub account_id: AccountId,
-    pub receipt_id: Option<String>,
+    pub receipt_id: Option<ReceiptId>,
 }
 
 impl WorkspaceReplicaScope {
-    pub fn scope_key(&self) -> String {
-        workspace_scope_key(&self.service, self.account_id.as_str())
+    pub fn scope_key(&self) -> WorkspaceScopeKey {
+        workspace_scope_key(&self.service, &self.account_id)
+    }
+}
+
+/// A composite key serialized exactly as the service and account tuple on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WorkspaceScopeKey(String);
+
+impl rusqlite::ToSql for WorkspaceScopeKey {
+    fn to_sql(&self, assign: rusqlite::types::Assign<'_>) -> rusqlite::Result<()> {
+        self.0.to_sql(assign)
     }
 }
 
 /// Canonical SQLite scope key matching `crates/sigo-cli/src/completion.rs` and TS `workspaceScopeKey`.
-pub fn workspace_scope_key(service: &str, account_id: &str) -> String {
-    serde_json::json!([service, account_id]).to_string()
+pub fn workspace_scope_key(service: &str, account_id: &AccountId) -> WorkspaceScopeKey {
+    WorkspaceScopeKey(serde_json::json!([service, account_id]).to_string())
 }
 
 pub fn is_replica_collection(collection: &str) -> bool {
@@ -263,7 +276,7 @@ impl TaskStatusRole {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskStatusRow {
-    pub id: String,
+    pub id: TaskStatusId,
     pub name: String,
     #[serde(default)]
     pub name_key: String,
@@ -276,7 +289,7 @@ pub struct TaskStatusRow {
     #[serde(default)]
     pub roles: Vec<TaskStatusRole>,
     #[serde(default)]
-    pub merged_into_id: Option<String>,
+    pub merged_into_id: Option<TaskStatusId>,
     #[serde(default)]
     pub deleted_at: Option<i64>,
     #[serde(default)]
@@ -289,10 +302,14 @@ pub struct TaskStatusRow {
     pub updated_at: i64,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "Built-in statuses have fixed, valid nonempty IDs"
+)]
 pub fn default_task_statuses() -> Vec<TaskStatusRow> {
     vec![
         TaskStatusRow {
-            id: "status_backlog".to_owned(),
+            id: "status_backlog".parse().expect("valid built-in status ID"),
             name: "Backlog".to_owned(),
             name_key: "backlog".to_owned(),
             description: String::new(),
@@ -308,7 +325,7 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_planned".to_owned(),
+            id: "status_planned".parse().expect("valid built-in status ID"),
             name: "Planned".to_owned(),
             name_key: "planned".to_owned(),
             description: String::new(),
@@ -324,7 +341,9 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_in_progress".to_owned(),
+            id: "status_in_progress"
+                .parse()
+                .expect("valid built-in status ID"),
             name: "In progress".to_owned(),
             name_key: "in progress".to_owned(),
             description: String::new(),
@@ -340,7 +359,9 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_in_review".to_owned(),
+            id: "status_in_review"
+                .parse()
+                .expect("valid built-in status ID"),
             name: "In review".to_owned(),
             name_key: "in review".to_owned(),
             description: String::new(),
@@ -356,7 +377,9 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_changes_requested".to_owned(),
+            id: "status_changes_requested"
+                .parse()
+                .expect("valid built-in status ID"),
             name: "Changes requested".to_owned(),
             name_key: "changes requested".to_owned(),
             description: String::new(),
@@ -372,7 +395,7 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_accepted".to_owned(),
+            id: "status_accepted".parse().expect("valid built-in status ID"),
             name: "Accepted".to_owned(),
             name_key: "accepted".to_owned(),
             description: String::new(),
@@ -388,7 +411,7 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_canceled".to_owned(),
+            id: "status_canceled".parse().expect("valid built-in status ID"),
             name: "Canceled".to_owned(),
             name_key: "canceled".to_owned(),
             description: String::new(),
@@ -404,7 +427,9 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             updated_at: 0,
         },
         TaskStatusRow {
-            id: "status_duplicate".to_owned(),
+            id: "status_duplicate"
+                .parse()
+                .expect("valid built-in status ID"),
             name: "Duplicate".to_owned(),
             name_key: "duplicate".to_owned(),
             description: String::new(),
@@ -424,11 +449,11 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
 
 /// Follows `merged_into_id` from a stored status reference to a live, non-merged status.
 pub fn resolve_task_status<'a>(
-    status_id: &str,
+    status_id: &TaskStatusId,
     statuses: &'a [TaskStatusRow],
 ) -> Option<&'a TaskStatusRow> {
     let mut visited = std::collections::HashSet::new();
-    let mut current = statuses.iter().find(|status| status.id == status_id)?;
+    let mut current = statuses.iter().find(|status| &status.id == status_id)?;
     loop {
         if !visited.insert(current.id.as_str()) {
             return None;
@@ -436,8 +461,8 @@ pub fn resolve_task_status<'a>(
         if current.deleted_at.is_none() && current.merged_into_id.is_none() {
             return Some(current);
         }
-        let next_id = current.merged_into_id.as_deref()?;
-        current = statuses.iter().find(|status| status.id == next_id)?;
+        let next_id = current.merged_into_id.as_ref()?;
+        current = statuses.iter().find(|status| &status.id == next_id)?;
     }
 }
 
@@ -516,7 +541,7 @@ pub fn find_task_status_by_name<'a>(
     }
     if let Some(status) = statuses
         .iter()
-        .find(|status| status.id.eq_ignore_ascii_case(trimmed))
+        .find(|status| status.id.as_str().eq_ignore_ascii_case(trimmed))
         && let Some(resolved) = resolve_task_status(&status.id, statuses)
     {
         return Some(resolved);
@@ -725,18 +750,18 @@ pub fn suggest_task_statuses<'a>(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRow {
-    pub id: String,
+    pub id: TaskId,
     pub number: Option<i64>,
     pub identifier: Option<String>,
     pub title: String,
-    pub status_id: String,
+    pub status_id: TaskStatusId,
     pub priority: TaskPriority,
-    pub owner_id: Option<String>,
+    pub owner_id: Option<AccountId>,
     pub due_date: Option<String>,
     pub description_markdown: String,
     pub description_source: String,
-    pub project_id: Option<String>,
-    pub parent_task_id: Option<String>,
+    pub project_id: Option<ProjectId>,
+    pub parent_task_id: Option<TaskId>,
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
     #[serde(default)]
@@ -745,24 +770,24 @@ pub struct TaskRow {
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
-    pub deleted_by: Option<String>,
+    pub deleted_by: Option<AccountId>,
 }
 
 /// Task row emitted by `task list` (omits `descriptionMarkdown`, matching `replicaTaskListRowSchema`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskListRow {
-    pub id: String,
+    pub id: TaskId,
     pub number: Option<i64>,
     pub identifier: Option<String>,
     pub title: String,
-    pub status_id: String,
+    pub status_id: TaskStatusId,
     pub priority: TaskPriority,
-    pub owner_id: Option<String>,
+    pub owner_id: Option<AccountId>,
     pub due_date: Option<String>,
     pub description_source: String,
-    pub project_id: Option<String>,
-    pub parent_task_id: Option<String>,
+    pub project_id: Option<ProjectId>,
+    pub parent_task_id: Option<TaskId>,
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
     #[serde(default)]
@@ -771,7 +796,7 @@ pub struct TaskListRow {
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
-    pub deleted_by: Option<String>,
+    pub deleted_by: Option<AccountId>,
 }
 
 impl From<TaskRow> for TaskListRow {
@@ -803,17 +828,17 @@ impl From<TaskRow> for TaskListRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskComment {
-    pub id: String,
-    pub task_id: String,
+    pub id: TaskCommentId,
+    pub task_id: TaskId,
     pub body: String,
-    pub author_id: String,
+    pub author_id: AccountId,
     pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskProjectContext {
-    pub id: String,
+    pub id: ProjectId,
     pub brief_markdown: String,
     pub default_repository: Option<String>,
 }
@@ -821,7 +846,7 @@ pub struct TaskProjectContext {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredProjectProjection {
-    pub id: String,
+    pub id: ProjectId,
     #[serde(default)]
     pub brief_markdown: String,
     #[serde(default)]
@@ -846,29 +871,29 @@ impl StoredProjectProjection {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocumentListItem {
-    pub id: String,
-    pub short_id: String,
-    pub parent_id: Option<String>,
+    pub id: DocumentId,
+    pub short_id: DocumentShortId,
+    pub parent_id: Option<DocumentId>,
     pub sort_key: String,
     #[serde(default)]
-    pub project_id: Option<String>,
+    pub project_id: Option<ProjectId>,
     pub title: String,
     #[serde(default)]
     pub icon: Option<String>,
     #[serde(default)]
-    pub created_by: Option<String>,
+    pub created_by: Option<AccountId>,
     #[serde(default)]
-    pub last_edited_by: Option<String>,
+    pub last_edited_by: Option<AccountId>,
     #[serde(default)]
     pub last_edited_at: Option<i64>,
     #[serde(default)]
     pub deleted_at: Option<i64>,
     #[serde(default)]
-    pub deleted_by: Option<String>,
+    pub deleted_by: Option<AccountId>,
     #[serde(default)]
     pub deleted_by_name: Option<String>,
     #[serde(default)]
-    pub delete_root_id: Option<String>,
+    pub delete_root_id: Option<DocumentId>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -891,29 +916,29 @@ impl WorkspaceDocumentListItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocument {
-    pub id: String,
-    pub short_id: String,
-    pub parent_id: Option<String>,
+    pub id: DocumentId,
+    pub short_id: DocumentShortId,
+    pub parent_id: Option<DocumentId>,
     pub sort_key: String,
     #[serde(default)]
-    pub project_id: Option<String>,
+    pub project_id: Option<ProjectId>,
     pub title: String,
     #[serde(default)]
     pub icon: Option<String>,
     #[serde(default)]
-    pub created_by: Option<String>,
+    pub created_by: Option<AccountId>,
     #[serde(default)]
-    pub last_edited_by: Option<String>,
+    pub last_edited_by: Option<AccountId>,
     #[serde(default)]
     pub last_edited_at: Option<i64>,
     #[serde(default)]
     pub deleted_at: Option<i64>,
     #[serde(default)]
-    pub deleted_by: Option<String>,
+    pub deleted_by: Option<AccountId>,
     #[serde(default)]
     pub deleted_by_name: Option<String>,
     #[serde(default)]
-    pub delete_root_id: Option<String>,
+    pub delete_root_id: Option<DocumentId>,
     pub created_at: i64,
     pub updated_at: i64,
     pub markdown: String,

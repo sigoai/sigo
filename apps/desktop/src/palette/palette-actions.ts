@@ -28,7 +28,7 @@ import type {
 /** Goes to the terminal of a row, on the core that has it: two cores can number them the same. */
 export function focusTerminalIntent({ environmentId, coreId, targetId }: PaletteResultRowVm) {
   return {
-    type: "focusTerminal",
+    type: "focusTerminal" as const,
     terminalId: targetId,
     ...(coreId !== null && { target: { environmentId, coreId } }),
   };
@@ -46,13 +46,11 @@ export function executePaletteRowActivation(params: {
 
   if (row.itemKind === "space") {
     const { environmentId, coreId, targetId } = row;
-    void SigoLayout.dispatch(
-      JSON.stringify({
-        type: "selectSpace",
-        spaceId: targetId,
-        ...(coreId !== null && { target: { environmentId, coreId } }),
-      }),
-    ).catch((error: unknown) => {
+    void SigoLayout.dispatch({
+      type: "selectSpace",
+      spaceId: targetId,
+      ...(coreId !== null && { target: { environmentId, coreId } }),
+    }).catch((error: unknown) => {
       toast({
         title: `Could not open ${row.fullTitle}`,
         description: error instanceof Error ? error.message : "Check its Computer and try again.",
@@ -74,22 +72,24 @@ export function executePaletteRowActivation(params: {
     return;
   }
   if (row.itemKind === "tab") {
-    void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: row.targetId }));
+    void SigoLayout.dispatch({ type: "selectTab", tabId: row.targetId });
     void SigoShortcuts.closePalette();
     return;
   }
   if (row.itemKind === "terminal" || row.itemKind === "inbox") {
     if (alternate) {
-      void SigoLayout.dispatch(
-        JSON.stringify({ type: "splitPane", direction: "right", terminal: row.targetId }),
-      ).catch(() => {
+      void SigoLayout.dispatch({
+        type: "splitPane",
+        direction: "right",
+        terminal: row.targetId,
+      }).catch(() => {
         toast({
           title: "Could not open the terminal beside this pane. Open it on its own instead.",
           tone: "danger",
         });
       });
     } else {
-      void SigoLayout.dispatch(JSON.stringify(focusTerminalIntent(row)));
+      void SigoLayout.dispatch(focusTerminalIntent(row));
     }
     void SigoShortcuts.closePalette();
     return;

@@ -1,5 +1,6 @@
 //! What a failed call does to the Secure channel that it shares with attached terminals.
 
+use sigo_types::BoxFuture;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,9 +9,7 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS;
-use sigo_protocol::environment::v1::{
-    GetRemoteStatusResponse, ListTargetAgentsRequest, PeerEnvironmentTargetServiceClient,
-};
+use sigo_protocol::environment::v1::{ListTargetAgentsRequest, PeerEnvironmentTargetServiceClient};
 use sigo_rpc::{
     RpcCallOptions, RpcError, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
 };
@@ -28,16 +27,16 @@ use crate::ports::{LinkedEnvironment, PeerIdentityPort};
 struct NoIdentity;
 
 impl PeerIdentityPort for NoIdentity {
-    fn linked_environment(&self) -> Option<LinkedEnvironment> {
-        None
+    fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        Box::pin(async move { None })
     }
 
-    fn environment_public_key_b64u(&self) -> Option<String> {
-        None
+    fn environment_public_key_b64u(&self) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move { None })
     }
 
-    fn local_environment_id(&self) -> String {
-        "env-local".to_owned()
+    fn local_environment_id(&self) -> BoxFuture<'_, sigo_types::id::EnvironmentId> {
+        Box::pin(async move { "env-local".parse().unwrap() })
     }
 }
 
@@ -98,10 +97,10 @@ async fn attach(answer: Option<Trailer>) -> Attached {
     let pool = PeerEnvironmentPool::start(&config, Arc::new(NoIdentity));
     let scope: PeerScopeKey = (
         "https://service.test".to_owned(),
-        "account".to_owned(),
+        "account".parse().unwrap(),
         1,
         "source-generation".to_owned(),
-        "env-remote".to_owned(),
+        "env-remote".parse().unwrap(),
         "target-generation".to_owned(),
         "target-key".to_owned(),
     );
@@ -122,8 +121,8 @@ async fn attach(answer: Option<Trailer>) -> Attached {
         ready: ReadyRemotePeer {
             scope,
             peer,
-            status: GetRemoteStatusResponse::default(),
-            source_id: "env-local".to_owned(),
+            status: crate::model::RemoteStatus::default(),
+            source_id: "env-local".parse().unwrap(),
             source_generation: "source-generation".to_owned(),
             target_generation: "target-generation".to_owned(),
         },

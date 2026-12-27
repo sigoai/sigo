@@ -4,12 +4,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 use herdr_client::labels::SIGO_PROMPT_LABEL;
 use herdr_client::tab_label::{is_unnamed_session, shown_title};
 use sigo_conversations::{CLAUDE_CODE_APP, TerminalFacts, claude_first_prompt};
 use sigo_inbox::{AgentProjectionManager, TerminalReference};
-use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use crate::streams::TerminalStreamManager;
@@ -22,11 +22,11 @@ pub(crate) fn spawn(
     agents: AgentProjectionManager,
     streams: TerminalStreamManager,
     claude_home: PathBuf,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 ) {
     tasks.spawn(async move {
         tokio::select! {
-            _ = shutdown.wait_for(|stop| *stop) => {}
+            () = shutdown.cancelled() => {}
             () = keep_prompts(&agents, &streams, &claude_home) => {}
         }
     });
@@ -67,7 +67,7 @@ async fn keep_prompt(
     reference: &TerminalReference,
 ) {
     // Only this computer's own sessions: the files of another machine are not here.
-    let Some((_, session)) = streams.find_core_session(reference.core_id.as_str()).await else {
+    let Some((_, session)) = streams.find_core_session(&reference.core_id).await else {
         return;
     };
     let address = reference.address.as_str();
@@ -79,11 +79,7 @@ async fn keep_prompt(
     }
     let pid = TerminalFacts::from_local_terminal(&terminal, false).pid;
     let home = claude_home.to_path_buf();
-    let prompt = tokio::task::spawn_blocking(move || claude_first_prompt(&home, pid))
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let prompt = claude_first_prompt(&home, pid).await.unwrap_or_default();
     let current = terminal
         .labels
         .get(SIGO_PROMPT_LABEL)
@@ -102,11 +98,11 @@ async fn keep_prompt(
 mod tests {
     use std::process::Command;
 
-    use sigo_host_core::ensure_private_socket_dir;
+    use sigo_host_state::ensure_private_socket_dir;
     use sigo_protocol::environment::v1::CoreSourceKind;
 
     use super::*;
-    use crate::core_probe::CoreConfig;
+    use sigo_environment::CoreConfig;
 
     /// Stands in for Claude Code in a session that it has not named.
     const AGENT: &str = r#"
@@ -177,16 +173,19 @@ time.sleep(600)
             },
         );
         let tasks = TaskTracker::new();
-        let (stop, shutdown) = watch::channel(false);
+        let stop = CancellationToken::new();
+        let shutdown = stop.clone();
         let agents = crate::inbox_wiring::wire_inbox_default(
-            streams.local_environment_id(),
+            streams.local_environment_id().await,
+            "This computer".to_owned(),
             &root.join("state"),
             &streams,
-            sigo_host_core::SupervisionRegistry::new(),
+            sigo_host_state::SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             crate::access_ports::daemon_access(root.join("state")),
             shutdown.clone(),
             tasks.clone(),
+            None,
         )
         .agents;
         agents.spawn(shutdown.clone());
@@ -206,7 +205,7 @@ time.sleep(600)
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        stop.send_replace(true);
+        stop.cancel();
         run(&["server", "stop"]);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(title, "What changed?");

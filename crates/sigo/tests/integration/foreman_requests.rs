@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sigo_host_core::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AnswerAgentRequestResponse,
     AttemptRequest, CorrectAgentAnswerRequest, CorrectAgentAnswerResponse, LocalTask,
@@ -29,7 +29,7 @@ fn judges(reply: Reply, option: u32) -> Reply {
 
 /// The Task and its newest request, once that is in `state`.
 async fn request(
-    local: &LocalDaemonClient,
+    local: &CliDaemonClient,
     bot: &str,
     state: AgentRequestState,
 ) -> (LocalTask, AttemptRequest) {
@@ -44,7 +44,7 @@ async fn request(
 }
 
 async fn owner_picks(
-    local: &LocalDaemonClient,
+    local: &CliDaemonClient,
     task: LocalTask,
     request: AttemptRequest,
     option: u32,

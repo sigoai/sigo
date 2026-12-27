@@ -3,9 +3,8 @@
 //! A rule that Sigo made looks at what a command does, so a test or a file with `login` in its name
 //! is no sign-in. A rule the owner wrote looks at every word of the request.
 
-use sigo_protocol::bots::v1::BotGuardrailRule;
-
 use super::shell::{Words, commands};
+use crate::records::BotGuardrailRule;
 
 /// A Request in the words that rules look at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,7 +32,7 @@ pub(super) fn hit<'a>(
                 let texts = std::iter::once(&request.command)
                     .chain(&request.files)
                     .chain(&request.prose);
-                contains_pattern(&rule.pattern, texts)
+                contains_pattern(rule.pattern.as_deref().unwrap_or_default(), texts)
             }
         }
     })

@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use serde::Deserialize;
 use serde_json::Value;
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, TaskId};
 
 use super::state::{fence_up_to, totals};
 use super::tools::{Foreman, ForemanError, parse};
@@ -26,8 +26,8 @@ const SHORT_OUTPUT: usize = 700;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Read {
-    task_id: String,
-    attempt_id: String,
+    task_id: TaskId,
+    attempt_id: AttemptId,
     file: Option<String>,
     command: Option<String>,
 }
@@ -39,51 +39,42 @@ pub(crate) async fn read_result(
     args: &Value,
 ) -> Result<String, ForemanError> {
     let read: Read = parse(args)?;
-    let (work, bot, task, id) = (
-        work.clone(),
-        bot.clone(),
-        read.task_id,
-        read.attempt_id.clone(),
-    );
-    let file = read.file.clone();
-    let (items, evidence, kept) = tokio::task::spawn_blocking(move || {
-        let foreman = Foreman {
-            work: &work,
-            bot: &bot,
-            call: "",
-        };
-        let task = foreman.own(&task)?;
-        let attempt = AttemptId::new(id);
-        let attempts = &work.attempts;
-        let found = attempts.snapshot(|conn| {
+    let foreman = Foreman {
+        work,
+        bot,
+        call: "",
+    };
+    let task = foreman.own(&read.task_id).await?;
+    let attempt = read.attempt_id;
+    let (id, file) = (attempt.clone(), read.file.clone());
+    let attempts = &work.attempts;
+    let found = attempts.snapshot({
+        let task = task.clone();
+        move |attempts, conn| {
             let (state, _) = attempts.read_in(conn, &task)?;
-            match state.attempt(&attempt) {
-                Some(_) => {
-                    let kept = file
-                        .as_deref()
-                        .map(|file| Attempts::kept_patch_in(conn, &attempt, file));
-                    let evidence = Attempts::evidence_in(conn, &attempt)?;
-                    Ok(evidence.zip(Some(kept.transpose()?.flatten())))
-                }
-                None => Ok(None),
+            if state.attempt(&id).is_none() {
+                return Ok(None);
             }
-        })?;
-        let (evidence, kept) =
-            found.ok_or_else(|| ForemanError::NoResult(attempt.as_str().to_owned()))?;
-        let asked = attempts.requirements_of(&task, &attempt)?;
-        let items = asked.description.checklist();
-        let items: Vec<String> = items.into_iter().map(ToOwned::to_owned).collect();
-        Ok::<_, ForemanError>((items, evidence, kept))
-    })
-    .await
-    .map_err(crate::attempts::AttemptsError::from)??;
+            let kept = file
+                .as_deref()
+                .map(|file| Attempts::kept_patch_in(conn, &id, file));
+            let evidence = Attempts::evidence_in(conn, &id)?;
+            Ok(evidence.zip(Some(kept.transpose()?.flatten())))
+        }
+    });
+    let (evidence, kept) = found
+        .await?
+        .ok_or_else(|| ForemanError::NoResult(attempt.as_str().to_owned()))?;
+    let asked = attempts.requirements_of(&task, &attempt).await?;
+    let items = asked.description.checklist();
+    let items: Vec<String> = items.into_iter().map(ToOwned::to_owned).collect();
     let text = match (&read.file, &read.command) {
         (Some(_), _) if kept.is_some() => kept.unwrap_or_default(),
         (Some(file), _) => change(&evidence, file).await,
         (None, Some(command)) => output(&evidence, command),
         (None, None) => overview(&items, &evidence),
     };
-    let source = format!("sigo:result/{}", read.attempt_id);
+    let source = format!("sigo:result/{}", attempt.as_str());
     Ok(fence_up_to(&text, &source, MAX_BYTES, MAX_LINES))
 }
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_bots::{AttemptId, AttemptInput, Attempts, BotCommand, BotsStore, EventId, WorkDirectory};
-use sigo_host_core::LocalDaemonClient;
+use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
     ListLocalTasksRequest, ListLocalTasksResponse, SendBotMessageRequest, SendBotMessageResponse,
@@ -116,7 +116,7 @@ fn the_daemon_reads_and_answers_what_the_fake_agent_asks() {
             ]);
             let daemon = bench.start_daemon(Path::new(SIGO));
             let state_dir = bench.state_dir();
-            let local = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5));
+            let local = CliDaemonClient::connect(&state_dir, Duration::from_secs(5));
             let local = local.await.unwrap();
             let client = local.rpc();
             let address = bench.start_agent_by_hand(&bench.repo("app"), "Resize it");
@@ -164,7 +164,7 @@ fn the_runtime_finds_the_fake_brain() {
         bench.brain_replies(&Reply::when("Are you there?").say("Always."));
         let daemon = bench.start_daemon(Path::new(SIGO));
         let state_dir = bench.state_dir();
-        let local = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5));
+        let local = CliDaemonClient::connect(&state_dir, Duration::from_secs(5));
         let local = local.await.unwrap();
         let bot_id = setup_bot_with_codex(&local).await;
         let message = SendBotMessageRequest {
@@ -206,9 +206,9 @@ fn the_runtime_finds_the_fake_brain() {
 }
 
 /// Gives the Bot a Local Task and dispatches it, while no Runtime runs.
-fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
-    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
-    let tasks = LocalTasks::open(store.sqlite()).unwrap();
+async fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
+    let store = BotsStore::open_in_state_dir(state_dir).await.unwrap();
+    let tasks = LocalTasks::open(store.sqlite()).await.unwrap();
     let attempts = Attempts::new(
         store.sqlite().clone(),
         Arc::new(tasks),
@@ -225,6 +225,7 @@ fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
         .take_on(bot, &task, move |conn, now| {
             Ok(tasks.create(conn, &new, now)?)
         })
+        .await
         .unwrap();
     let dispatch = AttemptInput::Bot(BotCommand::Dispatch {
         attempt: AttemptId::new("a1"),
@@ -234,8 +235,9 @@ fn dispatch(state_dir: &Path, bot: &BotId, repository: &Path) {
     });
     attempts
         .apply(&task, EventId::new("dispatch"), dispatch)
+        .await
         .unwrap();
-    store.close();
+    store.close().await;
 }
 
 async fn list_tasks(client: &RpcClient, bot: &BotId) -> ListLocalTasksResponse {
@@ -258,7 +260,7 @@ fn an_agent_reports_with_the_command_it_was_given() {
             let sigo = Path::new(SIGO);
             let state_dir = bench.state_dir();
             let daemon = bench.start_daemon(sigo);
-            let local = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5));
+            let local = CliDaemonClient::connect(&state_dir, Duration::from_secs(5));
             let local = local.await.unwrap();
             let create = CreateBotRequest {
                 name: "Foreman".to_owned(),
@@ -283,10 +285,10 @@ fn an_agent_reports_with_the_command_it_was_given() {
                 Step::report_gave_up("Second thoughts"),
                 Step::Stop,
             ]);
-            dispatch(&state_dir, &bot, &bench.repo("app"));
+            dispatch(&state_dir, &bot, &bench.repo("app")).await;
             // The call only starts the Runtime. The stored effect then starts the agent.
             let daemon = bench.start_daemon(sigo);
-            let local = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5));
+            let local = CliDaemonClient::connect(&state_dir, Duration::from_secs(5));
             let local = local.await.unwrap();
             list_tasks(local.rpc(), &bot).await;
 
@@ -308,16 +310,17 @@ fn an_agent_reports_with_the_command_it_was_given() {
             local.close();
             daemon.stop();
 
-            let store = BotsStore::open_in_state_dir(&state_dir).unwrap();
+            let store = BotsStore::open_in_state_dir(&state_dir).await.unwrap();
             let kept: String = store
                 .sqlite()
-                .read(|conn| {
+                .read_async(|conn| {
                     Ok(
                         conn.query_row("SELECT summary FROM bot_delivery_evidence", [], |row| {
                             row.get(0)
                         })?,
                     )
                 })
+                .await
                 .unwrap();
             assert_eq!(kept, summary);
         },

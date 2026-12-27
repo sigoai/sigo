@@ -3,13 +3,10 @@
 //! An answer counts only when the agent has it. Nothing is pressed a second time without somebody
 //! deciding it again, and what a person types is never replaced.
 
-use std::pin::Pin;
 use std::sync::Arc;
 
-use sigo_protocol::chat::v1::{
-    ChatQuestionAnswer, ChatRefusal, ChatRefusalCode, ChatRequest, ChatStatus, chat_status::Phase,
-};
-use sigo_protocol::runtime::v1::AttemptTerminal;
+use sigo_types::BoxFuture;
+use sigo_types::id::ChatRequestId;
 
 use super::intake::is_same_request;
 use super::record::{Asked, Record, Records};
@@ -18,8 +15,10 @@ use crate::attempt_machine::{
     SystemEvent,
 };
 use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
-use crate::foreman::terminals::reach;
-use crate::foreman::{AttemptTerminalsPort, TerminalCallError};
+use crate::foreman::{
+    AgentPhase, AgentRefusal, AgentStatus, AttemptTerminalsPort, BotsTerminal, RefusalCode,
+    RequestAnswer, ShownRequest, TerminalCallError,
+};
 use crate::local_tasks::LocalTaskWork;
 use crate::store::BotStore;
 
@@ -36,10 +35,7 @@ pub(crate) struct AnswerSender {
 }
 
 impl AttemptExecutor for AnswerSender {
-    fn carry_out<'a>(
-        &'a self,
-        effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>> {
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome> {
         match (&effect.effect, &self.terminals) {
             (
                 AttemptEffect::AllowReport { .. }
@@ -59,11 +55,13 @@ impl AttemptExecutor for AnswerSender {
         }
     }
 
-    fn takes(&self, effect: &PendingEffect) -> bool {
+    fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
         match &effect.effect {
             AttemptEffect::AllowReport { .. }
             | AttemptEffect::SendReply { .. }
-            | AttemptEffect::SendGuardrailDecision { .. } => self.terminals.is_some(),
+            | AttemptEffect::SendGuardrailDecision { .. } => {
+                Box::pin(async { self.terminals.is_some() })
+            }
             _ => self.next.takes(effect),
         }
     }
@@ -156,16 +154,18 @@ impl AnswerSender {
         effect: &PendingEffect,
         attempt: &AttemptId,
         request: &RequestId,
-    ) -> Result<Option<(AttemptTerminal, Option<Record>)>, AttemptsError> {
-        let (work, bots) = (self.work.clone(), self.bots.clone());
+    ) -> Result<Option<(BotsTerminal, Option<Record>)>, AttemptsError> {
+        let bot_name = self
+            .bots
+            .get_bot(&effect.bot)
+            .await?
+            .map_or_else(String::new, |it| it.name);
         let (task, bot) = (effect.task.clone(), effect.bot.clone());
         let (attempt, request) = (attempt.clone(), request.clone());
-        tokio::task::spawn_blocking(move || {
-            let bot_name = bots
-                .get_bot(bot.as_str())?
-                .map_or_else(String::new, |it| it.name);
-            work.attempts.snapshot(|conn| {
-                let (state, _) = work.attempts.read_in(conn, &task)?;
+        self.work
+            .attempts
+            .snapshot(move |attempts, conn| {
+                let (state, _) = attempts.read_in(conn, &task)?;
                 // One that was taken back is not the Bot's to type in any more.
                 let Some(attempt) = state
                     .attempt(&attempt)
@@ -173,19 +173,18 @@ impl AnswerSender {
                 else {
                     return Ok(None);
                 };
-                let terminal = reach(&bot, &bot_name, &attempt.terminal);
+                let terminal = BotsTerminal::new(&bot, &bot_name, &attempt.terminal);
                 let record = Records { conn, task: &task }.find(&request)?;
                 Ok(Some((terminal, record)))
             })
-        })
-        .await?
+            .await
     }
 }
 
 pub(in crate::foreman) fn may_have_arrived(why: &TerminalCallError) -> bool {
     match why {
         TerminalCallError::Unknown => true,
-        TerminalCallError::Refused(refusal) => refusal.code() == ChatRefusalCode::NotConfirmed,
+        TerminalCallError::Refused(refusal) => refusal.code == RefusalCode::NotConfirmed,
         TerminalCallError::Gone
         | TerminalCallError::Unavailable(_)
         | TerminalCallError::Unreadable(_) => false,
@@ -194,31 +193,31 @@ pub(in crate::foreman) fn may_have_arrived(why: &TerminalCallError) -> bool {
 
 /// What the terminal says about one Request.
 enum Look<'a> {
-    Asks(&'a ChatRequest),
+    Asks(&'a ShownRequest),
     /// The last answer from Sigo was to this Request, and this device gave it.
     Answered(&'a str),
     AsksNothingOfThis,
     Unknown,
 }
 
-fn look<'a>(status: &'a ChatStatus, chat_id: &str) -> Look<'a> {
+fn look<'a>(status: &'a AgentStatus, chat_id: &ChatRequestId) -> Look<'a> {
     let asks = match &status.phase {
-        Some(Phase::Unavailable(_)) | None => return Look::Unknown,
-        Some(Phase::Asking(asking)) => asking.request.as_ref(),
-        Some(_) => None,
+        AgentPhase::Unavailable { .. } | AgentPhase::Unknown => return Look::Unknown,
+        AgentPhase::Asking(request) => Some(request),
+        _ => None,
     };
-    if let Some(request) = asks.filter(|request| request.id == chat_id) {
+    if let Some(request) = asks.filter(|request| request.request == *chat_id) {
         return Look::Asks(request);
     }
     match &status.answered {
-        Some(answered) if answered.request_id == chat_id => Look::Answered(&answered.device),
+        Some(answered) if answered.request == *chat_id => Look::Answered(&answered.device),
         _ => Look::AsksNothingOfThis,
     }
 }
 
 async fn answer(
     terminals: &dyn AttemptTerminalsPort,
-    terminal: AttemptTerminal,
+    terminal: BotsTerminal,
     record: &Record,
     press: &Press<'_>,
 ) -> Pressed {
@@ -253,7 +252,7 @@ async fn answer(
         Ok(()) => return Pressed::Sent,
         Err(refused) => refused,
     };
-    tracing::warn!(attempt = terminal.attempt_id, %refused, "An agent did not take an answer");
+    tracing::warn!(attempt = ?terminal.terminal, %refused, "An agent did not take an answer");
     match &refused {
         TerminalCallError::Gone
         | TerminalCallError::Unavailable(_)
@@ -280,29 +279,23 @@ async fn answer(
 }
 
 /// A refusal before any key was pressed.
-fn waits(refusal: &ChatRefusal) -> Option<Pressed> {
-    match refusal.code() {
-        ChatRefusalCode::Stale => Some(Pressed::Gone),
+const fn waits(refusal: &AgentRefusal) -> Option<Pressed> {
+    match refusal.code {
+        RefusalCode::Stale => Some(Pressed::Gone),
         // A person is typing, or something else types for one.
-        ChatRefusalCode::Draft | ChatRefusalCode::Busy => Some(Pressed::NotYet),
-        ChatRefusalCode::Forbidden => Some(Pressed::Failed),
-        ChatRefusalCode::NotSent | ChatRefusalCode::NotConfirmed | ChatRefusalCode::Unspecified => {
-            None
-        }
+        RefusalCode::Draft | RefusalCode::Busy => Some(Pressed::NotYet),
+        RefusalCode::Forbidden => Some(Pressed::Failed),
+        RefusalCode::NotSent | RefusalCode::NotConfirmed | RefusalCode::Unspecified => None,
     }
 }
 
-/// The answer in the words of the Host daemon. `None` when there is no option for it.
-fn answers(asked: &Asked, press: &Press<'_>) -> Option<Vec<ChatQuestionAnswer>> {
+/// The answer as the dialog takes it. `None` when there is no option for it.
+fn answers(asked: &Asked, press: &Press<'_>) -> Option<Vec<RequestAnswer>> {
     let one = |options: &[usize], text: &str, at: usize| {
         let question = asked.questions.get(at)?;
-        Some(ChatQuestionAnswer {
-            question_id: question.id.clone(),
-            // Their IDs are places, counted from 1.
-            option_ids: options
-                .iter()
-                .map(|place| (place + 1).to_string())
-                .collect(),
+        Some(RequestAnswer {
+            question: question.id.clone(),
+            options: options.to_vec(),
             text: text.to_owned(),
         })
     };

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use sigo_channel::carrier::{BoxFuture, memory_carrier_pair};
+use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
@@ -17,6 +17,7 @@ use sigo_rpc::{
     RpcRequestReader, RpcResponseWriter, RpcRouter, ServiceDispatcher, Trailer,
     decode_response_frame, encode_open_header, generated,
 };
+use sigo_types::BoxFuture;
 
 pub(crate) const SERVICE: &str = "/sigo.test.v1.Test";
 pub(crate) const METHOD: &str = "/sigo.test.v1.Test/Call";

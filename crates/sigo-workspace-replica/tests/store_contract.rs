@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
 use serde_json::json;
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_store::{ensure_private_dir, open_query_only_existing};
 use sigo_types::id::AccountId;
 use sigo_types::time::{FakeClock, UnixMs};
@@ -35,7 +35,7 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 
 fn sample_workspace(id: &str, key: &str, name: &str, role: WorkspaceRole) -> Workspace {
     Workspace {
-        id: id.to_owned(),
+        id: id.parse().unwrap(),
         name: name.to_owned(),
         key: key.to_owned(),
         color: "tile-1".to_owned(),
@@ -89,19 +89,21 @@ fn status_entities() -> Vec<ReplicaEntity> {
         .collect()
 }
 
-#[test]
-fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
+#[tokio::test]
+async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
     let dir = temp_state_dir("sigo-replica-store");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
     let scope_a = WorkspaceReplicaScope {
         service: "http://127.0.0.1:4000".to_owned(),
         account_id: acct("acct-a"),
-        receipt_id: Some("receipt-a".to_owned()),
+        receipt_id: Some("receipt-a".parse().unwrap()),
     };
     let scope_b = WorkspaceReplicaScope {
         service: "http://127.0.0.1:4000".to_owned(),
         account_id: acct("acct-b"),
-        receipt_id: Some("receipt-b".to_owned()),
+        receipt_id: Some("receipt-b".parse().unwrap()),
     };
 
     assert!(
@@ -115,6 +117,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
                     WorkspaceRole::Owner
                 )]
             )
+            .await
             .unwrap()
     );
     assert!(
@@ -128,6 +131,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
                     WorkspaceRole::Owner
                 )]
             )
+            .await
             .unwrap()
     );
 
@@ -142,7 +146,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
         store
             .apply_snapshot(
                 &scope_a,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 5,
                 entries_a,
                 WorkspaceSyncMetadata {
@@ -150,6 +154,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
                     role: WorkspaceRole::Owner,
                 }
             )
+            .await
             .unwrap(),
         SyncResult::Ok
     );
@@ -165,7 +170,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
         store
             .apply_snapshot(
                 &scope_b,
-                "ws-ops",
+                &"ws-ops".parse().unwrap(),
                 2,
                 entries_b,
                 WorkspaceSyncMetadata {
@@ -173,6 +178,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
                     role: WorkspaceRole::Owner,
                 }
             )
+            .await
             .unwrap(),
         SyncResult::Ok
     );
@@ -184,13 +190,14 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
         store
             .enqueue(
                 &scope_a,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: m1,
+                    mutation_id: m1.parse().unwrap(),
                     mutation_type: CREATE_TASK_MUTATION.to_owned(),
                     payload: json!({ "id": new_task_id, "title": "Queued offline task" }),
                 }
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
@@ -199,13 +206,14 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
         store
             .enqueue(
                 &scope_a,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: m2,
+                    mutation_id: m2.parse().unwrap(),
                     mutation_type: UPDATE_TASK_MUTATION.to_owned(),
                     payload: json!({ "id": "task-1", "title": "Updated offline title" }),
                 }
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
@@ -215,19 +223,21 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
         store
             .enqueue(
                 &scope_a,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: m3,
+                    mutation_id: m3.parse().unwrap(),
                     mutation_type: COMMENT_TASK_MUTATION.to_owned(),
                     payload: json!({ "id": c1, "taskId": "task-1", "body": "Offline comment" }),
                 }
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
 
     let viewed = store
-        .read_task_view(&scope_a, "ws-pay", Some(1), None)
+        .read_task_view(&scope_a, &"ws-pay".parse().unwrap(), Some(1), None)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(viewed.task.title, "Updated offline title");
@@ -235,7 +245,13 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
     assert_eq!(viewed.comments[0].body, "Offline comment");
 
     let queued_view = store
-        .read_task_view(&scope_a, "ws-pay", None, Some(&new_task_id))
+        .read_task_view(
+            &scope_a,
+            &"ws-pay".parse().unwrap(),
+            None,
+            Some(&new_task_id.parse().unwrap()),
+        )
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(queued_view.task.title, "Queued offline task");
@@ -270,10 +286,10 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
     drop(ro_conn);
 
     // Forget scope A -> revoked receipt fence recorded, scope A scrubbed from raw bytes, scope B intact.
-    store.forget(&scope_a).unwrap();
-    assert!(store.receipt_revoked(&scope_a).unwrap());
-    assert!(!store.receipt_revoked(&scope_b).unwrap());
-    store.close();
+    store.forget(&scope_a).await.unwrap();
+    assert!(store.receipt_revoked(&scope_a).await.unwrap());
+    assert!(!store.receipt_revoked(&scope_b).await.unwrap());
+    store.close().await;
 
     let bytes = fs::read(&db_path).unwrap();
     let raw_str = String::from_utf8_lossy(&bytes);
@@ -284,10 +300,12 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writes() {
+#[tokio::test]
+async fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writes() {
     let dir = temp_state_dir("sigo-replica-concurrency");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
 
     // A separate SQLite WAL database simulating concurrent Access auth reads.
     let access_db = dir.join("access.sqlite");
@@ -316,13 +334,14 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
                 WorkspaceRole::Owner,
             )],
         )
+        .await
         .unwrap();
     let mut initial = status_entities();
     initial.push(sample_task_entity("seed-1", 1, "Initial task", "high"));
     store
         .apply_snapshot(
             &scope,
-            "ws-pay",
+            &"ws-pay".parse().unwrap(),
             1,
             initial,
             WorkspaceSyncMetadata {
@@ -330,6 +349,7 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
                 role: WorkspaceRole::Owner,
             },
         )
+        .await
         .unwrap();
 
     // Prepare a 5,000-row snapshot batch written in chunks concurrently with CLI + Access reads.
@@ -347,12 +367,12 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
     let writer_store = store.clone();
     let writer_scope = scope.clone();
     let writer_flag = Arc::clone(&writer_done);
-    let writer_handle = std::thread::spawn(move || {
+    let writer_handle = tokio::spawn(async move {
         let started = Instant::now();
         let res = writer_store
             .apply_snapshot(
                 &writer_scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 2,
                 big_batch,
                 WorkspaceSyncMetadata {
@@ -360,6 +380,7 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
                     role: WorkspaceRole::Owner,
                 },
             )
+            .await
             .unwrap();
         assert_eq!(res, SyncResult::Ok);
         writer_flag.store(true, Ordering::Release);
@@ -372,7 +393,8 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
     while !writer_done.load(Ordering::Acquire) || cli_read_us.len() < 40 {
         let t0 = Instant::now();
         let view = store
-            .read_task_view(&scope, "ws-pay", Some(1), None)
+            .read_task_view(&scope, &"ws-pay".parse().unwrap(), Some(1), None)
+            .await
             .unwrap()
             .unwrap();
         cli_read_us.push(t0.elapsed().as_micros());
@@ -397,7 +419,7 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
         }
     }
 
-    let write_ms = writer_handle.join().unwrap().as_secs_f64() * 1000.0;
+    let write_ms = writer_handle.await.unwrap().as_secs_f64() * 1000.0;
     cli_read_us.sort_unstable();
     access_read_us.sort_unstable();
     let cli_p50_ms = f64::from(u32::try_from(cli_read_us[cli_read_us.len() / 2]).unwrap()) / 1000.0;
@@ -429,20 +451,22 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
         "Access reads are slow during a batch write: p50={access_p50_ms:.2}ms"
     );
 
-    store.close();
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
+#[tokio::test]
+async fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
     use CREATE_DOCUMENT_MUTATION;
 
     let dir = temp_state_dir("sigo-replica-docs");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
     let scope = WorkspaceReplicaScope {
         service: "http://127.0.0.1:4000".to_owned(),
         account_id: acct("acct-doc"),
-        receipt_id: Some("receipt-doc".to_owned()),
+        receipt_id: Some("receipt-doc".parse().unwrap()),
     };
 
     store
@@ -455,6 +479,7 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
                 WorkspaceRole::Owner,
             )],
         )
+        .await
         .unwrap();
 
     let synced_id = Uuid::new_v4().to_string();
@@ -462,7 +487,7 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
         DOCUMENTS_COLLECTION,
         json!({
             "id": synced_id,
-            "shortId": document_short_id_from_id(&synced_id),
+            "shortId": document_short_id_from_id(&synced_id.parse().unwrap()),
             "sortKey": "aV",
             "title": "Field guide",
             "parentId": null,
@@ -479,7 +504,7 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
         store
             .apply_snapshot(
                 &scope,
-                "ws-han",
+                &"ws-han".parse().unwrap(),
                 3,
                 vec![synced_doc],
                 WorkspaceSyncMetadata {
@@ -487,6 +512,7 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
                     role: WorkspaceRole::Owner,
                 }
             )
+            .await
             .unwrap(),
         SyncResult::Ok
     );
@@ -498,9 +524,9 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
         store
             .enqueue(
                 &scope,
-                "ws-han",
+                &"ws-han".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id,
+                    mutation_id: mutation_id.parse().unwrap(),
                     mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
                     payload: json!({
                         "id": offline_id,
@@ -509,31 +535,52 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
                     }),
                 }
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
 
     // List returns both synced and queued documents without markdown bodies.
-    let list = store.read_document_list(&scope, "ws-han").unwrap().unwrap();
+    let list = store
+        .read_document_list(&scope, &"ws-han".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(list.documents.len(), 2);
     let offline_item = list
         .documents
         .iter()
-        .find(|d| d.id == offline_id)
+        .find(|d| d.id.as_str() == offline_id)
         .expect("offline document visible in list");
     assert_eq!(offline_item.title, "Offline draft");
-    assert_eq!(offline_item.parent_id.as_deref(), Some(synced_id.as_str()));
+    assert_eq!(
+        offline_item
+            .parent_id
+            .as_ref()
+            .map(sigo_types::id::DocumentId::as_str),
+        Some(synced_id.as_str())
+    );
 
     // View returns empty content locally (metadata-only replica, ADR-0069; live content is fetched online).
     let synced_view = store
-        .read_document_view(&scope, "ws-han", &synced_id)
+        .read_document_view(
+            &scope,
+            &"ws-han".parse().unwrap(),
+            &synced_id.parse().unwrap(),
+        )
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(synced_view.document.title, "Field guide");
     assert_eq!(synced_view.document.markdown, "");
 
     let offline_view = store
-        .read_document_view(&scope, "ws-han", &offline_id)
+        .read_document_view(
+            &scope,
+            &"ws-han".parse().unwrap(),
+            &offline_id.parse().unwrap(),
+        )
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(offline_view.document.title, "Offline draft");
@@ -541,25 +588,32 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
 
     // Unknown document returns DocumentNotFound.
     let missing = store
-        .read_document_view(&scope, "ws-han", &Uuid::new_v4().to_string())
+        .read_document_view(
+            &scope,
+            &"ws-han".parse().unwrap(),
+            &Uuid::new_v4().to_string().parse().unwrap(),
+        )
+        .await
         .unwrap();
     assert_eq!(missing, Err(ReadContentError::DocumentNotFound));
 
-    store.close();
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn project_optimistic_lifecycle_progress_and_task_auto_start() {
+#[tokio::test]
+async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
     let dir = temp_state_dir("project-optimistic");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("open store");
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .expect("open store");
     let scope = WorkspaceReplicaScope {
         service: "https://api.sigo.test".to_owned(),
         account_id: acct("acct_1"),
-        receipt_id: Some("rcpt_1".to_owned()),
+        receipt_id: Some("rcpt_1".parse().unwrap()),
     };
     let ws = sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Owner);
-    assert!(store.save_catalog(&scope, vec![ws]).unwrap());
+    assert!(store.save_catalog(&scope, vec![ws]).await.unwrap());
 
     let synced_pid = Uuid::new_v4().to_string();
     let parent_tid = Uuid::new_v4().to_string();
@@ -570,7 +624,7 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         .into_iter()
         .map(|s| ReplicaEntity {
             collection: TASK_STATUSES_COLLECTION.to_owned(),
-            id: s.id.clone(),
+            id: s.id.to_string(),
             number: None,
             data_json: serde_json::to_string(&s).unwrap(),
         })
@@ -687,7 +741,7 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         store
             .apply_snapshot(
                 &scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 1,
                 entities,
                 WorkspaceSyncMetadata {
@@ -695,12 +749,14 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
                     role: WorkspaceRole::Owner,
                 },
             )
+            .await
             .unwrap(),
         SyncResult::Ok
     );
 
     let view = store
-        .read_project_view(&scope, "ws-pay", &synced_pid)
+        .read_project_view(&scope, &"ws-pay".parse().unwrap(), &synced_pid)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(view.project.status, ProjectStatus::Backlog);
@@ -713,18 +769,20 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         store
             .enqueue(
                 &scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: UPDATE_TASK_MUTATION.to_owned(),
                     payload: json!({ "id": child_tid, "statusId": "status_in_progress" }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
     let auto_started = store
-        .read_project_view(&scope, "ws-pay", &synced_pid)
+        .read_project_view(&scope, &"ws-pay".parse().unwrap(), &synced_pid)
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(auto_started.project.status, ProjectStatus::InProgress);
@@ -735,13 +793,14 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         store
             .enqueue(
                 &scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: CREATE_PROJECT_MUTATION.to_owned(),
                     payload: json!({ "id": offline_pid, "name": "Offline Project" }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
@@ -749,62 +808,81 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         store
             .enqueue(
                 &scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: UPDATE_PROJECT_MUTATION.to_owned(),
                     payload: json!({ "id": offline_pid, "status": "paused" }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
-    let list = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
+    let list = store
+        .read_project_list(&scope, &"ws-pay".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(list.projects.len(), 2);
 
     assert_eq!(
         store
             .enqueue(
                 &scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: DELETE_PROJECT_MUTATION.to_owned(),
                     payload: json!({ "id": offline_pid }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
-    let hidden = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
+    let hidden = store
+        .read_project_list(&scope, &"ws-pay".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(hidden.projects.len(), 1);
     let tombstone = store
-        .read_project_view(&scope, "ws-pay", &offline_pid)
+        .read_project_view(&scope, &"ws-pay".parse().unwrap(), &offline_pid)
+        .await
         .unwrap()
         .unwrap();
     assert!(tombstone.project.deleted_at.is_some());
-    assert_eq!(tombstone.project.deleted_by.as_deref(), Some("acct_1"));
+    assert_eq!(
+        tombstone.project.deleted_by.as_ref().map(AccountId::as_str),
+        Some("acct_1")
+    );
 
     assert_eq!(
         store
             .enqueue(
                 &scope,
-                "ws-pay",
+                &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: RESTORE_PROJECT_MUTATION.to_owned(),
                     payload: json!({ "id": offline_pid }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
-    let restored_list = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
+    let restored_list = store
+        .read_project_list(&scope, &"ws-pay".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(restored_list.projects.len(), 2);
 
     // A v3 database predates contract versions: it opens, takes a new snapshot, and never replays its
     // queued changes.
-    store.close();
+    store.close().await;
     {
         let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
         conn.execute_batch(
@@ -818,29 +896,38 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         )
         .unwrap();
     }
-    let upgraded =
-        WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("reopen upgraded store");
-    assert_eq!(upgraded.checkpoint(&scope, "ws-pay").unwrap(), None);
-    assert_eq!(upgraded.next_mutation(&scope).unwrap(), None);
+    let upgraded = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .expect("reopen upgraded store");
+    assert_eq!(
+        upgraded
+            .checkpoint(&scope, &"ws-pay".parse().unwrap())
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(upgraded.next_mutation(&scope).await.unwrap(), None);
 
-    upgraded.close();
+    upgraded.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
+#[tokio::test]
+async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
     use create_document_id_at;
     use {CREATE_DOCUMENT_MUTATION, create_workspace_document_list_item};
 
     let dir = temp_state_dir("docs-v4");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("open store");
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .expect("open store");
     let scope = WorkspaceReplicaScope {
         service: "https://api.example.test".to_owned(),
         account_id: acct("acct-1"),
-        receipt_id: Some("rcpt-1".to_owned()),
+        receipt_id: Some("rcpt-1".parse().unwrap()),
     };
     let ws = Workspace {
-        id: "019b0000-0000-7000-8000-000000000001".to_owned(),
+        id: "019b0000-0000-7000-8000-000000000001".parse().unwrap(),
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),
@@ -852,29 +939,29 @@ fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
         created_at: 100,
         updated_at: 100,
     };
-    store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+    store.save_catalog(&scope, vec![ws.clone()]).await.unwrap();
 
     let active_id = create_document_id_at(1_765_700_000_000);
     let deleted_id = create_document_id_at(1_765_700_000_001);
     let active_meta = create_workspace_document_list_item(
-        active_id.clone(),
+        active_id.clone().parse().unwrap(),
         "Checkout runbook".to_owned(),
         None,
         None,
         None,
         None,
         1_000,
-        Some("acct-1".to_owned()),
+        Some("acct-1".parse().unwrap()),
     );
     let mut deleted_meta = create_workspace_document_list_item(
-        deleted_id.clone(),
+        deleted_id.clone().parse().unwrap(),
         "Old runbook".to_owned(),
         None,
         None,
         None,
         None,
         1_000,
-        Some("acct-1".to_owned()),
+        Some("acct-1".parse().unwrap()),
     );
     deleted_meta.deleted_at = Some(2_000);
 
@@ -903,25 +990,32 @@ fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
                 role: ws.role,
             },
         )
+        .await
         .unwrap();
 
-    let listed = store.read_document_list(&scope, &ws.id).unwrap().unwrap();
+    let listed = store
+        .read_document_list(&scope, &ws.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(listed.documents.len(), 1);
-    assert_eq!(listed.documents[0].id, active_id);
+    assert_eq!(listed.documents[0].id, active_id.parse().unwrap());
     assert_eq!(listed.documents[0].short_id, active_meta.short_id);
 
     let viewed = store
-        .read_document_view(&scope, &ws.id, &active_id)
+        .read_document_view(&scope, &ws.id, &active_id.parse().unwrap())
+        .await
         .unwrap()
         .unwrap();
-    assert_eq!(viewed.document.id, active_id);
+    assert_eq!(viewed.document.id, active_id.parse().unwrap());
     assert_eq!(viewed.document.markdown, "");
     assert_eq!(viewed.document.plain_text, "");
     assert_eq!(viewed.document.revision_number, 0);
 
     assert_eq!(
         store
-            .read_document_view(&scope, &ws.id, &deleted_id)
+            .read_document_view(&scope, &ws.id, &deleted_id.parse().unwrap())
+            .await
             .unwrap(),
         Err(ReadContentError::DocumentNotFound)
     );
@@ -934,37 +1028,44 @@ fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
                 &scope,
                 &ws.id,
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
                     payload: json!({ "id": offline_id, "title": "Offline draft" }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
-    let listed_after = store.read_document_list(&scope, &ws.id).unwrap().unwrap();
+    let listed_after = store
+        .read_document_list(&scope, &ws.id)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         listed_after
             .documents
             .iter()
-            .any(|d| d.id == offline_id && d.title == "Offline draft")
+            .any(|d| d.id.as_str() == offline_id && d.title == "Offline draft")
     );
 
-    store.close();
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn subtasks_move_optimistic_tree() {
+#[tokio::test]
+async fn subtasks_move_optimistic_tree() {
     let dir = temp_state_dir("subtasks-move");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("open store");
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .expect("open store");
     let scope = WorkspaceReplicaScope {
         service: "https://api.example.test".to_owned(),
         account_id: acct("acct_owner"),
-        receipt_id: Some("rcpt_1".to_owned()),
+        receipt_id: Some("rcpt_1".parse().unwrap()),
     };
     let ws = Workspace {
-        id: "019b0000-0000-7000-8000-000000000002".to_owned(),
+        id: "019b0000-0000-7000-8000-000000000002".parse().unwrap(),
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),
@@ -976,7 +1077,7 @@ fn subtasks_move_optimistic_tree() {
         created_at: 100,
         updated_at: 100,
     };
-    store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+    store.save_catalog(&scope, vec![ws.clone()]).await.unwrap();
 
     let make_task_json = |id: &str, num: i64, parent: Option<&str>, project: Option<&str>| {
         json!({
@@ -1023,6 +1124,7 @@ fn subtasks_move_optimistic_tree() {
                 role: ws.role,
             },
         )
+        .await
         .unwrap();
 
     // An offline tasks.move to the top level clears the parent and its Sub-task order.
@@ -1032,16 +1134,18 @@ fn subtasks_move_optimistic_tree() {
                 &scope,
                 &ws.id,
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: MOVE_TASK_MUTATION.to_owned(),
                     payload: json!({ "ids": ["third"], "parentTaskId": null }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
     let third_view = store
-        .read_task_view(&scope, &ws.id, None, Some("third"))
+        .read_task_view(&scope, &ws.id, None, Some(&"third".parse().unwrap()))
+        .await
         .unwrap()
         .unwrap();
     assert_eq!(third_view.task.parent_task_id, None);
@@ -1054,7 +1158,7 @@ fn subtasks_move_optimistic_tree() {
                 &scope,
                 &ws.id,
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: MOVE_TASK_MUTATION.to_owned(),
                     payload: json!({
                         "ids": ["third"],
@@ -1063,16 +1167,32 @@ fn subtasks_move_optimistic_tree() {
                     }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
     let moved_view = store
-        .read_task_view(&scope, &ws.id, None, Some("third"))
+        .read_task_view(&scope, &ws.id, None, Some(&"third".parse().unwrap()))
+        .await
         .unwrap()
         .unwrap();
-    assert_eq!(moved_view.task.parent_task_id.as_deref(), Some("parent"));
+    assert_eq!(
+        moved_view
+            .task
+            .parent_task_id
+            .as_ref()
+            .map(sigo_types::id::TaskId::as_str),
+        Some("parent")
+    );
     assert!(moved_view.task.sub_task_order_key.is_some());
-    assert_eq!(moved_view.task.project_id.as_deref(), Some("proj_1"));
+    assert_eq!(
+        moved_view
+            .task
+            .project_id
+            .as_ref()
+            .map(sigo_types::id::ProjectId::as_str),
+        Some("proj_1")
+    );
 
     // Child tasks.create inherits parent's projectId and computes a subTaskOrderKey.
     let child_id = Uuid::new_v4().to_string();
@@ -1082,7 +1202,7 @@ fn subtasks_move_optimistic_tree() {
                 &scope,
                 &ws.id,
                 ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
                     mutation_type: CREATE_TASK_MUTATION.to_owned(),
                     payload: json!({
                         "id": child_id,
@@ -1091,38 +1211,49 @@ fn subtasks_move_optimistic_tree() {
                     }),
                 },
             )
+            .await
             .unwrap(),
         EnqueueResult::Ok
     );
     let child_view = store
-        .read_task_view(&scope, &ws.id, None, Some(&child_id))
+        .read_task_view(&scope, &ws.id, None, Some(&child_id.parse().unwrap()))
+        .await
         .unwrap()
         .unwrap();
-    assert_eq!(child_view.task.project_id.as_deref(), Some("proj_1"));
+    assert_eq!(
+        child_view
+            .task
+            .project_id
+            .as_ref()
+            .map(sigo_types::id::ProjectId::as_str),
+        Some("proj_1")
+    );
     assert!(child_view.task.sub_task_order_key.is_some());
 
-    store.close();
+    store.close().await;
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes() {
+#[tokio::test]
+async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes() {
     let dir = temp_state_dir("contract-rebuild");
     let scope = WorkspaceReplicaScope {
         service: "https://api.example.test".to_owned(),
         account_id: acct("acct_owner"),
-        receipt_id: Some("rcpt_1".to_owned()),
+        receipt_id: Some("rcpt_1".parse().unwrap()),
     };
     let ws = sample_workspace("ws-1", "PAY", "Payments", WorkspaceRole::Owner);
     let edit = |title: &str| ReplicaMutation {
-        mutation_id: Uuid::new_v4().to_string(),
+        mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
         mutation_type: UPDATE_TASK_MUTATION.to_owned(),
         payload: json!({ "id": "task-1", "title": title }),
     };
     let queued = edit("Edited before the update");
 
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
-    store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    store.save_catalog(&scope, vec![ws.clone()]).await.unwrap();
     store
         .apply_snapshot(
             &scope,
@@ -1134,15 +1265,18 @@ fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes() {
                 role: ws.role,
             },
         )
+        .await
         .unwrap();
-    store.enqueue(&scope, &ws.id, queued.clone()).unwrap();
-    store.close();
+    store.enqueue(&scope, &ws.id, queued.clone()).await.unwrap();
+    store.close().await;
 
     // Reopening with the same contract keeps the replica and still sends the queued change.
-    let same = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
-    assert_eq!(same.checkpoint(&scope, &ws.id).unwrap(), Some(5));
-    assert!(same.next_mutation(&scope).unwrap().is_some());
-    same.close();
+    let same = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    assert_eq!(same.checkpoint(&scope, &ws.id).await.unwrap(), Some(5));
+    assert!(same.next_mutation(&scope).await.unwrap().is_some());
+    same.close().await;
 
     {
         // The state a build with an older contract version leaves behind.
@@ -1154,25 +1288,29 @@ fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes() {
         .unwrap();
     }
 
-    let updated = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    let updated = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
     assert_eq!(
-        updated.checkpoint(&scope, &ws.id).unwrap(),
+        updated.checkpoint(&scope, &ws.id).await.unwrap(),
         None,
         "the next pull must take a full snapshot"
     );
     assert_eq!(
         updated
-            .read_task_view(&scope, &ws.id, None, Some("task-1"))
+            .read_task_view(&scope, &ws.id, None, Some(&"task-1".parse().unwrap()))
+            .await
             .unwrap(),
         Err(ReadContentError::SyncPending),
         "rows in the older shape are gone"
     );
-    assert!(updated.catalog(&scope).unwrap().is_some());
+    assert!(updated.catalog(&scope).await.unwrap().is_some());
 
     // The queued change is never replayed, and its content stays on this device.
-    assert_eq!(updated.next_mutation(&scope).unwrap(), None);
+    assert_eq!(updated.next_mutation(&scope).await.unwrap(), None);
     let Some(MutationOutcome::Rejected { code, message }) = updated
         .outcome(&scope, &ws.id, &queued.mutation_id)
+        .await
         .unwrap()
     else {
         panic!("the outdated change must be reported as rejected");
@@ -1182,23 +1320,29 @@ fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes() {
 
     // New changes carry the current contract version and outlive the pruning of finished entries.
     let current = edit("Edited after the update");
-    updated.enqueue(&scope, &ws.id, current.clone()).unwrap();
-    let next = updated.next_mutation(&scope).unwrap().unwrap();
+    updated
+        .enqueue(&scope, &ws.id, current.clone())
+        .await
+        .unwrap();
+    let next = updated.next_mutation(&scope).await.unwrap().unwrap();
     assert_eq!(next.mutation, current);
-    updated.close();
+    updated.close().await;
     let later = Arc::new(FakeClock::new(UnixMs(
         1_700_000_000_000 + 2 * 24 * 60 * 60 * 1000,
     )));
-    let pruned = WorkspaceReplicaStore::open_with_clock(&dir, later).unwrap();
+    let pruned = WorkspaceReplicaStore::open_with_clock(&dir, later)
+        .await
+        .unwrap();
     pruned
         .enqueue(&scope, &ws.id, edit("Prune trigger"))
+        .await
         .unwrap();
-    pruned.close();
+    pruned.close().await;
     let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
     let kept: String = conn
         .query_row(
             "SELECT mutation FROM replica_outbox WHERE mutation_id = ?1",
-            params![queued.mutation_id],
+            params![queued.mutation_id.as_str()],
             |row| row.get(0),
         )
         .unwrap();

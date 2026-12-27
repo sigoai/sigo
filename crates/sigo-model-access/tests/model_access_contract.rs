@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message;
 use sigo_model_access::{
     ActivityLease, ActivityPort, BotExistsPort, Config, ModelAccessError, ModelAccessRpc,
     ModelAccessServiceState, ResolvedModelTarget, SaveCredentialInput, WorkbenchCall,
@@ -116,8 +117,11 @@ impl FakeBots {
 }
 
 impl BotExistsPort for FakeBots {
-    fn bot_exists(&self, bot_id: &BotId) -> Result<bool, sigo_types::error::DomainError> {
-        Ok(self.present.lock().unwrap().contains(bot_id))
+    fn bot_exists<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+    ) -> sigo_types::BoxFuture<'a, Result<bool, sigo_types::error::DomainError>> {
+        Box::pin(async move { Ok(self.present.lock().unwrap().contains(bot_id)) })
     }
 }
 
@@ -176,7 +180,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-ma-contract-{}", Uuid::new_v4()));
         ensure_private_dir(&dir).unwrap();
         let sqlite =
@@ -199,6 +203,7 @@ impl Fixture {
                     stats: Arc::clone(&stats),
                 }),
             )
+            .await
             .unwrap(),
         );
         Self {
@@ -236,7 +241,7 @@ async fn overview(
 
 #[tokio::test]
 async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let rpc = &fixture.rpc;
 
     let initial = overview(rpc, "").await;
@@ -297,6 +302,8 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
     .unwrap_err();
     assert_eq!(missing_err.status, StatusCode::NotFound as i32);
     assert_eq!(missing_err.domain_code, codes::BOT_NOT_FOUND);
+    assert_eq!(missing_err.message, "Bot not found.");
+    assert!(missing_err.details.is_empty());
 
     let resets_at = fixture.clock.now().0 + 60_000;
     let reported = ModelAccessService::<TestAuthorizer>::report_quota(
@@ -315,6 +322,11 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
     let window = reported.window.unwrap();
     assert_eq!(window.status, "exhausted");
     assert_eq!(window.resets_at, resets_at);
+    let readiness = overview(rpc, "bot_alpha").await.readiness.unwrap();
+    assert_eq!(
+        readiness.encode_to_vec(),
+        b"\x0a\x0dlimit_reached\x12\x0bclaude-code\x22\x19\x0a\x0ewait_for_reset\x28\x01\x30\xe0\xa4\x99\xff\xbc\x31"
+    );
     assert_eq!(
         *fixture.stats.next_wake.lock().unwrap(),
         Some(UnixMs(resets_at)),
@@ -344,11 +356,13 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
 
     let readiness = fixture
         .state
-        .model_readiness(&BotId::try_from("bot_alpha".to_owned()).unwrap());
+        .model_readiness(&BotId::from_static("bot_alpha"))
+        .await;
     assert_eq!(readiness.state, "not_found");
     let resolved = fixture
         .state
-        .resolve_model_target(&BotId::try_from("bot_alpha".to_owned()).unwrap());
+        .resolve_model_target(&BotId::from_static("bot_alpha"))
+        .await;
     assert!(matches!(
         resolved,
         Err(sigo_model_access::ModelTargetError::PlanNotDetected(_))
@@ -380,7 +394,7 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
 
 #[tokio::test]
 async fn custom_endpoint_ssrf_guard_rejects_unsafe_urls_through_public_rpc() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::new().await;
     let rpc = &fixture.rpc;
 
     let cases = [
@@ -447,18 +461,98 @@ fn exported_credentials_redact_secrets_and_errors_project_to_domain_error() {
     assert!(rendered.contains("[REDACTED]"), "{rendered}");
 
     let target = ResolvedModelTarget::HttpApi {
-        credential_id: "cred_1".to_owned(),
+        credential_id: "cred_1".parse().unwrap(),
         provider: "openai".to_owned(),
         protocol: "openai-completions".to_owned(),
         base_url: "http://127.0.0.1".to_owned(),
         api_key: sentinel.to_owned().into(),
-        model_id: "m".to_owned(),
+        model_id: "m".parse().unwrap(),
     };
     let rendered = format!("{target:?} {target:#?}");
     assert!(!rendered.contains(sentinel), "{rendered}");
     assert!(rendered.contains("[REDACTED]"), "{rendered}");
 
+    let inner = sigo_store::StoreError::Io(std::io::Error::other("cannot load credentials"));
+    let error = ModelAccessError::from(inner);
+    assert!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .is::<sigo_store::StoreError>()
+    );
+    let domain = error.into_domain_error();
+    assert_eq!(domain.kind, ErrorKind::Internal);
+    assert_eq!(domain.code, "");
+    assert_eq!(
+        domain.message,
+        "store error: store I/O error: cannot load credentials"
+    );
+    assert!(domain.details.is_empty());
+
     let domain = ModelAccessError::ProviderConflict("openai".to_owned()).into_domain_error();
     assert_eq!(domain.kind, ErrorKind::FailedPrecondition);
     assert_eq!(domain.code, "provider_already_connected");
+}
+
+#[tokio::test]
+async fn model_access_errors_preserve_wire_messages_and_details() {
+    let fixture = Fixture::new().await;
+    let rpc = &fixture.rpc;
+    let invalid = ModelAccessService::<TestAuthorizer>::update_slots(
+        rpc,
+        TestCaller,
+        UpdateSlotsRequest::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(invalid.status_code(), StatusCode::InvalidArgument);
+    assert_eq!(invalid.domain_code, "invalid_request");
+    assert_eq!(invalid.message, "Invalid botId.");
+    assert!(invalid.details.is_empty());
+
+    let missing = ModelAccessService::<TestAuthorizer>::get_credential_balance(
+        rpc,
+        TestCaller,
+        sigo_protocol::model_access::v1::GetCredentialBalanceRequest {
+            credential_id: "cred_missing".to_owned(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(missing.status_code(), StatusCode::NotFound);
+    assert_eq!(missing.domain_code, "credential_not_found");
+    assert_eq!(
+        missing.message,
+        "That credential was not found on this computer."
+    );
+    assert_eq!(missing.details.len(), 2);
+    assert_eq!(missing.details.get("http_status").unwrap(), "404");
+    assert_eq!(
+        missing.details.get("normalized_error").unwrap(),
+        r#"{"kind":"credential_missing","code":"credential_not_found","message":"That credential was not found on this computer.","retryable":false}"#
+    );
+
+    let rejected = ModelAccessService::<TestAuthorizer>::discover_custom_models(
+        rpc,
+        TestCaller,
+        DiscoverCustomModelsRequest {
+            base_url: "http://api.example.com/v1".to_owned(),
+            protocol: "openai-completions".to_owned(),
+            api_key: String::new(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(rejected.status_code(), StatusCode::InvalidArgument);
+    assert_eq!(rejected.domain_code, "https_required");
+    assert_eq!(
+        rejected.message,
+        "Custom endpoints must use HTTPS; plain HTTP URLs are rejected."
+    );
+    assert_eq!(rejected.details.len(), 2);
+    assert_eq!(rejected.details.get("http_status").unwrap(), "400");
+    assert_eq!(
+        rejected.details.get("normalized_error").unwrap(),
+        r#"{"kind":"endpoint_rejected","code":"https_required","message":"Custom endpoints must use HTTPS; plain HTTP URLs are rejected.","retryable":false,"billingMode":"custom_https"}"#
+    );
+    fixture.cleanup();
 }

@@ -4,17 +4,20 @@
 //! [`DomainError`]. [`CliError::from_domain`] then picks the code, message, and next step. The same
 //! failure reads differently in different commands, so the caller names its [`FailureContext`].
 
-use sigo_host_core::{LocalClientError, ServiceError as DaemonServiceError, SocketPermissionError};
+use sigo_daemon_client::LocalClientError;
+use sigo_host_state::SocketPermissionError;
+use sigo_os_service::ServiceError as DaemonServiceError;
 use sigo_platform::keychain::KeychainError;
 use sigo_rpc::{RpcError, StatusCode};
+use sigo_service_client::DETAIL_REQUIRED_VERSION;
 use sigo_service_client::ServiceError;
-use sigo_service_client::error::DETAIL_REQUIRED_VERSION;
 use sigo_types::error::{DomainError, ErrorKind, codes};
+use sigo_types::id::{DocumentId, EnvironmentId, WorkspaceMutationId};
 
 use crate::api::API_HELP;
 use crate::codes::ErrorCode;
 use crate::credential_store::CredentialKind;
-use crate::output::CliError;
+use crate::output::{CliError, RequestId};
 use crate::workspace::sanitize_display;
 
 // Codes for failures that happen on this side of the local daemon connection. The prefix keeps them
@@ -72,23 +75,26 @@ pub enum FailureContext<'a> {
     /// An error code in an agent reply.
     Agent,
     /// An error code reported for access to another Computer.
-    RemoteComputer { computer_id: &'a str },
+    RemoteComputer { computer_id: &'a EnvironmentId },
     /// An error code reported for a rename or unlink of another Computer.
-    RemoteMutation { computer_id: &'a str },
+    RemoteMutation { computer_id: &'a EnvironmentId },
     /// The daemon's Workspace replica. `mutation_id` is set once a write may have been applied.
     WorkspaceReplica {
         project_write: bool,
-        mutation_id: Option<&'a str>,
+        mutation_id: Option<&'a WorkspaceMutationId>,
     },
     /// A Workspace read from the Service.
     WorkspaceRead,
     /// A Workspace write sent to the Service.
     WorkspaceWrite {
         project_write: bool,
-        mutation_id: &'a str,
+        mutation_id: &'a WorkspaceMutationId,
     },
     /// Opening (`saving: false`) or saving a Document.
-    DocumentEditor { document_id: &'a str, saving: bool },
+    DocumentEditor {
+        document_id: &'a DocumentId,
+        saving: bool,
+    },
     /// The account behind a credential.
     AccountIdentity { credential: CredentialKind },
     /// The account's Computers.
@@ -181,7 +187,7 @@ pub fn local_client_failure(error: LocalClientError) -> DomainError {
         } => {
             let mut failure = DomainError::new(ErrorKind::FailedPrecondition, code, message);
             for (key, value) in [
-                (DETAIL_REQUEST_ID, request_id),
+                (DETAIL_REQUEST_ID, request_id.map(|id| id.to_string())),
                 (DETAIL_REQUIRED_VERSION, required_version),
             ] {
                 if let Some(value) = value {
@@ -204,7 +210,10 @@ pub fn local_client_failure(error: LocalClientError) -> DomainError {
         LocalClientError::PermissionDenied => {
             (ErrorKind::PermissionDenied, LOCAL_PERMISSION_DENIED)
         }
-        LocalClientError::Rpc(_) => (ErrorKind::Unavailable, LOCAL_RPC_FAILED),
+        LocalClientError::Rpc(_)
+        | LocalClientError::RpcFailure(_)
+        | LocalClientError::Transport(_)
+        | LocalClientError::InvalidId(_) => (ErrorKind::Unavailable, LOCAL_RPC_FAILED),
     };
     DomainError::new(kind, code, message)
 }
@@ -223,7 +232,7 @@ pub fn rpc_failure(error: RpcError) -> DomainError {
             return failure;
         }
         RpcError::DeadlineExceeded => (ErrorKind::DeadlineExceeded, RPC_DEADLINE_EXCEEDED),
-        RpcError::Cancelled | RpcError::Protocol(_) | RpcError::Mux(_) => {
+        RpcError::Cancelled | RpcError::Protocol(_) | RpcError::Decode(_) | RpcError::Mux(_) => {
             (ErrorKind::Unavailable, RPC_CONNECTION_FAILED)
         }
     };
@@ -363,7 +372,11 @@ fn approval(error: &DomainError) -> Option<CliError> {
                 "The operation requires approval in Inbox.",
                 "Open Inbox to review the Request.",
             );
-            mapped.request_id = error.details.get(DETAIL_REQUEST_ID).cloned();
+            mapped.request_id = error
+                .details
+                .get(DETAIL_REQUEST_ID)
+                .and_then(|value| value.parse().ok())
+                .map(RequestId::Approval);
             Some(mapped)
         }
         "caller_identity_unavailable" => Some(failed(
@@ -625,7 +638,9 @@ fn api_call(mut error: DomainError) -> CliError {
         error.message
     };
     let mut mapped = CliError::new(code, message, next);
-    mapped.request_id = request_id;
+    mapped.request_id = request_id
+        .and_then(|value| value.parse().ok())
+        .map(RequestId::Approval);
     mapped
 }
 
@@ -731,7 +746,7 @@ fn remote_access_unconfirmed() -> CliError {
     )
 }
 
-fn remote_computer(error: &DomainError, computer_id: &str) -> CliError {
+fn remote_computer(error: &DomainError, computer_id: &EnvironmentId) -> CliError {
     let code = error.code.as_ref();
     if let Some(mapped) = remote_shared(code) {
         return mapped;
@@ -767,7 +782,7 @@ fn remote_computer(error: &DomainError, computer_id: &str) -> CliError {
     }
 }
 
-fn remote_mutation(error: &DomainError, computer_id: &str) -> CliError {
+fn remote_mutation(error: &DomainError, computer_id: &EnvironmentId) -> CliError {
     let code = error.code.as_ref();
     if let Some(mapped) = remote_shared(code) {
         return mapped;
@@ -788,7 +803,7 @@ fn remote_mutation(error: &DomainError, computer_id: &str) -> CliError {
 fn workspace_replica(
     error: &DomainError,
     project_write: bool,
-    mutation_id: Option<&str>,
+    mutation_id: Option<&WorkspaceMutationId>,
 ) -> CliError {
     if is_local(error) {
         return match mutation_id {
@@ -809,13 +824,13 @@ fn workspace_replica(
     CliError::new(code, sanitize_display(&error.message), next)
 }
 
-fn unconfirmed_write(message: &str, mutation_id: &str) -> CliError {
+fn unconfirmed_write(message: &str, mutation_id: &WorkspaceMutationId) -> CliError {
     let mut mapped = failed(message, "sigo task list");
-    mapped.request_id = Some(mutation_id.to_owned());
+    mapped.request_id = Some(RequestId::Mutation(mutation_id.clone()));
     mapped
 }
 
-pub(crate) fn unconfirmed_service_write(mutation_id: &str) -> CliError {
+pub(crate) fn unconfirmed_service_write(mutation_id: &WorkspaceMutationId) -> CliError {
     unconfirmed_write(
         "Could not confirm the Workspace write. Check current data before retrying.",
         mutation_id,
@@ -836,7 +851,11 @@ fn service_code(error: &DomainError) -> Option<&str> {
     error.details.get(DETAIL_SERVICE_CODE).map(String::as_str)
 }
 
-fn workspace_write(error: &DomainError, project_write: bool, mutation_id: &str) -> CliError {
+fn workspace_write(
+    error: &DomainError,
+    project_write: bool,
+    mutation_id: &WorkspaceMutationId,
+) -> CliError {
     const REJECTED: &str =
         "The Service rejected the Workspace write. Check the inputs and current data.";
     let next = if project_write {
@@ -880,7 +899,7 @@ fn workspace_write(error: &DomainError, project_write: bool, mutation_id: &str) 
     usage(reason.unwrap_or_else(|| REJECTED.to_owned()), next)
 }
 
-fn document_editor(error: &DomainError, document_id: &str, saving: bool) -> CliError {
+fn document_editor(error: &DomainError, document_id: &DocumentId, saving: bool) -> CliError {
     let view = format!("sigo document view {document_id}");
     match error.code.as_ref() {
         "service_unauthorized" => sign_in(),
@@ -1036,7 +1055,13 @@ mod tests {
         );
         assert_eq!(approval.code, ErrorCode::ApprovalRequired);
         assert_eq!(approval.code.exit_code(), ExitCode::ApprovalRequired);
-        assert_eq!(approval.request_id.as_deref(), Some("req-123"));
+        assert_eq!(
+            serde_json::to_value(&approval)
+                .unwrap()
+                .get("requestId")
+                .and_then(serde_json::Value::as_str),
+            Some("req-123")
+        );
 
         let offline = map_trailer(
             StatusCode::Unavailable,

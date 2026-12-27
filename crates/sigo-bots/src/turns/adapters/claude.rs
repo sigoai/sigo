@@ -1,5 +1,6 @@
 //! Claude Code (`claude-agent-sdk`) coding-plan CLI adapter: argument builder and stateful
 //! `stream-json` decoder.
+use sigo_types::id::{CliSessionId, ModelId, ProviderMessageId, ToolCallId};
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -12,10 +13,10 @@ use crate::turns::provider::ProviderStreamEvent;
 pub(crate) const MAX_CLAUDE_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 pub(crate) fn build_claude_args(
-    model_id: &str,
+    model_id: &ModelId,
     effort: Option<&str>,
     mode_delta: bool,
-    cli_session_id: Option<&str>,
+    cli_session_id: Option<&CliSessionId>,
     mcp_config_path: Option<&Path>,
 ) -> Vec<String> {
     let include_model = !is_default_model_placeholder("claude-agent-sdk", model_id);
@@ -32,7 +33,7 @@ pub(crate) fn build_claude_args(
     ];
     if include_model {
         args.push("--model".to_owned());
-        args.push(model_id.to_owned());
+        args.push(model_id.to_string());
     }
     if let Some(level) = effort.filter(|s| !s.is_empty()) {
         args.push("--effort".to_owned());
@@ -45,7 +46,7 @@ pub(crate) fn build_claude_args(
     }
     if mode_delta && let Some(sid) = cli_session_id {
         args.push("--resume".to_owned());
-        args.push(sid.to_owned());
+        args.push(sid.to_string());
     }
     args
 }
@@ -53,10 +54,10 @@ pub(crate) fn build_claude_args(
 /// Stateful decoder for Claude Code `--output-format stream-json --include-partial-messages`.
 #[derive(Default)]
 pub(crate) struct ClaudeStreamDecoder {
-    active_message_id: Option<String>,
-    streamed_text: HashMap<(String, usize), String>,
-    complete_block_count: HashMap<String, usize>,
-    open_tools: HashSet<String>,
+    active_message_id: Option<ProviderMessageId>,
+    streamed_text: HashMap<(ProviderMessageId, usize), String>,
+    complete_block_count: HashMap<ProviderMessageId, usize>,
+    open_tools: HashSet<ToolCallId>,
 }
 
 impl ClaudeStreamDecoder {
@@ -69,14 +70,14 @@ impl ClaudeStreamDecoder {
                 .and_then(|m| m.get("id"))
                 .and_then(Value::as_str)
             {
-                self.active_message_id = Some(id.to_owned());
+                self.active_message_id = id.parse().ok();
             }
             return None;
         }
         let msg_id = envelope
             .get("api_message_id")
             .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
+            .and_then(|id| id.parse().ok())
             .or_else(|| self.active_message_id.clone());
 
         if ev_type == "content_block_start" {
@@ -84,7 +85,7 @@ impl ClaudeStreamDecoder {
             let block = wire.get("content_block")?;
             let block_type = block.get("type").and_then(Value::as_str)?;
             if block_type == "tool_use" {
-                let id = block.get("id").and_then(Value::as_str)?.to_owned();
+                let id = block.get("id").and_then(Value::as_str)?.parse().ok()?;
                 let name = block.get("name").and_then(Value::as_str)?.to_owned();
                 if !self.open_tools.insert(id) {
                     return None;
@@ -96,7 +97,7 @@ impl ClaudeStreamDecoder {
             }
             if block_type == "text" {
                 let text = block.get("text").and_then(Value::as_str).unwrap_or("");
-                return self.append_text(msg_id.as_deref(), index, text);
+                return self.append_text(msg_id.as_ref(), index, text);
             }
         }
         if ev_type == "content_block_delta" {
@@ -104,7 +105,7 @@ impl ClaudeStreamDecoder {
             let delta = wire.get("delta")?;
             if delta.get("type").and_then(Value::as_str) == Some("text_delta") {
                 let text = delta.get("text").and_then(Value::as_str).unwrap_or("");
-                return self.append_text(msg_id.as_deref(), index, text);
+                return self.append_text(msg_id.as_ref(), index, text);
             }
         }
         None
@@ -112,7 +113,7 @@ impl ClaudeStreamDecoder {
 
     fn append_text(
         &mut self,
-        msg_id: Option<&str>,
+        msg_id: Option<&ProviderMessageId>,
         index: usize,
         delta: &str,
     ) -> Option<ProviderStreamEvent> {
@@ -149,10 +150,10 @@ impl ClaudeStreamDecoder {
         let msg_id = message
             .get("id")
             .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
+            .and_then(|id| id.parse().ok())
             .or_else(|| self.active_message_id.clone());
         let start_index = msg_id
-            .as_deref()
+            .as_ref()
             .and_then(|id| self.complete_block_count.get(id).copied())
             .unwrap_or(0);
         if let Some(ref id) = msg_id {
@@ -266,25 +267,43 @@ mod tests {
 
     #[test]
     fn claude_args_include_resume_only_in_delta_mode() {
-        let seed = build_claude_args("claude-sonnet-4-5", None, false, Some("sess_1"), None);
+        let seed = build_claude_args(
+            &"claude-sonnet-4-5".parse().unwrap(),
+            None,
+            false,
+            Some(&"sess_1".parse().unwrap()),
+            None,
+        );
         assert!(!seed.contains(&"--resume".to_owned()));
         assert!(seed.contains(&"--model".to_owned()));
 
-        let delta = build_claude_args("claude-sonnet-4-5", None, true, Some("sess_1"), None);
+        let delta = build_claude_args(
+            &"claude-sonnet-4-5".parse().unwrap(),
+            None,
+            true,
+            Some(&"sess_1".parse().unwrap()),
+            None,
+        );
         let pos = delta.iter().position(|a| a == "--resume").unwrap();
         assert_eq!(delta[pos + 1], "sess_1");
     }
 
     #[test]
     fn claude_args_pass_effort_and_omit_model_at_default() {
-        let args = build_claude_args("default", Some("xhigh"), false, None, None);
+        let args = build_claude_args(
+            &"default".parse().unwrap(),
+            Some("xhigh"),
+            false,
+            None,
+            None,
+        );
         assert!(!args.contains(&"--model".to_owned()));
         assert_eq!(
             &args[args.len() - 2..],
             &["--effort".to_owned(), "xhigh".to_owned()]
         );
 
-        let no_effort = build_claude_args("default", None, false, None, None);
+        let no_effort = build_claude_args(&"default".parse().unwrap(), None, false, None, None);
         assert!(!no_effort.contains(&"--effort".to_owned()));
     }
 }

@@ -23,7 +23,10 @@ impl Bench {
         ensure_private_dir(&dir).unwrap();
         let store =
             SqliteStore::open(dir.join("bots.sqlite"), None, StoreConfig::default()).unwrap();
-        let tasks = LocalTasks::open(&store).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let tasks = runtime.block_on(LocalTasks::open(&store)).unwrap();
         Self { dir, store, tasks }
     }
 

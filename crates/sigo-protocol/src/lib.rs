@@ -24,6 +24,8 @@ pub mod bots {
     }
 }
 
+mod catalog;
+
 pub mod chat {
     #[expect(
         clippy::struct_excessive_bools,
@@ -110,9 +112,26 @@ pub mod rpc {
     pub use sigo_rpc::wire as v1;
 }
 
+/// Internal daemon persistence. These messages are excluded from the public descriptor.
+pub mod handoff {
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "A frozen protobuf persistence contract"
+    )]
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.handoff.v1.rs"));
+    }
+}
+
 pub mod runtime {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.runtime.v1.rs"));
+
+        impl std::fmt::Debug for AuthorizeRelayRequestOutput {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("AuthorizeRelayRequestOutput([REDACTED])")
+            }
+        }
     }
 }
 
@@ -389,6 +408,18 @@ mod tests {
         assert!(!is_runtime_method(
             runtime::v1::runtime_internal_service::methods::WAKE
         ));
+        for method in [
+            runtime::v1::runtime_host_service::methods::GET_LINKED_IDENTITY,
+            runtime::v1::runtime_host_service::methods::AUTHORIZE_RELAY_REQUEST,
+            runtime::v1::runtime_host_service::methods::GET_SAVED_CORE_SOCKET,
+        ] {
+            assert!(!is_runtime_method(method));
+            assert!(
+                descriptor::DescriptorRegistry::load()
+                    .resolve_method(method)
+                    .is_err()
+            );
+        }
         assert!(
             descriptor::DescriptorRegistry::load()
                 .resolve_method(runtime::v1::runtime_internal_service::methods::WAKE)

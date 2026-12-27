@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use sigo_channel::session::MuxSession;
 use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
-use sigo_host_core::ensure_private_socket_dir;
+use sigo_host_state::ensure_private_socket_dir;
 use sigo_protocol::chat::v1::chat_service::methods as chat_methods;
 use sigo_protocol::chat::v1::chat_service_watch_response::Update;
 use sigo_protocol::chat::v1::chat_status::Phase;
@@ -117,6 +117,7 @@ impl Fixture {
             handoff_path: None,
             inbox_snooze_ms: 60_000,
             replica_credential_reader: None,
+            remote_updater: None,
         })
         .await
         else {

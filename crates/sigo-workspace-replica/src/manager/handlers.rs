@@ -1,175 +1,174 @@
 //! RPC handler implementations over the Workspace replica manager.
 
+use sigo_types::id::{DocumentId, TaskId, WorkspaceId};
 use std::time::{Duration, Instant};
 
-use sigo_protocol::workspaces::v1::{
-    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
-    GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
-    ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
-    ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
-    SelectWorkspaceResponse,
-};
-use sigo_service_client::workspaces::WorkspaceQueryInput;
+use sigo_service_client::WorkspaceQueryInput;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::id::AccountId;
+use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
 use crate::error::ReplicaError;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
-use crate::model::EnqueueResult;
+use crate::model::{
+    CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
+    ProjectListSnapshot, ProjectViewSnapshot, TaskListSnapshot, TaskViewSnapshot,
+};
 use crate::mutations::{
     CacheInfo, MutationOutcome, ReplicaMutation, TaskFilters, validate_replica_mutation,
 };
-use crate::proto::{
-    cache_to_proto, comment_to_proto, document_list_item_to_proto, document_to_proto,
-    project_context_to_proto, project_progress_to_proto, project_to_proto, status_to_proto,
-    task_to_proto, workspace_to_proto,
-};
 use crate::types::{
     CREATE_DOCUMENT_MUTATION, GET_DOCUMENT_QUERY, TaskPriority, WorkspaceDocument,
-    WorkspaceReplicaScope, workspace_scope_key,
+    WorkspaceReplicaScope,
 };
+
+#[derive(Clone)]
+pub(crate) struct Credential {
+    pub service: String,
+    pub token: SecretString,
+}
+
+pub(crate) struct WorkspaceQuery {
+    pub credential: Credential,
+    pub workspace_id: WorkspaceId,
+}
 
 impl WorkspaceReplicaManager {
     pub(crate) async fn handle_catalog(
         &self,
-        req: CatalogRequest,
-    ) -> Result<CatalogResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
+        cred: Credential,
+    ) -> Result<CatalogSnapshot, ReplicaError> {
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
         self.ensure_catalog_fresh(&store, &credential, &guard.key)
             .await?;
         let snapshot = store
             .catalog(&credential.scope)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?
             .ok_or_else(ReplicaError::sync_pending)?;
-        Ok(CatalogResponse {
-            workspaces: snapshot.workspaces.iter().map(workspace_to_proto).collect(),
-            has_default_id: snapshot.default_id.is_some(),
-            default_id: snapshot.default_id.unwrap_or_default(),
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        Ok(snapshot)
     }
 
     pub(crate) async fn handle_select_workspace(
         &self,
-        req: SelectWorkspaceRequest,
-    ) -> Result<SelectWorkspaceResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
+        req: WorkspaceQuery,
+    ) -> Result<(), ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
         self.ensure_catalog_fresh(&store, &credential, &guard.key)
             .await?;
         let selected = store
-            .select(&credential.scope, &req.workspace_id)
+            .select(&credential.scope, &workspace_id)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         if !selected {
             return Err(ReplicaError::unavailable_workspace());
         }
-        Ok(SelectWorkspaceResponse {})
+        Ok(())
     }
 
     pub(crate) async fn handle_list_tasks(
         &self,
-        req: ListTasksRequest,
-    ) -> Result<ListTasksResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        req: WorkspaceQuery,
+        mut filters: TaskFilters,
+        priority: String,
+    ) -> Result<TaskListSnapshot, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        let proto_filters = req.filters.unwrap_or_default();
-        let priority = if proto_filters.priority.is_empty() {
-            None
-        } else {
-            Some(
-                TaskPriority::parse(&proto_filters.priority)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+            .await?;
+        if !priority.is_empty() {
+            filters.priority = Some(
+                TaskPriority::parse(&priority)
                     .ok_or_else(|| ReplicaError::usage("Invalid priority filter."))?,
-            )
-        };
-        let filters = TaskFilters {
-            status: (!proto_filters.status.is_empty()).then_some(proto_filters.status),
-            priority,
-            owner: (!proto_filters.owner.is_empty()).then_some(proto_filters.owner),
-            search: (!proto_filters.search.is_empty()).then_some(proto_filters.search),
-        };
+            );
+        }
         let read = store
-            .read_task_list(&credential.scope, &req.workspace_id, &filters)
+            .read_task_list(&credential.scope, &workspace_id, &filters)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
-        Ok(ListTasksResponse {
-            workspace: Some(workspace_to_proto(&snapshot.workspace)),
-            tasks: snapshot.tasks.iter().map(task_to_proto).collect(),
-            statuses: snapshot.statuses.iter().map(status_to_proto).collect(),
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        read.map_err(|err| map_read_content_error(&err))
     }
 
     pub(crate) async fn handle_get_task(
         &self,
-        req: GetTaskRequest,
-    ) -> Result<GetTaskResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        req: WorkspaceQuery,
+        number: Option<i64>,
+        task_id: Result<Option<TaskId>, ReplicaError>,
+    ) -> Result<TaskViewSnapshot, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        let number = req.has_number.then_some(req.number);
-        let task_id = (!req.task_id.is_empty()).then_some(req.task_id.as_str());
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+            .await?;
+        let task_id = task_id?;
         if number.is_some() == task_id.is_some() {
             return Err(ReplicaError::usage(
                 "Specify either a Task number or a Task ID.",
             ));
         }
         let read = store
-            .read_task_view(&credential.scope, &req.workspace_id, number, task_id)
+            .read_task_view(&credential.scope, &workspace_id, number, task_id.as_ref())
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
-        Ok(GetTaskResponse {
-            workspace: Some(workspace_to_proto(&snapshot.workspace)),
-            task: Some(task_to_proto(&snapshot.task)),
-            status: snapshot.status.as_ref().map(status_to_proto),
-            comments: snapshot.comments.iter().map(comment_to_proto).collect(),
-            project: snapshot.project.as_ref().map(project_context_to_proto),
-            content_trust: snapshot.content_trust,
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        read.map_err(|err| map_read_content_error(&err))
     }
 
     pub(crate) async fn handle_list_documents(
         &self,
-        req: ListDocumentsRequest,
-    ) -> Result<ListDocumentsResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        req: WorkspaceQuery,
+    ) -> Result<DocumentListSnapshot, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_document_list(&credential.scope, &req.workspace_id)
+            .read_document_list(&credential.scope, &workspace_id)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
-        Ok(ListDocumentsResponse {
-            workspace: Some(workspace_to_proto(&snapshot.workspace)),
-            documents: snapshot
-                .documents
-                .iter()
-                .map(document_list_item_to_proto)
-                .collect(),
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        read.map_err(|err| map_read_content_error(&err))
     }
 
     pub(crate) async fn handle_get_document(
         &self,
-        req: GetDocumentRequest,
-    ) -> Result<GetDocumentResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        if uuid::Uuid::parse_str(&req.document_id).is_err() {
-            return Err(ReplicaError::usage("No Document matches that reference."));
-        }
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        req: WorkspaceQuery,
+        document_id: Result<DocumentId, ReplicaError>,
+    ) -> Result<DocumentViewSnapshot, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        let document_id = document_id?;
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_document_view(&credential.scope, &req.workspace_id, &req.document_id)
+            .read_document_view(&credential.scope, &workspace_id, &document_id)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
         // Replica stores metadata-only Documents (ADR-0069); fetch live content when online
@@ -179,10 +178,10 @@ impl WorkspaceReplicaManager {
             && let Ok(output) = client
                 .query_workspace(
                     credential.bearer.expose_secret(),
-                    &req.workspace_id,
+                    &workspace_id,
                     &WorkspaceQueryInput {
                         query_type: GET_DOCUMENT_QUERY.to_owned(),
-                        payload: serde_json::Value::String(req.document_id.clone()),
+                        payload: serde_json::Value::String(document_id.to_string()),
                     },
                 )
                 .await
@@ -195,71 +194,71 @@ impl WorkspaceReplicaManager {
                 age_ms: 0,
             };
         }
-        Ok(GetDocumentResponse {
-            workspace: Some(workspace_to_proto(&snapshot.workspace)),
-            document: Some(document_to_proto(&snapshot.document)),
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        Ok(snapshot)
     }
 
     pub(crate) async fn handle_list_projects(
         &self,
-        req: ListProjectsRequest,
-    ) -> Result<ListProjectsResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        req: WorkspaceQuery,
+    ) -> Result<ProjectListSnapshot, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_project_list(&credential.scope, &req.workspace_id)
+            .read_project_list(&credential.scope, &workspace_id)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
-        Ok(ListProjectsResponse {
-            workspace: Some(workspace_to_proto(&snapshot.workspace)),
-            projects: snapshot.projects.iter().map(project_to_proto).collect(),
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        read.map_err(|err| map_read_content_error(&err))
     }
 
     pub(crate) async fn handle_get_project(
         &self,
-        req: GetProjectRequest,
-    ) -> Result<GetProjectResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        let reference = req.reference.trim();
+        req: WorkspaceQuery,
+        reference: String,
+    ) -> Result<ProjectViewSnapshot, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        let reference = reference.trim();
         if reference.is_empty() || reference.chars().count() > 256 {
             return Err(ReplicaError::usage(
                 "Enter a Project name, ID, or short reference.",
             ));
         }
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &req.workspace_id)
+        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
             .await?;
         let read = store
-            .read_project_view(&credential.scope, &req.workspace_id, reference)
+            .read_project_view(&credential.scope, &workspace_id, reference)
+            .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
-        Ok(GetProjectResponse {
-            workspace: Some(workspace_to_proto(&snapshot.workspace)),
-            project: Some(project_to_proto(&snapshot.project)),
-            progress: Some(project_progress_to_proto(snapshot.progress)),
-            cache: Some(cache_to_proto(snapshot.cache)),
-        })
+        read.map_err(|err| map_read_content_error(&err))
     }
 
     pub(crate) async fn handle_mutate(
         &self,
-        req: MutateRequest,
-    ) -> Result<MutateResponse, ReplicaError> {
-        let cred = req.credential.unwrap_or_default();
-        let (store, credential, _guard) = self.prepare_request(&cred.service, &cred.token).await?;
-        let payload: serde_json::Value = serde_json::from_str(&req.payload_json)
-            .map_err(|_| ReplicaError::usage("Invalid mutation payload JSON."))?;
-        let mutation = ReplicaMutation {
-            mutation_id: req.mutation_id.clone(),
-            mutation_type: req.mutation_type,
-            payload,
-        };
+        req: WorkspaceQuery,
+        mutation: Result<ReplicaMutation, ReplicaError>,
+        wait: bool,
+    ) -> Result<Option<serde_json::Value>, ReplicaError> {
+        let WorkspaceQuery {
+            credential: cred,
+            workspace_id,
+        } = req;
+        let (store, credential, guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        let mutation = mutation?;
+        let mutation_id = mutation.mutation_id.clone();
         validate_replica_mutation(&mutation).map_err(|_| {
             if mutation.mutation_type == CREATE_DOCUMENT_MUTATION {
                 ReplicaError::usage("A Document title must contain 1 to 256 characters.")
@@ -273,41 +272,56 @@ impl WorkspaceReplicaManager {
         if let Some(mismatch) = self.contract_mismatch(&credential.scope.service) {
             return Err(mismatch.into());
         }
-        match store
-            .enqueue(&credential.scope, &req.workspace_id, mutation)
-            .map_err(|err| ReplicaError::failed(err.to_string()))?
-        {
-            EnqueueResult::Ok => {}
-            EnqueueResult::Guest => {
-                return Err(ReplicaError::usage("Guests can only view this Workspace."));
-            }
-            EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
-            EnqueueResult::Conflict => {
-                return Err(ReplicaError::usage(
-                    "Mutation ID is already queued for a different write.",
-                ));
-            }
-        }
+        // A submitted write survives RPC cancellation. Keep its scope and wake the
+        // sender in the same tracked task, even if the caller no longer awaits its reply.
+        let manager = self.clone();
+        let write_store = store.clone();
+        let writer = credential.clone();
+        let workspace = workspace_id.clone();
+        let (mut outbox_cancel, _guard) = self
+            .inner
+            .tasks
+            .spawn(async move {
+                match write_store
+                    .enqueue(&writer.scope, &workspace, mutation)
+                    .await
+                    .map_err(|err| ReplicaError::failed(err.to_string()))?
+                {
+                    EnqueueResult::Ok => {}
+                    EnqueueResult::Guest => {
+                        return Err(ReplicaError::usage("Guests can only view this Workspace."));
+                    }
+                    EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
+                    EnqueueResult::Conflict => {
+                        return Err(ReplicaError::usage(
+                            "Mutation ID is already queued for a different write.",
+                        ));
+                    }
+                }
 
-        let mut outbox_cancel = self.ensure_outbox(&store, &credential);
-        let mut shutdown = self.inner.shutdown_rx.clone();
+                let outbox = manager.ensure_outbox(&write_store, &writer).await;
+                Ok::<_, ReplicaError>((outbox, guard))
+            })
+            .await
+            .map_err(|_| {
+                ReplicaError::failed(
+                    "The Workspace write was interrupted. Check current data before retrying.",
+                )
+            })??;
+        let shutdown = self.inner.shutdown.clone();
 
-        if req.wait {
+        if wait {
             let deadline = Instant::now() + Duration::from_millis(MUTATION_WAIT_MS);
             loop {
                 let outcome = store
-                    .outcome(&credential.scope, &req.workspace_id, &req.mutation_id)
+                    .outcome(&credential.scope, &workspace_id, &mutation_id)
+                    .await
                     .map_err(|err| ReplicaError::failed(err.to_string()))?;
                 match outcome {
                     Some(MutationOutcome::Confirmed { result, .. }) => {
-                        self.ensure_workspace_stream(&store, &credential, &req.workspace_id);
-                        let result_json =
-                            serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned());
-                        return Ok(MutateResponse {
-                            mutation_id: req.mutation_id,
-                            queued: false,
-                            result_json,
-                        });
+                        self.ensure_workspace_stream(&store, &credential, &workspace_id)
+                            .await;
+                        return Ok(Some(result));
                     }
                     Some(MutationOutcome::Rejected { code, message }) => {
                         if code == "sign_in_required" {
@@ -329,10 +343,13 @@ impl WorkspaceReplicaManager {
                     None => return Err(ReplicaError::unavailable_workspace()),
                     Some(MutationOutcome::Pending) => {}
                 }
-                if *shutdown.borrow() {
+                if shutdown.is_cancelled() {
                     return Err(ReplicaError::sign_in_required());
                 }
-                if outbox_cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
+                if outbox_cancel
+                    .as_ref()
+                    .is_some_and(|wait| wait.cancel.is_cancelled())
+                {
                     return Err(ReplicaError::sign_in_required());
                 }
                 let remaining = deadline.saturating_duration_since(Instant::now());
@@ -343,21 +360,22 @@ impl WorkspaceReplicaManager {
                 let mut outbox_finished = false;
                 tokio::select! {
                     () = tokio::time::sleep(step) => {}
-                    _ = shutdown.wait_for(|&v| v) => return Err(ReplicaError::sign_in_required()),
-                    res = async {
-                        if let Some(ref mut rx) = outbox_cancel {
-                            rx.wait_for(|&v| v).await
+                    () = shutdown.cancelled() => return Err(ReplicaError::sign_in_required()),
+                    () = async {
+                        if let Some(wait) = &mut outbox_cancel {
+                            tokio::select! {
+                                biased;
+                                () = wait.cancel.cancelled() => {}
+                                _ = wait.finished.changed() => {}
+                            }
                         } else {
-                            std::future::pending().await
+                            std::future::pending::<()>().await;
                         }
                     } => {
-                        match res {
-                            Ok(_) => return Err(ReplicaError::sign_in_required()),
-                            // Sender dropped on normal completion (queue drained): re-check store outcome immediately!
-                            Err(_) => {
-                                outbox_finished = true;
-                            }
+                        if outbox_cancel.as_ref().is_some_and(|wait| wait.cancel.is_cancelled()) {
+                            return Err(ReplicaError::sign_in_required());
                         }
+                        outbox_finished = true;
                     }
                 }
                 if outbox_finished {
@@ -366,7 +384,8 @@ impl WorkspaceReplicaManager {
                         // The Service refused it before applying anything. Reporting a failure while
                         // keeping it queued would let it apply later without the caller knowing.
                         store
-                            .discard_pending(&credential.scope, &req.workspace_id, &req.mutation_id)
+                            .discard_pending(&credential.scope, &workspace_id, &mutation_id)
+                            .await
                             .map_err(|err| ReplicaError::failed(err.to_string()))?;
                         return Err(mismatch.into());
                     }
@@ -374,45 +393,36 @@ impl WorkspaceReplicaManager {
             }
         }
 
-        if *shutdown.borrow() || outbox_cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
+        if shutdown.is_cancelled()
+            || outbox_cancel
+                .as_ref()
+                .is_some_and(|wait| wait.cancel.is_cancelled())
+        {
             return Err(ReplicaError::sign_in_required());
         }
-        Ok(MutateResponse {
-            mutation_id: req.mutation_id,
-            queued: true,
-            result_json: String::new(),
-        })
+        Ok(None)
     }
 
-    pub(crate) fn handle_forget(&self, req: ForgetRequest) -> Result<ForgetResponse, ReplicaError> {
-        let origin = ServiceOrigin::parse(&req.service)
-            .map_err(|_| ReplicaError::usage("Invalid Service origin."))?;
-        if req.account_id.is_empty() || req.receipt_id.is_empty() {
-            return Err(ReplicaError::usage("Invalid forget scope."));
-        }
-        let account_id = AccountId::try_from(req.account_id)
-            .map_err(|_| ReplicaError::usage("Invalid forget scope."))?;
-        let scope = WorkspaceReplicaScope {
-            service: origin.as_str().to_owned(),
-            account_id,
-            receipt_id: Some(req.receipt_id),
-        };
+    pub(crate) async fn handle_forget(
+        &self,
+        scope: WorkspaceReplicaScope,
+    ) -> Result<(), ReplicaError> {
         let db_exists = self
             .inner
             .state_dir
             .join(crate::types::REPLICA_DATABASE_FILE)
             .exists();
         if db_exists {
-            let store = self.ensure_store()?;
-            self.forget_scope(&store, &scope);
+            let store = self.ensure_store().await?;
+            self.forget_scope(&store, &scope).await;
         } else {
             // Still fence any in-memory tokens/generations even if DB wasn't created yet.
-            let key = workspace_scope_key(&scope.service, scope.account_id.as_str());
+            let key = scope.scope_key();
             let mut guard = self.inner.state.lock_unpoisoned();
             let next_gen = guard.generations.get(&key).copied().unwrap_or(0) + 1;
             guard.generations.insert(key.clone(), next_gen);
             guard.tokens.retain(|_, v| v.scope_key != key);
         }
-        Ok(ForgetResponse {})
+        Ok(())
     }
 }

@@ -1,24 +1,19 @@
 //! Adapts a paired `RelayDataChannel` into a `sigo_channel::carrier::CarrierParts`, plus a
 //! pluggable `RelayCarrierOpener` port for S2 in-memory Noise NK testing.
 
-use std::future::Future;
-use std::pin::Pin;
+use sigo_types::id::EnvironmentId;
 use std::time::Duration;
 
-use sigo_channel::carrier::{
-    BoxFuture as ChannelBoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
-};
+use sigo_channel::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
 use sigo_channel::error::MuxError;
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::relay::{
+use sigo_service_client::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
+use sigo_types::BoxFuture;
 
 use crate::error::RelayInitiatorError;
 use crate::noise::{DESKTOP_WORKBENCH_ORIGIN, classify_relay_service_error};
-
-/// Heap-allocated `Send` future alias used by object-safe async ports.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 struct RelayCarrierSender {
     tx: RelayDataSender,
@@ -30,7 +25,7 @@ impl CarrierSender for RelayCarrierSender {
         RELAY_V2_MAX_FRAME
     }
 
-    fn send(&mut self, frame: Vec<u8>) -> ChannelBoxFuture<'_, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -50,7 +45,7 @@ struct RelayCarrierReceiver {
 }
 
 impl CarrierReceiver for RelayCarrierReceiver {
-    fn recv(&mut self) -> ChannelBoxFuture<'_, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -96,7 +91,7 @@ pub trait RelayCarrierOpener: Send + Sync {
     fn open_carrier<'a>(
         &'a self,
         relay_origin: &'a ServiceOrigin,
-        target_environment_id: &'a str,
+        target_environment_id: &'a EnvironmentId,
         account_jwt: &'a str,
         origin_header: &'a str,
         timeout: Duration,
@@ -116,7 +111,7 @@ impl RelayCarrierOpener for WebsocketRelayCarrierOpener {
     fn open_carrier<'a>(
         &'a self,
         relay_origin: &'a ServiceOrigin,
-        target_environment_id: &'a str,
+        target_environment_id: &'a EnvironmentId,
         account_jwt: &'a str,
         origin_header: &'a str,
         timeout: Duration,

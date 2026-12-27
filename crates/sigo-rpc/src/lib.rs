@@ -36,5 +36,5 @@ pub use stream::{
     BidiReceiver, BidiSender, BidiStream, ClientRequestSink, RequestStream, ResponseSink,
     ServerResponseStream,
 };
-pub use trace::{current_trace_id, in_rpc_span, new_trace_id, run_to_completion};
+pub use trace::{TraceId, current_trace_id, in_rpc_span, new_trace_id, run_to_completion};
 pub use wire::{AuthPolicy, OpenHeader, StatusCode, Trailer};

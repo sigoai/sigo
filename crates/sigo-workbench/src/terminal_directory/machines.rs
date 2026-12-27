@@ -1,27 +1,28 @@
 //! Reconnecting and forgetting the remote machines of the local cores.
 
 use super::{
-    CoreError, CoreErrorKind, CoreSession, MachineState, MachineView, RECONNECT_TIMEOUT,
-    ReconnectMachineRequest, ReconnectMachineResponse, RemoveMachineRequest, RemoveMachineResponse,
-    StatusCode, TerminalDirectoryManager, Trailer, codes, core_unavailable_trailer,
-    invalid_request_trailer, is_valid_ref_part,
+    CoreError, CoreErrorKind, CoreSession, DomainError, ErrorKind, MachineState, MachineView,
+    RECONNECT_TIMEOUT, TerminalDirectoryManager, codes, core_unavailable_error,
+    invalid_request_error, is_valid_ref_part,
 };
+use sigo_types::id::{CoreId, EnvironmentId};
 
 impl TerminalDirectoryManager {
     /// Dials a remote machine now instead of at its next retry.
     pub async fn reconnect_machine(
         &self,
-        req: ReconnectMachineRequest,
-        environment_id: &str,
+        machine_id: CoreId,
+        requested_environment: EnvironmentId,
+        environment_id: &EnvironmentId,
         may_control: bool,
-    ) -> Result<ReconnectMachineResponse, Trailer> {
+    ) -> Result<(), DomainError> {
         check_machine_request(
-            &req.environment_id,
-            &req.machine_id,
+            &requested_environment,
+            &machine_id,
             environment_id,
             may_control,
         )?;
-        let Some((session, name)) = self.find_machine(&req.machine_id).await? else {
+        let Some((session, name)) = self.find_machine(&machine_id).await? else {
             return Err(machine_gone());
         };
         let answer = session.machine_connect(&name, RECONNECT_TIMEOUT).await;
@@ -31,55 +32,56 @@ impl TerminalDirectoryManager {
             CoreError::Rpc(rpc) => not_reached(rpc.to_string()),
             _ => not_reached("It did not answer in time. Check that it is on and in reach."),
         })?;
-        match connect_failure(&machine, &req.machine_id) {
+        match connect_failure(&machine, &machine_id) {
             Some(message) => Err(not_reached(message)),
-            None => Ok(ReconnectMachineResponse {}),
+            None => Ok(()),
         }
     }
 
     /// Forgets a remote machine. One that is gone already counts as removed.
     pub async fn remove_machine(
         &self,
-        req: RemoveMachineRequest,
-        environment_id: &str,
+        machine_id: CoreId,
+        requested_environment: EnvironmentId,
+        environment_id: &EnvironmentId,
         may_control: bool,
-    ) -> Result<RemoveMachineResponse, Trailer> {
+    ) -> Result<(), DomainError> {
         check_machine_request(
-            &req.environment_id,
-            &req.machine_id,
+            &requested_environment,
+            &machine_id,
             environment_id,
             may_control,
         )?;
-        if let Some((session, name)) = self.find_machine(&req.machine_id).await? {
+        if let Some((session, name)) = self.find_machine(&machine_id).await? {
             match session.machine_rm(&name).await {
                 Ok(_) => {}
                 Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::MachineUnknown => {}
                 Err(err) if err.is_write_outcome_unknown() => {
-                    return Err(Trailer::error(
-                        StatusCode::DeadlineExceeded,
+                    return Err(DomainError::new(
+                        ErrorKind::DeadlineExceeded,
                         codes::OUTCOME_UNKNOWN,
                         "It is not known whether the machine was removed.",
                     ));
                 }
                 Err(err) => {
-                    return Err(Trailer::error(
-                        StatusCode::Unavailable,
+                    return Err(DomainError::new(
+                        ErrorKind::Unavailable,
                         codes::CORE_UNAVAILABLE,
                         err.to_string(),
                     ));
                 }
             }
         }
-        self.hub.unlock_removed_machine(&req.machine_id);
+        self.hub.unlock_removed_machine(&machine_id);
         self.refresh_machines().await;
-        Ok(RemoveMachineResponse {})
+        Ok(())
     }
 
     /// The core that knows a machine, and the name it has there.
     async fn find_machine(
         &self,
-        machine_id: &str,
-    ) -> Result<Option<(CoreSession, String)>, Trailer> {
+        machine_id: &CoreId,
+    ) -> Result<Option<(CoreSession, String)>, DomainError> {
         let cores = self.streams.live_core_sessions().await;
         let mut all_answered = !cores.is_empty();
         for (_, _, session) in &cores {
@@ -100,7 +102,7 @@ impl TerminalDirectoryManager {
         if all_answered {
             Ok(None)
         } else {
-            Err(core_unavailable_trailer())
+            Err(core_unavailable_error())
         }
     }
 
@@ -113,17 +115,17 @@ impl TerminalDirectoryManager {
 }
 
 fn check_machine_request(
-    environment_id: &str,
-    machine_id: &str,
-    local_environment_id: &str,
+    environment_id: &EnvironmentId,
+    machine_id: &CoreId,
+    local_environment_id: &EnvironmentId,
     may_control: bool,
-) -> Result<(), Trailer> {
-    if !is_valid_ref_part(environment_id) || !is_valid_ref_part(machine_id) {
-        return Err(invalid_request_trailer("Invalid machine reference."));
+) -> Result<(), DomainError> {
+    if !is_valid_ref_part(environment_id.as_str()) || !is_valid_ref_part(machine_id.as_str()) {
+        return Err(invalid_request_error("Invalid machine reference."));
     }
     if !may_control {
-        return Err(Trailer::error(
-            StatusCode::PermissionDenied,
+        return Err(DomainError::new(
+            ErrorKind::PermissionDenied,
             codes::CONTROL_DENIED,
             "Control permission is required to change a machine.",
         ));
@@ -134,25 +136,21 @@ fn check_machine_request(
     Ok(())
 }
 
-fn machine_gone() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
+fn machine_gone() -> DomainError {
+    DomainError::new(
+        ErrorKind::NotFound,
         codes::NOT_FOUND,
         "This machine is no longer in the list.",
     )
 }
 
-fn not_reached(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::FailedPrecondition,
-        codes::UNAVAILABLE,
-        message.into(),
-    )
+fn not_reached(message: impl Into<String>) -> DomainError {
+    DomainError::new(ErrorKind::FailedPrecondition, codes::UNAVAILABLE, message)
 }
 
 /// Why a machine is still not connected after a dial, in words for the person who asked.
-pub(super) fn connect_failure(machine: &MachineView, expected_id: &str) -> Option<String> {
-    if machine.id != expected_id {
+pub(super) fn connect_failure(machine: &MachineView, expected_id: &CoreId) -> Option<String> {
+    if machine.id != expected_id.as_str() {
         return Some("Another machine answers there now. Remove this one and add it again.".into());
     }
     let why = machine.why.as_deref().unwrap_or_default();

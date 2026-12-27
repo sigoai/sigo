@@ -309,13 +309,13 @@ impl Attempts {
     }
 
     /// The Bot that a terminal was lent to last.
-    pub(crate) fn last_lent_to(conn: &Connection) -> Result<Option<String>, AttemptsError> {
+    pub(crate) fn last_lent_to(conn: &Connection) -> Result<Option<BotId>, AttemptsError> {
         Ok(conn
             .query_row(
                 "SELECT work.bot_id FROM bot_terminal_loans JOIN bot_task_work work USING (task_id)
                  ORDER BY lent_at DESC LIMIT 1",
                 [],
-                |row| row.get(0),
+                |row| sigo_store::row_id(row, 0),
             )
             .optional()?)
     }
@@ -377,31 +377,41 @@ impl Attempts {
     }
 
     /// What was last seen of the agent of `attempt`, if it works in a Lent terminal.
-    pub(crate) fn lent_agent(
+    pub(crate) async fn lent_agent(
         &self,
         task: &TaskId,
         attempt: &AttemptId,
     ) -> Result<Option<AgentIs>, AttemptsError> {
-        self.snapshot(|conn| {
-            let (work, _) = self.read_in(conn, task)?;
+        let (task, attempt) = (task.clone(), attempt.clone());
+        self.snapshot(move |this, conn| {
+            let (work, _) = this.read_in(conn, &task)?;
             let lent = work
-                .attempt(attempt)
+                .attempt(&attempt)
                 .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
             if !lent {
                 return Ok(None);
             }
-            Ok(Self::loan_for(conn, task)?.map(|loan| loan.agent))
+            Ok(Self::loan_for(conn, &task)?.map(|loan| loan.agent))
         })
+        .await
     }
 
     /// Notes what the agent in the Lent terminal of `task` does. Pending words are tried again when
     /// that changed, so nothing has to ask in between.
-    pub(crate) fn note_agent(&self, task: &TaskId, agent: AgentIs) -> Result<(), AttemptsError> {
-        let known = self.snapshot(|conn| Self::loan_for(conn, task))?;
+    pub(crate) async fn note_agent(
+        &self,
+        task: &TaskId,
+        agent: AgentIs,
+    ) -> Result<(), AttemptsError> {
+        let task = task.clone();
+        let known = {
+            let task = task.clone();
+            self.snapshot(move |_, conn| Self::loan_for(conn, &task))
+                .await?
+        };
         if known.is_none_or(|loan| loan.ended_at_ms.is_some() || loan.agent == agent) {
             return Ok(());
         }
-        let task = task.clone();
         self.transaction(move |_, tx, _| {
             tx.execute(
                 "UPDATE bot_terminal_loans SET agent = ?2 WHERE task_id = ?1 AND ended_at IS NULL",
@@ -409,11 +419,12 @@ impl Attempts {
             )?;
             Ok(())
         })
+        .await
     }
 
     /// The agent of `attempt` has `version` of the Task, and its result is held against that one.
     /// Says whether the Task still reads so.
-    pub(crate) fn note_given(
+    pub(crate) async fn note_given(
         &self,
         task: &TaskId,
         attempt: &AttemptId,
@@ -432,6 +443,7 @@ impl Attempts {
             )?;
             Ok(this.tasks.requirements(tx, &task)?.version == version)
         })
+        .await
     }
 
     /// Waits until nothing is being typed for `task` any more.
@@ -463,33 +475,36 @@ impl Attempts {
     }
 
     /// The directory whose state still has to be captured for the start of `attempt`.
-    pub(crate) fn missing_lent_baseline(
+    pub(crate) async fn missing_lent_baseline(
         &self,
         task: &TaskId,
         attempt: &AttemptId,
     ) -> Result<Option<(PathBuf, AttemptId)>, AttemptsError> {
-        self.snapshot(|conn| {
-            let (work, _) = self.read_in(conn, task)?;
-            let place = Self::lent_place(conn, task, &work, attempt)?;
+        let (task, attempt) = (task.clone(), attempt.clone());
+        self.snapshot(move |this, conn| {
+            let (work, _) = this.read_in(conn, &task)?;
+            let place = Self::lent_place(conn, &task, &work, &attempt)?;
             // Later Attempts of the loan go on from the first, whose moment has passed.
             Ok(match place {
                 Some((directory, first))
-                    if first == *attempt && Self::baseline_in(conn, &first)?.is_none() =>
+                    if first == attempt && Self::baseline_in(conn, &first)?.is_none() =>
                 {
                     Some((directory, first))
                 }
                 _ => None,
             })
         })
+        .await
     }
 
-    pub(crate) fn store_lent_baseline(
+    pub(crate) async fn store_lent_baseline(
         &self,
         attempt: &AttemptId,
         baseline: Baseline,
     ) -> Result<(), AttemptsError> {
         let attempt = attempt.clone();
         self.store(move |_, tx, _| Self::set_baseline(tx, &attempt, &baseline))
+            .await
     }
 }
 

@@ -9,11 +9,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sigo_types::id::EnvironmentId;
 use sigo_types::secret::SecretBytes;
 
 use crate::error::{ServiceError, ServiceResult};
 
-pub const ENVIRONMENT_REQUEST_SCHEME: &str = "Sigo-Environment";
+pub(crate) const ENVIRONMENT_REQUEST_SCHEME: &str = "Sigo-Environment";
 pub const CHANNEL_KEY_PROTOCOL_VERSION: u32 = 2;
 pub const CHANNEL_KEY_CERTIFICATE_LIFETIME_MS: i64 = 30 * 86_400_000;
 
@@ -65,13 +66,13 @@ impl EnvironmentSigner {
     pub fn generate() -> ServiceResult<Self> {
         let rng = SystemRandom::new();
         let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
-            .map_err(|_| ServiceError::Crypto("failed to generate P-256 keypair".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("failed to generate P-256 keypair", err))?;
         Self::from_pkcs8(doc.as_ref())
     }
 
     pub fn from_pkcs8(pkcs8_der: &[u8]) -> ServiceResult<Self> {
         let key_pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8_der)
-            .map_err(|_| ServiceError::Crypto("invalid P-256 PKCS#8 private key".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("invalid P-256 PKCS#8 private key", err))?;
         let public_bytes = key_pair.public_key().as_ref();
         if public_bytes.len() != 65 || public_bytes.first() != Some(&0x04) {
             return Err(ServiceError::Crypto(
@@ -106,11 +107,10 @@ impl EnvironmentSigner {
         let sig = self
             .key_pair
             .sign(&self.rng, message)
-            .map_err(|_| ServiceError::Crypto("ECDSA signing failed".to_owned()))?;
-        let mut raw: [u8; 64] = sig
-            .as_ref()
-            .try_into()
-            .map_err(|_| ServiceError::Crypto("unexpected ECDSA signature length".to_owned()))?;
+            .map_err(|err| ServiceError::crypto_failure("ECDSA signing failed", err))?;
+        let mut raw: [u8; 64] = sig.as_ref().try_into().map_err(|err| {
+            ServiceError::crypto_failure("unexpected ECDSA signature length", err)
+        })?;
         normalize_p256_low_s(&mut raw);
         Ok(raw)
     }
@@ -158,7 +158,7 @@ impl DeviceKeyJwk {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelKeyCertificate {
-    pub environment_id: String,
+    pub environment_id: EnvironmentId,
     pub protocol_version: u32,
     pub public_key: String,
     pub not_after: i64,
@@ -168,7 +168,7 @@ pub struct ChannelKeyCertificate {
 impl ChannelKeyCertificate {
     pub fn sign(
         identity: &EnvironmentSigner,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
         channel_public_key_b64u: &str,
         not_after: i64,
     ) -> ServiceResult<Self> {
@@ -190,7 +190,7 @@ impl ChannelKeyCertificate {
 }
 
 pub fn channel_key_certificate_message(
-    environment_id: &str,
+    environment_id: &EnvironmentId,
     protocol_version: u32,
     public_key: &str,
     not_after: i64,
@@ -200,7 +200,7 @@ pub fn channel_key_certificate_message(
     )
 }
 
-pub fn environment_request_message(
+pub(crate) fn environment_request_message(
     method: &str,
     path: &str,
     timestamp_ms: i64,
@@ -209,20 +209,40 @@ pub fn environment_request_message(
     format!("Sigo environment request v1\0{method}\0{path}\0{timestamp_ms}\0{body_digest_b64u}")
 }
 
-pub fn format_environment_auth_header(
+pub(crate) fn format_environment_auth_header(
     signer: &EnvironmentSigner,
     method: &str,
     path: &str,
     body: &[u8],
     timestamp_ms: i64,
 ) -> ServiceResult<String> {
-    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(body));
+    format_environment_auth_digest(
+        signer,
+        method,
+        path,
+        Sha256::digest(body).into(),
+        timestamp_ms,
+    )
+}
+
+pub(crate) fn format_environment_auth_digest(
+    signer: &EnvironmentSigner,
+    method: &str,
+    path: &str,
+    digest: [u8; 32],
+    timestamp_ms: i64,
+) -> ServiceResult<String> {
+    let digest = URL_SAFE_NO_PAD.encode(digest);
     let msg = environment_request_message(method, path, timestamp_ms, &digest);
     let sig = signer.sign_b64u(msg.as_bytes())?;
     Ok(format!("{ENVIRONMENT_REQUEST_SCHEME} {timestamp_ms}.{sig}"))
 }
 
-pub fn host_daemon_challenge_message(environment_id: &str, nonce: &str, standby: bool) -> String {
+pub(crate) fn host_daemon_challenge_message(
+    environment_id: &EnvironmentId,
+    nonce: &str,
+    standby: bool,
+) -> String {
     let audience = if standby { "host-standby" } else { "host" };
     format!("Sigo relay v2 {audience}\0{environment_id}\0{nonce}")
 }
@@ -232,7 +252,7 @@ pub fn random_token_b64u() -> Result<String, ServiceError> {
     let rng = SystemRandom::new();
     let mut buf = [0u8; 32];
     rng.fill(&mut buf)
-        .map_err(|_| ServiceError::Crypto("CSPRNG failure".to_owned()))?;
+        .map_err(|err| ServiceError::crypto_failure("CSPRNG failure", err))?;
     Ok(URL_SAFE_NO_PAD.encode(buf))
 }
 

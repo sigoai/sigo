@@ -1,10 +1,11 @@
+use sigo_types::BoxFuture;
 use sigo_types::secret::SecretKey32;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use sigo_channel::carrier::{
-    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender, memory_carrier_pair,
+    CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender, memory_carrier_pair,
 };
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider, DeviceSigner};
 use sigo_channel::error::{HandshakeError, MuxError};
@@ -337,8 +338,15 @@ fn extract_flight1_signature(keys: &VectorKeys, case: &HandshakeCase) -> [u8; 64
     } else {
         &flight1[..]
     };
-    let mut state =
-        HandshakeState::create(Arc::clone(&provider), &case.environment_id, &rs_pub).unwrap();
+    let mut state = HandshakeState::create(
+        Arc::clone(&provider),
+        &case
+            .environment_id
+            .parse::<sigo_types::id::EnvironmentId>()
+            .unwrap(),
+        &rs_pub,
+    )
+    .unwrap();
     let ie_pub: [u8; POINT_SIZE] = frame[..POINT_SIZE].try_into().unwrap();
     state.mix_hash(&ie_pub);
     let es = provider.ecdh_p256_static(&rs_scalar, &ie_pub).unwrap();
@@ -356,7 +364,10 @@ fn build_responder_config(
     let rs_scalar = decode_32(&keys.responder_static.scalar);
     let rs_pub = decode_65(&keys.responder_static.point);
     let env_key = StaticEnvironmentKey {
-        environment_id: env_id_override.unwrap_or(&case.environment_id).to_owned(),
+        environment_id: env_id_override
+            .unwrap_or(&case.environment_id)
+            .parse()
+            .unwrap(),
         public_key: rs_pub,
         private_scalar: rs_scalar.into(),
     };
@@ -432,7 +443,7 @@ async fn replays_all_handshake_golden_cases_byte_for_byte() {
         };
         let mut init_cfg = InitiatorConfig::new(
             EnvironmentKey {
-                environment_id: case.environment_id.clone(),
+                environment_id: case.environment_id.parse().unwrap(),
                 public_key: rs_pub,
             },
             signer,
@@ -614,7 +625,7 @@ async fn replays_all_handshake_error_golden_vectors() {
                             .unwrap();
                     let mut init_cfg = InitiatorConfig::new(
                         EnvironmentKey {
-                            environment_id: base.environment_id.clone(),
+                            environment_id: base.environment_id.parse().unwrap(),
                             public_key: rs_pub,
                         },
                         signer,
@@ -639,7 +650,7 @@ async fn replays_all_handshake_error_golden_vectors() {
                 };
                 let mut init_cfg = InitiatorConfig::new(
                     EnvironmentKey {
-                        environment_id: base.environment_id.clone(),
+                        environment_id: base.environment_id.parse().unwrap(),
                         public_key: rs_pub,
                     },
                     signer,
@@ -672,7 +683,7 @@ async fn replays_all_handshake_error_golden_vectors() {
                         .unwrap();
                 let mut init_cfg = InitiatorConfig::new(
                     EnvironmentKey {
-                        environment_id: base.environment_id.clone(),
+                        environment_id: base.environment_id.parse().unwrap(),
                         public_key: rs_pub,
                     },
                     signer,
@@ -751,7 +762,12 @@ async fn responder_rejects_high_s_device_proof_in_flight1() {
 
     // Manually build a Flight 1 whose signature is cryptographically valid ECDSA P-256
     // EXCEPT its S scalar is flipped to high-S (`n - s`).
-    let mut state = HandshakeState::create(Arc::clone(&provider), "high-s-test", &rs_pub).unwrap();
+    let mut state = HandshakeState::create(
+        Arc::clone(&provider),
+        &"high-s-test".parse().unwrap(),
+        &rs_pub,
+    )
+    .unwrap();
     let (e_priv, e_pub) = provider.generate_ephemeral_p256().unwrap();
     state.mix_hash(&e_pub);
     let es = provider.ecdh_p256_ephemeral(&e_priv, &rs_pub).unwrap();
@@ -791,7 +807,7 @@ async fn responder_rejects_high_s_device_proof_in_flight1() {
 
     let resp_cfg = ResponderConfig::new(
         ResponderKeySelector::Static(StaticEnvironmentKey {
-            environment_id: "high-s-test".into(),
+            environment_id: "high-s-test".parse().unwrap(),
             public_key: rs_pub,
             private_scalar: rs_scalar.into(),
         }),

@@ -6,7 +6,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_service_client::ServiceOrigin;
-use sigo_service_client::account::{AccountProvider, AccountUser};
+use sigo_service_client::{AccountProvider, AccountUser};
+use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use url::Url;
 use zeroize::Zeroizing;
@@ -21,7 +22,7 @@ pub const DESKTOP_COMPUTER_NAME_MAX_LENGTH: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountProfile {
-    pub id: String,
+    pub id: AccountId,
     pub name: String,
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

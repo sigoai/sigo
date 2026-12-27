@@ -21,12 +21,12 @@ mod runner;
 mod worktree;
 
 use std::collections::{HashMap, HashSet};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, Transaction};
 use sigo_store::{SqliteStore, StoreError};
 use sigo_tasks::{RequirementsVersion, TaskRequirements};
+use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::id::{BotId, TaskId};
 use sigo_types::sync::MutexExt;
@@ -86,8 +86,6 @@ pub enum AttemptsError {
     Unreadable { task: TaskId, detail: String },
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error(transparent)]
-    Stopped(#[from] tokio::task::JoinError),
 }
 
 impl From<DomainError> for AttemptsError {
@@ -115,9 +113,7 @@ impl IntoDomainError for AttemptsError {
             Self::TerminalsLeft => (ErrorKind::Unavailable, codes::CORE_UNAVAILABLE),
             Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),
             Self::TerminalBusy => (ErrorKind::FailedPrecondition, codes::TERMINAL_UNAVAILABLE),
-            Self::Unreadable { .. } | Self::Stopped(_) => {
-                (ErrorKind::Internal, codes::INTERNAL_ERROR)
-            }
+            Self::Unreadable { .. } => (ErrorKind::Internal, codes::INTERNAL_ERROR),
             Self::Refused(ref refused) => match refused {
                 AttemptRefused::TaskClosed => (ErrorKind::FailedPrecondition, codes::TASK_CLOSED),
                 AttemptRefused::NotFound { .. } => (ErrorKind::NotFound, codes::DECISION_NOT_FOUND),
@@ -196,15 +192,12 @@ pub enum EffectOutcome {
 /// carries the Attempt's ID as a label, keys are pressed only after a look, and a message shows in
 /// the Conversation. There is no outcome for "it may have happened".
 pub trait AttemptExecutor: Send + Sync {
-    fn carry_out<'a>(
-        &'a self,
-        effect: &'a PendingEffect,
-    ) -> Pin<Box<dyn Future<Output = EffectOutcome> + Send + 'a>>;
+    fn carry_out<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, EffectOutcome>;
 
     /// Whether trying `effect` makes sense now. One that waits for a person, or that nothing here
     /// can carry out, stays stored without being tried and does not keep the Runtime awake.
-    fn takes(&self, _effect: &PendingEffect) -> bool {
-        true
+    fn takes<'a>(&'a self, _effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
     }
 }
 
@@ -252,11 +245,11 @@ impl Attempts {
 
     /// Runs `change` in one write transaction, then has its effects carried out. An error rolls
     /// all of it back.
-    pub(crate) fn transaction<T: Send + 'static>(
+    pub(crate) async fn transaction<T: Send + 'static>(
         &self,
         change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
-        let changed = self.store(change)?;
+        let changed = self.store(change).await?;
         self.changed.send_replace(());
         Ok(changed)
     }
@@ -278,39 +271,42 @@ impl Attempts {
 
     /// [`Self::transaction`] for what happens while effects are carried out, which goes on by
     /// itself.
-    fn store<T: Send + 'static>(
+    async fn store<T: Send + 'static>(
         &self,
         change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
         let this = self.clone();
-        let changed = self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let now_ms = this.clock.now().0;
-            let changed = change(&this, &tx, now_ms);
-            if changed.is_ok() {
-                tx.commit()?;
-            }
-            Ok(changed)
-        })?;
-        if changed.is_ok() {
-            self.stored.send_replace(());
-        }
-        changed
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let now_ms = this.clock.now().0;
+                let changed = change(&this, &tx, now_ms);
+                if changed.is_ok() {
+                    tx.commit()?;
+                    // Told by the writer: the commit stands even when nobody waits for it any more.
+                    this.stored.send_replace(());
+                }
+                Ok(changed)
+            })
+            .await?
     }
 
     /// Runs `read` on one snapshot of the database.
-    pub(crate) fn snapshot<T>(
+    pub(crate) async fn snapshot<T: Send + 'static>(
         &self,
-        read: impl FnOnce(&Connection) -> Result<T, AttemptsError>,
+        read: impl FnOnce(&Self, &Connection) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
-        self.sqlite.read(|conn| {
-            let tx = conn.unchecked_transaction()?;
-            Ok(read(&tx))
-        })?
+        let this = self.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let tx = conn.unchecked_transaction()?;
+                Ok(read(&this, &tx))
+            })
+            .await?
     }
 
     /// Makes `bot` the one that works `task`, which `create` writes in the same transaction.
-    pub fn take_on(
+    pub async fn take_on(
         &self,
         bot: &BotId,
         task: &TaskId,
@@ -321,6 +317,7 @@ impl Attempts {
             create(tx, now_ms)?;
             Self::take_on_in(tx, &bot, &task, now_ms)
         })
+        .await
     }
 
     pub(crate) fn take_on_in(
@@ -389,8 +386,13 @@ impl Attempts {
     }
 
     /// The work on `task` as it is stored now.
-    pub fn read(&self, task: &TaskId) -> Result<(TaskWork, Vec<AttemptRecord>), AttemptsError> {
-        self.snapshot(|conn| self.read_in(conn, task))
+    pub async fn read(
+        &self,
+        task: &TaskId,
+    ) -> Result<(TaskWork, Vec<AttemptRecord>), AttemptsError> {
+        let task = task.clone();
+        self.snapshot(move |this, conn| this.read_in(conn, &task))
+            .await
     }
 
     /// What `task` asks for now.
@@ -402,27 +404,41 @@ impl Attempts {
         Ok(self.tasks.requirements(conn, task)?)
     }
 
+    /// What `task` asked for in `version`.
+    pub(crate) fn requirements_at(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+        version: RequirementsVersion,
+    ) -> Result<TaskRequirements, AttemptsError> {
+        Ok(self.tasks.requirements_at(conn, task, version)?)
+    }
+
     /// What the agent working `attempt` was asked to do, also after the Task was edited.
-    pub fn requirements_of(
+    pub async fn requirements_of(
         &self,
         task: &TaskId,
         attempt: &AttemptId,
     ) -> Result<TaskRequirements, AttemptsError> {
-        self.snapshot(|conn| {
-            let (_, records) = self.read_in(conn, task)?;
+        let (task, attempt) = (task.clone(), attempt.clone());
+        self.snapshot(move |this, conn| {
+            let (_, records) = this.read_in(conn, &task)?;
             let given = records
                 .iter()
-                .find(|record| record.id == *attempt)
+                .find(|record| record.id == attempt)
                 .ok_or_else(|| AttemptRefused::NotFound {
                     id: attempt.as_str().to_owned(),
                 })?;
-            Ok(self.tasks.requirements_at(conn, task, given.requirements)?)
+            Ok(this
+                .tasks
+                .requirements_at(conn, &task, given.requirements)?)
         })
+        .await
     }
 
     /// Applies `input` once: a repeated `id` changes nothing. The effects follow by themselves in a
     /// running Bots service, and with [`Self::carry_out`] elsewhere.
-    pub fn apply(
+    pub async fn apply(
         &self,
         task: &TaskId,
         id: EventId,
@@ -430,6 +446,7 @@ impl Attempts {
     ) -> Result<TaskWork, AttemptsError> {
         let task = task.clone();
         self.transaction(move |this, tx, now_ms| this.apply_in(tx, &task, id, input, now_ms))
+            .await
     }
 
     pub(crate) fn apply_in(
@@ -464,29 +481,36 @@ impl Attempts {
             }
         }
         rows.add_effects(&effects, now_ms)?;
-        sync_bot_task_counts_tx(conn, rows.bot()?.as_str())?;
+        sync_bot_task_counts_tx(conn, &rows.bot()?)?;
         Ok(after)
     }
 
     /// Whether an unfinished Attempt, or an effect that `executor` takes, still needs the Runtime.
-    pub fn has_unfinished_work(
+    pub async fn has_unfinished_work(
         &self,
         executor: &dyn AttemptExecutor,
     ) -> Result<bool, AttemptsError> {
-        let unfinished = self.sqlite.read(|conn| {
-            Ok(conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)",
-                [],
-                |row| row.get(0),
-            )?)
-        })?;
+        let unfinished = self
+            .sqlite
+            .read_async(|conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_attempts WHERE ended_at IS NULL)",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .await?;
         if unfinished {
             return Ok(true);
         }
-        for task in self.tasks_with_effects()? {
-            let pending = self.snapshot(|conn| pending_effects(conn, &task))?;
-            if pending.iter().any(|effect| executor.takes(effect)) {
-                return Ok(true);
+        for task in self.tasks_with_effects().await? {
+            let pending = self
+                .snapshot(move |_, conn| pending_effects(conn, &task))
+                .await?;
+            for effect in &pending {
+                if executor.takes(effect).await {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
@@ -548,15 +572,18 @@ impl Attempts {
     }
 
     /// The Tasks with effects to carry out: at start, the ones a crash left behind.
-    pub fn tasks_with_effects(&self) -> Result<Vec<TaskId>, AttemptsError> {
-        let ids: Vec<String> = self.sqlite.read(|conn| {
-            let mut statement =
-                conn.prepare_cached("SELECT DISTINCT task_id FROM bot_attempt_effects")?;
-            let ids = statement
-                .query_map([], |row| row.get(0))?
-                .collect::<Result<_, _>>()?;
-            Ok(ids)
-        })?;
+    pub async fn tasks_with_effects(&self) -> Result<Vec<TaskId>, AttemptsError> {
+        let ids: Vec<String> = self
+            .sqlite
+            .read_async(|conn| {
+                let mut statement =
+                    conn.prepare_cached("SELECT DISTINCT task_id FROM bot_attempt_effects")?;
+                let ids = statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()?;
+                Ok(ids)
+            })
+            .await?;
         parse_tasks(ids)
     }
 
@@ -603,7 +630,7 @@ impl Attempts {
         let mut may_run = false;
         while let Some(effect) = self.next_effect(task, tried).await? {
             tried = effect.id;
-            if !executor.takes(&effect) {
+            if !executor.takes(&effect).await {
                 continue;
             }
             if may_run && matches!(effect.effect, AttemptEffect::StartTerminal { .. }) {
@@ -631,15 +658,12 @@ impl Attempts {
         task: &TaskId,
         after: i64,
     ) -> Result<Option<PendingEffect>, AttemptsError> {
-        let this = self.clone();
         let task = task.clone();
-        tokio::task::spawn_blocking(move || {
-            this.snapshot(|conn| {
-                let pending = pending_effects(conn, &task)?;
-                Ok(pending.into_iter().find(|effect| effect.id > after))
-            })
+        self.snapshot(move |_, conn| {
+            let pending = pending_effects(conn, &task)?;
+            Ok(pending.into_iter().find(|effect| effect.id > after))
         })
-        .await?
+        .await
     }
 
     async fn settle_effect(
@@ -647,36 +671,33 @@ impl Attempts {
         effect: &PendingEffect,
         saw: Option<SystemEvent>,
     ) -> Result<(), AttemptsError> {
-        let this = self.clone();
         let (id, task) = (effect.id, effect.task.clone());
         let ends = matches!(
             saw,
             Some(SystemEvent::StartFailed { .. } | SystemEvent::NoDirectory { .. })
         );
-        tokio::task::spawn_blocking(move || {
-            this.store(move |this, tx, now_ms| {
-                let rows = Rows {
-                    conn: tx,
-                    task: &task,
-                };
-                rows.remove_effect(id)?;
-                let Some(event) = saw else {
-                    return Ok(());
-                };
-                let event_id = EventId::new(format!("effect:{id}"));
-                match this.apply_in(tx, &task, event_id, AttemptInput::System(event), now_ms) {
-                    Ok(_) => Ok(()),
-                    // The Attempt ended while its effect was being carried out. The transition that
-                    // ended it stored what cleans up.
-                    Err(AttemptsError::Refused(refused)) => {
-                        tracing::debug!(%task, %refused, "An effect finished after its Attempt");
-                        Ok(())
-                    }
-                    Err(error) => Err(error),
+        self.store(move |this, tx, now_ms| {
+            let rows = Rows {
+                conn: tx,
+                task: &task,
+            };
+            rows.remove_effect(id)?;
+            let Some(event) = saw else {
+                return Ok(());
+            };
+            let event_id = EventId::new(format!("effect:{id}"));
+            match this.apply_in(tx, &task, event_id, AttemptInput::System(event), now_ms) {
+                Ok(_) => Ok(()),
+                // The Attempt ended while its effect was being carried out. The transition that
+                // ended it stored what cleans up.
+                Err(AttemptsError::Refused(refused)) => {
+                    tracing::debug!(%task, %refused, "An effect finished after its Attempt");
+                    Ok(())
                 }
-            })
+                Err(error) => Err(error),
+            }
         })
-        .await??;
+        .await?;
         if ends {
             // Its place is free for an Attempt on another Task.
             self.look_again();

@@ -49,7 +49,7 @@ function agentRows(
 
 function scratchRow(scratch: ScratchSnapshot | undefined, toggle: () => void): DesktopMenuEntry {
   const off = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
-  const running = scratch !== undefined && !scratch.open && scratch.foregroundBusy;
+  const running = scratch !== undefined && !scratch.open && scratch.availability.foregroundBusy;
   return {
     id: "create-scratch",
     label: scratch?.open
@@ -126,7 +126,7 @@ export function moreTabsMenu(
     return {
       id: `tab-${tab.id}`,
       label: menuLabel(tab.title, mark ? AGENT_STATE_WORDS[mark] : null),
-      icon: agentMenuIcon(tab.programKey, tab.isAgent ? "agent" : "shell"),
+      icon: agentMenuIcon(tab.program.programKey, tab.program.isAgent ? "agent" : "shell"),
       onSelect: () => select(tab.id),
     };
   });

@@ -1,24 +1,25 @@
 //! Read-only Connector credential degradation inspection for daemon health surfaces.
+use sigo_store::row_id;
+use sigo_types::id::{ConnectionId, ConnectorId, EnvironmentId};
 
 use std::path::Path;
-use std::time::Duration;
 
 use crate::vault::{ConnectorVault, EncryptedSecretEnvelope, build_aad};
 
 /// A single Connector whose stored credential cannot be read and needs re-authorization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectorDegradation {
-    pub connection_id: String,
-    pub connector_id: String,
+    pub connection_id: ConnectionId,
+    pub connector_id: ConnectorId,
     pub display_name: String,
     pub message: String,
     pub recovery_action: String,
 }
 
 struct HealthRow {
-    id: String,
-    environment_id: String,
-    connector_id: String,
+    id: ConnectionId,
+    environment_id: EnvironmentId,
+    connector_id: ConnectorId,
     display_name: String,
     status: String,
     last_error: Option<String>,
@@ -31,16 +32,11 @@ struct HealthRow {
     secret_tag: Option<String>,
 }
 
-pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorDegradation> {
-    let db_path = state_dir.join("bots.sqlite");
-    if !db_path.exists() {
-        return Vec::new();
-    }
-    let Ok(conn) =
-        sigo_store::open_query_only_existing(&db_path, -1024, Duration::from_millis(500))
-    else {
-        return Vec::new();
-    };
+pub(crate) fn inspect(
+    state_dir: &Path,
+    db_path: &Path,
+    conn: &rusqlite::Connection,
+) -> Vec<ConnectorDegradation> {
     let has_table = conn
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conn_connections'",
@@ -50,7 +46,7 @@ pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorD
         .unwrap_or(false);
     // The query below is only valid for a schema that this build knows.
     if !has_table
-        || sigo_store::verify_migration_ledger(&db_path, &conn, &crate::schema_plan()).is_err()
+        || sigo_store::verify_migration_ledger(db_path, conn, &crate::schema_plan()).is_err()
     {
         return Vec::new();
     }
@@ -65,9 +61,9 @@ pub(crate) fn inspect_connector_degradations(state_dir: &Path) -> Vec<ConnectorD
     };
     let rows: Vec<HealthRow> = match stmt.query_map([], |row| {
         Ok(HealthRow {
-            id: row.get(0)?,
-            environment_id: row.get(1)?,
-            connector_id: row.get(2)?,
+            id: row_id(row, 0)?,
+            environment_id: row_id(row, 1)?,
+            connector_id: row_id(row, 2)?,
             display_name: row.get(3)?,
             status: row.get(4)?,
             last_error: row.get(5)?,

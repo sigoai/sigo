@@ -86,7 +86,7 @@ function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace:
 }
 
 function isPinned(agent: SidebarAgent): boolean {
-  return Boolean(agent.target.entry?.pinned);
+  return Boolean(agent.target.entry?.attention.pinned);
 }
 
 /** Left over from a closed tab: idle, or done for more than a day. */

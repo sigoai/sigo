@@ -2,6 +2,7 @@ import { mount, signal, Text, View } from "nsh";
 import type { LayoutShellSnapshot } from "sigo-native";
 
 import {
+  fixtureShellSignals,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
@@ -38,7 +39,7 @@ mount(() => (
       <PaneChrome
         paneId="p1"
         layout={layout}
-        snapshot={() => makeFixtureShellSnapshot(true)}
+        snapshot={fixtureShellSignals(() => makeFixtureShellSnapshot(true))}
         paneSlice={() => slice}
         around={{
           space: () => NO_PANE_SPACE,

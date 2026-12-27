@@ -4,12 +4,14 @@
 //! `live` folders are captured while they change, and shown again with their age. File contents
 //! never get here: they stay in memory.
 
+use sigo_types::BoxFuture;
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
 use sigo_types::time::UnixMs;
 
 use super::{
-    Arc, BTreeMap, BTreeSet, BoxFuture, CachedDir, CancellationToken, Deserialize, Duration,
+    Arc, BTreeMap, BTreeSet, CachedDir, CancellationToken, Deserialize, Duration,
     FilesChangesSnapshotInfo, FilesDirEntryInfo, FilesProjection, FilesRootInfo, FilesState,
-    FilesTarget, Serialize,
+    FilesTarget, RailPhase, Serialize,
 };
 
 /// The most rows, folders' entries and changed files together, that one snapshot holds.
@@ -30,14 +32,14 @@ pub const FILES_SNAPSHOT_VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilesTreeSnapshot {
-    pub environment_id: String,
-    pub core_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
     pub computer_name: String,
     pub is_local: bool,
     /// Without its handle, which ends with the Host process.
     pub root: FilesRootInfo,
     /// Spaces that showed this root, each with when it last did, in Unix milliseconds.
-    pub spaces: BTreeMap<String, i64>,
+    pub spaces: BTreeMap<SpaceId, i64>,
     /// When the computer last confirmed the tree, in Unix milliseconds.
     pub saved_at_ms: i64,
     /// Loaded folders, the closest to the root first.
@@ -63,7 +65,7 @@ impl FilesTreeSnapshot {
 
     /// The Space that showed this root last.
     #[must_use]
-    pub fn last_space(&self) -> Option<(&str, i64)> {
+    pub fn last_space(&self) -> Option<(&SpaceId, i64)> {
         let last = self.spaces.iter().max_by_key(|(_, shown_at)| **shown_at)?;
         Some((last.0, *last.1))
     }
@@ -81,7 +83,7 @@ impl FilesTreeSnapshot {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilesSnapshotQuery {
     pub target: Option<FilesTarget>,
-    pub space_id: Option<String>,
+    pub space_id: Option<SpaceId>,
 }
 
 impl FilesSnapshotQuery {
@@ -89,8 +91,8 @@ impl FilesSnapshotQuery {
     #[must_use]
     pub fn rank(&self, snapshot: &FilesTreeSnapshot) -> Option<i64> {
         let same_target = self.target.as_ref().is_none_or(|target| {
-            target.environment_id() == snapshot.environment_id
-                && target.core_id() == snapshot.core_id
+            target.environment_id() == &snapshot.environment_id
+                && target.core_id() == &snapshot.core_id
         });
         if !same_target {
             return None;
@@ -120,10 +122,10 @@ pub trait FilesSnapshotCache: Send + Sync {
     fn retain_scope<'a>(&'a self, scope: &'a str) -> BoxFuture<'a, ()>;
 
     /// Deletes the snapshots of every Computer that is not in `environment_ids`.
-    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()>;
+    fn retain_environments(&self, environment_ids: BTreeSet<EnvironmentId>) -> BoxFuture<'_, ()>;
 
     /// Deletes the snapshots of one Computer and the Remote machines reached through it.
-    fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()>;
+    fn forget_environment<'a>(&'a self, environment_id: &'a EnvironmentId) -> BoxFuture<'a, ()>;
 }
 
 fn depth(path: &str) -> usize {
@@ -152,12 +154,12 @@ impl FilesState {
     }
 
     fn tree_is_live(&self) -> bool {
-        self.open && self.has_tree() && !self.offline && !self.loading && self.as_of.is_none()
+        self.phase == RailPhase::Online && self.has_tree() && self.as_of.is_none()
     }
 
     /// Title and text of the offline notice.
     pub(super) fn offline_notice(&self, now: UnixMs) -> (String, String) {
-        if !self.offline {
+        if self.phase != RailPhase::Offline {
             return Default::default();
         }
         let title = if self.computer_name.is_empty() {
@@ -215,7 +217,7 @@ impl FilesState {
                 handle: String::new(),
                 ..root.clone()
             },
-            spaces: BTreeMap::from([(self.space_id.clone(), now.0)]),
+            spaces: BTreeMap::from([(self.space_id.clone()?, now.0)]),
             saved_at_ms: now.0,
             expanded: expanded.collect(),
             dirs,
@@ -239,11 +241,12 @@ impl FilesState {
     /// Shows `snapshot` as the last known tree of `target`.
     fn restore(&mut self, target: FilesTarget, snapshot: FilesTreeSnapshot) {
         self.clear_tree();
-        if !snapshot.spaces.contains_key(&self.space_id) {
-            self.space_id = snapshot
-                .last_space()
-                .map(|(space_id, _)| space_id.to_owned())
-                .unwrap_or_default();
+        if !self
+            .space_id
+            .as_ref()
+            .is_some_and(|space| snapshot.spaces.contains_key(space))
+        {
+            self.space_id = snapshot.last_space().map(|(space_id, _)| space_id.clone());
         }
         self.target = Some(target);
         self.as_of = Some(UnixMs(snapshot.saved_at_ms));
@@ -277,15 +280,21 @@ impl FilesProjection {
     /// Names the account whose snapshots may be shown and written, and deletes all others: a
     /// signed-out account leaves none behind. Until the first call nothing is kept.
     pub fn set_snapshot_scope(self: &Arc<Self>, scope: &str) {
-        let mut guard = self.lock_state();
-        if guard.snapshot_scope.as_deref() == Some(scope) {
+        let key = scope.to_owned();
+        let changed = self.transition(move |this, guard| {
+            if guard.snapshot_scope.as_deref() == Some(key.as_str()) {
+                return false;
+            }
+            guard.snapshot_epoch += 1;
+            guard.snapshot_scope = Some(key);
+            if guard.as_of.is_some() {
+                guard.forget_root();
+                this.publish_rail(guard);
+            }
+            true
+        });
+        if !changed {
             return;
-        }
-        guard.snapshot_epoch += 1;
-        guard.snapshot_scope = Some(scope.to_owned());
-        if guard.as_of.is_some() {
-            guard.forget_root();
-            self.publish_rail(&guard);
         }
         let this = Arc::clone(self);
         let scope = scope.to_owned();
@@ -297,22 +306,23 @@ impl FilesProjection {
 
     /// Drops what is known about a Computer that no longer lets this device in. An open rail asks
     /// it again, which says why there is nothing to show.
-    pub fn forget_environment(self: &Arc<Self>, environment_id: &str) {
-        let mut guard = self.lock_state();
-        let shown = guard.target.as_ref();
-        let shown = shown.is_some_and(|target| target.environment_id() == environment_id);
-        self.delete_environment(&mut guard, environment_id);
-        if shown && guard.open && !guard.space_id.is_empty() {
-            guard.leave_rail_root();
-            guard.offline = false;
-            guard.loading = true;
-            self.start_rail(&mut guard);
-        }
-        self.publish_rail(&guard);
+    pub fn forget_environment(self: &Arc<Self>, environment_id: &EnvironmentId) {
+        let environment_id = environment_id.clone();
+        self.transition(move |this, guard| {
+            let shown = guard.target.as_ref();
+            let shown = shown.is_some_and(|target| target.environment_id() == &environment_id);
+            this.delete_environment(guard, &environment_id);
+            if shown && guard.phase != RailPhase::Closed && guard.space_id.is_some() {
+                guard.leave_rail_root();
+                guard.phase = RailPhase::Loading;
+                this.start_rail(guard);
+            }
+            this.publish_rail(guard);
+        });
     }
 
     /// Deletes the snapshots of Computers that left the account while Sigo was not running.
-    pub fn retain_environments(self: &Arc<Self>, environment_ids: BTreeSet<String>) {
+    pub fn retain_environments(self: &Arc<Self>, environment_ids: BTreeSet<EnvironmentId>) {
         let this = Arc::clone(self);
         self.connector.spawn(Box::pin(async move {
             let _writing = this.snapshot_io.lock().await;
@@ -323,7 +333,7 @@ impl FilesProjection {
     pub(super) fn delete_environment(
         self: &Arc<Self>,
         state: &mut FilesState,
-        environment_id: &str,
+        environment_id: &EnvironmentId,
     ) {
         state.snapshot_epoch += 1;
         let shown = state.target.as_ref();
@@ -359,39 +369,50 @@ impl FilesProjection {
         let this = Arc::clone(self);
         self.connector.spawn(Box::pin(async move {
             let _writing = this.snapshot_io.lock().await;
-            if this.lock_state().snapshot_epoch == epoch {
+            if this.transition(move |_, guard| guard.snapshot_epoch == epoch) {
                 this.snapshots.save(&scope, snapshot).await;
             }
         }));
     }
 
     /// Fills an empty rail with the last known tree.
-    pub(super) async fn restore_tree(&self, cancel: &CancellationToken, query: FilesSnapshotQuery) {
-        let (scope, epoch) = {
-            let guard = self.lock_state();
-            let Some(scope) = guard.snapshot_scope.clone().filter(|_| !guard.has_tree()) else {
-                return;
-            };
-            (scope, guard.snapshot_epoch)
+    pub(super) async fn restore_tree(
+        self: &Arc<Self>,
+        cancel: &CancellationToken,
+        query: FilesSnapshotQuery,
+    ) {
+        let Some((scope, epoch)) = self.transition(move |_, guard| {
+            guard
+                .snapshot_scope
+                .clone()
+                .filter(|_| !guard.has_tree())
+                .map(|scope| (scope, guard.snapshot_epoch))
+        }) else {
+            return;
         };
         let Some(snapshot) = self.snapshots.load(&scope, &query).await else {
             return;
         };
-        let Ok(target) = FilesTarget::parse(&snapshot.environment_id, &snapshot.core_id) else {
+        let Ok(target) =
+            FilesTarget::new(snapshot.environment_id.clone(), snapshot.core_id.clone())
+        else {
             return;
         };
-        let mut guard = self.lock_state();
-        if !cancel.is_cancelled() && guard.snapshot_epoch == epoch && !guard.has_tree() {
-            guard.restore(target, snapshot);
-            self.publish_rail(&guard);
-        }
+
+        let cancel = cancel.clone();
+        self.transition(move |this, guard| {
+            if !cancel.is_cancelled() && guard.snapshot_epoch == epoch && !guard.has_tree() {
+                guard.restore(target, snapshot);
+                this.publish_rail(guard);
+            }
+        });
     }
 
     /// Until the rail closes, writes the tree while it is live and words its age while it is not.
     pub(super) async fn keep_snapshot(self: &Arc<Self>) {
         let mut last: Option<(u64, FilesTreeSnapshot)> = None;
         loop {
-            let pause = if self.lock_state().offline {
+            let pause = if self.transition(|_, guard| guard.phase == RailPhase::Offline) {
                 AGE_TICK
             } else {
                 RESAVE
@@ -403,21 +424,24 @@ impl FilesProjection {
                 }
                 () = tokio::time::sleep(pause) => true,
             };
-            let guard = self.lock_state();
-            if guard.offline {
-                self.publish_rail(&guard);
-                continue;
-            }
-            let Some(snapshot) = guard.capture(self.clock.now()) else {
-                continue;
-            };
-            let saved = last.as_ref().is_some_and(|(epoch, last)| {
-                *epoch == guard.snapshot_epoch && last.shows_the_same_as(&snapshot)
+
+            last = self.transition(move |this, guard| {
+                if guard.phase == RailPhase::Offline {
+                    this.publish_rail(guard);
+                    return last;
+                }
+                let Some(snapshot) = guard.capture(this.clock.now()) else {
+                    return last;
+                };
+                let saved = last.as_ref().is_some_and(|(epoch, last)| {
+                    *epoch == guard.snapshot_epoch && last.shows_the_same_as(&snapshot)
+                });
+                if resave || !saved {
+                    last = Some((guard.snapshot_epoch, snapshot.clone()));
+                    this.save_snapshot(guard, snapshot);
+                }
+                last
             });
-            if resave || !saved {
-                last = Some((guard.snapshot_epoch, snapshot.clone()));
-                self.save_snapshot(&guard, snapshot);
-            }
         }
     }
 }

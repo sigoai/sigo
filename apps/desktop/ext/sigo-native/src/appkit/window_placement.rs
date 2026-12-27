@@ -62,23 +62,27 @@ pub(crate) struct WindowPlacementSnapshot {
     pub work_area: ScreenRect,
 }
 
+#[cfg(feature = "automation")]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SettingsWindowButtons {
+    pub closable: bool,
+    pub minimizable: bool,
+    pub maximizable: bool,
+}
+
 /// AppKit window identity, focus and frame for native Settings acceptance.
 #[cfg(feature = "automation")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "JSON reply shape of the automation `settings` method read by the Playwright specs; each flag is an independent NSWindow property"
-)]
 pub(crate) struct SettingsWindowSnapshot {
     pub window_number: isize,
     pub visible: bool,
     pub focused: bool,
     pub bounds: ScreenRect,
     pub content_bounds: ScreenRect,
-    pub closable: bool,
-    pub minimizable: bool,
-    pub maximizable: bool,
+    #[serde(flatten)]
+    pub buttons: SettingsWindowButtons,
     pub movable: bool,
 }
 
@@ -277,9 +281,11 @@ pub(crate) async fn settings_snapshot() -> Option<SettingsWindowSnapshot> {
                 focused: focused.as_bool(),
                 bounds: nsrect_to_screen_rect(frame),
                 content_bounds: nsrect_to_screen_rect(content),
-                closable: enabled(0),
-                minimizable: enabled(1),
-                maximizable: enabled(2),
+                buttons: SettingsWindowButtons {
+                    closable: enabled(0),
+                    minimizable: enabled(1),
+                    maximizable: enabled(2),
+                },
                 movable: movable.as_bool(),
             }
         });

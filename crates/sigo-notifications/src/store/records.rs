@@ -8,10 +8,11 @@ use sigo_types::secret::SecretString;
 use sigo_types::time::UnixMs;
 
 use crate::crypto::PushPlatform;
+use crate::ids::{AlertKey, DeliveryId, InstallationId, ProviderTicket, RegistrationId};
 
 #[derive(Debug, Clone)]
 pub struct LiveActivityKeyInput {
-    pub installation: String,
+    pub installation: InstallationId,
     pub display_key: SecretString,
 }
 
@@ -23,7 +24,7 @@ pub struct GatewayCredentialInput {
 
 #[derive(Debug, Clone)]
 pub struct PushRegistrationInput {
-    pub registration: String,
+    pub registration: RegistrationId,
     pub encryption_key: SecretString,
     pub token: SecretString,
     pub platform: PushPlatform,
@@ -35,7 +36,7 @@ pub struct PushRegistrationInput {
 #[derive(Debug, Clone)]
 pub struct Recipient {
     pub device: DeviceId,
-    pub registration: String,
+    pub registration: RegistrationId,
     pub encryption_key: SecretString,
     pub token: SecretString,
     pub platform: PushPlatform,
@@ -92,31 +93,31 @@ pub struct DeliveryRecord {
 
 #[derive(Debug, Clone)]
 pub(crate) struct WithdrawableDelivery {
-    pub id: String,
+    pub id: DeliveryId,
     pub request_json: String,
     pub recipient: Recipient,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct WithdrawableBotDelivery {
-    pub id: String,
-    pub request_key: String,
+    pub id: DeliveryId,
+    pub request_key: AlertKey,
     pub request_json: String,
     pub recipient: Recipient,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct DueReceipt {
-    pub id: String,
-    pub device: String,
-    pub ticket: String,
+    pub id: DeliveryId,
+    pub device: DeviceId,
+    pub ticket: ProviderTicket,
     pub token: SecretString,
     pub via: String,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct GatewaySyncRow {
-    pub device: String,
+    pub device: DeviceId,
     pub service: String,
     pub token: SecretString,
     pub platform: String,
@@ -125,18 +126,18 @@ pub(crate) struct GatewaySyncRow {
 #[derive(Debug, Clone)]
 pub(crate) struct GatewayCredentialRow {
     pub credential: SecretString,
-    pub device: String,
+    pub device: DeviceId,
     pub gateway: String,
-    pub registration: String,
+    pub registration: RegistrationId,
     pub current: bool,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct LiveActivityKeyRow {
-    pub device: String,
-    pub installation: String,
+    pub device: DeviceId,
+    pub installation: InstallationId,
     pub key: SecretString,
-    pub registration: String,
+    pub registration: RegistrationId,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

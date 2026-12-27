@@ -6,16 +6,13 @@ use std::collections::BTreeMap;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value};
-use sigo_protocol::bots::v1::{LocalTaskState, RunningLocalTask, TaskAttemptState};
-use sigo_rpc::Trailer;
 use sigo_store::StoreError;
 use sigo_types::error::IntoDomainError;
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, TaskId};
 
-use super::migration_helpers::{internal_err, invalid_request};
 use crate::attempt_machine::{AttemptInput, AttemptTerminal, BotCommand, EventId, OwnerCommand};
-use crate::attempts::Attempts;
-use crate::local_tasks::{LocalTaskWork, trailer};
+use crate::attempts::{Attempts, AttemptsError};
+use crate::local_tasks::LocalTaskWork;
 
 /// Rows by table. Every row is an object with a value for each column that had one.
 pub(crate) type MovedRows = BTreeMap<String, Vec<Map<String, Value>>>;
@@ -59,14 +56,14 @@ UPDATE bot_task_terminals SET hold = 'let_go' WHERE json_extract(terminal, '$.le
     AND task_id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1);
 "#;
 
-pub(super) fn read_moved_rows(conn: &Connection, bot_id: &str) -> Result<MovedRows, StoreError> {
+pub(super) fn read_moved_rows(conn: &Connection, bot_id: &BotId) -> Result<MovedRows, StoreError> {
     let mut moved = MovedRows::new();
     for (table, which) in MOVES {
         let mut statement = conn.prepare(&format!(
             "SELECT * FROM {table} WHERE {which} ORDER BY rowid"
         ))?;
         let columns: Vec<String> = statement.column_names().map(ToOwned::to_owned).collect();
-        let rows = statement.query_map([bot_id], |row| {
+        let rows = statement.query_map([bot_id.as_str()], |row| {
             let mut object = Map::new();
             for (at, column) in columns.iter().enumerate() {
                 let value = match row.get_ref(at)? {
@@ -90,7 +87,7 @@ pub(super) fn read_moved_rows(conn: &Connection, bot_id: &str) -> Result<MovedRo
 /// stops the move: something would be lost.
 pub(super) fn write_moved_rows(
     conn: &Connection,
-    bot_id: &str,
+    bot_id: &BotId,
     moved: &MovedRows,
     now_ms: i64,
 ) -> Result<(), StoreError> {
@@ -111,7 +108,10 @@ pub(super) fn write_moved_rows(
             if let Some(column) = row.keys().find(|column| !known.contains(column)) {
                 return Err(unknown(column));
             }
-            if row.get("bot_id").is_some_and(|owner| owner != bot_id) {
+            if row
+                .get("bot_id")
+                .is_some_and(|owner| owner != bot_id.as_str())
+            {
                 return Err(unknown("Bot"));
             }
             let columns: Vec<&str> = row.keys().map(String::as_str).collect();
@@ -138,101 +138,73 @@ pub(super) fn write_moved_rows(
     }
     for statement in LEAVE_AGENTS_BEHIND.split_inclusive(";\n") {
         if statement.contains("?2") {
-            conn.execute(statement, rusqlite::params![bot_id, now_ms])?;
+            conn.execute(statement, rusqlite::params![bot_id.as_str(), now_ms])?;
         } else if !statement.trim().is_empty() {
-            conn.execute(statement, [bot_id])?;
+            conn.execute(statement, [bot_id.as_str()])?;
         }
     }
     Ok(())
 }
 
+/// A Task whose agent is still at work.
+#[derive(Debug)]
+pub(super) struct RunningTask {
+    pub(super) task: TaskId,
+    pub(super) title: String,
+}
+
 /// The open work of a Bot, as its move sees it.
 #[derive(Debug, Default)]
 pub(super) struct WorkUnderWay {
-    pub(super) active: Vec<RunningLocalTask>,
+    pub(super) active: Vec<RunningTask>,
     /// Tasks that wait for their owner. They move as they are.
     pub(super) for_owner: u32,
 }
 
-fn bot_id(id: &str) -> Result<BotId, Trailer> {
-    BotId::try_from(id.to_owned()).map_err(|_| invalid_request("Invalid botId."))
-}
-
 impl LocalTaskWork {
-    pub(super) fn under_way(&self, bot: &str) -> Result<WorkUnderWay, Trailer> {
-        let bot = bot_id(bot)?;
-        let tasks = self.attempts.snapshot(|conn| {
-            let tasks = Attempts::tasks_of(conn, &bot)?;
-            tasks.iter().map(|task| self.show(conn, task)).collect()
-        });
-        let mut under_way = WorkUnderWay::default();
-        let tasks: Vec<sigo_protocol::bots::v1::LocalTask> = tasks.map_err(trailer)?;
-        for task in tasks {
-            under_way.for_owner += u32::from(task.state() == LocalTaskState::NeedsYou);
-            let unfinished =
-                |state| matches!(state, TaskAttemptState::Queued | TaskAttemptState::Running);
-            if task
-                .attempts
-                .iter()
-                .any(|attempt| unfinished(attempt.state()))
-            {
-                under_way.active.push(RunningLocalTask {
-                    task_id: task.id,
-                    title: task.title,
-                });
-            }
-        }
-        Ok(under_way)
-    }
-
     /// Ends every unfinished Attempt of `bot`: stops the agents it started and gives back the
     /// terminals it was lent. The Tasks stay open. Returns those it touched.
-    pub(super) async fn interrupt(&self, bot: &str) -> Result<Vec<String>, Trailer> {
-        let (bot, attempts) = (bot_id(bot)?, self.attempts.clone());
-        let stopped = tokio::task::spawn_blocking(move || {
-            attempts.transaction(move |attempts, tx, now_ms| {
-                let mut stopped = Vec::new();
-                for task in Attempts::tasks_of(tx, &bot)? {
-                    let (work, _) = attempts.read_in(tx, &task)?;
-                    let Some(attempt) = work.unfinished_attempt() else {
-                        continue;
-                    };
-                    let event = EventId::new(format!("bot-moves:{}", attempt.id.as_str()));
-                    let stop = match attempt.terminal.clone() {
-                        AttemptTerminal::Bot(terminal) => {
-                            AttemptInput::Bot(BotCommand::Stop { terminal })
-                        }
-                        AttemptTerminal::Lent(terminal) => {
-                            AttemptInput::Owner(OwnerCommand::TakeBack { terminal })
-                        }
-                    };
-                    attempts.apply_in(tx, &task, event, stop, now_ms)?;
-                    stopped.push(task);
-                }
-                Ok(stopped)
-            })
-        });
-        let stopped = stopped.await.map_err(internal_err)?.map_err(trailer)?;
+    pub(super) async fn interrupt(&self, bot: &BotId) -> Result<Vec<TaskId>, AttemptsError> {
+        let bot = bot.clone();
+        let stop_all = move |attempts: &Attempts, tx: &rusqlite::Transaction<'_>, now_ms: i64| {
+            let mut stopped = Vec::new();
+            for task in Attempts::tasks_of(tx, &bot)? {
+                let (work, _) = attempts.read_in(tx, &task)?;
+                let Some(attempt) = work.unfinished_attempt() else {
+                    continue;
+                };
+                let event = EventId::new(format!("bot-moves:{}", attempt.id.as_str()));
+                let stop = match attempt.terminal.clone() {
+                    AttemptTerminal::Bot(terminal) => {
+                        AttemptInput::Bot(BotCommand::Stop { terminal })
+                    }
+                    AttemptTerminal::Lent(terminal) => {
+                        AttemptInput::Owner(OwnerCommand::TakeBack { terminal })
+                    }
+                };
+                attempts.apply_in(tx, &task, event, stop, now_ms)?;
+                stopped.push(task);
+            }
+            Ok(stopped)
+        };
+        let stopped = self.attempts.transaction(stop_all).await?;
         for task in &stopped {
             self.attempts.at_rest(task).await;
         }
-        Ok(stopped.iter().map(ToString::to_string).collect())
+        Ok(stopped)
     }
 
     /// Reads every Task of a Bot that arrived, so that a damaged one stops the move.
-    pub(super) fn read_all(&self, conn: &Connection, bot: &str) -> Result<(), StoreError> {
+    pub(super) fn read_all(&self, conn: &Connection, bot: &BotId) -> Result<(), StoreError> {
         let other = |error: &dyn std::fmt::Display| {
             StoreError::Io(std::io::Error::other(error.to_string()))
         };
-        let bot = BotId::try_from(bot.to_owned()).map_err(|error| other(&error))?;
         let read = || {
-            let tasks = Attempts::tasks_of(conn, &bot)?;
+            let tasks = Attempts::tasks_of(conn, bot)?;
             tasks
                 .iter()
                 .try_for_each(|task| self.show(conn, task).map(drop))
         };
-        read().map_err(|error: crate::attempts::AttemptsError| {
-            other(&error.into_domain_error().message)
-        })
+        read().map_err(|error: AttemptsError| other(&error.into_domain_error().message))
     }
 }

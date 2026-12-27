@@ -13,9 +13,7 @@ mod carrier;
 mod error;
 mod noise;
 
-pub use carrier::{
-    BoxFuture, RelayCarrierOpener, WebsocketRelayCarrierOpener, relay_data_channel_to_carrier,
-};
+pub use carrier::{RelayCarrierOpener, WebsocketRelayCarrierOpener, relay_data_channel_to_carrier};
 pub use error::RelayInitiatorError;
 pub use noise::{
     ApprovalPollOutcome, BootstrapGrantProvider, CHANNEL_ENROLLMENT_INTENT,

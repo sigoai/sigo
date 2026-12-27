@@ -2,6 +2,7 @@
 
 mod css;
 mod dom;
+pub mod explainer_sources;
 mod http;
 mod integrity;
 

@@ -1,11 +1,12 @@
 import { type Accessor, type AnimatedValue, effect, reduceMotion, type Signal } from "nsh";
-import type { ScratchSnapshot, ShellSnapshot } from "sigo-native";
+import type { ScratchSnapshot } from "sigo-native";
 
+import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { SCRATCH_SHEET_MOTION, SCRATCH_SLIDE_OFFSET_PX } from "./scratch-sheet-model.ts";
 
 export interface ScratchSheetMotionInput {
   readonly scratch: Accessor<ScratchSnapshot>;
-  readonly snapshot: Accessor<ShellSnapshot>;
+  readonly snapshot: ShellSignals;
   readonly reducedMotion?: Accessor<boolean>;
   readonly present: Signal<boolean>;
   readonly exiting: Signal<boolean>;
@@ -17,7 +18,7 @@ export interface ScratchSheetMotionInput {
 export function installScratchSheetMotion(input: ScratchSheetMotionInput): void {
   const motion = { prevOpen: false, prevReduced: false, token: 0 };
   const prefersReducedMotion = (): boolean =>
-    (input.reducedMotion?.() ?? false) || input.snapshot().reducedMotion || reduceMotion();
+    (input.reducedMotion?.() ?? false) || input.snapshot.window().reducedMotion || reduceMotion();
 
   effect(() => {
     const current = input.scratch();
