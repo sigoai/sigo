@@ -10,6 +10,8 @@ const retryLimit = process.env.SIGO_TEST_RETRIES;
 const retries =
   retryLimit === undefined ? undefined : z.coerce.number().int().nonnegative().parse(retryLimit);
 
+// Absolute, because tooling tests import this config from another directory.
+const globalSetup = fileURLToPath(new URL("./global-setup.ts", import.meta.url));
 const isCI = Boolean(process.env.CI);
 const checkReport = process.env.SIGO_CHECK_PLAYWRIGHT_REPORT;
 const failureEvidenceReporter = fileURLToPath(
@@ -59,7 +61,7 @@ export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.ts",
   testIgnore: "gallery.spec.ts",
-  globalSetup: "./global-setup.ts",
+  globalSetup,
   // Run all tests with reduced motion: suppress CSS and motion animations so assertions do not wait on animations (ADR-0010).
   use: {
     reducedMotion: "reduce",

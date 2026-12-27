@@ -6,7 +6,8 @@
     "build": {
       "dependsOn": ["^build", "@sigo/terminal-engine#build:wasm"],
       "inputs": ["$TURBO_EXTENDS$", "!test/**", ".env", ".env.*"],
-      "outputs": ["$TURBO_EXTENDS$", ".turbo/build-hash"]
+      "outputs": ["$TURBO_EXTENDS$", ".turbo/build-hash"],
+      "env": ["$TURBO_EXTENDS$", "VITE_*"]
     },
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "@sigo/terminal-engine#build:wasm"]

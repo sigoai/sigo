@@ -18,7 +18,7 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.test.*"],
       "outputs": ["dist/**"],
-      "env": ["VITE_*", "SIGO_RELEASE_SHA"]
+      "env": ["SIGO_RELEASE_SHA"]
     },
     "build:static": {
       "cache": false,
