@@ -1551,7 +1551,7 @@ async fn unsent_changes_are_told_once_and_stay_until_their_account_discards_them
             .collect()
     };
     assert_eq!(mutations(&leen).await, [edit.clone(), project.clone()]);
-    assert_eq!(mutations(&mei).await, [other.clone()]);
+    assert_eq!(mutations(&mei).await, std::slice::from_ref(&other));
     assert_eq!(updated.announce_unsent(&leen).await.unwrap(), 2);
     assert_eq!(updated.announce_unsent(&leen).await.unwrap(), 0);
     assert_eq!(updated.announce_unsent(&mei).await.unwrap(), 1);

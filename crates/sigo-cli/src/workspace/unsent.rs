@@ -10,7 +10,9 @@ use sigo_protocol::workspaces::v1::{
     AnnounceUnsentChangesRequest, DiscardUnsentChangesRequest, ListUnsentChangesRequest,
     UnsentChangeEntry,
 };
+use sigo_types::id::{IdError, WorkspaceId, WorkspaceMutationId};
 
+use super::identity::invalid_replica_id;
 use super::{is_replica_offline, replica_credential, sanitize_display};
 use crate::codes::ErrorCode;
 use crate::daemon_rpc::CliDaemonClient;
@@ -27,8 +29,8 @@ const NOTICE_TIMEOUT: Duration = Duration::from_millis(500);
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UnsentChange {
-    mutation_id: String,
-    workspace_id: String,
+    mutation_id: WorkspaceMutationId,
+    workspace_id: WorkspaceId,
     workspace_key: String,
     workspace_name: String,
     mutation_type: String,
@@ -49,22 +51,24 @@ struct UnsentRecord<'a> {
 struct DiscardRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
-    mutation_ids: &'a [String],
+    mutation_ids: &'a [WorkspaceMutationId],
 }
 
-impl From<UnsentChangeEntry> for UnsentChange {
-    fn from(entry: UnsentChangeEntry) -> Self {
-        Self {
+impl TryFrom<UnsentChangeEntry> for UnsentChange {
+    type Error = IdError;
+
+    fn try_from(entry: UnsentChangeEntry) -> Result<Self, IdError> {
+        Ok(Self {
             // Nothing may be lost here, so content that is not JSON is shown as it is.
             payload: serde_json::from_str(&entry.payload_json)
                 .unwrap_or(Value::String(entry.payload_json)),
-            mutation_id: entry.mutation_id,
-            workspace_id: entry.workspace_id,
+            mutation_id: entry.mutation_id.parse()?,
+            workspace_id: entry.workspace_id.parse()?,
             workspace_key: entry.workspace_key,
             workspace_name: entry.workspace_name,
             mutation_type: entry.mutation_type,
             queued_at: entry.queued_at,
-        }
+        })
     }
 }
 
@@ -134,7 +138,12 @@ pub(crate) async fn run_unsent(
         )
         .await
         .map_err(unsent_failure)?;
-    let changes: Vec<UnsentChange> = answer.changes.into_iter().map(Into::into).collect();
+    let changes: Vec<UnsentChange> = answer
+        .changes
+        .into_iter()
+        .map(TryInto::try_into)
+        .collect::<Result<_, _>>()
+        .map_err(|err| unsent_failure(invalid_replica_id(&err)))?;
 
     let Some(wanted) = discard else {
         client.close();
@@ -148,10 +157,11 @@ pub(crate) async fn run_unsent(
         return Ok(());
     };
 
-    if let Some(unknown) = wanted
-        .iter()
-        .find(|id| !changes.iter().any(|change| change.mutation_id == **id))
-    {
+    if let Some(unknown) = wanted.iter().find(|id| {
+        !changes
+            .iter()
+            .any(|change| change.mutation_id.as_str() == **id)
+    }) {
         client.close();
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -159,14 +169,11 @@ pub(crate) async fn run_unsent(
             COMMAND,
         ));
     }
-    let mutation_ids = if wanted.is_empty() {
-        changes
-            .into_iter()
-            .map(|change| change.mutation_id)
-            .collect()
-    } else {
-        wanted
-    };
+    let mutation_ids: Vec<WorkspaceMutationId> = changes
+        .into_iter()
+        .map(|change| change.mutation_id)
+        .filter(|id| wanted.is_empty() || wanted.iter().any(|other| other == id.as_str()))
+        .collect();
     if !mutation_ids.is_empty() {
         confirm_change(
             yes,
@@ -177,7 +184,7 @@ pub(crate) async fn run_unsent(
             .workspace_discard_unsent(
                 &DiscardUnsentChangesRequest {
                     credential: Some(credential),
-                    mutation_ids: mutation_ids.clone(),
+                    mutation_ids: mutation_ids.iter().map(ToString::to_string).collect(),
                 },
                 RPC_TIMEOUT,
             )
@@ -237,7 +244,7 @@ fn unsent_text(changes: &[UnsentChange]) -> String {
         ));
         lines.push(format!(
             "  Change ID: {}",
-            sanitize_display(&change.mutation_id)
+            sanitize_display(change.mutation_id.as_str())
         ));
         if let Value::Object(fields) = &change.payload {
             for (name, value) in fields {
@@ -283,8 +290,8 @@ mod tests {
 
     fn change(mutation_type: &str, payload: Value) -> UnsentChange {
         UnsentChange {
-            mutation_id: "m-1".to_owned(),
-            workspace_id: "w-1".to_owned(),
+            mutation_id: "m-1".parse().unwrap(),
+            workspace_id: "w-1".parse().unwrap(),
             workspace_key: "PAY".to_owned(),
             workspace_name: "Payments".to_owned(),
             mutation_type: mutation_type.to_owned(),
