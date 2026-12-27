@@ -6,7 +6,7 @@ use super::{
     QuietTurnOutcome, RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn, StoreError,
     ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
     TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND,
-    WakeTurn, canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
+    canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
     compute_tool_args_hash, estimate_tokens, invoke_brain_provider, io, is_session_resume_failure,
     mpsc, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
 };
@@ -14,20 +14,9 @@ use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
     step as machine_step,
 };
-use sigo_types::id::{
-    BotId, CliSessionId, ConnectionId, ConversationItemId, OperationId, ToolCallId, TurnId,
-};
+use sigo_types::id::{BotId, CliSessionId, ConnectionId, ConversationItemId, ToolCallId, TurnId};
 
-/// A turn that no message of the owner starts.
-struct QuietTurn {
-    kind: &'static str,
-    operation_id: OperationId,
-    prompt: String,
-    tainted: bool,
-    only_when_idle: bool,
-}
-
-fn new_turn_id() -> Result<TurnId, StoreError> {
+pub(super) fn new_turn_id() -> Result<TurnId, StoreError> {
     let id = format!("turn_{}", short_hex_12()).parse();
     Ok(id.map_err(io::Error::other)?)
 }
@@ -174,7 +163,11 @@ impl TurnEngine {
         })
     }
 
-    async fn spawn_turn(&self, turn: TurnRecord, retry_item_id: Option<ConversationItemId>) {
+    pub(super) async fn spawn_turn(
+        &self,
+        turn: TurnRecord,
+        retry_item_id: Option<ConversationItemId>,
+    ) {
         let engine = self.clone();
         let _ = self
             .supervisor
@@ -182,129 +175,6 @@ impl TurnEngine {
                 Box::pin(engine.execute_turn_async(turn, retry_item_id, None)).await;
             }))
             .await;
-    }
-
-    /// Whether a wake-up of the Bot can start a turn now. A paused Bot keeps its wake-ups.
-    pub(crate) async fn is_bot_active(&self, bot_id: &BotId) -> bool {
-        let bot = self.core.bot_store.get_bot(bot_id).await;
-        bot.is_ok_and(|bot| bot.is_some_and(|bot| bot.status == "active"))
-    }
-
-    /// Whether `bot` can judge what an agent asks: it is not paused and its own model is `Ready`.
-    pub(crate) async fn can_judge(&self, bot: &BotId) -> bool {
-        if !self.is_bot_active(bot).await {
-            return false;
-        }
-        match &self.ports.model_access {
-            Some(models) => models.model_readiness(bot).await.state == "ready",
-            None => true,
-        }
-    }
-
-    /// Starts a turn that no message of the owner started, once for `operation_id`. `prompt` holds
-    /// what agents said, so the turn is tainted. The conversation shows only what the Bot replies.
-    pub(crate) async fn start_wake_turn(
-        &self,
-        bot_id: &BotId,
-        operation_id: &OperationId,
-        prompt: String,
-    ) -> Result<WakeTurn, TurnContextError> {
-        self.start_when_idle(WAKE_TURN_KIND, bot_id, operation_id, prompt)
-            .await
-    }
-
-    /// Like [`Self::start_wake_turn`] for a Request that the Bot judges. No card says that it failed,
-    /// so the caller has to pass the Request on.
-    pub(crate) async fn start_judging_turn(
-        &self,
-        bot_id: &BotId,
-        operation_id: &OperationId,
-        prompt: String,
-    ) -> Result<WakeTurn, TurnContextError> {
-        self.start_when_idle(JUDGE_TURN_KIND, bot_id, operation_id, prompt)
-            .await
-    }
-
-    async fn start_when_idle(
-        &self,
-        kind: &'static str,
-        bot_id: &BotId,
-        operation_id: &OperationId,
-        prompt: String,
-    ) -> Result<WakeTurn, TurnContextError> {
-        let turn = QuietTurn {
-            kind,
-            operation_id: operation_id.to_owned(),
-            prompt,
-            tainted: true,
-            only_when_idle: true,
-        };
-        let inserted = self.insert_wake_turn(bot_id, turn).await?;
-        Ok(match inserted {
-            QuietTurnOutcome::Inserted(turn) => {
-                self.spawn_turn(*turn, None).await;
-                WakeTurn::Started
-            }
-            QuietTurnOutcome::InsertedBefore(turn) => WakeTurn::StartedBefore(turn),
-            QuietTurnOutcome::Busy => WakeTurn::Busy,
-            QuietTurnOutcome::NoBot => WakeTurn::NoBot,
-        })
-    }
-
-    /// Gives the Bot the owner's answer to a question it asked itself. The card shows the answer,
-    /// so the conversation gets no second bubble.
-    pub(super) async fn start_answer_turn(&self, card: &DecisionCardView, answer: &str) {
-        let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
-        let prompt = format!(
-            "[The owner's answer to your question \"{}\" about Task {}]\n{answer}",
-            field("title").unwrap_or("Question"),
-            field("taskId").unwrap_or("(none)"),
-        );
-        let Ok(operation_id) = format!("answer:{}", card.id).parse() else {
-            return;
-        };
-        let turn = QuietTurn {
-            kind: WAKE_TURN_KIND,
-            operation_id,
-            prompt,
-            tainted: false,
-            only_when_idle: false,
-        };
-        match self.insert_wake_turn(&card.bot_id, turn).await {
-            Ok(QuietTurnOutcome::Inserted(turn)) => {
-                let engine = self.clone();
-                let _ = self
-                    .supervisor
-                    .spawn_task(Box::pin(async move {
-                        // The card is answerable while the turn that asked still ends.
-                        engine.supervisor.wait_for_active_run(&turn.bot_id).await;
-                        Box::pin(engine.execute_turn_async(*turn, None, None)).await;
-                    }))
-                    .await;
-            }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::error!(card = %card.id, %error, "The Bot could not be given an answer");
-            }
-        }
-    }
-
-    async fn insert_wake_turn(
-        &self,
-        bot_id: &BotId,
-        turn: QuietTurn,
-    ) -> Result<QuietTurnOutcome, TurnContextError> {
-        let input = InsertQuietTurnInput {
-            bot_id: bot_id.to_owned(),
-            turn_id: new_turn_id()?,
-            operation_id: turn.operation_id,
-            kind: turn.kind.to_owned(),
-            prompt_text: turn.prompt,
-            tainted: turn.tainted,
-            only_when_idle: turn.only_when_idle,
-            now_ms: self.core.now_ms(),
-        };
-        Ok(self.core.turn_store.insert_quiet_turn(input).await?)
     }
 
     pub(super) async fn resume_parked_turn_async(&self, resumed: ResumedParkedTurn) {
@@ -753,36 +623,7 @@ impl TurnEngine {
                     return;
                 }
                 ProviderStepOutcome::Failed(failure) => {
-                    match &target {
-                        ResolvedBrainTarget::SubscriptionCli { cli_kind, .. }
-                            if failure.is_quota_exhausted =>
-                        {
-                            if let Some(ref ma) = self.ports.model_access {
-                                ma.report_cli_quota_exhausted(
-                                    cli_kind,
-                                    &failure.summary,
-                                    failure.resets_at.map(UnixMs),
-                                    vec![bot_id.clone()],
-                                )
-                                .await;
-                            }
-                        }
-                        ResolvedBrainTarget::HttpApi { credential_id, .. }
-                            if matches!(
-                                failure.failure_code.as_str(),
-                                "invalid_key" | "out_of_credit"
-                            ) =>
-                        {
-                            if let Some(ref ma) = self.ports.model_access {
-                                ma.report_credential_runtime_failure(
-                                    credential_id,
-                                    &failure.failure_code,
-                                )
-                                .await;
-                            }
-                        }
-                        _ => {}
-                    }
+                    self.report_model_failure(&bot_id, &target, &failure).await;
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
@@ -864,6 +705,40 @@ impl TurnEngine {
                     }
                 }
             }
+        }
+    }
+
+    /// Tells Model access what the provider said about the quota or the key.
+    async fn report_model_failure(
+        &self,
+        bot_id: &BotId,
+        target: &ResolvedBrainTarget,
+        failure: &ProviderFailure,
+    ) {
+        match target {
+            ResolvedBrainTarget::SubscriptionCli { cli_kind, .. } if failure.is_quota_exhausted => {
+                if let Some(ref ma) = self.ports.model_access {
+                    ma.report_cli_quota_exhausted(
+                        cli_kind,
+                        &failure.summary,
+                        failure.resets_at.map(UnixMs),
+                        vec![bot_id.clone()],
+                    )
+                    .await;
+                }
+            }
+            ResolvedBrainTarget::HttpApi { credential_id, .. }
+                if matches!(
+                    failure.failure_code.as_str(),
+                    "invalid_key" | "out_of_credit"
+                ) =>
+            {
+                if let Some(ref ma) = self.ports.model_access {
+                    ma.report_credential_runtime_failure(credential_id, &failure.failure_code)
+                        .await;
+                }
+            }
+            _ => {}
         }
     }
 
