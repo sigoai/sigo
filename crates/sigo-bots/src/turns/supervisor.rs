@@ -81,7 +81,7 @@ impl ActiveTurnState {
 /// Shared state captured when an active turn finishes (activities + live reply part).
 pub(crate) struct TurnFinishSnapshot {
     pub activities: Vec<Value>,
-    pub reply_part_started: bool,
+    pub reply_text: Option<String>,
     pub done: CancellationToken,
 }
 
@@ -374,13 +374,6 @@ impl TurnSupervisor {
         self.view_rx.borrow().contains_key(bot_id)
     }
 
-    pub(crate) fn reply_text(&self, bot_id: &BotId) -> Option<String> {
-        self.view_rx
-            .borrow()
-            .get(bot_id)
-            .map(|view| view.reply_text.clone())
-    }
-
     pub(crate) fn steered_turn_id(&self, bot_id: &BotId) -> Option<TurnId> {
         self.view_rx
             .borrow()
@@ -510,10 +503,15 @@ impl TurnSupervisorActor {
                     reply,
                 } => {
                     let taken = self.take(&bot_id, &turn_id);
-                    let _ = reply.send(taken.map(|state| TurnFinishSnapshot {
-                        activities: state.view.activities,
-                        reply_part_started: state.view.reply_part_started,
-                        done: state.done,
+                    let _ = reply.send(taken.map(|state| {
+                        TurnFinishSnapshot {
+                            activities: state.view.activities,
+                            reply_text: state
+                                .view
+                                .reply_part_started
+                                .then_some(state.view.reply_text),
+                            done: state.done,
+                        }
                     }));
                 }
                 TurnCommand::TakeParked {

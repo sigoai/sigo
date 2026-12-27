@@ -393,25 +393,26 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         version: 17,
         name: "record_message_sources",
         sql: r#"
+            -- Imported histories can retain raw items and turn IDs without the original prompts.
             WITH items AS (
-                SELECT bot_id, seq, turn_id,
+                SELECT bot_id, seq, turn_id, json_extract(payload_json, '$.text') AS text,
                     row_number() OVER (PARTITION BY bot_id, turn_id ORDER BY seq) AS ordinal
                 FROM bot_conversation_items WHERE kind = 'user_message'
             ), messages AS (
                 SELECT bot_id, turn_id, content,
                     row_number() OVER (PARTITION BY bot_id, turn_id ORDER BY seq) AS ordinal
                 FROM bot_turn_messages WHERE role = 'user'
-            ), external AS MATERIALIZED (
+            ), trusted AS MATERIALIZED (
                 SELECT items.bot_id, items.seq
                 FROM items JOIN messages USING (bot_id, turn_id, ordinal)
-                WHERE instr(messages.content, '[UNTRUSTED EXTERNAL CONTENT:') > 0
+                WHERE items.text = messages.content
+                    AND instr(messages.content, '[UNTRUSTED EXTERNAL CONTENT:') = 0
             )
             UPDATE bot_conversation_items
             SET payload_json = json_set(payload_json, '$.source', json(CASE
-                WHEN instr(payload_json, '[UNTRUSTED EXTERNAL CONTENT:') > 0
-                    OR (bot_id, seq) IN (SELECT bot_id, seq FROM external)
-                    THEN '{"kind":"untrusted","label":"External content"}'
-                ELSE '{"kind":"trusted_device"}'
+                WHEN (bot_id, seq) IN (SELECT bot_id, seq FROM trusted)
+                    THEN '{"kind":"trusted_device"}'
+                ELSE '{"kind":"untrusted","label":"External content"}'
             END))
             WHERE kind = 'user_message';
 

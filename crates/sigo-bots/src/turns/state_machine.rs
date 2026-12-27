@@ -609,12 +609,7 @@ impl TurnEngine {
                             .delete_cli_cursor(&bot_id, adapter)
                             .await;
                     }
-                    let text = if partial_text.is_empty() {
-                        self.supervisor.reply_text(&bot_id).unwrap_or(partial_text)
-                    } else {
-                        partial_text
-                    };
-                    self.finish_aborted(&bot_id, &turn_id, started_at, &text)
+                    self.finish_aborted(&bot_id, &turn_id, started_at, partial_text)
                         .await;
                     return;
                 }
@@ -711,8 +706,7 @@ impl TurnEngine {
                         }
                     }
                     if stopped_by_user() {
-                        let text = self.supervisor.reply_text(&bot_id).unwrap_or(final_reply);
-                        self.finish_aborted(&bot_id, &turn_id, started_at, &text)
+                        self.finish_aborted(&bot_id, &turn_id, started_at, final_reply)
                             .await;
                         return;
                     }

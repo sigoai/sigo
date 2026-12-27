@@ -265,13 +265,20 @@ async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) ->
 
 /// A model endpoint that gives `answers` in turn and keeps every request.
 async fn model_endpoint(answers: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<Value>>>) {
+    model_endpoint_with_stream(answers, None).await
+}
+
+async fn model_endpoint_with_stream(
+    answers: Vec<(u16, Value)>,
+    unfinished: Option<Value>,
+) -> (String, Arc<Mutex<Vec<Value>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let requests = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&requests);
     let mut answers = VecDeque::from(answers);
     tokio::spawn(async move {
-        while let Some((status, answer)) = answers.pop_front() {
+        while !answers.is_empty() || unfinished.is_some() {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut received = Vec::new();
             let mut chunk = [0u8; 8192];
@@ -287,6 +294,16 @@ async fn model_endpoint(answers: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<Va
                 }
             };
             kept.lock().unwrap().push(body);
+            let Some((status, answer)) = answers.pop_front() else {
+                let delta = unfinished.unwrap();
+                let event = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {delta}\n\n"
+                );
+                stream.write_all(event.as_bytes()).await.unwrap();
+                // Hold the stream open until the client cancels the request.
+                stream.read_to_end(&mut Vec::new()).await.unwrap();
+                break;
+            };
             let answer = answer.to_string();
             let head = format!(
                 "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -474,6 +491,54 @@ async fn a_request_that_fails_without_tools_too_reports_its_first_error() {
     assert!(shown.contains("the prompt is too long"), "{shown}");
     assert!(!shown.contains("the second error"), "{shown}");
     assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn stopping_the_second_step_preserves_the_whole_visible_reply() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (status, mut first) = asks(
+        protocol,
+        "connectors_search_tools",
+        &json!({"query": "issue"}),
+    );
+    first["choices"][0]["message"]["content"] = json!("Looking up the issue. ");
+    let second = json!({"choices": [{"delta": {"content": "I found"}}]});
+    let (base_url, requests) =
+        model_endpoint_with_stream(vec![(status, first)], Some(second)).await;
+    let bench = Bench::start(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let visible = eventually("the second step", async || {
+        let live: Value = serde_json::from_str(&bench.bot().await.active_turn_json).ok()?;
+        let text = live["parts"]
+            .as_array()?
+            .iter()
+            .find(|part| part["id"] == "reply")?["text"]
+            .as_str()?;
+        text.ends_with("I found").then(|| text.to_owned())
+    })
+    .await;
+    assert_eq!(visible, "Looking up the issue. I found");
+    assert_eq!(requests.lock().unwrap().len(), 2);
+
+    let stopped = bench
+        .state
+        .turns
+        .stop_turn(StopBotTurnRequest {
+            bot_id: bench.bot_id.clone(),
+            turn_id: bench.turn_id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(stopped.status, "stopped");
+    let bot = bench.bot().await;
+    assert!(bot.active_turn_json.is_empty());
+    let reply = bot
+        .items
+        .iter()
+        .find(|item| item.kind == "assistant_message" && item.turn_id == bench.turn_id)
+        .unwrap();
+    assert_eq!(reply.parts[0].text, visible);
+    bench.state.shutdown();
 }
 
 #[tokio::test]

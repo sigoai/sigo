@@ -504,7 +504,7 @@ impl TurnEngine {
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
         let (activities, had_part, done) = match snapshot {
-            Some(s) => (s.activities, s.reply_part_started, Some(s.done)),
+            Some(s) => (s.activities, s.reply_text.is_some(), Some(s.done)),
             None => (Vec::new(), false, None),
         };
 
@@ -635,14 +635,20 @@ impl TurnEngine {
         bot_id: &BotId,
         turn_id: &TurnId,
         started_at: i64,
-        partial_text: &str,
+        partial_text: String,
     ) {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        let (activities, done) = match snapshot {
-            Some(s) => (s.activities, Some(s.done)),
-            None => (Vec::new(), None),
+        // The supervisor drains all deltas for this turn, including those before tool calls.
+        // A CLI can return partial text without having streamed a reply part.
+        let (activities, partial_text, done) = match snapshot {
+            Some(s) => (
+                s.activities,
+                s.reply_text.unwrap_or(partial_text),
+                Some(s.done),
+            ),
+            None => (Vec::new(), partial_text, None),
         };
 
         if let Ok(Some((items, cards, bot))) = self
@@ -651,7 +657,7 @@ impl TurnEngine {
             .settle_turn_aborted(
                 bot_id,
                 turn_id,
-                partial_text,
+                &partial_text,
                 &activities,
                 duration_ms,
                 finished_at,
