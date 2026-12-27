@@ -13,11 +13,16 @@ service BotsService {
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc GetBotDocument(GetBotDocumentRequest) returns (GetBotDocumentResponse);
-  rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse);
+  // A Bot takes its documents, messages and answers for the words of its owner, so no agent writes them.
+  rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -25,9 +30,11 @@ service BotsService {
   rpc MarkBotRead(MarkBotReadRequest) returns (MarkBotReadResponse);
   rpc AnswerDecisionCard(AnswerDecisionCardRequest) returns (AnswerDecisionCardResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc ReplyDecisionCard(ReplyDecisionCardRequest) returns (ReplyDecisionCardResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
   }
   rpc StreamBots(StreamBotsRequest) returns (stream StreamBotsResponse);
   rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse) {
