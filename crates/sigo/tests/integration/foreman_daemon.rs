@@ -440,6 +440,8 @@ fn a_bot_watches_answers_and_writes_to_its_agent() {
                 Step::Exit(0),
             ];
             let (agent, terminal) = dispatch(&bench, &local, steps).await;
+            // The agent leaves at the end, and the Bot may hear of it before the test is over.
+            bench.brain_replies(&Reply::when(" has ended: it was lost.").say("It left."));
             let runtime = connect(&bench.root().join("stand-in")).await;
             let service = AttemptTerminalServiceClient::new(runtime.rpc().clone());
             let attempt = Attempt {

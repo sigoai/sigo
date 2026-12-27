@@ -323,6 +323,38 @@ fn a_request_becomes_work_that_the_owner_accepts() {
     );
 }
 
+/// The agent can be there before Sigo has seen that it is.
+#[test]
+fn an_agent_that_is_being_started_waits_for_no_place() {
+    isolated(
+        an_agent_that_is_being_started_waits_for_no_place,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let go = bench.root().join("go");
+            let profile = bench.root().join("home/.profile");
+            let known = std::fs::read_to_string(&profile).unwrap();
+            let slow = format!("while [ ! -e '{}' ]; do sleep 0.05; done\n", go.display());
+            std::fs::write(&profile, format!("{slow}{known}")).unwrap();
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let asked = bench.brain_replies(
+                &Reply::when("How far is it")
+                    .call("bot_read_tasks", json!({}))
+                    .say("It starts."),
+            );
+            office.says("Fix the login page").await;
+            office.until_said("On it.").await;
+            eventually("the terminal", async || bench.terminals().pop()).await;
+            office.says("How far is it?").await;
+            let read = asked.event("called").await["reply"].to_string();
+            assert!(read.contains("Sigo is starting its agent"), "{read}");
+            std::fs::write(&go, "").unwrap();
+            agent.event("stopped").await;
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn a_wake_up_starts_one_turn_also_after_a_crash() {
     isolated(
