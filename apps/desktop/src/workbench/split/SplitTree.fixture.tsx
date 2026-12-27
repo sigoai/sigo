@@ -58,6 +58,7 @@ function makeLayout(
     panes: [...panes],
 
     stagePanes: [...stagePanes],
+    keptPanes: [],
     stageDividers: [...stageDividers],
     stageGap: 6,
     peek: {
@@ -98,7 +99,18 @@ function makeLayout(
 
 const SINGLE_PANE = makeLayout(
   [makePane("p1", true, false, true)],
-  [{ paneId: "p1", x: 0, y: 0, width: 360, height: 300, visible: true, zoomed: false }],
+  [
+    {
+      paneId: "p1",
+      x: 0,
+      y: 0,
+      width: 360,
+      height: 300,
+      visible: true,
+      zoomed: false,
+      alone: true,
+    },
+  ],
   [],
 );
 
@@ -108,8 +120,26 @@ const NO_PANES = makeLayout([], [], []);
 const SPLIT_PANES = makeLayout(
   [makePane("p1", true, false, false), makePane("p2", true, false, false)],
   [
-    { paneId: "p1", x: 0, y: 0, width: 177, height: 300, visible: true, zoomed: false },
-    { paneId: "p2", x: 183, y: 0, width: 177, height: 300, visible: true, zoomed: false },
+    {
+      paneId: "p1",
+      x: 0,
+      y: 0,
+      width: 177,
+      height: 300,
+      visible: true,
+      zoomed: false,
+      alone: false,
+    },
+    {
+      paneId: "p2",
+      x: 183,
+      y: 0,
+      width: 177,
+      height: 300,
+      visible: true,
+      zoomed: false,
+      alone: false,
+    },
   ],
   [
     {
@@ -128,8 +158,26 @@ const SPLIT_PANES = makeLayout(
 const ZOOMED_P1 = makeLayout(
   [makePane("p1", true, true, false), makePane("p2", false, false, false)],
   [
-    { paneId: "p1", x: 0, y: 0, width: 360, height: 300, visible: true, zoomed: true },
-    { paneId: "p2", x: 183, y: 0, width: 177, height: 300, visible: false, zoomed: false },
+    {
+      paneId: "p1",
+      x: 0,
+      y: 0,
+      width: 360,
+      height: 300,
+      visible: true,
+      zoomed: true,
+      alone: false,
+    },
+    {
+      paneId: "p2",
+      x: 183,
+      y: 0,
+      width: 177,
+      height: 300,
+      visible: false,
+      zoomed: false,
+      alone: false,
+    },
   ],
   [],
   "p1",
@@ -138,8 +186,26 @@ const ZOOMED_P1 = makeLayout(
 const RESIZED_SPLIT = makeLayout(
   [makePane("p1", true, false, false), makePane("p2", true, false, false)],
   [
-    { paneId: "p1", x: 0, y: 0, width: 220, height: 300, visible: true, zoomed: false },
-    { paneId: "p2", x: 226, y: 0, width: 134, height: 300, visible: true, zoomed: false },
+    {
+      paneId: "p1",
+      x: 0,
+      y: 0,
+      width: 220,
+      height: 300,
+      visible: true,
+      zoomed: false,
+      alone: false,
+    },
+    {
+      paneId: "p2",
+      x: 226,
+      y: 0,
+      width: 134,
+      height: 300,
+      visible: true,
+      zoomed: false,
+      alone: false,
+    },
   ],
   [
     {

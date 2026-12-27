@@ -69,7 +69,7 @@ impl LayoutController {
     }
 
     /// Gives every pane out of sight the grid it will have on screen, so it mounts, passively, and
-    /// its first take already has the right size (ADR-0095). Its surface does not exist, so the
+    /// its first take already has the right size (ADR-0095). Its surface may not exist, so the
     /// measure comes from a pane on screen: same font, same frame, another place in the layout.
     /// Until one has been measured the panes out of sight stay unmounted.
     #[cfg(target_os = "macos")]

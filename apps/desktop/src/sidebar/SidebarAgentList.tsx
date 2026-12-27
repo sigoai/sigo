@@ -12,12 +12,14 @@ import {
 
 import { foldTailLabel, Scroll } from "../ui/index.ts";
 import {
+  groupRows,
+  isGroupOpen,
   type SidebarAgentGroup,
   type SidebarSort,
   WITHOUT_TAB_GROUP,
 } from "./sidebar-agent-groups.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
-import type { SidebarRow } from "./sidebar-row.ts";
+import type { SidebarFolds, SidebarRow } from "./sidebar-row.ts";
 import type { AgentSelection } from "./sidebar-selection.ts";
 import { SidebarAgentGroupHead } from "./SidebarAgentGroupHead.tsx";
 import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
@@ -26,6 +28,9 @@ import { SidebarSelectionBar } from "./SidebarSelectionBar.tsx";
 export interface SidebarAgentListProps {
   readonly agents: Accessor<readonly SidebarAgent[]>;
   readonly groups: Accessor<readonly SidebarAgentGroup[]>;
+  readonly folds: Accessor<SidebarFolds>;
+  /** Row key of the agent in front, or empty. */
+  readonly front: Accessor<string>;
   readonly sort: Accessor<SidebarSort>;
   readonly onGroupBy: () => void;
   readonly onFold: (key: string, open: boolean) => void;
@@ -33,6 +38,31 @@ export interface SidebarAgentListProps {
   readonly rows: (list: Accessor<readonly SidebarRow[]>) => JSX.Element;
   readonly selection: AgentSelection;
   readonly onDelete: (rows: readonly SidebarRow[]) => void;
+}
+
+function AgentGroup(
+  props: Pick<SidebarAgentListProps, "folds" | "front" | "rows" | "onFold" | "onGroupMenu"> & {
+    readonly group: Accessor<SidebarAgentGroup>;
+  },
+) {
+  const group = props.group;
+  const open = computed(() => isGroupOpen(group(), props.folds(), props.front()));
+  return (
+    <View
+      testID={`sidebar-${group().key}`}
+      role="region"
+      accessibilityLabel={group().label}
+      class="shrink-0 flex-col gap-px"
+    >
+      <SidebarAgentGroupHead
+        group={group}
+        open={open}
+        onFold={props.onFold}
+        onMenu={props.onGroupMenu}
+      />
+      {props.rows(() => (open() ? groupRows(group(), props.front()) : []))}
+    </View>
+  );
 }
 
 /** `Agents`: every agent once, in groups that fold, by state or by Space (rule M3). */
@@ -104,19 +134,14 @@ export function SidebarAgentList(props: SidebarAgentListProps) {
           <View class="flex-col gap-1">
             <Each of={props.groups()} key={(group) => group.key}>
               {(group) => (
-                <View
-                  testID={`sidebar-${group().key}`}
-                  role="region"
-                  accessibilityLabel={group().label}
-                  class="shrink-0 flex-col gap-px"
-                >
-                  <SidebarAgentGroupHead
-                    group={group}
-                    onFold={props.onFold}
-                    onMenu={props.onGroupMenu}
-                  />
-                  {props.rows(() => group().rows)}
-                </View>
+                <AgentGroup
+                  group={group}
+                  folds={props.folds}
+                  front={props.front}
+                  rows={props.rows}
+                  onFold={props.onFold}
+                  onGroupMenu={props.onGroupMenu}
+                />
               )}
             </Each>
           </View>

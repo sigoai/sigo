@@ -223,25 +223,29 @@ export const traySnapshotSchema = z.object({
 
 export type TraySnapshot = z.infer<typeof traySnapshotSchema>;
 
+const version = z.string();
+
+const updateStateSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("upToDate"), confirmed: z.boolean() }),
+  z.object({ kind: z.literal("checking") }),
+  z.object({ kind: z.literal("available"), version, selfInstall: z.boolean() }),
+  z.object({ kind: z.literal("downloading"), version, percent: z.number() }),
+  z.object({ kind: z.literal("preparing"), version }),
+  z.object({ kind: z.literal("ready"), version }),
+  z.object({ kind: z.literal("restarting"), version }),
+  z.object({ kind: z.literal("failed"), step: z.enum(["check", "download", "install"]) }),
+]);
+
 export const updaterSnapshotSchema = z.object({
-  state: z.string(),
-  currentVersion: z.string(),
-  availableVersion: z.string(),
-  minimumVersion: z.string(),
-  releaseNotes: z.string(),
-  releaseNotesUrl: z.string(),
-  downloadUrl: z.string(),
-  progressPercent: z.number(),
-  errorMessage: z.string(),
+  state: updateStateSchema,
+  currentVersion: version,
+  requiredVersion: version.nullable(),
+  justUpdated: z.boolean(),
+  announce: z.boolean(),
   autoCheck: z.boolean(),
-  dismissedVersion: z.string(),
-  toastVisible: z.boolean(),
-  bannerRequired: z.boolean(),
-  restarting: z.boolean(),
-  suppressConnectionNotices: z.boolean(),
+  disabled: z.boolean(),
   menuLabel: z.string(),
   menuEnabled: z.boolean(),
-  disabled: z.boolean(),
 });
 
 export type UpdaterSnapshot = z.infer<typeof updaterSnapshotSchema>;

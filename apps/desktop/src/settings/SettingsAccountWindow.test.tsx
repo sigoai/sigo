@@ -40,7 +40,13 @@ test("Appearance changes both windows and remembers preferences when Settings re
 });
 
 test("the main window stays sharp and usable while Settings is open", async () => {
-  const app = await open("../../App.tsx", { platform: "macos" });
+  // The test files run at once and share what is stored, so the press below must not hide the
+  // sidebar of the others.
+  let toggled = 0;
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    modules: { "sigo-native": { "SigoSidebarChrome.toggleSidebar": () => void (toggled += 1) } },
+  });
   await app.waitFor("id:desktop-shell-root");
   await app.press("id:sidebar-settings");
   await app.waitFor("id:desk-settings-content");
@@ -48,11 +54,8 @@ test("the main window stays sharp and usable while Settings is open", async () =
 
   // Using the main window leaves Settings open.
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
+  expect(toggled).toBe(1);
   expect(app.windowIds()).toEqual(["main", "settings"]);
 
   await app.window("settings").pressClose();
-  // The native side would keep the sidebar hidden for the next test.
-  await app.press("id:workbench-sidebar-toggle");
-  await app.waitFor("id:workbench-sidebar");
 });

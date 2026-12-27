@@ -6,6 +6,7 @@ import {
   type UpdaterSnapshot,
 } from "sigo-native";
 
+import { updateStatus } from "../updater/update-words.ts";
 import type { ServiceAction } from "./computer-format.ts";
 
 const ACTIONS: Readonly<Record<ServiceAction, () => Promise<unknown>>> = {
@@ -14,7 +15,7 @@ const ACTIONS: Readonly<Record<ServiceAction, () => Promise<unknown>>> = {
   tryAgain: () => SigoComputer.tryAgain(),
   reconnect: () => SigoComputer.reconnect(),
   openLoginItems: () => SigoComputer.openLoginItemsSettings(),
-  updateDesktop: () => SigoUpdater.checkAndDownload(),
+  updateDesktop: async () => SigoUpdater.updateNow(),
   restartDesktop: () => SigoUpdater.installAndRestart(),
 };
 
@@ -33,14 +34,20 @@ export function createServiceActions(
     }
   }
   const updatesDesktop = () => snapshot().service.kind === "updateDesktop";
+  const updateState = () => (updatesDesktop() ? updater?.().state : undefined);
+  const updateFailure = () => {
+    const state = updateState();
+    if (state?.kind === "failed") return updateStatus(updater!()).description ?? "";
+    // Asked for, and the feed has nothing that would help.
+    return state?.kind === "upToDate" && state.confirmed ? "There is no newer version yet." : "";
+  };
   return {
     run: (action: ServiceAction) => attempt(ACTIONS[action]),
     setOpenAtLogin: (enabled: boolean) => attempt(() => SigoComputer.setOpenAtLogin(enabled)),
     copy: (text: string) => attempt(() => Clipboard.writeText(text)),
     busy: () =>
       snapshot().actionInFlight ||
-      (updatesDesktop() && ["checking", "downloading"].includes(updater?.().state ?? "")),
-    error: () =>
-      failure() || snapshot().actionError || (updatesDesktop() && updater?.().errorMessage) || "",
+      ["checking", "downloading", "preparing", "restarting"].includes(updateState()?.kind ?? ""),
+    error: () => failure() || snapshot().actionError || updateFailure(),
   };
 }

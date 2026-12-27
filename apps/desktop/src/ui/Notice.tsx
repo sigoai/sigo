@@ -1,4 +1,4 @@
-import { type Accessor, computed, effect, signal, Text, View } from "nsh";
+import { type Accessor, computed, effect, signal, Text, View, split } from "nsh";
 
 import { Button, CapsuleButton } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
@@ -55,6 +55,9 @@ export function takeNoticeTurn(): Accessor<boolean> {
   return computed(() => notices().at(-1) === me);
 }
 
+const linkButton = (link: NoticeAction) => <Button variant="link" size="sm" {...link} />;
+const actionButton = (action: NoticeAction) => <CapsuleButton tone="filled" {...action} />;
+
 /** What a notice looks like: a sentence, what it means, and the way back. */
 export function NoticeCard(props: NoticeContent) {
   return (
@@ -72,8 +75,8 @@ export function NoticeCard(props: NoticeContent) {
           </Text>
         ) : null}
       </View>
-      {props.link ? <Button variant="link" size="sm" {...props.link} /> : null}
-      {props.action ? <CapsuleButton tone="filled" {...props.action} /> : null}
+      {props.link ? linkButton(props.link) : null}
+      {props.action ? actionButton(props.action) : null}
     </View>
   );
 }
@@ -83,6 +86,7 @@ export function NoticeCard(props: NoticeContent) {
  * and `workNotice`, rule M8).
  */
 export function Notice(props: NoticeProps) {
+  const [passed] = split(props, ["testID"]);
   const isShown = takeNoticeTurn();
   return (
     <View
@@ -98,7 +102,7 @@ export function Notice(props: NoticeProps) {
         role={props.failed ? "alert" : "status"}
         accessibilityLiveRegion={props.failed ? "assertive" : "polite"}
         accessibilityLabel={props.detail ? `${props.text}. ${props.detail}` : props.text}
-        {...(props.testID !== undefined && { testID: props.testID })}
+        {...passed}
         onMouseEnter={() => props.onHover?.(true)}
         onMouseLeave={() => props.onHover?.(false)}
       >

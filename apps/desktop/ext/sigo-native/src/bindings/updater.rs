@@ -1,12 +1,13 @@
 pub(crate) mod snapshot;
 
 use super::signals::mapped_signal;
-use crate::UpdaterError;
-use crate::composition::{CompositionRoot, root};
+use crate::composition::root;
+use crate::{UpdaterError, UpdaterStore};
 use nsh_core::prelude::{ModuleCx, Signal, module};
 use snapshot::{UpdateHandoffReceipt, UpdaterSnapshot, WindowBounds};
 
 /// Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`.
+/// Every change shows in the snapshot signal, so the calls return nothing.
 #[module]
 pub struct SigoUpdater;
 
@@ -17,71 +18,40 @@ impl SigoUpdater {
         mapped_signal(|active| active.updater.subscribe_snapshots())
     }
 
-    /// Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors).
-    pub async fn check_for_updates(manual: bool) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = updater_root()?;
-        active.updater.start_check(manual).await.map(Into::into)
+    /// Checks the signed feed because the user asked to.
+    pub async fn check_for_updates() -> Result<(), UpdaterError> {
+        updater()?.check_now().await
     }
 
-    /// Downloads and verifies the available complete-app archive.
-    pub async fn download_update() -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = updater_root()?;
-        active.updater.start_download().await.map(Into::into)
+    /// Downloads the newest version, after a check when none is known, or opens its page when Sigo
+    /// cannot replace itself.
+    pub async fn update_now() -> Result<(), UpdaterError> {
+        updater()?.update_now().await
     }
 
-    /// Checks for an update and downloads it for startup recovery.
-    pub async fn check_and_download() -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = updater_root()?;
-        active
-            .updater
-            .start_check_and_download()
-            .await
-            .map(Into::into)
+    /// Installs the ready update and restarts Sigo.
+    pub async fn install_and_restart() -> Result<(), UpdaterError> {
+        updater()?.install_and_restart(false).await
     }
 
-    /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
-    pub async fn install_and_restart() -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?
-            .updater
-            .install_and_restart(false)
-            .await
-            .map(Into::into)
-    }
-
-    /// Persists dismissal of the current optional update prompt (`0600` preferences).
-    pub async fn dismiss_update_prompt() -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?
-            .updater
-            .dismiss_update_prompt()
-            .await
-            .map(Into::into)
+    /// Remembers that the user was told about the version in the current state.
+    pub async fn mark_announced() -> Result<(), UpdaterError> {
+        updater()?.mark_announced().await
     }
 
     /// Updates and persists the automatic update check/download preference (`0600` preferences).
-    pub async fn set_auto_check_preference(enabled: bool) -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?
-            .updater
-            .set_auto_check_preference(enabled)
-            .await
-            .map(Into::into)
+    pub async fn set_auto_check_preference(enabled: bool) -> Result<(), UpdaterError> {
+        updater()?.set_auto_check_preference(enabled).await
     }
 
     /// Opens the validated release notes URL in the system browser.
-    pub async fn open_release_notes() -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?
-            .updater
-            .open_release_notes()
-            .await
-            .map(Into::into)
+    pub async fn open_release_notes() -> Result<(), UpdaterError> {
+        updater()?.open_release_notes().await
     }
 
     /// Opens the validated manual download URL in the system browser.
-    pub async fn open_download_url() -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?
-            .updater
-            .open_download_url()
-            .await
-            .map(Into::into)
+    pub async fn open_download_page() -> Result<(), UpdaterError> {
+        updater()?.open_download_page().await
     }
 
     /// Reports the route, Tab and window placement that an update restart brings back.
@@ -90,31 +60,24 @@ impl SigoUpdater {
         active_tab: String,
         window_bounds: WindowBounds,
     ) -> Result<(), UpdaterError> {
-        let active = updater_root()?;
-        active
-            .updater
+        updater()?
             .record_window_context(route, active_tab, Some(window_bounds.into()))
             .await
     }
 
     /// Returns what the update restart that led to this launch asked to bring back.
     pub fn restored_handoff() -> Result<Option<UpdateHandoffReceipt>, UpdaterError> {
-        updater_root()?
-            .updater
-            .restored_handoff()
-            .map(|receipt| receipt.map(Into::into))
+        Ok(updater()?.restored_handoff().map(Into::into))
     }
 
-    /// Dismisses the one-time "Updated to `<version>`" completion banner.
-    pub async fn clear_update_complete() -> Result<UpdaterSnapshot, UpdaterError> {
-        updater_root()?
-            .updater
-            .clear_update_complete()
-            .await
-            .map(Into::into)
+    /// Remembers that the user was told that Sigo is updated.
+    pub async fn clear_just_updated() -> Result<(), UpdaterError> {
+        updater()?.clear_just_updated().await
     }
 }
 
-fn updater_root() -> Result<std::sync::Arc<CompositionRoot>, UpdaterError> {
-    root().map_err(|_| UpdaterError::Stopped)
+fn updater() -> Result<UpdaterStore, UpdaterError> {
+    root()
+        .map(|active| active.updater.clone())
+        .map_err(|_| UpdaterError::Stopped)
 }

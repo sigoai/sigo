@@ -251,6 +251,9 @@ impl LayoutController {
                                 if controller.inner.workbench.take_input_refusal(&view.visible_pane_ids) {
                                     controller.record_pane_edit_notice(INPUT_REFUSED);
                                 }
+                                controller
+                                    .kept_tabs()
+                                    .ready_one(&view.model, view.active_space_id.as_ref());
                                 #[cfg(target_os = "macos")]
                                 controller.size_hidden_panes(view, false);
                                 let _ = controller.publish_if_changed(view);

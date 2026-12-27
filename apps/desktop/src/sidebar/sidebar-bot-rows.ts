@@ -1,7 +1,7 @@
 import type { SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
 
 import { isListed } from "./sidebar-filter.ts";
-import { PLAIN_ROW, type SidebarCurrent, type SidebarRow } from "./sidebar-row.ts";
+import { PLAIN_ROW, type SidebarRow } from "./sidebar-row.ts";
 
 /** Its computer cannot be reached, or it does not run now. */
 export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
@@ -14,16 +14,13 @@ export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
  */
 export function buildBotRows(
   bots: SidebarBotsSliceVm,
-  current: SidebarCurrent,
   filter: Parameters<typeof isListed>[0],
 ): readonly SidebarRow[] {
   const listed = [...bots.activeBots, ...bots.pausedBots.filter((bot) => bot.quotaExhausted)];
-  return listed
-    .filter((bot) => isListed(filter, bot.environmentId))
-    .map((bot) => botRow(bot, current));
+  return listed.filter((bot) => isListed(filter, bot.environmentId)).map(botRow);
 }
 
-function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow {
+function botRow(bot: SidebarBotItemSliceVm): SidebarRow {
   const offline = bot.offlineComputerName !== null;
   const off = isBotQuiet(bot);
   return {
@@ -32,7 +29,6 @@ function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow
     target: { kind: "bot", bot },
     name: bot.name,
     bot: { seed: bot.avatarSeed, tone: off ? null : bot.avatarTone },
-    selected: current.route !== "" && current.route === bot.route,
     unread: bot.unread && !off,
     off,
     extra: offline ? "Offline" : off ? "Paused" : "",

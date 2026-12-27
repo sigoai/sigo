@@ -361,4 +361,18 @@ describe("Worker build globalSetup", () => {
     expect(relaySetup.WORKER_PACKAGES).toEqual(["@sigo/relay-worker"]);
     expect(typeof relaySetup.setup).toBe("function");
   });
+
+  test("Turbo builds every Worker before Vitest can skip its standalone build", async () => {
+    for (const app of ["server", "relay"]) {
+      const setup = await import(`./worker-build-${app}.mjs`);
+      const config = JSON.parse(readFileSync(join(REPO_ROOT, "apps", app, "turbo.json"), "utf8"));
+      for (const worker of setup.WORKER_PACKAGES) {
+        const task =
+          worker === (app === "server" ? "@sigo/server" : "@sigo/relay-worker")
+            ? "build"
+            : `${worker}#build`;
+        expect(config.tasks.test.dependsOn).toContain(task);
+      }
+    }
+  });
 });

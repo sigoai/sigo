@@ -30,6 +30,7 @@ import { openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 import { dialogOverMain, OutOfFocus } from "./src/ui/index.ts";
 import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
+import { UpdateNotices } from "./src/updater/UpdateNotices.tsx";
 import { WebDialogView } from "./src/web-surface/index.ts";
 
 const snapshot = {
@@ -124,6 +125,7 @@ mount(() => (
       onOpenWindow={openMainWindow}
     />
     <UpdateHandoff layout={layout} webSurface={webSurface} />
+    <UpdateNotices updater={updaterSnapshot} mainWindowFocused={mainWindowFocused} />
     <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />
     <ComputerPlaceNotice
       computers={computers}

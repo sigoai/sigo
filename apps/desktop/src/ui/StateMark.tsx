@@ -1,4 +1,4 @@
-import { Canvas, computed, token, View } from "nsh";
+import { Canvas, computed, token, View, split } from "nsh";
 
 import { type LightStep, movesWhile, useLight } from "./dot-motion.ts";
 
@@ -76,12 +76,13 @@ function WorkingDots() {
  * green dot, a gray ring, and moving dots while it works. Only work moves.
  */
 export function StateMark(props: StateMarkProps) {
+  const [passed] = split(props, ["testID"]);
   const state = computed(() => props.state);
   return (
     <View
       class={`w-2 h-3.5 shrink-0 items-center justify-center ${props.class ?? ""}`}
       style={{ pointerEvents: "none" }}
-      {...(props.testID !== undefined && { testID: props.testID })}
+      {...passed}
       accessible={!props.labelled}
       accessibilityElementsHidden={Boolean(props.labelled)}
       role="image"

@@ -1,265 +1,291 @@
-use super::{
-    CandidateRelease, DesktopMinimumVersion, PathBuf, REDACTED_CHECK_ERROR,
-    REDACTED_DOWNLOAD_ERROR, REDACTED_INSTALL_ERROR, Relaunch, SystemTime, UpdateHandoffReceipt,
-    UpdatePreferences, UpdateState, UpdaterError, UpdaterSnapshot, UpdaterStateKind,
-};
+//! What the updater decides, without IO.
 
-pub(super) fn recompute_derived_fields(snapshot: &mut UpdaterSnapshot) {
-    if snapshot.disabled {
-        snapshot.menu_label = String::from("Check for Updates...");
-        snapshot.menu_enabled = false;
-        snapshot.toast_visible = false;
-        return;
-    }
-    match snapshot.kind() {
-        UpdaterStateKind::Checking => {
-            snapshot.menu_label = String::from("Checking for Updates...");
-            snapshot.menu_enabled = false;
-        }
-        UpdaterStateKind::Available => {
-            snapshot.menu_label = format!("Download Update (v{})...", snapshot.available_version);
-            snapshot.menu_enabled = true;
-        }
-        UpdaterStateKind::Downloading => {
-            snapshot.menu_label = format!("Downloading Update ({}%)...", snapshot.progress_percent);
-            snapshot.menu_enabled = false;
-        }
-        UpdaterStateKind::ReadyToRestart => {
-            snapshot.menu_label = format!("Restart to Update (v{})...", snapshot.available_version);
-            snapshot.menu_enabled = true;
-        }
-        UpdaterStateKind::MinimumVersionRequired => {
-            snapshot.menu_label = format!("Update Required (v{})...", snapshot.minimum_version);
-            snapshot.menu_enabled = true;
-            snapshot.banner_required = true;
-            snapshot.toast_visible = false;
-        }
-        _ => {
-            snapshot.menu_label = String::from("Check for Updates...");
-            snapshot.menu_enabled = true;
-        }
+use std::time::SystemTime;
+
+use crate::feed::{FeedAnswer, FeedError, Release, RequiredVersion};
+use crate::files::{UpdateHandoffReceipt, UpdatePreferences, WindowBounds};
+use crate::snapshot::{UpdateItem, UpdateState, UpdateStep, UpdaterSnapshot};
+
+/// Who asked for a check, and for what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// The schedule did. A failure stays quiet.
+    Nobody,
+    /// The user wants to know.
+    Check,
+    /// The user wants the newest version.
+    Update,
+    /// Another device wants the newest version here. This computer shows no more than for a check
+    /// of the schedule.
+    Device,
+}
+
+impl Asked {
+    fn is_quiet(self) -> bool {
+        matches!(self, Self::Nobody | Self::Device)
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Check {
-    Background,
-    Manual,
-    ExplicitDownload,
-    /// Another device asked for the update. It downloads, but shows nothing on this computer.
-    ForDevice,
-}
-
-impl Check {
-    fn is_silent(self) -> bool {
-        matches!(self, Self::Background | Self::ForDevice)
-    }
-
-    pub(super) fn regular(manual: bool) -> Self {
-        if manual {
-            Self::Manual
-        } else {
-            Self::Background
-        }
-    }
-}
-
-pub(super) enum Offer {
-    Required(DesktopMinimumVersion),
-    Current,
-    Paused,
-    Available(CandidateRelease, String),
-}
-
-pub(super) enum Next {
+/// What the owner does after a decision.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Next {
     Idle,
+    Check,
+    Download(Release),
     OpenPage,
-    Download,
 }
 
-impl UpdateState {
-    pub(super) fn can_start(&self) -> bool {
-        !self.config.disabled && self.snapshot.kind() != UpdaterStateKind::ReadyToRestart
-    }
+/// What the main window shows, for the restart to bring back.
+#[derive(Debug, Clone)]
+pub(crate) struct WindowContext {
+    pub(crate) route: String,
+    pub(crate) active_tab: String,
+    pub(crate) bounds: Option<WindowBounds>,
+}
 
-    pub(super) fn begin_check(&mut self, check: Check) {
-        // Background checks preserve a notice until the feed supplies something more urgent.
-        if !check.is_silent()
-            || matches!(
-                self.snapshot.kind(),
-                UpdaterStateKind::UpToDate | UpdaterStateKind::Paused | UpdaterStateKind::Error
-            )
-        {
-            self.snapshot.state = UpdaterStateKind::Checking;
-            self.snapshot.error_message.clear();
+#[derive(Debug)]
+pub(crate) struct Machine {
+    pub(crate) current_version: String,
+    pub(crate) disabled: bool,
+    /// Whether this copy of Sigo can replace itself.
+    pub(crate) can_install: bool,
+    pub(crate) preferences: UpdatePreferences,
+    pub(crate) state: UpdateState,
+    /// The state that a quiet check goes back to when it fails.
+    before_check: UpdateState,
+    required: Option<RequiredVersion>,
+    release: Option<Release>,
+    /// A version that did not install. Only the user may try it again.
+    failed_version: Option<String>,
+    pub(crate) just_updated: bool,
+    /// The notes of this version, when an update led to this launch.
+    installed_notes_url: Option<String>,
+    /// When the feed last answered, by the wall clock.
+    pub(crate) last_check: Option<SystemTime>,
+    pub(crate) window: WindowContext,
+}
+
+impl Machine {
+    pub(crate) fn new(
+        current_version: String,
+        disabled: bool,
+        preferences: UpdatePreferences,
+        handoff: Option<&UpdateHandoffReceipt>,
+    ) -> Self {
+        let state = UpdateState::UpToDate { confirmed: false };
+        Self {
+            current_version,
+            disabled,
+            can_install: false,
+            preferences,
+            before_check: state.clone(),
+            state,
+            required: None,
+            release: None,
+            failed_version: None,
+            just_updated: handoff.is_some(),
+            installed_notes_url: handoff.map(|receipt| receipt.release_notes_url.clone()),
+            last_check: None,
+            window: WindowContext {
+                route: String::from("/computers/local"),
+                active_tab: String::from("main"),
+                bounds: None,
+            },
         }
     }
 
-    pub(super) fn checked(&mut self, check: Check, offer: Option<Offer>, now: SystemTime) -> Next {
-        let Some(offer) = offer else {
-            if check.is_silent() {
-                if self.snapshot.kind() == UpdaterStateKind::Checking {
-                    self.snapshot.state = UpdaterStateKind::UpToDate;
-                }
-                self.snapshot.error_message.clear();
-            } else {
-                self.snapshot.state = UpdaterStateKind::Error;
-                REDACTED_CHECK_ERROR.clone_into(&mut self.snapshot.error_message);
-            }
+    /// Starts a check, or takes the version that an earlier one found. Nothing starts while
+    /// updates are off or an update waits already.
+    pub(crate) fn begin(&mut self, asked: Asked) -> Next {
+        let settled = matches!(
+            self.state,
+            UpdateState::Ready { .. } | UpdateState::Restarting { .. }
+        );
+        if self.disabled || settled {
             return Next::Idle;
-        };
-        self.last_check = Some(now);
-        let snapshot = &mut self.snapshot;
-        if check.is_silent()
-            && snapshot.kind() == UpdaterStateKind::UpdateComplete
-            && matches!(offer, Offer::Current | Offer::Paused)
+        }
+        let known = matches!(
+            self.state,
+            UpdateState::Available { .. } | UpdateState::Failed { .. }
+        );
+        if asked == Asked::Update
+            && known
+            && let Some(release) = self.release.clone()
         {
-            return Next::Idle;
+            return self.found(asked, release);
         }
-        self.candidate = None;
-        snapshot.available_version.clear();
-        snapshot.minimum_version.clear();
-        snapshot.release_notes.clear();
-        snapshot.release_notes_url.clear();
-        snapshot.download_url.clear();
-        snapshot.progress_percent = 0;
-        snapshot.error_message.clear();
-        snapshot.banner_required = false;
-        snapshot.toast_visible = false;
-        let explicit = check == Check::ExplicitDownload;
-        match offer {
-            Offer::Required(policy) => {
-                snapshot.state = UpdaterStateKind::MinimumVersionRequired;
-                snapshot.minimum_version = policy.minimum_version;
-                snapshot.release_notes = policy.reason.unwrap_or_default();
-                snapshot.release_notes_url = policy
-                    .release_notes_url
-                    .unwrap_or_else(|| policy.download_url.clone());
-                snapshot.download_url = policy.download_url;
-            }
-            Offer::Current => {
-                snapshot.state = UpdaterStateKind::UpToDate;
-                if explicit {
-                    snapshot.error_message = String::from("No newer Desktop version is available.");
-                }
-                return Next::Idle;
-            }
-            Offer::Paused => {
-                snapshot.state = UpdaterStateKind::Paused;
-                if explicit {
-                    snapshot.error_message = String::from("Desktop updates are currently paused.");
-                }
-                return Next::Idle;
-            }
-            Offer::Available(candidate, notes) => {
-                snapshot.state = UpdaterStateKind::Available;
-                snapshot.available_version.clone_from(&candidate.version);
-                snapshot.release_notes = notes;
-                snapshot
-                    .release_notes_url
-                    .clone_from(&candidate.release_notes_url);
-                snapshot.download_url.clone_from(&candidate.download_url);
-                snapshot.toast_visible =
-                    self.preferences.dismissed_version.as_deref() != Some(&candidate.version);
-                let download =
-                    (explicit || check == Check::ForDevice || self.preferences.auto_check)
-                        && candidate.archive_url.is_some();
-                self.candidate = Some(candidate);
-                if download {
-                    return Next::Download;
-                }
-            }
+        self.before_check = self.state.clone();
+        // A quiet check keeps an offer in place that the user may be about to take.
+        if !asked.is_quiet() || !matches!(self.state, UpdateState::Available { .. }) {
+            self.state = UpdateState::Checking;
         }
-        if explicit { Next::OpenPage } else { Next::Idle }
+        Next::Check
     }
 
-    pub(super) fn begin_download(&mut self) {
-        self.snapshot.state = UpdaterStateKind::Downloading;
-        self.snapshot.progress_percent = 0;
-        self.snapshot.error_message.clear();
-    }
-
-    pub(super) fn downloaded(&mut self, archive: Option<PathBuf>) {
-        if let (Some(candidate), Some(path)) = (&mut self.candidate, archive) {
-            candidate.staged_archive_path = Some(path);
-            self.snapshot.state = UpdaterStateKind::ReadyToRestart;
-            self.snapshot.progress_percent = 100;
-            self.snapshot.error_message.clear();
-            self.snapshot.toast_visible =
-                self.preferences.dismissed_version.as_deref() != Some(&candidate.version);
-        } else {
-            self.snapshot.state = UpdaterStateKind::Error;
-            self.snapshot.progress_percent = 0;
-            REDACTED_DOWNLOAD_ERROR.clone_into(&mut self.snapshot.error_message);
-        }
-    }
-
-    pub(super) fn can_install_unasked(&self) -> bool {
-        self.snapshot.kind() == UpdaterStateKind::ReadyToRestart
-            && self.pending_handoff.is_none()
-            && self
-                .candidate
-                .as_ref()
-                .is_some_and(|candidate| !candidate.install_failed)
-    }
-
-    pub(super) fn begin_install(
+    pub(crate) fn checked(
         &mut self,
-        silent: bool,
-        relaunch: Relaunch,
-    ) -> Result<UpdateHandoffReceipt, UpdaterError> {
-        if self.snapshot.kind() != UpdaterStateKind::ReadyToRestart
-            || self.pending_handoff.is_some()
-        {
-            return Err(UpdaterError::NotReady);
+        asked: Asked,
+        answer: Result<FeedAnswer, FeedError>,
+        now: SystemTime,
+    ) -> Result<Next, FeedError> {
+        let release = answer.and_then(|answer| {
+            self.required = answer.required;
+            answer.release
+        });
+        match release {
+            Ok(Some(release)) => {
+                self.last_check = Some(now);
+                Ok(self.found(asked, release))
+            }
+            Ok(None) => {
+                self.last_check = Some(now);
+                self.release = None;
+                self.state = UpdateState::UpToDate { confirmed: true };
+                // The version that must be installed is not in the feed.
+                if asked == Asked::Update && self.required.is_some() {
+                    return Ok(Next::OpenPage);
+                }
+                Ok(Next::Idle)
+            }
+            Err(error) => {
+                self.state = if asked.is_quiet() {
+                    self.before_check.clone()
+                } else {
+                    UpdateState::Failed {
+                        step: UpdateStep::Check,
+                    }
+                };
+                Err(error)
+            }
         }
-        let candidate = self.candidate.as_ref().ok_or(UpdaterError::NotReady)?;
+    }
+
+    fn found(&mut self, asked: Asked, release: Release) -> Next {
+        let version = release.version.clone();
+        let self_install = self.can_install && release.archive.is_some();
+        let wanted = matches!(asked, Asked::Update | Asked::Device)
+            || (self.preferences.auto_check
+                && self.failed_version.as_deref() != Some(version.as_str()));
+        self.release = Some(release.clone());
+        if !self_install || !wanted {
+            self.state = UpdateState::Available {
+                version,
+                self_install,
+            };
+            return if asked == Asked::Update {
+                Next::OpenPage
+            } else {
+                Next::Idle
+            };
+        }
+        self.failed_version = None;
+        if asked == Asked::Update {
+            // Whoever asks for it also hears when it is ready.
+            self.preferences.dismissed_version = None;
+        }
+        self.state = UpdateState::Downloading {
+            version,
+            percent: 0,
+        };
+        Next::Download(release)
+    }
+
+    pub(crate) fn progressed(&mut self, now: u32) {
+        if let UpdateState::Downloading { percent, .. } = &mut self.state {
+            *percent = now.max(*percent);
+        }
+    }
+
+    pub(crate) fn downloaded(&mut self) {
+        if let UpdateState::Downloading { version, .. } = &self.state {
+            self.state = UpdateState::Preparing {
+                version: version.clone(),
+            };
+        }
+    }
+
+    pub(crate) fn prepared(&mut self) {
+        if let UpdateState::Preparing { version } = &self.state {
+            self.state = UpdateState::Ready {
+                version: version.clone(),
+            };
+        }
+    }
+
+    pub(crate) fn download_failed(&mut self) {
+        self.state = UpdateState::Failed {
+            step: UpdateStep::Download,
+        };
+    }
+
+    /// What the next launch reads, or `None` when no update is ready.
+    pub(crate) fn begin_install(&mut self, silent: bool) -> Option<UpdateHandoffReceipt> {
+        let (UpdateState::Ready { version }, Some(release)) = (&self.state, &self.release) else {
+            return None;
+        };
         let receipt = UpdateHandoffReceipt {
-            target_version: candidate.version.clone(),
-            release_notes_url: candidate.release_notes_url.clone(),
-            route: self.active_route.clone(),
-            active_tab: self.active_tab.clone(),
-            window_bounds: self.window_placement.clone(),
+            target_version: version.clone(),
+            release_notes_url: release.notes_url.clone(),
+            route: self.window.route.clone(),
+            active_tab: self.window.active_tab.clone(),
+            window_bounds: self.window.bounds.clone(),
             silent,
         };
-        self.pending_handoff = Some(receipt.clone());
-        self.snapshot.restarting = relaunch != Relaunch::Never;
-        self.snapshot.suppress_connection_notices = true;
-        self.snapshot.error_message.clear();
-        #[cfg(feature = "automation")]
-        {
-            self.install_attempts = self.install_attempts.saturating_add(1);
-        }
-        Ok(receipt)
+        self.state = UpdateState::Restarting {
+            version: version.clone(),
+        };
+        Some(receipt)
     }
 
-    pub(super) fn restore_after_install(&mut self, failed: bool) {
-        self.pending_handoff = None;
-        self.snapshot.restarting = false;
-        self.snapshot.suppress_connection_notices = false;
-        if failed {
-            if let Some(candidate) = &mut self.candidate {
-                candidate.install_failed = true;
+    pub(crate) fn install_failed(&mut self) {
+        self.failed_version = self.release.as_ref().map(|release| release.version.clone());
+        self.state = UpdateState::Failed {
+            step: UpdateStep::Install,
+        };
+    }
+
+    /// The version a notice in the main window is about.
+    pub(crate) fn announced_version(&self) -> Option<&str> {
+        match &self.state {
+            UpdateState::Available { version, .. } | UpdateState::Ready { version } => {
+                Some(version)
             }
-            REDACTED_INSTALL_ERROR.clone_into(&mut self.snapshot.error_message);
-            self.snapshot.toast_visible = true;
+            _ => None,
         }
     }
 
-    pub(super) fn set_preferences(&mut self, preferences: UpdatePreferences) {
-        self.snapshot.auto_check = preferences.auto_check;
-        self.snapshot.dismissed_version = preferences.dismissed_version.clone().unwrap_or_default();
-        if self.snapshot.available_version == self.snapshot.dismissed_version {
-            self.snapshot.toast_visible = false;
-        }
-        self.preferences = preferences;
+    /// The notes of the newer version, or of this one right after its update.
+    pub(crate) fn notes_url(&self) -> Option<&str> {
+        let newer = self.release.as_ref().map(|release| &release.notes_url);
+        let required = self.required.as_ref().map(|r| &r.release_notes_url);
+        newer
+            .or(required)
+            .or(self.installed_notes_url.as_ref())
+            .map(String::as_str)
     }
 
-    pub(super) fn clear_complete(&mut self) {
-        if self.snapshot.kind() == UpdaterStateKind::UpdateComplete {
-            self.snapshot.state = UpdaterStateKind::UpToDate;
-            self.snapshot.available_version.clear();
-            self.snapshot.release_notes_url.clear();
+    /// Where the user gets the newer version by hand.
+    pub(crate) fn download_url(&self) -> Option<&str> {
+        let newer = self.release.as_ref().map(|release| &release.download_url);
+        let required = self.required.as_ref().map(|r| &r.download_url);
+        newer.or(required).map(String::as_str)
+    }
+
+    pub(crate) fn snapshot(&self) -> UpdaterSnapshot {
+        let required = self.required.as_ref().map(|r| r.version.clone());
+        let item = UpdateItem::new(&self.state, required.as_deref());
+        UpdaterSnapshot {
+            announce: self.announced_version().is_some_and(|version| {
+                self.preferences.dismissed_version.as_deref() != Some(version)
+            }),
+            state: self.state.clone(),
+            current_version: self.current_version.clone(),
+            required_version: required,
+            just_updated: self.just_updated,
+            auto_check: self.preferences.auto_check,
+            disabled: self.disabled,
+            menu_label: item.menu_label(),
+            menu_enabled: item.enabled && !self.disabled,
         }
     }
 }

@@ -104,6 +104,7 @@ struct LayoutControllerInner {
     snapshot_tx: watch::Sender<LayoutShellSnapshot>,
     scene_tx: watch::Sender<Option<LayoutSceneView>>,
     live_resize_presents: AtomicU64,
+    kept_tabs: Mutex<sigo_layout_client::KeptTabs>,
     clipboard: Mutex<Option<TerminalId>>,
     #[cfg(target_os = "macos")]
     hidden_pane_sizing: Mutex<Option<HiddenPaneSizing>>,
@@ -163,6 +164,7 @@ impl LayoutController {
                 snapshot_tx,
                 scene_tx,
                 live_resize_presents: AtomicU64::new(0),
+                kept_tabs: Mutex::default(),
                 clipboard: Mutex::new(None),
                 #[cfg(target_os = "macos")]
                 hidden_pane_sizing: Mutex::new(None),

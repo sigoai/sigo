@@ -1,6 +1,5 @@
 import { loanLabel } from "@sigo/commands/lending";
 
-import { sameTerminal } from "../shell/terminal-ref.ts";
 import { AGENT_STATE_WORDS } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import {
@@ -8,7 +7,6 @@ import {
   isOpen,
   PLAIN_ROW,
   type SidebarAgentTarget,
-  type SidebarCurrent,
   type SidebarFolds,
   type SidebarRow,
   type SidebarRowState,
@@ -27,16 +25,19 @@ export interface SidebarAgentGroup {
   readonly count: number;
   /** Its agents without their helpers, folded or not. */
   readonly members: readonly SidebarAgentTarget[];
-  readonly open: boolean;
   /** What it hides while it is folded. */
   readonly tail: SidebarTail | null;
-  readonly rows: readonly SidebarRow[];
+  readonly families: readonly SidebarAgentFamily[];
+}
+
+/** An agent and the ones that work for it, which show while one of them is in front. */
+export interface SidebarAgentFamily {
+  readonly row: SidebarRow;
+  readonly helpers: readonly SidebarRow[];
 }
 
 export interface SidebarAgentsOptions {
   readonly sort: SidebarSort;
-  readonly current: SidebarCurrent;
-  readonly folds: SidebarFolds;
   readonly nowMs: number;
 }
 
@@ -54,13 +55,26 @@ const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
   ["idle", AGENT_STATE_WORDS.idle],
 ];
 
-function inFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
-  const { target } = agent.target;
-  return current.work && target.kind === "terminal" && sameTerminal(current.terminal, target);
+/** `front` is the row key of the agent in front, or empty. */
+function familyInFront({ row, helpers }: SidebarAgentFamily, front: string): boolean {
+  return front !== "" && [row, ...helpers].some(({ key }) => key === front);
 }
 
-function familyInFront(agent: SidebarAgent, current: SidebarCurrent): boolean {
-  return [agent, ...agent.helpers].some((one) => inFront(one, current));
+/** Idle waits folded unless the agent in front is in it. What a person did wins. */
+export function isGroupOpen(
+  { key, state, families }: SidebarAgentGroup,
+  folds: SidebarFolds,
+  front: string,
+): boolean {
+  const byItself = state !== "idle" || families.some((family) => familyInFront(family, front));
+  return isOpen(folds, key, byItself);
+}
+
+/** The rows of an open group. */
+export function groupRows({ families }: SidebarAgentGroup, front: string): readonly SidebarRow[] {
+  return families.flatMap((family) =>
+    familyInFront(family, front) ? [family.row, ...family.helpers] : [family.row],
+  );
 }
 
 function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace: boolean) {
@@ -76,7 +90,6 @@ function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace:
     bot: place.bot,
     program,
     lender: loan ? { ...loan.avatar, label: loanLabel(loan), ...(off && { tone: null }) } : null,
-    selected: inFront(agent, options.current),
     unread: Boolean(target.entry?.unread) && !off,
     off,
     quiet: state === "idle",
@@ -95,23 +108,21 @@ function isLeftOver(agent: SidebarAgent, nowMs: number): boolean {
   return agent.state === "idle" || (agent.state === "done" && nowMs - agent.since > DAY_MS);
 }
 
-/** An agent and, while it or one of its helpers is in front, those helpers. */
-function agentRows(
+function familyOf(
   agent: SidebarAgent,
   options: SidebarAgentsOptions,
   withPlace: boolean,
-): readonly SidebarRow[] {
-  const helpers = familyInFront(agent, options.current) ? agent.helpers : [];
-  return [
-    agentRow(agent, options, withPlace),
-    ...helpers.map((helper) =>
+): SidebarAgentFamily {
+  return {
+    row: agentRow(agent, options, withPlace),
+    helpers: agent.helpers.map((helper) =>
       Object.assign(agentRow(helper, options, false), {
         level: 3 as const,
         quiet: true,
         extra: "",
       }),
     ),
-  ];
+  };
 }
 
 /** The groups of `Agents`: Pinned, by what needs you first or by place, then what is left over. */
@@ -127,10 +138,6 @@ export function buildAgentGroups(
   ): readonly SidebarAgentGroup[] => {
     const stays = key === `group:${state}` && state !== "snoozed";
     if (members.length === 0 && !stays) return [];
-    // Idle waits folded unless the agent in front is in it.
-    const byItself =
-      state !== "idle" || members.some((agent) => familyInFront(agent, options.current));
-    const open = isOpen(options.folds, key, byItself);
     const withPlace =
       options.sort === "need" || key === "group:pinned" || key === WITHOUT_TAB_GROUP;
     return [
@@ -140,9 +147,8 @@ export function buildAgentGroups(
         state,
         count: members.length,
         members: members.map((agent) => agent.target),
-        open,
-        tail: open ? null : tailOf(members),
-        rows: open ? members.flatMap((agent) => agentRows(agent, options, withPlace)) : [],
+        tail: tailOf(members),
+        families: members.map((agent) => familyOf(agent, options, withPlace)),
       },
     ];
   };

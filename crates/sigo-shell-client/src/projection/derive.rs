@@ -2,7 +2,7 @@ use super::{
     BTreeMap, ComputerFilter, ComputerGroupSlice, ComputerInboxSource, CoreId, EnvironmentId,
     Feature, InboxProjectionOptions, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
     PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice, PaneId, ProjectionState,
-    SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, TabBarSlice, TerminalId,
+    SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, SpaceId, TabBarSlice, TerminalId,
     WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
     project_active_tab_and_panes, project_computer_spaces, project_remote_machines,
     project_sidebar_bots, project_unified_inbox,
@@ -264,27 +264,40 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         .unwrap_or_default();
     let active_freshness =
         active_record.map_or_else(|| String::from("fresh"), |r| r.freshness.label().to_owned());
-    let active_space_name = sidebar_spaces_slice
-        .computers
-        .iter()
-        .flat_map(|computer| &computer.spaces)
-        .find(|space| space.active)
-        .map(|space| space.display_name.clone())
+    let space_name = |environment_id: Option<&EnvironmentId>,
+                      core_id: Option<&CoreId>,
+                      space_id: Option<&SpaceId>| {
+        sidebar_spaces_slice
+            .computers
+            .iter()
+            .flat_map(|computer| &computer.spaces)
+            .find(|space| {
+                Some(&space.environment_id) == environment_id
+                    && Some(&space.core_id) == core_id
+                    && Some(&space.space_id) == space_id
+            })
+            .map(|space| space.display_name.clone())
+            .unwrap_or_default()
+    };
+    let active_space_name = state
+        .active_scene
+        .as_ref()
+        .map(|active| {
+            space_name(
+                Some(&active.environment_id),
+                Some(&active.scene.core_id),
+                state.active_space_id.as_ref(),
+            )
+        })
         .unwrap_or_default();
 
     let (active_tab_id, mut tab_bar_slice, pane_slices, active_viewer_presence) =
         project_active_tab_and_panes(active_record, state);
-    tab_bar_slice.space_name = sidebar_spaces_slice
-        .computers
-        .iter()
-        .flat_map(|computer| &computer.spaces)
-        .find(|space| {
-            Some(&space.environment_id) == tab_bar_slice.environment_id.as_ref()
-                && Some(&space.core_id) == tab_bar_slice.core_id.as_ref()
-                && Some(&space.space_id) == tab_bar_slice.space_id.as_ref()
-        })
-        .map(|space| space.display_name.clone())
-        .unwrap_or_default();
+    tab_bar_slice.space_name = space_name(
+        tab_bar_slice.environment_id.as_ref(),
+        tab_bar_slice.core_id.as_ref(),
+        tab_bar_slice.space_id.as_ref(),
+    );
 
     let window_chrome_slice = WindowChromeSlice {
         window_title: state.window_title.clone(),

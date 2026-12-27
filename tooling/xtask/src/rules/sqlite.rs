@@ -201,7 +201,7 @@ fn owner(krate: &str, file: &str, function: &str) -> Option<&'static str> {
             "workspace-replica.sqlite"
         }
         ("sigo-workspace-replica", "src/store/backend.rs", "open_in_memory") => "in-memory replica",
-        ("sigo-bots", "src/store.rs", "open_path" | "repair_bots_for_rehearsal")
+        ("sigo-bots", "src/store.rs", "open_path" | "repair_pre_rust_bots")
         | (
             "sigo-runtime",
             "src/namespace.rs",

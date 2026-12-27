@@ -156,23 +156,40 @@ export async function readPaneFixtureBoot(): Promise<PaneFixtureBoot> {
   }
 }
 
-/** An agent at rest, in the first pane of the interactive fixture. */
-export function makeFixtureAgentPane(): PaneChromeSliceVm {
-  return makeFixturePaneSlice({
-    paneId: "p1",
-    title: "Claude refactor",
-    program: {
-      programKey: "claude",
-      programName: "Claude Code",
-      isAgent: true,
-      agentState: "Idle",
-      chatAvailable: true,
+export function makeFixtureSurroundings(boot: PaneFixtureBoot): PaneSurroundings {
+  return {
+    space: () => ({
+      ...NO_PANE_SPACE,
+      name: "sigo",
+      branch: "main",
+      worktrees: [{ spaceId: "space-1", label: "main", current: true }],
+    }),
+    split: () => boot.interactive,
+    tucked: () => [],
+    files: {
+      showChanges: () => undefined,
+      changes: () => ({ added: 12, removed: 3 }),
     },
-  });
+  };
 }
 
-/** A shell on a Remote machine, in the second pane. */
-export function makeFixtureRemotePane(): PaneChromeSliceVm {
+export function makeFixtureFirstSlice(boot: PaneFixtureBoot): PaneChromeSliceVm {
+  return boot.interactive
+    ? makeFixturePaneSlice({
+        paneId: "p1",
+        title: "Claude refactor",
+        program: {
+          programKey: "claude",
+          programName: "Claude Code",
+          isAgent: true,
+          agentState: "Idle",
+          chatAvailable: true,
+        },
+      })
+    : mapBootToFixtureSlice(boot);
+}
+
+export function makeFixtureSecondSlice(): PaneChromeSliceVm {
   return makeFixturePaneSlice({
     paneId: "p2",
     terminalId: "t3",
@@ -189,32 +206,14 @@ export function makeFixtureRemotePane(): PaneChromeSliceVm {
   });
 }
 
-/** The Space around the panes of the fixture. */
-export function makeFixtureSurroundings(split: boolean): PaneSurroundings {
-  return {
-    space: () => ({
-      ...NO_PANE_SPACE,
-      name: "sigo",
-      branch: "main",
-      worktrees: [{ spaceId: "space-1", label: "main", current: true }],
-    }),
-    split: () => split,
-    tucked: () => [],
-    files: {
-      showChanges: () => undefined,
-      changes: () => ({ added: 12, removed: 3 }),
-    },
-  };
-}
-
-/** The layout after one more press on "Advance Resize": wide, then too tight, then settled. */
-export function advanceFixtureResize(current: LayoutShellSnapshot): LayoutShellSnapshot {
-  const [rect] = current.stagePanes ?? [];
-  if (!rect) return current;
-  const resizing = current.paneResize?.paneId === "p1";
+/** The next step of a resize of the first pane: it starts, then the pane is narrow, then it ends. */
+export function advanceFixtureResize(layout: LayoutShellSnapshot): LayoutShellSnapshot {
+  const [rect] = layout.stagePanes ?? [];
+  if (!rect) return layout;
+  const resizing = layout.paneResize?.paneId === "p1";
   const tight = resizing && rect.width === 140;
   return {
-    ...current,
+    ...layout,
     stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
     paneResize: { paneId: tight ? "" : "p1", dividers: [], stoppedId: 0, stoppedPaneId: "" },
   };

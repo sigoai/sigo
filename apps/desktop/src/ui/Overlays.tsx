@@ -6,6 +6,7 @@ import {
   signal,
   Text,
   type ViewRef,
+  split,
 } from "nsh";
 import {
   Command as NshCommand,
@@ -57,6 +58,22 @@ const POPOVER_SIZES: Readonly<Record<PopoverSize, string>> = {
  * Anchored popover wrapping `nsh/base` `Popover` (native borderless NSPanel on macOS).
  */
 export function Popover(props: PopoverProps) {
+  const [passed] = split(props, [
+    "open",
+    "defaultOpen",
+    "placement",
+    "align",
+    "offset",
+    "closeOnEscape",
+    "closeOnPressOutside",
+    "anchor",
+    "trigger",
+    "testID",
+    "onOpenChange",
+    "onOpen",
+    "onClose",
+    "onCancel",
+  ]);
   const popupClasses = () => {
     const size = POPOVER_SIZES[props.size ?? "md"];
     const base = `bg-surface-popover border border-line rounded-(--radius-card) corner-squircle ${size}`;
@@ -64,25 +81,7 @@ export function Popover(props: PopoverProps) {
   };
 
   return (
-    <NshPopover
-      popupClass={popupClasses()}
-      {...(props.open !== undefined && { open: props.open })}
-      {...(props.defaultOpen !== undefined && { defaultOpen: props.defaultOpen })}
-      {...(props.placement !== undefined && { placement: props.placement })}
-      {...(props.align !== undefined && { align: props.align })}
-      {...(props.offset !== undefined && { offset: props.offset })}
-      {...(props.closeOnEscape !== undefined && { closeOnEscape: props.closeOnEscape })}
-      {...(props.closeOnPressOutside !== undefined && {
-        closeOnPressOutside: props.closeOnPressOutside,
-      })}
-      {...(props.anchor !== undefined && { anchor: props.anchor })}
-      {...(props.trigger !== undefined && { trigger: props.trigger })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
-      {...(props.onOpen !== undefined && { onOpen: props.onOpen })}
-      {...(props.onClose !== undefined && { onClose: props.onClose })}
-      {...(props.onCancel !== undefined && { onCancel: props.onCancel })}
-    >
+    <NshPopover popupClass={popupClasses()} {...passed}>
       {props.children}
     </NshPopover>
   );
@@ -131,6 +130,21 @@ export function dialogOverMain(): boolean {
  * Centered modal dialog wrapping `nsh/base` `Dialog`: one surface, with `DialogBody` inside.
  */
 export function Dialog(props: DialogProps) {
+  const [passed] = split(props, [
+    "open",
+    "role",
+    "animation",
+    "closeOnEscape",
+    "closeOnBackdropPress",
+    "accessibilityLabel",
+    "accessibilityDescription",
+    "testID",
+    "backdropTestID",
+    "onOpenChange",
+    "onOpen",
+    "onClose",
+    "onCancel",
+  ]);
   // Closed dialogs are mounted with the shell. Building their content only once one opens keeps
   // its text fields and layout out of the startup path; it then stays for the close animation.
   const opened = computed<boolean>((previous) => previous === true || props.open !== false);
@@ -150,25 +164,7 @@ export function Dialog(props: DialogProps) {
     <NshDialog
       class={popupClasses()}
       backdropClass={props.scrim === false || props.overMain ? "bg-transparent" : "bg-fill-scrim"}
-      {...(props.open !== undefined && { open: props.open })}
-      {...(props.role !== undefined && { role: props.role })}
-      {...(props.animation !== undefined && { animation: props.animation })}
-      {...(props.closeOnEscape !== undefined && { closeOnEscape: props.closeOnEscape })}
-      {...(props.closeOnBackdropPress !== undefined && {
-        closeOnBackdropPress: props.closeOnBackdropPress,
-      })}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.accessibilityDescription !== undefined && {
-        accessibilityDescription: props.accessibilityDescription,
-      })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.backdropTestID !== undefined && { backdropTestID: props.backdropTestID })}
-      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
-      {...(props.onOpen !== undefined && { onOpen: props.onOpen })}
-      {...(props.onClose !== undefined && { onClose: props.onClose })}
-      {...(props.onCancel !== undefined && { onCancel: props.onCancel })}
+      {...passed}
     >
       {() => (opened() ? props.children : null)}
     </NshDialog>
@@ -199,6 +195,22 @@ export interface SheetProps {
  * Edge-anchored sheet wrapping `nsh/base` `Sheet`.
  */
 export function Sheet(props: SheetProps) {
+  const [passed] = split(props, [
+    "open",
+    "defaultOpen",
+    "side",
+    "closeOnEscape",
+    "closeOnBackdropPress",
+    "autoFocus",
+    "detents",
+    "accessibilityLabel",
+    "footer",
+    "testID",
+    "onOpenChange",
+    "onOpen",
+    "onClose",
+    "onCancel",
+  ]);
   const popupClasses = () => {
     const base = "bg-surface-modal border border-line corner-squircle";
     return props.class ? `${base} ${props.class}` : base;
@@ -208,24 +220,7 @@ export function Sheet(props: SheetProps) {
     <NshSheet
       popupClass={popupClasses()}
       backdropClass={props.scrim === false ? "bg-transparent" : "bg-fill-scrim"}
-      {...(props.open !== undefined && { open: props.open })}
-      {...(props.defaultOpen !== undefined && { defaultOpen: props.defaultOpen })}
-      {...(props.side !== undefined && { side: props.side })}
-      {...(props.closeOnEscape !== undefined && { closeOnEscape: props.closeOnEscape })}
-      {...(props.closeOnBackdropPress !== undefined && {
-        closeOnBackdropPress: props.closeOnBackdropPress,
-      })}
-      {...(props.autoFocus !== undefined && { autoFocus: props.autoFocus })}
-      {...(props.detents !== undefined && { detents: props.detents })}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.footer !== undefined && { footer: props.footer })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
-      {...(props.onOpen !== undefined && { onOpen: props.onOpen })}
-      {...(props.onClose !== undefined && { onClose: props.onClose })}
-      {...(props.onCancel !== undefined && { onCancel: props.onCancel })}
+      {...passed}
     >
       {props.children}
     </NshSheet>
@@ -250,23 +245,23 @@ export interface TooltipProps {
  * Uses NSH's built-in 500ms hover delay and 300ms warm-handoff grace period.
  */
 export function Tooltip(props: TooltipProps) {
+  const [passed] = split(props, [
+    "open",
+    "placement",
+    "align",
+    "offset",
+    "delay",
+    "disabled",
+    "testID",
+    "onOpenChange",
+  ]);
   const classes = () => {
     const base = "px-[7px] py-[3px] bg-surface-tooltip rounded-(--radius-inner) corner-squircle";
     return props.class ? `${base} ${props.class}` : base;
   };
 
   return (
-    <NshTooltip
-      class={classes()}
-      {...(props.open !== undefined && { open: props.open })}
-      {...(props.placement !== undefined && { placement: props.placement })}
-      {...(props.align !== undefined && { align: props.align })}
-      {...(props.offset !== undefined && { offset: props.offset })}
-      {...(props.delay !== undefined && { delay: props.delay })}
-      {...(props.disabled !== undefined && { disabled: props.disabled })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
-    >
+    <NshTooltip class={classes()} {...passed}>
       {/* A string handed on as `children` draws nothing outside a `Text`: the bubble was an empty dot. */}
       <Text class="text-(--text-caption) leading-[16px] text-fg-on-tooltip select-none">
         {props.children}
@@ -294,6 +289,17 @@ export interface HoverCardProps {
  * not, so a trigger that is a stop of the focus sets `open` itself.
  */
 export function HoverCard(props: HoverCardProps) {
+  const [passed] = split(props, [
+    "open",
+    "placement",
+    "align",
+    "offset",
+    "openDelay",
+    "closeDelay",
+    "trigger",
+    "testID",
+    "onOpenChange",
+  ]);
   const popupClasses = () => {
     const base =
       "bg-surface-popover border border-line rounded-(--radius-card) corner-squircle px-3 pt-2.5 pb-3";
@@ -301,18 +307,7 @@ export function HoverCard(props: HoverCardProps) {
   };
 
   return (
-    <NshHoverCard
-      popupClass={popupClasses()}
-      {...(props.open !== undefined && { open: props.open })}
-      {...(props.placement !== undefined && { placement: props.placement })}
-      {...(props.align !== undefined && { align: props.align })}
-      {...(props.offset !== undefined && { offset: props.offset })}
-      {...(props.openDelay !== undefined && { openDelay: props.openDelay })}
-      {...(props.closeDelay !== undefined && { closeDelay: props.closeDelay })}
-      {...(props.trigger !== undefined && { trigger: props.trigger })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onOpenChange !== undefined && { onOpenChange: props.onOpenChange })}
-    >
+    <NshHoverCard popupClass={popupClasses()} {...passed}>
       {props.children}
     </NshHoverCard>
   );
@@ -350,6 +345,32 @@ export interface CommandProps {
  * Semantic command palette list wrapping `nsh/base` `Command`.
  */
 export function Command(props: CommandProps) {
+  const [passed] = split(props, [
+    "ref",
+    "items",
+    "query",
+    "defaultQuery",
+    "searchable",
+    "filterable",
+    "placeholder",
+    "autoFocus",
+    "loading",
+    "separator",
+    "accessibilityLabel",
+    "searchAccessibilityLabel",
+    "header",
+    "footer",
+    "empty",
+    "searchPrefix",
+    "searchSuffix",
+    "renderItem",
+    "renderGroup",
+    "testID",
+    "onSelect",
+    "onHighlightChange",
+    "onQueryChange",
+    "onCancel",
+  ]);
   const classes = () => {
     const base = "flex-col bg-surface-popover text-fg corner-squircle select-none";
     return props.class ? `${base} ${props.class}` : base;
@@ -364,36 +385,7 @@ export function Command(props: CommandProps) {
       itemClass="px-2.5 py-2 rounded-(--radius-row) corner-squircle text-(--text-body) text-fg cursor-default hover:bg-fill-hover focus:bg-fill-selected disabled:opacity-45"
       groupClass="px-2.5 pt-2 pb-1 text-(--text-caption) text-fg-subtle"
       separatorClass="h-[1px] my-1 bg-line-hair"
-      {...(props.ref !== undefined && { ref: props.ref })}
-      {...(props.items !== undefined && { items: props.items })}
-      {...(props.query !== undefined && { query: props.query })}
-      {...(props.defaultQuery !== undefined && { defaultQuery: props.defaultQuery })}
-      {...(props.searchable !== undefined && { searchable: props.searchable })}
-      {...(props.filterable !== undefined && { filterable: props.filterable })}
-      {...(props.placeholder !== undefined && { placeholder: props.placeholder })}
-      {...(props.autoFocus !== undefined && { autoFocus: props.autoFocus })}
-      {...(props.loading !== undefined && { loading: props.loading })}
-      {...(props.separator !== undefined && { separator: props.separator })}
-      {...(props.accessibilityLabel !== undefined && {
-        accessibilityLabel: props.accessibilityLabel,
-      })}
-      {...(props.searchAccessibilityLabel !== undefined && {
-        searchAccessibilityLabel: props.searchAccessibilityLabel,
-      })}
-      {...(props.header !== undefined && { header: props.header })}
-      {...(props.footer !== undefined && { footer: props.footer })}
-      {...(props.empty !== undefined && { empty: props.empty })}
-      {...(props.searchPrefix !== undefined && { searchPrefix: props.searchPrefix })}
-      {...(props.searchSuffix !== undefined && { searchSuffix: props.searchSuffix })}
-      {...(props.renderItem !== undefined && { renderItem: props.renderItem })}
-      {...(props.renderGroup !== undefined && { renderGroup: props.renderGroup })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-      {...(props.onSelect !== undefined && { onSelect: props.onSelect })}
-      {...(props.onHighlightChange !== undefined && {
-        onHighlightChange: props.onHighlightChange,
-      })}
-      {...(props.onQueryChange !== undefined && { onQueryChange: props.onQueryChange })}
-      {...(props.onCancel !== undefined && { onCancel: props.onCancel })}
+      {...passed}
     />
   );
 }
@@ -412,16 +404,6 @@ export interface OverlayProps {
  * Root-level overlay wrapper over `nsh` `Overlay` for floating HUDs and toasts.
  */
 export function Overlay(props: OverlayProps) {
-  return (
-    <NshOverlay
-      {...(props.class !== undefined && { class: props.class })}
-      {...(props.anchor !== undefined && { anchor: props.anchor })}
-      {...(props.placement !== undefined && { placement: props.placement })}
-      {...(props.align !== undefined && { align: props.align })}
-      {...(props.offset !== undefined && { offset: props.offset })}
-      {...(props.testID !== undefined && { testID: props.testID })}
-    >
-      {props.children}
-    </NshOverlay>
-  );
+  const [passed] = split(props, ["class", "anchor", "placement", "align", "offset", "testID"]);
+  return <NshOverlay {...passed}>{props.children}</NshOverlay>;
 }

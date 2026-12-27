@@ -24,26 +24,26 @@ import type {
 } from "sigo-native";
 
 import { inboxTargetKey } from "../inbox/inbox-target.ts";
+import { reuse } from "../shell/reuse.ts";
 import type { MainStageMode } from "../shell/slots.ts";
-import { terminalInFront } from "../shell/terminal-ref.ts";
 import { handleTargetedCommand } from "../shortcuts/index.ts";
 import { Scroll } from "../ui/index.ts";
-import { stageRoute } from "../web-surface/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
-import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
+import {
+  buildAgentGroups,
+  groupRows,
+  isGroupOpen,
+  type SidebarAgentGroup,
+  type SidebarSort,
+} from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
 import { hiddenNeeds, isListed } from "./sidebar-filter.ts";
+import { createSidebarFront } from "./sidebar-front.ts";
 import { createRowOpener } from "./sidebar-open-row.ts";
-import { buildPlaceRows, machineOf } from "./sidebar-places.ts";
+import { buildPlaceRows, machineOf, type SidebarListing } from "./sidebar-places.ts";
 import { createRowMenus } from "./sidebar-row-menus.ts";
-import {
-  computerKey,
-  type SidebarCurrent,
-  type SidebarFolds,
-  type SidebarRow,
-  spaceKey,
-} from "./sidebar-row.ts";
+import { computerKey, type SidebarFolds, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { createAgentSelection } from "./sidebar-selection.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
@@ -120,19 +120,16 @@ export function DeskSidebar(props: DeskSidebarProps) {
   });
   const now = () => props.nowMs ?? clock();
 
-  const route = computed(() => stageRoute(props.webSurface?.()));
-  const current = computed<SidebarCurrent>(() => {
-    const mode = props.stageMode();
-    return {
-      work: route() === "" && (mode === "workbench" || mode === "emptyWork"),
-      route: route(),
-      terminal: terminalInFront(props.layout?.()),
-    };
+  const front = createSidebarFront(props);
+  // Without the Space in front, so that a change to another one makes no list again.
+  const listing = computed<SidebarListing>((previous) => {
+    const { activeSpaceId: _front, ...rest } = props.spaces();
+    return reuse(previous, rest);
   });
-
-  const closing = computed(() => {
+  const closing = computed<readonly string[]>((previous) => {
     const { environmentId = "", coreId = "", closingTerminalIds = [] } = props.layout?.() ?? {};
-    return new Set(
+    return reuse(
+      previous,
       closingTerminalIds.map((terminalId) =>
         inboxTargetKey({ kind: "terminal", environmentId, coreId, terminalId }),
       ),
@@ -140,46 +137,49 @@ export function DeskSidebar(props: DeskSidebarProps) {
   });
   const agents = computed(() =>
     collectAgents({
-      spaces: props.spaces(),
+      computers: listing().computers,
       inbox: props.inbox?.(),
       bots: props.bots?.(),
-      closing: closing(),
+      closing: new Set(closing()),
     }),
   );
   const listedAgents = computed(() =>
-    agents().filter(({ target }) => isListed(props.spaces(), target.target.environmentId)),
+    agents().filter(({ target }) => isListed(listing(), target.target.environmentId)),
   );
-  const needsElsewhere = computed(() => hiddenNeeds(props.spaces(), agents()).length);
-  const groups = computed(() =>
-    buildAgentGroups(listedAgents(), {
-      sort: sort(),
-      current: current(),
-      folds: folds(),
-      nowMs: now(),
-    }),
+  const needsElsewhere = computed(() => hiddenNeeds(listing(), agents()).length);
+  const groups = computed<readonly SidebarAgentGroup[]>((previous) =>
+    reuse(previous, buildAgentGroups(listedAgents(), { sort: sort(), nowMs: now() })),
   );
-  const selection = createAgentSelection(() => groups().flatMap((group) => group.rows));
-  const botRows = computed(() => {
+  const selection = createAgentSelection(
+    () =>
+      groups()
+        .filter((group) => isGroupOpen(group, folds(), front.agent()))
+        .flatMap((group) => groupRows(group, front.agent())),
+    front.has,
+  );
+  const botRows = computed<readonly SidebarRow[]>((previous) => {
     const bots = props.bots?.();
-    return bots ? buildBotRows(bots, current(), props.spaces()) : [];
+    return reuse(previous, bots ? buildBotRows(bots, listing()) : []);
   });
   const noSpace = computed(() => {
     const layout = props.layout?.();
     return !layout || (layout.connected && layout.spaces.length === 0);
   });
-  const placeRows = computed(() =>
-    buildPlaceRows({
-      spaces: props.spaces(),
-      agents: agents(),
-      current: current(),
-      computerFolds: props.computerFolds?.() ?? [],
-      machineFolds: props.machineFolds?.() ?? [],
-      icons: spaceIcons(),
-      reconnecting: reconnecting(),
-      verificationCodes: verificationCodes(props.computers?.().computers ?? []),
-      nowMs: now(),
-      noSpace: noSpace(),
-    }),
+  const placeRows = computed<readonly SidebarRow[]>((previous) =>
+    reuse(
+      previous,
+      buildPlaceRows({
+        spaces: listing(),
+        agents: agents(),
+        computerFolds: props.computerFolds?.() ?? [],
+        machineFolds: props.machineFolds?.() ?? [],
+        icons: spaceIcons(),
+        reconnecting: reconnecting(),
+        verificationCodes: verificationCodes(props.computers?.().computers ?? []),
+        nowMs: now(),
+        noSpace: noSpace(),
+      }),
+    ),
   );
   const signedIn = computed(() => Boolean(props.bots?.().signedIn));
   const hasAgents = computed(() => listedAgents().length > 0);
@@ -298,6 +298,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       {(row) => (
         <SidebarTreeRow
           row={row}
+          front={() => front.has(row())}
           renaming={() => renamingKey() === row().key}
           picked={() =>
             row().target.kind === "agent" && selection.rows().length > 0
@@ -375,6 +376,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
             <SidebarAgentList
               agents={listedAgents}
               groups={groups}
+              folds={folds}
+              front={front.agent}
               sort={sort}
               onGroupBy={() => menus.groupBy(sort(), (next) => sort.set(next))}
               onFold={setFold}
@@ -404,7 +407,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       <SidebarAccountRow
         account={() => props.account?.()}
         bots={() => props.bots?.()}
-        route={route}
+        route={front.route}
         computerNotice={() => Boolean(props.computerNotice?.())}
         deviceWaiting={() => Boolean(props.deviceWaiting?.())}
         actions={actions}

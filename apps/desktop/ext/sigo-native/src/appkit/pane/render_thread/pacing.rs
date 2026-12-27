@@ -44,6 +44,16 @@ fn aligned_pacing_deadline(
     (min_next > now).then_some(min_next)
 }
 
+/// How long a hidden pane keeps the frames it is not showing, so going back and forth between two
+/// tabs allocates nothing.
+const KEEP_SPARE_FRAMES: Duration = Duration::from_secs(1);
+
+pub(super) enum Next {
+    Draw(FrameRequest),
+    /// The pane has been out of sight for [`KEEP_SPARE_FRAMES`].
+    ReleaseSpareFrames,
+}
+
 pub(super) struct FrameRequest {
     pub(super) focused: bool,
     pub(super) period: Duration,
@@ -56,6 +66,7 @@ pub(super) struct Pacing {
     pub(super) last_preedit_gen: u64,
     pub(super) last_rendered_theme: Theme,
     pub(super) was_hidden: bool,
+    hidden_since: Option<Instant>,
 }
 
 impl Pacing {
@@ -69,6 +80,7 @@ impl Pacing {
             last_preedit_gen: u64::MAX,
             last_rendered_theme: shared.theme(),
             was_hidden: true,
+            hidden_since: None,
         }
     }
 
@@ -79,11 +91,13 @@ impl Pacing {
         self.was_hidden = false;
     }
 
+    /// Waits for the next thing to do. `None` ends the thread.
     pub(super) fn next(
         &mut self,
         shared: &PaneRenderShared,
         pane: &TerminalPane,
-    ) -> Option<FrameRequest> {
+        has_spare_frames: bool,
+    ) -> Option<Next> {
         loop {
             // Park cleanly when idle or hidden so idle panes run at 0 FPS and hidden panes do 0 renders.
             {
@@ -104,8 +118,24 @@ impl Pacing {
                     if *wake && visible && dirty {
                         break;
                     }
-                    if !visible {
+                    if visible {
+                        self.hidden_since = None;
+                    } else {
                         self.was_hidden = true;
+                        if has_spare_frames {
+                            let since = *self.hidden_since.get_or_insert_with(Instant::now);
+                            let left = KEEP_SPARE_FRAMES.saturating_sub(since.elapsed());
+                            if left.is_zero() {
+                                self.hidden_since = None;
+                                return Some(Next::ReleaseSpareFrames);
+                            }
+                            *wake = false;
+                            (wake, _) = shared
+                                .cv
+                                .wait_timeout(wake, left)
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            continue;
+                        }
                     }
                     *wake = false;
                     wake = shared
@@ -204,7 +234,7 @@ impl Pacing {
                 }
             }
 
-            return Some(FrameRequest { focused, period });
+            return Some(Next::Draw(FrameRequest { focused, period }));
         }
     }
 }

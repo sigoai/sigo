@@ -1,94 +1,165 @@
-use serde::{Deserialize, Serialize};
+//! What the updater shows: one state, and the words that follow from it.
 
-/// Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+use serde::Serialize;
+
+/// Where this copy of Sigo stands with its next version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum UpdateState {
+    /// No newer version is known.
+    UpToDate {
+        /// The feed said so in this run.
+        confirmed: bool,
+    },
+    Checking,
+    Available {
+        version: String,
+        /// Sigo can replace itself. Otherwise the user gets the download page.
+        self_install: bool,
+    },
+    Downloading {
+        version: String,
+        percent: u32,
+    },
+    /// The new app is unpacked and its signature checked, so that a restart only renames.
+    Preparing {
+        version: String,
+    },
+    Ready {
+        version: String,
+    },
+    Restarting {
+        version: String,
+    },
+    Failed {
+        step: UpdateStep,
+    },
+}
+
+/// The step of an update that did not work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateStep {
+    Check,
+    Download,
+    Install,
+}
+
+/// The updater as the UI sees it. It changes only when something shown does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+    reason = "independent facts that the UI reads one by one"
 )]
 pub struct UpdaterSnapshot {
-    /// Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart`
-    /// | `updateComplete` | `minimumVersionRequired` | `paused` | `error`.
-    pub state: UpdaterStateKind,
-    /// Running Desktop semantic version.
+    pub state: UpdateState,
     pub current_version: String,
-    /// Available or ready candidate version, or empty when none.
-    pub available_version: String,
-    /// Enforced minimum version when blocked, or empty when none.
-    pub minimum_version: String,
-    /// Release notes summary text, or empty.
-    pub release_notes: String,
-    /// Validated release notes URL, or empty.
-    pub release_notes_url: String,
-    /// Validated download URL for manual/required updates, or empty.
-    pub download_url: String,
-    /// Download completion percentage (`0..=100`).
-    pub progress_percent: u32,
-    /// Redacted user-facing error message, or empty.
-    pub error_message: String,
-    /// Whether verified updates check and download automatically in the background.
+    /// The lowest version that may still run, while this one is older.
+    pub required_version: Option<String>,
+    /// This launch follows an update that nobody was told about yet.
+    pub just_updated: bool,
+    /// The user has not been told about the version in `state` yet.
+    pub announce: bool,
+    /// Whether updates download by themselves.
     pub auto_check: bool,
-    /// Most recently dismissed candidate version, or empty.
-    pub dismissed_version: String,
-    /// Whether the non-blocking update toast should be shown.
-    pub toast_visible: bool,
-    /// Whether the non-dismissible minimum-version required banner must be shown.
-    pub banner_required: bool,
-    /// Whether the app is actively restarting to apply an update.
-    pub restarting: bool,
-    /// Whether transient daemon/core connection notices should be suppressed during update exit.
-    pub suppress_connection_notices: bool,
-    /// Synchronized label for the Sigo application menu and menu-bar tray update action.
-    pub menu_label: String,
-    /// Whether the menu/tray update action is currently clickable.
-    pub menu_enabled: bool,
-    /// Whether automatic updates are disabled by `SIGO_DISABLE_AUTO_UPDATE=1`.
+    /// `SIGO_DISABLE_AUTO_UPDATE=1` turned updates off.
     pub disabled: bool,
-    /// Monotonically increasing snapshot revision.
-    pub revision: u64,
+    /// The item in the Sigo menu.
+    pub menu_label: String,
+    pub menu_enabled: bool,
 }
 
-/// Window bounds persisted across an update relaunch (DP-125).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowBounds {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
+/// What the update item of a menu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateAction {
+    /// Only the Sigo menu offers a check.
+    Check,
+    Download,
+    OpenDownloadPage,
+    Install,
 }
 
-/// `0600` handoff receipt persisted right before update relaunch and consumed once on next startup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateHandoffReceipt {
-    /// Target version being installed.
-    pub target_version: String,
-    /// Validated release notes URL for the completion toast.
-    pub release_notes_url: String,
-    /// Last active route before restart.
-    pub route: String,
-    /// Last active tab identifier before restart.
-    pub active_tab: String,
-    /// Optional saved window placement.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_bounds: Option<WindowBounds>,
-    /// Whether this restart was triggered silently (idle or window-closed).
-    pub silent: bool,
+/// The update item of a menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateItem {
+    pub label: String,
+    pub enabled: bool,
+    pub action: UpdateAction,
 }
 
-/// Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum UpdaterStateKind {
-    UpToDate,
-    Checking,
-    Available,
-    Downloading,
-    ReadyToRestart,
-    UpdateComplete,
-    MinimumVersionRequired,
-    Paused,
-    Error,
+impl UpdateItem {
+    pub fn new(state: &UpdateState, required: Option<&str>) -> Self {
+        let item = |label: String, enabled, action| Self {
+            label,
+            enabled,
+            action,
+        };
+        match state {
+            UpdateState::Available {
+                version,
+                self_install,
+            } => item(
+                format!("Download Update (v{version})"),
+                true,
+                if *self_install {
+                    UpdateAction::Download
+                } else {
+                    UpdateAction::OpenDownloadPage
+                },
+            ),
+            UpdateState::Downloading { percent, .. } => item(
+                format!("Downloading Update ({percent}%)"),
+                false,
+                UpdateAction::Download,
+            ),
+            UpdateState::Preparing { .. } => item(
+                String::from("Preparing Update"),
+                false,
+                UpdateAction::Download,
+            ),
+            UpdateState::Ready { version } => item(
+                format!("Restart to Update (v{version})"),
+                true,
+                UpdateAction::Install,
+            ),
+            UpdateState::Restarting { .. } => item(
+                String::from("Restarting to Update"),
+                false,
+                UpdateAction::Install,
+            ),
+            UpdateState::Checking => item(
+                String::from("Checking for Updates"),
+                false,
+                UpdateAction::Check,
+            ),
+            UpdateState::UpToDate { .. } | UpdateState::Failed { .. } => match required {
+                Some(version) => item(
+                    format!("Update Required (v{version})"),
+                    true,
+                    UpdateAction::OpenDownloadPage,
+                ),
+                None => item(String::from("Check for Updates"), true, UpdateAction::Check),
+            },
+        }
+    }
+
+    /// The label where an ellipsis says that more follows.
+    pub fn menu_label(&self) -> String {
+        format!("{}...", self.label)
+    }
+
+    /// The words of the menu bar item: with the ellipsis while a press would do nothing.
+    #[must_use]
+    pub fn tray_label(&self) -> String {
+        if self.enabled {
+            self.label.clone()
+        } else {
+            self.menu_label()
+        }
+    }
 }

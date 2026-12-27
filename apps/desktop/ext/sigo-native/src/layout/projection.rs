@@ -191,15 +191,18 @@ impl LayoutController {
         let stage_panes: Vec<StagePaneRectVm> = solved
             .panes
             .iter()
-            .map(|p| StagePaneRectVm {
-                pane_id: p.pane_id.clone().into(),
-                x: p.rect.x,
-                y: p.rect.y,
-                width: p.rect.width,
-                height: p.rect.height,
-                visible: p.visible,
-                zoomed: p.zoomed,
-            })
+            .map(|pane| StagePaneRectVm::new(pane, solved.panes.len() == 1))
+            .collect();
+
+        let kept_panes = self.kept_tabs().panes(
+            &view.model,
+            view.active_space_id.as_ref(),
+            view.active_tab_id.as_ref(),
+            self.current_stage_size(),
+        );
+        let kept_panes = kept_panes
+            .iter()
+            .map(|pane| StagePaneRectVm::new(&pane.rect, pane.alone).hidden())
             .collect();
 
         let stage_dividers: Vec<StageDividerRectVm> = solved
@@ -274,6 +277,7 @@ impl LayoutController {
             tabs,
             panes,
             stage_panes,
+            kept_panes,
             stage_dividers,
             stage_gap,
             pane_resize: PaneResizeVm::from_view(view),
@@ -289,7 +293,21 @@ impl LayoutController {
         }
     }
 
+    pub(super) fn kept_tabs(&self) -> std::sync::MutexGuard<'_, sigo_layout_client::KeptTabs> {
+        self.inner
+            .kept_tabs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(super) fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
+        {
+            let mut kept = self.kept_tabs();
+            kept.retain_in(&view.model);
+            if let Some(tab_id) = &view.active_tab_id {
+                kept.bring_to_front(tab_id);
+            }
+        }
         self.publish_view(view, self.build_snapshot(view))
     }
 
