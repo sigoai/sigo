@@ -56,7 +56,7 @@ function RenameField({ name, onDone }: { name: string; onDone: (name?: string) =
         if (event.key === "Enter") onDone(event.currentTarget.value);
         if (event.key === "Escape") onDone();
       }}
-      className="absolute inset-y-0.5 right-1 left-6.5 z-1 min-w-0 rounded-inner border border-line-well-focus bg-surface-ground px-0.75 text-body-sm font-medium text-fg outline-none"
+      className="absolute inset-y-0.5 right-1 left-6.5 z-1 min-w-0 rounded-inner border border-line-well-focus bg-surface-ground px-0.75 text-label font-medium text-fg outline-none"
     />
   );
 }
@@ -144,7 +144,7 @@ function StripTab({
               if (event.key === "F2") setRenaming(true);
             }}
             className={cn(
-              "flex h-6.5 w-full cursor-pointer items-center gap-1.75 rounded-row border pr-7 pl-2.5 text-body-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+              "flex h-6.5 w-full cursor-pointer items-center gap-1.75 rounded-row border pr-7 pl-2.5 text-label font-medium outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
               front
                 ? "border-line bg-surface-pane text-fg"
                 : "border-transparent bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",

@@ -16,11 +16,16 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, X } from "lucide-react";
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useRem, useRemeasureOnRem } from "../../ui/hooks/use-rem.ts";
 import { cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import { FilterOptionRow, type LabelOption } from "./task-label-filter-option.tsx";
 import { FILTER_CHIP_CLASS } from "./task-list-filters.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
+
+/** One option in rem, and the first archived one, which has a heading above it; until they are measured. */
+const OPTION_REM = 1.875;
+const HEADED_OPTION_REM = 3.125;
 
 const matches: Record<TaskLabelMatchMode, string> = {
   any: "any of",
@@ -152,6 +157,7 @@ function TaskLabelFilterPicker({
   counts,
   onChange,
 }: TaskLabelFilterOptions) {
+  const rem = useRem();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -200,7 +206,8 @@ function TaskLabelFilterPicker({
     count: visible.length,
     getScrollElement: () => list.current,
     getItemKey: (index) => taskLabelFilterOptionKey(visible[index]?.id ?? null),
-    estimateSize: (index) => (visible[index]?.id === firstArchivedId ? 50 : 30),
+    estimateSize: (index) =>
+      (visible[index]?.id === firstArchivedId ? HEADED_OPTION_REM : OPTION_REM) * rem,
     initialRect: { width: 300, height: 315 },
     overscan: 5,
     rangeExtractor: (range) => {
@@ -212,6 +219,7 @@ function TaskLabelFilterPicker({
       return indexes;
     },
   });
+  useRemeasureOnRem(virtualizer, rem);
 
   const renderOption = (index: number) => {
     const label = visible[index];

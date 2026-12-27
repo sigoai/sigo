@@ -123,7 +123,8 @@ Not in code yet ([Decision 0168](../../../../docs/design/decisions/0168-main-win
 - `font-mono`: terminal, `cols×rows`, keycaps
 - `text-body`: header typography (13)
 - `text-label`: footer typography (12)
-- `text-caption`: `cols×rows` and segmented toggle (11)
+- `text-label`: segmented toggle (12)
+- `text-caption`: `cols×rows` (11)
 
 ## Accessibility
 

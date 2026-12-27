@@ -39,7 +39,7 @@ export function ExplainerPublicationConsentCard({
         <h2 id={label} className="m-0 text-body font-semibold">
           Keep Explainers on Sigo?
         </h2>
-        <p className="m-0 text-body-sm text-fg-muted">
+        <p className="m-0 text-label leading-4.5 text-fg-muted">
           Explainers are stored on Sigo so you can open them on any device. They are not end-to-end
           encrypted.
         </p>

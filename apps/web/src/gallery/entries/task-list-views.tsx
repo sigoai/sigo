@@ -245,6 +245,7 @@ function TaskListViewsGallery() {
         <div
           className={cn(
             "w-full min-w-0 rounded-panel bg-surface-card p-3",
+            "@container/task-list",
             width === "wide" ? "max-w-210" : "max-w-105",
           )}
         >

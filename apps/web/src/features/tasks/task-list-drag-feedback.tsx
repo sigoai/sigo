@@ -74,7 +74,12 @@ export function ListDragRow({
 export function ListDropCanvas({ height, children }: { height: number; children: ReactNode }) {
   const { ref } = useDropTarget("task-list");
   return (
-    <div ref={ref} data-task-list-canvas className="relative w-full" style={{ height }}>
+    <div
+      ref={ref}
+      data-task-list-canvas
+      className="@container/task-list relative w-full"
+      style={{ height }}
+    >
       {children}
     </div>
   );

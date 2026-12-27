@@ -248,7 +248,10 @@ function SignedInWorkspacesView({
   const viewLink = workspaceTaskViewLink(activeWorkspace?.id, requested, taskSearch, navigate);
   const content = (
     <div data-slot="workspaces-view" className="workspaces-view flex-1">
-      <header data-slot="workspace-top-bar" className="flex h-13 items-center gap-1.5 pr-2.5 pl-3">
+      <header
+        data-slot="workspace-top-bar"
+        className="@container/workspace-bar flex h-11 min-w-0 items-center gap-1.5 pr-2.5 pl-3"
+      >
         {workspaces.isSuccess || hasCachedList ? (
           <WorkspaceSwitcher
             workspaces={list}

@@ -1,11 +1,12 @@
 import { useImperativeHandle, type ReactNode, type Ref, type RefObject } from "react";
 
+import { useRem } from "../../ui/hooks/use-rem.ts";
 import { TaskListCanvasRow, type TaskListRowView } from "./task-list-canvas-row.tsx";
 import { ListDragFeedback, ListDropCanvas } from "./task-list-drag-feedback.tsx";
 import type { ListDragGap } from "./task-list-drag-layout.ts";
 import {
-  TASK_ROW_HEIGHT,
   taskOccurrence,
+  taskRowHeight,
   virtualItemKey,
   type VirtualListItem,
 } from "./task-list-items.ts";
@@ -44,6 +45,7 @@ export function TaskListCanvas({
   /** Content below the rows. */
   readonly children: ReactNode;
 }) {
+  const rem = useRem();
   const { virtualRows, totalHeight, scrollToTask } = useTaskListVirtualizer(
     layout,
     groupByLabel,
@@ -63,7 +65,7 @@ export function TaskListCanvas({
   // A large selection may open a gap taller than the virtualizer's overscan.
   if (gap) {
     const first = virtualRows[0]?.index ?? 0;
-    const extra = Math.ceil(gap.size / TASK_ROW_HEIGHT);
+    const extra = Math.ceil(gap.size / taskRowHeight(rem));
     for (let index = Math.max(0, first - extra); index < first; index++) indices.add(index);
   }
   const targetRows = moves.placement

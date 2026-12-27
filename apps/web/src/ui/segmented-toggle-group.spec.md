@@ -14,7 +14,7 @@ Single-select segmented control used for Settings density (`Comfortable / Compac
 ## Variants
 
 - `segmentSize="xs"` (default): height 18, `label` typography, `font-medium` when selected.
-- `segmentSize="sm"`: height 26, `body-sm` typography, `font-semibold` when selected.
+- `segmentSize="sm"`: height 26, `label` typography, `font-semibold` when selected.
 
 ## States
 

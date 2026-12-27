@@ -44,7 +44,7 @@ export function OperationApprovalCard({
       <p role="status" className="m-0 px-1 text-label font-medium text-fg-muted">
         {operationApprovalStatus(current)}
       </p>
-      <p className="m-0 px-1 text-body-sm font-medium wrap-anywhere">{action}</p>
+      <p className="m-0 px-1 text-label leading-4.5 font-medium wrap-anywhere">{action}</p>
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 px-1 text-label text-fg-muted">
         <dt>Agent</dt>
         <dd className="m-0 wrap-anywhere">{agent}</dd>

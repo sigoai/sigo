@@ -106,7 +106,7 @@ function TerminalSearchControls(props: TerminalSearchBarProps) {
           accessibilityLabel="Search terminal text"
           autoFocus
           submitBehavior="submit"
-          class="h-6 px-1.5 text-(--text-body-sm) text-fg bg-transparent"
+          class="h-6 px-1.5 text-(--text-label) text-fg bg-transparent"
           onChange={({ value }: { value: string }) => {
             query.set(value);
             search({ query: value });

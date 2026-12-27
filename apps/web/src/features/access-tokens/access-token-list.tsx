@@ -141,7 +141,7 @@ export function AccessTokensEmpty({ onCreate }: { onCreate: () => void }) {
               className="gap-1.5 py-3"
               label={<span className="text-label font-medium text-fg-muted">{usage.title}</span>}
             >
-              <code className="block rounded-inner bg-fill-regular px-2.5 py-1.5 font-mono text-body-sm text-fg">
+              <code className="block rounded-inner bg-fill-regular px-2.5 py-1.5 font-mono text-label text-fg">
                 {usage.code}
               </code>
             </SettingsRow>
@@ -179,7 +179,7 @@ function TokenRow({
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn("truncate", expired && "text-fg-muted")}>{token.name}</span>
           {/* fg-muted, not fg-subtle: small text on a Settings block needs 4.5:1 in dark mode. */}
-          <code className="flex-none font-mono text-caption text-fg-muted">{display.prefix}</code>
+          <code className="flex-none font-mono text-label text-fg-muted">{display.prefix}</code>
         </span>
       }
       description={
@@ -281,9 +281,9 @@ export function AccessTokenList({
       )}
       <p className="m-0 -mt-6 text-label text-fg-subtle">
         Send a token as{" "}
-        <code className="font-mono text-caption text-fg-muted">Authorization: Bearer</code>, or link
-        a computer with{" "}
-        <code className="font-mono text-caption text-fg-muted">sigo computer link --token</code>
+        <code className="font-mono text-label text-fg-muted">Authorization: Bearer</code>, or link a
+        computer with{" "}
+        <code className="font-mono text-label text-fg-muted">sigo computer link --token</code>
       </p>
     </>
   );

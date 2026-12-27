@@ -28,7 +28,7 @@ Detached floating Explainer Peek overlay positioned above the pane stage without
 
 ## Tokens
 
-- `surface-modal`, `fill-regular`, `fill-hover`, `fg`, `fg-subtle`, `line-overlay`, `line-hair`, `radius-card`, `radius-capsule`, `text-body`, `text-body-sm`, `text-label`.
+- `surface-modal`, `fill-regular`, `fill-hover`, `fg`, `fg-subtle`, `line-overlay`, `line-hair`, `radius-card`, `radius-capsule`, `text-body`, `text-label`, `text-label`.
 
 ## Accessibility
 

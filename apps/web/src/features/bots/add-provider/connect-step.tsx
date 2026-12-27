@@ -136,12 +136,12 @@ export function AddProviderConnectStep({
           className={cn(
             "flex h-9.5 items-center gap-2 rounded-inner bg-fill-regular pr-1.5 pl-3 text-body transition-shadow",
             isDangerOutline
-              ? "ring-[0.09375rem] ring-danger ring-inset"
+              ? "ring-1.5 ring-danger ring-inset"
               : isVerifying
                 ? "opacity-60 ring-1 ring-line-control ring-inset"
                 : filled
-                  ? "ring-[0.09375rem] ring-accent ring-inset"
-                  : "ring-1 ring-line-control ring-inset focus-within:ring-[0.09375rem] focus-within:ring-accent",
+                  ? "ring-1.5 ring-accent ring-inset"
+                  : "ring-1 ring-line-control ring-inset focus-within:ring-1.5 focus-within:ring-accent",
           )}
         >
           <input

@@ -108,7 +108,7 @@ function SharePanel({
           {!iconOnly && (
             <>
               {sharing.isSuccess && <span>{visibleAudience} </span>}
-              <span className="rounded-capsule bg-surface-popover px-2 text-body-sm">Share</span>
+              <span className="rounded-capsule bg-surface-popover px-2 text-label">Share</span>
             </>
           )}
         </Button>
@@ -127,7 +127,7 @@ function SharePanel({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{share ? audience : "Workspace"}</div>
-                <p className="m-0 text-body-sm text-fg-muted">
+                <p className="m-0 text-label leading-4.5 text-fg-muted">
                   {share
                     ? "Workspace members can read the latest version."
                     : "Choose a Workspace to share with."}
@@ -186,7 +186,7 @@ function SharePanel({
                 )}
               </div>
             ) : (
-              <p className="m-0 text-body-sm text-fg-muted">
+              <p className="m-0 text-label leading-4.5 text-fg-muted">
                 You can share in Workspaces where you are an Owner or Member.
               </p>
             )}
@@ -224,7 +224,7 @@ function SharePanel({
                 className="grid gap-2 rounded-inner bg-fill-faint p-3"
               >
                 <div className="font-medium">Stop sharing with {audience}?</div>
-                <p className="m-0 text-body-sm text-fg-muted">
+                <p className="m-0 text-label leading-4.5 text-fg-muted">
                   Members will lose access. Existing Workspace links will show “No longer shared”.
                 </p>
                 <div className="flex justify-end gap-2">

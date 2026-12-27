@@ -2,13 +2,14 @@ import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { CloudAlert, CloudOff, CloudUpload, Plus } from "lucide-react";
+import { CloudAlert, CloudOff, CloudUpload } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
+import { WorkspaceBarNewButton } from "../workspaces/workspace-bar-new-button.tsx";
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
@@ -85,15 +86,11 @@ function WorkspaceNewTaskButtonLoaded() {
   if (!canMutate || (!hasTasks && !isFirstLoad)) return null;
 
   return (
-    <button
-      type="button"
+    <WorkspaceBarNewButton
+      noun="Task"
       aria-keyshortcuts="C"
       onClick={() => openNewTask(undefined, defaultProjectId)}
-      className="inline-flex h-7.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-primary pr-3.5 pl-3 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
-    >
-      <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
-      <span>New Task</span>
-    </button>
+    />
   );
 }
 

@@ -17,6 +17,7 @@ export function WorkspaceTabsPill({
   const visibleTabs = explainersEnabled ? WORKSPACE_TABS : WORKSPACE_TABS.slice(0, 3);
   return (
     <Tabs
+      className="min-w-0"
       value={tab}
       activationMode="manual"
       onValueChange={(next) => {
@@ -24,7 +25,10 @@ export function WorkspaceTabsPill({
         if (matched) onTabChange(matched);
       }}
     >
-      <TabsList aria-label={`${workspaceName} tabs`} className="h-8.5 min-w-0 gap-0.5 p-0.75">
+      <TabsList
+        aria-label={`${workspaceName} tabs`}
+        className="h-8.5 max-w-full min-w-0 [scrollbar-width:none] justify-start gap-0.5 overflow-x-auto p-0.75"
+      >
         {visibleTabs.map((label) => (
           <TabsTrigger
             key={label}

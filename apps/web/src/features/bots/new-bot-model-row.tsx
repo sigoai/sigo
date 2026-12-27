@@ -56,7 +56,7 @@ export function NewBotModelRow({
           />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="leading-4.5 font-semibold text-fg">{name}</span>
-            <span className="text-caption text-fg-muted">{note}</span>
+            <span className="text-label text-fg-muted">{note}</span>
           </span>
           <button
             type="button"

@@ -14,7 +14,6 @@ import {
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import type { WorkspaceRole } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
-import { Plus } from "lucide-react";
 
 import { pageHrefOr } from "../account/page-location.ts";
 import {
@@ -23,6 +22,7 @@ import {
   useWorkspaceTasksSession,
 } from "../tasks/index.ts";
 import { buildWorkspaceResourceShareUrl } from "../tasks/task-detail-helpers.ts";
+import { WorkspaceBarNewButton } from "../workspaces/workspace-bar-new-button.tsx";
 import {
   markDocumentAutoFocusTitle,
   trackPendingDocumentCreate,
@@ -92,15 +92,11 @@ function NewDocumentBarAction({ onCreated }: WorkspaceNewDocumentButtonProps) {
   }
 
   return (
-    <button
-      type="button"
+    <WorkspaceBarNewButton
+      noun="Document"
       data-slot="workspace-new-document-button"
       onClick={handleCreate}
-      className="inline-flex h-7.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-primary pr-3.5 pl-3 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
-    >
-      <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
-      <span>New Document</span>
-    </button>
+    />
   );
 }
 

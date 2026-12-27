@@ -1,12 +1,13 @@
 import { useRef } from "react";
 
 import { DragSurface, type DragLocation } from "../../ui/drag-and-drop.tsx";
+import { useRem } from "../../ui/hooks/use-rem.ts";
 import { TaskKeyboardFeedback } from "./task-keyboard-feedback.tsx";
 import { TaskListItemRow, type TaskListRowView } from "./task-list-canvas-row.tsx";
 import { TaskListCanvas, type TaskListCanvasSource } from "./task-list-canvas.tsx";
 import { ListCompletedFooter, ListDragOverlay } from "./task-list-drag-feedback.tsx";
 import { listDragDestination, listDragGap } from "./task-list-drag-layout.ts";
-import { TASK_ROW_HEIGHT, taskOccurrence } from "./task-list-items.ts";
+import { taskOccurrence, taskRowHeight } from "./task-list-items.ts";
 import { useTaskListMoves, type TaskListMoveConfig } from "./use-task-list-moves.ts";
 
 interface TaskListVirtualRowsProps extends Pick<
@@ -32,6 +33,7 @@ export function TaskListVirtualRows({
   move,
 }: TaskListVirtualRowsProps) {
   const scrollRef = useRef<HTMLElement>(null);
+  const rem = useRem();
   const moves = useTaskListMoves({
     config: move,
     flatItems: canvas.items,
@@ -49,7 +51,7 @@ export function TaskListVirtualRows({
     moves.dragId && moves.placement ? moves.plan(moves.dragId, moves.placement) : undefined;
   const gap =
     moves.placement && active?.allowed && active.positions.length && ordering === "manual"
-      ? listDragGap(moves.rows, moves.placement, TASK_ROW_HEIGHT * moves.dragged.length)
+      ? listDragGap(moves.rows, moves.placement, taskRowHeight(rem) * moves.dragged.length)
       : null;
   const view: TaskListRowView = {
     rowState,

@@ -99,7 +99,7 @@ body{margin:0}
     <sc-if value="{{fresh}}" hint-placeholder-val="{{ false }}">
       <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 20px 40px; text-align: center">
         <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="claude" size="32" hint-size="32px,32px"></dc-import>
-        <h2 style="margin: 16px 0 4px; font-size: 20px; line-height: 28px; font-weight: 600">What should we work on?</h2>
+        <h2 style="margin: 16px 0 4px; font-size: 18px; line-height: 24px; font-weight: 600">What should we work on?</h2>
         <p style="margin: 0; font-size: 14px; line-height: 21px; color: var(--fg-muted)">Claude Code is ready in sigo, on the branch feat/sigo-13.</p>
         <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 14px"><sc-for list="{{ideas}}" as="i" hint-placeholder-count="3"><button type="button" class="ct-quiet" style="{{s.idea}}">{{i}}</button></sc-for></div>
       </div>

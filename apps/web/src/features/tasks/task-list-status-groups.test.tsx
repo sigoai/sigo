@@ -191,7 +191,7 @@ describe("TaskListView status groups", () => {
       "Staging0",
     ]);
     const stagingColumn = within(board).getByRole("region", { name: "Staging" });
-    expect(stagingColumn).toHaveClass("w-[21.333333rem]");
+    expect(stagingColumn).toHaveClass("w-80");
     const plannedColumn = within(board).getByRole("region", { name: "Planned" });
     const card = within(plannedColumn).getByRole("article");
     await user.click(within(card).getByRole("button", { name: "Status: Planned" }));
@@ -224,7 +224,7 @@ describe("TaskListView status groups", () => {
     expect(acceptedButtonWithCard).toBeVisible();
     await user.click(acceptedButtonWithCard);
     const acceptedColumn = within(board).getByRole("region", { name: "Accepted" });
-    expect(acceptedColumn).toHaveClass("w-[21.333333rem]");
+    expect(acceptedColumn).toHaveClass("w-80");
     expect(within(acceptedColumn).getByText("Accepted card")).toBeVisible();
     expect(within(acceptedColumn).getByText("Planned card")).toBeVisible();
     const scroller = board.querySelector('[data-slot="task-kanban-scroll"]');

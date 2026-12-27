@@ -3,11 +3,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useState, type KeyboardEvent } from "react";
 
 import { ChangeCounts } from "../../ui/code/file-diff-view.tsx";
+import { useRem, useRemeasureOnRem } from "../../ui/hooks/use-rem.ts";
 import { canPinChange, ChangeEntryLabel } from "./change-entry.tsx";
 import { FileRowMenu } from "./file-row-menu.tsx";
 import type { FileActions } from "./use-file-actions.ts";
 
-const ROW = 44;
+/** One row, `h-11`, in rem. */
+const ROW_REM = 2.75;
 
 function RailNote({ title, text }: { readonly title: string; readonly text: string }) {
   return (
@@ -44,6 +46,7 @@ export function ChangesList({
   readonly filter: string;
   readonly actions: FileActions;
 }) {
+  const rem = useRem();
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const wanted = filter.trim().toLowerCase();
   const entries = (changes?.entries ?? []).filter(({ path }) =>
@@ -53,10 +56,11 @@ export function ChangesList({
   const virtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => scroller,
-    estimateSize: () => ROW,
+    estimateSize: () => ROW_REM * rem,
     getItemKey: (index) => entries[index]?.path ?? index,
     overscan: 8,
   });
+  useRemeasureOnRem(virtualizer, rem);
   if (!changes)
     return (
       <p role="status" className="m-0 px-4 py-2 text-body text-fg-subtle">
@@ -115,8 +119,8 @@ export function ChangesList({
               <li
                 key={key}
                 data-index={index}
-                className="absolute inset-x-0"
-                style={{ top: start, height: ROW }}
+                className="absolute inset-x-0 h-11"
+                style={{ top: start }}
               >
                 <FileRowMenu
                   path={entry.path}

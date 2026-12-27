@@ -102,7 +102,7 @@ export function BotChatTimeline({
               <p
                 key={item.id}
                 data-slot="bot-turn-stopped"
-                className="m-0 text-caption text-fg-subtle"
+                className="m-0 text-label text-fg-subtle"
               >
                 {item.text}
               </p>
@@ -113,7 +113,7 @@ export function BotChatTimeline({
               key={item.id}
               role="separator"
               aria-label={item.code === "created" ? "New" : "Notice"}
-              className="flex items-center gap-2.5 text-caption text-fg-subtle"
+              className="flex items-center gap-2.5 text-label text-fg-subtle"
             >
               <span className="h-px flex-1 bg-line-hair" />
               <span>{item.text}</span>
@@ -163,7 +163,7 @@ export function BotChatTimeline({
               className="flex max-w-[78%] flex-col gap-1 self-end rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
             >
               {item.replyToCardId && (
-                <span className="inline-flex items-center gap-1 text-caption text-fg-subtle">
+                <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
                   <Reply aria-hidden="true" className="size-3 flex-none" />
                   <span>{item.replyToTitle ?? "Quoted decision"}</span>
                 </span>

@@ -19,12 +19,12 @@ export function ExplainerPublicRemoval({
       <div className="grid min-w-0 flex-1 gap-2">
         <div>
           <div className="font-medium">Public link</div>
-          <p className="m-0 text-body-sm text-fg-muted">
+          <p className="m-0 text-label leading-4.5 text-fg-muted">
             Turned off by Sigo on {removalDate.format(removedAt)}
           </p>
         </div>
         <div className="flex items-center gap-3" role="status">
-          <p className="m-0 flex-1 text-body-sm text-fg-muted">
+          <p className="m-0 flex-1 text-label leading-4.5 text-fg-muted">
             {audienceName
               ? `It was reported. Your page and ${audienceName} are not affected.`
               : "It was reported. Your private page is still available."}

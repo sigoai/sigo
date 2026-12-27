@@ -1,6 +1,6 @@
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { Button, cn, EmptyPage } from "../../../ui/index.ts";
@@ -18,15 +18,6 @@ import { emptyProjectMetrics, useProjectTaskMetrics } from "./workspace-projects
 
 const columns =
   "grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 sm:grid-cols-[minmax(0,1fr)_1.75rem_5.25rem_5.75rem_2.75rem]";
-
-export function NewProjectButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button type="button" variant="primary" onClick={onClick}>
-      <Plus aria-hidden="true" className="size-3.5" />
-      New Project
-    </Button>
-  );
-}
 
 function ProjectRow({
   project,
