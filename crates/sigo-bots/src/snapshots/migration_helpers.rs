@@ -5,6 +5,7 @@ use super::moved_work::write_moved_rows;
 use crate::earlier_tasks::{self, SnapshotWork};
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, count_memory_notes};
 use crate::store::query_bot_by_id;
+use crate::turn_machine::CONNECTOR_CARD_KIND;
 use sigo_types::id::{BotId, ConversationItemId, EnvironmentId};
 
 use crate::records::BotSummary;
@@ -304,6 +305,12 @@ fn import_bot_history(
             .get("answer")
             .filter(|v| !v.is_null())
             .and_then(|v| serde_json::to_string(v).ok());
+        let (kind, status) = (
+            json_str(card, "kind", "question"),
+            json_str(card, "status", "pending"),
+        );
+        // The turn that waits for a connection stays behind, so nothing would go on after it.
+        let left_behind = kind == CONNECTOR_CARD_KIND && status == "pending";
         tx.execute(
             "INSERT INTO bot_decision_cards (
                 id, scope_id, kind, intent_hash, status, version,
@@ -313,18 +320,26 @@ fn import_bot_history(
             params![
                 card_id,
                 bot_id.as_str(),
-                json_str(card, "kind", "question"),
+                kind,
                 format!("migrated:{card_id}"),
-                json_str(card, "status", "pending"),
+                if left_behind { "superseded" } else { status },
                 json_i64(card, "version", 1),
                 payload_json,
                 answer_json,
                 json_opt_str(card, "answeredBy"),
-                json_opt_str(card, "staleReason"),
+                if left_behind {
+                    Some("The Bot moved to another computer. Ask it again.")
+                } else {
+                    json_opt_str(card, "staleReason")
+                },
                 json_i64(card, "createdAt", timestamp),
                 json_i64(card, "updatedAt", timestamp),
                 json_opt_i64(card, "expiresAt"),
-                json_opt_i64(card, "settledAt"),
+                if left_behind {
+                    Some(timestamp)
+                } else {
+                    json_opt_i64(card, "settledAt")
+                },
             ],
         )?;
     }

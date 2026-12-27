@@ -1,4 +1,4 @@
-//! Every model driver gets the same two tools for connectors, and the same path runs what it asks
+//! Every model driver gets the same tools for connectors, and the same path runs what it asks
 //! for (ADR-0110).
 
 #![cfg(unix)]
@@ -19,8 +19,8 @@ use sigo_bots::{
     ModelAccessPort,
 };
 use sigo_connectors::{
-    ConnectorApproval, ConnectorToolInput, ConnectorToolResult, ConnectorsError, ConversationKind,
-    ToolSearch,
+    AccessStanding, ConnectorApproval, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
+    ConversationKind, MissingAccess, ToolSearch, WantedAccess,
 };
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, CreateBotRequest, GetBotRequest, GetBotResponse,
@@ -34,7 +34,11 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-const TWO_TOOLS: [&str; 2] = ["connectors_search_tools", "connectors_call_tool"];
+const CONNECTOR_TOOLS: [&str; 3] = [
+    "connectors_request_connection",
+    "connectors_search_tools",
+    "connectors_call_tool",
+];
 
 /// One connection, whose only tool asks first.
 #[derive(Default)]
@@ -77,6 +81,22 @@ impl ConnectorsPort for FakeConnectors {
                 data_json: None,
             })
         })
+    }
+
+    fn missing_access<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+        _wanted: &'a WantedAccess,
+    ) -> BoxFuture<'a, Result<Option<MissingAccess>, ConnectorsError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn access_standing<'a>(
+        &'a self,
+        _bot_id: &'a BotId,
+        _missing: &'a MissingAccess,
+    ) -> BoxFuture<'a, Result<AccessStanding, ConnectorsError>> {
+        Box::pin(async { Ok(AccessStanding::Granted) })
     }
 }
 
@@ -248,7 +268,7 @@ fn connector_tools(declared: &[Value]) -> Vec<[Value; 3]> {
     declared
         .iter()
         .map(|tool| tool.get("function").unwrap_or(tool))
-        .filter(|tool| TWO_TOOLS.contains(&tool["name"].as_str().unwrap()))
+        .filter(|tool| CONNECTOR_TOOLS.contains(&tool["name"].as_str().unwrap()))
         .map(|tool| {
             let parameters = ["inputSchema", "input_schema", "parameters"]
                 .iter()
@@ -290,8 +310,8 @@ async fn every_driver_gets_the_same_tools_and_runs_them_the_same_way() {
     let claude = tools_of_cli("claude").await;
     let codex = tools_of_cli("codex").await;
     assert_eq!(claude, codex);
-    let two = connector_tools(&claude);
-    assert_eq!(two.len(), 2);
+    let offered = connector_tools(&claude);
+    assert_eq!(offered.len(), CONNECTOR_TOOLS.len());
 
     for protocol in ["anthropic-messages", "openai-completions"] {
         let call = json!({
@@ -351,7 +371,7 @@ async fn every_driver_gets_the_same_tools_and_runs_them_the_same_way() {
         );
         assert_eq!(
             connector_tools(requests[0]["tools"].as_array().unwrap()),
-            two
+            offered
         );
         let last = requests[2]["messages"].to_string();
         assert!(last.contains("create issue fits CreateIssue"), "{last}");

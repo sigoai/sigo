@@ -1177,6 +1177,126 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     posted
 }
 
+/// The owner signs in again after the Runtime that opened the card was killed. The next one starts for
+/// the sign-in, finds the turn that waits for it, and runs its call once.
+#[tokio::test]
+async fn sigkill_while_a_turn_waits_for_a_sign_in_keeps_the_wait() {
+    let root = temp_dir("sigo-sigkill-sign-in");
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let github = FakeService::start(vec![FakeTool::read("list_issues", "#7 is open")]).await;
+    install_fake_codex(
+        &root,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
+if [ "$1" = "login" ]; then exit 0; fi
+input=$(cat)
+if printf '%s' "$input" | grep -q 'ToolResult list_issues'; then
+  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Issues handled."}}'
+else
+  id=$(printf '%s' "$input" | sed -n 's/.*"connectionId":"\([^"]*\)".*/\1/p')
+  /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connectors_call_tool","arguments":{"connectionId":"'"$id"'","toolName":"list_issues"}}}'
+  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Waiting."}}'
+fi
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+"#,
+    );
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &root.join("absent-core.sock"),
+        &[
+            ("SIGO_TEST_MODE", "1"),
+            (
+                "SIGO_CONNECTOR_SERVER_URLS",
+                &format!(r#"{{"github":"{}"}}"#, github.url()),
+            ),
+        ],
+    );
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let bot_id = setup_bot_with_codex(&client).await;
+    let sign_in = async |token: &str, reconnect: Option<String>| {
+        let request = ConnectConnectorTokenRequest {
+            connector_id: "github".to_owned(),
+            token: token.to_owned(),
+            bot_id: Some(bot_id.clone()),
+            grant_level: None,
+            reconnect_connection_id: reconnect,
+        };
+        let done: ConnectConnectorTokenResponse = client
+            .rpc()
+            .unary(
+                connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
+                &request,
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        done.connection.unwrap().id
+    };
+    let connection_id = sign_in("old-token", None).await;
+    github.accept_only(&["new-token"]);
+
+    let _: SendBotMessageResponse = client
+        .rpc()
+        .unary(
+            bots_service::methods::SEND_BOT_MESSAGE,
+            &SendBotMessageRequest {
+                bot_id: bot_id.clone(),
+                text: "Which issues are open?".to_owned(),
+                operation_id: "op_sign_in".to_owned(),
+                untrusted_source: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let waits = |resp: &GetBotResponse| {
+        resp.active_turn_json.is_empty()
+            && parse_cards(resp)
+                .iter()
+                .any(|card| card["kind"] == "connector" && card["status"] == "pending")
+    };
+    let parked = poll_bot(&state_dir, &bot_id, waits).await;
+    assert_eq!(parked.bot.unwrap().needs_you_count, 1);
+    let ran = || {
+        let calls = github.calls();
+        let new = |token: Option<&str>| token == Some("new-token");
+        calls.iter().filter(|it| new(it.token.as_deref())).count()
+    };
+    assert_eq!(ran(), 0);
+
+    let [runtime] = runtime_child_pids(daemon.pid)[..] else {
+        panic!("one Runtime");
+    };
+    sigkill_pid(runtime);
+    wait_for_runtime_exit(runtime).await;
+    poll_bot(&state_dir, &bot_id, waits).await;
+
+    assert_eq!(
+        sign_in("new-token", Some(connection_id.clone())).await,
+        connection_id
+    );
+    let done = poll_bot(&state_dir, &bot_id, |resp| {
+        resp.items
+            .iter()
+            .any(|item| item.payload_json.contains("Issues handled."))
+    })
+    .await;
+    let cards = parse_cards(&done);
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert_eq!(cards[0]["answer"]["decision"], "done");
+    assert_eq!(ran(), 1);
+
+    client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[tokio::test]
 async fn approved_connector_action_runs_once() {
     assert_eq!(approve_github_comment(None).await, 1);

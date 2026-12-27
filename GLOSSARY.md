@@ -680,7 +680,7 @@ A structured prompt in a bot conversation (also surfaced in `Agents` on the desk
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
-An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)).
+An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). One that the bot asks for in the middle of its work, for a service that it cannot use, holds that work and makes the bot `Needs you` until the service works or the owner says `Not now` ([ADR-0110](./docs/adr/0110-connectors.md)).
 
 **Delivery evidence**:
 What shows that an **Attempt**'s work meets its Task: a summary, each **Acceptance checklist** item with its result, test and CI results, QA screenshots or recordings, a live preview, and a read-only diff. A Bot checks it before presenting a **Delivery revision**, and the part copied out of the computer with that revision is **Published evidence**.

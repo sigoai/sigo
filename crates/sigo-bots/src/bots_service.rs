@@ -183,7 +183,7 @@ impl BotsServiceState {
         self.evidence.as_ref().map_err(Clone::clone)
     }
 
-    /// Decision cards in the four pushable categories for the Runtime state snapshot.
+    /// Decision cards of the kinds that are pushed for the Runtime state snapshot.
     pub async fn list_push_decision_cards(
         &self,
     ) -> Result<Vec<crate::turns::store::DecisionCardView>, StoreError> {

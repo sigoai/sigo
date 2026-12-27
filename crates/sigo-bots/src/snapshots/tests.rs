@@ -711,6 +711,34 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
 }
 
 #[tokio::test]
+async fn a_moved_bot_waits_for_no_connection() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let payload = json!({ "title": "Linear needs you to sign in again" });
+    source
+        .bots
+        .turns
+        .open_decision_card(&bot, "connector", "linear", &payload, false)
+        .await
+        .unwrap();
+    target
+        .import(&source.bundle(&bot).await, &bot)
+        .await
+        .unwrap();
+    let cards = target.bots.turns.turn_store().list_decision_cards(&bot);
+    let card = cards.await.unwrap().remove(0);
+    assert_eq!(card.status, "superseded");
+    assert!(card.settled_at.is_some());
+    assert_eq!(
+        card.stale_reason.as_deref(),
+        Some("The Bot moved to another computer. Ask it again.")
+    );
+    let moved = target.bots.core.bot_store.get_bot(&bot).await.unwrap();
+    assert_eq!(moved.unwrap().needs_you_count, 0);
+}
+
+#[tokio::test]
 async fn a_moved_bot_keeps_its_context_taint() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;

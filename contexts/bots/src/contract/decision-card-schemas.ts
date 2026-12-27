@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   botDecisionStatusSchema,
+  connectorDecisionPayloadSchema,
   deliveryDecisionPayloadSchema,
   errorDecisionPayloadSchema,
   guardrailDecisionAnswerSchema,
@@ -9,10 +10,13 @@ import {
   questionDecisionPayloadSchema,
   settingDecisionAnswerSchema,
   settingDecisionPayloadSchema,
+  settledConnectorAnswerSchema,
   settledDeliveryAnswerSchema,
   settledErrorAnswerSchema,
   settledQuestionAnswerSchema,
   type BotDecisionStatus,
+  type ConnectorDecisionAnswer,
+  type ConnectorDecisionPayload,
   type DeliveryDecisionPayload,
   type ErrorDecisionAnswer,
   type ErrorDecisionPayload,
@@ -22,10 +26,12 @@ import {
   type QuestionDecisionPayload,
   type SettingDecisionAnswer,
   type SettingDecisionPayload,
+  type SettledConnectorAnswer,
   type SettledDeliveryAnswer,
   type SettledErrorAnswer,
   type SettledQuestionAnswer,
 } from "./decision-payloads.ts";
+import type { SettledLine } from "./review-view.ts";
 
 /** Whether Retry can run the turn of this card again. */
 export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
@@ -45,7 +51,8 @@ export type BotDecisionAnswer =
   | QuestionDecisionAnswer
   | GuardrailDecisionAnswer
   | ErrorDecisionAnswer
-  | SettingDecisionAnswer;
+  | SettingDecisionAnswer
+  | ConnectorDecisionAnswer;
 
 interface DecisionCardBase {
   readonly id: string;
@@ -86,6 +93,11 @@ export type BotDecisionCardView = DecisionCardBase &
         readonly kind: "setting";
         readonly payload: SettingDecisionPayload;
         readonly answer?: SettingDecisionAnswer | undefined;
+      }
+    | {
+        readonly kind: "connector";
+        readonly payload: ConnectorDecisionPayload;
+        readonly answer?: SettledConnectorAnswer | undefined;
       }
   );
 
@@ -135,8 +147,54 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
       payload: settingDecisionPayloadSchema,
       answer: settingDecisionAnswerSchema.optional(),
     }),
+    z.object({
+      ...decisionCardBaseFields,
+      kind: z.literal("connector"),
+      payload: connectorDecisionPayloadSchema,
+      answer: settledConnectorAnswerSchema.optional(),
+    }),
   ],
 );
+
+const CONNECTOR_DONE = {
+  reconnect: "Signed in again",
+  connect: "Connected",
+  turn_on: "Turned on",
+} as const;
+
+/** What an open connector card says under its title. `computer` stands inside a sentence. */
+export function connectorCardText(
+  { ask, account, why }: ConnectorDecisionPayload,
+  botName: string,
+  computer: string,
+): string {
+  if (ask === "reconnect") {
+    const expired = account ? `The sign-in for ${account} expired.` : "The sign-in expired.";
+    return `${expired} ${botName} goes on by itself once you are back.`;
+  }
+  const needs = why ? `${botName} needs it ${why}.` : `${botName} needs it to go on.`;
+  if (ask === "connect") return needs;
+  const at = `${computer.charAt(0).toUpperCase()}${computer.slice(1)}`;
+  return `${needs} ${at} is already signed in${account ? ` as ${account}` : ""}.`;
+}
+
+/** The one line of a connector card that is settled. Undefined while the card itself is shown. */
+export function connectorCardLine(
+  card: Extract<BotDecisionCardView, { kind: "connector" }>,
+  when: string,
+  currentDeviceLabel: string,
+): SettledLine | undefined {
+  if (card.status === "pending") return undefined;
+  if (card.status !== "answered" || !card.answer)
+    return { result: "No longer needed", note: card.staleReason ?? when };
+  if (card.answer.decision === "done")
+    return { result: CONNECTOR_DONE[card.payload.ask], note: when };
+  const elsewhere = card.answeredBy !== undefined && card.answeredBy !== currentDeviceLabel;
+  return {
+    result: "Not now",
+    note: elsewhere ? `Answered on ${card.answeredBy} \u00b7 ${when}` : when,
+  };
+}
 
 /** Format a single-line collapsed summary for a settled DecisionCard (Decision 0050). */
 export function formatDecisionResolvedLine(
@@ -242,6 +300,14 @@ export function formatDecisionResolvedLine(
       }
       return {
         text: elsewhere ? `Updated setting${onDevice}` : `Applied ${card.payload.title}`,
+        elsewhere,
+      };
+    }
+    case "connector": {
+      const result =
+        card.answer?.decision === "not_now" ? "Not now" : CONNECTOR_DONE[card.payload.ask];
+      return {
+        text: `${result} · ${card.payload.title}${elsewhere ? ` · Answered${onDevice}` : ""}`,
         elsewhere,
       };
     }

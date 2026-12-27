@@ -5400,6 +5400,67 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
+        "kind": "reconnect|connect|turnOn",
+        "state": "open",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "gallery:connector-card",
+      "status": "implemented"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "reconnect|connect",
+        "state": "signingIn|notSignedIn",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "gallery:connector-card",
+      "status": "implemented"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale",
+        "cause": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "gallery:connector-card",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolvedElsewhere"
+          },
+          "what": "Only Not now names the device it was answered on. A service that was signed in to, connected or turned on has the time alone, wherever that was done.",
+          "reason": "The computer settles the card when it sees that the service works, and the call that made it work names no device"
+        },
+        {
+          "state": {
+            "state": "stale"
+          },
+          "what": "The line says what ended the wait, such as Linear was disconnected. A sign-in in Settings settles the card as done.",
+          "reason": "The Bot goes on after a sign-in wherever it was made, so the card did what it asked for"
+        }
+      ]
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
         "kind": "agentQuestion|agentSeveral|agentPermission|agentGuardrail|agentTerminal",
         "state": "open",
         "cause": "none"

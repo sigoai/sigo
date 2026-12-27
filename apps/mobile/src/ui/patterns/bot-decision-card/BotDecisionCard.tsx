@@ -83,6 +83,8 @@ function kindMetaOf(
       };
     case "setting":
       return { label: "Setting", icon: "options-outline", tone: "muted" };
+    case "connector":
+      return { label: card.payload.service, icon: "link-outline", tone: "muted" };
   }
 }
 
