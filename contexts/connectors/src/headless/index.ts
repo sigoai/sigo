@@ -31,4 +31,5 @@ export * from "./disconnect.ts";
 export * from "./queries.ts";
 export * from "./server-review.ts";
 export * from "./server-tools.ts";
+export * from "./tool-reading.ts";
 export * from "./words.ts";

@@ -25,6 +25,14 @@ export interface ReviewedTools {
   readonly same: number;
 }
 
+/** The label of what a tool takes, among its other texts. */
+export const TAKES = "takes";
+
+/** Every text of a tool that its owner reads. */
+export function textsOf({ fields, takes }: ReviewedTool): readonly ToolField[] {
+  return takes === undefined ? fields : [...fields, { label: TAKES, value: `Takes ${takes}` }];
+}
+
 interface ToolText {
   readonly name: string;
   readonly description: string;
