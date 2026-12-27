@@ -18,7 +18,15 @@ export interface RecordedProviderRequest {
   readonly isProbe: boolean;
 }
 
+export interface AnthropicReply {
+  readonly streaming: boolean;
+  disconnected(): boolean;
+  send(text: string): void;
+  finish(): void;
+}
+
 export interface FakeModelProviderOptions {
+  readonly onAnthropicReply?: (reply: AnthropicReply) => void;
   readonly validApiKeys: readonly string[];
   readonly replyText?:
     | ((input: { readonly model: string; readonly body: unknown }) => string)
@@ -56,67 +64,48 @@ function sendJson(response: ServerResponse, status: number, payload: unknown): v
   response.end(text);
 }
 
-function writeAnthropicSse(response: ServerResponse, model: string, text: string): void {
-  const events: Array<{ readonly event: string; readonly data: unknown }> = [
-    {
-      event: "message_start",
-      data: {
-        type: "message_start",
-        message: {
-          id: "msg_fake_turn_1",
-          type: "message",
-          role: "assistant",
-          content: [],
-          model,
-          stop_reason: null,
-          stop_sequence: null,
-          usage: { input_tokens: 12, output_tokens: 1 },
-        },
-      },
-    },
-    {
-      event: "content_block_start",
-      data: {
-        type: "content_block_start",
-        index: 0,
-        content_block: { type: "text", text: "" },
-      },
-    },
-    {
-      event: "content_block_delta",
-      data: {
-        type: "content_block_delta",
-        index: 0,
-        delta: { type: "text_delta", text },
-      },
-    },
-    {
-      event: "content_block_stop",
-      data: { type: "content_block_stop", index: 0 },
-    },
-    {
-      event: "message_delta",
-      data: {
-        type: "message_delta",
-        delta: { stop_reason: "end_turn", stop_sequence: null },
-        usage: { output_tokens: 8 },
-      },
-    },
-    {
-      event: "message_stop",
-      data: { type: "message_stop" },
-    },
-  ];
-
-  const payload = events
-    .map((item) => `event: ${item.event}\ndata: ${JSON.stringify(item.data)}\n\n`)
-    .join("");
+function startAnthropicReply(
+  response: ServerResponse,
+  model: string,
+  streaming: boolean,
+): AnthropicReply {
   response.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
     Connection: "close",
   });
-  response.end(payload);
+  const emit = (type: string, fields: object = {}) => {
+    response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`);
+  };
+  emit("message_start", {
+    message: {
+      id: "msg_fake_turn_1",
+      type: "message",
+      role: "assistant",
+      content: [],
+      model,
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 12, output_tokens: 1 },
+    },
+  });
+  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+  return {
+    streaming,
+    disconnected: () => response.destroyed,
+    send(text) {
+      emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+    },
+    finish() {
+      emit("content_block_stop", { index: 0 });
+      emit("message_delta", {
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: { output_tokens: 8 },
+      });
+      emit("message_stop");
+      response.end();
+    },
+  };
 }
 
 function writeOpenAiSse(response: ServerResponse, model: string, text: string): void {
@@ -298,7 +287,10 @@ export async function startFakeModelProvider(
       const text =
         typeof replyText === "function" ? replyText({ model, body: parsedBody }) : replyText;
       if (isAnthropic) {
-        return writeAnthropicSse(res, model, text);
+        const reply = startAnthropicReply(res, model, parsedBody.stream === true);
+        if (options.onAnthropicReply) return options.onAnthropicReply(reply);
+        reply.send(text);
+        return reply.finish();
       }
       return writeOpenAiSse(res, model, text);
     })();

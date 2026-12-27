@@ -79,43 +79,47 @@ impl HttpApi {
         };
         without_cut_call(calls, self.is_cut(answer))
     }
+}
 
-    /// The tool calls in an answer that came as server-sent events.
-    pub(crate) fn calls_in_events(self, body: &str) -> Vec<ModelToolCall> {
+/// Tool arguments can be split arbitrarily across events. Only a finished answer may run them.
+#[derive(Default)]
+pub(super) struct StreamedCalls {
+    calls: BTreeMap<u64, (String, String)>,
+    cut: bool,
+}
+
+impl StreamedCalls {
+    pub(super) fn record(&mut self, api: HttpApi, event: &Value) {
         let index_of = |part: &Value| part.get("index").and_then(Value::as_u64).unwrap_or(0);
-        let mut calls: BTreeMap<u64, (String, String)> = BTreeMap::new();
-        let events = body
-            .lines()
-            .filter_map(|line| line.strip_prefix("data:"))
-            .filter_map(|data| serde_json::from_str::<Value>(data.trim()).ok());
-        let mut cut = false;
-        for event in events {
-            cut |= self.is_cut(&event);
-            match self {
-                Self::AnthropicMessages => {
-                    let index = index_of(&event);
-                    if text(&event, "/content_block/type") == "tool_use" {
-                        let name = text(&event, "/content_block/name").to_owned();
-                        calls.insert(index, (name, String::new()));
-                    } else if let Some((_, input)) = calls.get_mut(&index) {
-                        input.push_str(text(&event, "/delta/partial_json"));
-                    }
+        self.cut |= api.is_cut(event);
+        match api {
+            HttpApi::AnthropicMessages => {
+                let index = index_of(event);
+                if text(event, "/content_block/type") == "tool_use" {
+                    let name = text(event, "/content_block/name").to_owned();
+                    self.calls.insert(index, (name, String::new()));
+                } else if let Some((_, input)) = self.calls.get_mut(&index) {
+                    input.push_str(text(event, "/delta/partial_json"));
                 }
-                Self::OpenAiCompletions => {
-                    let asked = event.pointer("/choices/0/delta/tool_calls");
-                    for part in asked.and_then(Value::as_array).into_iter().flatten() {
-                        let (name, input) = calls.entry(index_of(part)).or_default();
-                        name.push_str(text(part, "/function/name"));
-                        input.push_str(text(part, "/function/arguments"));
-                    }
+            }
+            HttpApi::OpenAiCompletions => {
+                let asked = event.pointer("/choices/0/delta/tool_calls");
+                for part in asked.and_then(Value::as_array).into_iter().flatten() {
+                    let (name, input) = self.calls.entry(index_of(part)).or_default();
+                    name.push_str(text(part, "/function/name"));
+                    input.push_str(text(part, "/function/arguments"));
                 }
             }
         }
-        let calls = calls
+    }
+
+    pub(super) fn finish(self) -> Vec<ModelToolCall> {
+        let calls = self
+            .calls
             .into_values()
             .filter_map(|(name, input)| call(&name, written(&Value::String(input))))
             .collect();
-        without_cut_call(calls, cut)
+        without_cut_call(calls, self.cut)
     }
 }
 
@@ -210,6 +214,14 @@ fn without_cut_call(mut calls: Vec<ModelToolCall>, cut: bool) -> Vec<ModelToolCa
 mod tests {
     use super::*;
 
+    fn streamed(api: HttpApi, events: &[Value]) -> Vec<ModelToolCall> {
+        let mut calls = StreamedCalls::default();
+        for event in events {
+            calls.record(api, event);
+        }
+        calls.finish()
+    }
+
     fn asked(calls: &[ModelToolCall]) -> Vec<(&str, &Value)> {
         calls
             .iter()
@@ -251,9 +263,8 @@ mod tests {
             json!({ "type": "content_block_delta", "index": 1, "delta": { "type": "input_json_delta", "partial_json": "\"create issue\"}" } }),
             json!({ "type": "content_block_start", "index": 2, "content_block": { "type": "tool_use", "name": "list" } }),
         ];
-        let body = events.map(|event| format!("data: {event}\n\n")).concat();
         assert_eq!(
-            asked(&HttpApi::AnthropicMessages.calls_in_events(&body)),
+            asked(&streamed(HttpApi::AnthropicMessages, &events)),
             expected
         );
 
@@ -264,9 +275,8 @@ mod tests {
             part(0, json!({ "arguments": "\"create issue\"}" })),
             part(1, json!({ "name": "list" })),
         ];
-        let body = events.map(|event| format!("data: {event}\n\n")).concat() + "data: [DONE]\n";
         assert_eq!(
-            asked(&HttpApi::OpenAiCompletions.calls_in_events(&body)),
+            asked(&streamed(HttpApi::OpenAiCompletions, &events)),
             expected
         );
     }
@@ -289,7 +299,6 @@ mod tests {
             json!({ "index": 1, "content_block": { "type": "tool_use", "name": "find" } }),
             json!({ "type": "message_delta", "delta": { "stop_reason": "max_tokens" } }),
         ];
-        let events = events.map(|event| format!("data: {event}\n\n")).concat();
         for (calls, runs) in [
             (openai([whole, whole], "tool_calls"), [true, true]),
             (openai([whole, whole], "length"), [true, false]),
@@ -298,10 +307,7 @@ mod tests {
                 HttpApi::AnthropicMessages.calls_in(&anthropic),
                 [true, false],
             ),
-            (
-                HttpApi::AnthropicMessages.calls_in_events(&events),
-                [true, false],
-            ),
+            (streamed(HttpApi::AnthropicMessages, &events), [true, false]),
         ] {
             let found: Vec<bool> = calls
                 .iter()
