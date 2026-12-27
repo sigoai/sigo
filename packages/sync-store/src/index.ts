@@ -19,9 +19,11 @@ import {
   appendChange,
   readRecordedMutation,
   readSeq,
+  redactEntityHistory,
   replayChanges,
   type SyncChangeInput,
   type SyncChangeRecord,
+  type SyncEntityRedaction,
   type SyncMutationResult,
   type SyncPullResult,
   type SyncSnapshotCollection,
@@ -36,6 +38,7 @@ export { syncChangeFor } from "./changes.ts";
 export type {
   SyncChangeInput,
   SyncChangeRecord,
+  SyncEntityRedaction,
   SyncMutationResult,
   SyncPullResult,
   SyncSnapshotCollection,
@@ -74,6 +77,8 @@ export interface SyncWriteContext {
     replacement: unknown,
     exceptMutationId: string | null,
   ): void;
+  /** Removes every retained version of an entity. Call it before emitting what is left of it. */
+  redactEntityHistory(redaction: SyncEntityRedaction): void;
   readonly tx: SqliteExecutor;
   readonly now: number;
   emitChange(change: SyncChangeInput): SyncChangeRecord;
@@ -258,6 +263,7 @@ export class SyncStore {
             exceptMutationId,
           );
         },
+        redactEntityHistory: (redaction) => redactEntityHistory(tx, this.tables, redaction),
         emitChange: (change) => {
           this.checkChanges([change]);
           const record = appendChange(tx, this.tables, change, actorAccountId, now);

@@ -17,11 +17,18 @@ import {
   undoTaskBulkInputSchema,
 } from "./task-bulk.ts";
 import {
+  DELETE_TASK_COMMENT_MUTATION,
+  EDIT_TASK_COMMENT_MUTATION,
   POST_TASK_COMMENT_MUTATION,
+  RESTORE_TASK_COMMENT_MUTATION,
   TASK_COMMENTS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
+  changeTaskCommentResultSchema,
+  deleteTaskCommentResultSchema,
+  editTaskCommentInputSchema,
   postTaskCommentInputSchema,
   postTaskCommentResultSchema,
+  taskCommentIdInputSchema,
   taskCommentSchema,
   taskCommentThreadSchema,
 } from "./task-comments.ts";
@@ -208,6 +215,24 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       input: postTaskCommentInputSchema,
       attribution,
       result: postTaskCommentResultSchema,
+    },
+    [EDIT_TASK_COMMENT_MUTATION]: {
+      minimumRole: "guest",
+      input: editTaskCommentInputSchema,
+      attribution,
+      result: changeTaskCommentResultSchema,
+    },
+    [DELETE_TASK_COMMENT_MUTATION]: {
+      minimumRole: "guest",
+      input: taskCommentIdInputSchema,
+      attribution,
+      result: deleteTaskCommentResultSchema,
+    },
+    [RESTORE_TASK_COMMENT_MUTATION]: {
+      minimumRole: "guest",
+      input: taskCommentIdInputSchema,
+      attribution,
+      result: changeTaskCommentResultSchema,
     },
     [CREATE_TASK_LABEL_MUTATION]: {
       input: createTaskLabelInputSchema,

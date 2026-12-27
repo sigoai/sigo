@@ -61,3 +61,10 @@ export function migrateTaskCommentThreads(tx: SqliteExecutor): string {
     END;
   `;
 }
+
+export const DELETE_TASK_COMMENTS_SQL = `
+  -- Who may restore it.
+  ALTER TABLE task_comments ADD COLUMN deleted_by TEXT;
+  CREATE INDEX task_comments_to_forget_idx ON task_comments (deleted_at)
+  WHERE deleted_at IS NOT NULL AND body IS NOT NULL;
+`;

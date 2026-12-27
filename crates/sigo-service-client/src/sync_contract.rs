@@ -14,7 +14,7 @@ pub const WORKSPACE_SYNC_MISMATCH_CLOSE_CODE: u16 = 4426;
 
 /// Mutations that a Guest may send. Every other one needs at least a Member (ADR-0112).
 #[rustfmt::skip]
-pub const WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.postComment"];
+pub const WORKSPACE_GUEST_MUTATIONS: &[&str] = &["tasks.deleteComment", "tasks.editComment", "tasks.postComment", "tasks.restoreComment"];
 
 /// Fields every synced row must carry, by collection. A row without one is a contract violation.
 #[rustfmt::skip]

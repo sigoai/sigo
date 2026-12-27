@@ -1,5 +1,5 @@
 import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
-import type { SyncStore, SyncStoredChange } from "@sigo/sync-store";
+import type { SyncEntityRedaction, SyncStore, SyncStoredChange } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type {
@@ -103,6 +103,11 @@ export interface WorkspaceMutationContext {
   nextCounter(name: string): number;
   /** Appends a change log row, bumps `seq`, and queues it for post-commit broadcast. */
   emitChange(change: WorkspaceChangeInput): WorkspaceChangeRecord;
+  /**
+   * Removes every retained version of an entity from the change log and the mutation receipts, for
+   * content that must not reach anybody again. Call it before emitting what is left of the entity.
+   */
+  redactEntityHistory(redaction: SyncEntityRedaction): void;
   /** Queues an entity lifecycle hook to fire after the current SQLite transaction commits. */
   emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
   /** Schedules a named alarm persisted in `ws_alarms` (synced with DO alarm after commit). */
