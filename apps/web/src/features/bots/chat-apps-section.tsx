@@ -43,7 +43,7 @@ export function ChatAppsSection({
               <BotSettingsRowText title="Telegram" sub={`@${account.username}`} />
               <span role="status" className="flex items-center gap-1 text-label text-fg-muted">
                 {row.connected && (
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-status-done" />
+                  <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-done" />
                 )}
                 {row.status}
               </span>
