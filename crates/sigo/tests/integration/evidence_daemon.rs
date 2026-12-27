@@ -372,8 +372,12 @@ fn a_quiet_agent_is_asked_once_and_then_the_bot_looks() {
                 task.state() == LocalTaskState::NeedsYou
             })
             .await;
-            let asked = &waiting.agent_requests[0].questions[0].text;
-            assert_eq!(asked, "I am still thinking.");
+            let request = &waiting.agent_requests[0];
+            assert_eq!(
+                request.questions[0].text,
+                "The agent stopped without a report. How should it go on?"
+            );
+            assert_eq!(request.about, "I am still thinking.");
             assert_eq!(waiting.attempts[0].state(), TaskAttemptState::Running);
             assert_eq!(
                 (waiting.revisions.len(), waiting.agent_requests.len()),
