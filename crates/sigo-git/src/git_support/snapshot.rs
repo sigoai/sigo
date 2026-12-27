@@ -20,10 +20,10 @@ use super::{
 
 const REF_PREFIX: &str = "refs/sigo/";
 /// A repository with a million paths needs less than this for its list.
-const MAX_LIST_BYTES: usize = 256 * 1024 * 1024;
+pub(super) const MAX_LIST_BYTES: usize = 256 * 1024 * 1024;
 const MAX_WORDS_CHARS: usize = 300;
-const AUTHOR: &str = "Sigo";
-const AUTHOR_EMAIL: &str = "sigo@localhost";
+pub(super) const AUTHOR: &str = "Sigo";
+pub(super) const AUTHOR_EMAIL: &str = "sigo@localhost";
 
 /// How much changed content a snapshot copies into the repository. What is beyond stays out of the
 /// snapshot and is named in [`WorktreeSnapshot::left_out`].
@@ -355,7 +355,7 @@ async fn rev_parse(cwd: &Path, what: &[&str], deadline: Instant) -> Result<Strin
     }
 }
 
-fn left(deadline: Instant) -> Duration {
+pub(super) fn left(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now())
 }
 
@@ -370,4 +370,4 @@ fn words(stderr: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

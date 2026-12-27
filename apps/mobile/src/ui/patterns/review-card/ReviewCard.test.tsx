@@ -184,7 +184,10 @@ it("an accepted result on no branch says where it is, and copies the path", asyn
   const folder = "/Users/ada/.sigo-host/worktrees/login";
   const { container } = render(
     <ReviewCard
-      review={{ ...review({ state: "accepted", when: "2m" }), resultFolder: folder }}
+      review={{
+        ...review({ state: "accepted", when: "2m" }),
+        resultPlace: { text: `The result is in ${folder}`, copy: { what: "path", value: folder } },
+      }}
       botName="Iris"
       place={{ kind: "chat" }}
       onAnswer={vi.fn()}

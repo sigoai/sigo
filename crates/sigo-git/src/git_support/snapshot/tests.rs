@@ -6,13 +6,13 @@ use super::*;
 use crate::git_support::run_scoped_readonly_git;
 
 /// A repository on a branch, with a staged, an unstaged, a deleted, an untracked and an ignored file.
-struct Repo {
-    base: PathBuf,
-    root: PathBuf,
+pub(in crate::git_support) struct Repo {
+    pub(in crate::git_support) base: PathBuf,
+    pub(in crate::git_support) root: PathBuf,
 }
 
 impl Repo {
-    fn empty() -> Self {
+    pub(in crate::git_support) fn empty() -> Self {
         let base = std::env::temp_dir().join(format!("sigo-snapshot-{}", uuid::Uuid::new_v4()));
         let repo = Self {
             root: base.join("repo"),
@@ -24,7 +24,7 @@ impl Repo {
         repo
     }
 
-    fn busy() -> Self {
+    pub(in crate::git_support) fn busy() -> Self {
         let repo = Self::empty();
         for name in ["same", "staged", "unstaged", "deleted", "both"] {
             repo.write(name, "one\n");
@@ -45,13 +45,13 @@ impl Repo {
         repo
     }
 
-    fn write(&self, name: &str, text: &str) {
+    pub(in crate::git_support) fn write(&self, name: &str, text: &str) {
         let path = self.root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub(in crate::git_support) fn git(&self, args: &[&str]) -> String {
         let out = Command::new("git")
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(args)
@@ -68,11 +68,11 @@ impl Repo {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    fn commit(&self, message: &str) {
+    pub(in crate::git_support) fn commit(&self, message: &str) {
         self.git(&["commit", "-q", "-m", message]);
     }
 
-    async fn snapshot(&self, name: &str) -> WorktreeSnapshot {
+    pub(in crate::git_support) async fn snapshot(&self, name: &str) -> WorktreeSnapshot {
         self.snapshot_with(name, SnapshotLimits::default())
             .await
             .unwrap()
@@ -91,7 +91,7 @@ impl Repo {
     }
 
     /// Everything a person or an agent could notice. Objects and Sigo's own refs are not in it.
-    fn observed(&self) -> Observed {
+    pub(in crate::git_support) fn observed(&self) -> Observed {
         let git_dir = self.root.join(self.git(&["rev-parse", "--git-dir"]).trim());
         let mut files = BTreeMap::new();
         collect(&self.root, &mut files);
@@ -138,14 +138,14 @@ impl Drop for Repo {
     }
 }
 
-type Files = BTreeMap<PathBuf, (SystemTime, Vec<u8>)>;
+pub(in crate::git_support) type Files = BTreeMap<PathBuf, (SystemTime, Vec<u8>)>;
 
 #[derive(Debug, PartialEq)]
-struct Observed {
-    files: Files,
+pub(in crate::git_support) struct Observed {
+    pub(in crate::git_support) files: Files,
     kept: Files,
-    status: String,
-    staged: String,
+    pub(in crate::git_support) status: String,
+    pub(in crate::git_support) staged: String,
     refs: Vec<String>,
     reflog: String,
 }

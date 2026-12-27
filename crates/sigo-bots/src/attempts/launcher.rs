@@ -20,6 +20,7 @@ use super::bot_terminals::{Launch, Unknown, find_terminals, runs};
 use super::chat_hook::prepare_chat_hook;
 use super::cleanup::clean_up;
 use super::report::ReportToken;
+use super::result_branch::keep_result;
 use super::worktree::DirectoryError;
 use super::{
     AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, requirements, worktree,
@@ -40,8 +41,8 @@ const STOP_WATCH: Duration = Duration::from_secs(10);
 const COMMAND_NOT_FOUND: i32 = 127;
 const MAX_TERMINAL_NAME_CHARS: usize = 100;
 
-/// Carries out [`AttemptEffect::StartTerminal`] and [`AttemptEffect::StopTerminal`], and hands
-/// every other effect to `next`.
+/// Carries out [`AttemptEffect::StartTerminal`], [`AttemptEffect::KeepResult`] and
+/// [`AttemptEffect::StopTerminal`], and hands every other effect to `next`.
 pub(crate) struct AttemptLauncher {
     pub(crate) attempts: Attempts,
     pub(crate) bots: BotStore,
@@ -75,11 +76,16 @@ impl AttemptExecutor for AttemptLauncher {
                 if let Err(why) = self.stop(terminal).await {
                     return not_yet(effect, &why.to_string());
                 }
-                let cleaned =
-                    clean_up(&self.attempts, &self.state_dir, &effect.task, terminal).await;
-                if let Err(error) = cleaned {
-                    tracing::warn!(task = %effect.task, %error, "Worktrees were not cleaned up");
+                self.clean_up(&effect.task, Some(terminal)).await;
+                EffectOutcome::Done
+            }),
+            AttemptEffect::KeepResult { .. } => Box::pin(async move {
+                if let Err(error) = keep_result(&self.attempts, &self.state_dir, &effect.task).await
+                {
+                    return not_yet(effect, &error.to_string());
                 }
+                // Nothing else comes when the terminal of the result was gone before.
+                self.clean_up(&effect.task, None).await;
                 EffectOutcome::Done
             }),
             _ => self.next.carry_out(effect),
@@ -88,9 +94,9 @@ impl AttemptExecutor for AttemptLauncher {
 
     fn takes<'a>(&'a self, effect: &'a PendingEffect) -> BoxFuture<'a, bool> {
         match effect.effect {
-            AttemptEffect::StartTerminal { .. } | AttemptEffect::StopTerminal(_) => {
-                Box::pin(async { true })
-            }
+            AttemptEffect::StartTerminal { .. }
+            | AttemptEffect::KeepResult { .. }
+            | AttemptEffect::StopTerminal(_) => Box::pin(async { true }),
             _ => self.next.takes(effect),
         }
     }
@@ -115,6 +121,12 @@ fn wait_for(error: impl std::fmt::Display) -> NotStarted {
 }
 
 impl AttemptLauncher {
+    async fn clean_up(&self, task: &TaskId, stopped: Option<&BotTerminal>) {
+        if let Err(error) = clean_up(&self.attempts, &self.state_dir, task, stopped).await {
+            tracing::warn!(%task, %error, "Worktrees were not cleaned up");
+        }
+    }
+
     async fn start(
         &self,
         effect: &PendingEffect,
@@ -311,14 +323,9 @@ impl AttemptLauncher {
             .attempts
             .snapshot(move |this, conn| {
                 let (work, _) = this.read_in(conn, &task)?;
-                let earlier = work
-                    .attempts
-                    .iter()
-                    .map(|it| Attempts::feedback_in(conn, &it.id));
-                earlier.collect::<Result<Vec<_>, _>>()
+                Attempts::feedback_of(conn, &work.attempts)
             })
             .await?;
-        let feedback = feedback.into_iter().flatten().collect();
         Ok((requirements, feedback, bot.agent_driver))
     }
 

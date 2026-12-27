@@ -157,11 +157,13 @@ impl BotWaker {
                 .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
             let lent = state.attempt(&id).map(|it| it.terminal.clone());
             let since = records.iter().find(|it| it.id == id);
+            let only = loan.and_then(|loan| loan.conversation);
             Ok(lent
                 .filter(|_| wanted)
+                .map(|terminal| (terminal, only))
                 .zip(since.map(|record| record.created_at_ms)))
         });
-        let (terminal, lent_at) = match read.await {
+        let ((terminal, only), lent_at) = match read.await {
             Ok(Some(found)) => found,
             // The owner was faster, or took the terminal back.
             Ok(None) => return EffectOutcome::Done,
@@ -174,7 +176,7 @@ impl BotWaker {
         }
         let said = match &self.terminals {
             Some(terminals) => {
-                let terminal = BotsTerminal::new(&effect.bot, "", &terminal);
+                let terminal = BotsTerminal::new(&effect.bot, "", &terminal, only);
                 let record = terminals.record(terminal, 0).await;
                 record.map_or_else(|why| why.to_string(), |record| conversation(&record))
             }

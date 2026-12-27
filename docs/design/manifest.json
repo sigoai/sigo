@@ -5521,7 +5521,7 @@
       "state": {
         "platform": "desk",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "desktop",
       "target": {
@@ -5667,7 +5667,7 @@
       "state": {
         "platform": "ios",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "ios",
       "target": {
@@ -5798,7 +5798,7 @@
       "state": {
         "platform": "android",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "android",
       "target": {

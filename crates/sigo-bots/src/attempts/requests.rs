@@ -1,7 +1,7 @@
 //! What the reader of agents' Requests needs to know of the stored Attempts.
 
 use rusqlite::{Connection, OptionalExtension};
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::id::{BotId, CliSessionId, TaskId};
 use sigo_types::report_command::ReportCommand;
 
 use super::report::hash;
@@ -15,26 +15,37 @@ pub(crate) struct RunningAttempt {
     pub task: TaskId,
     pub attempt: AttemptId,
     pub terminal: AttemptTerminal,
+    /// The conversation that was lent with a Lent terminal.
+    pub conversation: Option<CliSessionId>,
 }
 
 impl Attempts {
     pub(crate) async fn running(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
-        let rows: Vec<(String, String, String, String)> = self
+        let rows: Vec<(String, String, String, String, Option<String>)> = self
             .sqlite()
             .read_async(|conn| {
                 let mut statement = conn.prepare_cached(
-                    "SELECT work.bot_id, attempt.task_id, attempt.id, attempt.terminal
+                    "SELECT work.bot_id, attempt.task_id, attempt.id, attempt.terminal,
+                    loan.conversation_id
                  FROM bot_attempts attempt JOIN bot_task_work work ON work.task_id = attempt.task_id
+                 LEFT JOIN bot_terminal_loans loan
+                    ON loan.task_id = attempt.task_id AND loan.terminal = attempt.terminal
                  WHERE attempt.status = 'running'",
                 )?;
                 let rows = statement.query_map([], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
                 })?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })
             .await?;
         let mut running = Vec::new();
-        for (bot, task, attempt, terminal) in rows {
+        for (bot, task, attempt, terminal, conversation) in rows {
             let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;
             let unreadable = |detail: String| AttemptsError::Unreadable {
                 task: task.clone(),
@@ -46,6 +57,7 @@ impl Attempts {
                 bot: BotId::try_from(bot).map_err(|error| unreadable(error.to_string()))?,
                 attempt: AttemptId::new(attempt),
                 terminal,
+                conversation: conversation.and_then(|id| id.parse().ok()),
                 task,
             });
         }

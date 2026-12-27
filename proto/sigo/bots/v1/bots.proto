@@ -923,6 +923,12 @@ message LocalTask {
   // result, which is on no branch. Nothing is left to decide about it. Unset when the result is on
   // a branch, and when `kept_worktrees` has the Worktree.
   optional string result_directory = 14;
+  // The local branch that Sigo made for the accepted result, such as `sigo/fix-login`. The owner may
+  // have renamed or deleted it since. Unset when the result was on a branch already, and when it is
+  // in the owner's own directory.
+  optional string result_branch = 32;
+  // Why Sigo could not put the accepted result on a branch, and where the result is instead.
+  optional string result_branch_problem = 33;
   // The core that the unfinished Attempt needs cannot be reached, so what its agent does is not
   // known. Sigo keeps trying. Not stored: it says something about now.
   bool core_unreachable = 30;

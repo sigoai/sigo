@@ -1,6 +1,6 @@
 //! What the Host daemon sees and says of an agent in a terminal, in the words of this context.
 
-use sigo_types::id::{ChatQuestionId, ChatRequestId, TerminalRef};
+use sigo_types::id::{ChatQuestionId, ChatRequestId, CliSessionId, TerminalRef};
 
 use crate::attempt_machine::CannotLend;
 use crate::evidence::RanCommand;
@@ -199,6 +199,8 @@ pub struct TerminalFacts {
     pub directory: String,
     pub machine_name: String,
     pub permission_mode: PermissionMode,
+    /// What a person lends. Known when there is no obstacle.
+    pub conversation: Option<CliSessionId>,
 }
 
 /// A terminal with an agent that no Bot started.

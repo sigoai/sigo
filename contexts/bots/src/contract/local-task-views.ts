@@ -35,6 +35,7 @@ import type {
   ComputerOfflineView,
   LeftoverAnswer,
   LeftoverChangesView,
+  ResultPlace,
   ReviewAnswer,
   ReviewChangesView,
   ReviewStateView,
@@ -85,12 +86,24 @@ function offlineView(context: LocalTaskViewContext): ComputerOfflineView | undef
 const elsewhere = (screen: CardOnScreen<unknown>) =>
   screen.wasOpen && screen.answeredHere === undefined ? { elsewhere: true } : {};
 
-/** The accepted result is in a folder of the computer, which only this line tells. */
-export function holdsResult(
+/** Where the accepted result is, when it is on a branch Sigo made or on none. Only this line tells. */
+export function resultPlace(
   task: LocalTask,
   { number }: TaskDeliveryRevision,
-): task is LocalTask & { readonly resultDirectory: string } {
-  return task.resultDirectory !== undefined && task.acceptedRevision === number;
+): ResultPlace | undefined {
+  if (task.acceptedRevision !== number) return undefined;
+  const { resultBranch: branch, resultDirectory: folder, resultBranchProblem: problem } = task;
+  if (branch !== undefined) {
+    return { text: `The result is on branch ${branch}`, copy: { what: "branch", value: branch } };
+  }
+  if (folder !== undefined) {
+    const place = `The result is in ${folder}`;
+    return {
+      text: problem === undefined ? place : `${place}. ${problem}`,
+      copy: { what: "path", value: folder },
+    };
+  }
+  return problem === undefined ? undefined : { text: problem };
 }
 
 export function reviewView(
@@ -101,6 +114,7 @@ export function reviewView(
 ): ReviewView {
   const attempt = task.attempts.find(({ id }) => id === revision.attemptId);
   const evidence = attempt?.evidence;
+  const place = resultPlace(task, revision);
   return {
     taskTitle: task.title,
     revision: revision.number,
@@ -113,7 +127,7 @@ export function reviewView(
         : { kind: "not_captured" },
     pictures: [],
     review: reviewState(task, revision, context, screen),
-    ...(holdsResult(task, revision) && { resultFolder: task.resultDirectory }),
+    ...(place && { resultPlace: place }),
   };
 }
 

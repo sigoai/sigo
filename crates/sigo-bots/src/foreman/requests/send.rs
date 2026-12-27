@@ -14,7 +14,7 @@ use crate::attempt_machine::{
     AgentReply, AttemptEffect, AttemptId, GuardrailDecision, Judge, RequestClass, RequestId,
     SystemEvent,
 };
-use crate::attempts::{AttemptExecutor, AttemptsError, EffectOutcome, PendingEffect};
+use crate::attempts::{AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect};
 use crate::foreman::{
     AgentPhase, AgentRefusal, AgentStatus, AttemptTerminalsPort, BotsTerminal, RefusalCode,
     RequestAnswer, ShownRequest, TerminalCallError,
@@ -173,7 +173,12 @@ impl AnswerSender {
                 else {
                     return Ok(None);
                 };
-                let terminal = BotsTerminal::new(&bot, &bot_name, &attempt.terminal);
+                let terminal = BotsTerminal::new(
+                    &bot,
+                    &bot_name,
+                    &attempt.terminal,
+                    Attempts::lent_conversation(conn, &task, &attempt.terminal)?,
+                );
                 let record = Records { conn, task: &task }.find(&request)?;
                 Ok(Some((terminal, record)))
             })

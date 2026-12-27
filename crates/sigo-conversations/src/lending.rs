@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
+use sigo_types::id::CliSessionId;
 use tokio_util::sync::CancellationToken;
 
 use crate::adapter::{AdapterPaths, Found, TerminalFacts, Unreadable, adapter};
@@ -32,13 +33,15 @@ pub(crate) enum NotLendable {
 }
 
 /// What is known of one terminal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Examined {
     /// "Claude Code". Empty when no agent is known.
     pub agent_name: &'static str,
     /// Why no Bot can look after it. `None` when nothing about the terminal speaks against it.
     pub reason: Option<NotLendable>,
     pub mode: PermissionMode,
+    /// The conversation that a loan is about. Known when there is no `reason`.
+    pub conversation: Option<CliSessionId>,
 }
 
 /// Looks at the conversation of a terminal. The mode is read again each time: an agent can change it
@@ -50,6 +53,7 @@ pub(crate) async fn examine(facts: TerminalFacts, paths: AdapterPaths) -> Examin
         agent_name: "",
         reason: Some(NotLendable::ConversationUnknown),
         mode: PermissionMode::Unknown,
+        conversation: None,
     })
 }
 
@@ -59,6 +63,7 @@ fn examine_now(facts: &TerminalFacts, paths: &AdapterPaths, stops: &Cancellation
         agent_name: known.map_or("", |known| known.name),
         reason: Some(reason),
         mode: PermissionMode::Unknown,
+        conversation: None,
     };
     if !facts.live {
         return cannot(NotLendable::NoAgent);
@@ -81,6 +86,7 @@ fn examine_now(facts: &TerminalFacts, paths: &AdapterPaths, stops: &Cancellation
             reason: None,
             mode: newest_mode(&conversation.source.path, agent.permission_mode)
                 .unwrap_or(PermissionMode::Unknown),
+            conversation: Some(conversation.id),
         },
     }
 }
@@ -204,6 +210,7 @@ mod tests {
                 "{modes:?}"
             );
             assert_eq!(examined.agent_name, "Claude Code");
+            assert_eq!(examined.conversation, Some(ID.parse().unwrap()));
         }
     }
 }

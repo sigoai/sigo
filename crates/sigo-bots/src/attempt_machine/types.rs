@@ -596,6 +596,10 @@ pub enum AttemptEffect {
         request: RequestId,
         text: String,
     },
+    /// Put the accepted result of `attempt`, which worked in a Bot terminal, on a branch.
+    KeepResult {
+        attempt: AttemptId,
+    },
     StopTerminal(BotTerminal),
     /// End the loan. The terminal and its agent keep running.
     ReturnTerminal(LentTerminal),

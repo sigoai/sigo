@@ -50,6 +50,17 @@ A Bot is not a device and never takes control. It sends through the Host daemon'
 - Each checklist item reads met, not met, or not verified, with what shows it. The Bot never invents a result. After two send-backs a revision is presented with its unverified items marked.
 - Without a repository the card says `No repository: changes not captured`.
 
+### The branch of an accepted result
+
+Approved by the owner on 2026-12-27.
+
+- An accepted result must not exist only where nobody but Sigo looks. When a result from a Worktree that Sigo made is accepted and no local or remote-tracking branch has exactly that result, Sigo creates the local branch `sigo/<task>`, named after the title of the Task. It holds the accepted snapshot, not what the Worktree holds by then: uncommitted work becomes one commit on the commit it was made on, and work that is all committed gets no other commit.
+- Git gains one branch and nothing else. An existing branch is never moved: a taken name gets a number. Nothing is checked out, pushed or signed, no hook runs, and the owner's checkout and index stay untouched. The commit has the owner's Git identity, or `Sigo <sigo@localhost>` when Git has none.
+- The branch is made before a terminal is stopped, from a snapshot that no longer changes. A repeat after a crash finds the branch by its content.
+- With the result on a branch, the Worktree goes under the rule of [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md).
+- If Git cannot make the branch, Accept still succeeds. The Worktree stays, the Task says why, where the result is and which command makes the branch, and `Discard changes` refuses as long as the accepted result is on no branch. That is checked at the moment of discarding.
+- A result in a directory the owner named, or in a Lent terminal, is in the owner's own place already and gets no branch.
+
 ### Answering for the owner
 
 1. Sigo matches guardrails in code, on the exact command or change, before the Bot sees the request. A hit goes to the Bot's owner.
@@ -64,7 +75,7 @@ The Bot may choose an option the agent showed or type a reply to a question. Whe
 - An effect is written with the transition that causes it and carried out afterwards. Every effect can be checked instead of guessed: a started terminal carries the Attempt's ID as a label; keys are pressed only after a look; a message shows in the conversation record; stopping and publishing repeat safely. No Attempt effect ends as `uncertain`.
 - At start, and after core reconnects, each unfinished Attempt goes through the same code as a live event: find the terminal, look, carry out what is pending. A missing terminal makes the Attempt lost. An unreachable core is retried and shown, never skipped.
 - A Bot terminal ends with its program: core does not keep it as an empty shell. An agent that exits, is killed or goes with its core loses its Attempt, unless it is handing in its report. An agent that only stops keeps it.
-- What was lent is an agent, not a shell. The loan ends as lost when the **Lent terminal** is gone, and also when its agent has been away for a minute while the shell stays; core needs that moment to start the agent of a kept terminal again. The terminal is left as it is and nothing is typed there: a shell would run it, and an agent that starts there later is another one. The Bot starts no agent of its own instead, because the owner may have ended theirs on purpose: it asks. Rejected: keeping the loan until an agent returns, since `NoAgent` cannot be lent either and the Task would wait without a word.
+- What was lent is an agent, not a shell. The loan ends as lost when the **Lent terminal** is gone, and also when its agent has been away for a minute while the shell stays; core needs that moment to start the agent of a kept terminal again. Another conversation in that terminal counts as an agent that is away, also when nobody watched while the result waited for Review: Sigo keeps which conversation was lent, and the Host daemon compares it at the moment it reads or types. So no word of the Bot or of the owner's feedback reaches the next agent or a shell. The feedback stays with the lost Attempt, and the next agent on the Task gets it. The terminal is left as it is and nothing is typed there: a shell would run it, and an agent that starts there later is another one. The Bot starts no agent of its own instead, because the owner may have ended theirs on purpose: it asks. Rejected: keeping the loan until an agent returns, since `NoAgent` cannot be lent either and the Task would wait without a word.
 - The effect that wakes a Bot stays stored until the turn is over. A restart in the middle gives it another turn, which is told that it may have done a part already and which Tasks of the Bot began since the first turn. The turn that writes the Task of a loan runs again in the same way.
 - The Host daemon starts the Runtime again after a crash while work is unfinished, without a request: at once the first time, then after the growing pauses of [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md).
 - A crash at every step is covered by a simulation test (`sim_attempt_crash.rs`), like `sim_turn_crash.rs` for turns.
