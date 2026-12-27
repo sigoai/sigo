@@ -796,6 +796,55 @@ fn what_the_bot_cannot_judge_never_reaches_it() {
     });
 }
 
+/// The dialog keeps its ID, as when only the explanation of an option was drawn later.
+#[test]
+fn an_answer_counts_only_for_the_words_that_the_owner_read() {
+    isolated(
+        an_answer_counts_only_for_the_words_that_the_owner_read,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            office.sets_autonomy("ask_everything").await;
+            office.desk.shows(permission("p1", "git status"));
+            let read = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(read.guardrail, None);
+            office.desk.shows(permission("p1", "git push origin main"));
+            let now = eventually("the new words", async || {
+                let mut requests = office.task().await.agent_requests;
+                requests.pop().filter(|it| it.command.contains("push"))
+            })
+            .await;
+
+            let old = AnswerAgentRequestRequest {
+                task_id: office.task().await.id,
+                request_id: read.id.clone(),
+                answers: vec![AgentRequestAnswer {
+                    options: vec![0],
+                    text: String::new(),
+                }],
+                operation_id: "yes".to_owned(),
+            };
+            let refused = office.client.answer_agent_request(&old, options()).await;
+            settle().await;
+            assert_eq!(office.desk.typed(), []);
+            refused.unwrap_err();
+            assert_ne!(now.id, read.id);
+            assert!(now.guardrail.is_some(), "{now:?}");
+
+            // The answer to what it says now arrives.
+            let approve = DecideAgentGuardrailRequest {
+                task_id: old.task_id,
+                request_id: now.id,
+                approve: true,
+                operation_id: "approve".to_owned(),
+            };
+            let decided = office.client.decide_agent_guardrail(&approve, options());
+            decided.await.unwrap();
+            assert_eq!(office.desk.typed_once().await.1, option(1));
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
     isolated(

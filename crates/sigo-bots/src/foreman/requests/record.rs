@@ -345,15 +345,6 @@ impl Records<'_> {
         Ok(())
     }
 
-    /// The same Request says more or something else now.
-    pub(super) fn change(&self, request: &RequestId, asked: &Asked) -> Result<(), AttemptsError> {
-        self.conn.execute(
-            "UPDATE bot_attempt_asked SET asked = ?3 WHERE task_id = ?1 AND request_id = ?2",
-            params![self.task.as_str(), request.as_str(), json(asked)?],
-        )?;
-        Ok(())
-    }
-
     pub(crate) fn answer(
         &self,
         request: &RequestId,
