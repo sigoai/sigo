@@ -703,11 +703,11 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connected services`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)); the label becomes **`Connectors`** ([ADR-0107](./docs/adr/0107-connectors.md), not implemented yet).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connected services`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)); the label becomes **`Connectors`** ([ADR-0110](./docs/adr/0110-connectors.md), not implemented yet).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:
-A messaging product a bot can be reached from: Telegram, Lark, or Slack. A chat app is where a bot is reached; a **Connector** is what a bot can use, and the two are separate. User-facing UI labels these **`Chat apps`** ([ADR-0106](./docs/adr/0106-chat-apps.md), not implemented yet).
+A messaging product a bot can be reached from: Telegram, Lark, or Slack. A chat app is where a bot is reached; a **Connector** is what a bot can use, and the two are separate. User-facing UI labels these **`Chat apps`** ([ADR-0109](./docs/adr/0109-chat-apps.md), not implemented yet).
 _Avoid_: Channel (a **Secure channel** is something else), connector, integration, messenger
 
 **Chat account**:
