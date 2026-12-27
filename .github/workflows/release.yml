@@ -44,6 +44,10 @@ on:
         type: string
         required: false
         default: ""
+      ahead-of-desktop:
+        description: Release although no published Desktop speaks this commit's Environment protocol (urgent fixes)
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -55,6 +59,7 @@ jobs:
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
       plan: ${{ steps.plan.outputs.plan }}
+      held: ${{ steps.hold.outputs.held }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -114,17 +119,24 @@ jobs:
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
           RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
         run: node tooling/check/plan-official-release.mjs
+      - id: hold
+        name: Wait for a Desktop release that speaks the same Environment protocol
+        if: ${{ !inputs.ahead-of-desktop }}
+        env:
+          RELEASE_BASELINE: ${{ steps.baseline.outputs.snapshot }}
+          RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: node tooling/check/web-release-hold.mjs
   build:
     needs: plan
     # Authorization accepts only an artifact of the current run attempt.
-    if: ${{ inputs.build-attempt != github.run_attempt }}
+    if: ${{ needs.plan.outputs.held != 'true' && inputs.build-attempt != github.run_attempt }}
     uses: ./.github/workflows/build-official-service.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
   authorize:
     needs: [plan, build]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' &&
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.held != 'true' &&
       (needs.build.result == 'success' ||
       (needs.build.result == 'skipped' && inputs.build-attempt == github.run_attempt)) }}
     runs-on: ubuntu-latest

@@ -916,30 +916,6 @@
     },
     {
       "board": "DeskPalette",
-      "file": "view-actions.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-actions.light.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-inside.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-inside.light.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
       "file": "view-labels-empty.dark.png",
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
@@ -995,30 +971,6 @@
     {
       "board": "DeskPalette",
       "file": "view-pane-name.light.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-spaces-switching.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-spaces-switching.light.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-spaces.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-spaces.light.png",
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
     },

@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 
 import { EnvironmentProjectionStore, type ProjectionTransport } from "./projection-store.ts";
+import { EnvironmentUpdateRequired } from "./protocol-session.ts";
 
 test("approval polling keeps the displayed request identity across channel replacements", async () => {
   const original = {
@@ -45,3 +46,27 @@ test("approval polling keeps the displayed request identity across channel repla
     store.dispose();
   }
 });
+
+test.each([
+  { action: "update_daemon", opens: 3 },
+  { action: "update_client", opens: 1 },
+] as const)(
+  "$action is asked again only when the computer can change",
+  async ({ action, opens }) => {
+    vi.useFakeTimers();
+    const open = vi.fn<ProjectionTransport["open"]>(() => {
+      throw new EnvironmentUpdateRequired(action);
+    });
+    const store = new EnvironmentProjectionStore({ transport: { via: "relay", open } });
+    const release = store.retain();
+    try {
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(open).toHaveBeenCalledTimes(opens);
+      expect(store.getSnapshot().error).toMatchObject({ action });
+    } finally {
+      release();
+      store.dispose();
+      vi.useRealTimers();
+    }
+  },
+);

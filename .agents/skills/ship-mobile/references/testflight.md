@@ -25,6 +25,8 @@ The production build profile pins `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN=https://api.s
 - `eas --version` satisfies `cli.version` in `eas.json`; `fastlane` and `pod` are on `PATH`; a full Xcode is installed under `/Applications` (the script sets `DEVELOPER_DIR` when `xcode-select` points at Command Line Tools).
 - Marketing version: `expo.version` in `app.json`. The build number is managed remotely by EAS (`appVersionSource: remote` + `autoIncrement`), so only bump `expo.version` for a new user-facing release.
 
+- The published Desktop speaks this commit's Environment protocol. `pnpm ship:ios` checks the update feed and stops otherwise: release Desktop first ([ADR-0108](../../../../docs/adr/0108-one-answer-to-compatibility.md)).
+
 **Done when** the tree is clean and every prerequisite above is present.
 
 ### 2. Build and submit

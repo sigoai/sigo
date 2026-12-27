@@ -230,7 +230,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     assert!(
         matches!(result, Err(RpcError::Status { status, .. }) if status == StatusCode::Unimplemented as i32)
     );
-    assert!(runtime_child_pids(daemon.pid).is_empty());
+    assert_eq!(runtime_child_pids(daemon.pid), Vec::<u32>::new());
 
     // 2. First Bots RPC wakes Runtime on demand.
     let bots = BotsServiceClient::new(client.rpc().clone());

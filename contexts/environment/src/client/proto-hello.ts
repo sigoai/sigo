@@ -36,7 +36,8 @@ export function mapHelloRpcError(error: unknown): never {
       throw new EnvironmentUpdateRequired("update_client", daemonVersion);
     }
     if (error.domainCode === DOMAIN_CODES.UPDATE_DAEMON) {
-      throw new EnvironmentUpdateRequired("update_daemon", daemonVersion);
+      const canUpdate = error.details["can_update"] === "true";
+      throw new EnvironmentUpdateRequired("update_daemon", daemonVersion, canUpdate);
     }
     if (error.status === StatusCode.UNIMPLEMENTED) {
       throw new EnvironmentUpdateRequired("update_daemon", daemonVersion);

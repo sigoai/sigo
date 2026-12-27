@@ -3,13 +3,16 @@
 use crate::computers::{ComputerStatus, ComputersSnapshot, connected};
 use crate::{
     ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, PaneRuntimeInput, SidebarChrome,
-    SidebarWorkspaceItemSlice, WorkbenchProjection,
+    SidebarChromeController, SidebarSpacesSlice, SidebarWorkspaceItemSlice, WorkbenchProjection,
 };
 use sigo_environment_client::{
     ConnectedCoreHandle, EnvironmentClient, WindowDemand, WindowWorkGate,
 };
 use sigo_layout_client::LayoutSceneView;
-use sigo_types::{BoxFuture, id::PaneId};
+use sigo_types::{
+    BoxFuture,
+    id::{CoreId, EnvironmentId, PaneId, SpaceId},
+};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -86,19 +89,39 @@ impl ProjectionDriver {
         self.retries.inbox.notify_one();
     }
 
+    /// Lists in the sidebar what the person chose, now and after each change, and keeps the
+    /// Computer of the Space in front among it.
     pub async fn follow_sidebar(
         self,
-        mut changes: watch::Receiver<SidebarChrome>,
+        chrome: SidebarChromeController,
         shutdown: CancellationToken,
     ) {
+        let mut changes = chrome.subscribe();
+        let mut spaces = self.projection.subscribe_sidebar_spaces();
+        let mut front = FrontSpace::default();
+        self.apply_sidebar(changes.borrow_and_update().clone());
         loop {
-            let hidden = changes.borrow_and_update().hidden_bot_ids.clone();
-            self.projection.set_hidden_bot_ids(hidden);
             tokio::select! {
                 () = shutdown.cancelled() => break,
-                result = changes.changed() => if result.is_err() { break },
+                result = changes.changed() => {
+                    if result.is_err() { break }
+                    self.apply_sidebar(changes.borrow_and_update().clone());
+                }
+                result = spaces.changed() => {
+                    if result.is_err() { break }
+                    let hidden = front.hidden_by_filter(&spaces.borrow_and_update_clone());
+                    if let Some(environment_id) = hidden {
+                        let filter = self.projection.filter_for(&environment_id);
+                        chrome.show_computer(filter, &environment_id).await;
+                    }
+                }
             }
         }
+    }
+
+    fn apply_sidebar(&self, chosen: SidebarChrome) {
+        self.projection.set_hidden_bot_ids(chosen.hidden_bot_ids);
+        self.projection.set_computer_filter(chosen.computer_filter);
     }
 
     /// Re-enter with the latest snapshot after reopening. Dropping the futures cancels all
@@ -265,6 +288,31 @@ impl ProjectionDriver {
     }
 }
 
+/// The Space in front, to tell when the person went to another one.
+#[derive(Debug, Default)]
+struct FrontSpace(Option<(EnvironmentId, Option<CoreId>, SpaceId)>);
+
+impl FrontSpace {
+    /// The Computer of a Space that came in front while the filter hides it. A filter changed by
+    /// hand hides the Space in front too, and that is what the person asked for.
+    fn hidden_by_filter(&mut self, slice: &SidebarSpacesSlice) -> Option<EnvironmentId> {
+        // Between two layouts there is no Space in front.
+        let environment_id = slice.active_environment_id.clone()?;
+        let next = (
+            environment_id.clone(),
+            slice.active_core_id.clone(),
+            slice.active_space_id.clone()?,
+        );
+        if self.0.as_ref() == Some(&next) {
+            return None;
+        }
+        // The Space of the last launch opens by itself, so the first one is no choice.
+        let went = self.0.replace(next).is_some();
+        let shown = slice.shown_environment_id.as_ref()?;
+        (went && *shown != environment_id).then_some(environment_id)
+    }
+}
+
 fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -277,6 +325,37 @@ fn now_unix_ms() -> u64 {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn the_filter_follows_a_space_that_the_person_goes_to_and_nothing_else() {
+        let slice = |environment: &str, space: &str, shown: Option<&str>| SidebarSpacesSlice {
+            active_environment_id: Some(environment.parse().unwrap()),
+            active_space_id: space.parse().ok(),
+            shown_environment_id: shown.map(|id| id.parse().unwrap()),
+            ..Default::default()
+        };
+        let mut front = FrontSpace::default();
+        for (space, shown) in [
+            // The Space of the last launch, then a filter that was changed by hand.
+            ("a", "mac"),
+            ("a", "vps"),
+            // Between two layouts.
+            ("", "mac"),
+            ("a", "mac"),
+        ] {
+            let went = front.hidden_by_filter(&slice("mini", space, Some(shown)));
+            assert_eq!(went, None, "{space} {shown}");
+        }
+        assert_eq!(
+            front.hidden_by_filter(&slice("mini", "b", Some("mac"))),
+            Some("mini".parse().unwrap())
+        );
+        assert_eq!(
+            front.hidden_by_filter(&slice("mac", "c", Some("mac"))),
+            None
+        );
+        assert_eq!(front.hidden_by_filter(&slice("mini", "b", None)), None);
+    }
 
     struct Source {
         updates: watch::Receiver<bool>,
@@ -327,7 +406,7 @@ mod tests {
         let sources = ProjectionSources {
             shell: Box::new(Source {
                 updates,
-                session_requests: requests.clone(),
+                session_requests: Arc::clone(&requests),
             }),
             computers,
             scene,

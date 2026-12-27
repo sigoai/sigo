@@ -69,6 +69,7 @@ pub struct PaletteQuery {
     active_space_id: Option<JsId<SpaceId>>,
     active_environment_id: Option<JsId<EnvironmentId>>,
     active_core_id: Option<JsId<CoreId>>,
+    range_environment_id: Option<JsId<EnvironmentId>>,
     quick_switch_phase: QuickSwitchPhase,
     actions_open: bool,
     selected_id: Option<JsId<PaletteItemId>>,
@@ -97,6 +98,7 @@ impl From<PaletteQuery> for PaletteQueryRequest {
             active_space_id: request.active_space_id.map(JsId::into_inner),
             active_environment_id: request.active_environment_id.map(JsId::into_inner),
             active_core_id: request.active_core_id.map(JsId::into_inner),
+            range_environment_id: request.range_environment_id.map(JsId::into_inner),
             quick_switch_phase: request.quick_switch_phase.js_name().to_owned(),
             actions_open: request.actions_open,
             selected_id: request.selected_id.map(JsId::into_inner),
@@ -175,6 +177,8 @@ pub(crate) enum PaletteKind {
     Command,
     #[prop(rename = "settings-page")]
     SettingsPage,
+    #[prop(rename = "search-all")]
+    SearchAll,
 }
 impl TryFrom<&str> for PaletteKind {
     type Error = ShellError;
@@ -195,6 +199,7 @@ impl TryFrom<&str> for PaletteKind {
             "label" => Ok(Self::Label),
             "command" => Ok(Self::Command),
             "settings-page" => Ok(Self::SettingsPage),
+            "search-all" => Ok(Self::SearchAll),
             _ => Err(ShellError::InvalidIntent(
                 "Refresh the palette and try again.".into(),
             )),

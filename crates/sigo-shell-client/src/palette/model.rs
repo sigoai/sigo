@@ -100,6 +100,10 @@ pub struct PaletteQueryRequest {
     pub active_environment_id: Option<EnvironmentId>,
     #[serde(default, with = "optional_id")]
     pub active_core_id: Option<CoreId>,
+    /// Lists only what is on this Computer, besides what belongs to the account, and offers the rest
+    /// in one row. Computers are always listed, and a scope searches all of them.
+    #[serde(default, with = "optional_id")]
+    pub range_environment_id: Option<EnvironmentId>,
     #[serde(default)]
     pub quick_switch_phase: String,
     #[serde(default)]
@@ -156,7 +160,7 @@ pub struct PaletteResultRow {
     pub id: PaletteItemId,
     /// Canonical item kind: `"space"`, `"tab"`, `"terminal"`, `"computer"`, `"inbox"`, `"bot"`,
     /// `"bot-conversation"`, `"workspace"`, `"task"`, `"project"`, `"document"`, `"explainer"`, `"label"`, `"command"`,
-    /// `"settings-page"`.
+    /// `"settings-page"`, `"search-all"`.
     pub item_kind: String,
     /// Right-aligned kind label (empty in single-kind scopes such as `spaces` or `commands`).
     pub kind_label: String,

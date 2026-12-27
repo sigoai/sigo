@@ -48,6 +48,10 @@ pub struct ConnectedFakeHost {
 }
 
 impl FakeHost {
+    #[expect(
+        clippy::expect_used,
+        reason = "a test fails on a request it did not script"
+    )]
     pub async fn connect(environment: &'static str) -> ConnectedFakeHost {
         let host = Self {
             environment_id: EnvironmentId::from_static(environment),
@@ -75,20 +79,36 @@ impl FakeHost {
         self.connects.load(Ordering::Relaxed)
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test fails on a request it did not script"
+    )]
     pub fn decisions(&self) -> Vec<(String, OperationApprovalDecisionKind)> {
         self.decisions.lock().unwrap().clone()
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test fails on a request it did not script"
+    )]
     pub fn marks(&self) -> Vec<(InboxMarkActionKind, InboxMarkTarget)> {
         self.marks.lock().unwrap().clone()
     }
 
     /// Adds a Bot and reports the change on any open Bot streams.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test fails on a request it did not script"
+    )]
     pub fn add_bot(&self, name: &str, event: &'static str) {
         self.bots.lock().unwrap().push(name.to_owned());
         let _ = self.bot_events.send(event);
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test fails on a request it did not script"
+    )]
     pub fn row_calls(&self) -> Vec<String> {
         self.row_calls.lock().unwrap().clone()
     }
@@ -101,6 +121,10 @@ struct BotEvents {
 }
 
 impl RpcResponseStreamPort for BotEvents {
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a test fails on a request it did not script"
+    )]
     fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
         Box::pin(async {
             let kind = if std::mem::replace(&mut self.opened, true) {
@@ -146,6 +170,12 @@ impl EnvironmentConnector for FakeHost {
 }
 
 impl EnvironmentConnectionPort for FakeHost {
+    #[expect(
+        clippy::unwrap_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        reason = "a test fails on a request it did not script"
+    )]
     fn unary_rpc_bytes<'a>(
         &'a self,
         method: &'a str,
@@ -187,7 +217,9 @@ impl EnvironmentConnectionPort for FakeHost {
                             OperationApprovalDecisionKind::Decline,
                             OperationApprovalState::Declined,
                         ),
-                        _ => panic!("unexpected operation approval"),
+                        OperationApprovalDecision::Unspecified => {
+                            panic!("unexpected operation approval")
+                        }
                     };
                     self.decisions
                         .lock()
@@ -224,7 +256,7 @@ impl EnvironmentConnectionPort for FakeHost {
                         InboxMarkAction::Unmute => InboxMarkActionKind::Unmute,
                         InboxMarkAction::Pin => InboxMarkActionKind::Pin,
                         InboxMarkAction::Unpin => InboxMarkActionKind::Unpin,
-                        _ => panic!("unexpected mark action"),
+                        InboxMarkAction::Unspecified => panic!("unexpected mark action"),
                     };
                     let entry = req.entry.unwrap();
                     let state = match entry.state() {
@@ -233,7 +265,9 @@ impl EnvironmentConnectionPort for FakeHost {
                         sigo_protocol::terminals::v1::AgentState::Done => "Done",
                         sigo_protocol::terminals::v1::AgentState::Idle => "Idle",
                         sigo_protocol::terminals::v1::AgentState::Error => "Error",
-                        _ => panic!("unexpected agent state"),
+                        sigo_protocol::terminals::v1::AgentState::Unspecified => {
+                            panic!("unexpected agent state")
+                        }
                     };
                     let reference = entry.reference.unwrap();
                     self.marks.lock().unwrap().push((
@@ -276,8 +310,8 @@ impl EnvironmentConnectionPort for FakeHost {
                     .encode_to_vec())
                 }
                 // An empty message is an empty layout, and a Bot that was deleted.
-                sigo_protocol::layout::v1::layout_service::methods::READ_LAYOUT => Ok(Vec::new()),
-                crate::bots::BOTS_GET_INBOX_PATH => Ok(Vec::new()),
+                sigo_protocol::layout::v1::layout_service::methods::READ_LAYOUT
+                | crate::bots::BOTS_GET_INBOX_PATH => Ok(Vec::new()),
                 _ if method.ends_with("/DeleteBot") => {
                     let bot_id = String::from_utf8_lossy(&request[2..]);
                     let call = format!("delete bot {bot_id}");

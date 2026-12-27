@@ -24,6 +24,7 @@ import {
   togglePaletteFavorite,
   type Favorites,
 } from "./palette-model.ts";
+import { SEARCH_ALL_KIND } from "./palette-range.ts";
 import type { PaletteActionId, PaletteActionRowVm, PaletteResultRowVm } from "./palette-types.ts";
 
 /** Only what the sidebar and the menus also hold can be a Favorite, not the pages of the Web. */
@@ -112,7 +113,7 @@ export function actionsForPaletteRow(
   spaces?: SidebarSpacesSliceVm,
   coreId?: string,
 ): readonly PaletteActionRowVm[] {
-  if (!row) return [];
+  if (!row || row.itemKind === SEARCH_ALL_KIND) return [];
   const ref = FAVORITE_KINDS.has(row.itemKind)
     ? itemRefForPaletteRow(row, coreId || LOCAL_CORE_ID)
     : null;

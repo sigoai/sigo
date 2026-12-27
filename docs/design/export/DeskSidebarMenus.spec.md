@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:d7192bb3440db692`
+- Source hash: `sha256:4f56ff6f100fcd12`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -139,6 +139,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M4 7h16M7 12h10M10 17h4”
+- “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
+- “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
 - “M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z”
 - “m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2”
 - “M5 12h14M12 5v14”
@@ -192,13 +195,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This computer”
 - “New Space”
 - “⌘N”
+- “Show all computers”
 - “Show in My computers”
 - “Computer settings…”
 - “Another computer”
 - “No settings row; offline, the footer says since when”
+- “Show only vps-tokyo”
 - “Offline 12 min”
 - “Remote machine”
-- “As small as a computer. Offline, a click opens the same menu”
+- “As small as a computer, and folds like one”
 - “Reconnect”
 - “Remove…”
 - “ssh could not reach it. Offline 2 min”
@@ -246,7 +251,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mark all as read”
 - “Delete all 9…”
 - “Bots label”
-- “The Spaces label has only its +, New Space or computer”
+- “The Spaces label has no menu, only its two buttons”
 - “Bots”
 - “Spaces”
 - “New Bot”
@@ -291,6 +296,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Group by”
 - “State”
+- “Filter by computer”
+- “The first button of Spaces. It says who waits elsewhere”
+- “All computers”
+- “Mac mini (2 need you)”
+- “vps-tokyo (offline)”
 - “Several agents”
 - “⌘-click adds or drops one, ⇧-click takes all from the last one”
 - “Menu of several agents”

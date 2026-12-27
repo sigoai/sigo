@@ -25,7 +25,7 @@ import {
   type ProjectionView,
   type StreamCoordinatorConnection,
 } from "./projection-store-types.ts";
-import { EnvironmentUpdateRequired } from "./protocol-session.ts";
+import { EnvironmentUpdateRequired, updateRecheckDelay } from "./protocol-session.ts";
 import { computeEnvironmentStreamRetryDelay, pauseWithWake } from "./stream-recovery.ts";
 
 export * from "./projection-store-types.ts";
@@ -334,7 +334,7 @@ export class EnvironmentProjectionStore {
         });
         if (reading.aborted) continue;
         if (outcome instanceof EnvironmentUpdateRequired) {
-          this.#disconnect(false, outcome, ++attempt, null);
+          if (await this.#waitForUpdate(outcome, ++attempt, reading)) continue;
           return;
         }
         if (outcome) {
@@ -346,7 +346,7 @@ export class EnvironmentProjectionStore {
       }
 
       if (kind.kind === "update_required") {
-        this.#disconnect(false, failure, ++attempt, null);
+        if (await this.#waitForUpdate(failure, ++attempt, reading)) continue;
         return;
       }
       const delay = computeEnvironmentStreamRetryDelay(attempt, this.#options.retry);
@@ -406,6 +406,14 @@ export class EnvironmentProjectionStore {
         delay,
       }),
     );
+  }
+
+  /** Whether to ask an outdated side again, after a pause. */
+  async #waitForUpdate(error: unknown, attempt: number, signal: AbortSignal): Promise<boolean> {
+    this.#disconnect(false, error, attempt, null);
+    const delay = updateRecheckDelay(error);
+    if (delay !== undefined) await this.#wait(delay, signal);
+    return delay !== undefined;
   }
 
   async #wait(delay: number, signal: AbortSignal): Promise<boolean> {

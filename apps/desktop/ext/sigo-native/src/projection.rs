@@ -153,6 +153,7 @@ impl From<sigo_shell_client::SidebarSpacesSlice> for SidebarSpacesSliceVm {
             active_environment_id: s.active_environment_id.into(),
             active_core_id: s.active_core_id.into(),
             active_space_id: s.active_space_id.into(),
+            shown_environment_id: s.shown_environment_id.map(Into::into),
             computers: s.computers.into_iter().map(Into::into).collect(),
         }
     }
@@ -690,12 +691,12 @@ impl ShellProjectionController {
         .start(runtime);
     }
 
-    /// Leaves out of the sidebar the Bots that the person hid, now and after each change.
+    /// Lists in the sidebar what the person chose, now and after each change.
     pub fn follow_sidebar_chrome(&self, runtime: &ShellRuntime, chrome: &SidebarChromeController) {
         runtime.spawn_tracked(
             self.driver
                 .clone()
-                .follow_sidebar(chrome.subscribe(), runtime.shutdown_token()),
+                .follow_sidebar((**chrome).clone(), runtime.shutdown_token()),
         );
     }
 

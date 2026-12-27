@@ -5,6 +5,8 @@ use crate::{
     install::Install,
     machine::{Next, Offer},
 };
+use std::collections::VecDeque;
+
 use sigo_platform::worker::OwnedWorker;
 use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -40,9 +42,19 @@ pub(super) enum Request {
         relaunch: Relaunch,
         unattended: Option<(Arc<Attendance>, Unattended)>,
     },
+    InstallForDevice(Relaunch),
     Quit,
     #[cfg(feature = "automation")]
     TestBehavior(TestInstallBehavior),
+}
+
+impl Request {
+    fn is_for_device(&self) -> bool {
+        matches!(
+            self,
+            Self::Check(Check::ForDevice, _) | Self::InstallForDevice(_)
+        )
+    }
 }
 
 enum Outcome {
@@ -65,6 +77,8 @@ pub(super) struct Actor {
     status: watch::Sender<Status>,
     worker: OwnedWorker,
     active: Option<Active>,
+    /// Requests of another device, which wait for the active effect instead of joining it.
+    waiting: VecDeque<Command>,
     progress: watch::Sender<u32>,
 }
 
@@ -82,6 +96,7 @@ impl Actor {
             status,
             worker: OwnedWorker::new("sigo-desktop-updater", 4),
             active: None,
+            waiting: VecDeque::new(),
             progress: watch::channel(0).0,
         }
     }
@@ -112,6 +127,11 @@ impl Actor {
                     // A completed download can have a coalesced progress notification outstanding.
                     let _ = progress.borrow_and_update();
                     self.complete(outcome);
+                    while self.active.is_none()
+                        && let Some(command) = self.waiting.pop_front()
+                    {
+                        self.handle(command).await;
+                    }
                 }
             }
         }
@@ -148,6 +168,10 @@ impl Actor {
     }
 
     async fn handle(&mut self, Command { request, reply }: Command) {
+        if self.active.is_some() && request.is_for_device() {
+            self.waiting.push_back(Command { request, reply });
+            return;
+        }
         let result = match request {
             Request::Check(check, reply_at) if self.active.is_none() && self.state.can_start() => {
                 self.state.begin_check(check);
@@ -192,6 +216,10 @@ impl Actor {
             }
             Request::Quit if self.active.is_none() && self.state.can_install_unasked() => {
                 self.install(true, Relaunch::Never, None, reply);
+                return;
+            }
+            Request::InstallForDevice(relaunch) => {
+                self.install(true, relaunch, None, reply);
                 return;
             }
             // Busy requests coalesce to the current snapshot. Non-IO commands remain responsive.

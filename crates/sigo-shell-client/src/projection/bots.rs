@@ -163,7 +163,7 @@ mod bots_projection_tests {
         WorkbenchProjection,
     };
     use super::*;
-    use crate::slices::{InboxEntrySlice, InboxTarget};
+    use crate::slices::{ComputerFilter, InboxEntrySlice, InboxTarget};
     use sigo_environment_client::{LocalTaskInboxEntryInfo, LocalTaskWaitKind};
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
@@ -337,6 +337,49 @@ mod bots_projection_tests {
         // Cloud bot is unaffected by local computer offline.
         assert_eq!(bots.active_bots[1].offline_computer_name, None);
         assert_eq!(bots.active_bots[1].offline_queue_count, 0);
+    }
+
+    #[test]
+    fn the_filter_lists_a_computer_of_the_account_or_this_one() {
+        let proj = WorkbenchProjection::new();
+        let shown = || {
+            proj.sidebar_spaces()
+                .shown_environment_id
+                .map(|id| id.to_string())
+        };
+        let (local, mini): (EnvironmentId, EnvironmentId) =
+            ("env-local".parse().unwrap(), "env-mini".parse().unwrap());
+        let add = |id: &EnvironmentId, is_self| {
+            proj.upsert_computer(ComputerMetadataInput {
+                is_self,
+                online: true,
+                ..ComputerMetadataInput::new(id.clone())
+            });
+        };
+        proj.set_shell_flags("connected", true, false);
+        add(&local, true);
+        assert_eq!(shown(), None, "one Computer needs no filter");
+
+        add(&mini, false);
+        assert_eq!(shown().as_deref(), Some("env-local"));
+        assert_eq!(proj.filter_for(&local), ComputerFilter::This);
+
+        proj.set_computer_filter(proj.filter_for(&mini));
+        assert_eq!(shown().as_deref(), Some("env-mini"));
+        assert_eq!(proj.sidebar_spaces().computers.len(), 2, "nothing is cut");
+
+        // Not in the account, as while the list still loads: the choice waits.
+        proj.remove_computer(&mini);
+        add(&"env-tokyo".parse().unwrap(), false);
+        assert_eq!(shown().as_deref(), Some("env-local"));
+        add(&mini, false);
+        assert_eq!(shown().as_deref(), Some("env-mini"));
+
+        proj.set_computer_filter(ComputerFilter::All);
+        assert_eq!(shown(), None);
+        proj.set_computer_filter(ComputerFilter::This);
+        proj.set_shell_flags("connected", false, false);
+        assert_eq!(shown(), None, "signed out there is no filter");
     }
 
     #[test]

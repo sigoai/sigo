@@ -14,14 +14,8 @@ async fn relay_does_not_send_owner_rpcs_or_probe_on_wake() {
     };
     let timeout = Duration::from_secs(1);
     connection.ping(timeout).await.unwrap();
-    assert!(
-        connection
-            .get_inbox_snapshot(timeout)
-            .await
-            .unwrap()
-            .entries
-            .is_empty()
-    );
+    let inbox = connection.get_inbox_snapshot(timeout).await.unwrap();
+    assert_eq!(inbox.entries.len(), 0);
     let err = connection
         .link_account("service", None, None, timeout)
         .await

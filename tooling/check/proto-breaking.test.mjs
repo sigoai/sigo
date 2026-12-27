@@ -3,139 +3,132 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { readAdrWaiver, runProtoBreaking } from "./proto-breaking.mjs";
+import {
+  latestDesktopTag,
+  publishedDesktop,
+  waitsForDesktop,
+  workingEnvironmentProtocol,
+} from "./environment-protocol.mjs";
+import { runProtoBreaking } from "./proto-breaking.mjs";
+import { liveProtocol } from "./web-release-hold.mjs";
 
-function createBreakingProtoFixture({ withWaiver = false } = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "sigo-proto-breaking-fixture-"));
-  const runGit = (...args) =>
-    execFileSync("git", args, {
-      cwd: dir,
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "Test",
-        GIT_AUTHOR_EMAIL: "test@example.com",
-        GIT_COMMITTER_NAME: "Test",
-        GIT_COMMITTER_EMAIL: "test@example.com",
-      },
-      stdio: "pipe",
-    });
+let dir;
 
-  runGit("init", "-q", "-b", "main");
-  writeFileSync(
-    path.join(dir, "buf.yaml"),
-    "version: v2\nmodules:\n  - path: proto\nbreaking:\n  use:\n    - FILE\n",
-  );
-  mkdirSync(path.join(dir, "proto", "demo", "v1"), { recursive: true });
-  writeFileSync(
-    path.join(dir, "proto", "demo", "v1", "demo.proto"),
-    'syntax = "proto3";\npackage demo.v1;\nmessage Ping { string id = 1; }\n',
-  );
-  runGit("add", ".");
-  runGit("commit", "-q", "-m", "initial proto");
-
-  // Introduce a real breaking change (field type change) without committing to main.
-  writeFileSync(
-    path.join(dir, "proto", "demo", "v1", "demo.proto"),
-    'syntax = "proto3";\npackage demo.v1;\nmessage Ping { int32 id = 1; }\n',
-  );
-  if (withWaiver) {
-    writeFileSync(
-      path.join(dir, "proto", "ADR-0104-BREAKING-CUTOVER.json"),
-      JSON.stringify({ adr: "0104", reason: "Test cutover waiver" }),
-    );
-  }
-  return dir;
+function runGit(...args) {
+  return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
 }
 
-describe("proto:breaking fail-closed enforcement (ADR-0084)", () => {
-  test("fails closed with real buf breaking when the ADR-0104 waiver is absent", () => {
-    const dir = createBreakingProtoFixture();
-    try {
-      const warnings = [];
-      const result = runProtoBreaking({
-        cwd: dir,
-        env: {},
-        stdio: "pipe",
-        warn: (msg) => warnings.push(msg),
-      });
+function write(file, text) {
+  const target = path.join(dir, file);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, text);
+}
 
-      expect(result.bufStatus).not.toBe(0);
-      expect(result.exitCode).toBe(result.bufStatus);
-      expect(warnings).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 20_000);
+function speak(rust, typescript = rust) {
+  write(
+    "crates/sigo-protocol/src/lib.rs",
+    `pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[${rust}];\n`,
+  );
+  write(
+    "contexts/environment/src/protocol.ts",
+    `return { appVersion, protocolVersion: [${typescript}], features: [] };\n`,
+  );
+}
 
-  test("fails closed unconditionally when buf reports breaking changes without a waiver", () => {
-    const warnings = [];
-    const result = runProtoBreaking({
-      env: {},
-      waiverPath: null,
-      targetRef: "HEAD",
-      runBuf: () => ({ status: 100 }),
-      warn: (msg) => warnings.push(msg),
-    });
+const ping = (fields) =>
+  write(
+    "proto/demo/v1/demo.proto",
+    `syntax = "proto3";\npackage demo.v1;\nmessage Ping { ${fields} }\n`,
+  );
 
-    expect(result.exitCode).toBe(100);
-    expect(warnings).toEqual([]);
+function commit(message) {
+  runGit("add", ".");
+  runGit("commit", "-q", "-m", message);
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "sigo-proto-breaking-"));
+  runGit("init", "-q", "-b", "main");
+  runGit("config", "user.email", "tests@example.com");
+  runGit("config", "user.name", "Sigo tests");
+  runGit("config", "commit.gpgsign", "false");
+  write("buf.yaml", "version: v2\nmodules:\n  - path: proto\nbreaking:\n  use:\n    - FILE\n");
+  speak(2);
+  ping("string id = 1;");
+  commit("Release");
+  runGit("tag", "desktop-v0.1.9");
+  runGit("tag", "desktop-v0.1.10");
+  runGit("tag", "desktop-v0.1.11-rehearsal.1");
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const check = (options = {}) =>
+  runProtoBreaking({ cwd: dir, stdio: "pipe", log: () => {}, ...options });
+
+describe("proto:breaking (ADR-0108)", () => {
+  test("a break since the last release needs a higher protocol, also once it is committed", () => {
+    ping("string id = 1; string note = 2;");
+    expect(check().exitCode).toBe(0);
+    ping("int32 id = 1;");
+    expect(check().exitCode).toBe(100);
+    commit("Break on main");
+    expect(check().exitCode).toBe(100);
+    speak(3);
+    expect(check().exitCode).toBe(0);
+  }, 40_000);
+
+  test("a comparison that failed is no break that a higher protocol allows", () => {
+    speak(3);
+    expect(check({ runBuf: () => ({ status: 1 }) }).exitCode).toBe(1);
+    expect(check({ runBuf: () => ({ status: null }) }).exitCode).toBe(1);
   });
 
-  test("allows breaking changes only when an explicit ADR-0104 waiver is present", () => {
-    const dir = createBreakingProtoFixture({ withWaiver: true });
-    try {
-      const warnings = [];
-      const result = runProtoBreaking({
-        cwd: dir,
-        env: {},
-        targetRef: "HEAD",
-        runBuf: () => ({ status: 100 }),
-        warn: (msg) => warnings.push(msg),
-      });
+  test("the protocol never goes back", () => {
+    speak(1);
+    expect(() => check({ runBuf: () => ({ status: 0 }) })).toThrow("older than 2");
+  });
+});
 
-      expect(result.exitCode).toBe(0);
-      expect(warnings.some((msg) => msg.includes("ADR-0104"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+describe("the Environment protocol of a tree", () => {
+  test("has to be the same in Rust and TypeScript", () => {
+    speak(3, 2);
+    expect(() => workingEnvironmentProtocol(dir)).toThrow("is 3 in crates");
   });
 
-  test("warns to remove the waiver once no breaking changes remain against targetRef", () => {
-    const dir = createBreakingProtoFixture({ withWaiver: true });
-    try {
-      const warnings = [];
-      const result = runProtoBreaking({
-        cwd: dir,
-        env: {},
-        targetRef: "HEAD",
-        runBuf: () => ({ status: 0 }),
-        warn: (msg) => warnings.push(msg),
-      });
-
-      expect(result.exitCode).toBe(0);
-      expect(warnings.some((msg) => msg.includes("remove it now"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  test("compares with the newest stable tag, in version order", () => {
+    expect(latestDesktopTag(dir)).toBe("desktop-v0.1.10");
   });
 
-  test("rejects malformed or non-ADR-0104 waiver files", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "sigo-proto-breaking-"));
-    try {
-      const badJson = path.join(dir, "bad.json");
-      writeFileSync(badJson, "{not-json");
-      expect(() => readAdrWaiver({ env: {}, waiverPath: badJson })).toThrow(/Invalid/);
-
-      const wrongAdr = path.join(dir, "wrong-adr.json");
-      writeFileSync(wrongAdr, JSON.stringify({ adr: "9999", reason: "wrong" }));
-      expect(() => readAdrWaiver({ env: {}, waiverPath: wrongAdr })).toThrow(/must declare/);
-
-      const missingFile = path.join(dir, "missing.json");
-      expect(readAdrWaiver({ env: {}, waiverPath: missingFile })).toBeNull();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  test("is read from the release in the feed, not from the newest tag", async () => {
+    runGit("remote", "add", "origin", dir);
+    speak(3);
+    commit("Next");
+    runGit("tag", "desktop-v0.1.12");
+    const feed = async () => Response.json({ version: "0.1.10" });
+    expect(await publishedDesktop(dir, feed)).toEqual({ version: "0.1.10", protocol: 2 });
+    await expect(
+      publishedDesktop(dir, async () => new Response("", { status: 503 })),
+    ).rejects.toThrow("answered 503");
+    await expect(
+      publishedDesktop(dir, async () => Response.json({ version: "../x" })),
+    ).rejects.toThrow("no stable version");
   });
+
+  test("of production is unknown when main never had its commit", () => {
+    expect(liveProtocol(dir, runGit("rev-parse", "HEAD"))).toBe(2);
+    expect(liveProtocol(dir, "a".repeat(40))).toBeUndefined();
+    expect(liveProtocol(dir, null)).toBeUndefined();
+  });
+});
+
+test("a client waits only for a protocol that is neither published nor live", () => {
+  expect(waitsForDesktop({ candidate: 3, published: 2 })).toBe(true);
+  expect(waitsForDesktop({ candidate: 3, published: 2, live: 2 })).toBe(true);
+  expect(waitsForDesktop({ candidate: 3, published: 2, live: 3 })).toBe(false);
+  expect(waitsForDesktop({ candidate: 3, published: 3, live: 2 })).toBe(false);
 });

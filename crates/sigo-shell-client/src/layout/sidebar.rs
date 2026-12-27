@@ -21,6 +21,14 @@ impl LayoutSidebar {
         self.inbox.borrow_clone()
     }
 
+    /// The Computer that the sidebar lists while a Space of another one is in front.
+    pub fn computer_shown_instead(&self) -> Option<EnvironmentId> {
+        let sidebar = self.spaces.borrow_clone();
+        sidebar
+            .shown_environment_id
+            .filter(|shown| Some(shown) != sidebar.active_environment_id.as_ref())
+    }
+
     /// What the sidebar calls a terminal: the name it was given, else the title of its agent, else
     /// its own title.
     pub fn title_on_screen(&self, at: &LayoutTarget, terminal_id: &TerminalId) -> Option<String> {

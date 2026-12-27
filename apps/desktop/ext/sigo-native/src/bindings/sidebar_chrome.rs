@@ -2,10 +2,10 @@ pub(crate) mod snapshot;
 
 use crate::binding_id::JsId;
 use crate::composition::root;
-use crate::sidebar_chrome::ComputerFold;
+use crate::sidebar_chrome::Fold;
 use crate::{ShellError, SidebarChromeSnapshot};
 use nsh_core::prelude::{ModuleCx, Signal, module, signal, spawn};
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{BotId, CoreId, EnvironmentId};
 
 /// The sidebar, the folded Computers and the hidden Bots, exposed to TSX via
 /// `import { SigoSidebarChrome } from "sigo-native"` (SIGO-1212).
@@ -41,15 +41,45 @@ impl SigoSidebarChrome {
         environment_id: JsId<EnvironmentId>,
         open: bool,
     ) -> Result<(), ShellError> {
-        let fold = if open {
-            ComputerFold::Open
-        } else {
-            ComputerFold::Closed
-        };
         root()?
             .sidebar_chrome
-            .set_computer_fold(environment_id.as_ref(), fold)
+            .set_computer_fold(environment_id.as_ref(), Fold::from_open(open))
             .await;
+        Ok(())
+    }
+
+    /// Opens or folds one Remote machine of a Computer.
+    pub async fn set_machine_open(
+        environment_id: JsId<EnvironmentId>,
+        machine_id: JsId<CoreId>,
+        open: bool,
+    ) -> Result<(), ShellError> {
+        root()?
+            .sidebar_chrome
+            .set_machine_fold(
+                environment_id.as_ref(),
+                machine_id.as_ref(),
+                Fold::from_open(open),
+            )
+            .await;
+        Ok(())
+    }
+
+    /// Lists one Computer in the sidebar, until the person goes to a Space of another.
+    pub async fn show_computer(environment_id: JsId<EnvironmentId>) -> Result<(), ShellError> {
+        let active = root()?;
+        let environment_id = environment_id.as_ref();
+        let filter = active.projection.workbench().filter_for(environment_id);
+        active
+            .sidebar_chrome
+            .show_computer(filter, environment_id)
+            .await;
+        Ok(())
+    }
+
+    /// Lists every Computer in the sidebar.
+    pub async fn show_all_computers() -> Result<(), ShellError> {
+        root()?.sidebar_chrome.show_all_computers().await;
         Ok(())
     }
 
