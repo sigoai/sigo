@@ -212,6 +212,9 @@ test("a question answered at the keyboard gives way to the next one, which the l
   const page = await openBrowser(browser);
   tell("delta", "chain");
   await expect(card(page, "delta")).toContainText("touch probe.txt", { timeout: 20_000 });
+  // The page holds an answer before it sends it, so the keyboard is first although it comes second.
+  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
+  await expect(card(page, "delta")).toHaveCount(0);
   const pressed = await coreRpc(cores[1]!.socketPath, "terminal.keys", {
     terminal: addresses.get("delta"),
     keys: ["2"],
@@ -220,9 +223,10 @@ test("a question answered at the keyboard gives way to the next one, which the l
   await expect.poll(() => typed("delta").endsWith("2")).toBe(true);
   const before = typed("delta");
 
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect(card(page, "delta")).toHaveCount(0);
   await expect(card(page, "delta")).toContainText("touch second.txt", { timeout: 20_000 });
+  await expect(page.getByText(/^(Answered|Sending) "Yes, run command"/)).toHaveCount(0, {
+    timeout: 20_000,
+  });
   expect(typed("delta")).toBe(before);
 
   await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
