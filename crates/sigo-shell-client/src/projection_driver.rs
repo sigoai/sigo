@@ -327,7 +327,7 @@ mod tests {
         let sources = ProjectionSources {
             shell: Box::new(Source {
                 updates,
-                session_requests: requests.clone(),
+                session_requests: Arc::clone(&requests),
             }),
             computers,
             scene,

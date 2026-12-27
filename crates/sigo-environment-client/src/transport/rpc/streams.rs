@@ -29,6 +29,16 @@ impl ActivityStream {
     }
 }
 
+/// Updates of this computer that another device asks for. Dropping it cancels the watch.
+pub struct UpdateRequestStream(pub(super) Box<dyn RpcResponseStreamPort>);
+
+impl UpdateRequestStream {
+    /// Returns `true` for one update to run, and `false` when the daemon ends the stream.
+    pub async fn next(&mut self) -> Result<bool, EnvironmentClientError> {
+        Ok(self.0.recv().await?.is_some())
+    }
+}
+
 struct StreamCheckout<'a, S> {
     slot: &'a Mutex<Option<S>>,
     closed: &'a CancellationToken,

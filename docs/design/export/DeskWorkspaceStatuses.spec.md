@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Statuses (DeskWorkspaceStatuses)
 
 - Source: [DeskWorkspaceStatuses.dc.html](../DeskWorkspaceStatuses.dc.html)
-- Source hash: `sha256:1f63ded083c9cc11`
+- Source hash: `sha256:f76d54b868d3e5e6`
 - Page title: Desktop · Workspace settings · Statuses
 - Group: Desktop / Web
 - Preview size: 1440 × 900

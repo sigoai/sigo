@@ -8,7 +8,7 @@ Proto definitions live under `proto/sigo/<context>/v1/` and are managed by `buf`
 
 - `pnpm proto:gen` — generates `protobuf-es` v2 TypeScript files into `packages/daemon-protocol/src/gen/` (gitignored; never committed) and emits the typed schema index that maps `[jstype = JS_NUMBER]` 64-bit integer fields to `number`.
 - `pnpm proto:lint` — runs `buf lint` (`STANDARD` rules).
-- `pnpm proto:breaking` — runs `buf breaking` against `origin/main` (skips cleanly before `proto/` lands on `main`).
+- `pnpm proto:breaking` — runs `buf breaking` against the last stable Desktop release. A break passes only when the Environment protocol version was raised since that release (ADR-0108).
 
 ## Package Entrypoint
 

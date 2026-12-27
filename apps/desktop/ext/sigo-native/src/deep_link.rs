@@ -72,7 +72,7 @@ mod tests {
             layout.clone(),
             account,
             computers.clone(),
-            shortcuts,
+            &shortcuts,
         );
 
         let _ = web_surface.open_tab(

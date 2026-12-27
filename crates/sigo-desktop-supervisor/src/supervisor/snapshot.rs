@@ -153,7 +153,7 @@ mod tests {
         state.project(HostService::Running, Some(&lost), true);
         assert_eq!(state.connection, ConnectionState::PlannedRestart);
         assert!(state.input_allowed);
-        assert!(state.notices.is_empty());
+        assert_eq!(state.notices, Vec::<String>::new());
         state.project(HostService::Running, Some(&lost), false);
         assert_eq!(state.connection, ConnectionState::Reconnecting);
         assert!(!state.input_allowed);

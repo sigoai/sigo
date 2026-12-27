@@ -4,6 +4,7 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::sync::Mutex;
 
+use sigo_environment_client::UpdateStage;
 use sigo_release::{
     MINIMUM_VERSION_SCHEMA_VERSION, NSH_MACOS_ARM64_PLATFORM, NshPlatformAsset, ReleaseKeyPair,
     format_rfc3339_utc, now_unix_secs, sha256_hex, sign_minimum_version_with_options,
@@ -695,6 +696,70 @@ fn signed_feed_with_archive(
     (config, server)
 }
 
+#[test]
+fn a_device_gets_every_stage_of_the_update_it_asked_for() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+    let ask = |current: &str, feed: &str| {
+        let dir = temp_data_dir("for-device");
+        let (config, server) = signed_feed(&dir, &keypair);
+        let store = UpdaterStore::new(
+            UpdaterConfig {
+                current_version: current.to_owned(),
+                feed_url: format!("{}/{feed}", server.origin),
+                ..config
+            },
+            TestPort::default(),
+            &rt,
+        );
+        let stages = Mutex::new(Vec::new());
+        rt.block_on(async {
+            // The person chose to be asked, and the device asks on purpose.
+            store.set_auto_check_preference(false).await.unwrap();
+            store
+                .update_for_device(false, |stage| stages.lock().unwrap().push(stage))
+                .await;
+        });
+        let _ = fs::remove_dir_all(&dir);
+        stages.into_inner().unwrap()
+    };
+    assert_eq!(ask("0.3.0", "latest.json"), [UpdateStage::UpToDate]);
+    assert_eq!(ask("0.2.0", "missing.json"), [UpdateStage::Failed]);
+    let mut updated = vec![UpdateStage::Downloading, UpdateStage::Installing];
+    // The test program is not an app bundle, so only the scripted install succeeds.
+    if cfg!(not(feature = "automation")) {
+        updated.push(UpdateStage::Failed);
+    }
+    assert_eq!(ask("0.2.0", "latest.json"), updated);
+}
+
+#[tokio::test]
+async fn a_device_waits_for_a_running_check_and_then_gets_its_own() {
+    let dir = temp_data_dir("for-device-busy");
+    let (keypair, _) = ReleaseKeyPair::generate().unwrap();
+    let (config, _server) = signed_feed(&dir, &keypair);
+    let store = UpdaterStore::new(
+        config,
+        TestPort::default(),
+        &tokio::runtime::Handle::current(),
+    );
+    store.set_auto_check_preference(false).await.unwrap();
+    // This check finds the update and leaves the download to the person.
+    let started = store.start_check(true).await.unwrap();
+    assert_eq!(started.state, UpdaterStateKind::Checking);
+    let stages = Mutex::new(Vec::new());
+    store
+        .update_for_device(true, |stage| stages.lock().unwrap().push(stage))
+        .await;
+    assert!(
+        stages
+            .into_inner()
+            .unwrap()
+            .contains(&UpdateStage::Installing)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn an_archive_with_the_wrong_hash_is_never_staged_or_installed() {
     let dir = temp_data_dir("invalid-archive");
@@ -819,7 +884,7 @@ fn a_disabled_or_keyless_updater_has_no_background_work() {
     let has_task = |config| {
         let power = sigo_environment_client::PowerEvents::new().subscribe();
         UpdaterStore::new(config, TestPort::default(), &rt)
-            .background_task(power, attendance(1), Duration::ZERO)
+            .background_task(power, Arc::new(attendance(1)), Duration::ZERO)
             .is_some()
     };
     assert!(has_task(offline_config(&dir)));

@@ -9,7 +9,7 @@ fn shell_store_publishes_only_changed_slices() {
     let initial = store.snapshot().unwrap();
     assert_eq!(initial.window.window_title, "Sigo");
     assert_eq!(initial.window.counter, 0);
-    assert!(initial.panes.is_empty());
+    assert_eq!(initial.panes.len(), 0);
     let after_inc = store.dispatch(ShellIntent::IncrementCounter).unwrap();
     assert_eq!(after_inc.window.counter, 1);
     assert_eq!(*window.borrow_and_update(), after_inc.window);

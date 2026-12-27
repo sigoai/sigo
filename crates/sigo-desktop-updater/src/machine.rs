@@ -46,9 +46,15 @@ pub(super) enum Check {
     Background,
     Manual,
     ExplicitDownload,
+    /// Another device asked for the update. It downloads, but shows nothing on this computer.
+    ForDevice,
 }
 
 impl Check {
+    fn is_silent(self) -> bool {
+        matches!(self, Self::Background | Self::ForDevice)
+    }
+
     pub(super) fn regular(manual: bool) -> Self {
         if manual {
             Self::Manual
@@ -78,7 +84,7 @@ impl UpdateState {
 
     pub(super) fn begin_check(&mut self, check: Check) {
         // Background checks preserve a notice until the feed supplies something more urgent.
-        if check != Check::Background
+        if !check.is_silent()
             || matches!(
                 self.snapshot.kind(),
                 UpdaterStateKind::UpToDate | UpdaterStateKind::Paused | UpdaterStateKind::Error
@@ -91,7 +97,7 @@ impl UpdateState {
 
     pub(super) fn checked(&mut self, check: Check, offer: Option<Offer>, now: SystemTime) -> Next {
         let Some(offer) = offer else {
-            if check == Check::Background {
+            if check.is_silent() {
                 if self.snapshot.kind() == UpdaterStateKind::Checking {
                     self.snapshot.state = UpdaterStateKind::UpToDate;
                 }
@@ -104,7 +110,7 @@ impl UpdateState {
         };
         self.last_check = Some(now);
         let snapshot = &mut self.snapshot;
-        if check == Check::Background
+        if check.is_silent()
             && snapshot.kind() == UpdaterStateKind::UpdateComplete
             && matches!(offer, Offer::Current | Offer::Paused)
         {
@@ -156,7 +162,8 @@ impl UpdateState {
                 snapshot.toast_visible =
                     self.preferences.dismissed_version.as_deref() != Some(&candidate.version);
                 let download =
-                    (explicit || self.preferences.auto_check) && candidate.archive_url.is_some();
+                    (explicit || check == Check::ForDevice || self.preferences.auto_check)
+                        && candidate.archive_url.is_some();
                 self.candidate = Some(candidate);
                 if download {
                     return Next::Download;

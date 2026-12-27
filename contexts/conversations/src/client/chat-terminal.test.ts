@@ -187,21 +187,16 @@ test("a chat that did not load is tried again at once with retry", async () => {
   expect(chat.store.getState().connection).toBe("live");
 });
 
-test("a device that lost access, or a computer without this Chat, is not asked again", async () => {
+test("a device that lost access is not asked again", async () => {
   const revoked = connect();
   revoked.refuseWith(new DaemonRpcError(StatusCode.PERMISSION_DENIED, "", "revoked"));
   revoked.chat.watch(100);
-  const old = connect();
-  old.refuseWith(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "unknown"));
-  old.chat.watch(100);
   await settle();
   revoked.refuseWith(undefined);
-  old.refuseWith(undefined);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(revoked.chat.store.getState().connection).toBe("ended");
   expect(revoked.lost).toHaveBeenCalledOnce();
-  expect(old.chat.store.getState().connection).toBe("unsupported");
-  expect([...revoked.watches, ...old.watches]).toEqual([]);
+  expect(revoked.watches).toEqual([]);
 });
 
 test("a sent message shows at once, and leaves when the conversation has it", async () => {

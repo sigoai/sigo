@@ -596,9 +596,12 @@ async fn desktop_service_errors_publish_and_clear_without_replacing_the_active_o
             .unwrap();
         assert!(account.snapshot().pending.is_none());
     };
-    tokio::time::timeout(Duration::from_secs(2), async {
-        tokio::join!(owner, projection, exercise);
-    })
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        Box::pin(async {
+            tokio::join!(owner, projection, exercise);
+        }),
+    )
     .await
     .unwrap();
 }

@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # Full history keeps origin/main available for `pnpm proto:breaking` and
+          # Full history keeps origin/main and the Desktop release tags available for `pnpm proto:breaking`,
           # `pnpm check:sync-contract` and `pnpm check:migration-lock`.
           fetch-depth: 0
           persist-credentials: false

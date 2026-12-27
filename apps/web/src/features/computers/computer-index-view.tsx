@@ -12,7 +12,7 @@ import { useEnvironment } from "../environment/use-environment.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { spaceTerminals, type SpaceTerminal } from "../shell/sidebar/places.ts";
 import { offlineFor } from "./offline-for.ts";
-import { useWorkbenchNeedsUpdate, WorkbenchNeedsUpdate } from "./workbench-update.tsx";
+import { useWorkbenchUpdate, WorkbenchNeedsUpdate } from "./workbench-update.tsx";
 
 // The workbench and its wasm load only here and on the page of a terminal. The Desktop build of this
 // app leaves them out (apps/web/vite.desktop.config.ts), and Desktop never opens these pages.
@@ -116,7 +116,9 @@ export function ComputerIndexView() {
   else if (live && (coreGone || layoutRead)) target = "gone";
   useRestoredFallback(target);
   const name = computer?.name || directory?.name || "Computer";
-  if (useWorkbenchNeedsUpdate(client, live)) return <WorkbenchNeedsUpdate computer={name} />;
+  const update = useWorkbenchUpdate(client, live);
+  if (update)
+    return <WorkbenchNeedsUpdate client={client} computer={name} canUpdate={update.canUpdate} />;
 
   const core = places.cores.find((each) => each.coreId === coreId);
   // A lost connection keeps the tabs in place: each terminal says that it connects again.

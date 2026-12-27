@@ -796,7 +796,7 @@ mod tests {
         let mut changed = store.subscribe();
         let mut state = Arc::clone(&store.inner.state).lock_owned().await;
         store.ensure_open(&mut state).await.unwrap();
-        assert!(store.load_rows(&mut state).await.unwrap().is_empty());
+        assert_eq!(store.load_rows(&mut state).await.unwrap().len(), 0);
         let (started, ready) = tokio::sync::oneshot::channel();
         let (release, resume) = std::sync::mpsc::sync_channel(1);
         let owner = store.clone();

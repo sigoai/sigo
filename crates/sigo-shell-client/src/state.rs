@@ -187,7 +187,7 @@ mod tests {
         let mail = String::from("mailto:test@example.com");
         let mut window = WindowState::new(false);
         assert!(window.apply(WindowCommand::External(mail.clone())).is_err());
-        assert!(window.last_external_url.is_empty());
+        assert_eq!(window.last_external_url, "");
         assert_eq!(
             window.apply(WindowCommand::Link(mail.clone())).unwrap(),
             Some(Effect::Open(mail))

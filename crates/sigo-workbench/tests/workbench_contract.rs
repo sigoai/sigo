@@ -387,7 +387,10 @@ async fn workbench_catalog_and_screen_reads_are_scoped_to_this_environment() {
         .unwrap();
     assert_eq!(catalog.environment_id, harness.environment_id);
     assert_eq!(catalog.name, "test-env");
-    assert!(catalog.targets.is_empty());
+    assert_eq!(
+        catalog.targets,
+        Vec::<sigo_protocol::terminals::v1::CatalogTarget>::new()
+    );
     let error = harness
         .rpc
         .unary::<_, ReadScreenResponse>(
