@@ -25,7 +25,7 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
 use sigo_types::BoxFuture;
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ConversationId, TurnId};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
 use tokio::sync::watch;
 
@@ -1675,8 +1675,13 @@ fn a_message_that_comes_while_the_turn_before_it_is_noted_reaches_the_model() {
             office.says("What is new?").await;
             asked.wait_for(|asked| *asked == 3).await.unwrap();
             skills.answered.send_replace(2);
-            eventually("the first turn to end", async || {
-                (activity.active_leases() == 1).then_some(())
+            let owner = ConversationId::owner(&office.bot.parse().unwrap());
+            let store = office.state.turns.turn_store();
+            eventually("the first turn's CLI cursor", async || {
+                store
+                    .get_cli_cursor(&owner, "codex-app-server", 0)
+                    .await
+                    .unwrap()
             })
             .await;
             skills.answered.send_replace(usize::MAX);

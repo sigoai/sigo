@@ -53,10 +53,6 @@ impl FakeActivity {
             active: Arc::new(AtomicUsize::new(0)),
         }
     }
-
-    pub(crate) fn active_leases(&self) -> usize {
-        self.active.load(Ordering::SeqCst)
-    }
 }
 
 impl ActivityPort for FakeActivity {
