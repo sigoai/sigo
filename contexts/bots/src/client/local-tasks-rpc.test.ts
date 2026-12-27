@@ -350,7 +350,7 @@ describe("Local Tasks client", () => {
     ]);
 
     shown = { ...task, branch: { case: "resultBranchProblem", value: "Locked." } };
-    const [unkept] = await listLocalTasks(rpc, "bot_a");
+    const [unkept] = (await listLocalTasks(rpc, "bot_a")).tasks;
     expect(unkept).toMatchObject({ resultBranchProblem: "Locked." });
     expect(unkept).not.toHaveProperty("resultBranch");
 
