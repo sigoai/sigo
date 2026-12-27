@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:295e569793de72fe`
+- Source hash: `sha256:c9cb14d3c91035b6`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -313,6 +313,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click”
 - “Your text is in the agent’s message field · Send or clear it, and the agent goes on”
 - “Open terminal”
+- “Tidy the settings page”
+- “Sigo cannot read the agent’s message field · Open the terminal to see what it waits for”
 - “Update Vite to 7.2, please.”
 - “Adding the index”
 - “Reading 14 merged pull requests”

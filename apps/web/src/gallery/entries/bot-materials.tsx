@@ -58,7 +58,7 @@ const HOME: LocalTaskHome = {
   needsYou: [{ id: "t12", title: "Add an index to the orders table", note: "asks first · 9m" }],
   working: [
     { id: "t13", title: "Make the checkout page open faster", note: "working · 9m" },
-    { id: "t11", title: "Let two coupons work together", note: "waits for this computer" },
+    { id: "t11", title: "Let two coupons work together", note: "queued" },
   ],
   nobodyWorking: [{ id: "t14", title: "Remove the old payment code" }],
   done: [

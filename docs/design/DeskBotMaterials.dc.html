@@ -136,7 +136,7 @@ class Component extends DCLogic {
     const pages = {
       tasks: [
         section('Needs you', [row('Add an index to the orders table', { sub: 'to review · 9m', needs: true })]),
-        section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'waits for this computer', runs: true })]),
+        section('Working', [row('Make the checkout page open faster', { sub: 'working · 12m', runs: true }), row('Let two coupons work together', { sub: 'queued', runs: true })]),
         section('Nobody working', [row('Remove the old payment code')]),
         section('Done', [row('Fix Safari pay click', { sub: 'accepted · 20m' }), row('Show all 12', { opens: true })])
       ],

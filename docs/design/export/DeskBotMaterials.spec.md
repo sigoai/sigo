@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:95df76e0cf0c9528`
+- Source hash: `sha256:9eceec94c09ab0db`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -198,7 +198,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Make the checkout page open faster”
 - “working · 12m”
 - “Let two coupons work together”
-- “waits for this computer”
 - “Nobody working”
 - “Remove the old payment code”
 - “Done”

@@ -217,7 +217,7 @@ describe("BotHomePanel Tasks & Materials tabs", () => {
       screen.getAllByRole("region").map((region) => region.getAttribute("aria-label")),
     ).toEqual(["Needs you", "Working", "Done"]);
     expect(screen.getByText(/^to review/)).toBeVisible();
-    expect(screen.getByText("waits for this computer")).toBeVisible();
+    expect(screen.getByText("queued")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: /^Safari pay button/ }));
     expect(onShowTask).toHaveBeenCalledExactlyOnceWith("Safari pay button");

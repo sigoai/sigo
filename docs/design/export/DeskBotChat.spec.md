@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:cbcbb17666b33a4c`
+- Source hash: `sha256:1264ec8c9260a218`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -290,6 +290,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click”
 - “Your text is in the agent’s message field · Send or clear it, and the agent goes on”
 - “Open terminal”
+- “Tidy the settings page”
+- “Sigo cannot read the agent’s message field · Open the terminal to see what it waits for”
 - “Now make the checkout page open faster.”
 - “I am measuring what makes it slow first.”
 - “Measuring the checkout page”
