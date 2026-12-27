@@ -3191,7 +3191,7 @@
       "board": "BotLendCard",
       "state": {
         "platform": "desk",
-        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|lost|taskOffline"
       },
       "platform": "desktop",
       "target": {
@@ -3298,6 +3298,14 @@
         },
         {
           "state": {
+            "state": "lost"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
             "state": "taskOffline"
           },
           "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
@@ -3310,7 +3318,7 @@
       "board": "BotLendCard",
       "state": {
         "platform": "desk",
-        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|lost|taskOffline"
       },
       "platform": "web",
       "target": {
@@ -3417,6 +3425,14 @@
         },
         {
           "state": {
+            "state": "lost"
+          },
+          "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
+          "reason": "Cards in a conversation follow the 15px type scale of the Web pages, and so does everything around them",
+          "ticket": "SIGO-1326"
+        },
+        {
+          "state": {
             "state": "taskOffline"
           },
           "what": "The whole card is drawn at 15/16 of the board; its parts, words and order are the same",
@@ -3429,7 +3445,7 @@
       "board": "BotLendCard",
       "state": {
         "platform": "ios",
-        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|taskOffline"
+        "state": "candidates|candidateGone|candidatesNone|candidatesOffline|lent|lentElsewhere|reading|draft|draftWaits|given|edit|editConflict|takenBack|lost|taskOffline"
       },
       "platform": "ios",
       "target": {

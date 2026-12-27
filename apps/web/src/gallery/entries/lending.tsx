@@ -241,9 +241,20 @@ function BotLendCardGallery() {
           {...task}
           view={{
             ...draft,
-            phase: "taken_back",
+            phase: "ended",
             time: "9m",
             says: "You took the terminal back. Its agent goes on, and nobody works on this Task now.",
+          }}
+        />
+      </GalleryState>
+      <GalleryState title="The agent ended" code="state=lost">
+        <LendTaskCard
+          {...task}
+          view={{
+            ...draft,
+            phase: "ended",
+            time: "9m",
+            says: "The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.",
           }}
         />
       </GalleryState>
