@@ -329,9 +329,9 @@ impl Sorter {
                 again,
             } => {
                 let request = if again || asked.kind == AskedKind::Screen {
-                    RequestId::new(format!("{chat_id}@{now_ms}"))
+                    RequestId::again(&chat_id, now_ms)
                 } else {
-                    RequestId::new(chat_id.as_str())
+                    RequestId::first(&chat_id)
                 };
                 let sorted = if Attempts::is_report_of(tx, it, report.as_ref(), &self.report)? {
                     Sorted::report()

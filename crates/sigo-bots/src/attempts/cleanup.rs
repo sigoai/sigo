@@ -462,7 +462,7 @@ mod tests {
             let accepted = take(&self.state, &self.worktree).await;
             after(self);
             let worktree = Worktree {
-                attempt: AttemptId::new("a1"),
+                attempt: AttemptId::from_static("a1"),
                 directory: self.worktree.clone(),
                 accepted: Some(accepted),
                 start: Some(self.start.clone()),
@@ -528,7 +528,7 @@ mod tests {
             &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
         );
         git(&bare, &["worktree", "add", "-q", "--detach", path]);
-        let seen = look(&place.state, &AttemptId::new("a1"), &linked).await;
+        let seen = look(&place.state, &AttemptId::from_static("a1"), &linked).await;
         delete(&linked, &seen).await.unwrap();
         assert!(!linked.exists());
     }

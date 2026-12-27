@@ -151,7 +151,7 @@ fn task(id: &str) -> TaskId {
 }
 
 fn attempt(id: &str) -> AttemptId {
-    AttemptId::new(id)
+    AttemptId::try_from(id).unwrap()
 }
 
 fn worktree() -> WorkDirectory {
@@ -281,25 +281,25 @@ async fn everything_the_machine_decided_reads_back_after_a_restart() {
         }),
         Input::System(System::Asked {
             attempt: attempt("a1"),
-            request: RequestId::new("q1"),
+            request: RequestId::try_from("q1").unwrap(),
             class: RequestClass::Guardrail,
             judge: sigo_bots::Judge::Bot,
         }),
         Input::System(System::Asked {
             attempt: attempt("a1"),
-            request: RequestId::new("q2"),
+            request: RequestId::try_from("q2").unwrap(),
             class: RequestClass::Judgeable,
             judge: sigo_bots::Judge::Bot,
         }),
         Input::Bot(Bot::Answer {
-            request: RequestId::new("q2"),
+            request: RequestId::try_from("q2").unwrap(),
             answer: sigo_bots::BotAnswer::Reply(sigo_bots::AgentReply::Option(0)),
         }),
         Input::System(System::ReplySent {
-            request: RequestId::new("q2"),
+            request: RequestId::try_from("q2").unwrap(),
         }),
         Input::Owner(Owner::CorrectAnswer {
-            request: RequestId::new("q2"),
+            request: RequestId::try_from("q2").unwrap(),
             text: "Use Redis.".to_owned(),
         }),
         reported("a1"),

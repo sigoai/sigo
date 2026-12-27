@@ -55,11 +55,24 @@ use self::rows::Rows;
 pub(crate) use self::rows::{CREATE_ATTEMPTS, LIMIT_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
 pub(crate) use self::worktree::check_directory;
+use uuid::Uuid;
+
 use crate::attempt_machine::{
     AttemptEffect, AttemptId, AttemptInput, AttemptRefused, AttemptTerminal, BotWake, EventId,
     RequestId, RequestStatus, SystemEvent, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
 use crate::store::sync_bot_task_counts_tx;
+
+#[expect(
+    clippy::expect_used,
+    reason = "a UUID is a valid opaque Attempt identifier"
+)]
+pub(crate) fn new_attempt_id() -> AttemptId {
+    Uuid::new_v4()
+        .to_string()
+        .parse()
+        .expect("a UUID names an Attempt")
+}
 
 /// Why an input was not applied. Nothing changed.
 #[derive(Debug, Error)]

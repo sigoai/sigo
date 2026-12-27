@@ -12,7 +12,7 @@ use sigo_bots::{
 use sigo_types::id::TerminalRef;
 
 fn attempt(id: &str) -> AttemptId {
-    AttemptId::new(id)
+    AttemptId::try_from(id).unwrap()
 }
 
 fn worktree() -> WorkDirectory {
@@ -93,7 +93,7 @@ fn dispatch(id: &str) -> Bot {
 }
 
 fn request(id: &str) -> RequestId {
-    RequestId::new(id)
+    RequestId::try_from(id).unwrap()
 }
 
 fn lent_terminal(id: &str) -> LentTerminal {

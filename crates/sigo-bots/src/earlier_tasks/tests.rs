@@ -227,7 +227,7 @@ async fn a_finished_task_keeps_its_text_its_work_and_its_result() {
     let Some((Changes::Captured(changes), _)) = work
         .changes_of(
             "task_done".parse().unwrap(),
-            AttemptId::new("run_done2"),
+            AttemptId::from_static("run_done2"),
             String::new(),
         )
         .await
@@ -338,7 +338,8 @@ async fn work_in_progress_is_lost_and_the_bot_goes_on_from_there() {
     let told = &tasks["task_told"];
     assert_eq!(told.state(), LocalTaskState::NeedsYou);
 
-    let wake = |id: &str| AttemptEffect::WakeBot(BotWake::AttemptEnded(AttemptId::new(id)));
+    let wake =
+        |id: &str| AttemptEffect::WakeBot(BotWake::AttemptEnded(AttemptId::try_from(id).unwrap()));
     let effects = effects(&store);
     let woken: Vec<_> = effects
         .iter()
@@ -844,7 +845,7 @@ async fn an_earlier_preview_opens_from_the_result_it_came_with() {
 
     let bot = "bot_iris".parse().unwrap();
     let open = async |attempt: &str| {
-        let attempt = AttemptId::new(attempt);
+        let attempt = AttemptId::try_from(attempt).unwrap();
         bots.prepare_live_preview(&bot, &attempt, false)
             .await
             .unwrap()

@@ -535,7 +535,9 @@ mod tests {
 
     #[test]
     fn a_terminal_name_fits_the_rules_of_core() {
-        let name = terminal_name(&AttemptId::new("6ff4c1de-4a0e-4b8c-9a53-0d9d4f1b2a11"));
+        let name = terminal_name(&AttemptId::from_static(
+            "6ff4c1de-4a0e-4b8c-9a53-0d9d4f1b2a11",
+        ));
         assert_eq!(name.len(), 29);
         assert!(
             name.bytes()

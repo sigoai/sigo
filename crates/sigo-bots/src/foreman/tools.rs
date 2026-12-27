@@ -17,7 +17,7 @@ use crate::attempt_machine::{
     AttemptId, AttemptInput, AttemptTerminal, BotCommand, CannotLend, EventId, Feedback,
     MAX_SEND_BACKS, RequestId, TaskWork, WorkDirectory,
 };
-use crate::attempts::{Attempts, AttemptsError, MAX_PLACES, check_directory};
+use crate::attempts::{Attempts, AttemptsError, MAX_PLACES, check_directory, new_attempt_id};
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 use crate::turns::provider::BrainToolSpec;
@@ -415,10 +415,6 @@ const MAY_WAIT: &str = "Sigo runs 3 agents at once, so it begins when a place is
 const WHEN_IT_WAITS: &str = "It gets your message when it next waits for one.";
 const _: () = assert!(MAX_PLACES == 3, "MAY_WAIT names the number");
 
-fn new_attempt() -> AttemptId {
-    AttemptId::new(Uuid::new_v4().to_string())
-}
-
 pub(super) struct Foreman<'a> {
     pub(super) work: &'a LocalTaskWork,
     pub(super) bot: &'a BotId,
@@ -456,7 +452,7 @@ impl Foreman<'_> {
             description: TaskDescription::with_checklist(&create.description, &create.checklist)?,
             created_by: TaskAuthor::Bot(self.bot.clone()),
         };
-        let attempt = new_attempt();
+        let attempt = new_attempt_id();
         let started = place.is_some();
         let (tasks, bot, event) = (self.work.tasks, self.bot.clone(), self.event());
         let (id, dispatched) = (task.clone(), attempt.clone());
@@ -545,7 +541,7 @@ impl Foreman<'_> {
             let last = records.into_iter().rev().find_map(|it| it.directory);
             last.ok_or(ForemanError::NoPlace)?
         };
-        let attempt = new_attempt();
+        let attempt = new_attempt_id();
         self.apply(&task, command(attempt.clone(), directory))
             .await?;
         Ok(ForemanAnswer::plain(
@@ -597,7 +593,7 @@ impl Foreman<'_> {
         let feedback = Feedback::try_from(back.feedback).map_err(|_| ForemanError::Feedback)?;
         let result = back.attempt_id;
         let (_, checks) = self.check(&task, &result, back.checks).await?;
-        let attempt = new_attempt();
+        let attempt = new_attempt_id();
         let work = self.decide(
             &task,
             &result,

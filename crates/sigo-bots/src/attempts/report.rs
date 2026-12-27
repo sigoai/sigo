@@ -198,7 +198,9 @@ fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), Att
         .optional()?
         .ok_or(AttemptsError::ReportUnknown)?;
     let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;
-    Ok((task, AttemptId::new(attempt)))
+    let attempt = AttemptId::try_from(attempt)
+        .map_err(|error| AttemptsError::unreadable(&task, "attempt", error))?;
+    Ok((task, attempt))
 }
 
 fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {

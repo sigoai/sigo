@@ -42,7 +42,6 @@ mod stream_inbox;
 
 use self::local_tasks::{read_report, task_id};
 use self::stream_inbox::{SentInbox, changes_inbox};
-use crate::attempt_machine::AttemptId;
 use crate::attempts::AttemptsError;
 use crate::bots_service::BotsServiceState;
 use crate::config::ActivityLease;
@@ -539,7 +538,7 @@ where
             path,
         } = request;
         let (tasks, _lease) = self.local_tasks()?;
-        let (task, attempt) = (task_id(of_task)?, AttemptId::new(attempt_id));
+        let (task, attempt) = (task_id(of_task)?, local_tasks::attempt_id(&attempt_id)?);
         let (changes, kept) = tasks
             .changes_of(task, attempt, path.clone())
             .await
