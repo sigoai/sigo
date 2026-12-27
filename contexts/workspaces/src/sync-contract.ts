@@ -139,19 +139,14 @@ export const workspaceChangeRecordSchema: z.ZodObject<{
 });
 export type WorkspaceChangeRecord = z.infer<typeof workspaceChangeRecordSchema>;
 
-export const workspaceSnapshotPhaseSchema: z.ZodEnum<{ open: "open"; closed: "closed" }> = z.enum([
-  "open",
-  "closed",
-]);
-export type WorkspaceSnapshotPhase = z.infer<typeof workspaceSnapshotPhaseSchema>;
-
 export const workspaceSnapshotCollectionSchema: z.ZodObject<{
   collection: z.ZodString;
-  phase: z.ZodOptional<typeof workspaceSnapshotPhaseSchema>;
+  deferred: z.ZodOptional<z.ZodLiteral<true>>;
   items: z.ZodArray<z.ZodUnknown>;
 }> = z.object({
   collection: z.string().min(1),
-  phase: workspaceSnapshotPhaseSchema.optional(),
+  /** Sent after every other collection: a first view does not need it (ADR-0112). */
+  deferred: z.literal(true).optional(),
   items: z.array(z.unknown()),
 });
 export type WorkspaceSnapshotCollection = z.infer<typeof workspaceSnapshotCollectionSchema>;
@@ -180,8 +175,11 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_chunk">;
       collection: z.ZodString;
-      phase: z.ZodOptional<typeof workspaceSnapshotPhaseSchema>;
       items: z.ZodArray<z.ZodUnknown>;
+    }>,
+    z.ZodObject<{
+      type: z.ZodLiteral<"snapshot_deferred">;
+      collections: z.ZodArray<z.ZodString>;
     }>,
     z.ZodObject<{
       type: z.ZodLiteral<"snapshot_end">;
@@ -215,8 +213,15 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
   z.object({
     type: z.literal("snapshot_chunk"),
     collection: z.string().min(1),
-    phase: workspaceSnapshotPhaseSchema.optional(),
     items: z.array(z.unknown()),
+  }),
+  /**
+   * Everything a first view needs has been sent. The chunks up to `snapshot_end` hold only the named
+   * collections, which `snapshot_start` left out of `totalCount`.
+   */
+  z.object({
+    type: z.literal("snapshot_deferred"),
+    collections: z.array(z.string().min(1)).min(1),
   }),
   z.object({
     type: z.literal("snapshot_end"),

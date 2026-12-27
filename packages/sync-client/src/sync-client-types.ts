@@ -3,7 +3,6 @@ import type {
   SyncMutateInput,
   SyncMutateOutput,
   SyncQueryInput,
-  SyncSnapshotPhase,
   SyncEvent,
   SyncQueryOutput,
   SyncRole,
@@ -13,7 +12,12 @@ import type {
   SyncCollectionDescriptor,
   SyncCollectionEntry,
 } from "./sync-collections.ts";
-import type { SyncIdbFactory, SyncPersistedState, SyncReplicaOptions } from "./sync-idb.ts";
+import type {
+  SyncDeferredRows,
+  SyncIdbFactory,
+  SyncPersistedState,
+  SyncReplicaOptions,
+} from "./sync-idb.ts";
 import type { SyncClientMutateInput, SyncMutationRejection } from "./sync-outbox.ts";
 import type { SyncProtocolError } from "./sync-row-error.ts";
 import type { SyncScope } from "./sync-scope.ts";
@@ -54,21 +58,26 @@ export type SyncConnectWebSocket = (
   headers?: Readonly<Record<string, string>>,
 ) => Promise<SyncWebSocket>;
 
+/** How much of what a first view needs has arrived. Deferred collections are not part of it. */
 export interface SyncProgress {
   readonly loaded: number;
   readonly total: number;
-  readonly phase?: SyncSnapshotPhase | undefined;
 }
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
 export interface SyncStoragePort {
   loadInitialState(): Promise<SyncPersistedState | null>;
+  /** Reads the rows of the collections that `loadInitialState` named as deferred, in parts. */
+  readDeferred(): AsyncIterable<SyncDeferredRows>;
+  /** Replaces the replica. Deferred collections are missing from it until `finishDeferred`. */
   saveSnapshot(input: {
     readonly seq: number;
     readonly scopeKey: string;
     readonly role?: SyncRole | null | undefined;
     readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
   }): Promise<void>;
+  saveDeferredChunk(input: SyncDeferredRows): Promise<void>;
+  finishDeferred(collections: readonly string[]): Promise<void>;
   saveDelta(input: { readonly seq: number; readonly change: SyncChangeRecord }): Promise<void>;
   clear(): Promise<void>;
 }
@@ -122,9 +131,15 @@ export interface OpenSyncSessionOptions {
 
 export interface SyncSession {
   readonly scopeId: string;
-  /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */
+  /**
+   * Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works
+   * offline). Deferred collections follow in the background.
+   */
   readonly localReady: Promise<void>;
-  /** Resolves once the initial snapshot or delta catch-up completes against `the sync service`. */
+  /**
+   * Resolves once the first view can be drawn from the Service's data: the initial snapshot without
+   * its deferred collections, or the delta catch-up. Status `synced` means that nothing is missing.
+   */
   readonly ready: Promise<void>;
   getStatus(): SyncStatus;
   getSeq(): number;

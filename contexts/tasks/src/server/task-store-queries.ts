@@ -12,7 +12,6 @@ import {
   listProjectTaskCompletionsInputSchema,
   listTaskEventsInputSchema,
   resolveTaskByNumberInputSchema,
-  taskCommentSchema,
   taskCompletionSchema,
   taskProjectContext,
   type DeletedTaskInfo,
@@ -21,6 +20,7 @@ import {
   type TaskContext,
   type TaskEvent,
 } from "../contract.ts";
+import { readTaskDiscussion } from "./task-comment-store.ts";
 import { buildDeletedTaskInfo, projectForTask } from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
@@ -133,13 +133,7 @@ export function handleGetTaskContextQuery(
   return {
     task: toTaskRow(record, ctx.workspaceKey, projectId),
     status: readStatusById(ctx.store, record.status_id),
-    comments: ctx.store
-      .all(
-        `SELECT id, task_id AS taskId, body, author_id AS authorId, created_at AS createdAt
-       FROM task_comments WHERE task_id = ? ORDER BY created_at, id`,
-        record.id,
-      )
-      .map((comment) => taskCommentSchema.parse(comment)),
+    commentThreads: readTaskDiscussion(ctx.store, record.id),
     project: taskProjectContext(
       projectId === null ? null : readActiveProject(ctx.store, projectId),
     ),

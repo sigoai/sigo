@@ -111,6 +111,14 @@ export interface SyncWriter<T extends Record<string, unknown>> {
 
 export type InternalOptimisticOp = SyncRowOptimisticOp & { readonly id: string };
 
+/** A load of stored rows in parts, while newer changes may already arrive. */
+export interface SyncCollectionReload {
+  /** Adds stored rows, except those that changed since the load began. Returns the first invalid one. */
+  add(items: readonly unknown[]): SyncRowError | undefined;
+  /** Drops the rows that the store no longer has. */
+  finish(): void;
+}
+
 export interface InternalCollectionState {
   readonly entry: SyncCollectionEntry;
   readonly tanstack: Collection<Record<string, unknown>, string>;
@@ -128,6 +136,8 @@ export interface InternalCollectionState {
   replaceAllSynced(items: readonly Record<string, unknown>[]): SyncRowError | undefined;
   /** Applies rows in order and throws `SyncRowError` at the first invalid one. */
   upsertSyncedBatch(items: readonly unknown[]): string[];
+  /** Starts loading stored rows in parts. A later call replaces the load. */
+  beginReload(): SyncCollectionReload;
   pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
   /** Throws `SyncRowError` and leaves the current row in place when the payload is invalid. */
   applySyncedChange(change: SyncChangeRecord): void;

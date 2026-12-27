@@ -265,7 +265,7 @@ fn assert_can_write(workspace: &Workspace) -> Result<(), CliError> {
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            "Guests can only view and comment in this Workspace.",
             "sigo project list",
         ));
     }

@@ -17,6 +17,15 @@ import {
   undoTaskBulkInputSchema,
 } from "./task-bulk.ts";
 import {
+  POST_TASK_COMMENT_MUTATION,
+  TASK_COMMENTS_COLLECTION,
+  TASK_COMMENT_THREADS_COLLECTION,
+  postTaskCommentInputSchema,
+  postTaskCommentResultSchema,
+  taskCommentSchema,
+  taskCommentThreadSchema,
+} from "./task-comments.ts";
+import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
   taskBatchUpdateResultSchema,
@@ -96,19 +105,15 @@ import {
   updateTaskViewInputSchema,
 } from "./task-views.ts";
 import {
-  COMMENT_TASK_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
   MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
-  TASK_COMMENTS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
-  commentTaskInputSchema,
-  commentTaskResultSchema,
   createManyTasksInputSchema,
   createManyTasksResultSchema,
   createTaskInputSchema,
@@ -119,7 +124,6 @@ import {
   moveTaskResultSchema,
   restoreTaskInputSchema,
   restoreTaskResultSchema,
-  taskCommentSchema,
   taskCompletionSchema,
   taskRowSchema,
   undoCreatedTasksResultSchema,
@@ -136,6 +140,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASKS_COLLECTION]: taskRowSchema,
     [TASK_STATUSES_COLLECTION]: taskStatusRowSchema,
     [TASK_COMPLETIONS_COLLECTION]: taskCompletionSchema,
+    [TASK_COMMENT_THREADS_COLLECTION]: taskCommentThreadSchema,
     [TASK_COMMENTS_COLLECTION]: taskCommentSchema,
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
@@ -198,10 +203,11 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       attribution,
       result: restoreTaskResultSchema,
     },
-    [COMMENT_TASK_MUTATION]: {
-      input: commentTaskInputSchema,
+    [POST_TASK_COMMENT_MUTATION]: {
+      minimumRole: "guest",
+      input: postTaskCommentInputSchema,
       attribution,
-      result: commentTaskResultSchema,
+      result: postTaskCommentResultSchema,
     },
     [CREATE_TASK_LABEL_MUTATION]: {
       input: createTaskLabelInputSchema,

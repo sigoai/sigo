@@ -1,19 +1,19 @@
 //! Canonical Workspace replica domain types matching `@sigo/tasks/contract` and
 //! `@sigo/workspaces/contract`.
 
+use crate::comments::{TASK_COMMENT_THREADS_COLLECTION, TASK_COMMENTS_COLLECTION};
 use crate::short_id::DocumentShortId;
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 use sigo_types::id::ReceiptId;
-use sigo_types::id::{DocumentId, ProjectId, TaskCommentId, TaskId, TaskStatusId};
+use sigo_types::id::{DocumentId, ProjectId, TaskId, TaskStatusId};
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
 
 pub const TASKS_COLLECTION: &str = "tasks";
 pub const TASK_STATUSES_COLLECTION: &str = "task_statuses";
-pub const TASK_COMMENTS_COLLECTION: &str = "task_comments";
 pub const DOCUMENTS_COLLECTION: &str = "documents";
 pub const PROJECTS_COLLECTION: &str = "projects";
 pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
@@ -21,7 +21,6 @@ pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
 pub const CREATE_TASK_MUTATION: &str = "tasks.create";
 pub const MOVE_TASK_MUTATION: &str = "tasks.move";
 pub const UPDATE_TASK_MUTATION: &str = "tasks.update";
-pub const COMMENT_TASK_MUTATION: &str = "tasks.comment";
 pub const CREATE_DOCUMENT_MUTATION: &str = "documents.create";
 pub const GET_DOCUMENT_QUERY: &str = "documents.get";
 
@@ -62,6 +61,7 @@ pub fn is_replica_collection(collection: &str) -> bool {
         collection,
         TASKS_COLLECTION
             | TASK_STATUSES_COLLECTION
+            | TASK_COMMENT_THREADS_COLLECTION
             | TASK_COMMENTS_COLLECTION
             | DOCUMENTS_COLLECTION
             | PROJECTS_COLLECTION
@@ -823,16 +823,6 @@ impl From<TaskRow> for TaskListRow {
             deleted_by: task.deleted_by,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TaskComment {
-    pub id: TaskCommentId,
-    pub task_id: TaskId,
-    pub body: String,
-    pub author_id: AccountId,
-    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

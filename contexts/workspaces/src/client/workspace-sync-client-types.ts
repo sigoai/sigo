@@ -5,8 +5,10 @@ import type {
 } from "@sigo/sync-client";
 import type {
   SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory,
+  SyncProgress,
   SyncProtocolError,
   SyncStatus,
+  SyncStoragePort,
 } from "@sigo/sync-client";
 
 import type { WorkspaceRole } from "../contract.ts";
@@ -15,7 +17,6 @@ import type {
   WorkspaceMutateInput,
   WorkspaceMutateOutput,
   WorkspaceQueryInput,
-  WorkspaceSnapshotPhase,
 } from "../sync-contract.ts";
 import type { WorkspaceSyncIdbFactory, WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
 import type {
@@ -44,14 +45,13 @@ export type WorkspaceSyncConnectWebSocket = (
   headers?: Readonly<Record<string, string>>,
 ) => Promise<WorkspaceSyncWebSocket>;
 
-export interface WorkspaceSyncProgress {
-  readonly loaded: number;
-  readonly total: number;
-  readonly phase?: WorkspaceSnapshotPhase | undefined;
-}
+export type WorkspaceSyncProgress = SyncProgress;
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
-export interface WorkspaceSyncStoragePort {
+export interface WorkspaceSyncStoragePort extends Pick<
+  SyncStoragePort,
+  "readDeferred" | "saveDeferredChunk" | "finishDeferred"
+> {
   loadInitialState(): Promise<WorkspaceSyncPersistedState | null>;
   saveSnapshot(input: {
     readonly seq: number;

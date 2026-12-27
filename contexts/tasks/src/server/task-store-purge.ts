@@ -3,10 +3,10 @@ import { z } from "zod";
 
 import {
   CREATE_MANY_TASKS_MUTATION,
-  TASK_COMMENTS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
 } from "../contract.ts";
+import { emitPurgedTaskDiscussion } from "./task-comment-store.ts";
 import { pruneManualOrderReceipts } from "./task-manual-order-records.ts";
 import { readTaskDeletionSnapshot } from "./task-parent-recovery.ts";
 import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-store-queries.ts";
@@ -62,15 +62,7 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
   );
   for (const row of rows) {
     const { id } = idSchema.parse(row);
-    const comments = ctx.tx.all("SELECT id FROM task_comments WHERE task_id = ?", id);
-    for (const comment of comments) {
-      ctx.emitChange({
-        collection: TASK_COMMENTS_COLLECTION,
-        op: "delete",
-        entityId: idSchema.parse(comment).id,
-        payload: null,
-      });
-    }
+    emitPurgedTaskDiscussion(ctx, id);
     for (const event of ctx.tx.all(
       `SELECT event.id FROM tasks task ${taskCompletionEventJoin}
        WHERE task.id = ? AND ${taskCompletionEventPredicate}`,

@@ -11,7 +11,7 @@ import {
 } from "../../../contexts/documents/src/contract.ts";
 import {
   ARCHIVE_TASK_LABEL_MUTATION,
-  COMMENT_TASK_MUTATION,
+  POST_TASK_COMMENT_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_TASK_STATUS_MUTATION,
@@ -233,7 +233,11 @@ class DemoSeeder {
           index === path.length - 1 && { via: task.via.agent, reason: task.via.reason }),
       });
     for (const [author, body] of task.comments ?? [])
-      await this.#mutate(author, COMMENT_TASK_MUTATION, { id: randomUUID(), taskId: id, body });
+      await this.#mutate(author, POST_TASK_COMMENT_MUTATION, {
+        id: randomUUID(),
+        taskId: id,
+        body,
+      });
     if (task.deleted) await this.#mutate("ada", DELETE_TASK_MUTATION, { id });
   }
 

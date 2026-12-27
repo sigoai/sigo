@@ -83,6 +83,10 @@ impl DaemonRouter {
         peer_config: sigo_peer_environment::Config,
         workspace: WorkspaceReplicaManager,
     ) -> Self {
+        let caller_agent = crate::workspace_replica_wiring::CallerAgent {
+            streams: streams.clone(),
+            environment_id: environment_id.clone(),
+        };
         let tasks = peer_config.tasks.clone();
         let shutdown = peer_config.shutdown.clone();
         let allow_remote_writes = environment.allow_remote_writes;
@@ -133,7 +137,7 @@ impl DaemonRouter {
             .with_service(PeerEnvironmentServiceServer::new(peer.clone()))
             .with_service(PeerEnvironmentTargetServiceServer::new(target.clone()))
             .with_service(WorkspaceReplicaServiceServer::new(
-                sigo_workspace_replica::WorkspaceReplicaRpc::new(workspace),
+                sigo_workspace_replica::WorkspaceReplicaRpc::new(workspace, Arc::new(caller_agent)),
             ))
             .with_service(TerminalServiceServer::new(
                 sigo_terminal_streams::TerminalRpcService::new(

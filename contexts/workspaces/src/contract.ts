@@ -54,7 +54,6 @@ export {
   workspaceQueryInputSchema,
   workspaceQueryOutputSchema,
   workspaceSnapshotCollectionSchema,
-  workspaceSnapshotPhaseSchema,
   workspaceSyncContract,
   workspaceSyncEventSchema,
   workspaceSyncInputSchema,
@@ -69,7 +68,6 @@ export {
   type WorkspaceQueryInput,
   type WorkspaceQueryOutput,
   type WorkspaceSnapshotCollection,
-  type WorkspaceSnapshotPhase,
   type WorkspaceSyncContract,
   type WorkspaceSyncErrorCode,
   type WorkspaceSyncErrorMap,
@@ -143,6 +141,7 @@ export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort
 
 export { WORKSPACE_SYNC_CONTRACT_VERSION } from "./contract/sync-contract-version.ts";
 export type {
+  WorkspaceMutationMinimumRole,
   WorkspaceSyncContractPart,
   WorkspaceSyncMutationContract,
 } from "./contract/sync-contract-part.ts";

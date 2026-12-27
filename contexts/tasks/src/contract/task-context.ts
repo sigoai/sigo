@@ -7,7 +7,8 @@ import {
 import { z } from "zod";
 
 import { resolveTaskStatus, taskStatusRowSchema, type TaskStatusRow } from "../domain/statuses.ts";
-import { taskCommentSchema, taskIdSchema, taskRowSchema, type TaskRow } from "./tasks.ts";
+import { taskCommentThreadViewSchema } from "./task-comments.ts";
+import { taskIdSchema, taskRowSchema, type TaskRow } from "./tasks.ts";
 
 export const getTaskContextInputSchema: z.ZodType<{
   taskId?: string | undefined;
@@ -38,13 +39,13 @@ const taskContextContentTrustSchema: z.ZodLiteral<"untrusted"> = z
 export const taskContextSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   status: z.ZodNullable<typeof taskStatusRowSchema>;
-  comments: z.ZodArray<typeof taskCommentSchema>;
+  commentThreads: z.ZodArray<typeof taskCommentThreadViewSchema>;
   project: z.ZodNullable<typeof taskContextProjectSchema>;
   contentTrust: typeof taskContextContentTrustSchema;
 }> = z.strictObject({
   task: taskRowSchema,
   status: taskStatusRowSchema.nullable(),
-  comments: z.array(taskCommentSchema),
+  commentThreads: z.array(taskCommentThreadViewSchema),
   project: taskContextProjectSchema.nullable(),
   contentTrust: taskContextContentTrustSchema,
 });

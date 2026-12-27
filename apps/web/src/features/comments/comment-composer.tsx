@@ -1,4 +1,5 @@
 import { createCollabExtensions, markdownToProseMirrorJson } from "@sigo/collab/schema";
+import { MAX_TASK_COMMENT_LENGTH } from "@sigo/tasks/contract";
 import type { Editor } from "@tiptap/core";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
@@ -11,7 +12,7 @@ import { collabCodeHighlightPluginKey } from "../documents/collab-code-highlight
 import { DocumentSlashMenu } from "../documents/document-slash-menu.tsx";
 import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "../tasks/task-undo-stack.ts";
-import { commentMarkdown, MAX_COMMENT_LENGTH } from "./comment-text.ts";
+import { commentMarkdown } from "./comment-text.ts";
 
 export interface CommentComposerProps {
   /** Names the field, and stands in it while it is empty: `Add a comment`, `Leave a reply…`. */
@@ -62,13 +63,13 @@ export function CommentComposer({
   const held = useRef(value);
 
   const length = value.trim().length;
-  const excess = length - MAX_COMMENT_LENGTH;
+  const excess = length - MAX_TASK_COMMENT_LENGTH;
   const sendable = length > 0 && excess <= 0;
   const open = focused || length > 0;
 
   function submit() {
     const markdown = held.current.trim();
-    if (markdown.length === 0 || markdown.length > MAX_COMMENT_LENGTH) return;
+    if (markdown.length === 0 || markdown.length > MAX_TASK_COMMENT_LENGTH) return;
     onSubmit(markdown);
   }
 
@@ -200,7 +201,7 @@ export function CommentComposer({
       {slash.menuProps && <DocumentSlashMenu {...slash.menuProps} describeItems />}
       {excess > 0 ? (
         <p role="alert" id={problemId} className={PROBLEM_CLASS}>
-          {`Too long to post. A comment can have up to ${MAX_COMMENT_LENGTH.toLocaleString("en-US")} characters. `}
+          {`Too long to post. A comment can have up to ${MAX_TASK_COMMENT_LENGTH.toLocaleString("en-US")} characters. `}
           {/* Said once, not again with every key. */}
           <span aria-live="off">{`Remove ${excess.toLocaleString("en-US")}.`}</span>
         </p>

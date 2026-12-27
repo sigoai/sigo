@@ -226,7 +226,7 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
                 &"ws-pay".parse().unwrap(),
                 ReplicaMutation {
                     mutation_id: m3.parse().unwrap(),
-                    mutation_type: COMMENT_TASK_MUTATION.to_owned(),
+                    mutation_type: POST_TASK_COMMENT_MUTATION.to_owned(),
                     payload: json!({ "id": c1, "taskId": "task-1", "body": "Offline comment" }),
                 }
             )
@@ -241,8 +241,11 @@ async fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parit
         .unwrap()
         .unwrap();
     assert_eq!(viewed.task.title, "Updated offline title");
-    assert_eq!(viewed.comments.len(), 1);
-    assert_eq!(viewed.comments[0].body, "Offline comment");
+    assert_eq!(viewed.comment_threads.len(), 1);
+    assert_eq!(
+        viewed.comment_threads[0].comments[0].body.as_deref(),
+        Some("Offline comment")
+    );
 
     let queued_view = store
         .read_task_view(
@@ -892,6 +895,8 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
              DROP TABLE replica_contract;
              DROP TABLE IF EXISTS replica_snapshot_staging;
+             DROP INDEX replica_comment_threads_by_task;
+             DROP INDEX replica_comments_by_thread;
              DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
         )
         .unwrap();
@@ -1348,4 +1353,117 @@ async fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes()
         .unwrap();
     assert!(kept.contains("Edited before the update"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn synced_thread(id: &str, task_id: &str) -> ReplicaEntity {
+    parse_replica_entity(
+        TASK_COMMENT_THREADS_COLLECTION,
+        json!({ "id": id, "taskId": task_id, "resolution": null }),
+    )
+    .unwrap()
+    .unwrap()
+}
+
+fn synced_comment(id: &str, thread_id: &str, created_at: i64) -> ReplicaEntity {
+    parse_replica_entity(
+        TASK_COMMENTS_COLLECTION,
+        json!({
+            "id": id, "threadId": thread_id, "body": format!("Text of {id}"),
+            "authorId": "acct-bea", "authorName": "Bea", "via": "Codex",
+            "createdAt": created_at, "editedAt": null, "deletedAt": null
+        }),
+    )
+    .unwrap()
+    .unwrap()
+}
+
+/// A Guest reads the discussion of one Task, and adds to it offline: a reply to a synced thread, a
+/// thread of their own and a reply to that. Everything else stays closed to them.
+#[tokio::test]
+async fn a_guest_comments_offline_in_threads() {
+    let store = WorkspaceReplicaStore::open_in_memory(test_clock()).unwrap();
+    let scope = WorkspaceReplicaScope {
+        service: "http://127.0.0.1:4000".to_owned(),
+        account_id: acct("acct-gus"),
+        receipt_id: None,
+    };
+    let workspace_id = "ws-pay".parse().unwrap();
+    let workspace = sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Guest);
+    assert!(store.save_catalog(&scope, vec![workspace]).await.unwrap());
+    let mut entries = status_entities();
+    entries.extend([
+        sample_task_entity("task-1", 1, "Pay suppliers", "none"),
+        sample_task_entity("task-2", 2, "Another Task", "none"),
+        synced_thread("later", "task-1"),
+        synced_thread("first", "task-1"),
+        synced_thread("elsewhere", "task-2"),
+        synced_comment("later", "later", 20),
+        synced_comment("answer", "first", 12),
+        synced_comment("first", "first", 10),
+        synced_comment("elsewhere", "elsewhere", 1),
+    ]);
+    let metadata = WorkspaceSyncMetadata {
+        key: "PAY".to_owned(),
+        role: WorkspaceRole::Guest,
+    };
+    store
+        .apply_snapshot(&scope, &workspace_id, 1, entries, metadata)
+        .await
+        .unwrap();
+
+    let enqueue = async |mutation_type: &str, payload: serde_json::Value| {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: mutation_type.to_owned(),
+            payload,
+        };
+        validate_replica_mutation(&mutation).unwrap();
+        store
+            .enqueue(&scope, &workspace_id, mutation)
+            .await
+            .unwrap()
+    };
+    for payload in [
+        json!({ "id": "reply", "threadId": "first", "body": "Mine" }),
+        json!({ "id": "question", "taskId": "task-1", "body": "When?" }),
+        json!({ "id": "follow-up", "threadId": "question", "body": "Anyone?" }),
+    ] {
+        assert_eq!(
+            enqueue(POST_TASK_COMMENT_MUTATION, payload).await,
+            EnqueueResult::Ok
+        );
+    }
+    assert_eq!(
+        enqueue(
+            UPDATE_TASK_MUTATION,
+            json!({ "id": "task-1", "title": "Mine" })
+        )
+        .await,
+        EnqueueResult::Guest
+    );
+
+    let next = store.next_mutation(&scope).await.unwrap().expect("queued");
+    assert!(store.begin_attempt(&scope, &next).await.unwrap());
+
+    let view = store
+        .read_task_view(&scope, &workspace_id, Some(1), None)
+        .await
+        .unwrap()
+        .unwrap();
+    let ids: Vec<Vec<&str>> = view
+        .comment_threads
+        .iter()
+        .map(|view| view.comments.iter().map(|c| c.id.as_str()).collect())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            vec!["first", "answer", "reply"],
+            vec!["later"],
+            vec!["question", "follow-up"],
+        ]
+    );
+    let first = &view.comment_threads[0].comments[0];
+    assert_eq!(first.author_name.as_deref(), Some("Bea"));
+    assert_eq!(first.via.as_deref(), Some("Codex"));
 }

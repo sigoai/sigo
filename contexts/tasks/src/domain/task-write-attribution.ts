@@ -1,10 +1,12 @@
 import { z } from "zod";
 
+export const TASK_WRITE_VIA_LIMIT = 100;
 export const TASK_WRITE_REASON_LIMIT = 200;
 const lineBreak = /[\r\n\v\f\u0085\u2028\u2029]/u;
 
 export const taskWriteViaSchema: z.ZodString = z
   .string()
+  .max(TASK_WRITE_VIA_LIMIT)
   .refine((via) => via.trim().length > 0 && !lineBreak.test(via));
 
 export const taskWriteReasonSchema: z.ZodString = z

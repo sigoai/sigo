@@ -2,6 +2,7 @@ import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
+import { migrateTaskCommentThreads } from "./task-comment-thread-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import {
   taskLabelsSql,
@@ -402,5 +403,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    { version: 31, name: "thread_task_comments", sql: migrateTaskCommentThreads },
   ],
 };

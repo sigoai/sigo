@@ -51,7 +51,8 @@ export function syncChangeFor(
 
 export interface SyncSnapshotCollection {
   readonly collection: string;
-  readonly phase?: "open" | "closed" | undefined;
+  /** Sent after every other collection, because a first view does not need it. */
+  readonly deferred?: true | undefined;
   readonly items: unknown[];
 }
 
@@ -200,11 +201,8 @@ export function readRecordedMutation(
 export function sortSnapshotCollections(
   collections: readonly SyncSnapshotCollection[],
 ): SyncSnapshotCollection[] {
-  const open: SyncSnapshotCollection[] = [];
-  const closed: SyncSnapshotCollection[] = [];
-  for (const collection of collections) {
-    if (collection.phase === "closed") closed.push(collection);
-    else open.push(collection);
-  }
-  return [...open, ...closed];
+  return [
+    ...collections.filter(({ deferred }) => !deferred),
+    ...collections.filter(({ deferred }) => deferred),
+  ];
 }

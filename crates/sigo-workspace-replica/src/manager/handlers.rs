@@ -9,6 +9,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
+use crate::comments::POST_TASK_COMMENT_MUTATION;
 use crate::error::ReplicaError;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
 use crate::model::{
@@ -264,6 +265,8 @@ impl WorkspaceReplicaManager {
                 ReplicaError::usage("A Document title must contain 1 to 256 characters.")
             } else if mutation.mutation_type.starts_with("projects.") {
                 ReplicaError::usage("Check the Project name and metadata.")
+            } else if mutation.mutation_type == POST_TASK_COMMENT_MUTATION {
+                ReplicaError::usage("A comment must contain 1 to 65,536 characters.")
             } else {
                 ReplicaError::usage("Invalid Task fields. Check the supported values.")
             }
@@ -289,7 +292,9 @@ impl WorkspaceReplicaManager {
                 {
                     EnqueueResult::Ok => {}
                     EnqueueResult::Guest => {
-                        return Err(ReplicaError::usage("Guests can only view this Workspace."));
+                        return Err(ReplicaError::usage(
+                            "Guests can only view and comment in this Workspace.",
+                        ));
                     }
                     EnqueueResult::Unavailable => return Err(ReplicaError::unavailable_workspace()),
                     EnqueueResult::Conflict => {

@@ -1,8 +1,8 @@
+use crate::comments::TaskCommentThreadView;
 use crate::mutations::CacheInfo;
 use crate::projects::{ProjectProgress, WorkspaceProject};
 use crate::types::{
-    TaskComment, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
-    WorkspaceDocumentListItem,
+    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
 };
 use sigo_service_client::Workspace;
 
@@ -41,7 +41,7 @@ pub struct TaskViewSnapshot {
     pub workspace: Workspace,
     pub task: TaskRow,
     pub status: Option<TaskStatusRow>,
-    pub comments: Vec<TaskComment>,
+    pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,
     pub content_trust: String,
     pub cache: CacheInfo,

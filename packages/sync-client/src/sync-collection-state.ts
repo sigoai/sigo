@@ -7,6 +7,7 @@ import {
   type InternalOptimisticOp,
   type SyncWriter,
   type SyncCollectionEntry,
+  type SyncCollectionReload,
 } from "./sync-collections.ts";
 import { applyFieldPatch, matchesPatchConditions } from "./sync-patch.ts";
 import { readRowId, SyncRowError } from "./sync-row-error.ts";
@@ -30,6 +31,8 @@ export function createInternalCollection(
   let readyFlag = true;
   let cachedList: readonly Record<string, unknown>[] | null = null;
   let cancelBulkMirror: (() => void) | null = null;
+  /** Ids that changed since the current reload began. */
+  let changedSinceReload: Set<string> | null = null;
 
   function cancelPendingBulkMirror(): void {
     cancelBulkMirror?.();
@@ -259,6 +262,38 @@ export function createInternalCollection(
     return touchedIds;
   }
 
+  function beginReload(): SyncCollectionReload {
+    const changed = new Set<string>();
+    const stored = new Set<string>();
+    changedSinceReload = changed;
+    return {
+      add(items) {
+        if (changedSinceReload !== changed) return undefined;
+        let firstInvalid: SyncRowError | undefined;
+        const added: string[] = [];
+        for (const raw of items) {
+          const parsed = entry.parseEntry(raw);
+          if (!parsed.ok) {
+            firstInvalid ??= new SyncRowError(entry.name, readRowId(raw), parsed.error);
+            continue;
+          }
+          stored.add(parsed.id);
+          if (changed.has(parsed.id)) continue;
+          syncedRows.set(parsed.id, parsed.item);
+          added.push(parsed.id);
+        }
+        recomputeKeys(added);
+        return firstInvalid;
+      },
+      finish() {
+        if (changedSinceReload !== changed) return;
+        changedSinceReload = null;
+        for (const id of changed) stored.add(id);
+        pruneSyncedExcept(stored);
+      },
+    };
+  }
+
   function pruneSyncedExcept(keepIds: ReadonlySet<string>): void {
     const removed: string[] = [];
     for (const id of syncedRows.keys()) {
@@ -275,6 +310,7 @@ export function createInternalCollection(
   }
 
   function applySyncedChange(change: SyncChangeRecord): void {
+    changedSinceReload?.add(change.entityId);
     if (change.op === "delete") {
       syncedRows.delete(change.entityId);
       recomputeKeys([change.entityId]);
@@ -355,6 +391,7 @@ export function createInternalCollection(
     recomputeKeys,
     replaceAllSynced,
     upsertSyncedBatch,
+    beginReload,
     pruneSyncedExcept,
     applySyncedChange,
     applyOptimistic,

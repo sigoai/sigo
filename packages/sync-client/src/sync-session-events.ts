@@ -1,8 +1,60 @@
-import type { SyncEvent } from "./protocol.ts";
+import type { SyncEvent, SyncRole } from "./protocol.ts";
 import { isPlainRecord } from "./sync-collections.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 
 // Applies one server sync event to the replica: snapshot assembly, deltas, catch-up, and roster updates.
+
+function pruneSnapshotCollection(runtime: SyncSessionRuntime, name: string): void {
+  runtime.collectionsByName
+    .get(name)
+    ?.pruneSyncedExcept(runtime.snapshotSeenIds?.get(name) ?? new Set<string>());
+}
+
+/** Stores and announces the collections that a first view needs. */
+function finishPrimarySnapshot(runtime: SyncSessionRuntime): void {
+  const persisted: Record<string, readonly Record<string, unknown>[]> = {};
+  for (const name of runtime.collectionsByName.keys()) {
+    if (runtime.snapshotDeferred.includes(name)) continue;
+    pruneSnapshotCollection(runtime, name);
+    persisted[name] = runtime.snapshotBuffer?.get(name) ?? [];
+  }
+  runtime.seq = runtime.snapshotSeq;
+  const { storage, role, snapshotSeq: seq, snapshotKey: scopeKey } = runtime;
+  if (storage) {
+    void runtime.enqueueStorageWrite(async () => {
+      await storage.saveSnapshot({ seq, scopeKey, role, collections: persisted });
+      broadcastStoredSnapshot(runtime, seq, scopeKey, role);
+    });
+  }
+  runtime.notifySession();
+}
+
+function finishDeferredSnapshot(runtime: SyncSessionRuntime): void {
+  const known = runtime.snapshotDeferred.filter((name) => runtime.collectionsByName.has(name));
+  for (const name of known) pruneSnapshotCollection(runtime, name);
+  const { storage, role, snapshotSeq: seq, snapshotKey: scopeKey } = runtime;
+  if (storage) {
+    void runtime.enqueueStorageWrite(async () => {
+      await storage.finishDeferred(known);
+      broadcastStoredSnapshot(runtime, seq, scopeKey, role);
+    });
+  }
+}
+
+function broadcastStoredSnapshot(
+  runtime: SyncSessionRuntime,
+  seq: number,
+  scopeKey: string,
+  role: SyncRole | null,
+): void {
+  runtime.tabCoordinator?.broadcast({
+    type: "snapshot_applied",
+    senderId: runtime.tabCoordinator.tabId,
+    seq,
+    scopeKey,
+    role,
+  });
+}
 
 export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): void {
   switch (event.type) {
@@ -13,6 +65,7 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
         runtime.snapshotBuffer.set(name, []);
         runtime.snapshotSeenIds.set(name, new Set());
       }
+      runtime.snapshotDeferred = [];
       runtime.snapshotSeq = event.seq;
       runtime.snapshotKey = event.scopeKey ?? runtime.scopeKey;
       runtime.snapshotTotal = event.totalCount;
@@ -23,60 +76,53 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
     }
     case "snapshot_chunk": {
       if (!runtime.snapshotBuffer || !runtime.snapshotSeenIds) return;
-      let list = runtime.snapshotBuffer.get(event.collection);
-      if (!list) {
-        list = [];
-        runtime.snapshotBuffer.set(event.collection, list);
-      }
       let seen = runtime.snapshotSeenIds.get(event.collection);
       if (!seen) {
         seen = new Set();
         runtime.snapshotSeenIds.set(event.collection, seen);
       }
-      // Apply streamed chunks incrementally so open entities appear before closed entities finish!
-      const ids = runtime.collectionsByName.get(event.collection)?.upsertSyncedBatch(event.items);
-      for (const id of ids ?? []) seen.add(id);
+      const col = runtime.collectionsByName.get(event.collection);
+      for (const id of col?.upsertSyncedBatch(event.items) ?? []) seen.add(id);
+
+      if (runtime.snapshotDeferred.includes(event.collection)) {
+        const { storage } = runtime;
+        if (storage && col) {
+          const { collection, items } = event;
+          void runtime.enqueueStorageWrite(() => storage.saveDeferredChunk({ collection, items }));
+        }
+        return;
+      }
+      let list = runtime.snapshotBuffer.get(event.collection);
+      if (!list) {
+        list = [];
+        runtime.snapshotBuffer.set(event.collection, list);
+      }
       for (const item of event.items) if (isPlainRecord(item)) list.push(item);
       runtime.snapshotLoaded += event.items.length;
       runtime.options.onProgress?.({
         loaded: runtime.snapshotLoaded,
         total: runtime.snapshotTotal,
-        ...(event.phase !== undefined && { phase: event.phase }),
+      });
+      return;
+    }
+    case "snapshot_deferred": {
+      if (!runtime.snapshotBuffer) return;
+      runtime.snapshotDeferred = event.collections;
+      finishPrimarySnapshot(runtime);
+      // Until the rest has arrived, a new connection has to ask for the whole snapshot again.
+      runtime.needsCollectionSnapshot = true;
+      void runtime.storageQueue.then(() => {
+        runtime.resolveReady();
       });
       return;
     }
     case "snapshot_end": {
       if (!runtime.snapshotBuffer || !runtime.snapshotSeenIds) return;
-      const persisted: Record<string, readonly Record<string, unknown>[]> = {};
-      for (const [name, col] of runtime.collectionsByName) {
-        const seen = runtime.snapshotSeenIds.get(name) ?? new Set<string>();
-        col.pruneSyncedExcept(seen);
-        persisted[name] = runtime.snapshotBuffer.get(name) ?? [];
-      }
-      runtime.seq = event.seq;
+      if (runtime.snapshotDeferred.length > 0) finishDeferredSnapshot(runtime);
+      else finishPrimarySnapshot(runtime);
       runtime.needsCollectionSnapshot = false;
-      const finishedSeq = runtime.snapshotSeq;
-      const finishedKey = runtime.snapshotKey;
       runtime.snapshotBuffer = null;
       runtime.snapshotSeenIds = null;
-      const { storage, role } = runtime;
-      if (storage) {
-        void runtime.enqueueStorageWrite(async () => {
-          await storage.saveSnapshot({
-            seq: finishedSeq,
-            scopeKey: finishedKey,
-            role,
-            collections: persisted,
-          });
-          runtime.tabCoordinator?.broadcast({
-            type: "snapshot_applied",
-            senderId: runtime.tabCoordinator.tabId,
-            seq: finishedSeq,
-            scopeKey: finishedKey,
-            role,
-          });
-        });
-      }
       runtime.notifySession();
       return;
     }

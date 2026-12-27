@@ -451,7 +451,7 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
       const denied = call(guestEnv, ...args);
       expect(denied.code, denied.output).toBe(2);
       expect(JSON.parse(denied.stdout)).toMatchObject({
-        error: { message: "Guests can only view this Workspace." },
+        error: { message: "Guests can only view and comment in this Workspace." },
       });
     }
   } finally {

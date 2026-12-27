@@ -79,6 +79,8 @@ export interface SyncSessionRuntime {
 
   snapshotBuffer: Map<string, Record<string, unknown>[]> | null;
   snapshotSeenIds: Map<string, Set<string>> | null;
+  /** Collections that the rest of the snapshot holds, once a first view has what it needs. */
+  snapshotDeferred: readonly string[];
   snapshotSeq: number;
   snapshotKey: string;
   snapshotTotal: number;
@@ -166,6 +168,7 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     drainRequested: false,
     snapshotBuffer: null,
     snapshotSeenIds: null,
+    snapshotDeferred: [],
     snapshotSeq: 0,
     snapshotKey: "",
     snapshotTotal: 0,

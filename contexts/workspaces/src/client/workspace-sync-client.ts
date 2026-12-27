@@ -89,6 +89,9 @@ export function openWorkspaceSyncSession(
           role: normalizeRole(role),
         });
       },
+      readDeferred: () => storage.readDeferred(),
+      saveDeferredChunk: (input) => storage.saveDeferredChunk(input),
+      finishDeferred: (collections) => storage.finishDeferred(collections),
       saveDelta: (input) => storage.saveDelta(input),
       clear: () => storage.clear(),
     },

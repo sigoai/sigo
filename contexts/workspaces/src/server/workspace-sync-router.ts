@@ -51,6 +51,33 @@ function mapStoreError(
   throw error;
 }
 
+/** Rows up to this many characters share one frame, so long bodies stay far below the socket limit. */
+const CHUNK_TEXT_LIMIT = 512 * 1_024;
+
+/** Counts the text of a row without serializing it a second time. */
+function rowTextLength(row: unknown): number {
+  if (typeof row !== "object" || row === null) return 0;
+  let length = 0;
+  for (const value of Object.values(row)) if (typeof value === "string") length += value.length;
+  return length;
+}
+
+function* chunkRows(rows: readonly unknown[], chunkSize: number): Generator<unknown[]> {
+  let chunk: unknown[] = [];
+  let text = 0;
+  for (const row of rows) {
+    const length = rowTextLength(row);
+    if (chunk.length > 0 && (chunk.length >= chunkSize || text + length > CHUNK_TEXT_LIMIT)) {
+      yield chunk;
+      chunk = [];
+      text = 0;
+    }
+    chunk.push(row);
+    text += length;
+  }
+  if (chunk.length > 0) yield chunk;
+}
+
 /** Converts an initial `pull()` result into the ordered stream of `WorkspaceSyncEvent` frames. */
 export function buildInitialSyncEvents(
   initial: WorkspacePullOutput,
@@ -58,26 +85,26 @@ export function buildInitialSyncEvents(
 ): WorkspaceSyncEvent[] {
   const events: WorkspaceSyncEvent[] = [];
   if (initial.mode === "snapshot") {
-    const orderedCollections = [
-      ...initial.collections.filter((col) => col.phase !== "closed"),
-      ...initial.collections.filter((col) => col.phase === "closed"),
-    ];
-    const totalCount = orderedCollections.reduce((sum, col) => sum + col.items.length, 0);
+    const primary = initial.collections.filter(({ deferred }) => !deferred);
+    const deferred = initial.collections.filter((collection) => collection.deferred);
+    const pushChunks = (collections: typeof initial.collections) => {
+      for (const { collection, items } of collections)
+        for (const chunk of chunkRows(items, chunkSize))
+          events.push({ type: "snapshot_chunk", collection, items: chunk });
+    };
     events.push({
       type: "snapshot_start",
       seq: initial.seq,
       workspaceKey: initial.workspaceKey,
-      totalCount,
+      totalCount: primary.reduce((sum, { items }) => sum + items.length, 0),
     });
-    for (const col of orderedCollections) {
-      for (let offset = 0; offset < col.items.length; offset += chunkSize) {
-        events.push({
-          type: "snapshot_chunk",
-          collection: col.collection,
-          ...(col.phase !== undefined && { phase: col.phase }),
-          items: col.items.slice(offset, offset + chunkSize),
-        });
-      }
+    pushChunks(primary);
+    if (deferred.length > 0) {
+      events.push({
+        type: "snapshot_deferred",
+        collections: deferred.map(({ collection }) => collection),
+      });
+      pushChunks(deferred);
     }
     events.push({ type: "snapshot_end", seq: initial.seq });
   } else {

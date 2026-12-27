@@ -4,21 +4,19 @@ use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
-use sigo_service_client::WorkspaceRole;
 use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 
 use super::helpers::{
-    parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comments,
+    parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comment_threads,
     read_task_statuses, read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use super::projects::read_projected_project_rows;
+use crate::comments::optimistic_task_comment_threads;
 use crate::model::{ReadContentError, TaskListSnapshot, TaskViewSnapshot};
 use crate::mutations::{CacheInfo, OutboxEntry, TaskFilters};
-use crate::optimistic::{
-    effective_task_project_id, optimistic_task_comments, optimistic_task_rows, select_task_rows,
-};
+use crate::optimistic::{effective_task_project_id, optimistic_task_rows, select_task_rows};
 use crate::projects::WorkspaceProject;
 use crate::store::WorkspaceReplicaStore;
 use crate::types::{
@@ -55,11 +53,7 @@ impl WorkspaceReplicaStore {
                     synced_at: UnixMs(synced_at),
                     age_ms: (now_ms - synced_at).max(0),
                 };
-                let overlay = if workspace.role == WorkspaceRole::Guest {
-                    Vec::new()
-                } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
-                };
+                let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
                 let projected = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
@@ -119,11 +113,7 @@ impl WorkspaceReplicaStore {
                     synced_at: UnixMs(synced_at),
                     age_ms: (now_ms - synced_at).max(0),
                 };
-                let overlay = if workspace.role == WorkspaceRole::Guest {
-                    Vec::new()
-                } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
-                };
+                let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
 
                 let base_raw: Option<String> = if let Some(ref id) = task_id {
@@ -254,16 +244,19 @@ impl WorkspaceReplicaStore {
                     None => None,
                 };
 
-                let base_comments = read_task_comments(conn, &scope_id, &workspace_id, &task.id)?;
-                let comments =
-                    optimistic_task_comments(base_comments, &overlay, &task.id, &account_id);
+                let comment_threads = optimistic_task_comment_threads(
+                    read_task_comment_threads(conn, &scope_id, &workspace_id, &task.id)?,
+                    &overlay,
+                    &task.id,
+                    &account_id,
+                );
                 let status = resolve_task_status(&task.status_id, &statuses).cloned();
 
                 Ok(Ok(TaskViewSnapshot {
                     workspace,
                     task,
                     status,
-                    comments,
+                    comment_threads,
                     project,
                     content_trust: "untrusted".to_owned(),
                     cache,

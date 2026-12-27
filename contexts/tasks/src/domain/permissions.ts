@@ -8,7 +8,7 @@ export const TASK_RESTORE_WINDOW_DAYS = 30;
 /** Soft-deleted Task restore window in milliseconds (30 days). */
 export const TASK_RESTORE_WINDOW_MS: number = TASK_RESTORE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-/** Owner and Member may create, edit, and delete Tasks; Guests are strictly read-only. */
+/** Owner and Member may create, edit, and delete Tasks; Guests may only comment (ADR-0112). */
 export function canMutateTasks(role: WorkspaceRole): boolean {
   return role === "owner" || role === "member";
 }

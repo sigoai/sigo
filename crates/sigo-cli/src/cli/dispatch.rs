@@ -299,9 +299,20 @@ impl TaskCommand {
             TaskCommand::Comment {
                 task: selector,
                 text,
+                thread,
                 workspace,
                 no_wait,
-            } => task::run_comment(selector, text, workspace.as_deref(), no_wait, output).await,
+            } => {
+                task::run_comment(
+                    selector,
+                    text,
+                    thread.as_deref(),
+                    workspace.as_deref(),
+                    no_wait,
+                    output,
+                )
+                .await
+            }
         }
     }
 }

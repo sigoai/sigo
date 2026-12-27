@@ -19,7 +19,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::error::{ServiceError, ServiceResult};
 pub use crate::sync_contract::{
-    WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
+    WORKSPACE_GUEST_MUTATIONS, WORKSPACE_SYNC_CONTRACT_HEADER, WORKSPACE_SYNC_CONTRACT_VERSION,
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
 };
 use crate::{ServiceClient, connect_websocket};
@@ -43,6 +43,13 @@ pub enum WorkspaceRole {
     Owner,
     Member,
     Guest,
+}
+
+impl WorkspaceRole {
+    /// Whether this role may send `mutation_type`, as the sync contract declares it (ADR-0112).
+    pub fn may_send(self, mutation_type: &str) -> bool {
+        self != Self::Guest || WORKSPACE_GUEST_MUTATIONS.contains(&mutation_type)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

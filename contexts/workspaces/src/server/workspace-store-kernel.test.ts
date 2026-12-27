@@ -545,7 +545,7 @@ describe("WorkspaceStoreKernel", () => {
     }
   });
 
-  it("cleans up expired mutation idempotency records (7d) and change log rows (30d) via periodic alarms and falls back to open-before-closed snapshots", async () => {
+  it("cleans up expired mutation idempotency records (7d) and change log rows (30d) via periodic alarms and falls back to snapshots with deferred collections last", async () => {
     const store = openNodeSqliteStore(":memory:");
     try {
       let currentTime = 1_700_000_000_000;
@@ -619,8 +619,8 @@ describe("WorkspaceStoreKernel", () => {
               closed: false,
             }));
           return [
-            { collection: "phased", phase: "closed", items: closedItems },
-            { collection: "phased", phase: "open", items: openItems },
+            { collection: "phased_closed", deferred: true, items: closedItems },
+            { collection: "phased", items: openItems },
           ];
         },
       };
@@ -713,21 +713,36 @@ describe("WorkspaceStoreKernel", () => {
       expect(store.all("SELECT seq FROM ws_changes")).toEqual([]);
       expect(scheduledAlarm).toBeNull();
 
-      // Pull with stale cursor seq=1 now returns snapshot with open items strictly before closed items.
+      // A stale cursor seq=1 now gets a snapshot that ends with what a first view does not need.
       const snapshotPull = await kernel.pull({ accountId: "owner-1", sinceSeq: 1 });
       expect(snapshotPull.mode).toBe("snapshot");
       const events = buildInitialSyncEvents(snapshotPull, 1);
-      const chunks = events.filter((ev) => ev.type === "snapshot_chunk");
-      expect(
-        chunks.map((c) => ({ phase: c.phase, ids: c.items.map((i) => (i as { id: string }).id) })),
-      ).toEqual([
-        { phase: "open", ids: ["o-1"] },
-        { phase: "open", ids: ["o-2"] },
-        { phase: "closed", ids: ["c-1"] },
+      expect(events).toMatchObject([
+        { type: "snapshot_start", totalCount: 2 },
+        { type: "snapshot_chunk", collection: "phased", items: [{ id: "o-1" }] },
+        { type: "snapshot_chunk", collection: "phased", items: [{ id: "o-2" }] },
+        { type: "snapshot_deferred", collections: ["phased_closed"] },
+        { type: "snapshot_chunk", collection: "phased_closed", items: [{ id: "c-1" }] },
+        { type: "snapshot_end" },
+        { type: "caught_up" },
       ]);
     } finally {
       store.close();
     }
+  });
+
+  it("splits long rows over several frames, so none comes near the socket limit", () => {
+    const items = Array.from({ length: 40 }, (_, id) => ({ id, body: "x".repeat(65_536) }));
+    const events = buildInitialSyncEvents({
+      mode: "snapshot",
+      seq: 1,
+      workspaceKey: "WS",
+      role: "owner",
+      collections: [{ collection: "comments", items }],
+    });
+    const chunks = events.filter((event) => event.type === "snapshot_chunk");
+    expect(chunks.flatMap((chunk) => chunk.items)).toEqual(items);
+    for (const chunk of chunks) expect(JSON.stringify(chunk).length).toBeLessThan(1_000_000);
   });
 
   it("delegates entity body state reads and markdown snapshot broadcasts through optional bodyAdapters", async () => {

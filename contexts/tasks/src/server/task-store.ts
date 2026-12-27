@@ -5,7 +5,6 @@ import {
 } from "@sigo/workspaces/server";
 
 import {
-  COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
@@ -23,7 +22,6 @@ import {
   SEARCH_TASK_LABELS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
-  TASK_COMMENTS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
@@ -39,7 +37,6 @@ import {
   DELETE_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_DELETE_MUTATION,
   formatOwnerClearedNote,
-  taskCommentSchema,
   taskCompletionSchema,
   updateTaskInputSchema,
   type TaskLabelChanges,
@@ -49,6 +46,11 @@ import {
 } from "../contract.ts";
 import { MOVE_TASK_BOARD_MUTATION } from "../contract/task-board-move.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
+import {
+  POST_TASK_COMMENT_MUTATION,
+  TASK_COMMENTS_COLLECTION,
+  TASK_COMMENT_THREADS_COLLECTION,
+} from "../contract/task-comments.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
@@ -73,6 +75,11 @@ import {
   UPDATE_TASK_VIEW_MUTATION,
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
+import {
+  handlePostTaskComment,
+  readTaskCommentThreads,
+  readTaskComments,
+} from "./task-comment-store.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -102,7 +109,7 @@ import {
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCreateTask } from "./task-store-create.ts";
-import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
+import { handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleTaskBoardMove, handleTaskManualOrder } from "./task-store-manual-order.ts";
@@ -211,12 +218,18 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
-        [COMMENT_TASK_MUTATION]: handleCommentTask,
+        [POST_TASK_COMMENT_MUTATION]: handlePostTaskComment,
         [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,
         [RESTORE_TASK_VIEW_MUTATION]: handleRestoreTaskView,
-      }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
+      }).map(([type, handler]) => [
+        type,
+        {
+          minimumRole: TASKS_SYNC_CONTRACT.mutations[type]?.minimumRole ?? "member",
+          handler: withTaskWriteAttribution(handler),
+        },
+      ]),
     ),
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
@@ -310,13 +323,13 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
               WHERE ${taskCompletionEventPredicate}`)
             .map((raw) => taskCompletionSchema.parse(raw)),
         },
+        // The Task list is ready before the comments arrive (ADR-0112).
         {
-          collection: TASK_COMMENTS_COLLECTION,
-          items: tx
-            .all(`SELECT id, task_id AS taskId, body, author_id AS authorId, created_at AS createdAt
-            FROM task_comments ORDER BY created_at, id`)
-            .map((raw) => taskCommentSchema.parse(raw)),
+          collection: TASK_COMMENT_THREADS_COLLECTION,
+          deferred: true,
+          items: readTaskCommentThreads(tx),
         },
+        { collection: TASK_COMMENTS_COLLECTION, deferred: true, items: readTaskComments(tx) },
       ];
     },
     hooks: {

@@ -9,7 +9,7 @@ use sigo_protocol::workspaces::v1::{
     SelectWorkspaceRequest, TaskListFilters, WorkspaceEntry,
 };
 use sigo_workspace_replica::{
-    TaskListRow, cache_from_proto, comment_from_proto, document_from_proto,
+    TaskListRow, cache_from_proto, comment_thread_from_proto, document_from_proto,
     document_list_item_from_proto, project_context_from_proto, project_from_proto,
     project_progress_from_proto, status_from_proto, task_from_proto, workspace_from_proto,
 };
@@ -144,10 +144,10 @@ pub(super) async fn call_daemon_replica(
                     .map(status_from_proto)
                     .transpose()
                     .map_err(|err| invalid_replica_id(&err))?,
-                comments: resp
-                    .comments
+                comment_threads: resp
+                    .comment_threads
                     .into_iter()
-                    .map(comment_from_proto)
+                    .map(comment_thread_from_proto)
                     .collect::<Result<_, _>>()
                     .map_err(|err| invalid_replica_id(&err))?,
                 project: resp

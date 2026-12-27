@@ -1,3 +1,4 @@
+import type { SyncStoragePort } from "./sync-client-types.ts";
 import type { PersistedOutboxEntry } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
@@ -47,14 +48,52 @@ async function rejectOutdatedMutations(
   return current;
 }
 
+/** Lets the first view paint before the main thread takes more work. */
+function whenIdle(): Promise<void> {
+  const requestIdle: unknown = Reflect.get(globalThis, "requestIdleCallback");
+  return new Promise((resolve) => {
+    if (typeof requestIdle !== "function") setTimeout(resolve, 0);
+    else Reflect.apply(requestIdle, globalThis, [() => resolve(), { timeout: 100 }]);
+  });
+}
+
+/** Loads the collections that the first view did not wait for. */
+async function hydrateDeferred(
+  runtime: SyncSessionRuntime,
+  storage: SyncStoragePort,
+  names: readonly string[],
+): Promise<void> {
+  const reloads = new Map(
+    names.map((name) => [name, runtime.collectionsByName.get(name)?.beginReload()]),
+  );
+  let invalid: SyncRowError | undefined;
+  try {
+    await whenIdle();
+    for await (const { collection, items } of storage.readDeferred()) {
+      if (runtime.closed || runtime.revoked) return;
+      invalid = reloads.get(collection)?.add(items) ?? invalid;
+    }
+    for (const reload of reloads.values()) reload?.finish();
+  } catch (error) {
+    if (error instanceof SyncRowError) invalid = error;
+    // Otherwise the store became unreadable. Either way the Service has the rows.
+    runtime.needsCollectionSnapshot = true;
+  }
+  if (!invalid) return;
+  runtime.needsCollectionSnapshot = true;
+  runtime.reportProtocolError(invalid, "replica");
+}
+
 export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<void> {
   const { storage, options } = runtime;
+  let deferred: readonly string[] = [];
   if (storage) {
     try {
       const cached = await storage.loadInitialState();
       if (cached && !runtime.closed && !runtime.revoked) {
         const invalidRows = [...(cached.invalidRows ?? [])];
         runtime.seq = cached.seq;
+        deferred = cached.deferredCollections ?? [];
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
         runtime.needsCollectionSnapshot = options.collections.some(
           ({ name }) => !cachedNames.has(name),
@@ -90,6 +129,9 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
   }
   runtime.notifySession();
   runtime.resolveLocalReady();
+  if (storage && deferred.length > 0 && !runtime.closed && !runtime.revoked) {
+    await hydrateDeferred(runtime, storage, deferred);
+  }
 }
 
 export async function handleRevoked(

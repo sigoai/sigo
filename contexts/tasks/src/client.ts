@@ -1,5 +1,7 @@
 export {
   TASK_SYNC_COLLECTIONS,
+  taskCommentThreadsCollectionDescriptor,
+  taskCommentsCollectionDescriptor,
   taskCompletionsCollectionDescriptor,
   taskLabelsCollectionDescriptor,
   taskLabelGroupsCollectionDescriptor,

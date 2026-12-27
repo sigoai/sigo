@@ -25,11 +25,11 @@ use sigo_service_client::{
 };
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
-    CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_STATUSES_COLLECTION,
-    TASKS_COLLECTION, TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow,
-    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject,
-    effective_task_project_id, matching_workspace_projects, resolve_task_status, select_task_rows,
-    sort_workspace_projects, task_project_progress,
+    CacheInfo, POST_TASK_COMMENT_MUTATION, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskFilters, TaskListRow,
+    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
+    WorkspaceProject, effective_task_project_id, matching_workspace_projects, resolve_task_status,
+    select_task_rows, sort_workspace_projects, task_project_progress,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
@@ -88,7 +88,7 @@ pub struct TaskViewData {
     pub workspace: Workspace,
     pub task: TaskRow,
     pub status: Option<TaskStatusRow>,
-    pub comments: Vec<TaskComment>,
+    pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,
     pub content_trust: String,
     pub cache: Option<CacheInfo>,
@@ -217,7 +217,7 @@ pub fn sanitize_display(text: &str) -> String {
 
 pub fn workspace_role_text(entry: &Workspace) -> &'static str {
     match entry.role {
-        WorkspaceRole::Guest => "Guest (can view only)",
+        WorkspaceRole::Guest => "Guest (can view and comment)",
         WorkspaceRole::Owner => "Owner",
         WorkspaceRole::Member => "Member",
     }

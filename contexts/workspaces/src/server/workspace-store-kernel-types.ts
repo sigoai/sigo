@@ -2,7 +2,10 @@ import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/s
 import type { SyncStore, SyncStoredChange } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
-import type { WorkspaceSyncContractPart } from "../contract/sync-contract-part.ts";
+import type {
+  WorkspaceMutationMinimumRole,
+  WorkspaceSyncContractPart,
+} from "../contract/sync-contract-part.ts";
 import type {
   WorkspaceChangeOp,
   WorkspaceChangeRecord,
@@ -110,11 +113,7 @@ export interface WorkspaceMutationContext {
 
 export type WorkspaceMutationHandler = (ctx: WorkspaceMutationContext, payload: unknown) => unknown;
 
-/**
- * The lowest role that may send a mutation (ADR-0112). `owner` is not one: what only an Owner may do
- * depends on the row, so the handler decides it from `actorRole`.
- */
-export type WorkspaceMutationMinimumRole = Exclude<WorkspaceRole, "owner">;
+export type { WorkspaceMutationMinimumRole };
 
 export interface WorkspaceMutationDeclaration {
   readonly minimumRole: WorkspaceMutationMinimumRole;

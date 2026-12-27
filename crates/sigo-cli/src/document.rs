@@ -427,7 +427,7 @@ pub async fn run_create(
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            "Guests can only view and comment in this Workspace.",
             "sigo document list",
         ));
     }
@@ -629,7 +629,7 @@ pub async fn run_edit(
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "Guests can only view this Workspace.",
+            "Guests can only view and comment in this Workspace.",
             "sigo document list",
         ));
     }

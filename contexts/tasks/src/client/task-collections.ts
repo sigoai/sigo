@@ -20,6 +20,15 @@ import {
   type TaskStatusRow,
 } from "../contract.ts";
 import {
+  TASK_COMMENTS_COLLECTION,
+  TASK_COMMENT_THREADS_COLLECTION,
+  isTaskComment,
+  taskCommentSchema,
+  taskCommentThreadSchema,
+  type TaskComment,
+  type TaskCommentThread,
+} from "../contract/task-comments.ts";
+import {
   TASK_LABEL_GROUPS_COLLECTION,
   taskLabelGroupRowSchema,
   type TaskLabelGroupRow,
@@ -187,6 +196,21 @@ export const taskViewsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<Ta
     getKey: (view) => view.id,
   });
 
+export const taskCommentThreadsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskCommentThread> =
+  defineWorkspaceCollection({
+    name: TASK_COMMENT_THREADS_COLLECTION,
+    schema: taskCommentThreadSchema,
+    getKey: (thread) => thread.id,
+  });
+
+export const taskCommentsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskComment> =
+  defineWorkspaceCollection({
+    name: TASK_COMMENTS_COLLECTION,
+    schema: taskCommentSchema,
+    getKey: (comment) => comment.id,
+    fastParse: (raw) => (isTaskComment(raw) ? raw : undefined),
+  });
+
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */
 export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskStatusesCollectionDescriptor,
@@ -195,4 +219,6 @@ export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskLabelsCollectionDescriptor,
   taskLabelGroupsCollectionDescriptor,
   taskViewsCollectionDescriptor,
+  taskCommentThreadsCollectionDescriptor,
+  taskCommentsCollectionDescriptor,
 ];

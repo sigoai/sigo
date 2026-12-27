@@ -1526,7 +1526,7 @@
             }
           ]
         },
-        "comments": {
+        "commentThreads": {
           "type": "array",
           "items": {
             "type": "object",
@@ -1541,23 +1541,148 @@
                 "minLength": 1,
                 "maxLength": 64
               },
-              "body": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 4000
+              "resolution": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "resolvedBy": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "resolvedByName": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "resolvedAt": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "conclusionId": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["resolvedBy", "resolvedByName", "resolvedAt", "conclusionId"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              "authorId": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 128
-              },
-              "createdAt": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
+              "comments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "threadId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "body": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "authorId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "authorName": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "via": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "editedAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "deletedAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "threadId",
+                    "body",
+                    "authorId",
+                    "authorName",
+                    "via",
+                    "createdAt",
+                    "editedAt",
+                    "deletedAt"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
-            "required": ["id", "taskId", "body", "authorId", "createdAt"],
+            "required": ["id", "taskId", "resolution", "comments"],
             "additionalProperties": false
           }
         },
@@ -1828,28 +1953,87 @@
               "minLength": 1,
               "maxLength": 64
             },
-            "taskId": {
+            "threadId": {
               "type": "string",
               "minLength": 1,
               "maxLength": 64
             },
             "body": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4000
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "authorId": {
               "type": "string",
               "minLength": 1,
               "maxLength": 128
             },
+            "authorName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "via": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "editedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deletedAt": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
-          "required": ["id", "taskId", "body", "authorId", "createdAt"],
+          "required": [
+            "id",
+            "threadId",
+            "body",
+            "authorId",
+            "authorName",
+            "via",
+            "createdAt",
+            "editedAt",
+            "deletedAt"
+          ],
           "additionalProperties": false
         }
       },

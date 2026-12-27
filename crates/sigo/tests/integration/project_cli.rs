@@ -691,7 +691,7 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
     let guest_err: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(
         guest_err["error"]["message"],
-        "Guests can only view this Workspace."
+        "Guests can only view and comment in this Workspace."
     );
 
     let _ = fs::remove_dir_all(&root);

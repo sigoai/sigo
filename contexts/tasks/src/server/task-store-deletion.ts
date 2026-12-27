@@ -1,16 +1,13 @@
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
 
 import {
-  TASK_COMMENTS_COLLECTION,
   TASKS_COLLECTION,
   canRestoreTask,
-  commentTaskInputSchema,
   deleteTaskInputSchema,
   restoreTaskInputSchema,
   taskRestoreDeadline,
   type DeleteTaskResult,
   type RestoreTaskResult,
-  type TaskComment,
 } from "../contract.ts";
 import { invalidateTaskLabelWrites } from "./task-label-writes.ts";
 import {
@@ -244,34 +241,4 @@ export function handleRestoreTask(
   }
 
   return { task: restoredRoot, ...(recovery && { recovery }) };
-}
-
-export function handleCommentTask(
-  ctx: WorkspaceMutationContext,
-  rawPayload: unknown,
-): { comment: TaskComment } {
-  const parsed = commentTaskInputSchema.safeParse(rawPayload);
-  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task comment.");
-  const task = readStoredTask(ctx.tx, parsed.data.taskId);
-  if (!task) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
-  if (task.deleted_at !== null) throw buildDeletedTaskConflictError(task, ctx.workspaceKey);
-  const comment: TaskComment = { ...parsed.data, authorId: ctx.actorAccountId, createdAt: ctx.now };
-  if (ctx.tx.get("SELECT id FROM task_comments WHERE id = ?", comment.id)) {
-    throw new WorkspaceStoreError("CONFLICT", "Task comment already exists.");
-  }
-  ctx.tx.run(
-    "INSERT INTO task_comments (id, task_id, body, author_id, created_at) VALUES (?, ?, ?, ?, ?)",
-    comment.id,
-    comment.taskId,
-    comment.body,
-    comment.authorId,
-    comment.createdAt,
-  );
-  ctx.emitChange({
-    collection: TASK_COMMENTS_COLLECTION,
-    op: "upsert",
-    entityId: comment.id,
-    payload: comment,
-  });
-  return { comment };
 }

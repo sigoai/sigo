@@ -1,5 +1,4 @@
 use rusqlite::{OptionalExtension, params};
-use sigo_service_client::WorkspaceRole;
 use sigo_store::StoreError;
 use sigo_types::id::DocumentId;
 use sigo_types::id::WorkspaceId;
@@ -43,11 +42,7 @@ impl WorkspaceReplicaStore {
                     synced_at: UnixMs(synced_at),
                     age_ms: (now_ms - synced_at).max(0),
                 };
-                let overlay = if workspace.role == WorkspaceRole::Guest {
-                    Vec::new()
-                } else {
-                    read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
-                };
+                let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let queued = queued_documents(&overlay, workspace.role);
                 let mut documents: HashMap<DocumentId, WorkspaceDocumentListItem> = HashMap::new();
                 for item in queued.into_values() {
@@ -132,11 +127,7 @@ impl WorkspaceReplicaStore {
                             .with_defaults(),
                     )
                 } else {
-                    let overlay = if workspace.role == WorkspaceRole::Guest {
-                        Vec::new()
-                    } else {
-                        read_mutation_overlay(conn, &scope_id, &workspace_id, seq)?
-                    };
+                    let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                     queued_documents(&overlay, workspace.role).remove(&document_id)
                 };
                 let Some(meta) = meta else {

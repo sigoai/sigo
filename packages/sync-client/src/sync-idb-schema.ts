@@ -14,18 +14,36 @@ export const BY_COLLECTION_INDEX = "byCollection";
 export const META_STATE_KEY = "state";
 export const META_LEADER_KEY = "leader";
 export const META_SNAPSHOT_KEY = "snapshot";
+/** Prefix of the records that hold one chunk each of the collections a first view does not need. */
+export const META_DEFERRED_PREFIX = "deferred:";
+
+/** The deferred collections of the stored snapshot. Absent until all of their chunks are stored. */
+export const storedDeferredSchema: z.ZodObject<{
+  collections: z.ZodArray<z.ZodString>;
+  chunks: z.ZodNumber;
+}> = z.object({
+  collections: z.array(z.string().min(1)),
+  chunks: z.number().int().min(0),
+});
+
+export const storedDeferredChunkSchema: z.ZodObject<{
+  collection: z.ZodString;
+  items: z.ZodArray<z.ZodUnknown>;
+}> = z.object({ collection: z.string().min(1), items: z.array(z.unknown()) });
 
 export const storedMetaStateSchema: z.ZodObject<{
   key: z.ZodLiteral<"state">;
   scopeKey: z.ZodString;
   seq: z.ZodNumber;
   role: z.ZodOptional<z.ZodNullable<typeof syncRoleSchema>>;
+  deferred: z.ZodOptional<typeof storedDeferredSchema>;
   updatedAt: z.ZodNumber;
 }> = z.object({
   key: z.literal(META_STATE_KEY),
   scopeKey: z.string(),
   seq: z.number().int().min(0),
   role: syncRoleSchema.nullable().optional(),
+  deferred: storedDeferredSchema.optional(),
   updatedAt: z.number().int(),
 });
 

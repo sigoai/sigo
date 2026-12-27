@@ -455,7 +455,7 @@ describe("batch creation", () => {
       reason: "added a sub-task",
     },
     {
-      type: "tasks.comment",
+      type: "tasks.postComment",
       payload: { id: "new-comment", taskId: "a", body: "Keep this" },
       reason: "added a comment",
     },

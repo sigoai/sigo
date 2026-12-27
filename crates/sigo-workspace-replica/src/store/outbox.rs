@@ -1,7 +1,7 @@
 use crate::types::WorkspaceScopeKey;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
-use sigo_service_client::{WORKSPACE_SYNC_CONTRACT_VERSION, WorkspaceRole};
+use sigo_service_client::{WORKSPACE_SYNC_CONTRACT_VERSION, Workspace};
 use sigo_store::StoreError;
 use sigo_types::id::{ReceiptId, WorkspaceId, WorkspaceMutationId};
 
@@ -31,7 +31,7 @@ impl WorkspaceReplicaStore {
                 let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
                     return Ok(EnqueueResult::Unavailable);
                 };
-                if workspace.role == WorkspaceRole::Guest {
+                if !workspace.role.may_send(&mutation.mutation_type) {
                     return Ok(EnqueueResult::Guest);
                 }
                 prune_mutations_tx(&tx, &scope_id, now_ms)?;
@@ -128,6 +128,7 @@ impl WorkspaceReplicaStore {
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = entry.workspace_id.clone();
         let mutation_id = entry.mutation.mutation_id.clone();
+        let mutation_type = entry.mutation.mutation_type.clone();
         let now_ms = self.now_ms();
         self.backend.write(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -137,7 +138,7 @@ impl WorkspaceReplicaStore {
             let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
                 return Ok(false);
             };
-            if workspace.role == WorkspaceRole::Guest {
+            if !workspace.role.may_send(&mutation_type) {
                 finish_mutation_tx(
                     &tx,
                     &scope_id,
@@ -310,10 +311,11 @@ pub(super) fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, S
     })
 }
 
+/// Changes the replica does not hold yet. Those that the person may no longer send are left out.
 pub(super) fn read_mutation_overlay(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
-    workspace_id: &WorkspaceId,
+    workspace: &Workspace,
     seq: i64,
 ) -> Result<Vec<OutboxEntry>, StoreError> {
     let mut stmt = conn.prepare(
@@ -323,10 +325,12 @@ pub(super) fn read_mutation_overlay(
            AND (finished_at IS NULL OR ack_seq > ?3)
          ORDER BY position",
     )?;
-    let mut rows = stmt.query(params![scope_id, workspace_id.as_str(), seq])?;
+    let mut rows = stmt.query(params![scope_id, workspace.id.as_str(), seq])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        if let Ok(entry) = parse_outbox_row(row) {
+        if let Ok(entry) = parse_outbox_row(row)
+            && workspace.role.may_send(&entry.mutation.mutation_type)
+        {
             out.push(entry);
         }
     }

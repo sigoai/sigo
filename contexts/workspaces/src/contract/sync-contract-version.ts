@@ -6,4 +6,4 @@
  * shape. Raise it for a breaking change: a removed, renamed, retyped or newly required field, or
  * tighter validation. Optional fields, collections and event types that clients ignore keep it.
  */
-export const WORKSPACE_SYNC_CONTRACT_VERSION = 2;
+export const WORKSPACE_SYNC_CONTRACT_VERSION = 3;
