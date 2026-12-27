@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   CREATE_TASK_MUTATION,
   POST_TASK_COMMENT_MUTATION,
+  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
@@ -110,6 +111,24 @@ test("a copied link leads another person to the comment, also under an old addre
     );
     await expect(target.getByRole("button", { name: "Show less" })).toBeAttached();
     await expect(target).not.toHaveAttribute("data-lit");
+
+    // Somebody resolves a thread, and a link leads to a reply that its fold hides.
+    const leen = mutateAs(fixture, fixture.owner.sessionToken);
+    await leen(POST_TASK_COMMENT_MUTATION, {
+      id: "answer",
+      threadId: "said-3",
+      body: "Hidden in the fold.",
+    });
+    await leen(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, {
+      threadId: "said-3",
+      resolution: { conclusionId: null },
+    });
+    const folded = new URL(link);
+    folded.searchParams.set("taskComment", "answer");
+    await guest.goto(folded.href);
+    await expect(comment(guest, "Hidden in the fold.")).toBeFocused();
+    await expect(comment(guest, "Hidden in the fold.")).toBeInViewport();
+    await expect(activity(guest).getByRole("button", { name: /^Resolved by Leen/ })).toBeVisible();
 
     // The Workspace gets another key, and the link is opened with the old one and an id that is gone.
     const renamed = await fixture.service.fetch(`/v1/workspaces/${fixture.workspace.id}`, {

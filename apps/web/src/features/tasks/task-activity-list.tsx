@@ -56,9 +56,12 @@ function HistoryProblem({ history }: { readonly history: TaskActivityEvents }) {
 }
 
 /** How many lines an item draws: one for each comment and each event that is not folded. */
-function linesOf(item: TaskActivityItem, isUnfolded: boolean): number {
+function linesOf(item: TaskActivityItem, isUnfolded: boolean, holdsPointed: boolean): number {
   if (item.kind === "collapsed") return isUnfolded ? item.events.length : 1;
-  return item.event.kind === "thread" ? item.event.thread.comments.length : 1;
+  if (item.event.kind !== "thread") return 1;
+  const { thread } = item.event;
+  // A resolved thread is folded, except when a link leads into it.
+  return thread.resolution && !holdsPointed ? 1 : thread.comments.length;
 }
 
 /** The place of a comment among the lines of an item, or -1. */
@@ -80,7 +83,8 @@ function countLines(
     starts.push(count);
     const line = lineOfComment(item, pointedId);
     if (line >= 0) first = count + line;
-    count += linesOf(item, item.kind === "collapsed" && unfolded.has(item.events[0]?.id ?? ""));
+    const isUnfolded = item.kind === "collapsed" && unfolded.has(item.events[0]?.id ?? "");
+    count += linesOf(item, isUnfolded, line >= 0);
   }
   return { starts, count, first };
 }
@@ -113,12 +117,12 @@ export function TaskActivityList({
   const { starts, count, first } = countLines(items, unfolded, pointed?.id);
   const drawn = useDrawnLines(count, first, settled);
 
-  function row(item: TaskActivityItem, start: number): ReactNode {
+  function row(item: TaskActivityItem, start: number, end: number): ReactNode {
     if (item.kind === "collapsed") {
       // A run grows at its end, so its first event names it.
       const foldKey = item.events[0]?.id ?? "";
       if (unfolded.has(foldKey))
-        return item.events.map((event) => row({ kind: "event", event }, start));
+        return item.events.map((event) => row({ kind: "event", event }, start, end));
       return (
         <li key={`fold:${foldKey}`} data-slot="task-activity-collapsed">
           <button
@@ -139,13 +143,12 @@ export function TaskActivityList({
       const { thread } = entry;
       const from = drawn.from - start;
       const to = drawn.to - start;
+      const isWhole = from <= 0 && to >= end - start;
       return (
         <TaskCommentThread
           key={entry.id}
           thread={thread}
-          drawn={
-            from > 0 || to < thread.comments.length ? { from: Math.max(from, 0), to } : undefined
-          }
+          drawn={isWhole ? undefined : { from: Math.max(from, 0), to }}
           pointed={pointed}
           reader={reader}
           onReply={onReply}
@@ -178,9 +181,8 @@ export function TaskActivityList({
       <HistoryProblem history={history} />
       {items.map((item, index) => {
         const start = starts[index] ?? 0;
-        return start < drawn.to && (starts[index + 1] ?? count) > drawn.from
-          ? row(item, start)
-          : null;
+        const end = starts[index + 1] ?? count;
+        return start < drawn.to && end > drawn.from ? row(item, start, end) : null;
       })}
     </ol>
   );

@@ -1,6 +1,7 @@
 import type { SyncMutateInput, SyncMutateOutput } from "./protocol.ts";
 import {
   classifySyncMutationRejection,
+  SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
 } from "./sync-outbox.ts";
@@ -46,7 +47,9 @@ export async function enqueuePersistentMutation(
         return completion;
       }
     }
-    const inserted = await outboxStore.enqueue(input);
+    const inserted = await outboxStore.enqueue(input).catch((error: unknown) => {
+      throw new SyncMutationNotQueuedError(error);
+    });
     if (!inserted || runtime.mutationWaiters.get(input.mutationId) !== waiter) {
       if (runtime.leader) void runtime.drainOutbox();
       return completion;
@@ -180,7 +183,9 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         );
         if (rejection) {
           runtime.clearOptimisticEverywhere(nextEntry.mutationId);
-          await runtime.outboxStore.remove(nextEntry.mutationId);
+          await (runtime.options.archiveRejectedTypes?.has(rejection.type)
+            ? runtime.outboxStore.archive(rejection)
+            : runtime.outboxStore.remove(nextEntry.mutationId));
           const remaining = await runtime.outboxStore.count();
           runtime.setPendingCount(remaining);
           runtime.tabCoordinator?.broadcast({

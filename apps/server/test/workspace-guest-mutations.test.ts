@@ -6,7 +6,10 @@ import { defaultWorkspaceContentModules } from "../src/workspace-store-wiring.ts
 import { WORKSPACE_SYNC_CONTRACT_PARTS } from "../src/workspace-sync-contract.ts";
 
 /** Every synced mutation a Guest may send. Opening one to Guests is a decision: add it here. */
-const GUEST_MUTATIONS: ReadonlySet<string> = new Set(["tasks.postComment"]);
+const GUEST_MUTATIONS: ReadonlySet<string> = new Set([
+  "tasks.postComment",
+  "tasks.setCommentThreadResolution",
+]);
 
 it("refuses a Guest every synced mutation that is not opened to Guests", async () => {
   const store = openNodeSqliteStore(":memory:");

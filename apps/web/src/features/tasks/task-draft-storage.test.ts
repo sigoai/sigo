@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   addPendingNewTaskCollabId,
-  clearAllNewTaskDrafts,
+  clearAllTaskDrafts,
   clearAllPendingNewTaskCollabIds,
   clearNewTaskDraft,
   clearPendingNewTaskCollabIds,
@@ -96,7 +96,7 @@ describe("task-draft-storage", () => {
       dueDate: null,
     });
 
-    clearAllNewTaskDrafts(originA);
+    clearAllTaskDrafts(originA);
     expect(readNewTaskDraft(originA, "ws-1")).toBeNull();
     expect(readNewTaskDraft(originA, "ws-2")).toBeNull();
     expect(readNewTaskDraft(originB, "ws-1")?.title).toBe("B1");

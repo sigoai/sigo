@@ -102,6 +102,11 @@ export interface OpenSyncSessionOptions {
   /** Code and reason for a queued change that another contract version wrote. */
   readonly outdatedMutation?: { readonly code: string; readonly reason: string } | undefined;
   readonly permanentRejectionCodes?: ReadonlySet<string> | undefined;
+  /**
+   * Mutation types whose refused input must not be lost. The outbox archives it in the same write that
+   * takes it out of the queue, until `discardArchivedMutation` says that it is safe elsewhere.
+   */
+  readonly archiveRejectedTypes?: ReadonlySet<string> | undefined;
   readonly collections: readonly SyncCollectionEntry[];
   /**
    * Names the partition of deferred collections that the first page shows, from the stored rows of the
@@ -171,7 +176,10 @@ export interface SyncSession {
   reconnect(): void;
   waitForOutboxIdle(): Promise<void>;
   purgeLocalReplica(): Promise<void>;
+  /** Refused and outdated changes that were kept, in the order in which they were made. */
   listArchivedMutations(): Promise<readonly SyncMutationRejection[]>;
+  /** Forgets a kept change once its content is somewhere else. */
+  discardArchivedMutation(mutationId: string): Promise<void>;
   onMutationRejected(listener: (rejection: SyncMutationRejection) => void): () => void;
   subscribe(listener: () => void): () => void;
   close(): void;

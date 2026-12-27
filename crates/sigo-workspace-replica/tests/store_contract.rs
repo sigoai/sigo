@@ -1377,8 +1377,23 @@ fn synced_comment(id: &str, thread_id: &str, created_at: i64) -> ReplicaEntity {
     .unwrap()
 }
 
-/// A Guest reads the discussion of one Task, and adds to it offline: a reply to a synced thread, a
-/// thread of their own and a reply to that. Everything else stays closed to them.
+fn resolved_thread(id: &str, task_id: &str) -> ReplicaEntity {
+    parse_replica_entity(
+        TASK_COMMENT_THREADS_COLLECTION,
+        json!({
+            "id": id, "taskId": task_id,
+            "resolution": {
+                "resolvedBy": "acct-bea", "resolvedByName": "Bea", "resolvedAt": 30,
+                "conclusionId": null
+            }
+        }),
+    )
+    .unwrap()
+    .unwrap()
+}
+
+/// A Guest reads the discussion of one Task, and adds to it offline: a reply to a synced thread, which
+/// opens it again, a thread of their own and a reply to that. Everything else stays closed to them.
 #[tokio::test]
 async fn a_guest_comments_offline_in_threads() {
     let store = WorkspaceReplicaStore::open_in_memory(test_clock()).unwrap();
@@ -1394,8 +1409,8 @@ async fn a_guest_comments_offline_in_threads() {
     entries.extend([
         sample_task_entity("task-1", 1, "Pay suppliers", "none"),
         sample_task_entity("task-2", 2, "Another Task", "none"),
-        synced_thread("later", "task-1"),
-        synced_thread("first", "task-1"),
+        resolved_thread("later", "task-1"),
+        resolved_thread("first", "task-1"),
         synced_thread("elsewhere", "task-2"),
         synced_comment("later", "later", 20),
         synced_comment("answer", "first", 12),
@@ -1463,6 +1478,12 @@ async fn a_guest_comments_offline_in_threads() {
             vec!["question", "follow-up"],
         ]
     );
+    let resolved: Vec<bool> = view
+        .comment_threads
+        .iter()
+        .map(|view| view.thread.resolution.is_some())
+        .collect();
+    assert_eq!(resolved, [false, true, false]);
     let first = &view.comment_threads[0].comments[0];
     assert_eq!(first.author_name.as_deref(), Some("Bea"));
     assert_eq!(first.via.as_deref(), Some("Codex"));

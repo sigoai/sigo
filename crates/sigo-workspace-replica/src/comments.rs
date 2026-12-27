@@ -152,6 +152,10 @@ pub fn optimistic_task_comment_threads(
             .iter_mut()
             .find(|view| view.thread.id == comment.thread_id)
         {
+            if !starts {
+                // The Service opens a resolved thread again with the reply.
+                view.thread.resolution = None;
+            }
             view.insert(comment);
         } else if starts && text(&entry.mutation.payload, "taskId") == Some(task_id.as_str()) {
             threads.push(TaskCommentThreadView::started_by(comment, task_id.clone()));

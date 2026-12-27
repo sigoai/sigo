@@ -1,3 +1,4 @@
+import { createStore } from "@sigo/state";
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
@@ -5,9 +6,13 @@ import {
   type TaskEvent,
   type TaskRow,
 } from "@sigo/tasks/contract";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
+import type {
+  TaskCommentDraftStore,
+  TaskCommentDrafts,
+} from "../../features/tasks/task-comment-drafts.ts";
 import type { PointedComment } from "../../features/tasks/task-comment-thread.tsx";
 import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -113,17 +118,61 @@ const LONG = [
   ]),
 ];
 const ACTIONS: TaskCommentActionsFor = () => [[{ label: "Copy text", onSelect: noop }]];
+const SETTLED = { resolvedBy: "Leen", resolvedByName: "Leen", resolvedAt: NOW - DAY };
+/** Mei's thread, settled: with `answer` as its conclusion, or without one. */
+function settled(replies: TaskComment[], answer: TaskComment | null): TaskDiscussionThread[] {
+  const mei = TALK[0]?.comments[0];
+  const open = thread([...(mei ? [mei] : []), ...replies]);
+  const resolution = { ...SETTLED, conclusionId: answer?.id ?? null };
+  return [{ ...open, resolution }, ...TALK.slice(1)];
+}
+const CONFIRMED = said("Leen", "Confirmed on 17.2 as well. 17.1 is fine.", DAY + 2 * HOUR);
+const ASKED = said("Mei", "Do we leave 17.1 as it is?", DAY + HOUR);
+const ANSWER = said("Leen", "Safari 17.0 and 17.2 fail, 17.1 works. We fix all of 17.", DAY);
+const RESOLVED = settled([CONFIRMED, ASKED, ANSWER], null);
+const CONCLUDED = settled([CONFIRMED, ASKED, ANSWER], ANSWER);
 const WAITING = talk([`${ME}-${12 * MINUTE}`]);
+
+/** Drafts that end with the page. */
+function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
+  const store = createStore<TaskCommentDrafts>(() => initial);
+  return {
+    getState: store.getState,
+    getInitialState: store.getInitialState,
+    subscribe: store.subscribe,
+    write(target, taskId, text) {
+      const { [target]: _before, ...others } = store.getState();
+      store.setState(text ? { ...others, [target]: { taskId, text } } : others, true);
+    },
+    giveBack: () => false,
+  };
+}
+
+const NOTHING_WRITTEN: TaskCommentDrafts = {};
+const REFUSED: TaskCommentDrafts = {
+  [`task:${TASK.id}`]: {
+    taskId: TASK.id,
+    text: "I will test it on an iPad this afternoon.",
+    returned: {
+      mutationIds: [],
+      length: 0,
+      problem: "Not posted. Sigo could not save it. Your text is still here.",
+    },
+  },
+};
 
 function Activity({
   threads = TALK,
   offline = false,
   pointed,
+  written = NOTHING_WRITTEN,
 }: {
   readonly pointed?: PointedComment;
   readonly threads?: readonly TaskDiscussionThread[];
   readonly offline?: boolean;
+  readonly written?: TaskCommentDrafts;
 }) {
+  const [drafts] = useState(() => draftsOf(written));
   return (
     <div className="w-170">
       <TaskActivityView
@@ -136,6 +185,7 @@ function Activity({
           roster: ROSTER,
           isOffline: offline,
           canPost: true,
+          drafts,
           now: NOW,
           actionsFor: ACTIONS,
         }}
@@ -216,6 +266,19 @@ export const taskActivityEntries = {
       </GalleryState>
     ),
   },
+  "task-activity-resolved": {
+    covers: [],
+    render: () => (
+      <>
+        <GalleryState title="A resolved thread is one line" code="state=resolved">
+          <Activity threads={RESOLVED} />
+        </GalleryState>
+        <GalleryState title="A thread with a conclusion" code="state=conclusion">
+          <Activity threads={CONCLUDED} />
+        </GalleryState>
+      </>
+    ),
+  },
   "task-activity-writing": {
     covers: [],
     render: () => (
@@ -227,6 +290,14 @@ export const taskActivityEntries = {
         >
           <Activity />
         </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-refused": {
+    covers: [],
+    render: () => (
+      <GalleryState title="A refused comment, back in its field" code="state=refused">
+        <Activity written={REFUSED} />
       </GalleryState>
     ),
   },

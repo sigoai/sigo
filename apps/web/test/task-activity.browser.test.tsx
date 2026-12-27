@@ -1,32 +1,27 @@
-import { createTestQueryClient } from "@sigo/state/testing";
-import { tasksCollectionDescriptor } from "@sigo/tasks/client";
-import type { TaskComment, TaskEvent } from "@sigo/tasks/contract";
-import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  taskCommentThreadsCollectionDescriptor,
+  tasksCollectionDescriptor,
+} from "@sigo/tasks/client";
+import type { TaskCommentThread, TaskEvent } from "@sigo/tasks/contract";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { TaskDetailView } from "../src/features/tasks/task-detail-view.tsx";
-import {
-  MEMBERS,
-  NOW,
-  WORKSPACE,
-  createSeededSession,
-  makeComment,
-  makeTask,
-} from "../src/features/tasks/task-list-test-fixture.tsx";
-import { WorkspaceTasksSyncProvider } from "../src/features/tasks/workspace-tasks-sync-context.tsx";
+import { clearAllTaskCommentDrafts } from "../src/features/tasks/task-comment-drafts.ts";
+import { MEMBERS, NOW, makeComment } from "../src/features/tasks/task-list-test-fixture.tsx";
+import { TASK, openTask } from "./task-activity-fixture.tsx";
 
 import "../src/styles.css";
 
 // The discussion of a Task on its page (TaskActivity board, decision 0215), with the layout, focus, and
 // keys of a browser.
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearAllTaskCommentDrafts("https://api.sigo.sh");
+});
 
 const MOD = navigator.userAgent.includes("Mac") ? "Meta" : "Control";
-const TASK = makeTask({ id: "t-1", title: "Fix Safari pay click", createdBy: "acc-mei" });
 const TALK = [
   makeComment({ id: "c-1", body: "Only Safari 17 is affected." }),
   makeComment({
@@ -54,51 +49,6 @@ function events(count: number): TaskEvent[] {
     note: null,
     createdAt: NOW - 7_200_000 + index,
   }));
-}
-
-interface PageProps {
-  readonly height?: number;
-  readonly width?: number;
-  readonly role?: WorkspaceRole;
-  readonly offline?: boolean;
-  readonly members?: readonly WorkspaceMember[];
-  readonly history?: readonly TaskEvent[];
-}
-
-async function openTask(comments: readonly TaskComment[], initial: PageProps = {}) {
-  const session = await createSeededSession({
-    tasks: [TASK],
-    comments,
-    ...(initial.role && { role: initial.role }),
-  });
-  onTestFinished(() => session.session.close());
-  const client = createTestQueryClient();
-  const page = (props: PageProps) => (
-    <QueryClientProvider client={client}>
-      <WorkspaceTasksSyncProvider
-        workspace={{ ...WORKSPACE, role: props.role ?? "owner" }}
-        members={props.members ?? MEMBERS}
-        currentAccountId="acc-zio"
-        sessionOverride={session.session}
-        initialOffline={props.offline ?? false}
-      >
-        <div style={{ display: "flex", height: props.height ?? 700, width: props.width ?? 1100 }}>
-          <TaskDetailView
-            task={TASK}
-            onOpenTask={vi.fn()}
-            onCloseTask={vi.fn()}
-            now={NOW}
-            eventsOverride={props.history ?? []}
-          />
-        </div>
-      </WorkspaceTasksSyncProvider>
-    </QueryClientProvider>
-  );
-  const { rerender } = render(page(initial));
-  return {
-    ...session,
-    show: (props: PageProps) => rerender(page({ ...initial, ...props })),
-  };
 }
 
 const activity = () => within(screen.getByRole("region", { name: "Activity" }));
@@ -262,4 +212,250 @@ test("shows the tools of the comment under the pointer, and moves nothing", asyn
   expect(menuItems()).toContain("Copy text");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(more("Mei")).toHaveFocus());
+});
+
+const REPLIES = [
+  ...TALK,
+  makeComment({
+    id: "c-3",
+    threadId: "c-1",
+    body: "17.1 works, so we fix all of 17.",
+    createdAt: NOW - 1_200_000,
+  }),
+  makeComment({
+    id: "c-4",
+    threadId: "c-1",
+    body: "Thanks.",
+    authorId: "acc-sam",
+    authorName: "Sam Guest",
+    createdAt: NOW - 600_000,
+  }),
+];
+const BY_MEI = { resolvedBy: "acc-mei", resolvedByName: "Mei", resolvedAt: NOW - 60_000 };
+
+const said1 = "Only Safari 17 is affected.";
+const everything = [
+  said1,
+  "Confirmed on 17.2 as well.",
+  "17.1 works, so we fix all of 17.",
+  "Thanks.",
+];
+const line = () => activity().getByRole("button", { name: /Resolved/ });
+
+async function choose(comment: number, item: string) {
+  const article = comments()[comment];
+  if (!article) throw new Error("The comment is missing.");
+  await userEvent.click(within(article).getByRole("button", { name: /^More actions/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: item }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+}
+
+function changeThread(
+  { session }: Awaited<ReturnType<typeof openTask>>,
+  resolution: TaskCommentThread["resolution"],
+) {
+  session
+    .getCollection(taskCommentThreadsCollectionDescriptor)
+    .applyOptimisticUpsert(crypto.randomUUID(), { id: "c-1", taskId: "t-1", resolution });
+}
+
+test("folds a resolved thread to one line that says what it was about", async () => {
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: null } });
+  expect(activity().queryByRole("article")).toBeNull();
+  expect(line()).toHaveTextContent("MeiOnly Safari 17 is affected.Resolved, 3 replies");
+  expect(line()).toHaveAttribute("title", "Resolved by Mei");
+  expect(line().getBoundingClientRect().height).toBe(34);
+  expect(activity().queryByRole("button", { name: "Leave a reply\u2026" })).toBeNull();
+
+  await userEvent.click(line());
+  expect(said()).toEqual(everything);
+  expect(line()).toHaveAttribute("aria-expanded", "true");
+  expect(line()).toHaveFocus();
+  expect(activity().getByRole("button", { name: "Leave a reply\u2026" })).toBeVisible();
+  await userEvent.click(line());
+  expect(activity().queryByRole("article")).toBeNull();
+});
+
+test("shows the first comment and the conclusion, with the other replies folded between them", async () => {
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  expect(said()).toEqual([said1, "17.1 works, so we fix all of 17."]);
+  expect(comments()[1]).toHaveTextContent("MMeiConclusion20m17.1 works, so we fix all of 17.");
+  const between = activity().getByRole("button", { name: "2 more replies" });
+  expect(top(between)).toBeGreaterThan(top(comments()[0]!));
+  expect(top(between)).toBeLessThan(top(comments()[1]!));
+
+  await userEvent.click(between);
+  expect(said()).toEqual(everything);
+  expect(activity().getAllByText("Conclusion")).toHaveLength(1);
+  await userEvent.click(activity().getByRole("button", { name: "Hide 2 replies" }));
+  expect(said()).toHaveLength(2);
+});
+
+test("lets a Guest resolve a thread, undo it, and open it again", async () => {
+  await openTask(REPLIES, { role: "guest" });
+  await choose(0, "Resolve thread");
+  expect(activity().queryByRole("article")).toBeNull();
+  await waitFor(() => expect(line()).toHaveFocus());
+  expect(screen.getByText("Thread resolved")).toBeVisible();
+
+  await userEvent.keyboard(`{${MOD}>}z{/${MOD}}`);
+  expect(said()).toEqual(everything);
+  expect(activity().queryByText(/Resolved/)).toBeNull();
+
+  await choose(0, "Resolve thread");
+  await userEvent.click(line());
+  await choose(2, "Reopen thread");
+  expect(activity().queryByRole("button", { name: /Resolved/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Undo/ }));
+  expect(line()).toHaveTextContent("MeiOnly Safari 17 is affected.Resolved, 3 replies");
+});
+
+test("takes another reply as the conclusion, and undoes that", async () => {
+  await openTask(REPLIES);
+  await choose(1, "Resolve with this reply");
+  expect(said()).toEqual([said1, "Confirmed on 17.2 as well."]);
+  await userEvent.click(activity().getByRole("button", { name: "2 more replies" }));
+  await choose(2, "Resolve with this reply");
+  expect(said()).toEqual([said1, "17.1 works, so we fix all of 17."]);
+  expect(screen.getByText("Conclusion changed")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /Undo/ }));
+  expect(said()).toEqual([said1, "Confirmed on 17.2 as well."]);
+});
+
+test("does not undo over what came since", async () => {
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  await choose(0, "Reopen thread");
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
+  await waitFor(() => expect(field("Leave a reply\u2026")).toHaveFocus());
+  await userEvent.keyboard("Not on the iPad");
+  await userEvent.click(activity().getByRole("button", { name: "Reply" }));
+  await userEvent.click(screen.getByRole("button", { name: /Undo/ }));
+  expect(said()).toEqual([...everything, "Not on the iPad"]);
+  expect(screen.getByText("Not undone")).toBeVisible();
+});
+
+test("opens a resolved thread when a reply is written in it", async () => {
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: null } });
+  await userEvent.click(line());
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
+  await waitFor(() => expect(field("Leave a reply\u2026")).toHaveFocus());
+  await userEvent.keyboard("One more thing");
+  await userEvent.click(activity().getByRole("button", { name: "Reply" }));
+  expect(said()).toEqual([...everything, "One more thing"]);
+  expect(activity().queryByRole("button", { name: /Resolved/ })).toBeNull();
+});
+
+test("does not fold a thread under a person who reads or writes in it", async () => {
+  const page = await openTask(REPLIES, { height: 320 });
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
+  await waitFor(() => expect(field("Leave a reply\u2026")).toHaveFocus());
+  await userEvent.keyboard("I think");
+  await readingStarts();
+  const before = top(field("Leave a reply\u2026"));
+  changeThread(page, { ...BY_MEI, conclusionId: null });
+  await waitFor(() => expect(line()).toHaveTextContent("Resolved by Mei"));
+  expect(said()).toEqual(everything);
+  expect(top(field("Leave a reply\u2026"))).toBe(before);
+  await userEvent.keyboard(" so");
+  expect(field("Leave a reply\u2026")).toHaveTextContent("I think so");
+});
+
+test("stays resolved without a conclusion when the conclusion is deleted", async () => {
+  const gone = REPLIES.filter(({ id }) => id !== "c-3");
+  const [first] = REPLIES;
+  if (!first) throw new Error("The thread is missing.");
+  gone.push({ ...first, id: "c-3", threadId: "c-1", body: null, deletedAt: NOW });
+  await openTask(gone, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  expect(line()).toHaveTextContent("MeiOnly Safari 17 is affected.Resolved, 2 replies");
+  expect(activity().queryByText("Conclusion")).toBeNull();
+});
+
+const refusal = (mutationId: string, payload: Record<string, string>) => ({
+  mutationId,
+  type: "tasks.postComment",
+  payload,
+  code: "INVALID_MUTATION" as const,
+  reason: "No",
+});
+
+test("has every half-written text again after the page was closed", async () => {
+  await openTask(TALK);
+  await userEvent.click(field());
+  await userEvent.keyboard("On the Task");
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply…" }));
+  await waitFor(() => expect(field("Leave a reply…")).toHaveFocus());
+  await userEvent.keyboard("To the thread");
+  cleanup();
+
+  await openTask(TALK);
+  expect(field()).toHaveTextContent("On the Task");
+  expect(field("Leave a reply…")).toHaveTextContent("To the thread");
+  expect(document.body).toHaveFocus();
+
+  // The field stays with the person who empties it, and goes when they leave.
+  await userEvent.click(field("Leave a reply…"));
+  await userEvent.keyboard(`{${MOD}>}a{/${MOD}}{Backspace}`);
+  expect(field("Leave a reply…")).toHaveFocus();
+  await userEvent.click(field());
+  expect(activity().getByRole("button", { name: "Leave a reply…" })).toBeVisible();
+});
+
+test("gives a refused text back before what is being typed, and leaves the caret there", async () => {
+  const { emitRejection } = await openTask(TALK);
+  await userEvent.click(field());
+  await userEvent.keyboard("I think ");
+  emitRejection(refusal("m-1", { id: "a", taskId: "t-1", body: "Refused **words**" }));
+  await waitFor(() => expect(field().textContent).toContain("Refused words"));
+  await userEvent.keyboard("so");
+  expect([...field().querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+    "Refused words",
+    "I think so",
+  ]);
+  expect(field().querySelector("strong")).toHaveTextContent("words");
+  expect(activity().getByRole("alert")).toHaveTextContent(
+    "Not posted. Sigo could not save it. Your text is still here.",
+  );
+  // The page of the Task says it at the field, not a second time in a notice.
+  expect(screen.queryByText("Your comment was not posted")).toBeNull();
+  expect(activity().queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(comments()).toHaveLength(2);
+
+  await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+  expect(said()[2]).toMatch(/^Refused words\s*I think so$/);
+  expect(field()).toHaveTextContent("");
+  expect(activity().queryByRole("alert")).toBeNull();
+});
+
+test("opens the field of a thread for a reply that was refused", async () => {
+  const { emitRejection } = await openTask(TALK);
+  await userEvent.click(field());
+  emitRejection(refusal("m-1", { id: "a", threadId: "c-1", body: "Refused reply" }));
+  await waitFor(() => expect(field("Leave a reply…")).toHaveTextContent("Refused reply"));
+  expect(field()).toHaveFocus();
+  expect(field()).toHaveTextContent("");
+});
+
+test("keeps the reply that is being written in sight when its thread is folded", async () => {
+  await openTask(REPLIES);
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
+  await waitFor(() => expect(field("Leave a reply\u2026")).toHaveFocus());
+  await userEvent.keyboard("Half a thought");
+  await choose(0, "Resolve thread");
+  expect(activity().queryByRole("article")).toBeNull();
+  expect(field("Leave a reply\u2026")).toBeVisible();
+  expect(field("Leave a reply\u2026")).toHaveTextContent("Half a thought");
+  cleanup();
+
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: null } });
+  expect(activity().queryByRole("article")).toBeNull();
+  expect(field("Leave a reply\u2026")).toHaveTextContent("Half a thought");
+  cleanup();
+
+  // Folded around a conclusion too, and posting it opens the thread.
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  expect(said()).toEqual([said1, "17.1 works, so we fix all of 17."]);
+  expect(field("Leave a reply\u2026")).toHaveTextContent("Half a thought");
+  await userEvent.click(activity().getByRole("button", { name: "Reply" }));
+  expect(said()).toEqual([...everything, "Half a thought"]);
+  expect(activity().queryByText("Conclusion")).toBeNull();
 });

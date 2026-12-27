@@ -16,6 +16,7 @@ import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
 import { TaskKeyHeader } from "./task-key-header.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskListView } from "./task-list-view.tsx";
+import { UnsentTaskComments } from "./unsent-task-comments.tsx";
 import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
 import { useTaskView } from "./use-task-view.ts";
 import {
@@ -150,12 +151,19 @@ function WorkspaceTasksCardLoaded({
     restoreTask,
     resolveTaskIdentifier,
     toastNotice,
+    commentDrafts,
   } = useWorkspaceTasksSession();
   const tasks = useWorkspaceTasks(session);
 
   const selectedTask = selectedTaskKey
     ? matchLocalTask(tasks.items, selectedTaskKey, workspaceKey)
     : undefined;
+
+  // A Task that is deleted elsewhere leaves this device, and without a connection only its id is left.
+  const [lastOpen, setLastOpen] = useState<{ readonly key: string; readonly id: string }>();
+  if (selectedTaskKey && selectedTask && lastOpen?.key !== selectedTaskKey)
+    setLastOpen({ key: selectedTaskKey, id: selectedTask.id });
+  const missingTaskId = lastOpen?.key === selectedTaskKey ? lastOpen?.id : selectedTaskKey;
 
   const [resolution, setResolution] = useState<{
     readonly key: string;
@@ -329,6 +337,13 @@ function WorkspaceTasksCardLoaded({
               <p className="m-0 max-w-90 text-body text-fg-muted">
                 This Task does not exist in {workspace.name} or has been permanently removed.
               </p>
+              {missingTaskId && (
+                <UnsentTaskComments
+                  session={session}
+                  drafts={commentDrafts}
+                  taskId={missingTaskId}
+                />
+              )}
               <button
                 type="button"
                 onClick={onCloseTask}

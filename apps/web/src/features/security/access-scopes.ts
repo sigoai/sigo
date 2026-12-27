@@ -42,7 +42,7 @@ import { clearPaletteMemory, forgetPaletteOwners } from "../preferences/palette-
 import { forgetLastComputer } from "../shell/last-location.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
-  clearAllNewTaskDrafts,
+  clearAllTaskDrafts,
   clearAllPendingNewTaskCollabIds,
   clearCachedWorkspaces,
   clearWorkspaceTaskDrafts,
@@ -80,7 +80,7 @@ function eraseSnapshotKeys(
 
 async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<void> {
   if (scope.kind !== "service") return;
-  clearAllNewTaskDrafts(scope.origin);
+  clearAllTaskDrafts(scope.origin);
   clearAllPendingNewTaskCollabIds(scope.origin);
   clearAllExpandedDocumentIds(scope.origin);
   clearCachedWorkspaces(scope.origin);

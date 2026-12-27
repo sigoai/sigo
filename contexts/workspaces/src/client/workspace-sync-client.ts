@@ -20,6 +20,7 @@ import {
 import {
   workspaceMutationRejectionSchema,
   workspacePermanentRejectionCodes,
+  type WorkspaceMutationRejection,
 } from "./workspace-sync-outbox.ts";
 import { createWorkspaceSyncTransport } from "./workspace-sync-transport.ts";
 
@@ -127,6 +128,11 @@ export function openWorkspaceSyncSession(
     onMutationRejected: (listener) =>
       session.onMutationRejected(workspaceRejectionListener(listener)),
   };
+}
+
+/** Another version of Sigo made this change, so it was never sent (ADR-0090). */
+export function isOutdatedWorkspaceChange(rejection: WorkspaceMutationRejection): boolean {
+  return rejection.reason === OUTDATED_CHANGE_MESSAGE;
 }
 
 function normalizeRole(role: unknown) {

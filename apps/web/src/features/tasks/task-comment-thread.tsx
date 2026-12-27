@@ -1,8 +1,15 @@
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import { useState } from "react";
+import type { TaskComment } from "@sigo/tasks/contract";
+import { useEffect, useRef, useState } from "react";
 
 import { commentAuthor, type TaskActivityRoster } from "./task-activity-people.tsx";
+import { useTaskCommentDraft, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
 import { TaskCommentField } from "./task-comment-field.tsx";
+import {
+  RepliesBetween,
+  ResolvedThreadLine,
+  taskThreadLayout,
+} from "./task-comment-thread-fold.tsx";
 import { TaskCommentArticle } from "./task-comment.tsx";
 import type { LineRange } from "./use-drawn-lines.ts";
 import type { TaskCommentActionsFor } from "./use-task-comment-actions.ts";
@@ -15,6 +22,8 @@ export interface TaskCommentReader {
   readonly roster: TaskActivityRoster;
   readonly isOffline: boolean;
   readonly canPost: boolean;
+  /** What this person is writing. */
+  readonly drafts: TaskCommentDraftStore;
   readonly now: number;
   readonly actionsFor: TaskCommentActionsFor;
 }
@@ -26,7 +35,48 @@ export interface PointedComment {
   readonly whole: boolean;
 }
 
-/** A first comment, its replies one step in, and the place for the next one. */
+/**
+ * Whether a resolved thread is folded, and the line that takes the focus of a comment that it hides. It
+ * unfolds for `soughtId`, a comment that the page leads to and that the fold would hide.
+ */
+function useThreadFold(
+  { resolution }: TaskDiscussionThread,
+  accountId: string | null,
+  soughtId: string | undefined,
+) {
+  const line = useRef<HTMLButtonElement>(null);
+  const settled = resolution && (resolution.conclusionId ?? "");
+  const [fold, setFold] = useState({
+    settled,
+    unfolded: soughtId !== undefined,
+    mine: false,
+    soughtId,
+  });
+  if (fold.settled !== settled) {
+    const mine = resolution?.resolvedBy === accountId;
+    // What somebody else resolves stays open for a person who may be reading it.
+    const unfolded = !mine && (fold.settled === null || fold.unfolded);
+    setFold({ settled, unfolded, mine, soughtId });
+  } else if (fold.soughtId !== soughtId) {
+    setFold({ ...fold, unfolded: fold.unfolded || soughtId !== undefined, soughtId });
+  }
+  const { unfolded, mine } = fold;
+
+  useEffect(() => {
+    if (!mine || unfolded) return;
+    // The menu that resolved it went away with its comment.
+    const at = document.activeElement;
+    if (at === document.body || at?.closest("[role=menu]")) line.current?.focus();
+  }, [mine, unfolded]);
+
+  return {
+    line,
+    unfolded,
+    toggle: () => setFold({ settled, unfolded: !unfolded, mine: false, soughtId }),
+  };
+}
+
+/** A first comment, its replies one step in, and the place for the next one. Resolved, it is folded. */
 export function TaskCommentThread({
   thread,
   drawn,
@@ -41,42 +91,105 @@ export function TaskCommentThread({
   readonly reader: TaskCommentReader;
   readonly onReply: (threadId: string, markdown: string) => void;
 }) {
-  const [replying, setReplying] = useState(false);
+  const { comments, resolution } = thread;
+  const { conclusion, folded, hidden } = taskThreadLayout(thread);
+  const sought = comments.find(({ id }) => id === pointed?.id);
+  const { line, unfolded, toggle } = useThreadFold(
+    thread,
+    reader.accountId,
+    sought && !folded.includes(sought) ? sought.id : undefined,
+  );
+  const nameOf = (person: Pick<TaskComment, "authorId" | "authorName">) =>
+    commentAuthor(person, reader.roster, reader.accountId).name;
+  const resolver =
+    resolution &&
+    nameOf({ authorId: resolution.resolvedBy, authorName: resolution.resolvedByName });
+  const whole = resolution === null || unfolded || (conclusion !== undefined && hidden === 0);
+  const shown = whole ? comments.slice(drawn?.from, drawn?.to) : folded;
+  const first = shown.find(({ id }) => id === thread.id);
+  const replies = shown.filter((comment) => comment !== first);
+
+  function article(comment: TaskComment) {
+    return (
+      <TaskCommentArticle
+        key={comment.id}
+        comment={comment}
+        author={commentAuthor(comment, reader.roster, reader.accountId)}
+        isReply={comment.id !== thread.id}
+        waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
+        now={reader.now}
+        actions={reader.actionsFor(comment, thread)}
+        lit={pointed?.id === comment.id && pointed.lit}
+        whole={pointed?.id === comment.id && pointed.whole}
+        settledBy={comment === conclusion ? (resolver ?? undefined) : undefined}
+      />
+    );
+  }
+
   return (
     <li data-slot="task-comment-thread" data-thread-id={thread.id} className="outline-none">
-      {thread.comments.slice(drawn?.from, drawn?.to).map((comment) => (
-        <TaskCommentArticle
-          key={comment.id}
-          comment={comment}
-          author={commentAuthor(comment, reader.roster, reader.accountId)}
-          isReply={comment.id !== thread.id}
-          waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
-          now={reader.now}
-          actions={reader.actionsFor(comment, thread)}
-          lit={pointed?.id === comment.id && pointed.lit}
-          whole={pointed?.id === comment.id && pointed.whole}
+      {resolver !== null && conclusion === undefined && comments[0] && (
+        <ResolvedThreadLine
+          ref={line}
+          thread={thread}
+          author={nameOf(comments[0])}
+          resolver={resolver}
+          unfolded={unfolded}
+          onToggle={toggle}
         />
-      ))}
-      {replying ? (
-        <div className="mt-2 mb-2.5 ml-7">
-          <TaskCommentField
-            label={REPLY_LABEL}
-            submitLabel="Reply"
-            canPost={reader.canPost}
-            onPost={(markdown) => onReply(thread.id, markdown)}
-            autoFocus
-            onLeaveEmpty={() => setReplying(false)}
-          />
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setReplying(true)}
-          className="mt-0.5 mb-1.5 ml-5 flex h-7 cursor-pointer items-center rounded-capsule border-0 bg-transparent px-2 text-body text-fg-subtle outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          {REPLY_LABEL}
-        </button>
       )}
+      {first && article(first)}
+      {conclusion && hidden > 0 && (
+        <RepliesBetween hidden={hidden} unfolded={unfolded} onToggle={toggle} />
+      )}
+      {replies.map(article)}
+      <ReplyPlace thread={thread} reader={reader} offered={whole} onReply={onReply} />
     </li>
+  );
+}
+
+/** Where the next reply is written. A folded thread does not offer it, but never hides a text that is there. */
+function ReplyPlace({
+  thread,
+  reader,
+  offered,
+  onReply,
+}: {
+  readonly thread: TaskDiscussionThread;
+  readonly reader: TaskCommentReader;
+  readonly offered: boolean;
+  readonly onReply: (threadId: string, markdown: string) => void;
+}) {
+  const target = `thread:${thread.id}` as const;
+  const hasDraft = useTaskCommentDraft(reader.drafts, target) !== undefined;
+  const [field, setField] = useState<"closed" | "asked" | "kept">("closed");
+  // It then stays while it has the focus, also when the text is deleted or posted.
+  if (hasDraft && field === "closed") setField("kept");
+
+  if (field !== "closed")
+    return (
+      <div className="mt-2 mb-2.5 ml-7">
+        <TaskCommentField
+          drafts={reader.drafts}
+          target={target}
+          taskId={thread.taskId}
+          label={REPLY_LABEL}
+          submitLabel="Reply"
+          canPost={reader.canPost}
+          onPost={(markdown) => onReply(thread.id, markdown)}
+          autoFocus={field === "asked"}
+          onLeaveEmpty={() => setField("closed")}
+        />
+      </div>
+    );
+  if (!offered) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => setField("asked")}
+      className="mt-0.5 mb-1.5 ml-5 flex h-7 cursor-pointer items-center rounded-capsule border-0 bg-transparent px-2 text-body text-fg-subtle outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+    >
+      {REPLY_LABEL}
+    </button>
   );
 }

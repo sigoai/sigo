@@ -123,6 +123,9 @@ export function handlePostTaskComment(
       entityId: thread.id,
       payload: thread,
     });
+  } else if (thread.resolution !== null) {
+    // Whoever replies has something left to say, so nobody misses it in a fold.
+    writeThreadResolution(ctx, thread, null);
   }
 
   const comment = {
@@ -156,13 +159,38 @@ export function handlePostTaskComment(
   return { comment };
 }
 
-function requireThread(tx: SqliteExecutor, id: string): TaskCommentThread {
+/** Settles or opens a thread, and tells every replica. */
+export function writeThreadResolution(
+  ctx: Pick<WorkspaceMutationContext, "tx" | "emitChange">,
+  before: TaskCommentThread,
+  resolution: TaskCommentThread["resolution"],
+): TaskCommentThread {
+  const thread = { ...before, resolution };
+  ctx.tx.run(
+    `UPDATE task_comment_threads
+     SET resolved_by = ?, resolved_by_name = ?, resolved_at = ?, conclusion_id = ? WHERE id = ?`,
+    resolution?.resolvedBy ?? null,
+    resolution?.resolvedByName ?? null,
+    resolution?.resolvedAt ?? null,
+    resolution?.conclusionId ?? null,
+    thread.id,
+  );
+  ctx.emitChange({
+    collection: TASK_COMMENT_THREADS_COLLECTION,
+    op: "upsert",
+    entityId: thread.id,
+    payload: thread,
+  });
+  return thread;
+}
+
+export function requireThread(tx: SqliteExecutor, id: string): TaskCommentThread {
   const raw = tx.get(`SELECT ${THREAD_COLUMNS} FROM task_comment_threads WHERE id = ?`, id);
   if (!raw) throw new WorkspaceStoreError("NOT_FOUND", "This comment thread no longer exists.");
   return storedThreadSchema.parse(raw);
 }
 
-function requireLiveTask(ctx: WorkspaceMutationContext, taskId: string): void {
+export function requireLiveTask(ctx: WorkspaceMutationContext, taskId: string): void {
   const task = readStoredTask(ctx.tx, taskId);
   if (!task) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
   if (task.deleted_at !== null) throw buildDeletedTaskConflictError(task, ctx.workspaceKey);

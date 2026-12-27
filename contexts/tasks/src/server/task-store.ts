@@ -48,6 +48,7 @@ import { MOVE_TASK_BOARD_MUTATION } from "../contract/task-board-move.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
 import {
   POST_TASK_COMMENT_MUTATION,
+  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
   TASK_COMMENTS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
 } from "../contract/task-comments.ts";
@@ -80,6 +81,7 @@ import {
   readTaskCommentThreads,
   readTaskComments,
 } from "./task-comment-store.ts";
+import { handleSetTaskCommentThreadResolution } from "./task-comment-thread-resolution.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -219,6 +221,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,
         [POST_TASK_COMMENT_MUTATION]: handlePostTaskComment,
+        [SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION]: handleSetTaskCommentThreadResolution,
         [CREATE_TASK_VIEW_MUTATION]: handleCreateTaskView,
         [UPDATE_TASK_VIEW_MUTATION]: handleUpdateTaskView,
         [DELETE_TASK_VIEW_MUTATION]: handleDeleteTaskView,

@@ -2,6 +2,7 @@ import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/cl
 import {
   DEFAULT_TASK_STATUSES,
   POST_TASK_COMMENT_MUTATION,
+  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASK_COMMENTS_COLLECTION,
@@ -11,6 +12,7 @@ import {
   TASK_LABEL_GROUPS_COLLECTION,
   TASK_VIEWS_COLLECTION,
   type TaskComment,
+  type TaskCommentThread,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
@@ -160,6 +162,8 @@ export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   /** Said about the first Task. */
   readonly comments?: readonly TaskComment[];
+  /** How threads were resolved, by their id. The others are open. */
+  readonly resolutions?: Readonly<Record<string, TaskCommentThread["resolution"]>>;
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
@@ -193,7 +197,11 @@ export async function createSeededSession(options: {
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
           [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
             .filter(({ id, threadId }) => id === threadId)
-            .map(({ id }) => ({ id, taskId: options.tasks[0]?.id, resolution: null })),
+            .map(({ id }) => ({
+              id,
+              taskId: options.tasks[0]?.id,
+              resolution: options.resolutions?.[id] ?? null,
+            })),
           [TASK_COMMENTS_COLLECTION]: options.comments ?? [],
         },
       }),
@@ -204,7 +212,11 @@ export async function createSeededSession(options: {
     outbox: {
       enqueue: async (input) => {
         // A View change or a comment stays pending, which keeps showing it as the person made it.
-        if (input.type.startsWith("taskViews.") || input.type === POST_TASK_COMMENT_MUTATION)
+        if (
+          input.type.startsWith("taskViews.") ||
+          input.type === POST_TASK_COMMENT_MUTATION ||
+          input.type === SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION
+        )
           return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"
@@ -273,8 +285,12 @@ export async function createSeededSession(options: {
   await session.localReady;
 
   const originalOnRejected = session.onMutationRejected.bind(session);
+  // What the outbox keeps of a refused comment until its text is back in the field.
+  const kept = new Map<string, WorkspaceMutationRejection>();
   const patchedSession: WorkspaceSyncSession = {
     ...session,
+    listArchivedMutations: async () => [...kept.values()],
+    discardArchivedMutation: async (mutationId) => void kept.delete(mutationId),
     onMutationRejected: (listener) => {
       rejectionListeners.add(listener);
       const unsub = originalOnRejected(listener);
@@ -288,6 +304,7 @@ export async function createSeededSession(options: {
   return {
     session: patchedSession,
     emitRejection: (rejection) => {
+      if (rejection.type === POST_TASK_COMMENT_MUTATION) kept.set(rejection.mutationId, rejection);
       for (const listener of rejectionListeners) listener(rejection);
     },
   };

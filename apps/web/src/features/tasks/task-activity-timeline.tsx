@@ -1,9 +1,11 @@
+import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import { postTaskCommentOptimistically } from "@sigo/tasks/client";
 import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
 import { NewCommentsButton } from "./new-comments-button.tsx";
+import { COMMENT_NOT_SAVED_PROBLEM } from "./refused-task-comments.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
 import { FloatOverTaskPage } from "./task-page-scroll.tsx";
@@ -38,8 +40,15 @@ export function TaskActivityTimeline({
   eventsOverride,
   linkedCommentId,
 }: TaskActivityTimelineProps) {
-  const { session, members, currentAccountId, isOffline, syncStatus, showInfoToast } =
-    useWorkspaceTasksSession();
+  const {
+    session,
+    members,
+    currentAccountId,
+    commentDrafts,
+    isOffline,
+    syncStatus,
+    showInfoToast,
+  } = useWorkspaceTasksSession();
   const root = useRef<HTMLElement>(null);
   const { threads, known } = useTaskDiscussion(session, task.id);
   const { pointed, point } = usePointedComment({
@@ -54,21 +63,32 @@ export function TaskActivityTimeline({
   const news = useNewComments({ root, threads, known, accountId: currentAccountId });
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
-  const actionsFor = useTaskCommentActions(task);
   // Guests write here too, so this is not `canMutate`.
   const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
+  const actionsFor = useTaskCommentActions(task, canPost);
 
   function post(body: string, threadId?: string) {
     if (currentAccountId === null) return;
-    const { confirmed } = postTaskCommentOptimistically(session, {
+    const { id, confirmed } = postTaskCommentOptimistically(session, {
       taskId: task.id,
       threadId,
       body,
       authorId: currentAccountId,
       authorName: roster.get(currentAccountId) ?? null,
     });
-    // A refusal is reported through `onMutationRejected`.
-    void confirmed.catch(() => undefined);
+    void confirmed.catch((error: unknown) => {
+      // `useRefusedTaskComments` handles a refusal. Here the device could not even keep the comment.
+      const isLost =
+        error instanceof SyncMutationNotQueuedError || error instanceof SyncUpgradeRequiredError;
+      if (!isLost) return;
+      commentDrafts.giveBack({
+        mutationId: id,
+        target: threadId === undefined ? `task:${task.id}` : `thread:${threadId}`,
+        taskId: task.id,
+        text: body,
+        problem: COMMENT_NOT_SAVED_PROBLEM,
+      });
+    });
   }
 
   return (
@@ -81,7 +101,15 @@ export function TaskActivityTimeline({
         history={history}
         threads={threads}
         statuses={statuses}
-        reader={{ accountId: currentAccountId, roster, isOffline, canPost, now, actionsFor }}
+        reader={{
+          accountId: currentAccountId,
+          roster,
+          isOffline,
+          canPost,
+          drafts: commentDrafts,
+          now,
+          actionsFor,
+        }}
         loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
         onPost={post}
       />

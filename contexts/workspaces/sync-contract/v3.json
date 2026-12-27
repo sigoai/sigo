@@ -10954,6 +10954,138 @@
         "type": "object"
       }
     },
+    "tasks.setCommentThreadResolution": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "resolution": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "conclusionId": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "conclusionId"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "threadId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "resolution"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "thread": {
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "resolution": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "conclusionId": {
+                        "anyOf": [
+                          {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "resolvedAt": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "resolvedBy": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "resolvedByName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "resolvedBy",
+                      "resolvedByName",
+                      "resolvedAt",
+                      "conclusionId"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "taskId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "taskId",
+              "resolution"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "thread"
+        ],
+        "type": "object"
+      }
+    },
     "tasks.undoBulk": {
       "attribution": {
         "properties": {

@@ -807,6 +807,27 @@ describe("TaskListView", () => {
     }
   });
 
+  it("says on the list that a comment was not posted, and where its text is", async () => {
+    const task = makeTask({ id: "t-41", number: 41, identifier: "PAY-41", title: "Pay click" });
+    const { session, emitRejection } = await createSeededSession({ tasks: [task] });
+    sessions.push(session);
+    renderList({ session });
+    act(() => {
+      emitRejection({
+        mutationId: "m-1",
+        type: "tasks.postComment",
+        payload: { id: "c-1", taskId: "t-41", body: "Refused words" },
+        code: "INVALID_MUTATION",
+        reason: "No",
+      });
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your comment was not postedOpen PAY-41 to post it again. Your text is still there.",
+    );
+    // It is not one of the changes whose raw content is offered.
+    await waitFor(() => expect(screen.queryByText("A change was not synced")).toBeNull());
+  });
+
   it("shows non-blocking rejection toast without modal dialogs when the server rejects a mutation", async () => {
     const tasks: TaskRow[] = [
       makeTask({

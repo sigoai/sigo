@@ -12,6 +12,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { readPaletteMemory, recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
+import { taskCommentDrafts } from "../tasks/task-comment-drafts.ts";
 import {
   authorizeWebEnvironment,
   authorizeWebService,
@@ -243,6 +244,31 @@ test("revocation, membership removal, and sign-out erase the affected Palette me
 
   await clearWebService(origin);
   expect(owners()).toEqual([]);
+});
+
+test("comment drafts go with the Workspace that was left, and all of them on sign-out", async () => {
+  const origin = "https://drafts.example";
+  const draftsOf = (workspaceId: string, serviceOrigin = origin) =>
+    taskCommentDrafts({ serviceOrigin, workspaceId, accountId: "acct" });
+  const left = draftsOf("ws_left");
+  const kept = draftsOf("ws_kept");
+  const elsewhere = draftsOf("ws_left", "https://elsewhere.example");
+  for (const drafts of [left, kept, elsewhere]) drafts.write("task:t", "t", "Half a thought");
+  const stored = () =>
+    Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(
+      (key) => key?.startsWith("sigo:task-comment-drafts:"),
+    ).length;
+  expect(stored()).toBe(3);
+
+  await eraseWorkspaceTaskStorage(origin, "ws_left");
+  expect(left.getState()).toEqual({});
+  expect(kept.getState()["task:t"]?.text).toBe("Half a thought");
+  expect(stored()).toBe(2);
+
+  await clearWebService(origin);
+  expect(kept.getState()).toEqual({});
+  expect(elsewhere.getState()["task:t"]?.text).toBe("Half a thought");
+  expect(stored()).toBe(1);
 });
 
 test("sign-out erases Workspace replicas of every contract version without enumeration", async () => {

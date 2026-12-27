@@ -14,6 +14,10 @@ export {
   type PostTaskCommentOptimisticallyInput,
 } from "./client/task-comment-mutations.ts";
 export {
+  setTaskCommentThreadResolutionOptimistically,
+  type SetTaskCommentThreadResolutionOptimisticallyInput,
+} from "./client/task-comment-thread-mutations.ts";
+export {
   createTaskDiscussion,
   discussionOfLinkedTask,
   type TaskDiscussion,

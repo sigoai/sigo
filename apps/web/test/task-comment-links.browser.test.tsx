@@ -4,11 +4,15 @@ import {
 } from "@sigo/tasks/client";
 import type { TaskComment } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { NOW, makeComment } from "../src/features/tasks/task-list-test-fixture.tsx";
+import {
+  clearAllTaskCommentDrafts,
+  taskCommentDrafts,
+} from "../src/features/tasks/task-comment-drafts.ts";
+import { NOW, WORKSPACE, makeComment } from "../src/features/tasks/task-list-test-fixture.tsx";
 import { TASK, openTask } from "./task-activity-fixture.tsx";
 
 import "../src/styles.css";
@@ -16,16 +20,19 @@ import "../src/styles.css";
 // Going to one comment of a Task, and staying where one reads (TaskActivity and DeskTaskDetail boards,
 // decision 0215), with the layout and scrolling of a browser.
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearAllTaskCommentDrafts("https://api.sigo.sh");
+});
 
 const LONG = Array.from({ length: 30 }, (_, line) => `Line ${line} of the report.`).join("\n\n");
 
-/** Threads of two comments each: `c-0` with its reply `c-1`, `c-2` with `c-3`, and so on. */
-function talk(count: number, bodyOf = (index: number) => `Comment number ${index}.`) {
+/** Threads of `size` comments. Those of two are `c-0` with its reply `c-1`, `c-2` with `c-3`, and so on. */
+function talk(count: number, bodyOf = (index: number) => `Comment number ${index}.`, size = 2) {
   return Array.from({ length: count }, (_, index) =>
     makeComment({
       id: `c-${index}`,
-      threadId: `c-${index - (index % 2)}`,
+      threadId: `c-${index - (index % size)}`,
       body: bodyOf(index),
       createdAt: NOW - (count - index) * 60_000,
     }),
@@ -174,4 +181,106 @@ test("draws a long discussion in parts, and in the end all of it", async () => {
   expect(drawn[0]).toBeLessThan(60);
   await waitFor(() => expect(all()).toHaveLength(1_000), { timeout: 5_000 });
   expect(all().map((item) => item.dataset["commentId"])).toEqual(talk(1_000).map(({ id }) => id));
+});
+
+const RESOLVED = { resolvedBy: "acc-mei", resolvedByName: "Mei", resolvedAt: NOW };
+/** `c-0` with nine replies. */
+const oneThread = talk(10, undefined, 10);
+const fold = (name: RegExp) => activity().getByRole("button", { name });
+
+test("a link unfolds the resolved thread of its comment, and the reader can fold it again", async () => {
+  const { show } = await openTask(oneThread, {
+    height: 400,
+    resolution: { ...RESOLVED, conclusionId: null },
+  });
+  expect(all()).toHaveLength(0);
+
+  show({ linked: "c-7" });
+  const target = byText("Comment number 7.");
+  expect(isOnScreen(target)).toBe(true);
+  expect(target).toHaveFocus();
+  expect(target).toHaveAttribute("data-lit");
+  await userEvent.click(fold(/^Resolved by Mei/));
+  expect(all()).toHaveLength(0);
+  // The light goes out, and nothing opens again.
+  await new Promise((resolve) => setTimeout(resolve, 2_200));
+  expect(all()).toHaveLength(0);
+
+  show({ linked: "c-0" });
+  expect(byText("Comment number 0.")).toHaveFocus();
+});
+
+test("a link into the replies before a conclusion unfolds them, and one to the conclusion does not", async () => {
+  const { show } = await openTask(oneThread, {
+    height: 400,
+    linked: "c-9",
+    resolution: { ...RESOLVED, conclusionId: "c-9" },
+  });
+  expect(byText("Comment number 9.")).toHaveFocus();
+  expect(all()).toHaveLength(2);
+  expect(fold(/^8 more replies/)).toBeInTheDocument();
+
+  show({ linked: "c-4" });
+  expect(byText("Comment number 4.")).toHaveFocus();
+  expect(all().map((item) => item.dataset["commentId"])).toEqual(oneThread.map(({ id }) => id));
+  expect(fold(/^Hide 8 replies/)).toBeInTheDocument();
+});
+
+test("folded threads do not take the room of what the first frame shows", async () => {
+  const drawn: number[] = [];
+  const observer = new MutationObserver(() => {
+    const threads = document.querySelectorAll("[data-slot='task-comment-thread']").length;
+    if (threads > 0) drawn.push(threads);
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
+  const long = talk(60, undefined, 60);
+  const others = Array.from({ length: 5 }, (_, index) =>
+    makeComment({ id: `o-${index}`, body: `Other ${index}.`, createdAt: NOW + index }),
+  );
+  await openTask([...long, ...others], {
+    resolution: { ...RESOLVED, conclusionId: null },
+    unhurried: true,
+  });
+  await waitFor(() => expect(drawn[0]).toBe(6));
+});
+
+test("a draft is there on a page that opens at a comment, also in a thread that is folded", async () => {
+  const drafts = taskCommentDrafts({
+    serviceOrigin: "https://api.sigo.sh",
+    workspaceId: WORKSPACE.id,
+    accountId: "acc-zio",
+  });
+  drafts.write(`task:${TASK.id}`, TASK.id, "For the whole Task");
+  drafts.write("thread:c-0", TASK.id, "Half a reply");
+  await openTask(oneThread, {
+    height: 400,
+    linked: "c-9",
+    resolution: { ...RESOLVED, conclusionId: "c-9" },
+  });
+  expect(byText("Comment number 9.")).toHaveFocus();
+  await waitFor(() =>
+    expect(activity().getByRole("textbox", { name: "Add a comment" })).toHaveTextContent(
+      "For the whole Task",
+    ),
+  );
+  expect(activity().getByRole("textbox", { name: "Leave a reply\u2026" })).toHaveTextContent(
+    "Half a reply",
+  );
+  expect(byText("Comment number 9.")).toHaveFocus();
+
+  // A refused reply comes back to its field, and the page still does not move.
+  const { top } = byText("Comment number 9.").getBoundingClientRect();
+  act(() => {
+    drafts.giveBack({
+      mutationId: "m-1",
+      target: "thread:c-0",
+      taskId: TASK.id,
+      text: "Refused",
+      problem: "Not posted.",
+    });
+  });
+  expect(activity().getByText("Not posted.")).toBeInTheDocument();
+  await frame();
+  expect(Math.abs(byText("Comment number 9.").getBoundingClientRect().top - top)).toBeLessThan(1);
 });

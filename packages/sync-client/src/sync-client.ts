@@ -19,6 +19,7 @@ import {
   classifySyncMutationRejection,
   createMemoryOutboxStorage,
   createSyncOutboxStore,
+  SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
   type SyncOutboxStore,
@@ -275,7 +276,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     loadPartition: (wanted) => loadPartition(runtime, wanted),
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
       if (runtime.closed || runtime.revoked) {
-        throw new Error("Sync session is closed.");
+        throw new SyncMutationNotQueuedError("Sync session is closed.");
       }
       if (runtime.status === "upgrade-required") throw new SyncUpgradeRequiredError();
       // Honor explicit custom outbox port if provided.
@@ -350,6 +351,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       await runtime.handleRevoked("local_purge");
     },
     listArchivedMutations: () => outboxStore.listArchived(),
+    discardArchivedMutation: (mutationId) => outboxStore.discardArchived(mutationId),
     onMutationRejected(listener) {
       runtime.rejectionListeners.add(listener);
       return () => {
@@ -401,6 +403,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
 }
 
 export {
+  SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
   type SyncMutationRejection,
