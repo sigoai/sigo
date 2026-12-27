@@ -76,7 +76,7 @@ function ReviewCardGallery() {
   );
   return (
     <div className="flex flex-col gap-6">
-      {(["unverified", "met", "notMet", "many", "none"] as const).map((checks) => (
+      {(["unverified", "met", "notMet", "many", "secondRound", "none"] as const).map((checks) => (
         <GalleryState
           key={checks}
           title="In the conversation"

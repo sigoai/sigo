@@ -106,6 +106,76 @@ describe("a Review", () => {
     ]);
   });
 
+  it("has a long command in full once, and its first line where it shows an item", () => {
+    const command = "cat > title.py <<'E'\nout = 1\nE\nnpm test";
+    const basis = { kind: "command", command, ending: "ran without an error", output: "" } as const;
+    const { checklist } = reviewOf({ kind: "no_repository" }, [
+      { item: "Two commits", finding: "met", basis, note: "Both are there" },
+      { item: "Tests pass", finding: "met", basis },
+    ]);
+    expect(checklist).toEqual([
+      {
+        id: "0",
+        text: "Two commits",
+        verdict: "met",
+        basis: "cat > title.py <<'E'\u2026: ran without an error \u00b7 Both are there",
+        wholeCommand: command,
+      },
+      {
+        id: "1",
+        text: "Tests pass",
+        verdict: "met",
+        basis: "The same command as for \u201cTwo commits\u201d: ran without an error",
+      },
+    ]);
+  });
+
+  it("says which earlier revision proved an item, and does not call it met", () => {
+    const file = { kind: "file", path: "a.ts" } as const;
+    const round = (number: number, checks: readonly ChecklistCheck[]) => ({
+      attempt: { ...attempt, id: `a${number}`, evidence: { changes: captures, checks } },
+      revision: { ...revision, number, attemptId: `a${number}` },
+    });
+    const captures = { kind: "no_repository" } as const;
+    const rounds = [
+      round(1, [
+        { item: "A", finding: "met", basis: file },
+        { item: "B", finding: "met", basis: file },
+        { item: "C", finding: "not_verified" },
+      ]),
+      round(2, [
+        { item: "A", finding: "not_verified" },
+        { item: "B", finding: "not_met", note: "Broken" },
+      ]),
+      round(3, [
+        { item: "A", finding: "not_verified", note: "Nobody looked" },
+        { item: "B", finding: "not_verified" },
+        { item: "C", finding: "not_verified" },
+      ]),
+    ];
+    const last = { ...revision, number: 3, attemptId: "a3" };
+    const { checklist } = reviewView(
+      {
+        ...task,
+        attempts: rounds.map((one) => one.attempt),
+        revisions: rounds.map((one) => one.revision),
+      },
+      last,
+      context,
+      untouched,
+    );
+    expect(checklist).toEqual([
+      {
+        id: "0",
+        text: "A",
+        verdict: "not_verified",
+        reason: "Verified in r1, not repeated \u00b7 Nobody looked",
+      },
+      { id: "1", text: "B", verdict: "not_verified" },
+      { id: "2", text: "C", verdict: "not_verified" },
+    ]);
+  });
+
   it.each([
     [{ kind: "no_repository" }, { kind: "no_repository" }],
     [

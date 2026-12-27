@@ -28,6 +28,8 @@ export type ChecklistItemView = { readonly id: string; readonly text: string } &
       readonly verdict: "met" | "not_met";
       /** What shows it, such as a command and its result. Untrusted text, shown as it is. */
       readonly basis: string;
+      /** Set when `basis` has only the start of a long command. */
+      readonly wholeCommand?: string;
     }
   | {
       readonly verdict: "not_verified";
@@ -151,6 +153,9 @@ export function verdictBasis(item: ChecklistItemView): string {
     ? "No check covers this. Try it in the preview."
     : "No check covers this. Try it yourself, or request changes.";
 }
+
+export const SHOW_COMMAND = "Show the whole command";
+export const HIDE_COMMAND = "Hide the command";
 
 /** A list of up to this many items is shown whole. */
 const WHOLE_LIST = 6;
