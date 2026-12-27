@@ -9,8 +9,8 @@ use std::time::Duration;
 use common::{FakeActivity, clock, open_state};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CreateBotRequest, DeleteBotRequest, GetBotRequest, SaveBotDocumentRequest,
-    SendBotMessageRequest,
+    BotAvatar, CreateBotRequest, DeleteBotRequest, GetBotRequest, MarkBotReadRequest,
+    SaveBotDocumentRequest, SendBotMessageRequest,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::id::BotId;
@@ -102,6 +102,20 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
     assert_eq!(bot.created_at, base);
     assert_eq!(bot.updated_at, base);
     assert_eq!(bot.status, "active");
+
+    let read = state
+        .turns
+        .mark_read(&MarkBotReadRequest {
+            bot_id: bot_id.clone(),
+            conversation_id: bot.owner_conversation_id,
+            read_seq: bot.last_message_seq,
+        })
+        .await
+        .unwrap()
+        .bot
+        .unwrap();
+    assert_eq!(read.read_seq, bot.last_message_seq);
+    assert!(!read.unread);
 
     // 2. Protocol mismatch carries the stable domain code.
     let mismatch = state

@@ -412,10 +412,12 @@ impl TurnStore {
                 if changed == 0 {
                     return Ok(None);
                 }
-                tx.execute(
-                    "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2 AND bot_id = ?3",
-                    params![now_ms, bot_id.as_str()],
-                )?;
+                if conversation_id == ConversationId::owner(&bot_id) {
+                    tx.execute(
+                        "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
+                        params![now_ms, bot_id.as_str()],
+                    )?;
+                }
                 let bot = query_bot_by_id(&tx, &bot_id)?;
                 tx.commit()?;
                 Ok(bot)

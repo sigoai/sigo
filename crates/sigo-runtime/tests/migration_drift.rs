@@ -279,7 +279,13 @@ async fn drifted_bots_answer_every_call_and_never_run() {
         "bots",
     );
     let streamed = match bots
-        .stream_bots(&StreamBotsRequest::default(), options())
+        .stream_bots(
+            &StreamBotsRequest {
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
+                ..StreamBotsRequest::default()
+            },
+            options(),
+        )
         .await
     {
         Ok(mut stream) => stream.recv().await.map(|_| ()).unwrap_err(),

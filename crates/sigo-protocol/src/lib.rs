@@ -224,6 +224,9 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 6: Bot conversations have independent identities, transcripts and turns (ADR-0105).
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[6];
 
+/// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 5;
+
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(
     client_versions: &[u32],

@@ -714,6 +714,7 @@ fn the_inbox_says_what_the_agent_asks_the_owner() {
             office.sets_autonomy("ask_everything").await;
             let follow = StreamBotsRequest {
                 include_inbox: true,
+                protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                 ..StreamBotsRequest::default()
             };
             let stream = office.client.stream_bots(&follow, options()).await;
