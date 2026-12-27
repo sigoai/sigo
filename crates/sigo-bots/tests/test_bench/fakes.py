@@ -183,8 +183,11 @@ class Agent:
             above = [self.colors(row, columns) for row in range(rows - len(lines))]
         sys.stdout.write("\x1b[2J\x1b[H" + "\r\n".join(above + lines))
         if cursor:
+            # Counted from the last line: a line above can take several rows of the terminal.
             row, column = cursor
-            sys.stdout.write(f"\x1b[{len(above) + row};{column}H")
+            up = len(lines) - row
+            columns = os.get_terminal_size(0).columns or 80
+            sys.stdout.write((f"\x1b[{up}A" if up else "") + f"\x1b[{(column - 1) % columns + 1}G")
         sys.stdout.flush()
 
     def colors(self, row, columns):

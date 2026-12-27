@@ -310,6 +310,8 @@ fn feedback_reaches_the_lent_agent_also_after_a_restart() {
                 .agent(
                     "Test it on every browser",
                     [
+                        // It takes several rows, and the message field is below it.
+                        Step::Say("A long line. ".repeat(60)),
                         Step::Stop,
                         Step::report_done("Tested"),
                         Step::Stop,
