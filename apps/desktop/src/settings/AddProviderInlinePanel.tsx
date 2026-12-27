@@ -181,7 +181,7 @@ export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
         const { ok, errorCode } = await SigoModels.recheckCredential(environmentId, id);
         const code = mapRpcErrorToCode(errorCode);
         checked.set(
-          ok === true ? "Working, checked now" : formatErrorCopy(code, meta(), computerName).title,
+          ok ? "Working, checked now" : formatErrorCopy(code, meta(), computerName).title,
         );
         props.onChanged?.();
       },

@@ -93,11 +93,9 @@ export function FilesRail(props: FilesRailProps) {
       props.onRetry();
       return;
     }
-    try {
-      SigoFiles.setRailOpen(true, props.slice().spaceId);
-    } catch {
-      // Non-fatal in standalone fixtures.
-    }
+    void SigoFiles.setRailOpen(true, props.slice().spaceId).catch(() => {
+      // The rail keeps showing why it could not be read.
+    });
   };
 
   const setFilter = (open: boolean, query: string) => {

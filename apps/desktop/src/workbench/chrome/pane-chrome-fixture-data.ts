@@ -1,5 +1,8 @@
 import { Storage } from "nsh";
-import type { PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
+
+import { NO_PANE_SPACE } from "./pane-space.ts";
+import type { PaneSurroundings } from "./PaneTitleRow.tsx";
 
 export interface PaneFixtureBoot {
   readonly interactive: boolean;
@@ -151,4 +154,68 @@ export async function readPaneFixtureBoot(): Promise<PaneFixtureBoot> {
   } catch {
     return DEFAULT_PANE_FIXTURE_BOOT;
   }
+}
+
+/** An agent at rest, in the first pane of the interactive fixture. */
+export function makeFixtureAgentPane(): PaneChromeSliceVm {
+  return makeFixturePaneSlice({
+    paneId: "p1",
+    title: "Claude refactor",
+    program: {
+      programKey: "claude",
+      programName: "Claude Code",
+      isAgent: true,
+      agentState: "Idle",
+      chatAvailable: true,
+    },
+  });
+}
+
+/** A shell on a Remote machine, in the second pane. */
+export function makeFixtureRemotePane(): PaneChromeSliceVm {
+  return makeFixturePaneSlice({
+    paneId: "p2",
+    terminalId: "t3",
+    title: "Database migration",
+    program: {
+      programKey: null,
+      programName: "zsh",
+      isAgent: false,
+      agentState: "Needs you",
+      chatAvailable: false,
+    },
+    focused: false,
+    location: { isRemoteMachine: true, machineName: "vps-tokyo" },
+  });
+}
+
+/** The Space around the panes of the fixture. */
+export function makeFixtureSurroundings(split: boolean): PaneSurroundings {
+  return {
+    space: () => ({
+      ...NO_PANE_SPACE,
+      name: "sigo",
+      branch: "main",
+      worktrees: [{ spaceId: "space-1", label: "main", current: true }],
+    }),
+    split: () => split,
+    tucked: () => [],
+    files: {
+      showChanges: () => undefined,
+      changes: () => ({ added: 12, removed: 3 }),
+    },
+  };
+}
+
+/** The layout after one more press on "Advance Resize": wide, then too tight, then settled. */
+export function advanceFixtureResize(current: LayoutShellSnapshot): LayoutShellSnapshot {
+  const [rect] = current.stagePanes ?? [];
+  if (!rect) return current;
+  const resizing = current.paneResize?.paneId === "p1";
+  const tight = resizing && rect.width === 140;
+  return {
+    ...current,
+    stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
+    paneResize: { paneId: tight ? "" : "p1", dividers: [], stoppedId: 0, stoppedPaneId: "" },
+  };
 }

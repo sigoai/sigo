@@ -42,7 +42,7 @@ import {
 } from "./shortcuts/index.ts";
 import { DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
-import { stageKind, stageRoute } from "./web-surface/index.ts";
+import { pageInFront, stageKind } from "./web-surface/index.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
 
@@ -243,10 +243,8 @@ export function DesktopShell(props: DesktopShellProps) {
 
   cleanup(
     registerComponentCommand("next-attention", () => {
-      const surface = props.webSurface?.();
-      // A card covers what is on the stage, so the card alone is in front.
-      const here = surface?.dialog ? null : terminalInFront(props.layout?.(), paneArea());
-      const page = surface?.dialog ? surface.activeRoute : stageRoute(surface);
+      const { card, page } = pageInFront(props.webSurface?.());
+      const here = card ? null : terminalInFront(props.layout?.(), paneArea());
       const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
       if (next) nativeSidebarActions.openTarget(next.target);
       return true;

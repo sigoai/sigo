@@ -317,7 +317,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const last = pending.at(-1);
     if (!last) return;
     lastTerminalCommand = last.sequence;
-    SigoShortcuts.ackTerminalCommands(last.sequence);
+    void SigoShortcuts.ackTerminalCommands(last.sequence);
     for (const request of pending) {
       const action = DESKTOP_COMMAND_IDS.find((id) => id === request.action);
       if (action) untracked(() => runDesktopCommand(action, props.layout?.(), props.scratch?.()));

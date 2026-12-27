@@ -24,14 +24,15 @@ import {
 } from "../../ui/index.ts";
 import {
   makeFixtureLivePane,
-  makeFixturePaneSlice,
+  advanceFixtureResize,
+  makeFixtureAgentPane,
+  makeFixtureRemotePane,
+  makeFixtureSurroundings,
   mapBootToFixtureSlice,
   readPaneFixtureBoot,
 } from "./pane-chrome-fixture-data.ts";
 import { type PaneTransferNotice } from "./pane-chrome-model.ts";
-import { NO_PANE_SPACE } from "./pane-space.ts";
 import { PaneChrome } from "./PaneChrome.tsx";
-import type { PaneSurroundings } from "./PaneTitleRow.tsx";
 
 /**
  * Screenshot & interactive test fixture for `PaneCard` (`docs/design/PaneCard.dc.html`, SIGO-1118).
@@ -64,52 +65,12 @@ export const FIXTURE_STATES = [
 ] as const;
 
 const boot = await readPaneFixtureBoot();
-const around: PaneSurroundings = {
-  space: () => ({
-    ...NO_PANE_SPACE,
-    name: "sigo",
-    branch: "main",
-    worktrees: [{ spaceId: "space-1", label: "main", current: true }],
-  }),
-  split: () => boot.interactive,
-  tucked: () => [],
-  files: {
-    showChanges: () => undefined,
-    changes: () => ({ added: 12, removed: 3 }),
-  },
-};
+const around = makeFixtureSurroundings(boot.interactive);
 const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const sliceP1 = signal<PaneChromeSliceVm>(
-  boot.interactive
-    ? makeFixturePaneSlice({
-        paneId: "p1",
-        title: "Claude refactor",
-        program: {
-          programKey: "claude",
-          programName: "Claude Code",
-          isAgent: true,
-          agentState: "Idle",
-          chatAvailable: true,
-        },
-      })
-    : mapBootToFixtureSlice(boot),
+  boot.interactive ? makeFixtureAgentPane() : mapBootToFixtureSlice(boot),
 );
-const sliceP2 = signal<PaneChromeSliceVm>(
-  makeFixturePaneSlice({
-    paneId: "p2",
-    terminalId: "t3",
-    title: "Database migration",
-    program: {
-      programKey: null,
-      programName: "zsh",
-      isAgent: false,
-      agentState: "Needs you",
-      chatAvailable: false,
-    },
-    focused: false,
-    location: { isRemoteMachine: true, machineName: "vps-tokyo" },
-  }),
-);
+const sliceP2 = signal<PaneChromeSliceVm>(makeFixtureRemotePane());
 const livePanes = signal<PaneSummarySnapshot[]>([
   makeFixtureLivePane({ paneId: "p1", terminalId: "t1" }),
   makeFixtureLivePane({ paneId: "p2", terminalId: "t3", focused: false, isRemoteMachine: true }),
@@ -152,30 +113,20 @@ mount(() => (
                 sliceP2.set({ ...sliceP2(), focused: true });
               }}
             />
-            <Button
-              testID="btn-p1-needs-you"
-              size="sm"
-              label="P1 Needs you"
-              onPress={() =>
-                sliceP1.set({
-                  ...sliceP1(),
-                  program: { ...sliceP1().program, agentState: "Needs you" },
-                  exited: false,
-                })
-              }
-            />
-            <Button
-              testID="btn-p1-in-progress"
-              size="sm"
-              label="P1 In progress"
-              onPress={() =>
-                sliceP1.set({
-                  ...sliceP1(),
-                  program: { ...sliceP1().program, agentState: "In progress" },
-                  exited: false,
-                })
-              }
-            />
+            {(["Needs you", "In progress"] as const).map((agentState) => (
+              <Button
+                testID={`btn-p1-${agentState.toLowerCase().replace(" ", "-")}`}
+                size="sm"
+                label={`P1 ${agentState}`}
+                onPress={() =>
+                  sliceP1.set({
+                    ...sliceP1(),
+                    program: { ...sliceP1().program, agentState },
+                    exited: false,
+                  })
+                }
+              />
+            ))}
             <Button
               testID="btn-p1-exited"
               size="sm"
@@ -365,23 +316,7 @@ mount(() => (
               testID="btn-p1-resizing"
               size="sm"
               label="Advance Resize"
-              onPress={() => {
-                const current = layoutSnap();
-                const [rect] = current.stagePanes ?? [];
-                if (!rect) return;
-                const resizing = current.paneResize?.paneId === "p1";
-                const tight = resizing && rect.width === 140;
-                layoutSnap.set({
-                  ...current,
-                  stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
-                  paneResize: {
-                    paneId: tight ? "" : "p1",
-                    dividers: [],
-                    stoppedId: 0,
-                    stoppedPaneId: "",
-                  },
-                });
-              }}
+              onPress={() => layoutSnap.set(advanceFixtureResize(layoutSnap()))}
             />
             <Button
               testID="btn-contrast-colors"
