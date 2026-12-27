@@ -14,7 +14,7 @@ use sigo_service_client::{RelayIdentity, RelayOperation, RuntimeRelay, ServiceRe
 use sigo_types::{BoxFuture, secret::SecretString};
 use tokio::sync::watch;
 
-pub struct Unlinked;
+pub(crate) struct Unlinked;
 
 impl RuntimeRelay for Unlinked {
     fn linked_identity(&self) -> BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
@@ -131,7 +131,7 @@ impl RpcAuthorizer for TestAuthorizer {
     }
 }
 
-pub fn rpc_client(state: &RoutinesServiceState) -> RoutinesServiceClient {
+pub(crate) fn rpc_client(state: &RoutinesServiceState) -> RoutinesServiceClient {
     let (_revocation, revocation_rx) = watch::channel(false);
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client_session = MuxSession::open_local(
