@@ -15,6 +15,7 @@ mod features;
 pub mod files;
 mod handoff;
 mod inbox;
+mod intent;
 pub mod layout;
 pub mod operation_approvals;
 mod palette;
@@ -50,6 +51,7 @@ pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, LendOutcome, agent_state_for_terminal,
     operation_approval_state, project_unified_inbox, shown_agent_state,
 };
+pub use intent::ShellIntent;
 pub use layout::{
     CloseKind, CloseQuestion, CloseQuestions, LayoutActionError, LayoutEffect, LayoutShellIntent,
     LayoutTarget, PaneAttention, StaleCloseQuestion, pane_to_close, terminal_at, terminal_launch,
