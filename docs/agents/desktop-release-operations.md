@@ -31,6 +31,21 @@ Create an R2 API token scoped to **Object Read & Write** on the single bucket **
 
 Optional: `R2_UPDATES_BUCKET` (defaults to `sigo-desktop-updates`) and `R2_UPDATES_ENDPOINT` (`apps/desktop/scripts/r2-nsh-transport.ts`).
 
+### Releases that raise the Workspace sync contract
+
+When `pnpm check:sync-contract` prints `RELEASE-COUPLED`, the Service, Web, Desktop and CLI go out together ([ADR-0090](../adr/0090-versioned-workspace-sync-contract.md)). The Service accepts one version only: once it changes, every installed Desktop and CLI stops syncing until it is updated. Version 3 (Task comments, SIGO-1369) is such a release.
+
+**A push to `main` deploys the Service and Web by itself** as soon as `ci-ok` passes. Desktop and the CLI, which share one signed feed, only go out with a `desktop-vX.Y.Z` tag. So have them ready first:
+
+1. Set `RELEASE_PAUSED=true` before the push, which holds the automatic deployment. CI still runs.
+2. Push `main`. Wait for `ci-ok`, the macOS checks and the Desktop preview of that exact commit, until the `release-desktop` preflight says `ready`.
+3. Dispatch **Release** with `action=release` and that commit, and push the Desktop tag for the same commit as soon as production serves it. The time until the tagged workflow has published is the time in which installed versions cannot sync.
+4. Check that `updates.sigo.sh` offers the new Desktop and CLI, then remove `RELEASE_PAUSED`.
+
+Neither side can go back alone. A rollback of the Service would refuse the new clients, and Durable Object migrations stay.
+
+What people see: the Web app needs a reload, Desktop updates itself, and the CLI says to run `sigo update`. Changes that an older version had not sent are kept and never sent. Web and Desktop offer to copy them. The CLI keeps them in `workspace-replica.sqlite` and has no command that shows them, so its users should be online once before they update. Whoever hosts Sigo themselves has to update the bundle with the clients. The text of the GitHub Release in `apps/desktop/scripts/publish-desktop-release.sh` says this to users.
+
 ### Signed-candidate idle/recovery gate (ADR-0093)
 
 Before any publication, the tagged workflow's `idle-recovery-runner` preflight job requires `vars.SIGO_DESKTOP_BENCH_RUNNER` to name a fixed quiet self-hosted Apple Silicon reference runner and fails closed when it is empty or a hosted `macos-*`/`ubuntu-*`/`windows-*` label; there is no hosted fallback. The `idle-recovery-gate` job then checks out the protected tag commit, downloads the signed release archive and `release-manifest.json`, extracts the signed app, verifies the manifest commit/version/tag and archive size/SHA-256, and runs `verify-nsh-bundle.sh --mode release` (arm64, Hardened Runtime, Developer ID signature, notarization/staple, and no automation/dev markers). It builds the automation-feature benchmark app from the same candidate commit, passing the signed archive's bundled Host daemon into packaging, and runs Gate 10 with `--daemon-bin <extracted signed Host daemon> --signed-package-app <extracted signed Sigo.app> --signed-package-manifest <release-manifest.json> --package-archive <Sigo-X.Y.Z-macos-aarch64.tar.gz> --package-version <version> --candidate-commit <commit>` on that fixed runner.

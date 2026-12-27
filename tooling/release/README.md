@@ -28,6 +28,11 @@ On a push to `main`, CI builds the artifact beside its checks
 passes. A manual dispatch, or a rerun of failed jobs, builds the artifact in the
 Release workflow.
 
+Before you push a change that raises the Workspace sync contract, read
+[Releases that raise the Workspace sync contract](../../docs/agents/desktop-release-operations.md#releases-that-raise-the-workspace-sync-contract):
+this deployment stops every installed Desktop and CLI until their release is out, so
+they have to be ready first.
+
 The release plan verifies that the candidate is on `main` and advances forward
 from active production. The build is bound to the current workflow attempt and
 the promotion uses its immutable artifact ID and digest. Per ADR-0041, browser
