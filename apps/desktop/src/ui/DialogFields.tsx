@@ -58,6 +58,44 @@ export function Choices<T extends string>(props: {
   );
 }
 
+/** One of a few things that each have a mark, such as Bots. A row for each, 36px high. */
+export function RowChoices<T extends { readonly id: string; readonly name: string }>(props: {
+  readonly label: string;
+  readonly options: readonly T[];
+  readonly value: string;
+  readonly mark: (option: T) => JSX.Element;
+  readonly onChange: (id: string) => void;
+}) {
+  return (
+    <RadioGroup
+      axis="vertical"
+      accessibilityLabel={props.label}
+      class="mt-4 -mx-2.5 flex-col gap-0.5"
+    >
+      <Each of={props.options} key={(option) => option.id}>
+        {(option) => {
+          const on = () => props.value === option().id;
+          return (
+            <Radio
+              checked={on()}
+              accessibilityLabel={option().name}
+              testID={`choice-${option().id}`}
+              class={`h-9 px-2.5 flex-row items-center gap-2.5 rounded-(--radius-row) corner-squircle cursor-default select-none ${FOCUS} ${on() ? "bg-fill-selected" : "hover:bg-fill-hover"}`}
+              onChange={() => props.onChange(option().id)}
+            >
+              {props.mark(option())}
+              <Text class="flex-1 min-w-0 truncate text-(--text-body) text-fg select-none">
+                {option().name}
+              </Text>
+              {() => (on() ? <Icon name="check" size="md" /> : null)}
+            </Radio>
+          );
+        }}
+      </Each>
+    </RadioGroup>
+  );
+}
+
 /** A field whose value comes from a menu: looks like `SettingsInput`, opens on a press. */
 export function MenuField(props: {
   readonly icon: IconName;

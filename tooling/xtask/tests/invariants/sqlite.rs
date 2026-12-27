@@ -69,7 +69,10 @@ const ACCESS_DB_FILE: &str = "access.sqlite";
 fn open_rw(root: &Path) { Connection::open(root.join(ACCESS_DB_FILE)); }
 "#,
     );
-    assert!(fixture.violations(&[Rule::SqliteOwnership]).is_empty());
+    assert_eq!(
+        fixture.violations(&[Rule::SqliteOwnership]),
+        Vec::<String>::new()
+    );
     fixture.write(
         "crates/sigo-access/src/store/mod.rs",
         r#"
@@ -86,7 +89,7 @@ fn foreign_typed_owners_and_sqlite_aliases_cannot_open_databases() {
     let fixture = Fixture::new("sqlite-typed");
     fixture.member("sigo-routines", "").write(
         "crates/sigo-routines/src/lib.rs",
-        r#"
+        r"
 use sigo_bots::BotsStore as Bots;
 use sigo_environment_store::EnvironmentStore as Env;
 type Db = rusqlite::Connection;
@@ -96,7 +99,7 @@ fn raw() { Db::open_with_flags(root.join(NAME), flags); }
 fn nested() { use sigo_store::store::write_once_async as write; write(path, f); }
 fn read_only() { let _ = sigo_environment_store::ENVIRONMENT_DB_FILE; }
 #[cfg(test)] fn seed() { Env::new(root); }
-"#,
+",
     );
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
     assert_eq!(errors.len(), 4, "{errors:?}");
@@ -151,12 +154,12 @@ fn maintenance_cannot_be_used_as_a_second_store_api() {
     let fixture = Fixture::new("sqlite-maintenance");
     fixture.member("sigo-routines", "").write(
         "crates/sigo-routines/src/lib.rs",
-        r#"
+        r"
 use sigo_store::maintenance::Database as Db;
 fn check() { Db::Environment.verify(root); }
 fn snapshot() { Db::Bots.snapshot(root, dst); }
 fn copy() { Db::Inbox.rehearse(root, plan); }
-"#,
+",
     );
     let errors = fixture.violations(&[Rule::SqliteOwnership]);
     assert_eq!(errors.len(), 3, "{errors:?}");
@@ -169,11 +172,11 @@ fn only_explainers_can_open_the_explainer_outbox_and_ledger() {
         let member = fixture.member(name, "");
         member.write(
             &format!("crates/{name}/src/explainer_follow_ups/ledger.rs"),
-            r#"fn open() { rusqlite::Connection::open(path); }"#,
+            r"fn open() { rusqlite::Connection::open(path); }",
         );
         member.write(
             &format!("crates/{name}/src/explainer_outbox/store.rs"),
-            r#"async fn open() { sigo_store::SqliteStore::open_async(path, None, config).await; }"#,
+            r"async fn open() { sigo_store::SqliteStore::open_async(path, None, config).await; }",
         );
     }
     let errors = fixture.violations(&[Rule::SqliteOwnership]);

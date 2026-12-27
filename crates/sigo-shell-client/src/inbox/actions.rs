@@ -1,10 +1,10 @@
 //! Inbox operations use the requesting Computer's connection and the shared workbench projection.
 
 use crate::{
-    BotTaskTarget, HandoffSnapshot, InboxTarget, LayoutShellIntent, LayoutTarget, TerminalTarget,
+    HandoffSnapshot, InboxTarget, LayoutShellIntent, LayoutTarget, LocalTaskTarget, TerminalTarget,
     WorkbenchProjection, bot_route,
     computers::{ComputerError, ComputersManager},
-    shown_agent_state,
+    local_task_route, shown_agent_state,
 };
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, InboxEntryDetail, InboxMarkActionKind,
@@ -13,7 +13,7 @@ use sigo_environment_client::{
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, PaneId, TerminalId},
+    id::{BotId, DeviceId, EnvironmentId, PaneId, TaskId, TerminalId},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -39,7 +39,8 @@ pub struct Layout {
 }
 
 pub enum Jump {
-    Bot(BotTaskTarget),
+    Bot(LocalTaskTarget),
+    LocalTask(LocalTaskTarget),
     Pane(TerminalTarget, PaneId),
     Peek(TerminalTarget),
 }
@@ -84,6 +85,7 @@ pub trait InboxPort: Clone + Send + Sync + 'static {
     fn begin_navigation(&self) -> u64;
     fn complete_navigation(&self, epoch: u64);
     fn show_bot(&self, bot: &BotId, route: &str, title: Option<String>);
+    fn show_local_task(&self, task: &TaskId, route: &str, title: Option<String>);
     fn close_bot(&self, bot: &BotId);
     fn end_placed<'a>(
         &'a self,
@@ -171,27 +173,37 @@ impl<P: InboxPort> InboxActions<P> {
                 self.port.complete_navigation(epoch);
                 Ok(result)
             }
-            InboxTarget::BotTask(task) => {
+            InboxTarget::BotConversation(task) => {
                 self.open_bot(&task.environment_id, &task.bot_id).await;
-                let finished_unread = self
-                    .port
-                    .projection()
-                    .sidebar_inbox()
-                    .entries
-                    .iter()
-                    .any(|entry| &entry.target == target && entry.state == "Done" && entry.unread);
-                if finished_unread && let Err(error) = self.mark_bot_task_read(task).await {
-                    tracing::warn!(%error, "Bot task stayed unread after opening it");
-                }
                 Ok(Jump::Bot(task.clone()))
+            }
+            InboxTarget::LocalTask(task) => {
+                self.open_local_task(task).await;
+                Ok(Jump::LocalTask(task.clone()))
             }
         }
     }
 
-    pub async fn open_bot(&self, environment_id: &EnvironmentId, bot_id: &BotId) {
+    async fn close_peek(&self) {
         if !matches!(self.port.layout().peek, Peek::Closed) {
             let _ = self.port.dispatch(LayoutShellIntent::ClosePeek).await;
         }
+    }
+
+    /// Shows the card of a Local Task over what is on the screen.
+    async fn open_local_task(&self, task: &LocalTaskTarget) {
+        self.close_peek().await;
+        self.port.show_local_task(
+            &task.task_id,
+            &local_task_route(task),
+            self.port
+                .projection()
+                .bot_name(&task.environment_id, &task.bot_id),
+        );
+    }
+
+    pub async fn open_bot(&self, environment_id: &EnvironmentId, bot_id: &BotId) {
+        self.close_peek().await;
         self.port.show_bot(
             bot_id,
             &bot_route(bot_id, environment_id),
@@ -211,19 +223,6 @@ impl<P: InboxPort> InboxActions<P> {
             .await
             .map_err(|error| self.port.environment_error(&computer.name, error))?;
         self.port.close_bot(bot_id);
-        Ok(())
-    }
-
-    pub async fn mark_bot_task_read(&self, task: &BotTaskTarget) -> Result<(), P::Error> {
-        let (environment, _) = self
-            .port
-            .computers()
-            .resolve_environment_client(Some(&task.environment_id))
-            .await?;
-        environment
-            .mark_bot_task_read(&task.bot_id, &task.task_id)
-            .await
-            .map_err(ComputerError::Environment)?;
         Ok(())
     }
 
@@ -501,7 +500,7 @@ mod tests {
     fn an_empty_layout_never_marks_an_unplaced_terminal_seen() {
         let inbox = WorkbenchProjection::default();
         let mut turns = SettledTurns::new();
-        assert!(seen_targets(&inbox, &mut turns, Vec::new()).is_empty());
+        assert_eq!(seen_targets(&inbox, &mut turns, Vec::new()).len(), 0);
     }
 
     #[test]

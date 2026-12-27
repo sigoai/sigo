@@ -1,3 +1,5 @@
+import { loanLabel } from "@sigo/commands/lending";
+
 import { AGENT_STATE_WORDS } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import {
@@ -77,6 +79,7 @@ export function groupRows({ families }: SidebarAgentGroup, front: string): reado
 
 function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace: boolean) {
   const { target, title, program, place, state, off } = agent;
+  const loan = target.entry?.loan;
   const time = formatRelativeTime(agent.since, options.nowMs);
   return {
     ...PLAIN_ROW,
@@ -86,6 +89,7 @@ function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace:
     lead: withPlace ? place.name : "",
     bot: place.bot,
     program,
+    lender: loan ? { ...loan.avatar, label: loanLabel(loan), ...(off && { tone: null }) } : null,
     unread: Boolean(target.entry?.unread) && !off,
     off,
     quiet: state === "idle",

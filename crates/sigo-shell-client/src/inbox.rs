@@ -11,17 +11,17 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use sigo_environment_client::{
-    BotInboxEntryInfo, ExplainerOperationApprovalInfo, InboxAgentRequestInfo, InboxEntryDetail,
+    BotSummaryInfo, ExplainerOperationApprovalInfo, InboxAgentRequestInfo, InboxEntryDetail,
     InboxFallbackTerminalInfo, InboxHandoffInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
-    OperationApprovalInfo, OperationApprovalStateKind,
+    LocalTaskInboxEntryInfo, LocalTaskWaitKind, OperationApprovalInfo, OperationApprovalStateKind,
 };
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 
 use crate::slices::{
-    BotAvatarSlice, BotTaskTarget, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
-    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice,
-    InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, OperationApprovalSlice,
-    SidebarInboxSlice, TerminalTarget,
+    BotAvatarSlice, ExplainerOperationApprovalSlice, InboxAgentRequestSlice, InboxEntrySlice,
+    InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxLoanSlice,
+    InboxPermissionOptionSlice, InboxPermissionPromptSlice, InboxTarget, LocalTaskTarget,
+    OperationApprovalSlice, SidebarInboxSlice, TerminalTarget,
 };
 
 /// Canonical Inbox group order across all Computers.
@@ -123,8 +123,10 @@ pub struct ComputerInboxSource<'a> {
     pub computer_name: &'a str,
     pub offline: bool,
     pub snapshot: &'a InboxSnapshotInfo,
-    /// Bot tasks of this Computer. Empty while signed out.
-    pub bot_tasks: &'a [BotInboxEntryInfo],
+    /// Local Tasks of this Computer that wait for their owner. Empty while signed out.
+    pub local_tasks: &'a [LocalTaskInboxEntryInfo],
+    /// The Bots of this Computer: a Local Task shows the name and picture of its Bot.
+    pub bots: &'a [BotSummaryInfo],
     /// Lookup from `(core_id, terminal_id)` to canonical Space display name.
     pub space_names_by_terminal: &'a BTreeMap<(CoreId, TerminalId), String>,
 }
@@ -260,33 +262,6 @@ fn map_handoff(h: &InboxHandoffInfo) -> InboxHandoffSlice {
     }
 }
 
-/// Inbox group of a Bot task (Decisions 0049 and 0067).
-fn map_bot_inbox_group(raw: &str) -> &'static str {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "pinned" => "Pinned",
-        "needs_you" | "needs you" | "attention" | "error" => "Needs you",
-        "done" | "completed" => "Done",
-        "in_progress" | "in progress" | "running" | "active" => "In progress",
-        "snoozed" => "Snoozed",
-        _ => "Idle",
-    }
-}
-
-fn map_bot_inbox_state(status: &str, group: &str) -> &'static str {
-    match status.trim().to_ascii_lowercase().as_str() {
-        "error" | "failed" => "Error",
-        "waiting_for_you" | "needs_you" | "attention" => "Needs you",
-        "running" | "in_progress" | "active" => "In progress",
-        "done" | "completed" => "Done",
-        _ => match group {
-            "Needs you" => "Needs you",
-            "In progress" => "In progress",
-            "Done" => "Done",
-            _ => "Idle",
-        },
-    }
-}
-
 #[derive(Debug, Clone)]
 struct PreparedEntry {
     parent: Option<InboxTarget>,
@@ -294,45 +269,70 @@ struct PreparedEntry {
     slice: InboxEntrySlice,
 }
 
-fn prepare_bot_task(source: &ComputerInboxSource<'_>, task: &BotInboxEntryInfo) -> PreparedEntry {
-    let group = map_bot_inbox_group(&task.inbox_group);
-    PreparedEntry {
+/// The words are the ones that the card opens with.
+const fn local_task_message(waits_for: LocalTaskWaitKind) -> &'static str {
+    match waits_for {
+        LocalTaskWaitKind::Review => "Review",
+        LocalTaskWaitKind::Failure => "Failed",
+        LocalTaskWaitKind::KeptWorktree => "Changes left",
+        LocalTaskWaitKind::Question => "Question",
+        LocalTaskWaitKind::Guardrail => "Guardrail",
+    }
+}
+
+fn prepare_local_task(
+    source: &ComputerInboxSource<'_>,
+    task: &LocalTaskInboxEntryInfo,
+) -> Option<PreparedEntry> {
+    let bot = source.bots.iter().find(|bot| bot.id == task.bot_id)?;
+    let of_task = LocalTaskTarget {
+        environment_id: source.environment_id.to_owned(),
+        bot_id: task.bot_id.clone(),
+        task_id: task.task_id.clone(),
+    };
+    let target = match task.waits_for {
+        LocalTaskWaitKind::Review
+        | LocalTaskWaitKind::Failure
+        | LocalTaskWaitKind::KeptWorktree => InboxTarget::LocalTask(of_task),
+        // What was said before is part of an answer to an agent, so the row opens the conversation.
+        LocalTaskWaitKind::Question | LocalTaskWaitKind::Guardrail => {
+            InboxTarget::BotConversation(of_task)
+        }
+    };
+    Some(PreparedEntry {
         parent: None,
-        group,
+        group: "Needs you",
         slice: InboxEntrySlice {
-            target: InboxTarget::BotTask(BotTaskTarget {
-                environment_id: source.environment_id.to_owned(),
-                bot_id: task.bot_id.clone(),
-                task_id: task.task_id.clone(),
-            }),
+            target,
             bot_avatar: Some(BotAvatarSlice {
-                seed: task.bot_avatar.seed,
-                tone: task.bot_avatar.tone.clamp(1, 5),
+                seed: bot.avatar.seed,
+                tone: bot.avatar.tone.clamp(1, 5),
             }),
             computer_name: source.computer_name.to_owned(),
             computer_offline: source.offline,
-            space_name: task.bot_name.clone(),
-            group: group.to_owned(),
-            state: map_bot_inbox_state(&task.status, group).to_owned(),
+            space_name: bot.name.clone(),
+            group: "Needs you".to_owned(),
+            state: "Needs you".to_owned(),
             title: task.title.clone(),
             agent: String::new(),
             kind: String::new(),
-            message: task.waiting_reason.clone(),
+            loan: None,
+            message: Some(local_task_message(task.waits_for).to_owned()),
             progress: None,
             cwd: String::new(),
             parent_core_id: None,
             parent_terminal_id: None,
             depth: 0,
-            unread: task.unread,
+            unread: true,
             muted: false,
-            snoozed: group == "Snoozed",
-            pinned: group == "Pinned",
+            snoozed: false,
+            pinned: false,
             since: u64::try_from(task.since).unwrap_or(0),
             turn: 0,
             request: None,
             permission: None,
         },
-    }
+    })
 }
 
 /// Whether an entry counts toward `Needs you`. Mute stops pushes only, so a muted entry counts.
@@ -401,9 +401,9 @@ pub fn project_unified_inbox(
 
         all_prepared.extend(
             source
-                .bot_tasks
+                .local_tasks
                 .iter()
-                .map(|task| prepare_bot_task(source, task)),
+                .filter_map(|task| prepare_local_task(source, task)),
         );
 
         for detail in &source.snapshot.entries {
@@ -456,6 +456,15 @@ pub fn project_unified_inbox(
                 turn: detail.turn,
                 request: detail.request.as_ref().map(map_request),
                 permission: detail.permission.as_ref().map(map_permission),
+                loan: detail.loan.as_ref().map(|loan| InboxLoanSlice {
+                    bot_id: loan.bot_id.clone(),
+                    bot_name: loan.bot_name.clone(),
+                    avatar: BotAvatarSlice {
+                        seed: loan.avatar.seed,
+                        tone: loan.avatar.tone.clamp(1, 5),
+                    },
+                    answering: loan.answering,
+                }),
             };
             all_prepared.push(PreparedEntry {
                 parent,
@@ -475,7 +484,7 @@ pub fn project_unified_inbox(
                 &terminal.core_id,
                 &terminal.terminal_id,
             )),
-            InboxTarget::BotTask(_) => None,
+            InboxTarget::BotConversation(_) | InboxTarget::LocalTask(_) => None,
         })
         .collect();
     let mut other_approvals = 0;
@@ -497,14 +506,12 @@ pub fn project_unified_inbox(
             }
         })
         .collect();
-    let waiting_bot_tasks = all_prepared
+    let waiting_tasks = all_prepared
         .iter()
-        .filter(|entry| {
-            matches!(entry.slice.target, InboxTarget::BotTask(_)) && is_waiting(&entry.slice)
-        })
+        .filter(|entry| entry.slice.target.as_terminal().is_none() && is_waiting(&entry.slice))
         .count();
     let needs_you_count =
-        u32::try_from(asking.union(&approving).count() + waiting_bot_tasks + other_approvals)
+        u32::try_from(asking.union(&approving).count() + waiting_tasks + other_approvals)
             .unwrap_or(u32::MAX);
 
     // Build parent-child nesting lookup across known keys.
@@ -585,3 +592,5 @@ pub fn project_unified_inbox(
 }
 
 pub mod actions;
+mod lending;
+pub use lending::LendOutcome;

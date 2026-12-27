@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:a2146bad10eedfb0`
+- Source hash: `sha256:2c68c3c4e8eb3f47`
 - Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900

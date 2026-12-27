@@ -4,13 +4,14 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { seedPresentedTask } from "./bot-store-seed.ts";
 import { createDevice, environmentRequest } from "./environment-client.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 
 // SIGO-866 black-box verification (Matrix Section 8 gap):
 // A remote Trusted device accesses a linked Host daemon exclusively via Relay (Noise NK + Relay
-// `preview:req ` / `preview:res ` control frames), submits a Delivery Proof with an asleep Live
-// Preview, wakes it over the encrypted Relay channel, and loads the authenticated Live Preview
+// `preview:req ` / `preview:res ` control frames), opens the asleep Live Preview of an earlier
+// result, wakes it over the encrypted Relay channel, and loads the authenticated Live Preview
 // page in a remote browser tab exclusively through the Relay origin with ZERO loopback traffic to
 // the Host daemon or upstream preview port.
 
@@ -64,12 +65,12 @@ test.describe("Remote Trusted device Live Preview over Relay (SIGO-866)", () => 
       const session = await linked.trust(device, { name: "Remote Laptop", kind: "computer" });
 
       try {
-        // 1. Create Bot, Task, and Delivery Proof over Relay.
+        // 1. Create a Bot over Relay; its result comes from a release before Local Tasks.
         const createBotRes = await environmentRequest(
           linked.target,
           "/api/bots/create",
           {
-            name: "RelayProofBot",
+            name: "RelayPreviewBot",
             preset: "issue-to-pr",
             avatar: { seed: 2, tone: 2 },
           },
@@ -78,74 +79,22 @@ test.describe("Remote Trusted device Live Preview over Relay (SIGO-866)", () => 
         expect(createBotRes.status).toBe(200);
         const botId = (createBotRes.body as { bot: { id: string } }).bot.id;
 
-        const createTaskRes = await environmentRequest(
-          linked.target,
-          "/api/bots/tasks/create",
-          {
-            botId,
-            title: "Verify remote preview over Relay",
-            startSession: false,
+        const { attemptId } = seedPresentedTask(join(root, "state"), {
+          botId,
+          title: "Verify remote preview over Relay",
+          summary: "Serve pay preview for remote review",
+          preview: {
+            state: "asleep",
+            title: "Live preview · remote-pay",
+            targetUrl: upstream.url,
           },
-          session,
-        );
-        expect(createTaskRes.status).toBe(200);
-        const taskId = (createTaskRes.body as { task: { id: string } }).task.id;
-
-        const submitRes = await environmentRequest(
-          linked.target,
-          "/api/bots/delivery/submit",
-          {
-            botId,
-            taskId,
-            summary: ["Serve pay preview for remote review"],
-            checks: ["Tests passed"],
-            preview: {
-              state: "asleep",
-              title: "Live preview · remote-pay",
-              note: "Idle; wake to preview",
-              targetUrl: upstream.url,
-              environmentKind: "cloud",
-              wakeEstimateSeconds: 5,
-            },
-            files: [
-              {
-                path: "src/pay.tsx",
-                status: "modified",
-                add: 8,
-                del: 2,
-                diff: "@@ -1 +1 @@\n-old\n+new",
-              },
-            ],
-          },
-          session,
-        );
-        expect(submitRes.status).toBe(200);
-        const proofId = (submitRes.body as { proof: { id: string } }).proof.id;
-
-        // Verify proofs list & view-only diff routes work over Relay.
-        const listProofsRes = await environmentRequest(
-          linked.target,
-          "/api/bots/proofs",
-          { botId, taskId },
-          session,
-        );
-        expect(listProofsRes.status).toBe(200);
-        expect((listProofsRes.body as { proofs: { id: string }[] }).proofs[0]?.id).toBe(proofId);
-
-        const diffRes = await environmentRequest(
-          linked.target,
-          "/api/bots/proofs/diff",
-          { botId, proofId, filePath: "src/pay.tsx" },
-          session,
-        );
-        expect(diffRes.status).toBe(200);
-        expect((diffRes.body as { files: { path: string }[] }).files).toHaveLength(1);
+        });
 
         // 2. Open asleep preview without wake -> returns asleep; wake -> issues single-use grant.
         const asleepRes = await environmentRequest(
           linked.target,
           "/api/bots/preview/open",
-          { botId, proofId, wake: false },
+          { botId, attemptId, wake: false },
           session,
         );
         expect(asleepRes.status).toBe(200);
@@ -155,7 +104,7 @@ test.describe("Remote Trusted device Live Preview over Relay (SIGO-866)", () => 
         const wakeRes = await environmentRequest(
           linked.target,
           "/api/bots/preview/wake",
-          { botId, proofId },
+          { botId, attemptId },
           session,
         );
         expect(wakeRes.status).toBe(200);

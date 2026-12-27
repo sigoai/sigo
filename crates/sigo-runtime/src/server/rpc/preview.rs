@@ -4,19 +4,24 @@ use sigo_protocol::runtime::v1::PrepareLivePreviewResponse;
 pub(crate) fn to_response(preview: LivePreview) -> PrepareLivePreviewResponse {
     let (reason, note) = match preview {
         LivePreview::Ready {
-            proof_id,
-            bot_id,
+            bot,
+            attempt,
             title,
             target_url,
-            terminal_ref,
+            terminal,
         } => {
-            let (terminal_core_id, terminal_address) = terminal_ref
-                .map(|terminal| (terminal.core_id.into_inner(), terminal.address))
+            let (terminal_core_id, terminal_address) = terminal
+                .map(|terminal| {
+                    (
+                        terminal.core_id.into_inner(),
+                        terminal.terminal_id.into_inner(),
+                    )
+                })
                 .unzip();
             return PrepareLivePreviewResponse {
                 ok: true,
-                proof_id: Some(proof_id.into_inner()),
-                bot_id: Some(bot_id.into_inner()),
+                attempt_id: Some(attempt.as_str().to_owned()),
+                bot_id: Some(bot.into_inner()),
                 title: Some(title),
                 target_url: Some(target_url),
                 terminal_core_id,

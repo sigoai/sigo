@@ -1,25 +1,20 @@
+use super::machine::expire_card_tx;
 use super::{
     AnswerCardOutcome, FailedTurnTuple, ResumedParkedTurn, SettledTurnTuple, StoreError,
     ToolExecutionResult, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
-    apply_decision_answer_to_task_tx, compute_intent_hash, create_or_dedupe_card_tx,
-    expire_stale_turn_error_cards_tx, format_worked_duration, map_turn_row, query_bot_by_id,
-    query_card_by_id, query_tool_call, query_turn_by_id, recompute_needs_you_count_tx,
-    short_hex_12, truncate_preview, validate_card_answer,
+    compute_intent_hash, create_or_dedupe_card_tx, expire_stale_turn_error_cards_tx,
+    format_worked_duration, map_turn_row, query_bot_by_id, query_card_by_id, query_tool_call,
+    query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
 use rusqlite::{OptionalExtension, params};
-use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, TurnId};
+use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
 impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
     /// If the card belongs to a `parked_decision` turn, atomically transitions the turn back to
     /// `running` (recording rejection immediately when declined).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "parameter struct waits for a second use"
-    )]
     pub async fn answer_decision_card(
         &self,
-        environment_id: &EnvironmentId,
         bot_id: &BotId,
         card_id: &DecisionCardId,
         expected_version: u32,
@@ -27,7 +22,6 @@ impl TurnStore {
         answered_by: &str,
         now_ms: i64,
     ) -> Result<AnswerCardOutcome, StoreError> {
-        let environment_id = environment_id.to_owned();
         let bot_id = bot_id.to_owned();
         let card_id = card_id.to_owned();
         let answer = answer.clone();
@@ -60,13 +54,7 @@ impl TurnStore {
                     });
                 }
                 if current.expires_at.is_some_and(|exp| now_ms >= exp) {
-                    tx.execute(
-                        "UPDATE bot_decision_cards
-                     SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
-                     WHERE id = ?2 AND status = 'pending' AND version = ?3",
-                        params![now_ms, card_id.as_str(), current.version],
-                    )?;
-                    recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
+                    expire_card_tx(&tx, &bot_id, &card_id, now_ms)?;
                     let expired = query_card_by_id(&tx, &card_id)?;
                     let bot = query_bot_by_id(&tx, &bot_id)?;
                     tx.commit()?;
@@ -212,51 +200,6 @@ impl TurnStore {
                     }
                 }
 
-                let updated_task =
-                    apply_decision_answer_to_task_tx(&tx, &environment_id, &settled, now_ms)?;
-
-                let mut change_feedback_item = None;
-                if settled.kind == "delivery"
-                    && answer.get("decision").and_then(Value::as_str) == Some("request_changes")
-                    && let Some(note) = answer
-                        .get("note")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                {
-                    let turn_id = TurnId::try_from(format!("turn_{}", short_hex_12()))
-                        .map_err(std::io::Error::other)?;
-                    let title = settled
-                        .payload
-                        .get("title")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Delivery");
-                    let mut feedback_payload = serde_json::json!({
-                        "kind": "user_message",
-                        "turnId": turn_id,
-                        "text": note,
-                        "replyToCardId": settled.id,
-                        "replyToTitle": title,
-                    });
-                    if let Some(tnum) = settled.task_number
-                        && let Some(obj) = feedback_payload.as_object_mut()
-                    {
-                        obj.insert("replyToTaskNumber".to_owned(), Value::from(tnum));
-                    }
-                    let preview = truncate_preview(note, 160);
-                    let (item, _) = append_conversation_item_tx(
-                        &tx,
-                        &bot_id,
-                        "user_message",
-                        Some(&turn_id),
-                        &feedback_payload,
-                        now_ms,
-                        Some(&preview),
-                        true,
-                    )?;
-                    change_feedback_item = Some(item);
-                }
-
                 recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
@@ -265,8 +208,6 @@ impl TurnStore {
                     card: settled,
                     bot,
                     resumed_turn: resumed_turn.map(Box::new),
-                    updated_task: updated_task.map(Box::new),
-                    change_feedback_item: change_feedback_item.map(Box::new),
                 })
             })
             .await

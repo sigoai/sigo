@@ -1,6 +1,6 @@
 // Mobile Bot DecisionCard (boards BotDecisionCard platform=ios, IOSBotChat page=chat/card; Decisions 0050, 0053).
-// Reused across BotConversation, full-screen Decision card page (page=card), and One-by-one queue mode.
-// Supports all 5 variants (question, guardrail, delivery, error, setting) and 4 visual states (open, resolved, resolvedElsewhere, stale).
+// Supports the variants question, guardrail, error and setting, one line for old cards about a task, and 4 visual states
+// (open, resolved, resolvedElsewhere, stale).
 import {
   formatDecisionResolvedLine,
   isTurnErrorCard,
@@ -27,24 +27,12 @@ export interface BotDecisionCardProps {
   /** Disable actions while a CAS mutation is in flight. */
   readonly pending?: boolean | undefined;
   /**
-   * Submit a CAS decision answer (`question`, `guardrail`, `delivery`, `error`, `setting`). Resolves to whether it was
-   * delivered; the card gives typed text back when it was not, and the caller says why.
+   * Submit a CAS decision answer. Resolves to whether it was delivered; the card gives typed text back when it was not,
+   * and the caller says why.
    */
   readonly onAnswer?: ((answer: BotDecisionAnswer) => Promise<boolean>) | undefined;
-  /** Open the underlying coding terminal (`"Open terminal"`). */
-  readonly onOpenTerminal?: (() => void) | undefined;
-  /** Send a quoted reply routed to the task's active coding terminal. Resolves like `onAnswer`. */
+  /** Send a quoted reply to the Bot. Resolves like `onAnswer`. */
   readonly onReply?: ((text: string) => Promise<boolean>) | undefined;
-  /** Open authenticated in-app Live Preview (`ready` state). */
-  readonly onOpenPreview?: (() => void) | undefined;
-  /** Wake an asleep environment and open Live Preview (`asleep` state). */
-  readonly onWakePreview?: (() => void) | undefined;
-  /** Disables the Live Preview button while opening or waking. */
-  readonly previewBusy?: boolean | undefined;
-  /** Open read-only diff viewer for the delivery proof (optional file path). */
-  readonly onOpenFileDiff?: ((filePath?: string) => void) | undefined;
-  /** Open QA screenshot or recording viewer. */
-  readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
   /** Optional rich body for `setting` cards. */
   readonly settingContent?: ReactNode | undefined;
   /** Bot name used in turn `Error` card copy (decision 0122). */
@@ -89,7 +77,7 @@ function kindMetaOf(
       return { label: "To review", icon: "cube-outline", tone: "attention" };
     case "error":
       return {
-        label: isTurnErrorCard(card) ? "Error" : "Failed",
+        label: "Failed",
         icon: "warning-outline",
         tone: "danger",
       };
@@ -104,13 +92,7 @@ export function BotDecisionCard({
   timeLabel,
   pending = false,
   onAnswer,
-  onOpenTerminal,
   onReply,
-  onOpenPreview,
-  onWakePreview,
-  previewBusy = false,
-  onOpenFileDiff,
-  onOpenMedia,
   settingContent,
   botName,
   onOpenModelSettings,
@@ -124,30 +106,38 @@ export function BotDecisionCard({
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
-  const isLine = visualState === "resolved" || visualState === "resolvedElsewhere";
+  // Cards about a task are history: `Review` and `Failed question` cards took their place.
+  const isHistory = card.kind === "delivery" || (card.kind === "error" && !isTurnErrorCard(card));
+  const isLine = isHistory || !(isStale || visualState === "open");
   const disabled = isStale || pending;
-  const taskLabel = card.taskNumber !== undefined ? `#${card.taskNumber}` : "";
   const meta = kindMetaOf(card, isStale);
 
   if (isLine) {
+    const settled = card.status === "answered";
+    const line = settled
+      ? resolvedInfo.text
+      : [card.payload.title, card.staleReason].filter(Boolean).join(" \u00b7 ");
     return (
       <View
         testID={testID}
-        accessibilityLabel={`${resolvedInfo.text}${taskLabel ? `, ${taskLabel}` : ""}`}
+        accessibilityLabel={line}
         className="flex-row items-center gap-2 rounded-card border border-line-hair bg-surface-card px-3.5 py-2.5"
       >
         <Icon
           accessible={false}
-          name={visualState === "resolvedElsewhere" ? "phone-portrait-outline" : "checkmark-circle"}
+          name={
+            !settled
+              ? "ban-outline"
+              : visualState === "resolvedElsewhere"
+                ? "phone-portrait-outline"
+                : "checkmark-circle"
+          }
           size={15}
-          color={visualState === "resolvedElsewhere" ? colors.fgSubtle : colors.statusDone}
+          color={visualState === "resolved" ? colors.statusDone : colors.fgSubtle}
         />
         <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-          {resolvedInfo.text}
+          {line}
         </Text>
-        {taskLabel !== "" && (
-          <Text className="font-mono text-caption text-fg-subtle">{taskLabel}</Text>
-        )}
         {timeLabel !== undefined && (
           <Text className="text-caption text-fg-subtle">{timeLabel}</Text>
         )}
@@ -163,10 +153,6 @@ export function BotDecisionCard({
           : onReply?.(text);
       case "decline":
         return onAnswer?.({ decision: "reject", note: text });
-      case "retry_direction":
-        return onAnswer?.({ decision: "retry_direction", instruction: text });
-      case "request_changes":
-        return onAnswer?.({ decision: "request_changes", note: text });
       case null:
         return undefined;
     }
@@ -186,13 +172,6 @@ export function BotDecisionCard({
   }
 
   const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
-  const hasTerminal =
-    onOpenTerminal !== undefined &&
-    (card.kind === "guardrail" ||
-      (card.kind === "error" && turnError === undefined) ||
-      (card.kind === "delivery" && card.payload.terminalRef !== undefined) ||
-      (card.kind === "question" && card.payload.terminalRef !== undefined));
-
   const toneColor =
     meta.tone === "attention"
       ? colors.statusAttention
@@ -226,17 +205,7 @@ export function BotDecisionCard({
         >
           {meta.label}
         </Text>
-        {taskLabel !== "" && (
-          <Text className="font-mono text-caption text-fg-subtle">{taskLabel}</Text>
-        )}
         <View className="flex-1" />
-        {card.kind === "delivery" &&
-          (card.payload.additions !== undefined || card.payload.deletions !== undefined) && (
-            <Text className="font-mono text-caption">
-              <Text className="text-fg-diff-added">{`+${card.payload.additions ?? 0}`}</Text>{" "}
-              <Text className="text-fg-diff-removed">{`−${card.payload.deletions ?? 0}`}</Text>
-            </Text>
-          )}
         {!isStale && timeLabel !== undefined && (
           <Text className="text-label text-fg-subtle">{timeLabel}</Text>
         )}
@@ -265,15 +234,9 @@ export function BotDecisionCard({
         onShowFullText={showFullText}
         isStale={isStale}
         disabled={disabled}
-        previewBusy={previewBusy}
         settingContent={settingContent}
         botName={botName}
-        onOpenPreview={onOpenPreview}
-        onWakePreview={onWakePreview}
-        onOpenFileDiff={onOpenFileDiff}
-        onOpenMedia={onOpenMedia}
         onAnswer={onAnswer}
-        onTyped={() => setComposeMode("reply")}
         testID={testID}
       />
 
@@ -282,14 +245,12 @@ export function BotDecisionCard({
         review={review}
         turnError={turnError}
         disabled={disabled}
-        hasTerminal={hasTerminal}
         composeMode={composeMode}
         setComposeMode={setComposeMode}
         draft={draft}
         setDraft={setDraft}
         submitCompose={() => void submitCompose()}
         onAnswer={onAnswer}
-        onOpenTerminal={onOpenTerminal}
         onOpenModelSettings={onOpenModelSettings}
         onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
         testID={testID}

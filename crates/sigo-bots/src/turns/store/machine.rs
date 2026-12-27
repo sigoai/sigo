@@ -12,7 +12,8 @@ use crate::store::query_bot_by_id;
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnError, TurnEvent, TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, step,
+    TurnError, TurnEvent, TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus,
+    decide_expire_card_effect, step,
 };
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{BotId, DecisionCardId, TaskId, ToolCallId, TurnId};
@@ -512,6 +513,22 @@ fn update_card_tx(conn: &Connection, card: &DecisionCardState) -> Result<(), Sto
         ],
     )?;
     Ok(())
+}
+
+/// Expires a card that is overdue, and fails the turn that waits on it, as the start of the Runtime does.
+pub(super) fn expire_card_tx(
+    conn: &Connection,
+    bot_id: &BotId,
+    card_id: &DecisionCardId,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let Some(state) = load_bot_state_conn(conn, bot_id, "")? else {
+        return Ok(());
+    };
+    let Some(card) = state.card(card_id) else {
+        return Ok(());
+    };
+    apply_effect_tx(conn, &decide_expire_card_effect(&state, card, now_ms))
 }
 
 /// Applies one [`TurnEffect`] atomically inside an existing transaction/connection.

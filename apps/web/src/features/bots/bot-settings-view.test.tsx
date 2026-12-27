@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import { BotHomePanel } from "./bot-home-panel.tsx";
+import { homeTasks, idleLivePreview } from "./testing/home-tasks.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
@@ -50,7 +51,7 @@ const sampleBot: BotSummary = {
   memoryUpdatedAt: 1_500,
   memoryUpdatedBy: "bot",
   memoryNoteCount: 2,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 };
 
@@ -84,13 +85,14 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
       <BotHomePanel
         environmentId="env_test"
         bot={{ ...sampleBot, guardrails: createDefaultBotGuardrails() }}
-        tasks={[]}
+        tasks={homeTasks()}
+        livePreview={idleLivePreview}
         documents={sampleDocs}
         savingDocument={false}
         updatingBot={false}
         updatingPolicy={false}
         deletingBot={false}
-        onSelectTask={() => undefined}
+        onShowTask={() => undefined}
         onSaveDocument={async () => undefined}
         view={{ tab: "settings" }}
         onViewChange={onViewChange}
@@ -151,20 +153,31 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     expect(screen.getByRole("menuitem", { name: "Resume Bot" })).toBeTruthy();
   });
 
-  test("Decides by itself is a value menu that explains each choice", async () => {
+  test("whom an agent asks has two levels", async () => {
     const user = userEvent.setup();
     const { onUpdateAutonomy } = renderSettings();
 
-    const trigger = screen.getByRole("button", { name: "Decides by itself: Everyday questions" });
-    await user.click(trigger);
-    expect(screen.getByText("Asks you only about choices for the product.")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("menuitemradio", { name: /^Everyday questions/ })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    await user.click(screen.getByRole("menuitemradio", { name: /^Nothing/ }));
+    const group = screen.getByRole("region", { name: "Working alone" });
+    expect(group.textContent).toContain(
+      "Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.",
+    );
+    await user.click(screen.getByRole("button", { name: "When an agent asks: Answer for me" }));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(2);
+    await user.click(screen.getByRole("menuitemradio", { name: /^Ask me everything/ }));
     expect(onUpdateAutonomy).toHaveBeenCalledWith("ask_everything");
+  });
+
+  test("What Sigo guarantees is a page with a way back to Settings", async () => {
+    const user = userEvent.setup();
+    const { onViewChange } = renderSettings();
+    await user.click(screen.getByRole("button", { name: "What Sigo guarantees" }));
+    expect(onViewChange).toHaveBeenLastCalledWith({ tab: "settings", page: "guarantees" });
+
+    const page = renderSettings({ view: { tab: "settings", page: "guarantees" } });
+    expect(screen.getByRole("heading", { name: "What Sigo guarantees" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Sigo cannot make sure" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back to Settings" }));
+    expect(page.onViewChange).toHaveBeenLastCalledWith({ tab: "settings" });
   });
 
   test("Always asks you first counts the rules and shows them", async () => {
@@ -172,13 +185,13 @@ describe("BotHomePanel settings view (DeskBotMaterials view=settings)", () => {
     renderSettings();
 
     const toggle = screen.getByRole("button", { name: /^Always asks you first/ });
-    expect(toggle.textContent).toContain("3 things");
+    expect(toggle.textContent).toContain("2 things");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(0);
 
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-slot="bot-guardrail-row"]')).toHaveLength(2);
     expect(screen.getByText("No unapproved merge to main branch")).toBeTruthy();
   });
 

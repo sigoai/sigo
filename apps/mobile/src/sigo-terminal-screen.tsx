@@ -1,4 +1,5 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
+import { loanLabel } from "@sigo/commands/lending";
 import { useChat } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
@@ -6,7 +7,7 @@ import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 
-import { ComputerUpdateCallout } from "./account/computer-screen.tsx";
+import { ComputerUpdateCallout } from "./account/computer-update-callout.tsx";
 import { chatClientFor } from "./chat-client.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
@@ -16,6 +17,7 @@ import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { useNow } from "./inbox/use-now.ts";
+import { useLoanAction, useTerminalEntry } from "./lending/lending-context.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
@@ -121,6 +123,8 @@ export function TerminalScreen({
     active &&
     projection.state.phase === "ready" &&
     projection.state.disconnectedAt === undefined;
+  const entry = useTerminalEntry(link.reference);
+  const loan = useLoanAction(entry);
   const changes = useTerminalChanges(
     environment,
     link.reference,
@@ -172,14 +176,15 @@ export function TerminalScreen({
     );
   }
 
-  if (projection.state.updateAction) {
+  if (projection.state.update) {
     const subtitle = terminalPlaceSubtitle(place, link.reference.terminalId, link.reference.coreId);
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
         <FormScrollView contentContainerClassName="gap-3 p-4">
           <ComputerUpdateCallout
-            action={projection.state.updateAction}
+            environment={environment}
+            update={projection.state.update}
             testID="terminal-update-required"
           />
         </FormScrollView>
@@ -202,12 +207,11 @@ export function TerminalScreen({
       open: () => onOpenChanges(viewTitle),
     },
     panes: panes.menu,
+    loan,
   };
-  const subtitle = terminalPlaceSubtitle(
-    shownPlace,
-    link.reference.terminalId,
-    link.reference.coreId,
-  );
+  const subtitle = entry?.loan
+    ? loanLabel(entry.loan)
+    : terminalPlaceSubtitle(shownPlace, link.reference.terminalId, link.reference.coreId);
   const pageHeader = terminalPageHeader({
     title: viewTitle,
     subtitle,

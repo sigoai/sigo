@@ -146,6 +146,9 @@ function RowEnd(props: { readonly row: Accessor<SidebarRow>; readonly front: Acc
   const state = computed(() => row().state);
   return (
     <>
+      <If when={row().lender}>
+        {(lender) => <BotMark size="sm" seed={lender().seed} tone={lender().tone} />}
+      </If>
       <If when={row().extra}>
         {(extra) => (
           <Text
@@ -187,6 +190,7 @@ function describe(row: SidebarRow): string {
     row.lead,
     state === "snoozed" ? "Reminder set" : state ? AGENT_STATE_WORDS[state] : "",
     row.unread ? "Unread" : "",
+    row.lender?.label ?? "",
     row.space?.working ? AGENT_STATE_WORDS.working : "",
     tail ? foldTailLabel(tail.needs, tail.working) : "",
     row.extra,

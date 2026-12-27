@@ -84,7 +84,7 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
 
       const card = page.locator('[data-slot="bot-decision-card"][data-kind="error"]');
       await expect(card).toBeVisible({ timeout: 30_000 });
-      await expect(card).toContainText("Error");
+      await expect(card).toContainText("Failed");
       await expect(card).toContainText("Codex stopped before answering");
       await expect(card).toContainText("Codex exited with code 1 before its first reply.");
       await expect(card).toContainText("Last output from codex");

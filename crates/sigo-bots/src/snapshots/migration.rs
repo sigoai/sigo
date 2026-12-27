@@ -5,7 +5,7 @@ use sigo_types::id::{BotId, EnvironmentId, IdError, MigrationId, RoutineId, Task
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::StoreError;
@@ -19,14 +19,15 @@ use crate::bots_service::BotsServiceState;
 
 use super::migration_helpers::{
     ImportDestination, export_skills_bundle, import_bot_core_tx, import_skills_tx,
-    list_proofs_json_for_bot,
 };
+use super::moved_work::{MovedRows, WorkUnderWay, read_moved_rows};
+use crate::attempts::AttemptsError;
+use crate::earlier_tasks::soul_without_time_limit;
 use crate::records::BotSummary;
 use crate::snapshots::crypto::{
     SnapshotCryptoError, bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json,
     generate_snapshot_key, sha256_hex_str,
 };
-use crate::tasks::store::BotTask;
 use crate::turns::compaction::ConstraintLedgerEntry;
 use crate::turns::store::{context_tainted_conn, query_compaction_mirror};
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
@@ -37,8 +38,10 @@ use sigo_routines::{
 };
 
 /// Version 2 leaves the webhook secrets behind and says what the model context holds (SIGO-1265,
-/// SIGO-1230).
-const BUNDLE_VERSION: u32 = 2;
+/// SIGO-1230). Version 3 carries Local Tasks with their Attempts in place of the work from before
+/// ADR-0103.
+const BUNDLE_VERSION: u32 = 3;
+const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]
 pub(super) enum MigrationError {
@@ -71,13 +74,16 @@ pub(super) enum MigrationError {
     #[error("{0}")]
     WebhookCrypto(#[from] RoutineCryptoError),
     #[error("{0}")]
-    Blocked(#[source] DomainError),
+    LocalTasks(#[from] AttemptsError),
+    #[error("{0}")]
+    Blocked(#[from] DomainError),
 }
 
 impl IntoDomainError for MigrationError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
             Self::Blocked(err) => return err,
+            Self::LocalTasks(err) => return err.into_domain_error(),
             Self::Crypto(err) => return err.into_domain_error(),
             Self::WebhookCrypto(err) => return err.into_domain_error(),
             Self::Invalid(_) | Self::InvalidId { .. } => {
@@ -110,10 +116,7 @@ pub(super) struct ExportMigration {
 }
 
 pub(super) enum ExportResult {
-    ActiveTasks {
-        tasks: Vec<BotTask>,
-        pending_acceptance_count: u32,
-    },
+    ActiveTasks(WorkUnderWay),
     Ready {
         migration_id: MigrationId,
         bot_id: BotId,
@@ -169,18 +172,21 @@ pub struct SkillsMigrationBundle {
 #[serde(rename_all = "camelCase")]
 pub struct BotCoreMigrationData {
     pub bot: Value,
-    pub next_task_number: u32,
     pub soul: String,
     pub memory: String,
     #[serde(default)]
     pub items: Vec<Value>,
     #[serde(default)]
-    pub tasks: Vec<Value>,
-    #[serde(default)]
     pub decision_cards: Vec<Value>,
+    /// Since version 3.
     #[serde(default)]
+    pub work: Option<MovedRows>,
+    /// Up to version 2, like the next two.
+    #[serde(default, skip_serializing)]
+    pub tasks: Vec<Value>,
+    #[serde(default, skip_serializing)]
     pub delegated_answers: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub proofs: Vec<Value>,
     /// A bundle of version 1 has none.
     #[serde(default)]
@@ -276,29 +282,20 @@ pub(super) async fn build_migration_bundle(
         .read_document(bot_id, "memory")
         .await?
         .unwrap_or_default();
-    let tasks = bots.core.task_store.list_tasks(Some(bot_id)).await?;
     let cards = bots.core.turn_store.list_decision_cards(bot_id).await?;
-    let delegated = bots.core.task_store.list_delegated_answers(bot_id).await?;
+    bots.local_tasks()?;
 
     let bid = bot_id.to_owned();
-    let (next_task_number, proofs, skills, connector_grants, context) = bots
+    let (work, skills, connector_grants, context) = bots
         .core
         .store
         .sqlite()
         .read_async(move |conn| {
-            let next_num: u32 = conn
-                .query_row(
-                    "SELECT next_task_number FROM bot_bots WHERE id = ?1",
-                    params![bid.as_str()],
-                    |r| r.get(0),
-                )
-                .unwrap_or(1)
-                .max(1);
-            let proofs = list_proofs_json_for_bot(conn, &bid)?;
+            let work = read_moved_rows(conn, &bid)?;
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
             let context = ContextMigrationData::read(conn, &bid)?;
-            Ok((next_num, proofs, skills, grants, context))
+            Ok((work, skills, grants, context))
         })
         .await?;
 
@@ -363,23 +360,17 @@ pub(super) async fn build_migration_bundle(
         exported_at,
         core: BotCoreMigrationData {
             bot: bot_summary_to_json(&bot),
-            next_task_number,
             soul,
             memory,
             items: items.iter().map(bot_item_to_json).collect(),
-            tasks: tasks
-                .iter()
-                .filter_map(|t| serde_json::to_value(t).ok())
-                .collect(),
             decision_cards: cards
                 .iter()
                 .filter_map(|c| serde_json::to_value(c).ok())
                 .collect(),
-            delegated_answers: delegated
-                .iter()
-                .filter_map(|d| serde_json::to_value(d).ok())
-                .collect(),
-            proofs,
+            work: Some(work),
+            tasks: Vec::new(),
+            delegated_answers: Vec::new(),
+            proofs: Vec::new(),
             context: Some(context),
         },
         skills,
@@ -402,53 +393,27 @@ pub(super) async fn export_bot_migration(
         return Err(MigrationError::BotNotFound);
     }
 
-    let all_tasks = bots.core.task_store.list_tasks(Some(&bot_id)).await?;
-    let pending_acceptance_count =
-        u32::try_from(all_tasks.iter().filter(|t| t.status == "needs_you").count())
-            .unwrap_or(u32::MAX);
-    let mut active_tasks: Vec<_> = all_tasks
-        .into_iter()
-        .filter(|t| t.status == "in_progress" || t.status == "waiting")
-        .collect();
-
+    let work = bots.local_tasks()?;
+    let mut waiting = work.under_way(&bot_id).await?;
     let mut interrupted_task_ids = Vec::new();
-    let mut pending_acceptance_preserved_count = pending_acceptance_count;
-    if !active_tasks.is_empty() || bots.turns.is_bot_busy(&bot_id) {
+    if !waiting.active.is_empty() || bots.turns.is_bot_busy(&bot_id) {
         match req.mode {
-            ActiveTaskMode::CheckOnly => {
-                return Ok(ExportResult::ActiveTasks {
-                    tasks: active_tasks,
-                    pending_acceptance_count,
-                });
-            }
+            ActiveTaskMode::CheckOnly => return Ok(ExportResult::ActiveTasks(waiting)),
             ActiveTaskMode::Wait => {
                 bots.turns.wait_for_turn_idle(&bot_id).await;
-                active_tasks = bots
-                    .core
-                    .task_store
-                    .list_tasks(Some(&bot_id))
-                    .await?
-                    .into_iter()
-                    .filter(|t| t.status == "in_progress" || t.status == "waiting")
-                    .collect();
-                if !active_tasks.is_empty() {
-                    return Ok(ExportResult::ActiveTasks {
-                        tasks: active_tasks,
-                        pending_acceptance_count,
-                    });
+                waiting = work.under_way(&bot_id).await?;
+                if !waiting.active.is_empty() {
+                    return Ok(ExportResult::ActiveTasks(waiting));
                 }
             }
             ActiveTaskMode::Interrupt => {
                 bots.turns.cancel_active_turn_for_migration(&bot_id).await;
-                let (interrupted, preserved) = bots
-                    .tasks
-                    .interrupt_active_tasks_for_migration(&bot_id)
-                    .await?;
-                interrupted_task_ids = interrupted;
-                pending_acceptance_preserved_count = preserved;
+                interrupted_task_ids = work.interrupt(&bot_id).await?;
+                waiting = work.under_way(&bot_id).await?;
             }
         }
     }
+    let pending_acceptance_preserved_count = waiting.for_owner;
 
     let exported_at = bots.core.now_ms();
 
@@ -510,7 +475,10 @@ pub(super) async fn import_bot_migration(
     let bundle: BotMigrationBundle =
         serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle)?;
     let bundle_bot_id = bundle.core.bot.get("id").and_then(Value::as_str);
-    if !(1..=BUNDLE_VERSION).contains(&bundle.version) || bundle_bot_id != Some(bot_id.as_str()) {
+    if !(1..=BUNDLE_VERSION).contains(&bundle.version)
+        || bundle_bot_id != Some(bot_id.as_str())
+        || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
+    {
         return Err(MigrationError::BundleMismatch);
     }
 
@@ -529,10 +497,13 @@ pub(super) async fn import_bot_migration(
         }
     }
 
+    let soul = (bundle.version < WITH_LOCAL_TASKS)
+        .then(|| soul_without_time_limit(&bundle.core.soul))
+        .flatten();
     // Write Bot SOUL.md and MEMORY.md to disk first.
     bots.core
         .files
-        .write_document(&bot_id, "soul", &bundle.core.soul)
+        .write_document(&bot_id, "soul", soul.as_ref().unwrap_or(&bundle.core.soul))
         .await?;
     bots.core
         .files
@@ -544,7 +515,15 @@ pub(super) async fn import_bot_migration(
     let routines_for_import = bots.routines.clone();
     let sqlite = bots.core.bot_store.sqlite();
     let timestamp = bots.core.now_ms();
-    let imported_tasks_count = u32::try_from(bundle.core.tasks.len()).unwrap_or(u32::MAX);
+    let work = bots.local_tasks()?.clone();
+    let imported_tasks = bundle
+        .core
+        .work
+        .as_ref()
+        .map_or(bundle.core.tasks.len(), |work| {
+            work.get("task_tasks").map_or(0, Vec::len)
+        });
+    let imported_tasks_count = u32::try_from(imported_tasks).unwrap_or(u32::MAX);
     let imported_routines_count = u32::try_from(bundle.routines.routines.len()).unwrap_or(u32::MAX);
     let target_bot_id = bot_id.clone();
     let webhook_secrets_needed: Vec<String> = bundle
@@ -571,6 +550,8 @@ pub(super) async fn import_bot_migration(
                 &webhook_secrets_needed,
                 timestamp,
             )?;
+            // Rows that cannot be read later must not arrive.
+            work.read_all(&tx, &target_bot_id)?;
             let skills_count = import_skills_tx(&tx, &target_bot_id, &bundle.skills, timestamp)?;
             sigo_connectors::ConnectorsServiceState::import_bot_grants(
                 &tx,

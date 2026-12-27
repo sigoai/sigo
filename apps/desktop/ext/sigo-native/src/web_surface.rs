@@ -142,7 +142,7 @@ impl WebSurfaceController {
         layout: LayoutController,
         account: AccountController,
         computers: ComputersManager,
-        shortcuts: ShortcutsController,
+        shortcuts: &ShortcutsController,
     ) -> Self {
         Self::new(
             store,
@@ -915,7 +915,7 @@ mod tests {
             layout,
             account,
             computers,
-            ShortcutsController::from_env(runtime),
+            &ShortcutsController::from_env(runtime),
         )
     }
 

@@ -359,7 +359,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       expect(wallMs).toBeLessThan(100);
       toggleTimesMs.push(res.toggleElapsedMs);
 
-      // The switch waits for a tab that is being made ready out of sight at that moment (ADR-0105).
+      // The switch waits for a tab that is being made ready out of sight at that moment (ADR-0111).
       await expect
         .poll(() => session!.client.paneMetrics("pane-claude"), { intervals: [10], timeout: 1_000 })
         .toMatchObject({ renderThreadAlive: true, visible: targetMode === "terminal" });

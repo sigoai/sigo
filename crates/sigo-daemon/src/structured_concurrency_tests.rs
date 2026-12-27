@@ -473,9 +473,9 @@ async fn logout_waits_for_the_carrier_to_flush_the_response() {
     let armed = Arc::new(AtomicBool::new(false));
     host.sender = Box::new(PausedCarrier {
         sender: host.sender,
-        pause: pause.clone(),
-        blocked: blocked.clone(),
-        armed: armed.clone(),
+        pause: Arc::clone(&pause),
+        blocked: Arc::clone(&blocked),
+        armed: Arc::clone(&armed),
     });
     let token = daemon.daemon_token().child_token();
     let server = tokio::spawn(accept_relay_channel_with_token(

@@ -2,6 +2,7 @@ import type { BotSummary } from "@sigo/bots/contract";
 
 import { BotPage } from "../bots/bot-page.tsx";
 import type { BotPanelHost } from "../bots/bot-panel-host.ts";
+import { LocalTaskDialog } from "../bots/local-task-dialog.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
@@ -73,6 +74,28 @@ export function DesktopNewBotSurface({
         tab={{ active }}
         onCreated={onCreated}
       />
+    </EnvironmentContext>
+  );
+}
+
+/** The card of a Local Task over the native window, which `Needs you` opens. */
+export function DesktopLocalTaskSurface({
+  service,
+  environmentId = "",
+  ...dialog
+}: {
+  readonly service: URL;
+  readonly environmentId?: string | undefined;
+  readonly botId: string;
+  readonly taskId: string;
+  readonly onOpenChat: () => void;
+  readonly onClose: () => void;
+}) {
+  const session = buildDesktopEnvironmentSession(service, environmentId);
+  return (
+    <EnvironmentContext value={session}>
+      <div data-slot="desktop-local-task-surface" className="absolute inset-0 bg-surface-ground" />
+      <LocalTaskDialog environmentId={environmentId} closeOnRouteChange={false} {...dialog} />
     </EnvironmentContext>
   );
 }

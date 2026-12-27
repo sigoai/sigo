@@ -6,7 +6,7 @@ use sigo_account_client::{
 };
 use sigo_types::{
     BoxFuture,
-    id::{BotId, EnvironmentId, ProofId, TerminalId},
+    id::{AttemptId, BotId, EnvironmentId, TerminalId},
 };
 
 use crate::{CarrierBridge, Command, WebSurface};
@@ -14,7 +14,7 @@ use crate::{CarrierBridge, Command, WebSurface};
 pub struct Preview {
     pub environment_id: EnvironmentId,
     pub bot_id: BotId,
-    pub proof_id: ProofId,
+    pub attempt_id: AttemptId,
     pub title: String,
     pub wake: bool,
 }
@@ -189,7 +189,7 @@ impl BridgeRouter {
             BridgeIncoming::OpenLivePreview {
                 environment_id,
                 bot_id,
-                proof_id,
+                attempt_id,
                 title,
                 wake,
                 ..
@@ -197,7 +197,7 @@ impl BridgeRouter {
                 port.open_preview(Preview {
                     environment_id,
                     bot_id,
-                    proof_id,
+                    attempt_id,
                     title,
                     wake,
                 });

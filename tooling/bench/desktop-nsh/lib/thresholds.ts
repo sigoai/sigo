@@ -27,7 +27,7 @@ export const ADR0087_THRESHOLDS = {
   coldStartupBudgetMs: 4_000,
   warmStartupBudgetMs: 2_000,
   oneFrameStall120HzMs: 16.67,
-  /** ADR-0105. An empty AppKit window takes 11 ms by the same measure, and 29 ms at worst. */
+  /** ADR-0111. An empty AppKit window takes 11 ms by the same measure, and 29 ms at worst. */
   switchP95Ms: 50,
   gate7BackendCoreCpuSaturationPct: 300.0,
   gate7ClientPresentBudgetMs: 8.3,

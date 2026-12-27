@@ -223,13 +223,14 @@ define_ids! {
     TurnMessageId: 128, is_opaque;
     ConversationItemId: 128, is_opaque;
     OperationId: 128, is_opaque;
+    /// An **Attempt** of a Bot on a Local Task.
+    AttemptId: 128, is_opaque;
     CliSessionId: 1024, is_opaque;
     /// A detected coding CLI, distinct from its individual conversation sessions.
     CliAgentId: 128, is_opaque;
     RunId: 128, is_opaque;
     DelegatedAnswerId: 128, is_opaque;
     TaskCriterionId: 128, is_opaque;
-    ProofId: 128, is_opaque;
     ProofMediaId: 128, is_opaque;
     GuardrailRuleId: 128, is_opaque;
     ReplyPartId: 128, is_opaque;
@@ -373,13 +374,15 @@ pub enum WorkbenchSession {
     Local,
     /// Forwarded by the Host daemon over the private Runtime socket.
     Runtime,
+    /// A Bot at work in the Runtime, by the name its owner gave it.
+    Bot(String),
     Relay(DeviceId),
 }
 
 impl WorkbenchSession {
     pub fn device_id(&self) -> Option<&DeviceId> {
         match self {
-            Self::Local | Self::Runtime => None,
+            Self::Local | Self::Runtime | Self::Bot(_) => None,
             Self::Relay(device) => Some(device),
         }
     }
@@ -390,6 +393,7 @@ impl fmt::Display for WorkbenchSession {
         match self {
             Self::Local => f.write_str("local"),
             Self::Runtime => f.write_str("runtime"),
+            Self::Bot(name) => write!(f, "bot:{name}"),
             Self::Relay(device) => write!(f, "relay:{device}"),
         }
     }

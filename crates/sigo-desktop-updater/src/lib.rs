@@ -6,11 +6,13 @@
 //! app that embeds this crate replaces itself behind [`AppInstaller`].
 
 mod actor;
+mod device;
 mod feed;
 mod files;
 mod install;
 mod machine;
 mod relaunch;
+mod remote_update;
 mod schedule;
 mod snapshot;
 #[cfg(test)]
@@ -20,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use sigo_environment_client::PowerEventStream;
+use sigo_environment_client::{EnvironmentClient, PowerEventStream};
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -310,14 +312,21 @@ impl UpdaterStore {
         }
     }
 
-    /// Starts the scheduled checks and the installs nobody has to ask for. Does nothing when
-    /// updates are disabled or this build has no key to verify them with.
+    /// Runs the updates that other devices ask for through `environments`, the scheduled checks and
+    /// the installs nobody has to ask for. Nothing is scheduled when updates are disabled or this
+    /// build has no key to verify them with.
     pub fn start_background(
         &self,
         tasks: &impl UpdateTasks,
         power: PowerEventStream,
         attendance: Attendance,
+        environments: watch::Receiver<Option<EnvironmentClient>>,
     ) {
+        let attendance = Arc::new(attendance);
+        let seen = Arc::clone(&attendance);
+        remote_update::follow_requests(tasks, environments, self.clone(), move || {
+            (seen.open_windows)() > 0
+        });
         if !self.can_check {
             return;
         }

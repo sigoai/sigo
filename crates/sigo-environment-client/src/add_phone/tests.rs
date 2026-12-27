@@ -226,7 +226,10 @@ async fn close_and_reopen_discard_the_previous_sessions_result() {
         release: Notify::new(),
         signed_in: std::sync::atomic::AtomicBool::new(true),
     });
-    let (phone, actor) = PhonePairing::new(port.clone(), CancellationToken::new());
+    let (phone, actor) = PhonePairing::new(
+        Arc::<DelayedSession>::clone(&port),
+        CancellationToken::new(),
+    );
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(actor);
     let mut updates = phone.subscribe();

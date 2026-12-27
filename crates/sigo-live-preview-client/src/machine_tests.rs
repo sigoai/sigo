@@ -284,7 +284,7 @@ fn an_older_computer_gets_a_new_session_only_when_a_page_needs_one() {
 }
 
 #[test]
-fn a_proof_that_is_gone_ends_the_preview_for_good() {
+fn a_result_that_is_gone_ends_the_preview_for_good() {
     let mut machine = opening();
     machine.on(no_link(1, NoLink::Gone), s(1));
     assert_eq!(machine.state(s(1)), LivePreviewState::Unavailable);

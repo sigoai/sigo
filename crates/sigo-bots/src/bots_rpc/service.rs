@@ -14,11 +14,11 @@ use crate::error::BotError;
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::records::BotAvatar;
 
-fn trailer(error: BotError) -> Trailer {
+pub(super) fn trailer(error: BotError) -> Trailer {
     error.into_domain_error().into()
 }
 
-fn parse_bot_id(value: &str, message: &'static str) -> Result<BotId, Trailer> {
+pub(super) fn parse_bot_id(value: &str, message: &'static str) -> Result<BotId, Trailer> {
     value
         .parse()
         .map_err(|source| trailer(BotError::InvalidId { message, source }))
@@ -82,9 +82,6 @@ impl BotsServiceState {
             decision_cards_json: details.decision_cards_json,
             active_turn_json: details.active_turn_json,
             model_readiness_json: overview.model_readiness_json,
-            tasks_json: details.tasks_json,
-            delegated_answers_json: details.delegated_answers_json,
-            proofs_json: details.proofs_json,
         })
     }
 
@@ -107,7 +104,10 @@ impl BotsServiceState {
         request: DeleteBotRequest,
     ) -> Result<DeleteBotResponse, Trailer> {
         let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
-        self.delete(&bot_id).await.map_err(trailer)?;
+        self.stop_bot_terminals(&bot_id)
+            .await
+            .map_err(super::trailer)?;
+        self.delete(&bot_id).await.map_err(super::trailer)?;
         Ok(DeleteBotResponse {
             deleted: true,
             bot_id: request.bot_id,

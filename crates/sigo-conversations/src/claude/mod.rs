@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use self::transcript::{claude_permission_entry, parse_claude_line};
+use self::transcript::{claude_permission_entry, claude_permission_mode, parse_claude_line};
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
-    PermissionReport, Setting, Settings, SubagentFile, TerminalFacts, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
+    Settings, SubagentFile, TerminalFacts, Unreadable, VersionRange,
 };
 use crate::constants::truncate_chars;
 use crate::hooks::{
@@ -61,6 +61,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    permission_mode: claude_permission_mode,
     asks_silently: false,
 };
 
@@ -73,14 +74,14 @@ fn find(
     let session = match read_session_file(&paths.claude_home, terminal.pid) {
         Ok(Some(session)) => session,
         Ok(None) => return Found::NotStarted,
-        Err(why) => return Found::Unreadable(why),
+        Err(why) => return Found::Unreadable(Unreadable::Because(why)),
     };
     if session
         .version
         .as_deref()
         .is_some_and(|version| !ADAPTER.versions.contains(version))
     {
-        return Found::Unreadable(NEWER_THAN_KNOWN);
+        return Found::Unreadable(Unreadable::NewerThanKnown);
     }
     let Ok(session_id) = session.id.parse() else {
         return Found::NotStarted;
@@ -334,8 +335,11 @@ fn limits(
         .and_then(|path| read_limits(&path));
     let newest = read_limits(&claude_limits_path(&paths.reports));
     match (own, newest) {
-        (Some(own), Some(newest)) if newest.at > own.at => Some(newest),
-        (Some(own), _) => Some(own),
+        // Every session writes both files, its own first. Other numbers are of another session.
+        (Some(own), Some(newest)) if newest.at > own.at && newest.groups != own.groups => {
+            Some(newest)
+        }
+        (Some(own), _) => Some(Reading { own: true, ..own }),
         // This one does not report itself: it was started by hand.
         (None, Some(newest)) => Some(Reading {
             from_another: true,
@@ -375,6 +379,53 @@ fn read_limits(path: &Path) -> Option<Reading> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Status line inputs with nothing in them but numbers.
+    #[test]
+    fn a_limit_of_another_session_is_not_its_own() {
+        const TOKEN: &str = "01234567-89ab-4def-8123-456789abcdef";
+        let status = |used: u32| {
+            format!(
+                r#"{{"rate_limits":{{"five_hour":{{"used_percentage":{used},"resets_at":1798171200}},"seven_day":{{"used_percentage":41,"resets_at":1798761600}}}}}}"#
+            )
+        };
+        let home = crate::log::tests::TestDir::new();
+        let paths = AdapterPaths {
+            claude_home: home.join("claude"),
+            codex_home: home.join("codex"),
+            agy_home: home.join("agy"),
+            reports: home.to_path_buf(),
+        };
+        let mut terminal = TerminalFacts::default();
+        let labels = &mut terminal.labels;
+        labels.insert(CLAUDE_CHAT_LABEL.to_owned(), TOKEN.to_owned());
+        let own_file = claude_status_path(&paths.reports, TOKEN).unwrap();
+        let write = |path: &Path, used: u32, second: u64| {
+            fs::write(path, status(used)).unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(second);
+            fs::File::open(path).unwrap().set_modified(at).unwrap();
+        };
+        let read = |used_up: u32| {
+            let reading = limits(
+                &terminal,
+                &paths,
+                Path::new(""),
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(reading.groups[0].1[0].used, f64::from(used_up));
+            reading.own
+        };
+
+        write(&own_file, 100, 1_000);
+        write(&claude_limits_path(&paths.reports), 100, 1_001);
+        assert!(read(100), "the session wrote both");
+        write(&own_file, 30, 1_002);
+        write(&claude_limits_path(&paths.reports), 100, 1_003);
+        assert!(!read(100), "another session reported later");
+        fs::remove_file(&own_file).unwrap();
+        assert!(!read(100), "it reports nothing itself");
+    }
 
     #[test]
     fn reads_every_line_of_a_real_transcript() {

@@ -3,6 +3,7 @@
 //! Thin process assembly shell: wires the `sigo-bots` aggregate and the four capability crates
 //! over a private inherited Unix socketpair.
 
+mod attempt_terminals_rpc;
 mod domain_ports;
 mod host_rpc;
 mod internal_runtime;
@@ -24,8 +25,11 @@ pub use server::{
 
 /// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
-    std::iter::once(sigo_bots::schema_plan())
-        .chain(namespace::capability_plans())
+    // Local Tasks first: a migration of the Bots moves their earlier Tasks there.
+    let [tasks, capabilities @ ..] = namespace::capability_plans();
+    [tasks, sigo_bots::schema_plan()]
+        .into_iter()
+        .chain(capabilities)
         .collect()
 }
 
@@ -192,7 +196,7 @@ mod tests {
         assert_eq!(bot.name, "Sentinel");
         assert_eq!(bot.status, "active");
         assert_eq!(bot.memory_note_count, 1);
-        assert_eq!(bot.guardrails.len(), 3);
+        assert_eq!(bot.guardrails.len(), 2);
         assert_eq!(created.items.len(), 2);
         assert_eq!(created.items[0].kind, "system_notice");
         assert!(created.items[0].text.contains("Dev Mac"));
@@ -224,18 +228,18 @@ mod tests {
             other => panic!("expected FailedPrecondition, got {other:?}"),
         }
 
-        // 5. Get Bot succeeds with protocolVersion = 2.
+        // 5. Get Bot succeeds with protocolVersion = 3.
         let fetched = bots
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 2,
+                    protocol_version: 3,
                 },
                 RpcCallOptions::default(),
             )
             .await
             .unwrap();
-        assert_eq!(fetched.protocol_version, 2);
+        assert_eq!(fetched.protocol_version, 3);
         assert_eq!(fetched.bot.as_ref().unwrap().id, bot_id);
         assert_eq!(fetched.items.len(), 2);
 
@@ -336,7 +340,7 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: 2,
+                    protocol_version: 3,
                 },
                 RpcCallOptions::default(),
             )

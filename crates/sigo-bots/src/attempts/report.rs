@@ -1,0 +1,213 @@
+//! An agent's report on its Attempt, and the token that lets it make one.
+
+use std::path::PathBuf;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use sigo_types::id::{BotId, TaskId};
+use uuid::Uuid;
+
+use super::{Attempts, AttemptsError};
+use crate::attempt_machine::{
+    AttemptEnd, AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, EvidenceId,
+    SystemEvent,
+};
+use crate::evidence::{Baseline, Evidence};
+
+const TOKEN_PREFIX: &str = "sgr_";
+
+/// `text` without the secret part of report tokens, for what is stored or shown.
+pub(crate) fn redact_report_tokens(text: &str) -> String {
+    let mut parts = text.split(TOKEN_PREFIX);
+    let mut redacted = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        redacted.push_str(TOKEN_PREFIX);
+        redacted.push_str("...");
+        redacted.push_str(part.trim_start_matches(|c: char| c.is_ascii_alphanumeric()));
+    }
+    redacted
+}
+
+/// Lets an agent report on one Attempt, once. The store keeps only its hash.
+pub(crate) struct ReportToken(String);
+
+impl ReportToken {
+    pub(crate) fn new() -> Self {
+        Self(format!("{TOKEN_PREFIX}{}", Uuid::new_v4().simple()))
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Makes this the token of `attempt`. An earlier one stops working.
+    pub(crate) fn give_to(&self, conn: &Connection, attempt: &AttemptId) -> rusqlite::Result<()> {
+        conn.execute(
+            "INSERT INTO bot_attempt_report_tokens (attempt_id, token_hash) VALUES (?1, ?2)
+             ON CONFLICT (attempt_id) DO UPDATE SET token_hash = excluded.token_hash",
+            params![attempt.as_str(), hash(&self.0)],
+        )?;
+        Ok(())
+    }
+}
+
+pub(super) fn hash(token: &str) -> String {
+    sigo_platform::digest::sha256_hex(token.as_bytes())
+}
+
+/// An Attempt whose agent reports now, with what its evidence is captured from.
+pub(crate) struct Reporting {
+    pub attempt: AttemptId,
+    pub bot: BotId,
+    pub created_at_ms: i64,
+    pub terminal: AttemptTerminal,
+    pub directory: Option<PathBuf>,
+    pub baseline: Option<Baseline>,
+}
+
+impl Attempts {
+    /// The Attempt that `token` lets an agent report on. Fails when it has ended.
+    pub(crate) async fn reporting(&self, token: &str) -> Result<Reporting, AttemptsError> {
+        let token = token.to_owned();
+        self.snapshot(move |this, conn| {
+            let (task, attempt) = attempt_of(conn, &token)?;
+            let (work, records) = this.read_in(conn, &task)?;
+            let at = work.attempts.iter().zip(records);
+            let (state, record) = at
+                .into_iter()
+                .find(|(state, _)| state.id == attempt)
+                .ok_or(AttemptsError::ReportTooLate)?;
+            check_unfinished(&state.status)?;
+            let (directory, first) = match &state.terminal {
+                AttemptTerminal::Bot(terminal) => {
+                    let label = terminal.label().clone();
+                    (Self::launch_directory(conn, &label)?, Some(label))
+                }
+                AttemptTerminal::Lent(_) => Self::lent_place(conn, &task, &work, &attempt)?.unzip(),
+            };
+            let baseline = match first {
+                Some(first) => Self::baseline_in(conn, &first)?,
+                None => None,
+            };
+            let terminal = state.terminal.clone();
+            Ok(Reporting {
+                attempt,
+                bot: Self::bot_of(conn, &task)?,
+                created_at_ms: record.created_at_ms,
+                terminal,
+                directory,
+                baseline,
+            })
+        })
+        .await
+    }
+
+    /// Ends the Attempt that `token` belongs to: delivered with `evidence`, or given up without.
+    pub(crate) async fn report(
+        &self,
+        token: &str,
+        summary: String,
+        evidence: Option<Evidence>,
+    ) -> Result<(), AttemptsError> {
+        let token = token.to_owned();
+        self.transaction(move |this, tx, now_ms| {
+            let (task, attempt) = attempt_of(tx, &token)?;
+            let (work, _) = this.read_in(tx, &task)?;
+            let system = |id: String, event| {
+                let input = AttemptInput::System(event);
+                this.apply_in(tx, &task, EventId::new(id), input, now_ms)
+            };
+            let state = work.attempt(&attempt).ok_or(AttemptsError::ReportTooLate)?;
+            check_unfinished(&state.status)?;
+            // It was faster than Sigo's look at its terminal.
+            if state.status == AttemptStatus::Queued {
+                let id = format!("report-start:{}", attempt.as_str());
+                let attempt = attempt.clone();
+                system(id, SystemEvent::Started { attempt })?;
+            }
+            let id = format!("report:{}", attempt.as_str());
+            let event = match evidence {
+                Some(captured) => {
+                    let evidence = EvidenceId::new(Uuid::new_v4().to_string());
+                    Self::add_evidence(tx, &evidence, &attempt, &captured, now_ms)?;
+                    SystemEvent::ReportedDone { attempt, evidence }
+                }
+                None => SystemEvent::ReportedGaveUp { attempt, summary },
+            };
+            system(id, event)?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Whether one of `messages` starts with `opening` and holds the report command that works for
+    /// `attempt` now.
+    pub(crate) async fn has_been_told(
+        &self,
+        attempt: &AttemptId,
+        opening: &str,
+        messages: &[String],
+    ) -> Result<bool, AttemptsError> {
+        let attempt = attempt.clone();
+        let stored: Option<String> = self
+            .snapshot(move |_, conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT token_hash FROM bot_attempt_report_tokens WHERE attempt_id = ?1",
+                        [attempt.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            })
+            .await?;
+        Ok(messages
+            .iter()
+            .filter(|message| message.trim_start().starts_with(opening))
+            .flat_map(|message| message.split_whitespace())
+            .filter(|word| word.starts_with(TOKEN_PREFIX))
+            .any(|token| stored.as_deref() == Some(hash(token).as_str())))
+    }
+
+    /// Makes a new token for `attempt`. The one the agent had stops working.
+    pub(crate) async fn replace_token(
+        &self,
+        attempt: &AttemptId,
+    ) -> Result<ReportToken, AttemptsError> {
+        let attempt = attempt.clone();
+        self.store(move |_, tx, _| {
+            let token = ReportToken::new();
+            token.give_to(tx, &attempt)?;
+            Ok(token)
+        })
+        .await
+    }
+}
+
+fn attempt_of(conn: &Connection, token: &str) -> Result<(TaskId, AttemptId), AttemptsError> {
+    let (task, attempt): (String, String) = conn
+        .query_row(
+            "SELECT attempt.task_id, attempt.id
+             FROM bot_attempt_report_tokens token
+             JOIN bot_attempts attempt ON attempt.id = token.attempt_id
+             WHERE token.token_hash = ?1",
+            [hash(token)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(AttemptsError::ReportUnknown)?;
+    let task = TaskId::try_from(task).map_err(|error| AttemptsError::Task(error.into()))?;
+    Ok((task, AttemptId::new(attempt)))
+}
+
+fn check_unfinished(status: &AttemptStatus) -> Result<(), AttemptsError> {
+    match status {
+        AttemptStatus::Queued | AttemptStatus::Running | AttemptStatus::WaitingForLimit { .. } => {
+            Ok(())
+        }
+        AttemptStatus::Ended(AttemptEnd::Delivered(_) | AttemptEnd::GaveUp { .. }) => {
+            Err(AttemptsError::AlreadyReported)
+        }
+        AttemptStatus::Ended(AttemptEnd::Lost(_) | AttemptEnd::Canceled) => {
+            Err(AttemptsError::ReportTooLate)
+        }
+    }
+}

@@ -9,10 +9,10 @@ publish.workspace = true
 [dependencies]
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "sync", "time"] }
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt"] }
-uuid = { workspace = true, features = ["v4"] }
 
 [lints]
 workspace = true

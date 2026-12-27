@@ -127,7 +127,7 @@ export function actionsForPaletteRow(
   if (row.itemKind === "space") return [...spaceActions(row, spaces), ...favorite];
   if (
     row.itemKind === "terminal" ||
-    (row.itemKind === "inbox" && row.inboxTarget?.kind !== "botTask")
+    (row.itemKind === "inbox" && (!row.inboxTarget || row.inboxTarget.kind === "terminal"))
   ) {
     return [...terminalActions(row, spaces), ...favorite];
   }

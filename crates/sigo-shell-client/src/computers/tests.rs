@@ -90,5 +90,5 @@ fn a_release_build_lists_development_instances_in_settings_only() {
     state.shows_development = true;
     let development = state.build_snapshot();
     assert_eq!(ids(&development.computers), ["self", "studio", "worktree"]);
-    assert!(development.settings_only.is_empty());
+    assert_eq!(development.settings_only.len(), 0);
 }

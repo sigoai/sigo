@@ -80,6 +80,8 @@ export interface SidebarRow {
   readonly icon: IconName | null;
   /** A Bot, or an agent that works for one. */
   readonly bot: SidebarBotMark | null;
+  /** The Bot that looks after a Lent terminal, before the time. */
+  readonly lender: (SidebarBotMark & { readonly label: string }) | null;
   /** The dots of a Space, and whether they move. */
   readonly space: { readonly icon: SpaceIcon; readonly working: boolean } | null;
   readonly program: string;
@@ -109,6 +111,7 @@ export const PLAIN_ROW = {
   lead: "",
   icon: null,
   bot: null,
+  lender: null,
   space: null,
   program: "",
   unread: false,

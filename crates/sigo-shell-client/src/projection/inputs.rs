@@ -1,12 +1,11 @@
 use super::{
-    ActiveScene, BTreeSet, BotId, BotInboxChangeInfo, BotInboxEntryInfo, BotSummaryInfo,
-    ComputerMetadataInput, ComputerOfflineState, ComputerRecord, CoreId, CoreLayout, Density,
-    EnvironmentDirectoryInfo, EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem,
-    LayoutSceneView, PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme,
-    SidebarWorkspaceItemSlice, SpaceId, TabId, TargetLayout, TaskId, ThemePreference,
-    WorkbenchProjection, ensure_computer_record,
+    ActiveScene, BTreeSet, BotId, BotSummaryInfo, ComputerMetadataInput, ComputerOfflineState,
+    ComputerRecord, CoreId, CoreLayout, Density, EnvironmentDirectoryInfo, EnvironmentId,
+    EnvironmentStreamEvent, Feature, FeatureProblem, LayoutSceneView, LocalTaskInboxEntryInfo,
+    PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme, SidebarWorkspaceItemSlice,
+    SpaceId, TabId, TargetLayout, ThemePreference, WorkbenchProjection, ensure_computer_record,
 };
-use super::{bots::bot_inbox_rank, derive::ordered_computer_ids, spaces::machine_online};
+use super::{derive::ordered_computer_ids, spaces::machine_online};
 
 impl WorkbenchProjection {
     /// Forgets a Computer that left the account, with its Spaces, Inbox and Bots.
@@ -27,50 +26,17 @@ impl WorkbenchProjection {
         self.recompute_all();
     }
 
-    /// Replaces the read-only Bot Inbox entries for a Computer (sourced from `GetBotInbox`).
-    pub fn set_computer_bot_inbox(
+    /// Replaces the Local Tasks of a Computer that wait for their owner (sourced from `StreamBots`).
+    pub fn set_waiting_local_tasks(
         &self,
         environment_id: &EnvironmentId,
-        entries: Vec<BotInboxEntryInfo>,
+        local_tasks: Vec<LocalTaskInboxEntryInfo>,
     ) {
         {
             let mut state = self.lock_state();
             let record =
                 ensure_computer_record(&mut state, environment_id, environment_id.as_str());
-            record.bot_inbox = entries;
-        }
-        self.recompute_all();
-    }
-
-    /// Applies what changed in the Bot Inbox of a Computer (sourced from `StreamBots`).
-    pub(crate) fn apply_bot_inbox_change(
-        &self,
-        environment_id: &EnvironmentId,
-        change: BotInboxChangeInfo,
-    ) {
-        {
-            let mut state = self.lock_state();
-            let record =
-                ensure_computer_record(&mut state, environment_id, environment_id.as_str());
-            if change.reset {
-                record.bot_inbox = change.entries;
-            } else {
-                let gone: BTreeSet<&TaskId> = change
-                    .removed_task_ids
-                    .iter()
-                    .chain(change.entries.iter().map(|entry| &entry.task_id))
-                    .collect();
-                record
-                    .bot_inbox
-                    .retain(|entry| !gone.contains(&entry.task_id));
-                record.bot_inbox.extend(change.entries);
-                record.bot_inbox.sort_by(|a, b| {
-                    bot_inbox_rank(&a.inbox_group)
-                        .cmp(&bot_inbox_rank(&b.inbox_group))
-                        .then(b.updated_at.cmp(&a.updated_at))
-                        .then(b.task_number.cmp(&a.task_number))
-                });
-            }
+            record.local_tasks = local_tasks;
         }
         self.recompute_all();
     }

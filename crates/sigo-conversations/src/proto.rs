@@ -224,6 +224,7 @@ impl From<ChatIdle> for wire::ChatIdle {
     fn from(value: ChatIdle) -> Self {
         Self {
             suggestion: value.suggestion,
+            unsent_text: value.unsent_text,
         }
     }
 }
@@ -447,6 +448,7 @@ impl From<ChatLimits> for wire::ChatLimits {
             line: value.line,
             used_percent: value.used_percent,
             used_up: value.used_up,
+            own: value.own,
         }
     }
 }

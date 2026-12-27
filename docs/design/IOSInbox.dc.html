@@ -54,14 +54,14 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","delivery","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","menu","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","terminalOnly","review","answered","answeredElsewhere","notSent","invitation","accessRequest","explainerRequest","result","calm","offline","noConnection","swiped","menu","long"],"default":"needsYou"},"handoff":{"editor":"boolean","default":false},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // The cards and rows of each state are in PhoneHome. menu = long press on a finished agent; handoff = a terminal was left open on a computer a moment ago
     const state = this.props.state ?? 'needsYou';
     const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
-    const counts = { result: 0, calm: 0, swiped: 0, offline: 0, answered: 2, answeredElsewhere: 2, delivery: 4, invitation: 4, accessRequest: 4, explainerRequest: 4, longOptions: 4, long: 5 };
+    const counts = { result: 0, calm: 0, swiped: 0, offline: 0, answered: 2, answeredElsewhere: 2, review: 4, reviewOffline: 1, reviewAnswered: 3, failure: 4, invitation: 4, accessRequest: 4, explainerRequest: 4, longOptions: 4, long: 5 };
     const badge = counts[state] ?? 3;
     const menu = state === 'menu';
     return {

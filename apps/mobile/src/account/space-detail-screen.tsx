@@ -12,7 +12,8 @@ import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { Button, Callout, EmptyState, FormScrollView, SkeletonList } from "../ui/index.ts";
-import { ComputerUpdateCallout, refusalMessages } from "./computer-screen.tsx";
+import { refusalMessages } from "./computer-screen.tsx";
+import { ComputerUpdateCallout } from "./computer-update-callout.tsx";
 import { editLayout, layoutEditErrorMessage, randomCreationId } from "./layout-edit.ts";
 import { SpaceDetail, spaceDetailPageHeader } from "./space-detail.tsx";
 import type { OpenedSpaceTarget } from "./space-target.ts";
@@ -159,7 +160,11 @@ export function SpaceDetailScreen({
           </FormScrollView>
         ) : state.kind === "update-required" ? (
           <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
-            <ComputerUpdateCallout action={state.action} testID="space-detail-update-required" />
+            <ComputerUpdateCallout
+              environment={connection}
+              update={state.update}
+              testID="space-detail-update-required"
+            />
           </FormScrollView>
         ) : state.kind === "failed" ? (
           <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">

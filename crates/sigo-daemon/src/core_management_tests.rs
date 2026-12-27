@@ -228,7 +228,7 @@ async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
             .current
             .unwrap();
         assert_eq!(report.state, "unreachable");
-        assert!(report.core_ids.is_empty());
+        assert_eq!(report.core_ids, Vec::<String>::new());
         let source = report.source.unwrap();
         assert_eq!(source.kind, "explicit");
         assert_eq!(

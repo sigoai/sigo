@@ -95,9 +95,10 @@ Layer 3 -- Bounded-Context Domain Crates (zero cycles; cross-domain interaction 
     sigo-routines             Schedule/condition/webhook routines, schedule parser, routine crypto, relay webhook HTTP sync.
     sigo-skills               Skill catalog, official skills, disk files, immutable versions (inverts skills -> turns via
                               narrow RuntimeEventSink trait).
+    sigo-tasks                Local Tasks: title, description, outcome; the Task type both homes share (ADR-0103).
     sigo-bots                 Cohesive Bot execution aggregate: durable Turn engine (with a pure, zero-I/O turn_machine
                               submodule for proptest and crash injection), Tasks/RunSupervisor actor, Proofs/git_diff,
-                              BotsService, and encrypted Snapshots. Unidirectionally composes the four capability crates above
+                              BotsService, and encrypted Snapshots. Unidirectionally composes the five crates above
                               and replaces all Mutex<Option<Weak<...>>> late-binding with constructor-wired ports/channels.
 
 Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
@@ -129,7 +130,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
   - `inbox.sqlite` -> `sigo-inbox` (separated from `notifications.sqlite` under the zero-legacy policy)
   - `notifications.sqlite` -> `sigo-notifications` (cleans up registrations on `DeviceRevoked` events and reconciles leftovers on startup against `sigo-access`, matching `docs/domain-model.md`)
   - `workspace-replica.sqlite` -> `sigo-workspace-replica`
-  - `bots.sqlite` -> `sigo-runtime` (assembling `SchemaPlan`s from `sigo-bots` and its four capability crates)
+  - `bots.sqlite` -> `sigo-runtime` (assembling `SchemaPlan`s from `sigo-bots`, `sigo-tasks` and the four capability crates)
 - **Eliminate cross-process `bots.sqlite` SQL queries while preserving ADR-0072 zero-idle-runtime boot**:
   - `sigo-daemon` never executes table-level SQL against `bots.sqlite`.
   - Whenever bots, routines, webhooks, degraded connectors, or pending Bot push/Live Activity summaries change, `sigo-runtime` atomically writes a compact owner-only Protobuf snapshot `<state_dir>/runtime-state.pb` (defined in `proto/sigo/runtime/v1/internal.proto`) and pushes live updates over `RuntimeInternalService` while running.
@@ -153,7 +154,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
 
 - **Workspace dependency**: Add `tokio-util` to root `[workspace.dependencies]` with `default-features = false, features = ["rt"]` (providing `TaskTracker` and `CancellationToken`).
 - **Hierarchical cancellation and zero orphan tasks**:
-  - Maintain a rooted `CancellationToken` hierarchy: `daemon_token -> subsystem_token -> session_token (linked to Relay revocation per ADR-0081) -> rpc_call_token`, and `runtime_token -> {active_turns_token, run_supervisor_token, snapshot_publisher_token}` inside `sigo-runtime`.
+  - Maintain a rooted `CancellationToken` hierarchy: `daemon_token -> subsystem_token -> session_token (linked to Relay revocation per ADR-0081) -> rpc_call_token`, and `runtime_token -> {active_turns_token, attempts_token, snapshot_publisher_token}` inside `sigo-runtime`.
   - Production code must not spawn detached `tokio::spawn` tasks with dropped `JoinHandle`s. Every background loop, connection handler, RPC stream, Relay data tunnel, Live Preview proxy connection, file watcher, transcript tailer, and Bot turn executes inside an owning `TaskTracker` or `JoinSet`.
 - **Precision two-track state machine model** (balancing async safety with ADR-0072's `p99 <= 1 ms` local terminal latency budget):
   - **Track A -- Single-Owner Actors** (owned mutable state + bounded `mpsc` command channel + `oneshot` replies + `tokio::select!` loop):
@@ -177,7 +178,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
 
 Extend ADR-0080's static fast guard (`< 50 ms`) with three workspace-level checks:
 
-1. **Cargo DAG Layer Guard** (via `cargo metadata --no-deps`, extended to `apps/desktop/ext/sigo-native` per ADR-0087): enforces strict downward layer dependencies plus the explicitly allowlisted unidirectional same-layer edges (`sigo-vt -> sigo-vt-sys` in Layer 1; `sigo-workbench -> sigo-terminal-streams`, `sigo-notifications -> sigo-inbox`, `sigo-bots -> {sigo-model-access, sigo-connectors, sigo-routines, sigo-skills}`, and `sigo-{terminal,layout,conversation}-client -> sigo-environment-client` in Layer 3), forbidding `sigo-daemon -> sigo-runtime|sigo-bots`, `sigo-cli -> sigo-daemon|sigo-runtime`, any daemon/runtime/CLI edge into the Desktop client/machine crates, any `nsh*` dependency outside `sigo-native`, and any async runtime or I/O crate in Layer 2 `sigo-*-machine` crates.
+1. **Cargo DAG Layer Guard** (via `cargo metadata --no-deps`, extended to `apps/desktop/ext/sigo-native` per ADR-0087): enforces strict downward layer dependencies plus the explicitly allowlisted unidirectional same-layer edges (`sigo-vt -> sigo-vt-sys` in Layer 1; `sigo-workbench -> sigo-terminal-streams`, `sigo-notifications -> sigo-inbox`, `sigo-bots -> {sigo-model-access, sigo-connectors, sigo-routines, sigo-skills, sigo-tasks}`, and `sigo-{terminal,layout,conversation}-client -> sigo-environment-client` in Layer 3), forbidding `sigo-daemon -> sigo-runtime|sigo-bots`, `sigo-cli -> sigo-daemon|sigo-runtime`, any daemon/runtime/CLI edge into the Desktop client/machine crates, any `nsh*` dependency outside `sigo-native`, and any async runtime or I/O crate in Layer 2 `sigo-*-machine` crates.
 2. **No Bare Detached `tokio::spawn` Guard**: rejects bare `tokio::spawn(` / `tokio::task::spawn(` in production `crates/*/src/` outside `#[cfg(test)]` unless routed through `TaskTracker::spawn` or `JoinSet::spawn` (or annotated with an explicit localized `// sigo-allow-raw-spawn: <reason>` for top-level signal adapters).
 3. **Facade Encapsulation Guard**: rejects `pub mod store` and `pub mod rpc` exports in Layer 3 domain crate `lib.rs` files.
 

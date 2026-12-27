@@ -1,11 +1,4 @@
-import type {
-  BotDecisionCardView,
-  BotDeliveryProof,
-  BotDocument,
-  BotModelReadiness,
-  BotSummary,
-  BotTask,
-} from "@sigo/bots/contract";
+import type { BotDocument, BotModelReadiness, BotSummary } from "@sigo/bots/contract";
 import { freshStartCopy, type FreshStart } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { botComputerName } from "@sigo/model-access/headless";
@@ -19,13 +12,12 @@ import {
 import { TriggersAndAutomationsSection } from "../routines/triggers-and-automations-section.tsx";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
-import { BotHomePanel } from "./bot-home-panel.tsx";
+import { BotHomePanel, type BotHomeLocalTasks } from "./bot-home-panel.tsx";
 import type { BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
-import { BotProofDiffDialog, BotProofMediaDialog } from "./bot-proof-viewers.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
-import type { BotChatDiffViewer, BotChatMediaViewer } from "./use-bot-proof-viewers.ts";
+import type { useLivePreview } from "./use-live-preview.ts";
 
 interface BotChatHomeProps {
   readonly view: BotHomeView;
@@ -33,9 +25,8 @@ interface BotChatHomeProps {
   readonly onWrite: () => void;
   readonly environmentId: string;
   readonly bot: BotSummary;
-  readonly tasks: readonly BotTask[];
-  readonly decisionCards: readonly BotDecisionCardView[];
-  readonly proofs: readonly BotDeliveryProof[];
+  readonly tasks: BotHomeLocalTasks;
+  readonly livePreview: ReturnType<typeof useLivePreview>;
   readonly documents: readonly BotDocument[];
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly cloudUsage: CloudUsageSummary | undefined;
@@ -44,10 +35,7 @@ interface BotChatHomeProps {
   readonly updatingBot: boolean;
   readonly updatingPolicy: boolean;
   readonly deletingBot: boolean;
-  readonly onSelectTask: (taskId: string) => void;
-  readonly onOpenProofDiff: (proof: BotDeliveryProof) => void;
-  readonly onOpenProofMedia: (proof: BotDeliveryProof) => void;
-  readonly onOpenProofPreview: (proof: BotDeliveryProof) => void;
+  readonly onShowTask: (taskId: string) => void;
   readonly onSaveDocument: SaveBotDocumentFn;
   readonly onTogglePause: () => void;
   readonly onUpdateAutonomy: (level: BotSummary["autonomyLevel"]) => void;
@@ -63,8 +51,7 @@ export function BotChatHome({
   environmentId,
   bot,
   tasks,
-  decisionCards,
-  proofs,
+  livePreview,
   documents,
   modelReadiness,
   cloudUsage,
@@ -73,10 +60,7 @@ export function BotChatHome({
   updatingBot,
   updatingPolicy,
   deletingBot,
-  onSelectTask,
-  onOpenProofDiff,
-  onOpenProofMedia,
-  onOpenProofPreview,
+  onShowTask,
   onSaveDocument,
   onTogglePause,
   onUpdateAutonomy,
@@ -93,8 +77,7 @@ export function BotChatHome({
         environmentId={environmentId}
         bot={bot}
         tasks={tasks}
-        decisionCards={decisionCards}
-        proofs={proofs}
+        livePreview={livePreview}
         documents={documents}
         savingDocument={savingDocument}
         updatingBot={updatingBot}
@@ -103,10 +86,7 @@ export function BotChatHome({
         view={view}
         onViewChange={onViewChange}
         onWrite={onWrite}
-        onSelectTask={onSelectTask}
-        onOpenProofDiff={onOpenProofDiff}
-        onOpenProofMedia={onOpenProofMedia}
-        onOpenProofPreview={onOpenProofPreview}
+        onShowTask={onShowTask}
         onSaveDocument={onSaveDocument}
         onTogglePause={onTogglePause}
         onUpdateAutonomy={onUpdateAutonomy}
@@ -150,13 +130,8 @@ interface BotChatDialogsProps {
   readonly canReadLive: boolean;
   readonly replaceCredentialId: string | null;
   readonly migrationDirection: "to_cloud" | "to_local" | null;
-  readonly diffViewer: BotChatDiffViewer | undefined;
-  readonly mediaViewer: BotChatMediaViewer | undefined;
   readonly onReplaceCredentialClose: () => void;
   readonly onMigrationOpenChange: (open: boolean) => void;
-  readonly onDiffOpenChange: (open: boolean) => void;
-  readonly onDiffRetry: () => void;
-  readonly onMediaOpenChange: (open: boolean) => void;
 }
 
 export function BotChatDialogs({
@@ -165,13 +140,8 @@ export function BotChatDialogs({
   canReadLive,
   replaceCredentialId,
   migrationDirection,
-  diffViewer,
-  mediaViewer,
   onReplaceCredentialClose,
   onMigrationOpenChange,
-  onDiffOpenChange,
-  onDiffRetry,
-  onMediaOpenChange,
 }: BotChatDialogsProps) {
   const replaceOverview = useModelAccessOverview(
     environmentId,
@@ -213,24 +183,6 @@ export function BotChatDialogs({
         bot={bot}
         sourceEnvironmentId={environmentId}
         direction={migrationDirection ?? (bot.runtime === "cloud" ? "to_local" : "to_cloud")}
-      />
-
-      <BotProofDiffDialog
-        open={diffViewer !== undefined}
-        data={diffViewer?.data}
-        initialFilePath={diffViewer?.initialFilePath}
-        loading={diffViewer?.loading}
-        error={diffViewer?.error}
-        onRetry={diffViewer ? onDiffRetry : undefined}
-        onOpenChange={onDiffOpenChange}
-      />
-
-      <BotProofMediaDialog
-        open={mediaViewer !== undefined}
-        title={mediaViewer?.title ?? ""}
-        media={mediaViewer?.media ?? []}
-        initialMediaId={mediaViewer?.initialMediaId}
-        onOpenChange={onMediaOpenChange}
       />
     </>
   );

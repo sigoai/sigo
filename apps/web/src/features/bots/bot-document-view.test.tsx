@@ -10,6 +10,7 @@ import { forgetBotWorkOf } from "./bot-drafts.ts";
 import { BotHomePanel as ControlledPanel } from "./bot-home-panel.tsx";
 import type { BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
+import { homeTasks, idleLivePreview } from "./testing/home-tasks.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
@@ -60,7 +61,7 @@ const sampleBot: BotSummary = {
   memoryUpdatedAt: 1_500,
   memoryUpdatedBy: "bot",
   memoryNoteCount: 2,
-  autonomyLevel: "routine_questions",
+  autonomyLevel: "answer_for_me",
   guardrails: [],
 };
 
@@ -94,13 +95,14 @@ describe("Rules and Memory", () => {
           key={bot.id}
           environmentId="env_test"
           bot={bot}
-          tasks={[]}
+          tasks={homeTasks()}
+          livePreview={idleLivePreview}
           documents={docs}
           savingDocument={false}
           updatingBot={false}
           updatingPolicy={false}
           deletingBot={false}
-          onSelectTask={() => undefined}
+          onShowTask={() => undefined}
           onSaveDocument={onSaveDocument}
           onTogglePause={() => undefined}
           onUpdateAutonomy={() => undefined}

@@ -34,7 +34,7 @@ const at = (terminalId: string, over: Partial<TerminalTargetVm> = {}) =>
   inFront({ environmentId: "local", coreId: "core", terminalId, ...over }, "");
 const task = (botId: string, taskId: string, minutesAgo: number) =>
   makeFixtureInboxEntry({
-    target: { kind: "botTask", environmentId: "env-local", botId, taskId },
+    target: { kind: "botConversation", environmentId: "env-local", botId, taskId },
     title: taskId,
     since: NOW - minutesAgo * 60_000,
   });
@@ -68,7 +68,7 @@ test("next goes round, and never to the one in front", () => {
   expect(nextWaiting(alone, at("new"))).toBe(undefined);
 });
 
-test("the tasks of one Bot are one stop, and its page is where they are", () => {
+test("the questions of one Bot are one stop, and its page is where they are", () => {
   const round = makeFixtureSidebarInbox({
     entries: [
       task("bot-sentry", "first", 9),
@@ -81,6 +81,23 @@ test("the tasks of one Bot are one stop, and its page is where they are", () => 
   expect(route).not.toBe("");
   expect(nextWaiting(round, nowhere)?.name).toBe("first");
   expect(nextWaiting(round, inFront(null, route, bots))?.name).toBe("New");
+  expect(nextWaiting(round, at("new"))?.name).toBe("first");
+});
+
+test("each card of a Local Task is a stop of its own", () => {
+  const card = (taskId: string, minutesAgo: number) =>
+    makeFixtureInboxEntry({
+      target: { kind: "localTask", environmentId: "env-local", botId: "bot-sentry", taskId },
+      title: taskId,
+      since: NOW - minutesAgo * 60_000,
+    });
+  const round = makeFixtureSidebarInbox({
+    entries: [card("first", 9), card("second", 8), question({ terminalId: "new", title: "New" })],
+  });
+  const onCard = (taskId: string) => inFront(null, `/?bot=bot-sentry&env=env-local&task=${taskId}`);
+  expect(nextWaiting(round, nowhere)?.name).toBe("first");
+  expect(nextWaiting(round, onCard("first"))?.name).toBe("second");
+  expect(nextWaiting(round, onCard("second"))?.name).toBe("New");
   expect(nextWaiting(round, at("new"))?.name).toBe("first");
 });
 

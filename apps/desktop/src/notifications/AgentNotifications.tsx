@@ -6,7 +6,7 @@ import { type AgentNotice, collectAgentNotices, noticeTarget } from "./agent-not
 import { notificationSettings } from "./notification-settings.ts";
 
 async function isOnScreen({ target }: AgentNotice): Promise<boolean> {
-  if (target.kind === "botTask" || !Window.get("main")?.state()?.focused) return false;
+  if (target.kind !== "terminal" || !Window.get("main")?.state()?.focused) return false;
   const focus = await SigoInbox.handoffState();
   return focus.focusedCoreId === target.coreId && focus.focusedTerminalId === target.terminalId;
 }
@@ -32,7 +32,7 @@ export function openPressedNotice(id: string, onOpenWindow: () => void): void {
 }
 
 /**
- * macOS notifications for agents and Bot tasks in Inbox (Decision 0167). Follows the Inbox stream, which rests while every window is closed (ADR-0093). Asking macOS for permission happens
+ * macOS notifications for agents and Local Tasks in Inbox (Decision 0167). Follows the Inbox stream, which rests while every window is closed (ADR-0093). Asking macOS for permission happens
  * only in Settings.
  */
 export function AgentNotifications(props: {

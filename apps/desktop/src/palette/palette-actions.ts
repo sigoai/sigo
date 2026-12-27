@@ -60,12 +60,12 @@ export function executePaletteRowActivation(params: {
     void SigoShortcuts.closePalette();
     return;
   }
-  if (row.inboxTarget && (row.inboxTarget.kind === "botTask" || !alternate)) {
+  if (row.inboxTarget && (row.inboxTarget.kind !== "terminal" || !alternate)) {
     const { kind } = row.inboxTarget;
     void SigoShortcuts.closePalette();
     void SigoInbox.openEntry(row.inboxTarget).catch(() => {
       toast({
-        title: `Could not open the ${kind === "botTask" ? "Bot" : "terminal"}. Check its Computer and try again.`,
+        title: `Could not open the ${kind === "terminal" ? "terminal" : "Bot"}. Check its Computer and try again.`,
         tone: "danger",
       });
     });

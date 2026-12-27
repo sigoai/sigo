@@ -11,6 +11,7 @@ use crate::claude::transcript::{
     parse_mcp_tool_name,
 };
 use crate::constants::truncate_chars;
+use crate::lending::PermissionMode;
 use crate::log::Line;
 use crate::model::{
     AskOption, AskQuestion, Entry, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
@@ -90,6 +91,27 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
     })
 }
 
+/// How much Codex does without asking, from what it writes at the start of a turn.
+pub(crate) fn codex_permission_mode(line: &str) -> Option<PermissionMode> {
+    if !line.contains("\"turn_context\"") {
+        return None;
+    }
+    let line: Value = serde_json::from_str(line).ok()?;
+    if line.get("type")?.as_str()? != "turn_context" {
+        return None;
+    }
+    let context = line.get("payload")?;
+    let text = |name: &str| context.get(name).and_then(Value::as_str);
+    Some(
+        match (text("approval_policy"), text("approvals_reviewer")) {
+            (Some("never"), _) => PermissionMode::DoesNotAsk,
+            (Some("on-request" | "untrusted"), None | Some("user")) => PermissionMode::Asks,
+            // Something other than the person decides about what it asks.
+            (Some("on-request" | "untrusted"), Some(_)) => PermissionMode::MayActWithoutAsking,
+            _ => PermissionMode::Unknown,
+        },
+    )
+}
 /// Stateful per-rollout Codex JSONL line parser (tracks `cwd` from `session_meta`
 /// and pending Plan-mode `request_user_input` call IDs).
 pub(crate) struct CodexLineParser {
@@ -857,6 +879,33 @@ pub(crate) fn codex_permission_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_says_who_decides_about_what_codex_asks() {
+        let mode = |context: &str| {
+            codex_permission_mode(&format!(r#"{{"type":"turn_context","payload":{context}}}"#))
+        };
+        for (context, expected) in [
+            (
+                r#"{"approval_policy":"never","approvals_reviewer":"user"}"#,
+                PermissionMode::DoesNotAsk,
+            ),
+            (r#"{"approval_policy":"on-request"}"#, PermissionMode::Asks),
+            (
+                r#"{"approval_policy":"on-request","approvals_reviewer":"user"}"#,
+                PermissionMode::Asks,
+            ),
+            (
+                r#"{"approval_policy":"on-request","approvals_reviewer":"auto_review"}"#,
+                PermissionMode::MayActWithoutAsking,
+            ),
+            (r#"{"approval_policy":"later"}"#, PermissionMode::Unknown),
+            ("{}", PermissionMode::Unknown),
+        ] {
+            assert_eq!(mode(context), Some(expected), "{context}");
+        }
+        assert_eq!(codex_permission_mode(r#"{"type":"event_msg"}"#), None);
+    }
 
     fn entries(parser: &mut CodexLineParser, line: &str) -> Vec<Entry> {
         match parser.parse(line) {

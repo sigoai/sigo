@@ -14,7 +14,8 @@ pub use paths::{
     DAEMON_SOCKET_FILE, DEFAULT_STATE_DIR_NAME, ENV_HANDOFF_PATH, HANDOFF_STATE_FILE,
     MAX_DIRECT_SOCKET_PATH_BYTES, SocketEndpoint, SocketPermissionError, canonical_path,
     default_state_dir, ensure_private_socket_dir, fallback_socket_dir, inspect_native_socket,
-    installed_state_dir, now_ms_u64, resolve_socket_endpoint, runtime_store_dir,
+    installed_state_dir, lasting_executable, now_ms_u64, resolve_socket_endpoint,
+    runtime_store_dir,
 };
 pub use supervisor::{DegradedCapability, DegradedCode, SupervisionRegistry, degraded_code_str};
 

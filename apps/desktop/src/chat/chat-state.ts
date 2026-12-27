@@ -221,6 +221,8 @@ export interface ChatLimits {
   readonly line: string;
   readonly usedPercent: number | null;
   readonly usedUp: boolean;
+  /** This very session reported the numbers. */
+  readonly own: boolean;
 }
 
 export interface ChatAnswered {
@@ -270,7 +272,7 @@ export interface ChatSent {
 }
 
 export interface ChatView {
-  readonly connection: "idle" | "waiting" | "live" | "failed" | "ended" | "unsupported";
+  readonly connection: "idle" | "waiting" | "live" | "failed" | "ended";
   readonly state: {
     readonly agent: string;
     readonly agentName: string;

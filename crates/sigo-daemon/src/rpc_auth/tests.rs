@@ -294,10 +294,20 @@ impl Drop for Daemon {
 
 impl Daemon {
     fn start(allow_remote_writes: bool) -> Self {
+        Self::start_with(allow_remote_writes, |_, router| router)
+    }
+
+    fn start_with(
+        allow_remote_writes: bool,
+        change: impl FnOnce(&std::path::Path, DaemonRouter) -> DaemonRouter,
+    ) -> Self {
         let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-auth-{}", Uuid::new_v4()));
         ensure_private_socket_dir(&state_dir).unwrap();
         let environment_id: EnvironmentId = Uuid::new_v4().to_string().parse().unwrap();
-        let router = test_router(&state_dir, &environment_id, allow_remote_writes, None);
+        let router = change(
+            &state_dir,
+            test_router(&state_dir, &environment_id, allow_remote_writes, None),
+        );
         let passed = Capabilities::default();
         let live_streams = Arc::new(AtomicUsize::new(0));
         let probe = Probe {
@@ -473,6 +483,8 @@ async fn environment_and_workspace_replica_reject_non_owners_before_reading_requ
     let daemon = Daemon::start(true);
     let paths = [
         environment_service::methods::WATCH_ACTIVITY,
+        environment_service::methods::WATCH_UPDATE_REQUESTS,
+        environment_service::methods::REPORT_UPDATE,
         environment_service::methods::PREPARE_RESTART,
         environment_service::methods::MUTATE_ENVIRONMENT,
         environment_service::methods::REFRESH_LINK,
@@ -1248,6 +1260,103 @@ async fn migrated_directory_layout_and_worktree_services_reject_before_request()
     }
 }
 
+/// Places every local caller where the test says.
+struct PlacedCaller(sigo_inbox::AgentContext);
+
+impl sigo_inbox::CallerClassifierPort for PlacedCaller {
+    fn classify(
+        &self,
+        _peer: PeerCredentials,
+    ) -> sigo_types::BoxFuture<'_, sigo_inbox::AgentContext> {
+        Box::pin(std::future::ready(self.0.clone()))
+    }
+}
+
+/// A daemon that places every local caller in `context` and whose Runtime cannot start.
+fn daemon_that_places_callers_in(context: sigo_inbox::AgentContext) -> Daemon {
+    use sigo_runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
+    use tokio_util::task::TaskTracker;
+
+    Daemon::start_with(true, |state_dir, router| {
+        let environment_id: EnvironmentId = "env-1".parse().unwrap();
+        let approvals = sigo_inbox::OperationApprovals::new(
+            sigo_inbox::Config::new(environment_id.clone(), state_dir, TaskTracker::new()),
+            Arc::new(PlacedCaller(context)),
+            String::new(),
+            sigo_inbox::ApprovalScope::AccountLink(Arc::new(|| {
+                Box::pin(std::future::ready(String::new()))
+            })),
+            CancellationToken::new(),
+        );
+        let mut config = RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), environment_id);
+        config.executable = Some(state_dir.join("no-such-runtime"));
+        let runtime = RuntimeSupervisor::new(config, sigo_host_state::SupervisionRegistry::new());
+        router.with_callers(approvals, runtime)
+    })
+}
+
+#[tokio::test]
+async fn an_agent_or_a_bot_cannot_decide_for_a_person() {
+    use sigo_inbox::AgentContext;
+
+    let pane = sigo_inbox::CallerPane {
+        terminal: sigo_inbox::TerminalReference::try_new(
+            "env-1".to_owned(),
+            "core-1".to_owned(),
+            "t1".to_owned(),
+        )
+        .unwrap(),
+        root_pid: 100,
+        foreground_pid: Some(200),
+        reported: true,
+        bot_owned: false,
+        parent_address: None,
+        agent: Some("claude-code".to_owned()),
+        created_at: None,
+    };
+    let denied = (StatusCode::PermissionDenied, "permission_denied");
+    let decisions = [
+        bots_service::methods::ACCEPT_DELIVERY,
+        bots_service::methods::REQUEST_DELIVERY_CHANGES,
+        bots_service::methods::CANCEL_LOCAL_TASK,
+        bots_service::methods::EDIT_LOCAL_TASK,
+    ];
+    for (context, refusal) in [
+        (AgentContext::Agent(pane), Some(denied)),
+        (AgentContext::Bot, Some(denied)),
+        (
+            AgentContext::Unknown,
+            Some((
+                StatusCode::FailedPrecondition,
+                "caller_identity_unavailable",
+            )),
+        ),
+        (AgentContext::Ordinary, None),
+    ] {
+        let daemon = daemon_that_places_callers_in(context.clone());
+        let (local, _session) = daemon.connect(Caller::UnixOwner).await;
+        // What a call gets that goes on to the Runtime, which cannot start here.
+        let forwarded = call(&local, bots_service::methods::LIST_LOCAL_TASKS).await;
+        assert_ne!(forwarded.1, "permission_denied");
+        assert_ne!(forwarded.1, "caller_identity_unavailable");
+        for method in decisions {
+            let got = call(&local, method).await;
+            match refusal {
+                Some((status, code)) => {
+                    assert_eq!(got, (status, code.to_owned()), "{method} from {context:?}");
+                }
+                None => assert_eq!(got, forwarded, "{method} from {context:?}"),
+            }
+        }
+        let (device, _session) = daemon.connect(Caller::TrustedDevice).await;
+        assert_eq!(
+            call(&device, bots_service::methods::ACCEPT_DELIVERY).await,
+            forwarded,
+            "a trusted device is a person's"
+        );
+    }
+}
+
 #[tokio::test]
 async fn runtime_services_and_live_preview_reject_unauthorized_callers_without_booting_runtime() {
     let daemon = Daemon::start(false);
@@ -1545,4 +1654,81 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     client_session.close("done");
     let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_trusted_device_of_another_protocol_updates_the_computer_through_its_app() {
+    use sigo_protocol::environment::v1::{
+        EnvironmentServiceClient, HelloRequest, ReportUpdateRequest, RequestUpdateRequest,
+        UpdateStage, WatchUpdateRequestsRequest, environment_service,
+    };
+
+    let newer = HelloRequest {
+        protocol_versions: vec![u32::from(u16::MAX)],
+        ..HelloRequest::default()
+    };
+    let can_update = async |client: &RpcClient| {
+        let refused = EnvironmentServiceClient::new(client.clone())
+            .hello(&newer, RpcCallOptions::default())
+            .await;
+        match refused {
+            Err(RpcError::Status {
+                domain_code,
+                details,
+                ..
+            }) => {
+                assert_eq!(domain_code, "update_daemon");
+                details.get("can_update").map(String::as_str) == Some("true")
+            }
+            other => panic!("unexpected hello {other:?}"),
+        }
+    };
+
+    let daemon = Daemon::start(true);
+    let (phone, _phone_session) = daemon.connect(Caller::TrustedDevice).await;
+    let (stranger, _stranger_session) = daemon.connect(Caller::UntrustedDevice).await;
+    let (app, _app_session) = daemon.connect(Caller::UnixOwner).await;
+    assert!(!can_update(&phone).await, "no app is there to update");
+
+    let app = EnvironmentServiceClient::new(app);
+    let mut requests = app
+        .watch_update_requests(&WatchUpdateRequestsRequest {}, RpcCallOptions::default())
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !can_update(&phone).await {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!can_update(&stranger).await);
+
+    let mut stages = EnvironmentServiceClient::new(phone)
+        .request_update(&RequestUpdateRequest {}, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert!(requests.recv().await.unwrap().is_some());
+    for stage in [
+        UpdateStage::Checking,
+        UpdateStage::Downloading,
+        UpdateStage::Failed,
+    ] {
+        if stage != UpdateStage::Checking {
+            let report = ReportUpdateRequest {
+                stage: stage as i32,
+            };
+            app.report_update(&report, RpcCallOptions::default())
+                .await
+                .unwrap();
+        }
+        assert_eq!(stages.recv().await.unwrap().unwrap().stage(), stage);
+    }
+    assert!(stages.recv().await.unwrap().is_none());
+
+    let refused = environment_service::methods::REQUEST_UPDATE;
+    assert_eq!(call(&stranger, refused).await.1, "session_required");
+    let guarded = Daemon::start(false);
+    let (phone, _session) = guarded.connect(Caller::TrustedDevice).await;
+    assert_eq!(call(&phone, refused).await.1, "remote_write_disabled");
 }

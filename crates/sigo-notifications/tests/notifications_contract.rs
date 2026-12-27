@@ -103,7 +103,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         Config::new(&state_dir, tasks.clone())
             .with_clock(Arc::clone(&clock))
             .with_transport_config(transport)
-            .with_bot_push(stub_bots.clone(), changed.clone()),
+            .with_bot_push(Arc::<StubBots>::clone(&stub_bots), Arc::clone(&changed)),
         Arc::new(inbox.clone()),
         Arc::<FakeAccess>::clone(&access),
         Arc::<FakeTerminal>::clone(&terminal),

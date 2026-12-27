@@ -12,8 +12,8 @@ mod records;
 mod spaces;
 mod streams;
 mod subscriptions;
-pub use bots::bot_route;
 use bots::project_sidebar_bots;
+pub use bots::{bot_route, local_task_route};
 use chrome::project_active_tab_and_panes;
 use spaces::{chosen_name, non_empty_title, project_computer_spaces, project_remote_machines};
 mod time;
@@ -26,9 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
-    BotInboxChangeInfo, BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind,
-    EnvironmentDirectoryInfo, EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind,
-    InboxSnapshotInfo, InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
+    BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo, EnvironmentStreamEvent,
+    InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo, InboxStreamEvent,
+    LocalTaskInboxEntryInfo, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
@@ -37,7 +37,7 @@ use sigo_layout_client::{
     tab_display_title,
 };
 use sigo_service_client::AccountEnvironment;
-use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TaskId, TerminalId};
+use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use tokio_util::sync::CancellationToken;
 
 use crate::coalesce::MetadataCoalescer;
@@ -214,7 +214,8 @@ struct ComputerRecord {
     inbox: InboxSnapshotInfo,
     inbox_entries: BTreeMap<(CoreId, TerminalId), InboxEntryDetail>,
     bots: Vec<BotSummaryInfo>,
-    bot_inbox: Vec<BotInboxEntryInfo>,
+    /// Local Tasks that wait for their owner.
+    local_tasks: Vec<LocalTaskInboxEntryInfo>,
     /// Features that fail while the Computer is online.
     problems: BTreeMap<Feature, FeatureProblem>,
 }

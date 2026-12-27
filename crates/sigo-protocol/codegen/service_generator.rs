@@ -26,11 +26,16 @@ fn policy(number: i32) -> Option<Policy> {
     })
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a separate protobuf option of `rpc.proto`"
+)]
 #[derive(Clone, Copy)]
 struct MethodOptions {
     policy: Policy,
     requires_remote_write: bool,
     approval_guarded: bool,
+    person_only: bool,
     runs_to_completion: bool,
 }
 
@@ -50,6 +55,7 @@ impl SigoServiceGenerator {
         let auth = extension("sigo.rpc.v1.auth")?;
         let requires_remote_write = extension("sigo.rpc.v1.requires_remote_write")?;
         let approval_guarded = extension("sigo.rpc.v1.approval_guarded")?;
+        let person_only = extension("sigo.rpc.v1.person_only")?;
         let runs_to_completion = extension("sigo.rpc.v1.runs_to_completion")?;
 
         let mut methods = HashMap::new();
@@ -84,6 +90,7 @@ impl SigoServiceGenerator {
                         policy,
                         requires_remote_write: bool_option(&options, &requires_remote_write),
                         approval_guarded: bool_option(&options, &approval_guarded),
+                        person_only: bool_option(&options, &person_only),
                         runs_to_completion,
                     },
                 );
@@ -173,6 +180,17 @@ pub mod {module} {{
     )?;
     for (method, _, options) in methods {
         if options.approval_guarded {
+            writeln!(out, "        methods::{},", constant_name(method))?;
+        }
+    }
+    writeln!(
+        out,
+        "    ];
+    /// Methods only a person may call. The Host daemon checks this before it forwards a call.
+    pub const PERSON_ONLY_METHODS: &[&str] = &["
+    )?;
+    for (method, _, options) in methods {
+        if options.person_only {
             writeln!(out, "        methods::{},", constant_name(method))?;
         }
     }

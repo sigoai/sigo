@@ -13,10 +13,12 @@ use crate::chat::ChatChoice;
 use serde_json::Value;
 
 use self::history::{codex_base_history, read_first_line};
-use self::transcript::{CodexLineParser, codex_permission_entry, codex_session_meta};
+use self::transcript::{
+    CodexLineParser, codex_permission_entry, codex_permission_mode, codex_session_meta,
+};
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, NEWER_THAN_KNOWN,
-    PermissionReport, Setting, Settings, TerminalFacts, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
+    Settings, TerminalFacts, Unreadable, VersionRange,
 };
 use crate::hooks::codex_permission_path;
 use crate::hooks::read_permission_report;
@@ -61,6 +63,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    permission_mode: codex_permission_mode,
     asks_silently: false,
 };
 
@@ -85,9 +88,9 @@ fn find(
         return if terminal.pid.is_none() || runs_without_daemon(&terminal.argv) {
             Found::NotStarted
         } else {
-            Found::Unreadable(
+            Found::Unreadable(Unreadable::Because(
                 "Codex runs in its daemon mode, where Sigo cannot tell which conversation this is. Start it from Sigo, or run codex --no-daemon.",
-            )
+            ))
         };
     };
     let head = read_first_line(&path).unwrap_or_default();
@@ -95,14 +98,16 @@ fn find(
         return Found::NotStarted;
     }
     let Some(meta) = codex_session_meta(&head) else {
-        return Found::Unreadable("Sigo could not read this conversation of Codex.");
+        return Found::Unreadable(Unreadable::Because(
+            "Sigo could not read this conversation of Codex.",
+        ));
     };
     if meta
         .version
         .as_deref()
         .is_some_and(|version| !ADAPTER.versions.contains(version))
     {
-        return Found::Unreadable(NEWER_THAN_KNOWN);
+        return Found::Unreadable(Unreadable::NewerThanKnown);
     }
     let mut watch = vec![path.clone()];
     watch.extend(permission.clone());
@@ -347,7 +352,8 @@ fn limits(
     transcript: &Path,
     _: &tokio_util::sync::CancellationToken,
 ) -> Option<Reading> {
-    read_limits(transcript).or_else(|| {
+    let own = read_limits(transcript).map(|own| Reading { own: true, ..own });
+    own.or_else(|| {
         recent_rollouts(&paths.codex_home.join("sessions"))
             .iter()
             .find_map(|path| read_limits(path))
@@ -419,6 +425,7 @@ fn read_limit_line(line: &str) -> Option<Reading> {
         groups: vec![(String::new(), windows)],
         credits: has("/credits/has_credits") || has("/credits/unlimited"),
         from_another: false,
+        own: false,
     })
 }
 
@@ -521,6 +528,43 @@ mod tests {
             settings.change("effort", "max", &tokio_util::sync::CancellationToken::new()),
             None
         );
+    }
+
+    /// Lines that Codex writes, without anything a person or a model said.
+    #[test]
+    fn a_limit_of_another_session_is_not_its_own() {
+        const BEGAN: &str = r#"{"timestamp":"2026-12-25T01:00:00.000Z","type":"event_msg","payload":{"type":"task_started","model_context_window":258400}}"#;
+        const USED_UP: &str = r#"{"timestamp":"2026-12-25T01:02:03.004Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":100.0,"window_minutes":300,"resets_at":1798171200},"secondary":{"used_percent":41.0,"window_minutes":10080,"resets_at":1798761600},"credits":{"has_credits":false,"unlimited":false}}}}"#;
+        let home = TestDir::new();
+        let sessions = home.join("sessions/2026/12/25");
+        fs::create_dir_all(&sessions).unwrap();
+        let other = sessions.join("rollout-2026-12-25T01-00-00-a.jsonl");
+        let mine = sessions.join("rollout-2026-12-25T01-01-00-b.jsonl");
+        fs::write(&other, format!("{BEGAN}\n{USED_UP}\n")).unwrap();
+        fs::write(&mine, format!("{BEGAN}\n")).unwrap();
+        let paths = AdapterPaths {
+            claude_home: home.join("claude"),
+            codex_home: home.to_path_buf(),
+            agy_home: home.join("agy"),
+            reports: home.join("reports"),
+        };
+        let read = || {
+            let reading = limits(
+                &TerminalFacts::default(),
+                &paths,
+                &mine,
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .unwrap();
+            crate::limits::to_chat(&reading, 1_798_160_600_000)
+        };
+        let borrowed = read();
+        assert!(borrowed.used_up, "it is still shown");
+        assert!(!borrowed.own);
+
+        fs::write(&mine, format!("{BEGAN}\n{USED_UP}\n")).unwrap();
+        let own = read();
+        assert!(own.used_up && own.own);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:37d1f90296b61401`
+- Source hash: `sha256:d4e4174eef5f0917`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | guardrail / delivery / question / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
+| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / question / failure / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
 | `panel` | enum | closed / tasks / materials / settings | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
@@ -32,15 +32,17 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=settings, state=guardrail / keyRejected | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=notLoaded / updateNeeded / deleted | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=delivery / question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=question / working / modelError / interrupted / loading / loadingLong, width=wide | desktop | not-started | 0 |
 | platform=web, panel=closed / tasks / materials, state=guardrail, width=wide | web | implemented | 0 |
 | platform=web, panel=tasks, state=guardrail, width=narrow | web | implemented | 0 |
 | platform=web, panel=closed, state=offline / outOfTime | web | implemented | 0 |
 | platform=web, panel=closed, state=noModel / notInstalled / signIn / limitReached / keyRejected | web | implemented | 0 |
-| platform=web, panel=settings, state=guardrail / keyRejected | web | implemented | 0 |
+| platform=web, panel=settings, state=guardrail / keyRejected | web | partial | 0 |
 | platform=web, panel=closed, state=notLoaded / updateNeeded / deleted | web | implemented | 0 |
 | platform=desktop, fresh=confirm / deciding / outdated | desktop | implemented | 1 |
 | platform=desktop, fresh=starting / answering / offline / unconfirmed / done | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | desktop | not-started | 0 |
+| platform=web, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -78,8 +80,6 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=updateNeeded, panel=closed | light | `DeskBotChat/platform-desktop__state-updateNeeded__panel-closed.light.png` |
 | platform=desktop, state=deleted, panel=closed | dark | `DeskBotChat/platform-desktop__state-deleted__panel-closed.dark.png` |
 | platform=desktop, state=deleted, panel=closed | light | `DeskBotChat/platform-desktop__state-deleted__panel-closed.light.png` |
-| platform=desktop, state=delivery, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-delivery__panel-closed__width-wide.dark.png` |
-| platform=desktop, state=delivery, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-delivery__panel-closed__width-wide.light.png` |
 | platform=desktop, state=question, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-question__panel-closed__width-wide.dark.png` |
 | platform=desktop, state=question, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-question__panel-closed__width-wide.light.png` |
 | platform=desktop, state=working, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-working__panel-closed__width-wide.dark.png` |
@@ -140,14 +140,36 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, fresh=unconfirmed | light | `DeskBotChat/platform-desktop__fresh-unconfirmed.light.png` |
 | platform=desktop, fresh=done | dark | `DeskBotChat/platform-desktop__fresh-done.dark.png` |
 | platform=desktop, fresh=done | light | `DeskBotChat/platform-desktop__fresh-done.light.png` |
+| platform=desktop, state=review, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-review__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=review, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-review__panel-closed__width-wide.light.png` |
+| platform=desktop, state=reviewOffline, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-reviewOffline__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=reviewOffline, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-reviewOffline__panel-closed__width-wide.light.png` |
+| platform=desktop, state=superseded, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-superseded__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=superseded, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-superseded__panel-closed__width-wide.light.png` |
+| platform=desktop, state=leftover, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-leftover__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=leftover, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-leftover__panel-closed__width-wide.light.png` |
+| platform=desktop, state=failure, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-failure__panel-closed__width-wide.dark.png` |
+| platform=desktop, state=failure, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-failure__panel-closed__width-wide.light.png` |
+| platform=web, state=review, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-review__panel-closed__width-wide.dark.png` |
+| platform=web, state=review, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-review__panel-closed__width-wide.light.png` |
+| platform=web, state=reviewOffline, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-reviewOffline__panel-closed__width-wide.dark.png` |
+| platform=web, state=reviewOffline, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-reviewOffline__panel-closed__width-wide.light.png` |
+| platform=web, state=superseded, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-superseded__panel-closed__width-wide.dark.png` |
+| platform=web, state=superseded, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-superseded__panel-closed__width-wide.light.png` |
+| platform=web, state=leftover, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-leftover__panel-closed__width-wide.dark.png` |
+| platform=web, state=leftover, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-leftover__panel-closed__width-wide.light.png` |
+| platform=web, state=failure, panel=closed, width=wide | dark | `DeskBotChat/platform-web__state-failure__panel-closed__width-wide.dark.png` |
+| platform=web, state=failure, panel=closed, width=wide | light | `DeskBotChat/platform-web__state-failure__panel-closed__width-wide.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected={{bot.name}}, offline-machine={{offlineMachine}}, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, size=18, quiet={{bot.quiet}})
 - **ChatToolRow** (theme={{theme}}, kind=group, bare={{ true }}, words={{talk.work}})
-- **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state=resolved, when=20m)
-- **BotDecisionCard** (theme={{theme}}, platform=desk, kind={{talk.card.kind}}, cause={{talk.card.cause}}, state=open, focused={{talk.card.focused}})
+- **ReviewCard** (theme={{theme}}, platform=desk, state=resolved, when=20m)
+- **ReviewCard** (theme={{theme}}, platform=desk, state={{v.state}}, checks={{v.checks}}, focused={{v.focused}}, when={{v.when}}, revision={{v.revision}})
+- **ReviewCard** (theme={{theme}}, platform=desk, state={{v.state}}, checks={{v.checks}}, focused={{v.focused}}, when={{v.when}}, revision={{v.revision}})
+- **BotDecisionCard** (theme={{theme}}, platform=desk, kind={{talk.card.kind}}, cause={{talk.card.cause}}, state={{talk.card.state}}, focused={{talk.card.focused}})
 - **ModelNeededCard** (theme={{theme}}, kind={{model}})
 - **ChatComposer** (theme={{theme}}, bare={{ true }}, who={{bot.name}}, state={{field.state}}, text={{field.text}}, off={{field.off}})
 - **DeskBotMaterials** (theme={{theme}}, view={{home}}, bare={{ true }})
@@ -174,10 +196,14 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p “{{talk.first}}”
     - component **ChatToolRow**
     - if `{{talk.settled}}`
-      - component **BotDecisionCard**
+      - component **ReviewCard**
+    - each `{{talk.reviews}}` as `v`
+      - component **ReviewCard**
     - if `{{talk.again}}` “{{talk.again}}”
     - if `{{talk.then}}`
       - p “{{talk.then}}”
+    - each `{{talk.after}}` as `v`
+      - component **ReviewCard**
     - if `{{talk.card}}`
       - component **BotDecisionCard**
     - if `{{talk.now}}`
@@ -236,6 +262,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Read 12 files, edited 6 files, ran 9 commands”
 - “The orders page takes a second to open. Can you find out why?”
 - “It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.”
+- “Show the total on the button too.”
+- “Done. I had it checked again, with VoiceOver this time.”
+- “Update Vite to 7.2, please.”
+- “I started an agent on it in its own Worktree.”
 - “Now make the checkout page open faster.”
 - “I am measuring what makes it slow first.”
 - “Measuring the checkout page”
@@ -270,6 +300,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The computer that runs Iris did not confirm it. Check the connection and try again.”
 - “Mac mini”
 - “Add an index to the orders table”
+- “Fix Safari pay click”
+- “Upgrade Vite to 7.2”
 - “Look at the coupon tests too”
 - “Add the index in the evening, not now”
 - “Hide Bot home”

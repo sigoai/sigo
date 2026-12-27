@@ -126,13 +126,14 @@ pub use crate::presence::PresenceSources;
 pub use crate::projection::{
     BotAvatarSliceVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
     InboxAgentRequestSliceVm, InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm,
-    InboxHandoffSliceVm, InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, InboxTargetVm,
-    OperationApprovalSliceVm, PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm,
-    PaletteIndexSliceVm, PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm,
-    PaletteWorkspaceItemVm, PaneChromeSliceVm, RemoteMachineGroupSliceVm,
-    ShellProjectionController, SidebarBotItemSliceVm, SidebarBotsSliceVm, SidebarInboxSliceVm,
-    SidebarSpaceSliceVm, SidebarSpacesSliceVm, SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm,
-    TabBarSliceVm, TabItemSliceVm, TerminalTargetVm, WindowChromeSliceVm,
+    InboxHandoffSliceVm, InboxLoanSliceVm, InboxPermissionOptionSliceVm,
+    InboxPermissionPromptSliceVm, InboxTargetVm, OperationApprovalSliceVm, PaletteBotItemVm,
+    PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm, PaletteSpaceItemVm,
+    PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm, PaneChromeSliceVm,
+    RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
+    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
+    SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm,
+    TerminalTargetVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{

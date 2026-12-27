@@ -1,25 +1,32 @@
 //! Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
-use sigo_types::id::{BotId, EnvironmentId, ProofId};
-
 use std::sync::Arc;
 
-use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
 use sigo_store::StoreError;
+use sigo_types::error::{DomainError, IntoDomainError};
+use sigo_types::id::{BotId, EnvironmentId};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::attempt_machine::AttemptId;
+use crate::attempts::{AttemptExecutor, AttemptsError};
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
+use crate::earlier_tasks::soul_without_time_limit;
 use crate::error::{BotError, BotsOpenError};
+use crate::evidence::EvidenceCapture;
+use crate::live_preview::{self, LivePreview};
+use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS, MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS,
     build_initial_memory_markdown, build_initial_soul_markdown, build_opening_assistant_message,
     count_memory_notes, document_file_name, format_bot_created_notice, is_valid_agent_driver,
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
-use crate::proofs::ProofCoordinator;
+use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
 use crate::store::InsertBotRecord;
-use crate::tasks::TaskCoordinator;
 use crate::turns::{TurnEngine, TurnEnginePorts, TurnSupervisor};
+
+mod foreman_work;
 
 pub(crate) struct BotDraft {
     pub name: String,
@@ -48,9 +55,6 @@ pub(crate) struct BotDetails {
     pub overview: BotOverview,
     pub decision_cards_json: Vec<String>,
     pub active_turn_json: String,
-    pub tasks_json: Vec<String>,
-    pub delegated_answers_json: Vec<String>,
-    pub proofs_json: Vec<String>,
 }
 
 /// Shared state backing `BotsService` inside `sigo-bots`.
@@ -61,32 +65,32 @@ pub struct BotsServiceState {
     pub environment_name: Option<String>,
     pub activity: Arc<dyn ActivityPort>,
     pub turns: TurnEngine,
-    pub tasks: Arc<TaskCoordinator>,
-    pub proofs: Arc<ProofCoordinator>,
+    /// The Local Tasks and the Attempts on them, or the migration drift that keeps them closed.
+    local_tasks: Result<LocalTaskWork, DomainError>,
+    /// Closed together with `local_tasks`.
+    evidence: Result<EvidenceCapture, DomainError>,
+    /// Set together with `local_tasks`.
+    attempt_executor: Option<Arc<dyn AttemptExecutor>>,
+    /// Ends the background work on Attempts.
+    attempts_token: CancellationToken,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
-    pub(crate) migration_blocked: Option<sigo_types::error::DomainError>,
+    pub(crate) migration_blocked: Option<DomainError>,
 }
 
 impl BotsServiceState {
     pub async fn open(config: Config) -> Result<Self, BotsOpenError> {
+        let local_tasks =
+            LocalTaskWork::open(config.store.sqlite(), Arc::clone(&config.clock)).await?;
         let core = BotCore::new(
             config.environment_id.clone(),
             config.environment_name.clone(),
-            config.store,
+            config.store.clone(),
             &config.state_dir,
-            config.clock,
+            Arc::clone(&config.clock),
             Arc::clone(&config.activity),
         );
-        let proofs = ProofCoordinator::new(Arc::clone(&core));
-        let tasks = TaskCoordinator::new(
-            Arc::clone(&core),
-            Arc::<ProofCoordinator>::clone(&proofs),
-            config.run_supervisor_token.clone(),
-            config.tracker.clone(),
-            config.saved_core,
-        );
-        tasks.recover_on_startup().await;
+        drop_time_limit_from_souls(&core).await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
             &config.tracker.clone(),
@@ -95,25 +99,42 @@ impl BotsServiceState {
         let turns = TurnEngine::new(
             Arc::clone(&core),
             TurnEnginePorts {
-                model_access: config.model_access,
+                model_access: config.model_access.clone(),
                 skills: config.skills.clone(),
-                connectors: config.connectors,
+                connectors: config.connectors.clone(),
                 routines: config.routines.clone(),
-                tasks: Arc::<TaskCoordinator>::clone(&tasks),
-                proofs: Arc::<ProofCoordinator>::clone(&proofs),
+                local_tasks: local_tasks.clone(),
+                attempt_terminals: config.attempt_terminals.clone(),
             },
             supervisor,
             config.active_turns_token.clone(),
         )
         .await;
+        // After the engine: its start ends the turns a crash left behind, so that a wake-up handed
+        // out again finds its turn ended and does not take the Bot for busy.
+        let attempt_executor = match &local_tasks {
+            Ok(work) => Some(foreman_work::start(&config, &core, &turns, work)?),
+            Err(_) => None,
+        };
+        let evidence = match &local_tasks {
+            Ok(work) => Ok(EvidenceCapture {
+                attempts: work.attempts.clone(),
+                bots: core.bot_store.clone(),
+                state_dir: config.state_dir,
+                terminals: config.attempt_terminals,
+            }),
+            Err(drift) => Err(drift.clone()),
+        };
         Ok(Self {
             environment_id: config.environment_id,
             environment_name: config.environment_name,
             core,
             activity: config.activity,
             turns,
-            tasks,
-            proofs,
+            local_tasks,
+            evidence,
+            attempt_executor,
+            attempts_token: config.attempts_token,
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,
@@ -126,20 +147,40 @@ impl BotsServiceState {
 
     pub fn shutdown(&self) {
         self.turns.shutdown();
-        self.tasks.shutdown();
+        self.attempts_token.cancel();
     }
 
     pub async fn wait_for_active_turns(&self) {
         self.turns.wait_for_active_turns().await;
     }
 
-    pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
-        self.core.store.has_pending_durable_work().await
+    pub async fn has_pending_durable_work(&self) -> Result<bool, DomainError> {
+        if self.core.store.has_pending_durable_work().await? {
+            return Ok(true);
+        }
+        match (&self.local_tasks, &self.attempt_executor) {
+            (Ok(work), Some(executor)) => {
+                Ok(work.attempts.has_unfinished_work(&**executor).await?)
+            }
+            // Nothing can carry it on, so the Runtime need not wait for it.
+            _ => Ok(false),
+        }
     }
 
-    /// Exposes the read-only Task store handle to Runtime command adapters.
-    pub fn task_store(&self) -> crate::tasks::TaskStoreHandle {
-        crate::tasks::TaskStoreHandle::new(self.core.task_store.clone())
+    /// Sees every change of Local Task work that can need this Runtime. `None` with migration drift
+    /// in its tables.
+    pub fn watch_local_work(&self) -> Option<tokio::sync::watch::Receiver<()>> {
+        let work = self.local_tasks.as_ref().ok()?;
+        Some(work.attempts.watch_changes())
+    }
+
+    /// The Local Tasks of this computer with the work on them.
+    pub fn local_tasks(&self) -> Result<&LocalTaskWork, DomainError> {
+        self.local_tasks.as_ref().map_err(Clone::clone)
+    }
+
+    pub(crate) fn evidence_capture(&self) -> Result<&EvidenceCapture, DomainError> {
+        self.evidence.as_ref().map_err(Clone::clone)
     }
 
     /// Decision cards in the four pushable categories for the Runtime state snapshot.
@@ -156,12 +197,10 @@ impl BotsServiceState {
     pub async fn prepare_live_preview(
         &self,
         bot_id: &BotId,
-        proof_id: &ProofId,
+        attempt: &AttemptId,
         wake: bool,
-    ) -> Result<crate::LivePreview, crate::ProofError> {
-        self.proofs
-            .prepare_live_preview(bot_id, proof_id, wake)
-            .await
+    ) -> Result<LivePreview, StoreError> {
+        live_preview::prepare(&self.core, bot_id, attempt, wake).await
     }
 
     pub fn subscribe_events(
@@ -348,30 +387,6 @@ impl BotsServiceState {
             .collect();
         let active_turn_json = self.turns.active_turn_json(bot_id);
         let model_readiness_json = self.turns.model_readiness_json(bot_id).await;
-        let tasks_json: Vec<String> = self
-            .tasks
-            .task_store()
-            .list_tasks(Some(bot_id))
-            .await?
-            .iter()
-            .filter_map(|t| serde_json::to_string(t).ok())
-            .collect();
-        let delegated_answers_json: Vec<String> = self
-            .tasks
-            .task_store()
-            .list_delegated_answers(bot_id)
-            .await?
-            .iter()
-            .filter_map(|d| serde_json::to_string(d).ok())
-            .collect();
-        let proofs_json: Vec<String> = self
-            .proofs
-            .proof_store()
-            .list_proofs(bot_id, None)
-            .await?
-            .iter()
-            .filter_map(|p| serde_json::to_string(p).ok())
-            .collect();
         Ok(BotDetails {
             overview: BotOverview {
                 bot,
@@ -381,9 +396,6 @@ impl BotsServiceState {
             },
             decision_cards_json,
             active_turn_json,
-            tasks_json,
-            delegated_answers_json,
-            proofs_json,
         })
     }
 
@@ -426,13 +438,31 @@ impl BotsServiceState {
             return Err(BotError::NotFound);
         };
         self.turns.emit_bots_updated().await;
+        if let Ok(work) = &self.local_tasks {
+            // A resumed Bot gets the wake-ups that waited.
+            work.attempts.look_again();
+        }
         Ok(bot)
     }
 
-    pub(crate) async fn delete(&self, bot_id: &BotId) -> Result<(), BotError> {
-        let deleted = self.core.bot_store.delete_bot(bot_id).await?;
+    /// Ends the work of a Bot that is about to be deleted and stops the terminals it started.
+    pub(crate) async fn stop_bot_terminals(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
+        let (Ok(work), Some(executor)) = (&self.local_tasks, &self.attempt_executor) else {
+            return Ok(());
+        };
+        for task in work.end_work_of(bot_id).await? {
+            work.attempts.carry_out(&task, &**executor).await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn delete(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
+        let deleted = match &self.local_tasks {
+            Ok(work) => work.delete_bot(bot_id).await?,
+            Err(_) => self.core.bot_store.delete_bot(bot_id).await?,
+        };
         if !deleted {
-            return Err(BotError::NotFound);
+            return Err(AttemptsError::Task(BotError::NotFound.into_domain_error()));
         }
         let _ = self.core.files.delete_bot_files(bot_id).await;
         if let Some(skills) = self.skills.as_ref() {
@@ -560,4 +590,29 @@ fn short_hex_12() -> String {
     let mut buf = Uuid::encode_buffer();
     let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
     hex[..12].to_owned()
+}
+
+/// Sessions have no time limit any more (ADR-0104), so the sentence that Sigo wrote about it into
+/// `SOUL.md` goes. A file that cannot be read or written now is tried again at the next start.
+async fn drop_time_limit_from_souls(core: &BotCore) {
+    let bots = match core.bot_store.list_bots().await {
+        Ok(bots) => bots,
+        Err(error) => {
+            tracing::warn!(%error, "The SOUL.md files could not be looked at");
+            return;
+        }
+    };
+    for bot in bots {
+        if let Err(error) = drop_time_limit(core, &bot.id).await {
+            tracing::warn!(bot_id = %bot.id, %error, "The time limit in SOUL.md could not be dropped");
+        }
+    }
+}
+
+async fn drop_time_limit(core: &BotCore, bot: &BotId) -> std::io::Result<()> {
+    let soul = core.files.read_document(bot, "soul").await?;
+    match soul.as_deref().and_then(soul_without_time_limit) {
+        Some(soul) => core.files.write_document(bot, "soul", &soul).await,
+        None => Ok(()),
+    }
 }

@@ -2,8 +2,8 @@
 //!
 //! Enforces WAL mode, 1 dedicated writer thread, a `query_only` reader pool, explicit
 //! `PRAGMA cache_size` (`-2048` KiB writer, `-1024` KiB readers), and copy-rehearsal migrations.
-use sigo_store::{row_id, row_optional_id};
-use sigo_types::id::{BotId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId};
+
+mod schema;
 
 use std::path::{Path, PathBuf};
 
@@ -11,422 +11,48 @@ use crate::records::{BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyP
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::{
-    Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, verify_migration_ledger,
+    SchemaPlan, SqliteStore, StoreConfig, StoreError, rehearse_and_apply, row_id, row_optional_id,
+    verify_migration_ledger,
 };
+use sigo_types::id::{BotId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId};
 
-use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
+pub(crate) use self::schema::BOTS_MIGRATIONS;
+use self::schema::{MOVES_TASKS, PRE_RUST_BOTS_MIGRATION_NAMES, PRE_RUST_BOTS_REPAIR_SQL};
+use crate::presets::{AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
+
+/// Counts what waits for the owner and what is being worked on, inside an existing transaction.
+pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE bot_bots SET
+            needs_you_count = (
+                SELECT COUNT(*) FROM bot_decision_cards
+                WHERE scope_id = ?1 AND status = 'pending' AND kind != 'setting'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_delivery_revisions revision USING (task_id)
+                WHERE work.bot_id = ?1 AND revision.review = '\"open\"'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempts attempt USING (task_id)
+                WHERE work.bot_id = ?1 AND attempt.failure_question = 'open'
+            ) + (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempt_requests request USING (task_id)
+                WHERE work.bot_id = ?1 AND request.status = 'open' AND request.asked_of != 'bot'
+            ),
+            in_progress_count = (
+                SELECT COUNT(*) FROM bot_task_work work
+                JOIN bot_attempts attempt USING (task_id)
+                WHERE work.bot_id = ?1 AND attempt.ended_at IS NULL
+            )
+         WHERE id = ?1",
+        params![bot_id.as_str()],
+    )?;
+    Ok(())
+}
 
 /// Default database filename inside the Host daemon state directory.
 pub(crate) const BOTS_SQLITE_FILE: &str = "bots.sqlite";
-
-const MIG_V1_SQL: &str = "
-CREATE TABLE IF NOT EXISTS bot_bots (
-    id TEXT PRIMARY KEY,
-    environment_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    preset TEXT NOT NULL,
-    avatar_seed INTEGER NOT NULL,
-    avatar_tone INTEGER NOT NULL,
-    responsibility TEXT NOT NULL,
-    runtime TEXT NOT NULL,
-    agent_driver TEXT NOT NULL,
-    status TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    last_activity_at INTEGER NOT NULL,
-    last_message_preview TEXT NOT NULL,
-    last_message_seq INTEGER NOT NULL DEFAULT 0,
-    read_seq INTEGER NOT NULL DEFAULT 0,
-    needs_you_count INTEGER NOT NULL DEFAULT 0,
-    in_progress_count INTEGER NOT NULL DEFAULT 0,
-    paused_at INTEGER,
-    soul_updated_at INTEGER NOT NULL,
-    soul_updated_by TEXT NOT NULL,
-    memory_updated_at INTEGER NOT NULL,
-    memory_updated_by TEXT NOT NULL,
-    memory_note_count INTEGER NOT NULL DEFAULT 0,
-    autonomy_level TEXT NOT NULL DEFAULT 'routine_questions',
-    guardrails_json TEXT NOT NULL DEFAULT '[]',
-    next_task_number INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE INDEX IF NOT EXISTS bot_bots_activity_idx
-    ON bot_bots (last_activity_at DESC, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS bot_conversation_items (
-    bot_id TEXT NOT NULL,
-    seq INTEGER NOT NULL,
-    id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    turn_id TEXT,
-    payload_json TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (bot_id, seq),
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_conversation_items_turn_idx
-    ON bot_conversation_items (bot_id, turn_id);
-
-CREATE TABLE IF NOT EXISTS bot_turns (
-    id TEXT PRIMARY KEY,
-    bot_id TEXT NOT NULL,
-    operation_id TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL,
-    status TEXT NOT NULL,
-    tainted INTEGER NOT NULL DEFAULT 0,
-    started_at INTEGER NOT NULL,
-    finished_at INTEGER,
-    steering_count INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_turns_bot_status_idx
-    ON bot_turns (bot_id, status, started_at DESC);
-";
-
-const MIG_V2_SQL: &str = "
-ALTER TABLE bot_turns ADD COLUMN taint_source TEXT;
-ALTER TABLE bot_turns ADD COLUMN parked_card_id TEXT;
-ALTER TABLE bot_turns ADD COLUMN parked_call_id TEXT;
-ALTER TABLE bot_turns ADD COLUMN prompt_text TEXT;
-ALTER TABLE bot_turns ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
-
-CREATE TABLE IF NOT EXISTS bot_tool_idempotency (
-    bot_id TEXT NOT NULL,
-    pi_tool_call_id TEXT NOT NULL,
-    turn_id TEXT NOT NULL,
-    tool_name TEXT NOT NULL,
-    effect_class TEXT NOT NULL,
-    args_json TEXT NOT NULL,
-    args_hash TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('parked', 'in_flight', 'committed', 'uncertain')),
-    result_json TEXT,
-    task_id TEXT,
-    signal_key TEXT,
-    card_id TEXT,
-    tainted_at_call INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (bot_id, pi_tool_call_id),
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_tool_idempotency_turn_idx
-    ON bot_tool_idempotency (bot_id, turn_id, status);
-
-CREATE TABLE IF NOT EXISTS bot_decision_cards (
-    id TEXT PRIMARY KEY,
-    scope_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    intent_hash TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'answered', 'expired', 'superseded')),
-    version INTEGER NOT NULL DEFAULT 1,
-    payload_json TEXT NOT NULL,
-    answer_json TEXT,
-    answered_by TEXT,
-    superseded_by TEXT,
-    stale_reason TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    expires_at INTEGER,
-    settled_at INTEGER,
-    FOREIGN KEY (scope_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS bot_decision_cards_pending_intent_idx
-    ON bot_decision_cards (scope_id, intent_hash)
-    WHERE status = 'pending';
-
-CREATE INDEX IF NOT EXISTS bot_decision_cards_scope_status_idx
-    ON bot_decision_cards (scope_id, status, created_at);
-
-CREATE INDEX IF NOT EXISTS bot_decision_cards_pending_expiry_idx
-    ON bot_decision_cards (expires_at)
-    WHERE status = 'pending' AND expires_at IS NOT NULL;
-
-CREATE TABLE IF NOT EXISTS bot_compaction_mirror (
-    bot_id TEXT PRIMARY KEY,
-    compaction_epoch INTEGER NOT NULL,
-    summary TEXT NOT NULL,
-    constraints_json TEXT NOT NULL,
-    compacted_through_seq INTEGER NOT NULL,
-    tainted INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS bot_turn_messages (
-    id TEXT PRIMARY KEY,
-    bot_id TEXT NOT NULL,
-    turn_id TEXT NOT NULL,
-    seq INTEGER NOT NULL,
-    role TEXT NOT NULL,
-    tool_name TEXT,
-    tool_call_id TEXT,
-    content TEXT NOT NULL,
-    tainted INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_turn_messages_turn_idx
-    ON bot_turn_messages (bot_id, turn_id, seq);
-
-CREATE TABLE IF NOT EXISTS bot_cli_cursors (
-    bot_id TEXT NOT NULL,
-    adapter TEXT NOT NULL,
-    compaction_epoch INTEGER NOT NULL,
-    cli_session_id TEXT NOT NULL,
-    synced_message_count INTEGER NOT NULL,
-    prefix_hash TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (bot_id, adapter, compaction_epoch),
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-";
-
-const MIG_V3_SQL: &str = "
-CREATE TABLE IF NOT EXISTS bot_tasks (
-    id TEXT PRIMARY KEY,
-    bot_id TEXT NOT NULL,
-    number INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    source TEXT NOT NULL,
-    acceptance_criteria_json TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL,
-    waiting_reason TEXT,
-    attempt_count INTEGER NOT NULL DEFAULT 0,
-    retry_count INTEGER NOT NULL DEFAULT 0,
-    max_retries INTEGER NOT NULL DEFAULT 2,
-    active_core_id TEXT,
-    active_terminal_address TEXT,
-    active_space_id TEXT,
-    pr_url TEXT,
-    pr_label TEXT,
-    read INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    completed_at INTEGER,
-    UNIQUE (bot_id, number),
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_tasks_bot_status_idx
-    ON bot_tasks (bot_id, status, updated_at DESC);
-
-CREATE TABLE IF NOT EXISTS bot_runs (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL,
-    bot_id TEXT NOT NULL,
-    attempt INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    core_id TEXT NOT NULL,
-    terminal_address TEXT NOT NULL,
-    space_id TEXT,
-    worktree_path TEXT,
-    repo_root TEXT,
-    branch TEXT,
-    command TEXT,
-    started_at INTEGER NOT NULL,
-    finished_at INTEGER,
-    exit_summary TEXT,
-    last_prompt_key TEXT,
-    FOREIGN KEY (task_id) REFERENCES bot_tasks(id) ON DELETE CASCADE,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_runs_task_idx
-    ON bot_runs (task_id, attempt DESC);
-
-CREATE INDEX IF NOT EXISTS bot_runs_terminal_idx
-    ON bot_runs (core_id, terminal_address, status);
-
-CREATE TABLE IF NOT EXISTS bot_delegated_answers (
-    id TEXT PRIMARY KEY,
-    bot_id TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    task_number INTEGER NOT NULL,
-    run_id TEXT,
-    question TEXT NOT NULL,
-    answer TEXT NOT NULL,
-    policy_reason TEXT NOT NULL,
-    corrected INTEGER NOT NULL DEFAULT 0,
-    correction_text TEXT,
-    corrected_at INTEGER,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE,
-    FOREIGN KEY (task_id) REFERENCES bot_tasks(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_delegated_answers_bot_idx
-    ON bot_delegated_answers (bot_id, created_at DESC);
-";
-
-const MIG_V4_SQL: &str = "
-CREATE TABLE IF NOT EXISTS bot_delivery_proofs (
-    id TEXT PRIMARY KEY,
-    bot_id TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    task_number INTEGER NOT NULL,
-    run_id TEXT,
-    card_id TEXT,
-    title TEXT NOT NULL,
-    elapsed_ms INTEGER NOT NULL,
-    additions INTEGER NOT NULL DEFAULT 0,
-    deletions INTEGER NOT NULL DEFAULT 0,
-    summary_json TEXT NOT NULL,
-    criteria_json TEXT NOT NULL,
-    checks_json TEXT NOT NULL,
-    media_json TEXT NOT NULL,
-    preview_json TEXT NOT NULL,
-    files_json TEXT NOT NULL,
-    total_files INTEGER NOT NULL DEFAULT 0,
-    pr_url TEXT,
-    pr_label TEXT,
-    terminal_core_id TEXT,
-    terminal_address TEXT,
-    terminal_space_id TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE,
-    FOREIGN KEY (task_id) REFERENCES bot_tasks(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS bot_delivery_proofs_bot_idx
-    ON bot_delivery_proofs (bot_id, created_at DESC);
-
-CREATE INDEX IF NOT EXISTS bot_delivery_proofs_task_idx
-    ON bot_delivery_proofs (task_id, created_at DESC);
-";
-
-const BOTS_MIGRATIONS: &[Migration] = &[
-    Migration {
-        version: 1,
-        name: "create_bot_core_tables",
-        sql: MIG_V1_SQL,
-    },
-    Migration {
-        version: 2,
-        name: "create_bot_durable_turn_tables",
-        sql: MIG_V2_SQL,
-    },
-    Migration {
-        version: 3,
-        name: "create_bot_tasks_runs_and_delegated_tables",
-        sql: MIG_V3_SQL,
-    },
-    Migration {
-        version: 4,
-        name: "create_bot_delivery_proofs_table",
-        sql: MIG_V4_SQL,
-    },
-    Migration {
-        version: 5,
-        name: "latch_bot_context_taint",
-        sql: MIG_V5_SQL,
-    },
-];
-
-/// Taint used to end with its turn, and a failed remote call left none. Marks every turn that called
-/// a connector, then every checkpoint of a Bot with a tainted turn, so existing conversations start
-/// gated. Built-in tools keep the taint they recorded.
-const MIG_V5_SQL: &str = "
-UPDATE bot_turns SET tainted = 1
- WHERE tainted = 0
-   AND EXISTS (
-       SELECT 1 FROM bot_tool_idempotency AS call
-        WHERE call.bot_id = bot_turns.bot_id
-          AND call.turn_id = bot_turns.id
-          AND call.tool_name NOT IN (
-              'bot_read_materials', 'read_skill', 'list_routines',
-              'connectors_open_settings_card', 'bot_update_memory', 'bot_create_task',
-              'save_skill', 'propose_routine_create', 'propose_routine_update',
-              'propose_routine_delete', 'bot_external_send'
-          )
-   );
-
-UPDATE bot_compaction_mirror SET tainted = 1
- WHERE tainted = 0
-   AND EXISTS (
-       SELECT 1 FROM bot_turns
-        WHERE bot_turns.bot_id = bot_compaction_mirror.bot_id AND bot_turns.tainted != 0
-   );
-";
-
-/// Applied `bots` migration names written by the pre-Rust (TS) Host daemon. They reuse versions
-/// 1..=4 with different DDL, so the version-only migration runner treats those databases as
-/// current while columns the Rust store reads are missing.
-const PRE_RUST_BOTS_MIGRATION_NAMES: [&str; 4] = [
-    "create_bot_core_tables",
-    "add_bot_tasks_runs_delegated_and_policy",
-    "add_bot_delivery_proofs",
-    "migrate_assistant_messages_to_parts",
-];
-
-/// Brings a pre-Rust `bots` schema to the shape of `BOTS_MIGRATIONS` 1..=4. Tool idempotency
-/// rows from the TS engine cannot be resumed by the Rust engine, so that table is rebuilt.
-const PRE_RUST_BOTS_REPAIR_SQL: &str = "
-ALTER TABLE bot_turns ADD COLUMN taint_source TEXT;
-ALTER TABLE bot_turns ADD COLUMN parked_card_id TEXT;
-ALTER TABLE bot_turns ADD COLUMN parked_call_id TEXT;
-ALTER TABLE bot_turns ADD COLUMN prompt_text TEXT;
-ALTER TABLE bot_turns ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE bot_compaction_mirror ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE bot_decision_cards ADD COLUMN stale_reason TEXT;
-ALTER TABLE bot_runs ADD COLUMN repo_root TEXT;
-
-DROP TABLE IF EXISTS bot_tool_idempotency;
-CREATE TABLE bot_tool_idempotency (
-    bot_id TEXT NOT NULL,
-    pi_tool_call_id TEXT NOT NULL,
-    turn_id TEXT NOT NULL,
-    tool_name TEXT NOT NULL,
-    effect_class TEXT NOT NULL,
-    args_json TEXT NOT NULL,
-    args_hash TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('parked', 'in_flight', 'committed', 'uncertain')),
-    result_json TEXT,
-    task_id TEXT,
-    signal_key TEXT,
-    card_id TEXT,
-    tainted_at_call INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (bot_id, pi_tool_call_id),
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-CREATE INDEX bot_tool_idempotency_turn_idx
-    ON bot_tool_idempotency (bot_id, turn_id, status);
-
-CREATE TABLE IF NOT EXISTS bot_turn_messages (
-    id TEXT PRIMARY KEY,
-    bot_id TEXT NOT NULL,
-    turn_id TEXT NOT NULL,
-    seq INTEGER NOT NULL,
-    role TEXT NOT NULL,
-    tool_name TEXT,
-    tool_call_id TEXT,
-    content TEXT NOT NULL,
-    tainted INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS bot_turn_messages_turn_idx
-    ON bot_turn_messages (bot_id, turn_id, seq);
-
-CREATE TABLE IF NOT EXISTS bot_cli_cursors (
-    bot_id TEXT NOT NULL,
-    adapter TEXT NOT NULL,
-    compaction_epoch INTEGER NOT NULL,
-    cli_session_id TEXT NOT NULL,
-    synced_message_count INTEGER NOT NULL,
-    prefix_hash TEXT NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (bot_id, adapter, compaction_epoch),
-    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
-);
-
-DROP TABLE IF EXISTS bot_engine_outbox;
-";
 
 fn is_pre_rust_ledger(conn: &Connection) -> Result<bool, StoreError> {
     let applied: Vec<String> = conn
@@ -476,6 +102,26 @@ pub fn repair_bots_for_rehearsal(path: &Path) -> Result<(), StoreError> {
     }
     tx.commit()?;
     Ok(())
+}
+
+/// Brings `bots` to this build. Migration 11 moves the old Tasks into the `task_` tables, so those
+/// are brought up to date first. While they have drifted nothing can be moved, and `bots` stays as
+/// it is. Once the Tasks are moved, drift there is no matter of `bots`.
+fn migrate(path: &Path, conn: &mut Connection) -> Result<(), StoreError> {
+    let tasks = rehearse_and_apply(path, conn, &sigo_tasks::schema_plan());
+    if !matches!(tasks, Err(StoreError::MigrationDrift(_))) || !has_moved_tasks(conn)? {
+        tasks?;
+    }
+    rehearse_and_apply(path, conn, &BOTS_SCHEMA_PLAN)?;
+    Ok(())
+}
+
+fn has_moved_tasks(conn: &Connection) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE namespace = 'bots' AND version = ?1)",
+        [MOVES_TASKS],
+        |row| row.get(0),
+    )?)
 }
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
@@ -542,7 +188,9 @@ impl BotStore {
             reader_pool_size: 2,
             ..StoreConfig::default()
         };
-        let sqlite = SqliteStore::open_async(path, Some(&BOTS_SCHEMA_PLAN), config).await?;
+        let sqlite = SqliteStore::open_async(path, None, config).await?;
+        let path = sqlite.path().to_path_buf();
+        sqlite.write_async(move |conn| migrate(&path, conn)).await?;
         Ok(Self { sqlite })
     }
 
@@ -611,7 +259,7 @@ impl BotStore {
                     last_message_seq, read_seq, needs_you_count, in_progress_count,
                     paused_at, soul_updated_at, soul_updated_by,
                     memory_updated_at, memory_updated_by, memory_note_count,
-                    autonomy_level, guardrails_json, next_task_number
+                    autonomy_level, guardrails_json
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6,
                     ?7, ?8, ?9, 'active',
@@ -619,7 +267,7 @@ impl BotStore {
                     2, 2, 0, 0,
                     NULL, ?10, 'user',
                     ?10, 'user', ?12,
-                    ?13, ?14, 1
+                    ?13, ?14
                 )",
                 params![
                     input.id.as_str(),
@@ -711,6 +359,38 @@ impl BotStore {
             .await
     }
 
+    pub(crate) async fn update_policy(
+        &self,
+        bot_id: &BotId,
+        level: Option<AutonomyLevel>,
+        guardrails: Option<&[BotGuardrailRule]>,
+        now_ms: i64,
+    ) -> Result<Option<BotSummary>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        let guardrails = guardrails
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| StoreError::Io(std::io::Error::other(error)))?;
+        self.sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "UPDATE bot_bots
+                     SET autonomy_level = COALESCE(?1, autonomy_level),
+                         guardrails_json = COALESCE(?2, guardrails_json),
+                         updated_at = ?3
+                     WHERE id = ?4",
+                    params![
+                        level.map(AutonomyLevel::as_str),
+                        guardrails,
+                        now_ms,
+                        bot_id.as_str()
+                    ],
+                )?;
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
+    }
+
     pub async fn rename_bot(
         &self,
         bot_id: &BotId,
@@ -775,17 +455,11 @@ impl BotStore {
     pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .write_async(move |conn| {
-                let changed = conn.execute(
-                    "DELETE FROM bot_bots WHERE id = ?1",
-                    params![bot_id.as_str()],
-                )?;
-                Ok(changed > 0)
-            })
+            .write_async(move |conn| delete_bot_in(conn, &bot_id))
             .await
     }
 
-    /// Checks whether durable active turns or supervised runs prevent idle exit.
+    /// Checks whether durable active turns prevent idle exit.
     /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
     pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite
@@ -797,17 +471,7 @@ impl BotStore {
                         |r| r.get(0),
                     )
                     .optional()?;
-                if running_turn.is_some() {
-                    return Ok(true);
-                }
-                let active_run: Option<i32> = conn
-                    .query_row(
-                        "SELECT 1 FROM bot_runs WHERE status IN ('running', 'blocked') LIMIT 1",
-                        [],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(active_run.is_some())
+                Ok(running_turn.is_some())
             })
             .await
     }
@@ -879,6 +543,15 @@ impl BotsStore {
     pub(crate) fn inner(&self) -> &BotStore {
         &self.inner
     }
+}
+
+/// Deletes a Bot and, through foreign keys, everything `bot_` that belongs to it.
+pub(crate) fn delete_bot_in(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
+    let deleted = conn.execute(
+        "DELETE FROM bot_bots WHERE id = ?1",
+        params![bot_id.as_str()],
+    )?;
+    Ok(deleted > 0)
 }
 
 pub(crate) fn query_bot_by_id(
@@ -956,7 +629,9 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
         memory_updated_at: row.get(21)?,
         memory_updated_by: row.get(22)?,
         memory_note_count: row.get(23)?,
-        autonomy_level: row.get(24)?,
+        autonomy_level: AutonomyLevel::of_stored(&row.get::<_, String>(24)?)
+            .as_str()
+            .to_owned(),
         guardrails,
     })
 }
@@ -1003,6 +678,13 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
 mod tests {
     use std::fs;
     use uuid::Uuid;
+
+    use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
+    use sigo_types::id::{BotId, TaskId};
+    use sigo_types::time::SystemClock;
+    use std::sync::Arc;
+
+    use crate::local_tasks::LocalTaskWork;
 
     use super::*;
 
@@ -1109,6 +791,180 @@ mod tests {
         fresh.close().await;
         fs::remove_dir_all(legacy_dir).unwrap();
         fs::remove_dir_all(fresh_dir).unwrap();
+    }
+
+    /// A result from before Sigo captured anything stays, and says that nothing was captured.
+    #[tokio::test]
+    async fn upgrade_keeps_results_from_before_evidence_was_captured() {
+        const BEFORE_EVIDENCE: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(6).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-bots-evidence-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open_async(path, Some(&BEFORE_EVIDENCE), StoreConfig::default())
+            .await
+            .unwrap();
+        old.write_async(|conn| {
+            conn.execute_batch(
+                r#"INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by)
+                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user');
+                 INSERT INTO bot_task_work VALUES ('t1', 'bot_old', 1, 1);
+                 INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                    requirements_version, status, ending, created_at, started_at, ended_at)
+                 VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'ended',
+                    '{"delivered":"e1"}', 1, 2, 3);
+                 INSERT INTO bot_delivery_evidence VALUES ('e1', 'a1', 'Fixed it', 3);
+                 INSERT INTO bot_delivery_revisions VALUES ('t1', 1, 'a1', '"open"', 4);"#,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        old.close_async().await;
+
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let attempt = crate::AttemptId::new("a1");
+        let evidence = upgraded
+            .sqlite()
+            .read_async(move |conn| {
+                Ok(crate::attempts::Attempts::evidence_in(conn, &attempt).unwrap())
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(evidence.summary, "Fixed it");
+        assert_eq!(
+            evidence.changes,
+            crate::evidence::Changes::NotCaptured {
+                why: "This was reported before Sigo captured changes.".to_owned()
+            }
+        );
+        assert_eq!(evidence.checks, []);
+        upgraded.close().await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An agent that was being started when Sigo was upgraded has its place, and a running one counts.
+    #[tokio::test]
+    async fn upgrade_keeps_unfinished_attempts() {
+        const BEFORE_LIMITS: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(8).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-bots-limits-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open_async(path, Some(&BEFORE_LIMITS), StoreConfig::default())
+            .await
+            .unwrap();
+        old.write_async(|conn| {
+            conn.execute_batch(
+                r#"INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by, guardrails_json)
+                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user',
+                    '[{"id":"max_run_duration","label":"Time","description":"","enabled":true,
+                       "nonDelegable":true,"maxDurationMs":7200000},
+                      {"id":"mine","label":"Mine","description":"","enabled":true,
+                       "nonDelegable":true,"pattern":"deploy"}]');
+                 INSERT INTO bot_task_work VALUES ('t1', 'bot_old', 1, 1), ('t2', 'bot_old', 1, 1);
+                 INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
+                    requirements_version, status, created_at, started_at)
+                 VALUES ('a1', 't1', 0, '{"bot":"a1"}', '"dispatched"', 1, 'running', 1, 2),
+                    ('a2', 't2', 0, '{"bot":"a2"}', '"dispatched"', 1, 'queued', 1, NULL);
+                 INSERT INTO bot_attempt_launches (attempt_id, core_id, directory)
+                 VALUES ('a1', 'core', '/a'), ('a2', 'core', '/b');"#,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        old.close_async().await;
+
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let rows: Vec<(bool, Option<i64>, i64)> = upgraded
+            .sqlite()
+            .read_async(|conn| {
+                let mut rows = conn.prepare(
+                    "SELECT placed, limit_resets_at, limit_waited_ms FROM bot_attempts ORDER BY id",
+                )?;
+                let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+                Ok(rows.collect::<Result<_, _>>()?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(rows, [(true, None, 0), (true, None, 0)]);
+        // The time limit that was stored with the Bot is gone, and the owner's own rule stays.
+        let rules = upgraded
+            .get_bot(&BotId::from_static("bot_old"))
+            .await
+            .unwrap()
+            .unwrap()
+            .guardrails;
+        let ids: Vec<_> = rules.iter().map(|rule| rule.id.as_str()).collect();
+        assert_eq!(ids, ["mine"]);
+        upgraded.close().await;
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_bot_from_before_attempts_takes_on_a_local_task() {
+        const BEFORE_ATTEMPTS: SchemaPlan = SchemaPlan {
+            namespace: "bots",
+            migrations: BOTS_MIGRATIONS.split_at(5).0,
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-bots-attempts-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let path = dir.join(BOTS_SQLITE_FILE);
+        let old = SqliteStore::open_async(path, Some(&BEFORE_ATTEMPTS), StoreConfig::default())
+            .await
+            .unwrap();
+        old.write_async(|conn| {
+            conn.execute(
+                "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed,
+                    avatar_tone, responsibility, runtime, agent_driver, status, created_at,
+                    updated_at, last_activity_at, last_message_preview, soul_updated_at,
+                    soul_updated_by, memory_updated_at, memory_updated_by)
+                 VALUES ('bot_old', 'env', 'Old', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        old.close_async().await;
+
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let work = LocalTaskWork::open(upgraded.sqlite(), Arc::new(SystemClock))
+            .await
+            .unwrap()
+            .unwrap();
+        let (bot, task): (BotId, TaskId) = ("bot_old".parse().unwrap(), "t1".parse().unwrap());
+        let new = NewLocalTask {
+            id: task.clone(),
+            title: TaskTitle::try_from("Fix the login page").unwrap(),
+            description: TaskDescription::try_from("").unwrap(),
+            created_by: TaskAuthor::Person,
+        };
+        let tasks = work.tasks;
+        work.attempts
+            .take_on(&bot, &task, move |conn, now| {
+                Ok(tasks.create(conn, &new, now)?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(work.attempts.read(&task).await.unwrap().1, []);
+        upgraded.close().await;
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

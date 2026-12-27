@@ -77,6 +77,9 @@ export interface BotAvatarSliceVm {
   tone: number;
 }
 
+/** Why a terminal cannot be lent. */
+export type CannotLendReasonVm = "noConversation" | "conversationUnknown" | "agentTooNew" | "remoteMachine" | "noBotHere" | "alreadyLent" | "startedByBot" | "noAgent" | "other";
+
 export interface ChatAgentVm {
   name: string;
   task: string;
@@ -193,6 +196,8 @@ export interface ChatLimitsVm {
   line: string;
   usedPercent?: number | null;
   usedUp: boolean;
+  /** This very session reported the numbers. */
+  own: boolean;
 }
 
 export type ChatLineKind = "unspecified" | "plain" | "added" | "removed" | "head" | "quiet";
@@ -1117,6 +1122,8 @@ export interface InboxEntrySliceVm {
   turn: number;
   request?: InboxAgentRequestSliceVm | null;
   permission?: InboxPermissionPromptSliceVm | null;
+  /** Set on the row of a Lent terminal only. */
+  loan?: InboxLoanSliceVm | null;
   attention: InboxAttentionVm;
 }
 
@@ -1148,9 +1155,18 @@ export interface InboxHandoffSliceVm {
 export interface InboxJumpResultVm {
   /** What opened, or `None` when nothing was waiting. */
   target?: InboxTargetVm | null;
-  /** Pane that took focus. Empty for a Bot task. */
+  /** Pane that took focus. Empty for a Local Task. */
   paneId: string;
   isPeek: boolean;
+}
+
+/** The Bot that looks after a Lent terminal (ADR-0104). */
+export interface InboxLoanSliceVm {
+  botId: string;
+  botName: string;
+  avatar: BotAvatarSliceVm;
+  /** The agent asked something and the Bot answers it. */
+  answering: boolean;
 }
 
 export type InboxMark = "read" | "unread" | "snooze" | "unsnooze" | "mute" | "unmute" | "pin" | "unpin";
@@ -1170,7 +1186,8 @@ export interface InboxPermissionPromptSliceVm {
 /** What an Inbox item opens, as TSX sees `InboxTarget`. */
 export type InboxTargetVm =
   | { kind: "terminal"; environmentId: string; coreId: string; terminalId: string }
-  | { kind: "botTask"; environmentId: string; botId: string; taskId: string };
+  | { kind: "botConversation"; environmentId: string; botId: string; taskId: string }
+  | { kind: "localTask"; environmentId: string; botId: string; taskId: string };
 
 /** Result of "Install sigo command". The dialog text for each one is fixed, so the reason goes to the log only. */
 export type InstallCommandOutcome = "installed" | "failed";
@@ -1323,6 +1340,29 @@ export interface LayoutShellSnapshot {
   editWriteCount: number;
   liveResizePresentCount: number;
   lastCopiedTerminalId: string;
+}
+
+/** What became of a click on `Lend`. The same operation can be sent again after `unconfirmed`. */
+export type LendOutcome = "lent" | "refused" | "unconfirmed";
+
+/** What a person has to know before they lend a terminal. */
+export interface LendableVm {
+  /** Why it cannot be lent, or `None` when it can. */
+  reason?: CannotLendReasonVm | null;
+  agentName: string;
+  machineName: string;
+  permissionMode: PermissionModeVm;
+  /** The Bot that a terminal was lent to last comes first. */
+  bots: (LendingBotVm)[];
+  loan?: TerminalLoanVm | null;
+}
+
+export interface LendingBotVm {
+  botId: string;
+  name: string;
+  avatar: BotAvatarSliceVm;
+  /** Without a working model, every question of the agent goes to the person. */
+  modelReady: boolean;
 }
 
 export interface LivePreviewHistoryVm {
@@ -2002,6 +2042,9 @@ export type PeekTerminalVm =
   | { kind: "ready" }
   | { kind: "exited"; exitCode?: number | null };
 
+/** Whether an agent asks before it acts. */
+export type PermissionModeVm = "asks" | "mayActWithoutAsking" | "doesNotAsk" | "unknown";
+
 export interface PersonalAccessTokenSummaryVm {
   id: string;
   name: string;
@@ -2516,6 +2559,12 @@ export interface TerminalCommandRequest {
   action: string;
 }
 
+export interface TerminalLoanVm {
+  botName: string;
+  since: number;
+  lentOn: string;
+}
+
 export type TerminalOptionAsAlt = "false" | "left" | "right" | "true";
 
 export type TerminalOptionMode = "native" | "leftAlt" | "rightAlt" | "bothAlt";
@@ -2537,7 +2586,7 @@ export interface TerminalSettingsSnapshot {
   secureKeyboardEntryManual: boolean;
 }
 
-/** Terminal named by a TSX call that accepts no Bot task. */
+/** Terminal named by a TSX call that accepts no Local Task. */
 export interface TerminalTargetVm {
   environmentId: string;
   coreId: string;
@@ -3058,10 +3107,16 @@ export interface SigoInboxModule {
   approveDevice(environmentId: string, deviceId: string, code: string, expiresAtMs: number): Promise<boolean>;
   /** Decides an operation approval on the Computer that asked, and returns the state its Host reports. Fails without sending anything when that Computer is not connected. */
   decideOperationApproval(environmentId: string, requestId: string, decision: ApprovalDecision): Promise<ApprovalState>;
-  /** Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), or a Bot's page. */
+  /** Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), a Bot's page, or the card of a Local Task. */
   openEntry(target: InboxTargetVm): Promise<InboxJumpResultVm>;
   /** Ends the program of a terminal, wherever it runs, and takes its entry out of the list. */
   endTerminal(target: TerminalTargetVm): Promise<void>;
+  /** Says whether a terminal can be lent, and to which Bots. It changes nothing. */
+  checkLendable(target: TerminalTargetVm): Promise<LendableVm>;
+  /** Lends a terminal. The same operation lends once, so it can be sent again after `unconfirmed`. */
+  lendTerminal(target: TerminalTargetVm, botId: string, operationId: string): Promise<LendOutcome>;
+  /** Takes a Lent terminal back. Rejects with what to do when the Computer did not confirm it. */
+  takeBackTerminal(target: TerminalTargetVm, operationId: string): Promise<void>;
   /** Deletes a Bot with what it runs, and closes its page. */
   deleteBot(environmentId: string, botId: string): Promise<void>;
   /** Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`, `unpin`). */

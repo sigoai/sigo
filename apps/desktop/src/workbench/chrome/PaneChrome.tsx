@@ -12,6 +12,8 @@ import {
   SigoShell,
 } from "sigo-native";
 
+import { watchInbox } from "../../inbox/watch-inbox.ts";
+import { entryOf, loanRow, nativeLendActions } from "../../lending/index.ts";
 import type { ShellSignals } from "../../shell/shell-signals.ts";
 import { handleTargetedCommand, registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
@@ -199,6 +201,11 @@ export function PaneChrome(props: PaneChromeProps) {
     return paneKeyboardStatus(livePane(), terminalId());
   });
   const otherHolder = computed(() => slice().otherHolder);
+  const agentEntry = entryOf(watchInbox(props.inbox), () => ({
+    environmentId: environmentId(),
+    coreId: coreId(),
+    terminalId: terminalId(),
+  }));
   const isAgent = computed(() => slice().program.isAgent);
   const agentKey = computed<string | null>(
     () => slice().program.programKey ?? slice().program.programName ?? null,
@@ -292,6 +299,7 @@ export function PaneChrome(props: PaneChromeProps) {
   const openPaneMenu = (at?: Point) => {
     if (resize.active()) return;
     const current = slice();
+    const agent = agentEntry();
     const copyableTerminalId = formatCopyTerminalId(
       current.terminalId,
       current.location.isRemoteMachine,
@@ -307,6 +315,7 @@ export function PaneChrome(props: PaneChromeProps) {
         split: current.split.solo ? "none" : current.split.zoomed ? "hidden" : "shown",
         canShowChanges: around.files !== null,
         changes: around.files?.changes() ?? null,
+        loan: agent ? loanRow(agent, nativeLendActions) : null,
       },
       {
         show: (paneId) => dispatchLayout({ type: "focusPane", paneId }),
@@ -381,6 +390,8 @@ export function PaneChrome(props: PaneChromeProps) {
         onRenameDraftChange={(value) => renameDraft.set(value)}
         onCommitRename={commitRename}
         onCancelRename={cancelRename}
+        entry={agentEntry}
+        onTakeBack={nativeLendActions.takeBack}
         onFocus={focusThisPane}
         onSetViewMode={setViewMode}
         onOpenMenu={openPaneMenu}

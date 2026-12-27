@@ -649,6 +649,9 @@ pub async fn start_daemon_speaking(
         inbox_origin(&options.state_dir),
         listener_mode(&streams, handoff.as_ref()),
     );
+    let mut bot_push = runtime.bot_push();
+    let loans_shown = Arc::new(tokio::sync::Notify::new());
+    let bots_changed = std::mem::replace(&mut bot_push.changed, Arc::clone(&loans_shown));
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         environment_id.clone(),
         origin,
@@ -659,8 +662,15 @@ pub async fn start_daemon_speaking(
         access.clone(),
         background.clone(),
         tracker.clone(),
-        Some(runtime.bot_push()),
+        Some(bot_push),
     );
+    tracker.spawn(crate::inbox_wiring::follow_loans(
+        inbox_stack.agents.clone(),
+        runtime.clone(),
+        bots_changed,
+        loans_shown,
+        background.clone(),
+    ));
     inbox_stack.inbox.marks().initialize().await;
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES").map_or(true, |v| v == "1");
     let cloud_host = CloudHostReporter::from_env(
@@ -840,6 +850,7 @@ pub(crate) fn environment_dependencies(
         allow_remote_writes: peer.allow_remote_writes,
         agents: inbox.agents.clone(),
         activity: host.runtime.activity(),
+        updates: sigo_environment::ComputerUpdates::new(&host.state_dir),
     }
 }
 

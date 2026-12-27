@@ -58,7 +58,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
     dir
 }
 
-fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+pub(crate) fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     let out = Command::new("ps")
         .args(["-o", "pid=,ppid=,command=", "-ax"])
         .output()
@@ -81,7 +81,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
     pids
 }
 
-fn sigkill_pid(pid: u32) {
+pub(crate) fn sigkill_pid(pid: u32) {
     let _ = signal_process(pid, Signal::Kill);
 }
 
@@ -233,7 +233,7 @@ async fn start_external_sink() -> (String, Arc<AtomicUsize>, tokio::task::JoinHa
     (format!("http://127.0.0.1:{port}/sink"), hits, task)
 }
 
-async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
+pub(crate) async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
@@ -262,13 +262,17 @@ async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
         .await
         .unwrap();
     let bot_id = created.bot.expect("created bot").id;
+    use_codex_brain(client, &bot_id).await;
+    bot_id
+}
 
+pub(crate) async fn use_codex_brain(client: &CliDaemonClient, bot_id: &str) {
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
             model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
-                bot_id: bot_id.clone(),
+                bot_id: bot_id.to_owned(),
                 brain: Some(ModelSlotTarget {
                     mode: "subscription_cli".to_owned(),
                     provider: "codex-app-server".to_owned(),
@@ -283,7 +287,6 @@ async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
         )
         .await
         .unwrap();
-    bot_id
 }
 
 async fn poll_bot(
@@ -300,7 +303,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 2,
+                        protocol_version: 3,
                     },
                     RpcCallOptions::default(),
                 )

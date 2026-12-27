@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let public_protos: Vec<PathBuf> = protos
         .iter()
         .filter(|path| {
-            !path.ends_with(Path::new("sigo/runtime/v1/internal.proto"))
+            !path.starts_with(proto_root.join("sigo/runtime"))
                 && !path.ends_with(Path::new("sigo/handoff/v1/internal.proto"))
                 && !path
                     .components()

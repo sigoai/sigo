@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_bots::{BotsServiceState, StreamEventEnvelope};
+use sigo_bots::{BotsServiceState, ShownLoan, StreamEventEnvelope};
 use sigo_connectors::ConnectorDegradation;
 use sigo_routines::RoutinesServiceState;
 use sigo_types::id::{BotId, EnvironmentId, RoutineId};
@@ -34,6 +34,7 @@ pub(crate) struct Snapshot {
     live_activity: LiveActivity,
     degraded_connectors: Vec<ConnectorDegradation>,
     bot_turn_running: bool,
+    loans: Vec<ShownLoan>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -110,6 +111,11 @@ impl RuntimeStatePublisher {
             .bots
             .as_ref()
             .map(|bots| bots.turns.watch_running());
+        let mut local_work = publisher
+            .inner
+            .bots
+            .as_ref()
+            .and_then(|bots| bots.watch_local_work());
         tracker.spawn(async move {
             publisher.publish_now().await;
             loop {
@@ -117,7 +123,9 @@ impl RuntimeStatePublisher {
                     biased;
                     () = token.cancelled() => break,
                     () = publisher.inner.notify.notified() => {}
-                    () = turn_running_changed(&mut bot_turn_running) => {}
+                    () = changed(&mut bot_turn_running) => {}
+                    // Written at once: a crash must not lose who has to be started again.
+                    () = changed(&mut local_work) => {}
                     evt = next_bot_event(&mut bot_events) => {
                         if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
                             bot_events = publisher.subscribe_bot_events();
@@ -162,18 +170,21 @@ impl RuntimeStatePublisher {
 
     async fn compute_snapshot(&self, now_ms: i64) -> Snapshot {
         let bots_state = self.inner.bots.as_ref();
-        let (bots, tasks, cards, bots_pending) = match bots_state {
+        let (bots, tasks, cards, loans, bots_pending) = match bots_state {
             Some(state) => (
                 state.summaries().await.unwrap_or_default(),
                 state
-                    .task_store()
-                    .list_all_tasks()
+                    .open_local_tasks()
                     .await
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(conversion::shown_task)
+                    .collect(),
                 state.list_push_decision_cards().await.unwrap_or_default(),
+                state.terminal_loans().await.unwrap_or_default(),
                 state.has_pending_durable_work().await.unwrap_or(false),
             ),
-            None => Default::default(),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false),
         };
         let (routines_snapshot, routines_pending) = match self.inner.routines.as_ref() {
             Some(routines) => (
@@ -211,6 +222,7 @@ impl RuntimeStatePublisher {
             &self.inner.environment_id,
             &bots_by_id,
             &cards,
+            &tasks,
             &routines_snapshot.pushable_outputs,
         );
         let live_activity = alerts::build_live_activity(&bots_by_id, &tasks, &cards);
@@ -233,6 +245,7 @@ impl RuntimeStatePublisher {
             live_activity,
             degraded_connectors,
             bot_turn_running: bots_state.is_some_and(|bots| *bots.turns.watch_running().borrow()),
+            loans,
         }
     }
 }
@@ -247,10 +260,10 @@ pub(crate) async fn next_bot_event(
     }
 }
 
-/// Returns when a Bot turn started or ended; never while the `bots` namespace has migration drift.
-async fn turn_running_changed(running: &mut Option<watch::Receiver<bool>>) {
-    if let Some(running) = running
-        && running.changed().await.is_ok()
+/// Returns at the next change; never without a source, as with migration drift.
+async fn changed<T>(source: &mut Option<watch::Receiver<T>>) {
+    if let Some(source) = source
+        && source.changed().await.is_ok()
     {
         return;
     }

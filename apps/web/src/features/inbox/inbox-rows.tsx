@@ -19,6 +19,7 @@ import {
   UnreadTitle,
 } from "../../ui/index.ts";
 import { terminalRouteLink } from "../environment/computer-links.ts";
+import { LoanMark } from "../lending/loan-mark.tsx";
 import { useAccountInbox } from "./account-inbox.ts";
 import { EntryContextMenu, EntryMenuButton, type MarkEntry } from "./inbox-entry-menu.tsx";
 import { entryFolder, type AccountInboxView, type InboxListGroup } from "./inbox-view.ts";
@@ -186,6 +187,7 @@ function EntryRow({
               </span>
             )}
           </span>
+          {entry.loan && <LoanMark loan={entry.loan} />}
           <span className={cn("flex-none", META, HIDDEN_BY_MENU)}>{elapsed(entry.since, now)}</span>
           <StatusDot status={entry.group} pingKey={key} spin className={HIDDEN_BY_MENU} />
         </Link>

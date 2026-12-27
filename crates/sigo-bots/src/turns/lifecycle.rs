@@ -1,10 +1,10 @@
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
-    DecisionCardView, FinishedCliSession, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS, ModelNotReady,
-    MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget, ResolvedModelTarget,
-    StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
-    bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, list_bot_tasks_for_snapshot, model_readiness_to_json,
+    DecisionCardView, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
+    ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
+    ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
+    WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
+    compute_cli_cursor_prefix_hash, model_readiness_to_json,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationItemId, TurnId};
@@ -311,14 +311,6 @@ impl TurnEngine {
             let items = self.core.bot_store.list_items(target_id).await?;
             let documents = self.load_documents(target_id, &bot).await?;
             let cards = self.core.turn_store.list_decision_cards(target_id).await?;
-            let (tasks, delegated_answers) =
-                list_bot_tasks_for_snapshot(&self.core.task_store, target_id).await;
-            let proofs = self
-                .ports
-                .proofs
-                .list_proofs(target_id, None)
-                .await
-                .unwrap_or_default();
             let active_turn = self.active_turn_value(target_id);
             let readiness = self.model_readiness_value(target_id).await;
 
@@ -326,10 +318,7 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(&bot),
                 "items": items.iter().map(bot_item_to_json).collect::<Vec<_>>(),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
-                "tasks": tasks,
                 "decisionCards": cards,
-                "delegatedAnswers": delegated_answers,
-                "proofs": proofs,
                 "activeTurn": active_turn,
             });
             if let Some(r) = readiness
@@ -720,10 +709,17 @@ impl TurnEngine {
             None => (Vec::new(), None),
         };
 
-        let opens_card = !matches!(
-            failure.failure_code.as_str(),
-            "limit_reached" | "invalid_key" | "out_of_credit"
-        );
+        let turn = self.core.turn_store.get_turn(turn_id).await.ok().flatten();
+        let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
+        let is_wake = is_kind(WAKE_TURN_KIND);
+        // The model notice covers these for a message that the owner sent. Nothing else would tell
+        // them that a Task waits.
+        let opens_card = is_wake
+            || !(is_kind(JUDGE_TURN_KIND)
+                || matches!(
+                    failure.failure_code.as_str(),
+                    "limit_reached" | "invalid_key" | "out_of_credit"
+                ));
         let card_payload = if opens_card {
             let tail: Vec<String> = failure
                 .output_tail
@@ -746,6 +742,9 @@ impl TurnEngine {
             if let Some(obj) = p.as_object_mut() {
                 if let Some(item_id) = retry_item_id {
                     obj.insert("retryItemId".to_owned(), Value::String(item_id.to_string()));
+                }
+                if is_wake {
+                    obj.insert("retryTurnId".to_owned(), Value::String(turn_id.to_string()));
                 }
                 if let Some(ref label) = failure.agent_label {
                     obj.insert("agentLabel".to_owned(), Value::String(label.clone()));

@@ -19,6 +19,7 @@ use sigo_types::id::{CliSessionId, ProviderToolId};
 use serde_json::{Map, Value};
 
 use crate::constants::truncate_chars;
+use crate::lending::PermissionMode;
 use crate::log::Line;
 use crate::model::{
     AskOption, AskQuestion, CommandEntry, CommandOutputEntry, Entry, MessageEntry, MessageKind,
@@ -56,6 +57,24 @@ const IGNORED_CLAUDE_TYPES: &[&str] = &[
     "tools-used",
     "summary",
 ];
+
+/// How much Claude Code does without asking, from a prompt or from the line it writes when that is
+/// changed.
+pub(crate) fn claude_permission_mode(line: &str) -> Option<PermissionMode> {
+    if !line.contains("\"permissionMode\"") {
+        return None;
+    }
+    let line: Value = serde_json::from_str(line).ok()?;
+    if !matches!(line.get("type")?.as_str()?, "user" | "permission-mode") {
+        return None;
+    }
+    Some(match line.get("permissionMode")?.as_str()? {
+        "bypassPermissions" => PermissionMode::DoesNotAsk,
+        "acceptEdits" | "auto" | "dontAsk" => PermissionMode::MayActWithoutAsking,
+        "default" | "manual" | "plan" => PermissionMode::Asks,
+        _ => PermissionMode::Unknown,
+    })
+}
 
 const CLAUDE_PLAN_TOOLS: &[&str] = &[
     "TodoWrite",

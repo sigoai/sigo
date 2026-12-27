@@ -55,7 +55,7 @@ export function BotMigrationDialog({
 
   const [selectedTargetId, setSelectedTargetId] = useState<string | undefined>(undefined);
   const [activeTasks, setActiveTasks] = useState<
-    readonly { readonly id: string; readonly number: number; readonly title: string }[]
+    readonly { readonly id: string; readonly title: string }[]
   >([]);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -247,9 +247,7 @@ export function BotMigrationDialog({
               </div>
               <ul className="m-0 flex flex-col gap-1 pl-5 text-label text-fg">
                 {activeTasks.map((task) => (
-                  <li key={task.id}>
-                    <span className="font-mono text-fg-subtle">#{task.number}</span> {task.title}
-                  </li>
+                  <li key={task.id}>{task.title}</li>
                 ))}
               </ul>
               <p className="m-0 text-label text-fg-muted">

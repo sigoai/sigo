@@ -1,12 +1,12 @@
 import {
   formatBotRelativeTime,
-  formatDeliveryMaterialsSummary,
-  type BotDeliveryProof,
   type BotDocument,
   type BotDocumentKind,
   type BotSummary,
+  type LocalTaskResultRow,
 } from "@sigo/bots/contract";
-import { Image, MonitorPlay } from "lucide-react";
+import { resultChanges, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
+import { MonitorPlay } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -22,69 +22,57 @@ import {
 /** Results shown before "Show all". */
 const RECENT_RESULTS = 2;
 
-/** One finished task: its changes, and the preview and pictures that came with it. */
+/** One result: its changes, and the preview that came with it. */
 function ResultRow({
-  proof,
+  result,
   now,
-  onOpenDiff,
-  onOpenMedia,
+  previewBusy,
+  onOpenChanges,
   onOpenPreview,
 }: {
-  readonly proof: BotDeliveryProof;
+  readonly result: LocalTaskResultRow;
   readonly now: number;
-  readonly onOpenDiff: () => void;
-  readonly onOpenMedia: () => void;
-  readonly onOpenPreview: () => void;
+  readonly previewBusy: boolean;
+  /** Undefined when Sigo captured no files. */
+  readonly onOpenChanges: (() => void) | undefined;
+  readonly onOpenPreview: (() => void) | undefined;
 }) {
-  const previewTitle = proof.preview.title ?? `Live preview #${proof.taskNumber}`;
-  const mediaTitle = formatDeliveryMaterialsSummary(proof);
+  const { captured, preview, presentedAt, revision, title } = result;
   return (
     <div
       data-slot="bot-result-row"
-      data-proof-id={proof.id}
-      className={`${BOT_SETTINGS_ROW_CLASS} relative gap-1 transition-colors hover:bg-fill-hover has-[>[data-row-link]:focus-visible]:ring-2 has-[>[data-row-link]:focus-visible]:ring-line-focus has-[>[data-row-link]:focus-visible]:ring-inset`}
+      data-task-id={result.taskId}
+      className={`${BOT_SETTINGS_ROW_CLASS} relative gap-1 transition-colors has-[>[data-row-link]:enabled]:hover:bg-fill-hover has-[>[data-row-link]:focus-visible]:ring-2 has-[>[data-row-link]:focus-visible]:ring-line-focus has-[>[data-row-link]:focus-visible]:ring-inset`}
     >
       <button
         type="button"
         data-row-link=""
-        data-slot="bot-delivery-material-row"
-        data-material-kind="pr"
-        onClick={onOpenDiff}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-fg outline-none after:absolute after:inset-0"
+        disabled={!onOpenChanges}
+        onClick={onOpenChanges}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-fg outline-none after:absolute after:inset-0 disabled:cursor-default"
       >
         <BotSettingsRowText
-          title={proof.title}
-          sub={`${proof.prLabel ?? `#${proof.taskNumber}`} · ${formatBotRelativeTime(proof.createdAt, now)}`}
+          title={title}
+          sub={`r${revision} · ${formatBotRelativeTime(presentedAt, now)}`}
         />
-        <span className="flex-none text-label tabular-nums">
-          <span className="text-fg-diff-added">+{proof.additions}</span>{" "}
-          <span className="text-fg-diff-removed">−{proof.deletions}</span>
-        </span>
+        {captured && (
+          <span className="flex-none text-label tabular-nums">
+            <span className="text-fg-diff-added">+{captured.addedLines}</span>{" "}
+            <span className="text-fg-diff-removed">−{captured.removedLines}</span>
+          </span>
+        )}
       </button>
-      {proof.preview.state !== "unavailable" && (
+      {preview && onOpenPreview && (
         <button
           type="button"
-          data-slot="bot-delivery-material-row"
-          data-material-kind="preview"
-          aria-label={previewTitle}
-          title={previewTitle}
+          data-slot="bot-result-preview"
+          aria-label={preview.asleep ? `Wake and open ${preview.title}` : `Open ${preview.title}`}
+          title={preview.title}
+          disabled={previewBusy}
           onClick={onOpenPreview}
           className="right-rail-icon-btn relative"
         >
           <MonitorPlay aria-hidden="true" className="size-4" />
-        </button>
-      )}
-      {proof.media.length > 0 && (
-        <button
-          type="button"
-          data-slot="bot-delivery-material-row"
-          data-material-kind="media"
-          aria-label={mediaTitle}
-          title={mediaTitle}
-          onClick={onOpenMedia}
-          className="right-rail-icon-btn relative"
-        >
-          <Image aria-hidden="true" className="size-4" />
         </button>
       )}
     </div>
@@ -95,51 +83,58 @@ function ResultRow({
 export function BotHomeMaterialsTab({
   environmentId,
   bot,
-  proofs,
+  results,
+  busyPreviewAttemptId,
   documents,
   savingDocument,
   skillsSection,
   onOpenDocument,
   onSaveDocument,
-  onOpenProofDiff,
-  onOpenProofMedia,
-  onOpenProofPreview,
+  onOpenChanges,
+  onOpenPreview,
 }: {
   readonly environmentId: string;
   readonly bot: BotSummary;
-  readonly proofs: readonly BotDeliveryProof[];
+  readonly results: readonly LocalTaskResultRow[];
+  readonly busyPreviewAttemptId?: string | undefined;
   readonly documents: readonly BotDocument[];
   readonly savingDocument: boolean;
   readonly skillsSection: ReactNode;
   readonly onOpenDocument: (doc: BotDocumentKind) => void;
   readonly onSaveDocument: SaveBotDocumentFn;
-  readonly onOpenProofDiff?: ((proof: BotDeliveryProof) => void) | undefined;
-  readonly onOpenProofMedia?: ((proof: BotDeliveryProof) => void) | undefined;
-  readonly onOpenProofPreview?: ((proof: BotDeliveryProof) => void) | undefined;
+  readonly onOpenChanges: (changes: ReviewChangesRef) => void;
+  /** Undefined while the computer cannot be reached. */
+  readonly onOpenPreview?: ((target: LivePreviewTarget) => void) | undefined;
 }) {
   const now = useNow();
   const [allShown, setAllShown] = useState(false);
-  const results = allShown ? proofs : proofs.slice(0, RECENT_RESULTS);
+  const shown = allShown ? results : results.slice(0, RECENT_RESULTS);
 
   return (
     <div className="flex flex-col gap-5.5">
       <BotSettingsSection label="Results" data-slot="bot-materials-delivery">
-        {proofs.length === 0 && (
+        {results.length === 0 && (
           <BotSettingsNote>What {bot.name} finishes shows up here.</BotSettingsNote>
         )}
-        {results.map((proof) => (
-          <ResultRow
-            key={proof.id}
-            proof={proof}
-            now={now}
-            onOpenDiff={() => onOpenProofDiff?.(proof)}
-            onOpenMedia={() => onOpenProofMedia?.(proof)}
-            onOpenPreview={() => onOpenProofPreview?.(proof)}
-          />
-        ))}
-        {results.length < proofs.length && (
+        {shown.map((result) => {
+          const { attemptId, preview } = result;
+          const changes = resultChanges(result);
+          return (
+            <ResultRow
+              key={attemptId}
+              result={result}
+              now={now}
+              previewBusy={busyPreviewAttemptId === attemptId}
+              onOpenChanges={changes && (() => onOpenChanges(changes))}
+              onOpenPreview={
+                preview && onOpenPreview && (() => onOpenPreview({ attemptId, preview }))
+              }
+            />
+          );
+        })}
+        {shown.length < results.length && (
           <ShowAllRow
-            count={proofs.length}
+            count={results.length}
             slot="bot-results-show-all"
             onShow={() => setAllShown(true)}
           />

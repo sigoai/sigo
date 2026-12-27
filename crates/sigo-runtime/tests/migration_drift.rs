@@ -10,7 +10,7 @@ use sigo_host_state::DegradedCode;
 use sigo_protocol::bots::v1::{
     BotAvatar, BotSnapshotsServiceClient, BotsServiceClient, CreateBotRequest,
     ExportMigrationRequest, GetBotInboxRequest, GetSnapshotKeyRequest, ListBotsRequest,
-    StreamBotsRequest,
+    ListLocalTasksRequest, StreamBotsRequest,
 };
 use sigo_protocol::connectors::v1::{ConnectorsServiceClient, ListConnectorsRequest};
 use sigo_protocol::model_access::v1::{GetOverviewRequest, ModelAccessServiceClient};
@@ -29,7 +29,14 @@ use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-const NAMESPACES: [&str; 5] = ["bots", "routines", "skills", "model-access", "connectors"];
+const NAMESPACES: [&str; 6] = [
+    "bots",
+    "routines",
+    "skills",
+    "model-access",
+    "connectors",
+    "tasks",
+];
 
 struct StateDir(PathBuf);
 
@@ -142,6 +149,15 @@ impl Runtime {
                 .list_connectors(&ListConnectorsRequest::default(), options)
                 .await
                 .map(|_| ()),
+            "tasks" => BotsServiceClient::new(rpc)
+                .list_local_tasks(
+                    &ListLocalTasksRequest {
+                        bot_id: "bot_any".to_owned(),
+                    },
+                    options,
+                )
+                .await
+                .map(|_| ()),
             other => panic!("unknown namespace {other}"),
         }
     }
@@ -219,7 +235,8 @@ async fn drift_in_one_namespace_fails_only_its_own_service() {
         let runtime = Runtime::start(&state.0);
         for namespace in NAMESPACES {
             let result = runtime.read(namespace).await;
-            if namespace == drifted {
+            // The Bots service answers for Local Tasks, so its own drift closes both.
+            if namespace == drifted || (namespace, drifted) == ("tasks", "bots") {
                 assert_drift(&result.unwrap_err(), drifted);
             } else {
                 result.unwrap_or_else(|err| panic!("{namespace} with {drifted} drifted: {err:?}"));

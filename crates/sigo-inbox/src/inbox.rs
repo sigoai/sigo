@@ -13,7 +13,7 @@ use herdr_client::labels::{
 use herdr_client::tab_label::session_title;
 use herdr_client::types::{AgentStatusState, Terminal as CoreTerminal, TerminalState};
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::{BotId, CoreId, EnvironmentId, TaskId, TerminalId};
 
 use crate::approvals::OperationApproval;
 use crate::collation::icu_root_cmp;
@@ -231,6 +231,34 @@ pub struct InboxEntry {
     pub mark: InboxMark,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<InboxPermissionPrompt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan: Option<InboxLoan>,
+}
+
+/// The Bot that looks after a Lent terminal (ADR-0104).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxLoan {
+    pub bot_id: BotId,
+    pub bot_name: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
+    pub task_id: TaskId,
+    pub since: i64,
+    /// The agent asked something and the Bot answers it, so nobody has to look.
+    pub answering: bool,
+}
+
+/// A Lent terminal, and who answers what its agent asks now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldTerminal {
+    pub core_id: CoreId,
+    pub address: TerminalId,
+    pub loan: InboxLoan,
+    /// The Bot reads what the agent asks. False also when no Runtime is there to do it.
+    pub bot_answers: bool,
+    /// What the agent asks now waits for the person.
+    pub asks_person: bool,
 }
 
 #[expect(
@@ -731,13 +759,48 @@ fn entry_of(
             pinned: terminal.state == TerminalState::Live && is_pinned(&terminal.labels),
         },
         permission: None,
+        loan: None,
     }
+}
+
+/// Names the Bot on the entry of a Lent terminal.
+///
+/// While the Bot judges what the agent asks, the agent counts as working: a person who came for it
+/// would find nothing to do. A finished turn is the Bot's to read, so it is never `Done` here.
+fn lend_entry(entry: &mut InboxEntry, held: &HeldTerminal) {
+    let mut loan = held.loan.clone();
+    match entry.state {
+        Some(AgentState::Blocked) if held.bot_answers && !held.asks_person => {
+            loan.answering = true;
+            entry.state = Some(AgentState::Working);
+            entry.group = InboxGroup::Active;
+            entry.kind = None;
+            entry.message = None;
+            entry.request = None;
+        }
+        Some(AgentState::Done | AgentState::Idle) => {
+            entry.state = Some(AgentState::Idle);
+            entry.group = InboxGroup::Idle;
+        }
+        _ => {}
+    }
+    entry.mark.read = entry.group == InboxGroup::Idle;
+    entry.loan = Some(loan);
 }
 
 /// Projects live agents and their child terminals from `herdr-core` terminal facts.
 ///
 /// Matches `contexts/terminals/src/infrastructure/core-inbox.ts:projectInbox`.
 pub fn project_inbox(environment_id: &EnvironmentId, targets: &[CoreTerminals]) -> ProjectedInbox {
+    project_lent_inbox(environment_id, targets, &[])
+}
+
+/// [`project_inbox`] for a computer whose Bots look after `held`.
+pub fn project_lent_inbox(
+    environment_id: &EnvironmentId,
+    targets: &[CoreTerminals],
+    held: &[HeldTerminal],
+) -> ProjectedInbox {
     let mut entries = Vec::new();
     let mut live = Vec::new();
     let mut answerable: HashMap<CoreId, HashMap<TerminalId, Answerable>> = HashMap::new();
@@ -810,7 +873,7 @@ pub fn project_inbox(environment_id: &EnvironmentId, targets: &[CoreTerminals]) 
                 .placed
                 .as_ref()
                 .is_some_and(|placed| !placed.contains(&terminal.address));
-            let entry = if terminal.reported || parent.is_some() {
+            let mut entry = if terminal.reported || parent.is_some() {
                 Some(entry_of(
                     reference,
                     terminal,
@@ -820,6 +883,12 @@ pub fn project_inbox(environment_id: &EnvironmentId, targets: &[CoreTerminals]) 
             } else {
                 None
             };
+            let lent = held
+                .iter()
+                .find(|it| it.core_id == core.core_id && it.address == address);
+            if let (Some(entry), Some(lent)) = (&mut entry, lent) {
+                lend_entry(entry, lent);
+            }
 
             by_address.insert(
                 address.clone(),

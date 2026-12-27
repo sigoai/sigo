@@ -20,6 +20,7 @@ import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import { AccessRefused, ApprovalPending } from "./join.ts";
 import {
   createMobileConnector,
+  requestMobileComputerUpdate,
   type PhoneConnectionOptions,
   type RelayTarget,
 } from "./relay-connect.ts";
@@ -40,6 +41,8 @@ const manager: ChannelManager = createChannelManager({
   }),
 });
 
+const targetDeps = { targets, speculative, manager, requestUpdate: requestMobileComputerUpdate };
+
 export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
   const id = channelKey(service, environmentId);
   let target = connections.get(id);
@@ -47,7 +50,7 @@ export function relayConnectionFor(service: URL, environmentId: string): Environ
     !target ||
     (target.lifetime.aborted && !mobileAccess.isClosed({ origin: service.origin, environmentId }))
   ) {
-    target = makeTarget(service, environmentId, false, { targets, speculative, manager });
+    target = makeTarget(service, environmentId, false, targetDeps);
     connections.set(id, target);
   }
   if (!targets.has(id) && !target.lifetime.aborted) targets.set(id, target);
@@ -105,7 +108,7 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
   }
   const pending = targets.get(current.id)?.restoration;
   if (pending) return pending;
-  const target = makeTarget(service, environmentId, true, { targets, speculative, manager });
+  const target = makeTarget(service, environmentId, true, targetDeps);
   manager.disconnect(current.id);
   targets.set(current.id, target);
   target.restoration = verifyRestored(target, signal, true);

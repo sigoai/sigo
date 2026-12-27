@@ -7,14 +7,13 @@ import {
   type PublishSnapshotsResponse,
 } from "@sigo/daemon-protocol";
 
-import {
-  botTaskSchema,
-  type BotSnapshotKeyResponse,
-  type ExportBotMigrationResponse,
-  type ImportBotMigrationResponse,
-  type PublishBotSnapshotsResponse,
-  type ExportBotMigrationRequest,
-  type ImportBotMigrationRequest,
+import type {
+  BotSnapshotKeyResponse,
+  ExportBotMigrationResponse,
+  ImportBotMigrationResponse,
+  PublishBotSnapshotsResponse,
+  ExportBotMigrationRequest,
+  ImportBotMigrationRequest,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
 import { decodeBotSummary } from "./bots-codec.ts";
@@ -45,9 +44,7 @@ export function decodeExportMigrationResponse(
   if (proto.status === "active_tasks_running") {
     return {
       status: "active_tasks_running",
-      activeTasks: proto.activeTasksJson
-        .filter((raw) => raw.trim().length > 0)
-        .map((raw) => botTaskSchema.parse(JSON.parse(raw) as unknown)),
+      activeTasks: proto.activeTasks.map(({ taskId, title }) => ({ id: taskId, title })),
       pendingAcceptanceCount: proto.pendingAcceptanceCount,
     };
   }

@@ -169,6 +169,14 @@ test("workspace identifiers are blocked outside Workspace code and its registere
   }
 });
 
+test("the names of Bot work from before Local Tasks and Attempts are blocked (ADR-0103)", () => {
+  const web = "apps/web/src/features/bots/bot-page.tsx";
+  for (const name of ["BotTask", "listBotTasks", "botRunId", "submitDeliveryProof", "getProofDiff"])
+    assert.ok(identifierViolation(web, name), `should block: ${name}`);
+  for (const name of ["BotRuntimeTarget", "LocalTask", "botRunning", "dpopProof", "proofKey"])
+    assert.equal(identifierViolation(web, name), null);
+});
+
 test("D1 migrations after 0021 must not reintroduce space names", () => {
   assert.deepEqual(
     migrationTerminologyViolations(

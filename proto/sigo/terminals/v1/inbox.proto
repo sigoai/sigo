@@ -72,6 +72,20 @@ message InboxEntry {
   AgentRequest request = 19;
   InboxMark mark = 20;
   optional InboxPermissionPrompt permission = 21;
+  // Set while the terminal is lent to a Bot.
+  optional InboxLoan loan = 22;
+}
+
+// Who looks after a Lent terminal (ADR-0104).
+message InboxLoan {
+  string bot_id = 1;
+  string bot_name = 2;
+  uint32 avatar_seed = 3;
+  uint32 avatar_tone = 4;
+  string task_id = 5;
+  int64 since = 6 [jstype = JS_NUMBER];
+  // The agent asked something and the Bot answers it. `state` is in progress meanwhile.
+  bool answering = 7;
 }
 
 message InboxFallbackTerminal {
@@ -161,6 +175,7 @@ enum InboxControlHolderKind {
   INBOX_CONTROL_HOLDER_KIND_UNSPECIFIED = 0;
   INBOX_CONTROL_HOLDER_KIND_ENVIRONMENT = 1;
   INBOX_CONTROL_HOLDER_KIND_DEVICE = 2;
+  INBOX_CONTROL_HOLDER_KIND_BOT = 3;
 }
 
 message InboxControlHolder {

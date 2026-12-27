@@ -242,6 +242,8 @@ message ChatNotStarted {
 message ChatIdle {
   // What the agent suggests to send next.
   string suggestion = 1;
+  // The message field of the terminal holds text that somebody did not send yet.
+  bool unsent_text = 2;
 }
 
 message ChatWorking {
@@ -427,6 +429,9 @@ message ChatLimits {
   optional uint32 used_percent = 5;
   // Nothing is left, and no paid credits either.
   bool used_up = 6;
+  // This very session reported the numbers. Otherwise they may be of another session, even of another
+  // account, and say nothing sure about why this agent stopped.
+  bool own = 7;
 }
 
 message ChatLimitGroup {

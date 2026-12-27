@@ -141,23 +141,14 @@ impl TurnEngine {
                     .and_then(|c| serde_json::to_string(c).ok())
                     .unwrap_or_default(),
                 bot: None,
-                task_json: String::new(),
             }),
-            CardAnswer::Answered {
-                bot,
-                card,
-                updated_task,
-            } => Ok(AnswerDecisionCardResponse {
+            CardAnswer::Answered { bot, card } => Ok(AnswerDecisionCardResponse {
                 ok: true,
                 reason: String::new(),
                 detail: String::new(),
                 card_json: serde_json::to_string(&card)
                     .map_err(|error| Trailer::error(StatusCode::Internal, "", error.to_string()))?,
                 bot: Some((*bot).into()),
-                task_json: updated_task
-                    .as_ref()
-                    .and_then(|task| serde_json::to_string(task).ok())
-                    .unwrap_or_default(),
             }),
         }
     }
@@ -192,7 +183,6 @@ impl TurnEngine {
         Ok(ReplyDecisionCardResponse {
             bot: Some(reply.bot.into()),
             user_item: Some(reply.user_item.into()),
-            routed_to_terminal: reply.routed_to_terminal,
         })
     }
 

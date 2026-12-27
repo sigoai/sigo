@@ -232,7 +232,13 @@ where
                 .map(ChatQuestionAnswer::try_from)
                 .collect();
             let answered = chats
-                .answer_request(&session_id, &terminal, request.request_id.parse(), answers)
+                .answer_request(
+                    &session_id,
+                    &terminal,
+                    request.request_id.parse(),
+                    answers,
+                    true,
+                )
                 .await;
             Ok(ChatServiceAnswerResponse {
                 refusal: answered.err().map(Into::into),

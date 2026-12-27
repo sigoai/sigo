@@ -1,6 +1,7 @@
 //! One tracked task owns the updater. At most one check, download or install runs at a time, and
 //! everything else stays responsive meanwhile.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,6 +79,9 @@ pub(crate) struct Actor {
     /// Unpacking and checking an archive takes seconds, which nothing else waits for.
     unpacker: OwnedWorker,
     active: Option<Active>,
+    /// Checks for another device, which wait for the running work instead of joining it: they
+    /// download what a check of this computer may leave to the user.
+    queued: VecDeque<Command>,
 }
 
 impl Actor {
@@ -101,6 +105,7 @@ impl Actor {
             worker: OwnedWorker::new("sigo-desktop-updater", 4),
             unpacker: OwnedWorker::new("sigo-desktop-unpacker", 1),
             active: None,
+            queued: VecDeque::new(),
         }
     }
 
@@ -129,6 +134,11 @@ impl Actor {
                     // The last percent of a finished download must not reach the next one.
                     progress.mark_unchanged();
                     self.complete(outcome);
+                    while self.active.is_none()
+                        && let Some(command) = self.queued.pop_front()
+                    {
+                        self.handle(command).await;
+                    }
                 }
             }
         }
@@ -173,6 +183,10 @@ impl Actor {
     }
 
     async fn handle(&mut self, Command { request, reply }: Command) {
+        if self.active.is_some() && matches!(request, Request::Check(Asked::Device, _)) {
+            self.queued.push_back(Command { request, reply });
+            return;
+        }
         let result = match request {
             Request::Check(asked, done) => {
                 if self.active.is_none() {

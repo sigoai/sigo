@@ -251,7 +251,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const openRow = createRowOpener({
     actions,
     spaces: props.spaces,
-    inbox: () => props.inbox?.(),
     onRetry: retryUnreachable,
     onFold: foldRow,
     onMenu: menus.context,

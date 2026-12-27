@@ -1,21 +1,27 @@
 export * from "./client/bots-rpc.ts";
+export { listBotInbox, updateBotPolicy } from "./client/bot-inbox-rpc.ts";
 export {
-  applyBotInboxChange,
-  correctDelegatedAnswer,
-  createBotTask,
-  listBotInbox,
-  listBotTasks,
-  updateBotPolicy,
-  updateBotTask,
-  type BotInboxChange,
-} from "./client/bot-tasks-rpc.ts";
+  acceptDelivery,
+  answerTaskFailure,
+  answerAgentRequest,
+  cancelLocalTask,
+  discardKeptWorktree,
+  correctAgentAnswer,
+  decideAgentGuardrail,
+  editLocalTask,
+  listLocalTasks,
+  openFollowUpTask,
+  readDeliveryChange,
+  requestDeliveryChanges,
+} from "./client/local-tasks-rpc.ts";
 export {
-  getProofDiff,
-  listDeliveryProofs,
-  openLivePreview,
-  submitDeliveryProof,
-  wakeLivePreview,
-} from "./client/bot-delivery-rpc.ts";
+  checkLendable,
+  dismissLendProposal,
+  lendTerminal,
+  listLendProposals,
+  takeBackTerminal,
+} from "./client/lending-rpc.ts";
+export { openLivePreview, wakeLivePreview } from "./client/live-preview-rpc.ts";
 export {
   exportBotMigration,
   getBotSnapshotKey,

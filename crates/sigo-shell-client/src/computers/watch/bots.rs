@@ -1,4 +1,4 @@
-//! Follows the Bots and the Bot tasks of one Computer for the sidebar, Inbox and Command palette.
+//! Follows the Bots and the Local Tasks of one Computer for the sidebar, Inbox and Command palette.
 //!
 //! The list of Bots is a summary of the account (decision 0051), so every connected Computer has
 //! this watch. [`super::ComputerWatch`] owns it and ends it with the client.

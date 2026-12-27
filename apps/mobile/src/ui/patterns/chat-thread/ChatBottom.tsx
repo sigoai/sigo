@@ -157,7 +157,7 @@ function hasField({ status: { phase } }: ChatState): boolean {
 }
 
 function takesMessages(connection: ChatConnection): boolean {
-  return connection !== "ended" && connection !== "unsupported";
+  return connection !== "ended";
 }
 
 /** What stands above the hairline: one thing, the one that needs the person first. */

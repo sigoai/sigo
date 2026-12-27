@@ -108,12 +108,7 @@ const FAILURES_SHOWN: u32 = 2;
 fn can_change_bot_inbox(kind: &str) -> bool {
     matches!(
         kind,
-        "snapshot"
-            | "bots_updated"
-            | "task_updated"
-            | "turn_finished"
-            | "decision_card_updated"
-            | "bot_deleted"
+        "snapshot" | "bots_updated" | "turn_finished" | "decision_card_updated" | "bot_deleted"
     )
 }
 
@@ -199,10 +194,10 @@ impl WorkbenchProjection {
                 self.set_computer_bots(environment_id, bots);
             }
             match event.inbox {
-                Some(change) => self.apply_bot_inbox_change(environment_id, change),
+                Some(local_tasks) => self.set_waiting_local_tasks(environment_id, local_tasks),
                 None if !streams_inbox && can_change_bot_inbox(&event.kind) => {
                     let inbox = port.bot_inbox().await?;
-                    self.set_computer_bot_inbox(environment_id, inbox.entries);
+                    self.set_waiting_local_tasks(environment_id, inbox.local_tasks);
                 }
                 None => {}
             }

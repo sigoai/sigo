@@ -16,6 +16,7 @@ import type { TerminalPlace } from "../terminal-link.ts";
 import { Callout, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
 import { SpaceList } from "./computer-tree-section.tsx";
+import { ComputerUpdateCallout } from "./computer-update-callout.tsx";
 import { SpaceDetail } from "./space-detail.tsx";
 import { findOpenedSpace } from "./space-views.ts";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
@@ -24,7 +25,6 @@ import {
   useApprovalRequests,
   useComputerAccess,
   useComputerConnectionNotice,
-  type ComputerState,
 } from "./use-computer.ts";
 
 // Opens a computer: subscribes to the unified Environment projection stream via Relay (Trusted devices connect
@@ -116,7 +116,11 @@ export function ComputerScreen({
   if (state.kind === "update-required")
     return (
       <SpacesScrollView className="bg-surface-grouped" contentContainerClassName="p-4">
-        <ComputerUpdateCallout action={state.action} testID="computer-update-required" />
+        <ComputerUpdateCallout
+          environment={connection}
+          update={state.update}
+          testID="computer-update-required"
+        />
       </SpacesScrollView>
     );
   if (state.kind === "failed")
@@ -157,26 +161,6 @@ export function ComputerScreen({
       retryConnection={retry}
       onOpenTerminal={onOpenTerminal}
     />
-  );
-}
-
-export function ComputerUpdateCallout({
-  action,
-  testID,
-}: {
-  action: Extract<ComputerState, { kind: "update-required" }>["action"];
-  testID: string;
-}) {
-  return action === "update_client" ? (
-    <Callout tone="warning" alert title="Update Sigo on this phone" testID={testID}>
-      Install the latest Sigo app and reopen this computer.
-    </Callout>
-  ) : (
-    <Callout tone="warning" alert title="Update this computer" testID={testID}>
-      On the computer, update Sigo Desktop. For a command-line installation, run sigo update and
-      restart the Computer service. If the service still runs the old version, install the latest
-      signed Sigo package locally and start the service again.
-    </Callout>
   );
 }
 

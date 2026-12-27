@@ -8,7 +8,7 @@ use crate::chat::{
     ChatWorking, StatusPhase,
 };
 use crate::limits::to_chat;
-use crate::look::same_words;
+use crate::look::{Look, same_words};
 use crate::phase::Phase;
 use crate::updates::Snapshot;
 use crate::words::now_ms;
@@ -95,6 +95,7 @@ impl Session {
             }
             Phase::Idle { suggestion, .. } => StatusPhase::Idle(ChatIdle {
                 suggestion: suggestion.clone(),
+                unsent_text: matches!(seen.look, Look::Ready { draft: Some(_), .. }),
             }),
             _ => StatusPhase::Working(ChatWorking {
                 // The record of a turn that has just begun still ends with the one before.

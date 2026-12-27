@@ -1,4 +1,4 @@
-//! Live Preview of a delivery proof (`LivePreviewService`): ask for a one-time link, keep its
+//! Live Preview of the result of a Local Task (`LivePreviewService`): ask for a one-time link, keep its
 //! session, end it (SIGO-1215).
 //!
 //! `sigo_protocol` types stay in this module.
@@ -8,7 +8,7 @@ use sigo_protocol::bots::v1::{
     EndLivePreviewRequest, OpenLivePreviewRequest, OpenLivePreviewResponse,
     RenewLivePreviewRequest, RenewLivePreviewResponse,
 };
-use sigo_types::id::{BotId, CoreId, PreviewSessionId, ProofId, TerminalId};
+use sigo_types::id::{AttemptId, BotId, CoreId, PreviewSessionId, TerminalId};
 use sigo_types::secret::SecretString;
 
 use crate::EnvironmentClient;
@@ -18,7 +18,7 @@ const OPEN_PATH: &str = "/sigo.bots.v1.LivePreviewService/OpenLivePreview";
 const RENEW_PATH: &str = "/sigo.bots.v1.LivePreviewService/RenewLivePreview";
 const END_PATH: &str = "/sigo.bots.v1.LivePreviewService/EndLivePreview";
 
-/// The terminal that delivered a proof.
+/// The terminal that delivered a result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LivePreviewTerminal {
     pub core_id: CoreId,
@@ -37,7 +37,7 @@ pub enum LivePreviewOffer {
     },
     /// The preview sleeps, and the request did not ask to wake it.
     Asleep,
-    /// The proof is gone or has nothing to show.
+    /// The result is gone or has nothing to show.
     Gone,
 }
 
@@ -52,16 +52,16 @@ pub enum LivePreviewRenewal {
 }
 
 impl EnvironmentClient {
-    /// Asks for a one-time link to the preview of a proof, and wakes it when `wake` is set.
+    /// Asks for a one-time link to the preview of a result, and wakes it when `wake` is set.
     pub async fn open_live_preview(
         &self,
         bot_id: &BotId,
-        proof_id: &ProofId,
+        attempt_id: &AttemptId,
         wake: bool,
     ) -> Result<LivePreviewOffer, EnvironmentClientError> {
         let request = OpenLivePreviewRequest {
             bot_id: bot_id.to_string(),
-            proof_id: proof_id.to_string(),
+            attempt_id: attempt_id.to_string(),
             wake,
         }
         .encode_to_vec();
@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn names_a_terminal_only_when_the_proof_has_a_whole_one() {
+    fn names_a_terminal_only_when_the_result_has_a_whole_one() {
         let ready = |core: &str, address: &str| {
             let answer = offer(&OpenLivePreviewResponse {
                 ok: true,

@@ -3276,6 +3276,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-access",
+ "sigo-bots",
  "sigo-channel",
  "sigo-cli",
  "sigo-daemon",
@@ -3293,6 +3294,7 @@ dependencies = [
  "sigo-runtime",
  "sigo-service-client",
  "sigo-store",
+ "sigo-tasks",
  "sigo-terminal-streams",
  "sigo-types",
  "sigo-updater",
@@ -3365,6 +3367,7 @@ dependencies = [
  "sigo-channel",
  "sigo-connectors",
  "sigo-git",
+ "sigo-host-state",
  "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
@@ -3373,6 +3376,7 @@ dependencies = [
  "sigo-service-client",
  "sigo-skills",
  "sigo-store",
+ "sigo-tasks",
  "sigo-types",
  "thiserror",
  "tokio",
@@ -3651,6 +3655,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+ "tracing",
  "uuid",
 ]
 
@@ -4204,6 +4209,7 @@ dependencies = [
  "sigo-bots",
  "sigo-channel",
  "sigo-connectors",
+ "sigo-daemon-client",
  "sigo-host-state",
  "sigo-logging",
  "sigo-model-access",
@@ -4214,6 +4220,7 @@ dependencies = [
  "sigo-service-client",
  "sigo-skills",
  "sigo-store",
+ "sigo-tasks",
  "sigo-types",
  "thiserror",
  "tokio",
@@ -4336,6 +4343,19 @@ dependencies = [
  "serde",
  "sha2",
  "sigo-platform",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "sigo-tasks"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "sigo-store",
  "sigo-types",
  "thiserror",
  "tokio",

@@ -64,7 +64,7 @@ impl BridgePort for WebSurfaceController {
         self.open_live_preview(PreviewRequest {
             environment_id: preview.environment_id,
             bot_id: preview.bot_id,
-            proof_id: preview.proof_id,
+            attempt_id: preview.attempt_id,
             title: preview.title,
             wake: preview.wake,
             bot: String::new(),

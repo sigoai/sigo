@@ -19,7 +19,7 @@ export interface RequestAnswers {
   readonly ticked: readonly string[];
   readonly problem: string;
   /** Picks the option, or ticks it when several fit. */
-  readonly choose: (option: ChatOption) => void;
+  readonly choose: (option: Pick<ChatOption, "id">) => void;
   /** Answers with what is ticked, the person's own words, or both. False when it did not go in. */
   readonly submit: (words: string) => Promise<boolean>;
   readonly back: () => void;

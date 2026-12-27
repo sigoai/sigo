@@ -167,11 +167,12 @@ fn project_inbox(
                 computer_name: record.meta.name.as_str(),
                 offline: !record.meta.online,
                 snapshot: &record.inbox,
-                bot_tasks: if state.signed_in {
-                    &record.bot_inbox
+                local_tasks: if state.signed_in {
+                    &record.local_tasks
                 } else {
                     &[]
                 },
+                bots: &record.bots,
                 space_names_by_terminal: space_names,
             })
         })

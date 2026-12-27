@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:5e7bcb7eba5508b5`
+- Source hash: `sha256:b92ccc89f6c41278`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -59,6 +59,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `drag` | enum | none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | "none" |
 | `dragLabel` | data | — | — |
 | `onFocus` | data | — | — |
+| `lend` | data | — | — |
 | `onView` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -196,6 +197,7 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 
 ## Shared components
 
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{lent.who}}, size=14)
 - **ChangeCounts** (theme={{theme}}, added={{mi.diff.added}}, removed={{mi.diff.removed}})
 - **ChatThread** (bare={{ true }}, theme={{theme}}, request-mode={{requestMode}}, plan={{chat.plan}}, next={{chat.next}})
 
@@ -225,6 +227,12 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{hasRenameCaret}}`
   - if `{{hasNeedsDot}}`
     - span role=“img” aria-label=“Needs you”
+  - if `{{lent}}`
+    - span role=“status”
+      - component **MarkIcon**
+      - “{{lent.text}}”
+  - if `{{lent.takeBack}}`
+    - button type=“button” “Take back”
   - if `{{hasNote}}` “{{note}}”
   - each `{{tucked}}` as `tk`
     - button type=“button” title=“Show {{tk}}” “{{tk}}”
@@ -351,6 +359,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Needs you”
+- “Take back”
 - “Show {{tk}}”
 - “·”
 - “+{{diffAdded}}”
@@ -409,6 +418,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M18 6 6 18M6 6l12 12”
 - “M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z”
 - “m7 15 5 5 5-5M7 9l5-5 5 5”
+- “M4 12h12M11 7l5 5-5 5M20 5v14”
 - “M4 8h13M13.500 4.500 17 8l-3.500 3.500M20 16H7M10.500 12.500 7 16l3.500 3.500”
 - “M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16M21 21l-4.350-4.350M11 8v6M8 11h6”
 - “M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16M21 21l-4.350-4.350M8 11h6”

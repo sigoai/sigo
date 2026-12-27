@@ -49,6 +49,20 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
   expect(app.workCounts().mountItems - beforeFocus).toBeLessThan(initialMounts / 2);
 });
 
+test("a Lent terminal says who looks after it, and Take back stays in sight", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+  expect(app.shows("id:pane-take-back-p1")).toBe(false);
+  await app.press("id:btn-p1-lent");
+  await app.waitFor("text:Lent to PR acceptance");
+  await app.press("id:btn-focus-p2");
+  expect(app.shows("id:pane-take-back-p1")).toBe(true);
+  expect(app.shows("id:pane-take-back-p2")).toBe(false);
+});
+
 test("bars inside a pane say what happens to it", async () => {
   const app = await open("./PaneChrome.fixture.tsx", {
     width: 1120,

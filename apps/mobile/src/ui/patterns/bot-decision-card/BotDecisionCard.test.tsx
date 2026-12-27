@@ -53,8 +53,6 @@ function guardrailCard(overrides: Partial<BotDecisionCardView> = {}): BotDecisio
   return {
     id: "card-guardrail",
     botId: "bot-iris",
-    taskId: "task-43",
-    taskNumber: 43,
     kind: "guardrail",
     status: "pending",
     version: 1,
@@ -107,18 +105,12 @@ describe("BotDecisionCard (mobile)", () => {
     expect(onOpenBotSettings).toHaveBeenCalledOnce();
   });
 
-  it("renders open guardrail with Approve / Decline / Open terminal and submits explicit approval", () => {
+  it("submits an explicit approval of a guardrail", () => {
     const onAnswer = vi.fn();
-    const onOpenTerminal = vi.fn();
     const root = createRoot();
     act(() =>
       root.render(
-        <BotDecisionCard
-          card={guardrailCard()}
-          timeLabel="waiting 1 min"
-          onAnswer={onAnswer}
-          onOpenTerminal={onOpenTerminal}
-        />,
+        <BotDecisionCard card={guardrailCard()} timeLabel="waiting 1 min" onAnswer={onAnswer} />,
       ),
     );
 
@@ -126,9 +118,6 @@ describe("BotDecisionCard (mobile)", () => {
     act(() => approve.props.onPress());
     expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
 
-    const terminal = byTestId(root, "bot-decision-card-card-guardrail-open-terminal");
-    act(() => terminal.props.onPress());
-    expect(onOpenTerminal).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
   });
 
@@ -154,54 +143,6 @@ describe("BotDecisionCard (mobile)", () => {
     act(() => byTestId(root, `${id}-show-full-text`).props.onPress());
     act(() => byTestId(root, `${id}-approve`).props.onPress());
     expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
-    act(() => root.unmount());
-  });
-
-  it("asks several questions in turn and sends every pick at once (decision 0141)", () => {
-    const onAnswer = vi.fn();
-    const root = createRoot();
-    const card = {
-      id: "card-q",
-      botId: "bot-iris",
-      kind: "question",
-      status: "pending",
-      version: 1,
-      createdAt: 1000,
-      updatedAt: 1000,
-      payload: {
-        title: "Place the materials",
-        prompt: "Where?",
-        options: [],
-        questions: [
-          {
-            question: "Where?",
-            options: [
-              { key: "1", label: "Materials", keys: ["1"] },
-              { key: "2", label: "Other reply…", keys: ["2"], typed: true },
-            ],
-          },
-          {
-            question: "Which parts?",
-            multiple: true,
-            options: [
-              { key: "1", label: "Rules", keys: ["1"] },
-              { key: "2", label: "Memory", keys: ["2"] },
-            ],
-          },
-        ],
-      },
-    } as BotDecisionCardView;
-    act(() => root.render(<BotDecisionCard card={card} onAnswer={onAnswer} />));
-    const id = "bot-decision-card-card-q";
-    act(() => byTestId(root, `${id}-option-1`).props.onPress());
-    expect(byTestId(root, `${id}-next`).props.disabled).toBe(true);
-    act(() => byTestId(root, `${id}-option-2`).props.onPress());
-    expect(byTestId(root, `${id}-option-2`).props.accessibilityState).toEqual({
-      disabled: false,
-      checked: true,
-    });
-    act(() => byTestId(root, `${id}-next`).props.onPress());
-    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ kind: "picks", picks: [["1"], ["2"]] });
     act(() => root.unmount());
   });
 
@@ -245,54 +186,22 @@ describe("BotDecisionCard (mobile)", () => {
     act(() => root.unmount());
   });
 
-  it("renders delivery evidence with Live Preview and read-only diff file actions", () => {
-    const onOpenPreview = vi.fn();
-    const onOpenFileDiff = vi.fn();
-    const onAnswer = vi.fn();
-    const delivery: BotDecisionCardView = {
-      id: "card-delivery",
-      botId: "bot-iris",
-      taskId: "task-41",
-      taskNumber: 41,
-      kind: "delivery",
-      status: "pending",
-      version: 2,
-      createdAt: 1000,
-      updatedAt: 2000,
-      payload: {
-        title: "Safari payment button unresponsive",
-        proofId: "proof-41",
-        summary: ["Fixed touch target handler for Safari"],
-        criteria: [{ id: "c1", text: "Pay button works on Safari", status: "verified" }],
-        checks: ["CI passed"],
-        previewState: "ready",
-        previewTitle: "Live preview · pay page",
-        files: [{ path: "src/pay/pay-button.tsx", add: 38, del: 12 }],
-        additions: 38,
-        deletions: 12,
-        totalFiles: 1,
-      },
-    };
-    const root = createRoot();
-    act(() =>
-      root.render(
-        <BotDecisionCard
-          card={delivery}
-          onAnswer={onAnswer}
-          onOpenPreview={onOpenPreview}
-          onOpenFileDiff={onOpenFileDiff}
-        />,
-      ),
+  it.each([
+    { kind: "delivery", payload: { title: "Fix the pay button" } },
+    { kind: "error", payload: { title: "Fix the pay button", summary: "Gave up." } },
+  ])("shows an old $kind card about a task as one line without actions", (old) => {
+    const root = createRoot({ textComponentTypes: ["Text"] });
+    const card = guardrailCard({
+      ...old,
+      id: "card-old",
+      status: "superseded",
+      staleReason: "Moved to its Local Task",
+    } as Partial<BotDecisionCardView>);
+    act(() => root.render(<BotDecisionCard card={card} onAnswer={vi.fn()} />));
+    expect(byTestId(root, "bot-decision-card-card-old").props.accessibilityLabel).toBe(
+      "Fix the pay button \u00b7 Moved to its Local Task",
     );
-
-    act(() => byTestId(root, "bot-decision-card-card-delivery-open-preview").props.onPress());
-    expect(onOpenPreview).toHaveBeenCalledTimes(1);
-
-    act(() => byTestId(root, "bot-decision-card-card-delivery-file-0").props.onPress());
-    expect(onOpenFileDiff).toHaveBeenCalledWith("src/pay/pay-button.tsx");
-
-    act(() => byTestId(root, "bot-decision-card-card-delivery-approve-merge").props.onPress());
-    expect(onAnswer).toHaveBeenCalledWith({ decision: "approve_merge" });
+    expect(root.container.queryAll((node) => node.type === "Pressable")).toHaveLength(0);
     act(() => root.unmount());
   });
 });
@@ -319,9 +228,7 @@ describe("BotDecisionCard typed answers", () => {
 });
 
 describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
-  function turnErrorCard(
-    payload: Omit<ErrorDecisionPayload, "tried" | "turnId" | "retryItemId">,
-  ): BotDecisionCardView {
+  function turnErrorCard(payload: Omit<ErrorDecisionPayload, "turnId">): BotDecisionCardView {
     return {
       id: "card-turn",
       botId: "bot-iris",
@@ -330,7 +237,7 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
       version: 1,
       createdAt: 1000,
       updatedAt: 1000,
-      payload: { tried: [], turnId: "turn_1", retryItemId: "item_1", ...payload },
+      payload: { turnId: "turn_1", retryItemId: "item_1", ...payload },
     };
   }
 
@@ -362,7 +269,7 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
       ),
     );
     const text = allText(root);
-    expect(text).toContain("Error");
+    expect(text).toContain("Failed");
     expect(text).toContain("Last output from codex");
     expect(text).toContain("error: Codex exited (code 1)");
 
@@ -398,6 +305,23 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
     act(() => root.unmount());
   });
 
+  it("can run a turn again that no message started", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    const card = turnErrorCard({
+      title: "Codex stopped before answering",
+      summary: "Codex exited with code 3.",
+      cause: "model",
+      retryItemId: undefined,
+      retryTurnId: "turn_1",
+    });
+    act(() => root.render(<BotDecisionCard botName="Iris" onAnswer={onAnswer} card={card} />));
+    expect(allText(root)).not.toContain("your last message");
+    act(() => byTestId(root, "bot-decision-card-card-turn-retry").props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "retry" });
+    act(() => root.unmount());
+  });
+
   it("gives a Routine turn failure no Retry: Open model settings and Dismiss only", () => {
     const onAnswer = vi.fn();
     const root = createRoot();
@@ -412,7 +336,6 @@ describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
       payload: {
         title: "Codex stopped before answering",
         summary: "Codex exited with code 3.",
-        tried: [],
         cause: "model",
         turnId: "turn_r",
       },

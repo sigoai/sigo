@@ -215,7 +215,7 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
   const others = [...entries].filter(([key, entry]) => !agents.has(key) && rootOf(entry) === entry);
   for (const [key, entry] of [
     ...others.filter(([, entry]) => entry.target.kind === "terminal"),
-    ...others.filter(([, entry]) => entry.target.kind === "botTask"),
+    ...others.filter(([, entry]) => entry.target.kind !== "terminal"),
   ]) {
     const computer = nameOf(entry.target.environmentId, entry.computerName);
     const { place, resting } = placeOutsideSpaces(entry, bots, computer);

@@ -15,6 +15,15 @@ pub(crate) enum Asked {
     Check,
     /// The user wants the newest version.
     Update,
+    /// Another device wants the newest version here. This computer shows no more than for a check
+    /// of the schedule.
+    Device,
+}
+
+impl Asked {
+    fn is_quiet(self) -> bool {
+        matches!(self, Self::Nobody | Self::Device)
+    }
 }
 
 /// What the owner does after a decision.
@@ -107,7 +116,7 @@ impl Machine {
         }
         self.before_check = self.state.clone();
         // A quiet check keeps an offer in place that the user may be about to take.
-        if asked != Asked::Nobody || !matches!(self.state, UpdateState::Available { .. }) {
+        if !asked.is_quiet() || !matches!(self.state, UpdateState::Available { .. }) {
             self.state = UpdateState::Checking;
         }
         Next::Check
@@ -139,7 +148,7 @@ impl Machine {
                 Ok(Next::Idle)
             }
             Err(error) => {
-                self.state = if asked == Asked::Nobody {
+                self.state = if asked.is_quiet() {
                     self.before_check.clone()
                 } else {
                     UpdateState::Failed {
@@ -154,7 +163,7 @@ impl Machine {
     fn found(&mut self, asked: Asked, release: Release) -> Next {
         let version = release.version.clone();
         let self_install = self.can_install && release.archive.is_some();
-        let wanted = asked == Asked::Update
+        let wanted = matches!(asked, Asked::Update | Asked::Device)
             || (self.preferences.auto_check
                 && self.failed_version.as_deref() != Some(version.as_str()));
         self.release = Some(release.clone());
@@ -169,8 +178,8 @@ impl Machine {
                 Next::Idle
             };
         }
+        self.failed_version = None;
         if asked == Asked::Update {
-            self.failed_version = None;
             // Whoever asks for it also hears when it is ready.
             self.preferences.dismissed_version = None;
         }

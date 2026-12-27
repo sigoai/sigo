@@ -1,20 +1,13 @@
-import type {
-  ComputerGroupSliceVm,
-  SidebarInboxSliceVm,
-  SidebarSpaceSliceVm,
-  SidebarSpacesSliceVm,
-} from "sigo-native";
+import type { ComputerGroupSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
 import { toast } from "../ui/index.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
-import { unseenResultOf } from "./sidebar-bot-rows.ts";
 import type { SidebarAgentTarget, SidebarRow } from "./sidebar-row.ts";
 import { resolveComputerUpdate } from "./spaces-model.ts";
 
 export interface RowOpenerOptions {
   readonly actions: SidebarActions;
   readonly spaces: () => SidebarSpacesSliceVm;
-  readonly inbox: () => SidebarInboxSliceVm | undefined;
   readonly onRetry: (computer: ComputerGroupSliceVm) => void;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onMenu: (row: SidebarRow) => void;
@@ -26,7 +19,7 @@ function isOffline(place: string, description: string): void {
 
 /** What a click on each row of the sidebar opens, or says when it cannot. */
 export function createRowOpener(options: RowOpenerOptions) {
-  const { actions, spaces, inbox, onRetry, onFold, onMenu } = options;
+  const { actions, spaces, onRetry, onFold, onMenu } = options;
 
   const openAgent = (row: SidebarRow, { target, request }: SidebarAgentTarget) => {
     // What waits there cannot be decided from here (SIGO-1216).
@@ -63,9 +56,7 @@ export function createRowOpener(options: RowOpenerOptions) {
     switch (target.kind) {
       case "bot": {
         const { bot } = target;
-        const result = unseenResultOf(bot, inbox()?.entries ?? []);
-        if (result) actions.openTarget(result);
-        else actions.openPage(`bot:${bot.botId}`, bot.route, bot.name);
+        actions.openPage(`bot:${bot.botId}`, bot.route, bot.name);
         return;
       }
       case "agent":

@@ -11,7 +11,7 @@ export interface DialogAction {
 }
 
 export interface DialogMainAction extends DialogAction {
-  readonly tone?: "danger";
+  readonly tone?: "danger" | "filled";
   /** Says what it does while it works, such as `Creating…`. The button keeps its size. */
   readonly busy?: string | undefined;
   /** A required field is empty. */
@@ -34,11 +34,13 @@ export interface DialogBodyProps {
   readonly cancel?: QuietAction;
   /** A second answer, as quiet as `Cancel`. */
   readonly other?: DialogAction;
-  readonly action?: DialogMainAction;
+  readonly action?: DialogMainAction | undefined;
   /** At the left of the buttons, such as a checkbox. */
   readonly aside?: JSX.Element;
   /** False while the dialog is closed but still mounted, so its key does nothing. */
   readonly open?: boolean;
+  /** Under the sentence, for what comes and goes. Each part brings its own space above. */
+  readonly details?: () => JSX.Element;
   readonly children?: JSX.Element;
 }
 
@@ -92,6 +94,7 @@ export function DialogBody(props: DialogBodyProps) {
           </Text>
         ) : null
       }
+      {() => props.details?.()}
       {props.children ? <View class="mt-5 flex-col gap-4">{props.children}</View> : null}
       {() =>
         props.problem ? (

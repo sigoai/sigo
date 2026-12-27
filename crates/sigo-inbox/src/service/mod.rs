@@ -735,6 +735,7 @@ mod tests {
                 pinned: false,
             },
             permission: None,
+            loan: None,
         }
     }
 

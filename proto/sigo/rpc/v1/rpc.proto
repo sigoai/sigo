@@ -81,4 +81,7 @@ extend google.protobuf.MethodOptions {
   // The handler changes several things in turn and must not stop halfway: it finishes even after the
   // deadline has ended the call. Unary methods only.
   bool runs_to_completion = 50004;
+  // Only a person may call it. The Host daemon refuses a local process inside an agent's or a Bot's
+  // terminal, and one it cannot place, before it forwards the call. Only for methods of the Runtime.
+  bool person_only = 50005;
 }

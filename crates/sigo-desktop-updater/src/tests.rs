@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use sigo_environment_client::UpdateStage;
 use sigo_release::{
     DesktopMinimumVersion, MINIMUM_VERSION_SCHEMA_VERSION, NSH_DESKTOP_APP_ID,
     NSH_MACOS_ARM64_PLATFORM, NshManifest, NshPlatformAsset, ReleaseKeyPair, format_rfc3339_utc,
@@ -768,4 +769,66 @@ async fn shutdown_and_a_dropped_reply_do_not_interrupt_an_accepted_install() {
         scene.store.check_now().await,
         Err(UpdaterError::Stopped)
     ));
+}
+
+async fn stages(store: &UpdaterStore, has_window: bool) -> Vec<UpdateStage> {
+    let stages = Mutex::new(Vec::new());
+    store
+        .update_for_device(has_window, |stage| stages.lock().unwrap().push(stage))
+        .await;
+    stages.into_inner().unwrap()
+}
+
+#[tokio::test]
+async fn a_device_gets_every_stage_of_the_update_it_asked_for() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    // The person chose to be asked, and the device asks on purpose.
+    scene.store.set_auto_check_preference(false).await.unwrap();
+    assert_eq!(
+        stages(&scene.store, false).await,
+        [UpdateStage::Downloading, UpdateStage::Installing]
+    );
+    assert!(scene.quits());
+
+    let current = Scene::new(&keypair, feed_routes(&keypair, "0.1.0", b"archive"));
+    assert_eq!(stages(&current.store, false).await, [UpdateStage::UpToDate]);
+    assert!(!current.quits());
+
+    let silent = Scene::new(&keypair, Routes::new());
+    let before = silent.store.snapshot().state;
+    assert_eq!(stages(&silent.store, false).await, [UpdateStage::Failed]);
+    // Nobody at this computer asked, so nothing tells them that it failed.
+    assert_eq!(silent.store.snapshot().state, before);
+}
+
+#[tokio::test]
+async fn a_device_waits_for_a_running_check_and_then_gets_its_own() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.store.set_auto_check_preference(false).await.unwrap();
+    // This check finds the update and leaves the download to the person.
+    scene.store.check_now().await.unwrap();
+    assert_eq!(scene.store.snapshot().state, UpdateState::Checking);
+    assert_eq!(
+        stages(&scene.store, true).await,
+        [UpdateStage::Downloading, UpdateStage::Installing]
+    );
+    assert_eq!(scene.requests("/latest.json"), 2);
+}
+
+#[tokio::test]
+async fn a_device_hears_that_an_install_failed() {
+    let keypair = keypair();
+    let scene = Scene::new(&keypair, feed_routes(&keypair, "0.2.0", b"archive"));
+    scene.installer.set_test_failure(true);
+    assert_eq!(
+        stages(&scene.store, true).await,
+        [
+            UpdateStage::Downloading,
+            UpdateStage::Installing,
+            UpdateStage::Failed
+        ]
+    );
+    assert!(!scene.quits());
 }

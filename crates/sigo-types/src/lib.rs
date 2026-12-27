@@ -12,11 +12,13 @@ pub mod host_health;
 pub mod id;
 pub mod patch;
 pub mod peer;
+pub mod report_command;
 pub mod reveal;
 pub mod secret;
 pub mod space_name;
 pub mod sync;
 #[cfg(feature = "test-support")]
+#[expect(clippy::print_stderr, reason = "tests report an ignored setting")]
 pub mod test_support;
 pub mod time;
 #[cfg(feature = "serde")]

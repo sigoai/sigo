@@ -1,5 +1,6 @@
 use super::{Environment, EnvironmentDeps, EnvironmentStream, is_superseded};
 use crate::RestartRequest;
+use crate::computer_update::UpdateStage;
 use sigo_environment_store::EndedLink;
 use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts};
 use std::sync::Arc;
@@ -12,6 +13,28 @@ fn activity_code(activity: sigo_host_state::HostActivity) -> i32 {
     match activity {
         HostActivity::Idle => Wire::Idle as i32,
         HostActivity::BotTurnRunning => Wire::BotTurnRunning as i32,
+    }
+}
+
+const fn wire_stage(stage: UpdateStage) -> WireUpdateStage {
+    match stage {
+        UpdateStage::Checking => WireUpdateStage::Checking,
+        UpdateStage::Downloading => WireUpdateStage::Downloading,
+        UpdateStage::Installing => WireUpdateStage::Installing,
+        UpdateStage::UpToDate => WireUpdateStage::UpToDate,
+        UpdateStage::Failed => WireUpdateStage::Failed,
+    }
+}
+
+/// A stage from a newer app counts as not reported.
+const fn reported_stage(stage: WireUpdateStage) -> Option<UpdateStage> {
+    match stage {
+        WireUpdateStage::Unspecified => None,
+        WireUpdateStage::Checking => Some(UpdateStage::Checking),
+        WireUpdateStage::Downloading => Some(UpdateStage::Downloading),
+        WireUpdateStage::Installing => Some(UpdateStage::Installing),
+        WireUpdateStage::UpToDate => Some(UpdateStage::UpToDate),
+        WireUpdateStage::Failed => Some(UpdateStage::Failed),
     }
 }
 
@@ -50,8 +73,10 @@ use sigo_protocol::environment::v1::{
     EnvironmentMutationOutcome, EnvironmentService, EnvironmentStreamService, HelloRequest,
     HelloResponse, MutateEnvironmentRequest, MutateEnvironmentResponse, PingRequest, PingResponse,
     PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse,
+    ReportUpdateRequest, ReportUpdateResponse, RequestUpdateRequest, RequestUpdateResponse,
     StatusRequest, StatusResponse, StreamEnvironmentRequest, StreamEnvironmentResponse,
-    WatchActivityRequest, WatchActivityResponse, stream_environment_response,
+    UpdateStage as WireUpdateStage, WatchActivityRequest, WatchActivityResponse,
+    WatchUpdateRequestsRequest, WatchUpdateRequestsResponse, stream_environment_response,
 };
 use sigo_protocol::negotiate_hello;
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
@@ -59,7 +84,7 @@ use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::computer::{Action, Mutation, Outcome, handle_mutate_environment, handle_refresh_link};
-use sigo_access::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
+use sigo_access::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, TrustedRelayCtx, WorkbenchCtx};
 use sigo_explainers::sees_publications;
 
 fn mutation_response(result: Outcome) -> MutateEnvironmentResponse {
@@ -108,8 +133,12 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 } else {
                     "Update the Host daemon to negotiate with the CLI."
                 };
-                let details =
+                let mut details =
                     HashMap::from([("daemon_version".to_owned(), state.app_version.clone())]);
+                // Additive, and only for a device that `RequestUpdate` admits.
+                if caller.is_trusted() && state.allow_remote_writes && state.updates.available() {
+                    details.insert("can_update".to_owned(), "true".to_owned());
+                }
                 Err(
                     Trailer::error(StatusCode::FailedPrecondition, domain_code, message)
                         .with_details(details),
@@ -179,6 +208,74 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 },
             }
         }
+    }
+
+    async fn request_update(
+        &self,
+        caller: TrustedRelayCtx,
+        _request: RequestUpdateRequest,
+        responses: ResponseSink<RequestUpdateResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call();
+        let updates = &self.state.updates;
+        if !updates.available() {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                codes::UPDATE_UNAVAILABLE,
+                "The Sigo app is not installed on this computer.",
+            ));
+        }
+        let mut stages = updates.request();
+        loop {
+            let stage = (*stages.borrow_and_update()).unwrap_or(UpdateStage::Checking);
+            let response = RequestUpdateResponse {
+                stage: wire_stage(stage) as i32,
+            };
+            if responses.send(&response).await.is_err()
+                || matches!(stage, UpdateStage::UpToDate | UpdateStage::Failed)
+            {
+                return Ok(());
+            }
+            tokio::select! {
+                // The update goes on without the device that asked.
+                () = ctx.cancelled() => return Ok(()),
+                () = updates.next(&mut stages) => {}
+            }
+        }
+    }
+
+    async fn watch_update_requests(
+        &self,
+        caller: LocalOwnerCtx,
+        _request: WatchUpdateRequestsRequest,
+        responses: ResponseSink<WatchUpdateRequestsResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call();
+        let mut app = self.state.updates.serve();
+        loop {
+            tokio::select! {
+                () = ctx.cancelled() => return Ok(()),
+                () = app.requested() => {}
+            }
+            if responses
+                .send(&WatchUpdateRequestsResponse {})
+                .await
+                .is_err()
+            {
+                return Ok(());
+            }
+        }
+    }
+
+    fn report_update(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: ReportUpdateRequest,
+    ) -> impl Future<Output = Result<ReportUpdateResponse, Trailer>> + Send {
+        if let Some(stage) = reported_stage(request.stage()) {
+            self.state.updates.report(stage);
+        }
+        std::future::ready(Ok(ReportUpdateResponse {}))
     }
 
     /// Probes `herdr-core` on demand.

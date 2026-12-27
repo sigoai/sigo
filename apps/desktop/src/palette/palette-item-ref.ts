@@ -62,7 +62,7 @@ export function itemRefForPaletteRow(
       return { kind: "space", environmentId, coreId, spaceId: item.targetId };
     case "terminal":
     case "inbox":
-      if (item.inboxTarget?.kind === "botTask") return null;
+      if (item.inboxTarget && item.inboxTarget.kind !== "terminal") return null;
       return { kind: "terminal", environmentId, coreId, address: item.targetId };
     case "command":
       return { kind: "command", commandId: item.targetId };

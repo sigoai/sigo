@@ -3,6 +3,7 @@
 
 mod adapter;
 mod agy;
+mod attempt_rpc;
 mod chat;
 mod chats;
 mod claude;
@@ -14,6 +15,7 @@ mod fold;
 mod hooks;
 mod images;
 mod keys;
+mod lending;
 mod limits;
 mod lists;
 mod log;
@@ -26,6 +28,7 @@ mod proc_files;
 mod proto;
 mod query;
 mod reader;
+mod record;
 mod rpc;
 mod screen;
 mod service;
@@ -37,6 +40,7 @@ mod words;
 mod worker;
 
 pub use adapter::{AdapterPaths, TerminalFacts};
+pub use attempt_rpc::StatusWatch;
 pub use chats::Chats;
 pub use claude::claude_first_prompt;
 pub use constants::{
@@ -44,10 +48,12 @@ pub use constants::{
 };
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
+pub use lending::{Examined, NotLendable, PermissionMode, examine};
 pub use ports::{
     AccessPort, CallerContextPort, ChatTerminal, InboxPort, InputFailure, NativeCallerInput,
     NativeCallerPane, TerminalPort, resolve_claude_home, schema_plan,
 };
+pub use record::NoRecord;
 pub use screen::{AgentPrompt, AgentScreen, asks_silently, read_agent_screen};
 pub use service::{
     CallerContext, CallerConversation, caller_context, caller_conversation, conversation_id,

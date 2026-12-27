@@ -56,6 +56,7 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
                         | "sigo-model-access"
                         | "sigo-skills"
                         | "sigo-routines"
+                        | "sigo-tasks"
                         | "sigo-explainers"
                         | "sigo-cli"
                         | "sigo-updater"

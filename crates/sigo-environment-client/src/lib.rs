@@ -15,6 +15,7 @@ mod desktop_relay;
 mod error;
 mod files;
 mod inbox_handoff;
+mod lending;
 mod live_preview;
 mod metrics;
 mod model_access;
@@ -31,8 +32,8 @@ mod window;
 mod worktree;
 
 pub use bots::{
-    BotAvatarInfo, BotInboxChangeInfo, BotInboxEntryInfo, BotInboxInfo, BotSummaryInfo,
-    BotsStreamEvent, BotsStreamPort,
+    BotAvatarInfo, BotInboxInfo, BotSummaryInfo, BotsStreamEvent, BotsStreamPort,
+    LocalTaskInboxEntryInfo, LocalTaskWaitKind,
 };
 pub use carrier::{
     CARRIER_SERVICE_TABLE, CarrierAllowedCall, CarrierDenial, CarrierEvent, CarrierEventSink,
@@ -66,10 +67,13 @@ pub use files::{
 pub use inbox_handoff::{
     ExplainerOperationApprovalInfo, HandoffFocusTarget, InboxAgentRequestInfo, InboxCursorInfo,
     InboxDisplayEntryInfo, InboxDisplaySnapshotInfo, InboxDisplayStreamEvent, InboxEntryDetail,
-    InboxFallbackTerminalInfo, InboxHandoffInfo, InboxMarkActionKind, InboxMarkInfo,
+    InboxFallbackTerminalInfo, InboxHandoffInfo, InboxLoanInfo, InboxMarkActionKind, InboxMarkInfo,
     InboxMarkTarget, InboxPermissionOptionInfo, InboxPermissionPromptInfo, InboxSnapshotInfo,
     InboxStreamEvent, InboxStreamPort, OperationApprovalDecisionKind, OperationApprovalInfo,
     OperationApprovalStateKind,
+};
+pub use lending::{
+    CannotLendReason, LendableInfo, LendingBotInfo, PermissionMode, TerminalLoanInfo,
 };
 pub use live_preview::{LivePreviewOffer, LivePreviewRenewal, LivePreviewTerminal};
 pub use metrics::{EnvironmentClientMetrics, snapshot as environment_client_metrics_snapshot};
@@ -102,7 +106,9 @@ pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
-pub use transport::rpc::{ActivityStream, EnvironmentStream, InboxDisplayStream};
+pub use transport::rpc::{
+    ActivityStream, EnvironmentStream, InboxDisplayStream, UpdateRequestStream,
+};
 pub use transport::{
     CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
@@ -114,7 +120,7 @@ pub use types::{
     EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
     EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
     LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget, RevokedDeviceInfo,
-    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    TerminalStreamPriority, TransportTarget, UpdateStage, VersionMismatchInfo,
 };
 pub use window::{
     WindowDemand, WindowDemandWatcher, WindowForeground, WindowLifecycleState, WindowWorkGate,

@@ -3,13 +3,17 @@
 // Named `feature-*.tsx` so `gallery-coverage.test.ts` distinguishes feature surfaces from `ui/index.ts` primitives while `design:check` discovers them.
 import type { GalleryEntry } from "../gallery-types.ts";
 import { addProviderGalleryEntry } from "./feature-bots-add-provider.tsx";
+import { botAnsweringGalleryEntry } from "./feature-bots-answering.tsx";
 import { botModelSectionGalleryEntry } from "./feature-bots-bot-model.tsx";
 import { botFreshStartGalleryEntry } from "./feature-bots-fresh-start.tsx";
 import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
+import { lendingGalleryEntries } from "./lending.tsx";
 
 export const botFeatureEntries: readonly GalleryEntry[] = [
   addProviderGalleryEntry,
   modelsScreenGalleryEntry,
   botModelSectionGalleryEntry,
   botFreshStartGalleryEntry,
+  ...lendingGalleryEntries,
+  botAnsweringGalleryEntry,
 ];

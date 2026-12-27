@@ -3,7 +3,7 @@
 # Desktop · Update complete (DeskUpdateComplete)
 
 - Source: [DeskUpdateComplete.dc.html](../DeskUpdateComplete.dc.html)
-- Source hash: `sha256:222faeb1d98942b8`
+- Source hash: `sha256:0a64464666630e8e`
 - Page title: Desktop · After an update
 - Group: Desktop / Web
 - Preview size: 1440 × 900

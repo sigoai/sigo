@@ -8,7 +8,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
-use crate::{daemon, status, version};
+use crate::{attempt_report, daemon, status, version};
 
 mod dispatch;
 
@@ -83,6 +83,11 @@ enum Command {
     Agent {
         #[command(subcommand)]
         command: AgentCommand,
+    },
+    /// Report on work that Sigo gave to a coding agent.
+    Attempt {
+        #[command(subcommand)]
+        command: AttemptCommand,
     },
     /// Call a typed native procedure with JSON input on stdin.
     Api {
@@ -648,6 +653,13 @@ enum ProjectCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum AttemptCommand {
+    /// Tell Sigo that you finished the Task it gave you, or that you cannot finish it.
+    #[command(long_about = attempt_report::LONG_HELP)]
+    Report(attempt_report::ReportArgs),
+}
+
 #[derive(Serialize)]
 struct HelpRecord<'a> {
     #[serde(rename = "type")]
@@ -724,7 +736,14 @@ pub fn dispatch(
     let cmd = Cli::command().color(color);
     let matches = match cmd.try_get_matches_from(args) {
         Ok(matches) => matches,
-        Err(err) => return handle_clap_error(&err, output),
+        Err(err) => {
+            if err.use_stderr()
+                && let Some(error) = attempt_report::unreadable(args, &err)
+            {
+                return output.failure(&error);
+            }
+            return handle_clap_error(&err, output);
+        }
     };
 
     let parsed = match <Cli as clap::FromArgMatches>::from_arg_matches(&matches) {

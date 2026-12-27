@@ -40,7 +40,7 @@ pub struct HandoffStateVm {
 pub struct InboxJumpResultVm {
     /// What opened, or `None` when nothing was waiting.
     pub target: Option<InboxTargetVm>,
-    /// Pane that took focus. Empty for a Bot task.
+    /// Pane that took focus. Empty for a Local Task.
     pub pane_id: OptionalJsId<PaneId>,
     pub is_peek: bool,
 }
@@ -135,7 +135,11 @@ impl From<sigo_shell_client::inbox_actions::Jump> for InboxJumpResultVm {
         use sigo_shell_client::{InboxTarget, inbox_actions::Jump};
         match jump {
             Jump::Bot(task) => Self {
-                target: Some(InboxTarget::BotTask(task).into()),
+                target: Some(InboxTarget::BotConversation(task).into()),
+                ..Self::default()
+            },
+            Jump::LocalTask(task) => Self {
+                target: Some(InboxTarget::LocalTask(task).into()),
                 ..Self::default()
             },
             Jump::Pane(terminal, pane) => Self {

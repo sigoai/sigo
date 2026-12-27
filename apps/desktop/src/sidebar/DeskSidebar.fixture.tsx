@@ -123,8 +123,8 @@ function makeSpaces(): SidebarSpacesSliceVm {
 }
 
 const spaces = signal(makeSpaces());
-const botTask = (botId: string, taskId: string) =>
-  ({ kind: "botTask", environmentId: "env-local", botId, taskId }) as const;
+const question = (botId: string, taskId: string) =>
+  ({ kind: "botConversation", environmentId: "env-local", botId, taskId }) as const;
 const inbox = signal(
   makeFixtureSidebarInbox({
     entries: [
@@ -152,12 +152,12 @@ const inbox = signal(
       entry("left-2", 3000, { title: "SIGO-20 mobile overlays", state: "Done" }),
       entry("", 9, {
         title: "Add an index to the orders table",
-        target: botTask("bot-iris", "1"),
+        target: question("bot-iris", "1"),
         spaceName: "Iris",
       }),
       entry("", 2, {
         title: "Checkout error 8F21",
-        target: botTask("bot-sentry", "2"),
+        target: question("bot-sentry", "2"),
         spaceName: "Sentry on-call",
         state: "In progress",
       }),

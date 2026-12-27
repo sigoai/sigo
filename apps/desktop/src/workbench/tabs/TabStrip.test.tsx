@@ -159,7 +159,7 @@ test("the menu of an agent's tab has the rows of the agent, and closes it", asyn
   await app.press("id:btn-menu");
   expect(
     app.shows(
-      "Rename | Move | - | Pin | (Mark as unread) | Remind in 1 hour | - | Mute (push only) | - | Close",
+      "Rename | Move | - | Pin | (Mark as unread) | Remind in 1 hour | - | Mute (push only) | Lend to a Bot… | - | Close",
     ),
   ).toBe(true);
   await app.rightClick("id:tab-tab-2");

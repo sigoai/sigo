@@ -1,8 +1,9 @@
-import type {
-  ApprovalReview,
-  BotDecisionAnswer,
-  BotDecisionCardView,
-  ErrorDecisionPayload,
+import {
+  canRetryTurn,
+  type ApprovalReview,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type ErrorDecisionPayload,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
 import { useId } from "react";
@@ -18,10 +19,8 @@ export interface DecisionActionsProps {
   readonly onApprove: () => void;
   readonly isStale: boolean;
   readonly disabled: boolean;
-  readonly hasTerminal: boolean;
   readonly turnError: ErrorDecisionPayload | undefined;
   readonly onAnswer: ((answer: BotDecisionAnswer) => void) | undefined;
-  readonly onOpenTerminal: (() => void) | undefined;
   readonly onOpenModelSettings: (() => void) | undefined;
   readonly onOpenBotSettings: (() => void) | undefined;
   readonly onStartReply: (() => void) | undefined;
@@ -35,10 +34,8 @@ export function DecisionActions({
   onApprove,
   isStale,
   disabled,
-  hasTerminal,
   turnError,
   onAnswer,
-  onOpenTerminal,
   onOpenModelSettings,
   onOpenBotSettings,
   onStartReply,
@@ -54,16 +51,6 @@ export function DecisionActions({
       event.preventDefault();
       event.stopPropagation();
       if (event.metaKey || event.ctrlKey) onApprove();
-    }
-  }
-
-  function handleDeliveryApproveKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
-    // Decision 0050 / merge_main Guardrail: Approve merge requires explicit click or Cmd+Enter; bare Enter never approves.
-    if (event.key === "Enter") {
-      event.preventDefault();
-      if ((event.metaKey || event.ctrlKey) && !disabled) {
-        onAnswer?.({ decision: "approve_merge" });
-      }
     }
   }
 
@@ -111,20 +98,6 @@ export function DecisionActions({
                 )}
               >
                 Open Bot settings
-              </button>
-            )}
-            {hasTerminal && (
-              <button
-                type="button"
-                disabled={disabled}
-                data-slot="decision-open-terminal"
-                onClick={onOpenTerminal}
-                className={cn(
-                  BTN_BASE,
-                  "bg-transparent px-1.5 font-medium text-accent underline underline-offset-2 hover:bg-fill-hover disabled:text-fg-disabled",
-                )}
-              >
-                Open terminal
               </button>
             )}
             <button
@@ -176,7 +149,7 @@ export function DecisionActions({
                 Open model settings
               </button>
             )}
-            {(turnError.cause !== "model" || turnError.retryItemId === undefined) && (
+            {(turnError.cause !== "model" || !canRetryTurn(turnError)) && (
               <button
                 type="button"
                 disabled={disabled}
@@ -190,7 +163,7 @@ export function DecisionActions({
                 Dismiss
               </button>
             )}
-            {turnError.retryItemId !== undefined && (
+            {canRetryTurn(turnError) && (
               <button
                 type="button"
                 disabled={disabled}
@@ -206,89 +179,6 @@ export function DecisionActions({
                 Retry
               </button>
             )}
-          </>
-        )}
-
-        {card.kind === "error" && turnError === undefined && (
-          <>
-            <button
-              type="button"
-              disabled={disabled}
-              data-slot="decision-cancel-task"
-              onClick={() => onAnswer?.({ decision: "cancel_task" })}
-              className={cn(
-                BTN_BASE,
-                "bg-transparent font-medium text-danger hover:bg-fill-hover disabled:text-fg-disabled",
-              )}
-            >
-              Cancel task
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              data-slot="decision-retry-direction"
-              onClick={() =>
-                setComposeMode((mode) => (mode === "retry_direction" ? null : "retry_direction"))
-              }
-              className={cn(
-                BTN_BASE,
-                "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
-              )}
-            >
-              Try another approach…
-            </button>
-            {hasTerminal && (
-              <button
-                type="button"
-                disabled={disabled}
-                data-slot="decision-open-terminal"
-                onClick={onOpenTerminal}
-                className={cn(
-                  BTN_BASE,
-                  isStale
-                    ? "bg-fill-faint text-fg-disabled"
-                    : "bg-fill-primary text-fg-on-primary hover:opacity-90",
-                )}
-              >
-                Open terminal
-              </button>
-            )}
-          </>
-        )}
-
-        {card.kind === "delivery" && (
-          <>
-            <button
-              type="button"
-              disabled={disabled}
-              data-slot="decision-request-changes"
-              onClick={() =>
-                setComposeMode((mode) => (mode === "request_changes" ? null : "request_changes"))
-              }
-              className={cn(
-                BTN_BASE,
-                "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
-              )}
-            >
-              Request changes…
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              data-slot="decision-approve-merge"
-              aria-keyshortcuts="Meta+Enter"
-              onKeyDown={handleDeliveryApproveKeyDown}
-              onClick={() => onAnswer?.({ decision: "approve_merge" })}
-              className={cn(
-                BTN_BASE,
-                isStale
-                  ? "bg-fill-faint text-fg-disabled"
-                  : "bg-fill-primary text-fg-on-primary hover:opacity-90",
-              )}
-            >
-              <span>Approve merge</span>
-              <kbd className="ml-0.5 font-sans text-caption font-normal opacity-75">⌘⏎</kbd>
-            </button>
           </>
         )}
 

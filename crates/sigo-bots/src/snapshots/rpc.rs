@@ -5,15 +5,18 @@ use std::sync::Arc;
 
 use sigo_protocol::bots::v1::{
     BotSnapshotsService, ExportMigrationRequest, ExportMigrationResponse, GetSnapshotKeyRequest,
-    GetSnapshotKeyResponse, ImportMigrationRequest, ImportMigrationResponse,
-    PublishSnapshotsRequest, PublishSnapshotsResponse, RepointWebhookRouteTarget,
+    GetSnapshotKeyResponse, ImportMigrationRequest, ImportMigrationResponse, LocalTaskState,
+    PublishSnapshotsRequest, PublishSnapshotsResponse, RepointWebhookRouteTarget, RunningLocalTask,
+    TaskAttemptState,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer, WorkbenchCall};
 use sigo_types::error::IntoDomainError;
-use sigo_types::id::{IdError, TaskId};
+use sigo_types::id::{BotId, IdError, TaskId};
 use sigo_types::secret::SecretString;
 
+use crate::attempts::{Attempts, AttemptsError};
 use crate::bots_service::BotsServiceState;
+use crate::local_tasks::LocalTaskWork;
 use crate::presets::is_valid_runtime_target;
 
 use super::crypto::is_valid_snapshot_key;
@@ -22,6 +25,7 @@ use super::migration::{
     export_bot_migration, import_bot_migration, require_migration_available,
 };
 use super::migration_helpers::{is_valid_sha256_hex, is_valid_uuid};
+use super::moved_work::{RunningTask, WorkUnderWay};
 use super::service::BotSnapshotsServiceState;
 
 const MAX_MIGRATION_CIPHERTEXT_BYTES: usize = 16 * 1024 * 1024;
@@ -89,6 +93,31 @@ where
         let resp = import_migration(&self.state.bots, request).await?;
         self.state.publisher.schedule_publish();
         Ok(resp)
+    }
+}
+
+impl LocalTaskWork {
+    /// The Tasks of `bot` as a client sees them now.
+    pub(super) async fn under_way(&self, bot: &BotId) -> Result<WorkUnderWay, AttemptsError> {
+        let (work, bot) = (self.clone(), bot.clone());
+        let read = self.attempts.snapshot(move |_, conn| {
+            let mut under_way = WorkUnderWay::default();
+            for id in Attempts::tasks_of(conn, &bot)? {
+                let task = work.show(conn, &id)?;
+                under_way.for_owner += u32::from(task.state() == LocalTaskState::NeedsYou);
+                let unfinished =
+                    |state| matches!(state, TaskAttemptState::Queued | TaskAttemptState::Running);
+                let mut attempts = task.attempts.iter();
+                if attempts.any(|attempt| unfinished(attempt.state())) {
+                    under_way.active.push(RunningTask {
+                        task: id,
+                        title: task.title,
+                    });
+                }
+            }
+            Ok(under_way)
+        });
+        read.await
     }
 }
 
@@ -208,16 +237,17 @@ impl TryFrom<ImportMigrationRequest> for ImportMigration {
 impl From<ExportResult> for ExportMigrationResponse {
     fn from(result: ExportResult) -> Self {
         match result {
-            ExportResult::ActiveTasks {
-                tasks,
-                pending_acceptance_count,
-            } => Self {
+            ExportResult::ActiveTasks(waiting) => Self {
                 status: "active_tasks_running".to_owned(),
-                active_tasks_json: tasks
-                    .iter()
-                    .filter_map(|t| serde_json::to_string(t).ok())
+                active_tasks: waiting
+                    .active
+                    .into_iter()
+                    .map(|running| RunningLocalTask {
+                        task_id: running.task.into_inner(),
+                        title: running.title,
+                    })
                     .collect(),
-                pending_acceptance_count,
+                pending_acceptance_count: waiting.for_owner,
                 ..Self::default()
             },
             ExportResult::Ready {
