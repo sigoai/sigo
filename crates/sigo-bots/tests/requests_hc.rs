@@ -1427,10 +1427,15 @@ fn a_plain_question_that_the_bot_does_not_settle_reaches_the_owner() {
             let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
             // It says something and decides nothing.
             bench.brain_replies(&Reply::when("stopped again without a report").say("Hm."));
-            let asks = "Which plan should the page advertise?";
+            let asks = "The page is done.\n\nWhich plan should it advertise?";
             office.stops_again(asks).await;
             let shown = office.request(AgentRequestState::WaitsForOwner).await;
-            assert_eq!(shown.questions[0].text, asks);
+            // The question is the title of the card, and what the agent said can be long.
+            assert_eq!(
+                shown.questions[0].text,
+                "The agent stopped without a report. How should it go on?"
+            );
+            assert_eq!(shown.about, asks);
             assert_eq!(office.task().await.state(), LocalTaskState::NeedsYou);
             assert_eq!(office.sent().len(), 1);
             // Nobody is asked again while it waits for the owner.

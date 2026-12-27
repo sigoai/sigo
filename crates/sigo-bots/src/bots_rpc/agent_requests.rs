@@ -189,10 +189,24 @@ pub(crate) fn show_requests(
                     RequestStatus::Answered | RequestStatus::Corrected
                 ),
             correction_waiting: corrects(&request.id),
-            ..show_record(record, state)
+            ..show_record(for_reader(record, by_bot), state)
         });
     }
     Ok(shown)
+}
+
+/// What an agent said when it stopped can be long, so on the card of the owner it stands below a
+/// short question. Beside an answer of the Bot it is the question.
+fn for_reader(mut record: Record, by_bot: bool) -> Record {
+    let asked = &mut record.asked;
+    if asked.kind == AskedKind::Stopped
+        && !by_bot
+        && let Some(question) = asked.questions.first_mut()
+    {
+        let title = format!("{} How should it go on?", asked.about);
+        asked.about = std::mem::replace(&mut question.text, title);
+    }
+    record
 }
 
 /// The option that allows it this one time. Nobody approves what Sigo could not show whole.
