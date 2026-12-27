@@ -2,6 +2,7 @@ import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import { useState } from "react";
 
 import { commentAuthor, type TaskActivityRoster } from "./task-activity-people.tsx";
+import { useTaskCommentDraft, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
 import { TaskCommentField } from "./task-comment-field.tsx";
 import { TaskCommentArticle } from "./task-comment.tsx";
 
@@ -13,6 +14,8 @@ export interface TaskCommentReader {
   readonly roster: TaskActivityRoster;
   readonly isOffline: boolean;
   readonly canPost: boolean;
+  /** What this person is writing. */
+  readonly drafts: TaskCommentDraftStore;
   readonly now: number;
 }
 
@@ -26,7 +29,11 @@ export function TaskCommentThread({
   readonly reader: TaskCommentReader;
   readonly onReply: (threadId: string, markdown: string) => void;
 }) {
-  const [replying, setReplying] = useState(false);
+  const target = `thread:${thread.id}` as const;
+  const hasDraft = useTaskCommentDraft(reader.drafts, target) !== undefined;
+  const [field, setField] = useState<"closed" | "asked" | "kept">("closed");
+  // It then stays while it has the focus, also when the text is deleted or posted.
+  if (hasDraft && field === "closed") setField("kept");
   return (
     <li data-slot="task-comment-thread">
       {thread.comments.map((comment) => (
@@ -39,21 +46,24 @@ export function TaskCommentThread({
           now={reader.now}
         />
       ))}
-      {replying ? (
+      {field !== "closed" ? (
         <div className="mt-2 mb-2.5 ml-7">
           <TaskCommentField
+            drafts={reader.drafts}
+            target={target}
+            taskId={thread.taskId}
             label={REPLY_LABEL}
             submitLabel="Reply"
             canPost={reader.canPost}
             onPost={(markdown) => onReply(thread.id, markdown)}
-            autoFocus
-            onLeaveEmpty={() => setReplying(false)}
+            autoFocus={field === "asked"}
+            onLeaveEmpty={() => setField("closed")}
           />
         </div>
       ) : (
         <button
           type="button"
-          onClick={() => setReplying(true)}
+          onClick={() => setField("asked")}
           className="mt-0.5 mb-1.5 ml-5 flex h-7 cursor-pointer items-center rounded-capsule border-0 bg-transparent px-2 text-body text-fg-subtle outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           {REPLY_LABEL}

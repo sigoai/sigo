@@ -269,8 +269,12 @@ export async function createSeededSession(options: {
   await session.localReady;
 
   const originalOnRejected = session.onMutationRejected.bind(session);
+  // What the outbox keeps of a refused comment until its text is back in the field.
+  const kept = new Map<string, WorkspaceMutationRejection>();
   const patchedSession: WorkspaceSyncSession = {
     ...session,
+    listArchivedMutations: async () => [...kept.values()],
+    discardArchivedMutation: async (mutationId) => void kept.delete(mutationId),
     onMutationRejected: (listener) => {
       rejectionListeners.add(listener);
       const unsub = originalOnRejected(listener);
@@ -284,6 +288,7 @@ export async function createSeededSession(options: {
   return {
     session: patchedSession,
     emitRejection: (rejection) => {
+      if (rejection.type === POST_TASK_COMMENT_MUTATION) kept.set(rejection.mutationId, rejection);
       for (const listener of rejectionListeners) listener(rejection);
     },
   };

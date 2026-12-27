@@ -51,6 +51,9 @@ export function TaskActivityView({
         />
         <div className="mt-3">
           <TaskCommentField
+            drafts={reader.drafts}
+            target={`task:${task.id}`}
+            taskId={task.id}
             label="Add a comment"
             submitLabel="Comment"
             canPost={reader.canPost}
