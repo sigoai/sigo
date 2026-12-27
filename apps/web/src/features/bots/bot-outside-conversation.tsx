@@ -7,6 +7,7 @@ import {
 } from "@sigo/bots/contract";
 import {
   useOutsideConversation,
+  useOutsideList,
   type BotActionTarget,
   type OutsideWindow,
 } from "@sigo/bots/headless";
@@ -16,7 +17,8 @@ import { useStickToBottom } from "use-stick-to-bottom";
 import { BotAvatar, cn, Skeleton, StatusDot } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
-import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar } from "./bot-home-card.tsx";
+import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
+import type { BotMaterialsPage, BotHomeView } from "./bot-home-view.ts";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -25,6 +27,66 @@ import {
   BotSettingsSection,
   ShowAllRow,
 } from "./bot-settings-section.tsx";
+
+const EMPTY: readonly OutsideConversation[] = [];
+
+export function OutsideMaterials({
+  bot,
+  target,
+  initial,
+  offline,
+  saved,
+  page,
+  onViewChange,
+}: {
+  readonly bot: BotSummary;
+  readonly target: BotActionTarget;
+  readonly initial: readonly OutsideConversation[] | undefined;
+  readonly offline: boolean;
+  readonly saved: readonly OutsideWindow[] | undefined;
+  readonly page: BotMaterialsPage | undefined;
+  readonly onViewChange: (view: BotHomeView) => void;
+}) {
+  const conversations = useOutsideList(target, bot.id, initial ?? EMPTY, offline);
+  const back = () => onViewChange({ tab: "materials" });
+  const openList = () => onViewChange({ tab: "materials", page: { kind: "outsideList" } });
+  const all = page?.kind === "outsideList";
+  const list = (
+    <OutsideList
+      botName={bot.name}
+      conversations={conversations}
+      offline={offline}
+      all={all}
+      onShowAll={openList}
+      onOpen={(id) =>
+        onViewChange({ tab: "materials", page: { kind: "outside", id, fromList: all } })
+      }
+    />
+  );
+  if (page?.kind === "outside") {
+    const outside = conversations.find(({ id }) => id === page.id);
+    if (outside)
+      return (
+        <OutsidePage
+          key={outside.id}
+          bot={bot}
+          target={target}
+          outside={outside}
+          offline={offline}
+          saved={saved?.find(({ id }) => id === outside.id)}
+          onBack={page.fromList ? openList : back}
+        />
+      );
+  } else if (!all) return list;
+  return (
+    <>
+      <BotHomeCardBar onBack={back}>
+        <h2 className={BOT_HOME_BAR_TITLE_CLASS}>Outside conversations</h2>
+      </BotHomeCardBar>
+      <BotHomeCardBody>{list}</BotHomeCardBody>
+    </>
+  );
+}
 
 export function OutsideList({
   botName,
@@ -58,13 +120,13 @@ export function OutsideList({
           <button
             key={id}
             type="button"
-            className={cn(BOT_SETTINGS_ROW_BUTTON_CLASS, offline && "opacity-60")}
+            className={BOT_SETTINGS_ROW_BUTTON_CLASS}
             onClick={() => onOpen(id)}
           >
             <BotSettingsRowText
-              title={<bdi>{title}</bdi>}
+              title={<bdi className={cn(offline && "text-fg-muted")}>{title}</bdi>}
               sub={
-                <span className="truncate">
+                <span className="truncate text-fg-muted">
                   {ended && "Ended · "}
                   <bdi>{sourceLabel}</bdi>
                 </span>
@@ -75,7 +137,7 @@ export function OutsideList({
                 <StatusDot status="active" spin />
               </span>
             ) : (
-              <span className="flex-none text-body text-fg-subtle">
+              <span className="flex-none text-body text-fg-muted">
                 {formatBotRelativeTime(lastActivityAt, now)}
               </span>
             )}
@@ -108,10 +170,6 @@ export function OutsidePage({
   const { transcript, loading, retry, stopping, stop, freshStart, notStopped } =
     useOutsideConversation(target, bot.id, outside, offline, saved);
   const [confirming, setConfirming] = useState(false);
-  const canAct = !offline && !outside.ended;
-  const working = transcript?.activeTurn !== null;
-  const reset = transcript?.items.at(-1);
-  const justReset = reset?.kind === "system_notice" && reset.code === "context_reset";
   return (
     <>
       <BotHomeCardBar onBack={onBack}>
@@ -120,13 +178,26 @@ export function OutsidePage({
         </h2>
       </BotHomeCardBar>
       {loading ? (
-        <Skeleton className="mx-4 h-4" />
+        <div
+          aria-busy="true"
+          aria-label="Loading the conversation"
+          className="flex flex-col gap-5 px-4 pt-3"
+        >
+          {[92, 78, 64].map((width) => (
+            <Skeleton key={width} className="h-4" style={{ width: `${width}%` }} />
+          ))}
+        </div>
       ) : !transcript ? (
         <div
           role="status"
           className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center"
         >
-          This conversation did not load
+          <p className="m-0 text-body-lg font-semibold">This conversation did not load</p>
+          <p className="m-0 text-body text-fg-muted">
+            {offline
+              ? "Connect the computer to see its messages."
+              : "The computer did not reply. Try again to see the latest messages."}
+          </p>
           {!offline && (
             <button type="button" className={BOT_SETTINGS_PILL_ACTION_CLASS} onClick={retry}>
               Try again
@@ -134,76 +205,112 @@ export function OutsidePage({
           )}
         </div>
       ) : (
-        <section
-          aria-label={`Conversation in ${outside.sourceLabel}`}
-          className="flex min-h-0 flex-col"
-        >
-          <OutsideMessages bot={bot} transcript={transcript} sourceLabel={outside.sourceLabel} />
-          <footer className="mx-2 mb-2 flex items-center gap-3 rounded-card bg-fill-faint py-2.5 pr-2.5 pl-3.5 text-body text-fg-muted">
-            <div className="min-w-0 flex-1 wrap-anywhere">
-              {offline ? (
-                <>
-                  <p className="m-0 font-semibold text-fg">Computer offline</p>
-                  These are the last messages on this device. Newer ones show when the computer is
-                  back.
-                </>
-              ) : outside.ended ? (
-                <>
-                  <p className="m-0 font-semibold text-fg">This conversation has ended</p>
-                  {bot.name} no longer answers here. You can still read it.
-                </>
-              ) : notStopped ? (
-                <>
-                  <p className="m-0 font-semibold text-fg">{bot.name} was not stopped</p>
-                  Check the connection and try again.
-                </>
-              ) : (
-                <>
-                  To say something, write in <bdi>{outside.sourceLabel}</bdi>.
-                </>
-              )}
-            </div>
-            {canAct && working && (
-              <button
-                type="button"
-                className={BOT_SETTINGS_PILL_ACTION_CLASS}
-                aria-label={`Stop ${bot.name}`}
-                disabled={stopping}
-                onClick={stop}
-              >
-                Stop
-              </button>
-            )}
-            {canAct && !working && !justReset && (
-              <button
-                type="button"
-                className={BOT_SETTINGS_PILL_ACTION_CLASS}
-                aria-label="Start fresh in this conversation"
-                onClick={() => {
-                  freshStart.reset();
-                  setConfirming(true);
-                }}
-              >
-                Start fresh…
-              </button>
-            )}
-          </footer>
-          {confirming && canAct && (
-            <BotFreshStartDialog
-              botName={bot.name}
-              outside
-              freshStart={freshStart}
-              onClose={() => setConfirming(false)}
-              onDone={() => setConfirming(false)}
-            />
-          )}
-        </section>
+        <OutsideConversationView
+          bot={bot}
+          outside={outside}
+          transcript={transcript}
+          offline={offline}
+          stopping={stopping}
+          notStopped={notStopped}
+          onStop={stop}
+          onFresh={() => {
+            freshStart.reset();
+            setConfirming(true);
+          }}
+        />
+      )}
+      {confirming && !offline && !outside.ended && (
+        <BotFreshStartDialog
+          botName={bot.name}
+          outside
+          freshStart={freshStart}
+          onClose={() => setConfirming(false)}
+          onDone={() => setConfirming(false)}
+        />
       )}
     </>
   );
 }
 
-export function OutsideMessages({
+export function OutsideConversationView({
+  bot,
+  outside,
+  transcript,
+  offline,
+  stopping,
+  notStopped,
+  onStop,
+  onFresh,
+}: {
+  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  readonly outside: OutsideConversation;
+  readonly transcript: OutsideTranscript;
+  readonly offline: boolean;
+  readonly stopping: boolean;
+  readonly notStopped: boolean;
+  readonly onStop: () => void;
+  readonly onFresh: () => void;
+}) {
+  const canAct = !offline && !outside.ended;
+  const working = transcript.activeTurn !== null;
+  const reset = transcript.items.at(-1);
+  const justReset = reset?.kind === "system_notice" && reset.code === "context_reset";
+  return (
+    <section
+      aria-label={`Conversation in ${outside.sourceLabel}`}
+      className="flex min-h-0 flex-col text-fg"
+    >
+      <OutsideMessages bot={bot} transcript={transcript} sourceLabel={outside.sourceLabel} />
+      <footer className="mx-2 mb-2 flex items-center gap-3 rounded-card bg-fill-faint py-2.5 pr-2.5 pl-3.5 text-body text-fg-muted">
+        <div className="min-w-0 flex-1 wrap-anywhere">
+          {offline ? (
+            <>
+              <p className="m-0 font-semibold text-fg">Computer offline</p>
+              These are the last messages on this device. Newer ones show when the computer is back.
+            </>
+          ) : outside.ended ? (
+            <>
+              <p className="m-0 font-semibold text-fg">This conversation has ended</p>
+              {bot.name} no longer answers here. You can still read it.
+            </>
+          ) : notStopped ? (
+            <>
+              <p className="m-0 font-semibold text-fg">{bot.name} was not stopped</p>
+              Check the connection and try again.
+            </>
+          ) : (
+            <>
+              To say something, write in <bdi>{outside.sourceLabel}</bdi>.
+            </>
+          )}
+        </div>
+        {canAct && working && (
+          <button
+            type="button"
+            className={BOT_SETTINGS_PILL_ACTION_CLASS}
+            aria-label={`Stop ${bot.name}`}
+            disabled={stopping}
+            onClick={onStop}
+          >
+            Stop
+          </button>
+        )}
+        {canAct && !working && !justReset && (
+          <button
+            type="button"
+            className={BOT_SETTINGS_PILL_ACTION_CLASS}
+            aria-label="Start fresh in this conversation"
+            onClick={onFresh}
+          >
+            Start fresh…
+          </button>
+        )}
+      </footer>
+    </section>
+  );
+}
+
+function OutsideMessages({
   bot,
   transcript,
   sourceLabel,
@@ -213,7 +320,7 @@ export function OutsideMessages({
   readonly sourceLabel: string;
 }) {
   const { scrollRef, contentRef } = useStickToBottom({ initial: "instant", resize: "instant" });
-  const now = useNow();
+  const now = useNow(true, transcript.activeTurn ? "second" : "minute");
   return (
     <div ref={scrollRef} className="min-h-0 overflow-y-auto">
       <div ref={contentRef}>
@@ -263,7 +370,7 @@ export function OutsideMessages({
                   {message.text && (
                     <p
                       dir="auto"
-                      className="mt-0.25 mb-0 text-body-lg leading-6 wrap-anywhere whitespace-pre-wrap"
+                      className="mt-0.25 mb-0 text-body-lg leading-6 text-pretty wrap-anywhere whitespace-pre-wrap text-fg"
                     >
                       {message.text}
                     </p>

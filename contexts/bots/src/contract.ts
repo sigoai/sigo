@@ -191,6 +191,7 @@ export {
   botDocumentKindSchema,
   botDocumentSchema,
   botIdSchema,
+  conversationIdSchema,
   botInboxResponseSchema,
   botPresenceSnapshotPlaintextSchema,
   botPresetIdSchema,

@@ -18,6 +18,7 @@ export function BotLocalTaskCards({
   tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
   onOpenPreview,
+  onOpenOutside,
 }: {
   readonly botName: string;
   readonly tasks: Pick<
@@ -25,6 +26,7 @@ export function BotLocalTaskCards({
     "answer" | "cards" | "failed" | "hasTerminal" | "retry" | "target" | "waits"
   >;
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly onOpenPreview: (target: LivePreviewTarget) => void;
 }) {
   const [changes, setChanges] = useState<ReviewChangesRef>();
@@ -61,6 +63,7 @@ export function BotLocalTaskCards({
           <div key={card.key} data-task-id={card.task.id}>
             <LocalTaskCard
               card={card}
+              onOpenOutside={onOpenOutside}
               botName={botName}
               place={placeOf(card)}
               onAnswer={(value) => answer(card, value)}

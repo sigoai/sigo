@@ -101,8 +101,12 @@ export function InboxLocalTasks({
             setLater((keys) => [...keys.filter((key) => key !== keyOf(item)), keyOf(item)]);
             setFront(rows[0] ?? item);
           }}
-          onOpenChat={() =>
-            onOpenBot({ environmentId: item.task.environmentId, botId: item.task.botId })
+          onOpenChat={(outsideId) =>
+            onOpenBot({
+              environmentId: item.task.environmentId,
+              botId: item.task.botId,
+              ...(outsideId && { outsideId }),
+            })
           }
         />
       ))}
@@ -173,7 +177,7 @@ function DeckCard({
   readonly onReturn: () => void;
   readonly onSettled: () => void;
   readonly onLater: () => void;
-  readonly onOpenChat: () => void;
+  readonly onOpenChat: (outsideId?: string) => void;
 }) {
   const { environmentId, botId, taskId, bot, title } = task;
   const tasks = useBotLocalTasks({
@@ -265,6 +269,7 @@ function DeckCard({
               onHold();
             }}
             onOpenChanges={setChanges}
+            onOpenOutside={onOpenChat}
             onShowNewer={showNewer}
           />
         ) : settled ? null : (

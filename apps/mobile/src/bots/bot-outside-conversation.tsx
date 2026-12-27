@@ -11,6 +11,7 @@ import {
   type BotActionTarget,
   type OutsideWindow,
 } from "@sigo/bots/headless";
+import { useState } from "react";
 import { Text, Pressable, View } from "react-native";
 
 import { backItem } from "../page-header/page-header.ts";
@@ -29,6 +30,68 @@ import {
 } from "../ui/index.ts";
 import { FlashList } from "../ui/infra/flash-list/FlashList.ts";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
+import type { BotConversationActions } from "./use-bot-conversation.ts";
+
+export function useOutsidePage(
+  conv: BotConversationActions,
+  bot: BotSummary | undefined,
+  now: number,
+  initialOutside?: string,
+) {
+  const sheet = useSheet<string>();
+  const [outsideId, setOutsideId] = useState(initialOutside);
+  if (!bot) return { header: {}, page: null, open: setOutsideId };
+  const offline = conv.readOnlySource === "snapshot";
+  const conversations = conv.state.outsideConversations;
+  function openList() {
+    void sheet.present().then((outcome) => {
+      if (outcome.status === "confirmed") setOutsideId(outcome.value);
+    });
+  }
+  return {
+    open: setOutsideId,
+    header: {
+      right: [
+        {
+          kind: "menu" as const,
+          icon: "ellipsis-horizontal" as const,
+          accessibilityLabel: "More",
+          actions: [
+            {
+              title: "Outside conversations",
+              icon: "chatbubbles-outline" as const,
+              onPress: openList,
+            },
+          ],
+        },
+      ],
+    },
+    page: (
+      <>
+        <BotOutsideSheet
+          controller={sheet}
+          botName={bot.name}
+          conversations={conversations}
+          offline={offline}
+          now={now}
+        />
+        {outsideId && conv.outsideTarget && (
+          <BotOutsidePage
+            key={outsideId}
+            bot={bot}
+            target={conv.outsideTarget}
+            conversations={conversations}
+            saved={conv.savedOutside}
+            id={outsideId}
+            offline={offline}
+            now={now}
+            onBack={() => setOutsideId(undefined)}
+          />
+        )}
+      </>
+    ),
+  };
+}
 
 interface OutsideListProps {
   readonly botName: string;
@@ -77,10 +140,13 @@ export function BotOutsideList({
             key={id}
             accessibilityRole="button"
             onPress={() => onOpen(id)}
-            className={`flex-row items-center gap-3 px-4 py-3 ${index > 0 ? "border-t border-line-hair" : ""} ${offline ? "opacity-60" : ""}`}
+            className={`flex-row items-center gap-3 px-4 py-3 ${index > 0 ? "border-t border-line-hair" : ""}`}
           >
             <View className="min-w-0 flex-1">
-              <Text className="text-body text-fg" numberOfLines={1}>
+              <Text
+                className={offline ? "text-body text-fg-muted" : "text-body text-fg"}
+                numberOfLines={1}
+              >
                 {title}
               </Text>
               <Text className="text-label text-fg-muted" numberOfLines={1}>

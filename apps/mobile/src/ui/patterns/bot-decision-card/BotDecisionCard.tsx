@@ -17,9 +17,11 @@ import { Icon } from "../../primitives/icon/Icon.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 import { BotDecisionCardFooter, type ComposeMode } from "./BotDecisionCardActions.tsx";
 import { DecisionCardBody } from "./BotDecisionCardDetails.tsx";
+import { DecisionOrigin } from "./DecisionOrigin.tsx";
 
 export interface BotDecisionCardProps {
   readonly card: BotDecisionCardView;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   /** Current device label used to distinguish local settlement vs `"Approved on <Device>"`. */
   readonly currentDeviceLabel?: string | undefined;
   /** Relative time label (e.g. `"waiting 1 min"`, `"2 min ago"`). */
@@ -70,7 +72,11 @@ function kindMetaOf(
   }
   switch (card.kind) {
     case "question":
-      return { label: "Question", icon: "help-circle-outline", tone: "attention" };
+      return {
+        label: card.payload.proposal ? "Proposed Task" : "Question",
+        icon: "help-circle-outline",
+        tone: card.payload.proposal ? "muted" : "attention",
+      };
     case "guardrail":
       return { label: "Guardrail · needs approval", icon: "shield-outline", tone: "attention" };
     case "delivery":
@@ -90,6 +96,7 @@ function kindMetaOf(
 
 export function BotDecisionCard({
   card,
+  onOpenOutside,
   currentDeviceLabel,
   timeLabel,
   pending = false,
@@ -104,7 +111,15 @@ export function BotDecisionCard({
   const colors = useThemeColors();
   const [composeMode, setComposeMode] = useState<ComposeMode>(null);
   const [draft, setDraft] = useState("");
-  const { review, cause, showFullText } = useApprovalReview(card, botName);
+  const { review, cause, showFullText, fullTextOpened } = useApprovalReview(card, botName);
+  const proposal = card.kind === "question" && card.payload.proposal;
+  const origin = (
+    <DecisionOrigin
+      origin={card.origin}
+      onOpenOutside={onOpenOutside}
+      testID={`${testID}-origin`}
+    />
+  );
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -138,9 +153,12 @@ export function BotDecisionCard({
           size={15}
           color={visualState === "resolved" ? colors.statusDone : colors.fgSubtle}
         />
-        <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-          {line}
-        </Text>
+        <View className="min-w-0 flex-1 gap-1">
+          <Text numberOfLines={1} className="text-body text-fg-muted">
+            {line}
+          </Text>
+          {origin}
+        </View>
         {timeLabel !== undefined && (
           <Text className="text-caption text-fg-subtle">{timeLabel}</Text>
         )}
@@ -218,6 +236,7 @@ export function BotDecisionCard({
         {card.payload.title}
       </Text>
 
+      {origin}
       {isStale && (
         <View
           testID={`${testID}-stale`}
@@ -235,6 +254,7 @@ export function BotDecisionCard({
         review={review}
         cause={cause}
         onShowFullText={showFullText}
+        fullTextOpened={fullTextOpened}
         isStale={isStale}
         disabled={disabled}
         settingContent={settingContent}
@@ -243,21 +263,23 @@ export function BotDecisionCard({
         testID={testID}
       />
 
-      <BotDecisionCardFooter
-        card={card}
-        review={review}
-        turnError={turnError}
-        disabled={disabled}
-        composeMode={composeMode}
-        setComposeMode={setComposeMode}
-        draft={draft}
-        setDraft={setDraft}
-        submitCompose={() => void submitCompose()}
-        onAnswer={onAnswer}
-        onOpenModelSettings={onOpenModelSettings}
-        onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
-        testID={testID}
-      />
+      {!proposal && (
+        <BotDecisionCardFooter
+          card={card}
+          review={review}
+          turnError={turnError}
+          disabled={disabled}
+          composeMode={composeMode}
+          setComposeMode={setComposeMode}
+          draft={draft}
+          setDraft={setDraft}
+          submitCompose={() => void submitCompose()}
+          onAnswer={onAnswer}
+          onOpenModelSettings={onOpenModelSettings}
+          onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
+          testID={testID}
+        />
+      )}
     </View>
   );
 }

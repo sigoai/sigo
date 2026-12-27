@@ -18,6 +18,7 @@ import { Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ApprovalText } from "../bot-decision-card/ApprovalText.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import { useAfter } from "../chat-thread/useAfter.ts";
 import { RequestOptions } from "../request-card/RequestOptions.tsx";
 import { NEW_CARD_MS } from "../request-card/useChatAnswer.ts";
@@ -39,12 +40,20 @@ import {
 
 export interface AgentRequestCardProps {
   readonly request: AgentRequestView;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (reply: AgentRequestReply) => void;
 }
 
 /** What an agent of a Bot asks its owner, because the Bot did not answer it (rules A19 and A24). */
-export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardProps) {
+export function AgentRequestCard({
+  request,
+  origin,
+  onOpenOutside,
+  place,
+  onAnswer,
+}: AgentRequestCardProps) {
   const colors = useThemeColors();
   const { ask, state, waiting, taskTitle, about, guardrail } = request;
   const questions = ask.kind === "questions" ? ask.questions : [];
@@ -103,6 +112,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
           <Text className="-mb-2 mt-3 text-body text-fg-muted">{steps}</Text>
         ))}
       <CardTitle>{title}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {explanation && <CardText>{explanation}</CardText>}
       {about !== "" && step === 0 && <CardText>{about}</CardText>}
       {question?.several && !line && <CardText>You can choose more than one.</CardText>}

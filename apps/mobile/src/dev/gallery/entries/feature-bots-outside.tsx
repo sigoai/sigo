@@ -1,6 +1,7 @@
 import type { OutsideConversation, OutsideTranscript } from "@sigo/bots/contract";
 import { View } from "react-native";
 
+import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
 import { BotOutsideConversation, BotOutsideList } from "../../../bots/bot-outside-conversation.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -28,7 +29,14 @@ const conversations: readonly OutsideConversation[] = [
     sourceLabel: "Checkout beta (Telegram)",
     lastActivityAt: FIXED_NOW - 18000 * minute,
   },
-].map((row, index) => ({ ...row, id: String(index), ended: index === 3, working: index === 0 }));
+].map((row, index) => ({
+  title: row.title,
+  sourceLabel: row.sourceLabel,
+  lastActivityAt: row.lastActivityAt,
+  id: String(index),
+  ended: index === 3,
+  working: index === 0,
+}));
 const outside = {
   id: "0",
   title: "The payout export times out",
@@ -111,6 +119,29 @@ const transcript: OutsideTranscript = {
 };
 
 export const outsideGalleryEntries: readonly GalleryEntry[] = [
+  {
+    component: "BotOwnerMessage",
+    states: [
+      {
+        label: "state=viaTelegram",
+        render: () => (
+          <BotOwnerMessage
+            item={{
+              id: "owner",
+              kind: "user_message",
+              botId: "iris",
+              conversationId: "iris",
+              turnId: "owner",
+              seq: 1,
+              createdAt: FIXED_NOW,
+              text: "Now make the checkout page open faster.",
+              source: { kind: "chat_account", label: "Telegram" },
+            }}
+          />
+        ),
+      },
+    ],
+  },
   {
     component: "BotOutsideList",
     states: ["outside", "outsideOffline", "outsideEmpty"].map((state) => ({

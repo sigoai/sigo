@@ -17,6 +17,9 @@ Mobile-enlarged Decision card for Bot conversations. What a Local Task asks has 
 
 ## Variants
 
+- A question with a proposal shows the proposed Task, its description, checklist and two actions. Start waits for Show full text when a field exceeds 600 characters or 12 lines (decision 0219). Don't start is available immediately.
+- The origin adds the full speaker and source beneath the title, including on settled cards. Pressing it opens that conversation.
+
 - `question`: prompt text, 44pt full-width option buttons (`fill-key`), and inline free-text reply fallback.
 - `guardrail`: rule explanation, one labelled monospace block for each value that the approval uses (`"Pending action"` from an older Host daemon). A value over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `"Show full text"` was pressed. Blocks use `surface-terminal`, with `Approve` and `Decline with note…` buttons.
 - `error` of a turn: what happened, the last output of the model or the interrupted message, and `Retry` / `Open model settings` / `Dismiss` (decision 0122).

@@ -15,6 +15,7 @@ export type BotConnectorsRequest = (typeof BOT_CONNECTORS_REQUESTS)[number];
 /** What the link to a Bot page asks for, until it was done once. */
 export interface BotHomeRequest {
   readonly connectors: BotConnectorsRequest | undefined;
+  readonly outside?: string | undefined;
   readonly onTaken: () => void;
 }
 

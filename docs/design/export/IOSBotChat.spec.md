@@ -38,9 +38,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=waits | ios | partial | 0 |
 | platform=android, state=waits | android | partial | 0 |
 | platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure / answers | android | not-started | 0 |
-| platform=ios, state=proposal / outside / outsideEmpty / outsideOffline | ios | not-started | 0 |
+| platform=ios, state=proposal / outside / outsideEmpty / outsideOffline | ios | partial | 0 |
 | platform=ios, state=viaTelegram | ios | partial | 0 |
-| platform=android, state=proposal / outside / outsideEmpty / outsideOffline | android | not-started | 0 |
+| platform=android, state=proposal / outside / outsideEmpty / outsideOffline | android | partial | 0 |
 | platform=android, state=viaTelegram | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):

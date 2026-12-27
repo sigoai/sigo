@@ -48,16 +48,16 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=waits, width=wide | desktop | partial | 0 |
 | platform=web, panel=closed, state=waits, width=wide | web | partial | 0 |
 | platform=web, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | web | not-started | 0 |
-| platform=desktop, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=outside / oneOutside, state=offline, width=wide, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=oneOutside, state=guardrail, width=narrow, fresh=none | desktop | not-started | 0 |
-| platform=desktop, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | desktop | not-started | 0 |
+| platform=desktop, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=outside / oneOutside, state=offline, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=oneOutside, state=guardrail, width=narrow, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=proposal, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=viaTelegram, width=wide, fresh=none | desktop | partial | 0 |
-| platform=web, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=outside / oneOutside, state=offline, width=wide, fresh=none | web | not-started | 0 |
-| platform=web, panel=oneOutside, state=guardrail, width=narrow, fresh=none | web | not-started | 0 |
-| platform=web, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | web | not-started | 0 |
+| platform=web, panel=materials / materialsEmpty / outside / oneOutside / oneOutsideWorking / oneOutsideEnded, state=guardrail, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=outside / oneOutside, state=offline, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=oneOutside, state=guardrail, width=narrow, fresh=none | web | partial | 0 |
+| platform=web, panel=oneOutside, state=guardrail, width=wide, fresh=confirm / unconfirmed | web | partial | 0 |
 | platform=web, panel=closed, state=proposal, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=closed, state=viaTelegram, width=wide, fresh=none | web | partial | 0 |
 

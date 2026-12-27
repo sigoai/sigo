@@ -150,3 +150,44 @@ export function BotHomeSkeleton() {
     </div>
   );
 }
+
+export function BotDeleteDialog({
+  botName,
+  open,
+  deleting,
+  onOpenChange,
+  onDelete,
+}: {
+  readonly botName: string;
+  readonly open: boolean;
+  readonly deleting: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onDelete: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete {botName}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This permanently removes {botName}, its conversation history, SOUL.md, and MEMORY.md
+            from this computer.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={deleting}
+            onClick={() => {
+              onOpenChange(false);
+              onDelete();
+            }}
+          >
+            Delete Bot
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

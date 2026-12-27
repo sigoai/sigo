@@ -1,5 +1,7 @@
 import {
   isTurnErrorCard,
+  formatApprovalCut,
+  type ApprovalReviewField,
   type ApprovalCause,
   type ApprovalReview,
   type BotDecisionAnswer,
@@ -7,9 +9,10 @@ import {
 } from "@sigo/bots/contract";
 import type * as React from "react";
 
-import { ApprovalText } from "./approval-text.tsx";
+import { ApprovalText, ShowFullTextButton } from "./approval-text.tsx";
 import { QuestionOptions } from "./bot-decision-card-question.tsx";
 import { TurnErrorBody } from "./bot-decision-card-shared.tsx";
+import { Button } from "./button.tsx";
 import { cn } from "./lib/utils.ts";
 
 export interface DecisionBodyProps {
@@ -19,6 +22,7 @@ export interface DecisionBodyProps {
   /** Only on a guardrail card. */
   readonly cause: ApprovalCause | undefined;
   readonly onShowFullText: () => void;
+  readonly fullTextOpened: boolean;
   readonly isStale: boolean;
   readonly disabled: boolean;
   readonly botName: string | undefined;
@@ -32,6 +36,7 @@ export function DecisionBody({
   review,
   cause,
   onShowFullText,
+  fullTextOpened,
   isStale,
   disabled,
   botName,
@@ -40,6 +45,65 @@ export function DecisionBody({
 }: DecisionBodyProps) {
   const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
 
+  if (card.kind === "question" && card.payload.proposal && review) {
+    const [description, ...checks] = review.fields;
+    return (
+      <>
+        {description && <ProposalText field={description} />}
+        <div className="flex flex-col gap-1.5">
+          <h4 className="m-0 text-body font-medium text-fg-muted">It is done when</h4>
+          <ul className="m-0 list-disc space-y-1 pl-5">
+            {checks.map((field) => (
+              <li key={field.label}>
+                <ProposalText field={field} />
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="m-0 text-label text-fg-muted">
+          {botName ?? "The Bot"} wrote this from what was said there. Start gives it to an agent, as
+          if you had asked.
+        </p>
+        {review.state === "closed" && (
+          <>
+            <ShowFullTextButton onClick={onShowFullText} />
+            <p className="m-0 text-label text-fg-muted">{review.reason}</p>
+          </>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {card.payload.options.map((option) => {
+            const start = option.key === "start";
+            function answer() {
+              onAnswer?.({
+                kind: "option",
+                optionKey: option.key,
+                label: option.label,
+                ...(start && fullTextOpened && { fullTextOpened: true }),
+              });
+            }
+            return (
+              <Button
+                key={option.key}
+                type="button"
+                variant={start ? "primary" : "secondary"}
+                disabled={disabled || (start && review.state !== "ready")}
+                onClick={answer}
+                onKeyDown={(event) => {
+                  if (start && event.key === "Enter") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (event.metaKey || event.ctrlKey) answer();
+                  }
+                }}
+              >
+                {option.label}
+              </Button>
+            );
+          })}
+        </div>
+      </>
+    );
+  }
   return (
     <>
       {card.kind === "question" && (
@@ -90,5 +154,18 @@ export function DecisionBody({
         </>
       )}
     </>
+  );
+}
+
+function ProposalText({ field }: { readonly field: ApprovalReviewField }) {
+  return (
+    <p dir="auto" className="m-0 text-body-lg wrap-anywhere whitespace-pre-wrap text-fg">
+      {field.text}
+      {field.hidden > 0 && (
+        <strong className="block pt-1 text-label font-semibold">
+          {formatApprovalCut(field.hidden)}
+        </strong>
+      )}
+    </p>
   );
 }

@@ -31,9 +31,10 @@ function BotRoutePage() {
         botId={botId}
         request={{
           connectors: search.connectors,
+          outside: search.outside,
           onTaken: () =>
             void navigate({
-              search: ({ connectors: _shown, ...rest }) => rest,
+              search: ({ connectors: _shown, outside: _outside, ...rest }) => rest,
               state: true,
               replace: true,
             }),

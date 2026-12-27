@@ -23,9 +23,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | desktop | not-started | 0 |
-| platform=ios, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | ios | not-started | 0 |
-| platform=android, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | android | not-started | 0 |
+| platform=desk, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | desktop | partial | 0 |
+| platform=ios, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | ios | partial | 0 |
+| platform=android, state=idle / asked / working / stopped / notStopped / fresh / forgotten / ended / offline / loading / loadingLong / failed | android | partial | 0 |
 
 State screenshots (run `pnpm design:render OutsideConversation` into `docs/design/export/OutsideConversation/`, 2×, not committed):
 

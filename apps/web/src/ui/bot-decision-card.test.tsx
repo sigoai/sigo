@@ -36,6 +36,61 @@ const longGuardrail: BotDecisionCardView = {
 };
 
 describe("BotDecisionCard", () => {
+  test("a proposal explains its origin and waits for full text before Start", () => {
+    const onAnswer = vi.fn();
+    const onOpenOutside = vi.fn();
+    const card: BotDecisionCardView = {
+      id: "card_1",
+      botId: "iris",
+      conversationId: "iris",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      kind: "question",
+      origin: {
+        conversationId: "group_1",
+        title: "Payout export",
+        speaker: "Mei",
+        sourceLabel: "#eng (Telegram)",
+      },
+      payload: {
+        title: "Speed up the payout export",
+        prompt: "Proposed Task",
+        answerableOn: "trusted_device",
+        allowFreeText: false,
+        options: [
+          { key: "start", label: "Start" },
+          { key: "decline", label: "Don't start" },
+        ],
+        proposal: {
+          description: "Export in parts",
+          checklist: ["Keep the same totals", "x".repeat(601)],
+        },
+      },
+    };
+    render(<BotDecisionCard card={card} onAnswer={onAnswer} onOpenOutside={onOpenOutside} />);
+    fireEvent.click(screen.getByRole("button", { name: "Asked by Mei in #eng (Telegram)" }));
+    expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group_1");
+    expect(screen.getByText("Proposed Task")).toBeVisible();
+    expect(screen.getByText("It is done when")).toBeVisible();
+    expect(screen.getByText("Keep the same totals")).toBeVisible();
+    const start = screen.getByRole("button", { name: "Start" });
+    expect(start).toBeDisabled();
+    expect(screen.getByText("Cut here. 1 more character")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Show full text" }));
+    expect(start).toBeEnabled();
+    fireEvent.keyDown(start, { key: "Enter" });
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(start);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      kind: "option",
+      optionKey: "start",
+      label: "Start",
+      fullTextOpened: true,
+    });
+  });
+
   test("a Guardrail caused by text from outside says so in plain words and leads to Bot settings", () => {
     const onOpenBotSettings = vi.fn();
     const outside: BotDecisionCardView = {

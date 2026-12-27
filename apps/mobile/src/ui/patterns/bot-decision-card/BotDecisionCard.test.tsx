@@ -208,6 +208,58 @@ describe("BotDecisionCard (mobile)", () => {
 });
 
 describe("BotDecisionCard typed answers", () => {
+  it("shows the proposer, opens the thread, and checks the whole proposal before it starts", () => {
+    const root = createRoot();
+    const onAnswer = vi.fn(async () => true);
+    const onOpenOutside = vi.fn();
+    const card: BotDecisionCardView = {
+      id: "card_1",
+      botId: "iris",
+      conversationId: "iris",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      kind: "question",
+      origin: {
+        conversationId: "group_1",
+        title: "Export",
+        speaker: "Mei",
+        sourceLabel: "#eng (Telegram)",
+      },
+      payload: {
+        title: "Speed up the export",
+        prompt: "Proposed Task",
+        answerableOn: "trusted_device",
+        allowFreeText: false,
+        options: [
+          { key: "start", label: "Start" },
+          { key: "decline", label: "Don't start" },
+        ],
+        proposal: { description: "x".repeat(601), checklist: ["Keep the same totals"] },
+      },
+    };
+    act(() =>
+      root.render(
+        <BotDecisionCard card={card} onAnswer={onAnswer} onOpenOutside={onOpenOutside} />,
+      ),
+    );
+    const id = `bot-decision-card-${card.id}`;
+    act(() => byTestId(root, `${id}-origin`).props.onPress());
+    expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group_1");
+    expect(byTestId(root, `${id}-option-start`).props.disabled).toBe(true);
+    act(() => byTestId(root, `${id}-show-full-text`).props.onPress());
+    expect(byTestId(root, `${id}-option-start`).props.disabled).toBe(false);
+    act(() => byTestId(root, `${id}-option-start`).props.onPress());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
+      kind: "option",
+      optionKey: "start",
+      label: "Start",
+      fullTextOpened: true,
+    });
+    act(() => root.unmount());
+  });
+
   it("gives the text back when it was not delivered and clears it when it was", async () => {
     const onAnswer = vi.fn(async () => false);
     const root = createRoot();

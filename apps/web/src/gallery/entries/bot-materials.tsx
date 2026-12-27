@@ -1,6 +1,5 @@
 import type { BotDocument, BotSummary, LocalTaskHome } from "@sigo/bots/contract";
 import type { SkillDetail } from "@sigo/skills/contract";
-import type { ReactNode } from "react";
 
 import { BotDocumentView } from "../../features/bots/bot-document-view.tsx";
 import { BotHomeCardBody } from "../../features/bots/bot-home-card.tsx";
@@ -14,6 +13,8 @@ import { SkillImportForm } from "../../features/skills/skill-import-form.tsx";
 import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { conversations } from "./bot-outside-fixtures.ts";
+import { OutsideGallery, RailCard } from "./bot-outside.tsx";
 
 // DeskBotMaterials (decisions 0142, 0203): what the tabs of Bot home show, and the pages over Materials, at the size of
 // the card. The title row with the tabs is part of the Bot page, which the browser tests cover.
@@ -23,39 +24,6 @@ const NOW = GALLERY_NOW.getTime();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const conversations = [
-  {
-    title: "The payout export times out",
-    sourceLabel: "#eng (Telegram)",
-    lastActivityAt: NOW - 13 * MIN,
-  },
-  {
-    title: "Which test covers the Safari button?",
-    sourceLabel: "Payments (Telegram)",
-    lastActivityAt: NOW - 26 * MIN,
-  },
-  {
-    title: "Who looks at the checkout changes this week?",
-    sourceLabel: "#eng (Telegram)",
-    lastActivityAt: NOW - 2 * HOUR,
-  },
-  {
-    title: "Why did some receipts arrive twice after the change?",
-    sourceLabel: "Payments (Telegram)",
-    lastActivityAt: NOW - DAY,
-  },
-  {
-    title: "Release notes for 0.2.0",
-    sourceLabel: "#eng (Telegram)",
-    lastActivityAt: NOW - 7 * DAY,
-  },
-  {
-    title: "Can we still support Safari 15?",
-    sourceLabel: "Checkout beta (Telegram)",
-    lastActivityAt: NOW - 16 * DAY,
-  },
-].map((item, i) => ({ ...item, id: String(i), working: i === 0, ended: i === 5 }));
-
 const IRIS: BotSummary = {
   id: "bot_iris",
   ownerConversationId: "bot_iris",
@@ -240,16 +208,6 @@ const importMarkdown = (withName: boolean) =>
   `---\n${withName ? "name: team-lint\n" : ""}description: Run the team lint rules\n---\n\n${TEAM_LINT_BODY}`;
 
 /** The card of Bot home, at the board's 332px. */
-function RailCard({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="flex h-225 w-87 flex-none">
-      <div className="bot-page">
-        <div className="bot-page-card bot-page-home w-83">{children}</div>
-      </div>
-    </div>
-  );
-}
-
 function SkillCard({ detail }: { readonly detail: SkillDetail }) {
   return (
     <RailCard>
@@ -393,23 +351,7 @@ function BotMaterialsGallery() {
         </RailCard>
       </GalleryState>
 
-      <GalleryState title="Outside conversations" code="view=outside|outsideOffline">
-        {[false, true].map((offline) => (
-          <RailCard key={String(offline)}>
-            <BotHomeCardBody>
-              <OutsideList
-                botName="Iris"
-                conversations={conversations}
-                offline={offline}
-                all
-                onShowAll={noop}
-                onOpen={noop}
-              />
-            </BotHomeCardBody>
-          </RailCard>
-        ))}
-      </GalleryState>
-
+      <OutsideGallery bot={IRIS} />
       <GalleryState title="Rules and Memory" code="view=rules|memory">
         <RailCard>
           <BotDocumentView

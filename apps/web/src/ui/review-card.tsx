@@ -34,6 +34,7 @@ import {
   SettledLineButton,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "./decision-origin.tsx";
 import { cn } from "./lib/utils.ts";
 import { ReviewChecklist } from "./review-checklist.tsx";
 import { ReviewResultLine } from "./review-result-line.tsx";
@@ -41,6 +42,8 @@ import { ReviewResultLine } from "./review-result-line.tsx";
 export interface ReviewCardProps {
   readonly review: ReviewView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: ReviewAnswer) => void;
   /** Opens the whole diff, which `ReviewChanges` shows. */
@@ -60,6 +63,8 @@ const ROW_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-line-foc
 export function ReviewCard({
   review,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   onOpenChanges,
@@ -110,6 +115,7 @@ export function ReviewCard({
         waiting={review.waiting}
       />
       <CardTitle>{taskTitle}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       <h4 className={cn(LABEL, "mt-1.5 mb-0.5")}>What the agent says</h4>
       <CardText raw>{review.agentSummary}</CardText>
 
