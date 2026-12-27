@@ -7,7 +7,8 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { signInAs, startAccountWebHost, startLocalService } from "./account-fixture.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";

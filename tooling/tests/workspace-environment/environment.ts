@@ -8,7 +8,7 @@ import { ensureProtoGenerated } from "../../dev/src/host-daemon-supervisor.ts";
 import { startViteDev } from "../../dev/src/vite-dev.ts";
 import { repositoryRoot } from "../../dev/src/workspace-sources.ts";
 import { BUILD_COMMAND } from "../../harness/artifacts.ts";
-import { startAccountWebHost } from "../account-fixture.ts";
+import { startAccountWebHost } from "../account-web-host.ts";
 import { freePort, startGitHubFront } from "../github-front.ts";
 import {
   prepareWorkspaceData,

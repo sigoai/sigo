@@ -8,7 +8,8 @@ import {
 
 import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
-import { routeGitHub, startAccountWebHost, startLocalSelfHost } from "./account-fixture.ts";
+import { routeGitHub, startLocalSelfHost } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 
 test.describe.configure({ timeout: 90_000 });
 test.use({ deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } });
