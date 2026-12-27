@@ -496,6 +496,18 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     }
   });
 
+  it("says that a sign-in to a connector was lost when its answer opened Sigo", () => {
+    const { renderer } = renderShell({
+      destination: { kind: "lost_connector_sign_in" },
+      fromLink: true,
+    });
+    expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(
+      "The sign-in was not finished",
+      expect.stringContaining("Reconnect"),
+    );
+    act(() => renderer.unmount());
+  });
+
   it("keeps the invitation open when signing out to use another account fails", async () => {
     // Signed in, the shell reopens a remembered invitation at once and would hide a sheet that closed too early.
     mocks.signedIn = false;

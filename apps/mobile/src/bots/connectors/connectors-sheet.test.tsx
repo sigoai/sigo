@@ -369,6 +369,49 @@ it("changes the level at the tap, and goes back when it is not saved", async () 
   expect(byId("connector-level-read").props.accessibilityState.checked).toBe(true);
 });
 
+const offline = () => new DaemonRpcError(StatusCode.UNAVAILABLE, "", "Offline");
+
+it("says what was asked for when Undo of a turned off connection fails", async () => {
+  await open();
+  await press("connector-conn_lin");
+  await press("connector-turn-off");
+  await see("Linear is off for Iris.");
+  calls.mockImplementation((method, input) => {
+    if (method === "SetConnectionGrant") throw offline();
+    return answer(method, input);
+  });
+  await press("connectors-undo");
+  await see("Not turned on. MacBook Pro did not reply.");
+  expect(words()).not.toContain("Not turned off.");
+});
+
+it("takes a change as done when only its reply got lost", async () => {
+  await open();
+  calls.mockImplementation((method, input) => {
+    const reply = answer(method, input);
+    if (method === "SetConnectionGrant") throw offline();
+    return reply;
+  });
+  await press("connector-conn_lin");
+  await press("connector-turn-off");
+  await see("Linear is off for Iris.");
+  expect(words()).not.toContain("did not reply");
+});
+
+it("says that a change is not confirmed when the list cannot be read either", async () => {
+  await open();
+  await press("connector-conn_gh");
+  calls.mockImplementation(() => {
+    throw offline();
+  });
+  await press("connector-level-read");
+  await see(
+    "MacBook Pro did not reply, so the change may have been saved. Before it, Iris could read and write.",
+  );
+  expect(words()).toContain("Not confirmed.");
+  expect(byId("connector-level-write").props.accessibilityState.checked).toBe(true);
+});
+
 it("turns a connection off without a question and gives back its level", async () => {
   await open();
   await press("connector-conn_lin");
@@ -503,6 +546,28 @@ it("shows what a server changed and allows exactly that; it has no Read only", a
   expect(sent("ApproveMcpDrift")).toEqual([
     { connectionId: "conn_wiki", expectedManifestHash: "b".repeat(64) },
   ]);
+});
+
+it("says on the page of the tools when the server was not turned off", async () => {
+  computer.connections.push(
+    connection("conn_wiki", "mcp", "", {
+      kind: "owner_added",
+      displayName: "Acme wiki",
+      serverUrl: "https://wiki.acme.example/mcp",
+      status: "changed",
+    }),
+  );
+  computer.grants.push({ botId: IRIS, connectionId: "conn_wiki", level: "write", updatedAt: 1 });
+  await open();
+  await press("connector-action-conn_wiki");
+  await see("Allow the change");
+  calls.mockImplementation((method, input) => {
+    if (method === "SetConnectionGrant") throw offline();
+    return answer(method, input);
+  });
+  await press("connector-turn-off");
+  await see("Not turned off. MacBook Pro did not reply.");
+  expect(words()).toContain("Allow the change");
 });
 
 it("shows the rows of an offline computer, and changes none", async () => {

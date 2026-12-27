@@ -23,6 +23,7 @@ import {
   SheetPage,
   type ConnectorsPlace,
 } from "./sheet-parts.tsx";
+import type { UnsavedChange } from "./use-connectors-flow.ts";
 
 /** Why nothing can be changed now. */
 export type ConnectorsUnreachable = "computer_offline" | "no_connection";
@@ -37,7 +38,7 @@ export interface ConnectorListProps {
   /** Rows that are being turned on. */
   readonly turningOn?: ReadonlySet<string> | undefined;
   /** The row that could not be turned on, or off again with `Undo`. */
-  readonly notSaved?: string | undefined;
+  readonly notSaved?: UnsavedChange | undefined;
   readonly onOpen: (row: BotConnectionRow) => void;
   readonly onTurnOn: (row: BotConnectionRow) => void;
   readonly onReconnect: (row: BotConnectionRow) => void;
@@ -92,11 +93,7 @@ export function ConnectorList({
         last={index === all.length - 1}
         phoneOffline={unreachable === "no_connection"}
         busy={turningOn.has(id)}
-        problem={
-          notSaved === id
-            ? `Not turned ${row.level === "off" ? "on" : "off"}. ${atStart(computerName)} did not reply.`
-            : undefined
-        }
+        problem={notSaved?.id === id ? unsavedText(notSaved, computerName) : undefined}
         onOpen={() => onOpen(row)}
         onAction={() => {
           if (row.level === "off") onTurnOn(row);
@@ -123,6 +120,14 @@ export function ConnectorList({
       )}
     </SheetPage>
   );
+}
+
+/** Says what was asked for: the row shows what it was before. */
+export function unsavedText({ level, unsure }: UnsavedChange, computerName: string): string {
+  const change = `turned ${level === "off" ? "off" : "on"}`;
+  return unsure
+    ? `${atStart(computerName)} did not reply. It may be ${change} already.`
+    : `Not ${change}. ${atStart(computerName)} did not reply.`;
 }
 
 function leadOf(

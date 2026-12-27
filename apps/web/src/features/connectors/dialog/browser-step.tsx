@@ -129,6 +129,8 @@ function endedBecause(problem: SignInProblem, name: string, place: ConnectorPlac
     case "needsToken":
       return problem.text;
     case "offline":
+      if (problem.unsure)
+        return `${place.host ? "Sigo on this computer" : atStart(place.computerName)} did not reply, so the sign-in may have been saved. Look at Connectors before you try again.`;
       return place.host
         ? "Sigo on this computer did not answer, so the sign-in was not saved. Nothing was changed."
         : `${atStart(place.computerName)} could not be reached to save the sign-in. Nothing was changed. Wake it, then try again.`;

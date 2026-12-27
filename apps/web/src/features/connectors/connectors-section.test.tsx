@@ -181,6 +181,26 @@ test("a change that the computer refuses is taken back and says so on its row", 
   expect(screen.getByRole("group", { name: "GitHub, zio-314, Connected" })).toBeVisible();
 });
 
+test("a change without a reply is done when the list shows it, and not confirmed without a list", async () => {
+  open();
+  await userEvent.click(await screen.findByRole("button", { name: /^What Iris may do/ }));
+  calls.mockImplementation((method, input) => {
+    const reply = answer(method, input);
+    if (method === "SetConnectionGrant") throw new Error("lost");
+    return reply;
+  });
+  await userEvent.click(screen.getByRole("menuitem", { name: /^Turn off/ }));
+  await waitFor(() => expect(callsOf("ListConnectors").length).toBeGreaterThan(2));
+  expect(screen.getByRole("group", { name: "GitHub, zio-314, Off" })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  calls.mockImplementation(() => {
+    throw new Error("lost");
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Undo GitHub" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Not confirmed: MacBook Pro/);
+});
+
 test("another account of the computer is turned on without a sign-in and takes the place of the first", async () => {
   open();
   await userEvent.click(await screen.findByRole("button", { name: "Add a connector" }));

@@ -174,7 +174,9 @@ const listStates: readonly GalleryState[] = [
       notice="Iris uses GitHub as zio-314, only acme-app, now."
     />
   )),
-  state("turnOnFailed", () => <List notSaved={NOTION_OFF.connection.id} />),
+  state("turnOnFailed", () => (
+    <List notSaved={{ id: NOTION_OFF.connection.id, level: "write", unsure: false }} />
+  )),
   state("turnedOff", () => (
     <List
       rows={[GITHUB, SENTRY, NARROW_OFF, { ...LINEAR, level: "off" }, NOTION_OFF]}
@@ -215,7 +217,9 @@ const connectionStates: readonly GalleryState[] = [
   state("manage", () => <Connection />),
   state("manageReadOnly", () => <Connection level="read" />),
   state("manageExpired", () => <Connection row={EXPIRED} />),
-  state("notSaved", () => <Connection notSaved />),
+  state("notSaved", () => (
+    <Connection notSaved={{ id: GITHUB.connection.id, level: "read", unsure: false }} />
+  )),
 ];
 
 const tool = (name: string, patch: Partial<McpFrozenTool>): McpFrozenTool => ({
@@ -377,6 +381,7 @@ const card = (
       timeLabel="2m"
       state={cardState}
       onStart={noop}
+      onUseToken={noop}
       onReopen={noop}
       onCancel={noop}
       onNotNow={noop}
@@ -392,6 +397,11 @@ export const connectorCardGalleryEntry: GalleryEntry = {
     card("kind=reconnect state=notSignedIn", RECONNECT, {
       kind: "open",
       problem: "Not signed in. Nothing was changed.",
+    }),
+    card("kind=reconnect state=needsToken", RECONNECT, {
+      kind: "open",
+      problem: "This server takes a token.",
+      withToken: true,
     }),
     card("kind=connect state=open", CONNECT),
     card("kind=turnOn state=open", TURN_ON),

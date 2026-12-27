@@ -28,6 +28,7 @@ export * from "./catalog-list.ts";
 export * from "./connection-list.ts";
 export * from "./device-sign-in.ts";
 export * from "./disconnect.ts";
+export { ChangeUnconfirmed, completeSignIn } from "./lost-replies.ts";
 export * from "./queries.ts";
 export * from "./server-review.ts";
 export * from "./server-tools.ts";

@@ -1,5 +1,5 @@
 import type { BotDecisionCardView, ConnectorDecisionPayload } from "@sigo/bots/contract";
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const phone = vi.hoisted(() => ({
   openAuthSession: vi.fn<(url: string, returnTo: string) => Promise<unknown>>(),
+  online: true,
   /** The sheet stays open. */
   present: vi.fn(() => new Promise<void>(() => undefined)),
 }));
@@ -29,6 +30,7 @@ vi.mock("expo-web-browser", () => ({
   openAuthSessionAsync: phone.openAuthSession,
   dismissAuthSession: vi.fn(),
 }));
+vi.mock("../../app-signals.ts", () => ({ useNetworkReconnect: () => ({ online: phone.online }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
 vi.mock("../../ui/primitives/button/Button.tsx", () => ({ Button: "Button" }));
 vi.mock("../../ui/primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
@@ -127,6 +129,7 @@ function Conversation({ payload, live }: { payload: ConnectorDecisionPayload; li
     environmentId: "env",
     bot: { id: "bot_iris", name: "Iris" },
     computerName: "MacBook Pro",
+    online: live,
     live,
   });
   const card = {
@@ -151,6 +154,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  phone.online = true;
   calls.mockImplementation(answer);
   phone.openAuthSession.mockResolvedValue({ type: "cancel" });
 });
@@ -238,7 +242,7 @@ it("says that nothing was changed when the sign-in did not work", async () => {
   expect(onNotNow).toHaveBeenCalledOnce();
 });
 
-it("says that the computer did not answer when it went away during the sign-in", async () => {
+it("does not know whether a sign-in was saved when every reply got lost", async () => {
   phone.openAuthSession.mockResolvedValue({
     type: "success",
     url: `sigo://oauth/callback#code=one-time&state=${STATE}`,
@@ -250,8 +254,47 @@ it("says that the computer did not answer when it went away during the sign-in",
   });
   await open(RECONNECT);
   await press("start");
-  await see("MacBook Pro did not answer. Nothing was changed.");
-  expect(words()).not.toContain("Not signed in. Nothing was changed.");
+  await see("MacBook Pro did not answer, so it may be done already. You can try again.");
+  expect(sent("CompleteConnectorOAuth")).toHaveLength(3);
+});
+
+it("takes a token where the server has no page to sign in on", async () => {
+  const wiki = {
+    ...connection("conn_wiki", "mcp", ""),
+    kind: "owner_added",
+    displayName: "Acme wiki",
+    serverUrl: "https://wiki.acme.example/mcp",
+  };
+  calls.mockImplementation((method) => {
+    if (method === "ListConnectors")
+      return { environmentId: "env", catalog: [], connections: [wiki], grants: [] };
+    if (method === "AddMcpServer")
+      throw new DaemonRpcError(
+        StatusCode.FAILED_PRECONDITION,
+        DOMAIN_CODES.TOKEN_REQUIRED,
+        "This server takes a token.",
+      );
+    return answer(method);
+  });
+  await open({ ...RECONNECT, connectorId: "mcp", service: "Acme wiki", connectionId: "conn_wiki" });
+  await press("start");
+  await see("This server takes a token.");
+  expect(words()).not.toContain("Try again");
+  await press("use-token");
+  const [sheet] = root.container.queryAll((node) => node.type === "ConnectorsSheet");
+  expect(sheet?.props.start).toMatchObject({ name: "token", row: { name: "Acme wiki" } });
+  expect(phone.present).toHaveBeenCalledOnce();
+});
+
+it("tells the sheet that the computer or the phone is offline", async () => {
+  const unreachable = () =>
+    root.container.queryAll((node) => node.type === "ConnectorsSheet")[0]?.props.unreachable;
+  await open(RECONNECT, false);
+  expect(unreachable()).toBe("computer_offline");
+  await act(async () => root.unmount());
+  phone.online = false;
+  await open(RECONNECT);
+  expect(unreachable()).toBe("no_connection");
 });
 
 it("opens the code of GitHub over the conversation", async () => {

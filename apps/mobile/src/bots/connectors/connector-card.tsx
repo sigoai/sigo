@@ -16,7 +16,13 @@ import { HOW_TO_ADD, type ConnectorsPlace } from "./sheet-parts.tsx";
 
 /** How far this phone is with what the card asks for. */
 export type ConnectorCardState =
-  | { readonly kind: "open"; readonly busy?: boolean; readonly problem?: string | undefined }
+  | {
+      readonly kind: "open";
+      readonly busy?: boolean;
+      readonly problem?: string | undefined;
+      /** The page of the service was no way in, and a token is one. */
+      readonly withToken?: boolean;
+    }
   /** The page of the service is open. */
   | { readonly kind: "signingIn"; readonly starting: boolean }
   /** It worked, and the computer has not settled the card yet. */
@@ -31,6 +37,7 @@ export interface ConnectorCardProps {
   readonly disabled?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onStart: () => void;
+  readonly onUseToken: () => void;
   readonly onReopen: () => void;
   readonly onCancel: () => void;
   readonly onNotNow: () => void;
@@ -50,6 +57,7 @@ export function ConnectorCard({
   disabled = false,
   testID = "connector-card",
   onStart,
+  onUseToken,
   onReopen,
   onCancel,
   onNotNow,
@@ -92,10 +100,10 @@ export function ConnectorCard({
               variant="primary"
               disabled={disabled}
               loading={state.busy}
-              testID={`${testID}-start`}
-              onPress={onStart}
+              testID={`${testID}-${state.withToken ? "use-token" : "start"}`}
+              onPress={state.withToken ? onUseToken : onStart}
             >
-              {problem === undefined ? action : "Try again"}
+              {state.withToken ? "Paste a token" : problem === undefined ? action : "Try again"}
             </Button>
           )
         )}

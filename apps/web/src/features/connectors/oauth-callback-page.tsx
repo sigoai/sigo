@@ -131,7 +131,7 @@ function FinishHere({
     let left = false;
     const { signIn, complete } = returned;
     void complete().then(
-      ({ connection }) => {
+      (connection) => {
         if (left) return;
         toast.success(signedInText(connection));
         void navigate(startOf(signIn));

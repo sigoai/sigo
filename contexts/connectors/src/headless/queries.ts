@@ -16,14 +16,14 @@ import {
   disconnectConnector,
   listConnectors,
   refreshMcpServer,
-  setConnectionGrant,
   type AddMcpServerRequest,
   type ApproveMcpDriftRequest,
   type ConnectConnectorTokenRequest,
   type ListConnectorsResponse,
   type SetConnectionGrantRequest,
 } from "../client.ts";
-import { withGrant } from "./connection-list.ts";
+import { openGrantChange } from "./grant-changes.ts";
+import { saveGrant } from "./lost-replies.ts";
 
 function connectorsListKey(key: string) {
   return queryKeys.environment(key, "connectors", "list");
@@ -62,7 +62,8 @@ export interface BotConnectors {
   readonly refresh: () => Promise<unknown>;
   readonly connectToken: Mutation<typeof connectConnectorToken, ConnectConnectorTokenRequest>;
   readonly disconnect: Mutation<typeof disconnectConnector, string>;
-  readonly setGrant: Mutation<typeof setConnectionGrant, Omit<SetConnectionGrantRequest, "botId">>;
+  /** Fails with `ChangeUnconfirmed` when nobody knows whether the computer kept it. */
+  readonly setGrant: Mutation<typeof saveGrant, Omit<SetConnectionGrantRequest, "botId">>;
   readonly addMcp: Mutation<typeof addMcpServer, Omit<AddMcpServerRequest, "botId">>;
   readonly refreshMcp: Mutation<typeof refreshMcpServer, string>;
   readonly approveDrift: Mutation<typeof approveMcpDrift, ApproveMcpDriftRequest>;
@@ -102,23 +103,18 @@ export function useBotConnectors(
     ...policy,
     mutationFn(input: Omit<SetConnectionGrantRequest, "botId">) {
       if (botId === undefined) throw new Error("A grant belongs to a Bot.");
-      return setConnectionGrant(rpc, { ...input, botId });
+      return saveGrant(rpc, { ...input, botId });
     },
     // The row answers at once; the read that follows says what the computer kept.
     async onMutate({ connectionId, level }) {
       await queryClient.cancelQueries({ queryKey: connectorsListKey(key) });
-      const before = queryClient.getQueryData<ListConnectorsResponse>(connectorsListKey(key));
-      if (before && botId !== undefined)
-        queryClient.setQueryData(
-          connectorsListKey(key),
-          withGrant(before, botId, connectionId, level),
-        );
-      return before;
+      if (botId === undefined) return undefined;
+      return openGrantChange(queryClient, connectorsListKey(key), { botId, connectionId, level });
     },
-    onError(_error, _input, before) {
-      if (before) queryClient.setQueryData(connectorsListKey(key), before);
+    onSettled(_answer, error, _input, close) {
+      // While another change is open, a read would put its row back.
+      return !close || close(error === null) ? invalidate() : undefined;
     },
-    onSettled: invalidate,
   });
 
   const addMcp = useMutation({

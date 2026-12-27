@@ -176,6 +176,7 @@ export function initialMobileNavigation(
       stack: [terminalEntry(undefined, destination.link, false, undefined, undefined)],
     };
   }
+  if (destination?.kind === "lost_connector_sign_in") return { tab: "bots", stack: [] };
   const root = { tab: "inbox", stack: [] } as const;
   return destination?.kind === "explainer" ? openMobileExplainer(root, destination.target) : root;
 }
