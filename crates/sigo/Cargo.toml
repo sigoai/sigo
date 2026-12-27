@@ -60,6 +60,7 @@ sigo-types = { workspace = true, features = ["test-support"] }
 flate2.workspace = true
 prost.workspace = true
 sigo-bots.workspace = true
+sigo-connectors = { workspace = true, features = ["test-support"] }
 sigo-platform = { workspace = true, features = ["process", "test-support"] }
 sigo-tasks.workspace = true
 tar.workspace = true

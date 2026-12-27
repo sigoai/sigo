@@ -93,37 +93,18 @@ export const scheduleTriggerSchema: z.ZodType<ScheduleTrigger> = z
     }
   });
 
-export type ConditionSource =
-  | {
-      readonly sourceKind: "repository";
-      readonly repoPath: string;
-      readonly metric: RepositoryConditionMetric;
-    }
-  | {
-      readonly sourceKind: "connector";
-      readonly connectionId: string;
-      readonly toolName: string;
-      readonly args: Record<string, unknown>;
-      readonly metric: string;
-    };
+/** What a Condition watches: a repository and nothing else (ADR-0110). */
+export interface ConditionSource {
+  readonly sourceKind: "repository";
+  readonly repoPath: string;
+  readonly metric: RepositoryConditionMetric;
+}
 
-export const conditionSourceSchema: z.ZodType<ConditionSource> = z.discriminatedUnion(
-  "sourceKind",
-  [
-    z.object({
-      sourceKind: z.literal("repository"),
-      repoPath: z.string().trim().min(1).max(4096),
-      metric: repositoryConditionMetricSchema,
-    }),
-    z.object({
-      sourceKind: z.literal("connector"),
-      connectionId: z.string().trim().min(1).max(128),
-      toolName: z.string().trim().min(1).max(128),
-      args: z.record(z.string(), z.unknown()),
-      metric: z.string().trim().min(1).max(120),
-    }),
-  ],
-);
+export const conditionSourceSchema: z.ZodType<ConditionSource> = z.object({
+  sourceKind: z.literal("repository"),
+  repoPath: z.string().trim().min(1).max(4096),
+  metric: repositoryConditionMetricSchema,
+});
 
 export interface ConditionTrigger {
   readonly kind: "condition";

@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:f1b9e38b64735ee8`
+- Source hash: `sha256:d5ae34449e2cccee`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000

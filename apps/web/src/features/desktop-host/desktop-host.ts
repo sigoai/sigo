@@ -102,6 +102,8 @@ export interface DesktopHost {
   reportRightPanel(input: DesktopBridgeReportRightPanelInput): void;
   /** The person asked for the panel beside the page of a tab. */
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  /** The system browser came back from the sign-in to a connector. */
+  onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
@@ -336,6 +338,9 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     onToggleRightPanel(listener) {
       return client.onToggleRightPanel(listener);
+    },
+    onConnectorSignInReturned(listener) {
+      return client.onConnectorSignInReturned(listener);
     },
     onSyncPreferences(listener) {
       return client.onSyncPreferences(listener);

@@ -14,6 +14,7 @@ pub trait SurfacePort: Send + Sync {
     fn deliver(&self, frame: String);
     fn picture_page(&self);
     fn zoom(&self, level: PageZoomLevel);
+    fn open_settings(&self, section: String);
 }
 
 pub struct Outcome {
@@ -80,6 +81,7 @@ impl WebSurface {
                         Effect::Deliver(frame) => port.deliver(frame),
                         Effect::PicturePage => port.picture_page(),
                         Effect::Zoom(level) => port.zoom(level),
+                        Effect::OpenSettings(section) => port.open_settings(section),
                         Effect::SaveAppearance => {
                             let path = data_dir.clone();
                             let latest = tx.subscribe();
@@ -270,6 +272,7 @@ mod tests {
         fn deliver(&self, _: String) {}
         fn picture_page(&self) {}
         fn zoom(&self, _: PageZoomLevel) {}
+        fn open_settings(&self, _: String) {}
     }
 
     #[tokio::test]

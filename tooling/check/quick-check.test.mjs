@@ -160,6 +160,7 @@ test("quick check step list names real root and package scripts once", () => {
     [
       "proto:gen",
       "tokens:check",
+      "connectors:check",
       "design:check",
       "email:check",
       "static:build",

@@ -31,6 +31,8 @@ impl ToolEffect {
         }
     }
 
+    /// An effect without a variant here, such as a connector's `secret_read`, counts as the
+    /// strongest: the connector policy asks for it, and a crash never runs it a second time.
     pub fn from_str_lossy(raw: &str) -> Self {
         match raw {
             "read" => Self::Read,

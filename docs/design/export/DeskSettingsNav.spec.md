@@ -3,7 +3,7 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:0f18aea655fc5f36`
+- Source hash: `sha256:014ff2ed511429dc`
 - Page title: Settings sidebar
 - Group: Shared components
 - Preview size: 152 × 494
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `page` | enum | general / appearance / keyboard / models / account | "general" |
+| `page` | enum | general / appearance / keyboard / models / connectors / account | "general" |
 | `signedIn` | boolean | true / false | true |
 | `platform` | enum | desktop / web | "desktop" |
 | `computerNotice` | data | — | — |
@@ -28,6 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | page=general / appearance / keyboard / models / account, platform=desktop, signedIn=true | desktop | partial | 0 |
 | page=account, platform=desktop, signedIn=false | desktop | partial | 0 |
 | page=appearance / keyboard / models / account, platform=web, signedIn=true | web | partial | 0 |
+| page=connectors, platform=desktop, signedIn=true | desktop | partial | 0 |
+| page=connectors, platform=web, signedIn=true | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/export/DeskSettingsNav/`, 2×, not committed):
 
@@ -53,6 +55,10 @@ State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/ex
 | page=models, signedIn=true, platform=web | light | `DeskSettingsNav/page-models__signedIn-true__platform-web.light.png` |
 | page=account, signedIn=true, platform=web | dark | `DeskSettingsNav/page-account__signedIn-true__platform-web.dark.png` |
 | page=account, signedIn=true, platform=web | light | `DeskSettingsNav/page-account__signedIn-true__platform-web.light.png` |
+| page=connectors, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-connectors__signedIn-true__platform-desktop.dark.png` |
+| page=connectors, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-connectors__signedIn-true__platform-desktop.light.png` |
+| page=connectors, signedIn=true, platform=web | dark | `DeskSettingsNav/page-connectors__signedIn-true__platform-web.dark.png` |
+| page=connectors, signedIn=true, platform=web | light | `DeskSettingsNav/page-connectors__signedIn-true__platform-web.light.png` |
 
 ## Shared components
 
@@ -97,4 +103,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z”
 - “Models”
 - “M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2”
+- “Connectors”
+- “M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4”
 - “Sign in”

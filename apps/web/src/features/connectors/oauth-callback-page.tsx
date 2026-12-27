@@ -1,171 +1,192 @@
-import { completeConnectorOAuth, parseOAuthCallbackFragment } from "@sigo/connectors/client";
+import { requestSignIn } from "@sigo/connectors/headless";
+import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-import { Button } from "../../ui/index.ts";
-import { takeHashFragment } from "../account/page-location.ts";
-import { environmentClient } from "../environment/environment-api.ts";
-import { savePendingConnectorOAuthResult, takePendingConnectorOAuth } from "./connectors-api.ts";
+import { Button, toast } from "../../ui/index.ts";
+import { closeOwnTab, takeHashFragment } from "../account/page-location.ts";
+import { selectedService } from "../account/service-choice.ts";
+import { botLink } from "../bots/bot-links.ts";
+import { resolveEnvironmentSession } from "../environment/environment-context.ts";
+import {
+  leaveForSignIn,
+  offerSignInAnswer,
+  signedInText,
+  signInReturnAddress,
+  signInProblem,
+  takeReturnedSignIn,
+  type ConnectorSignIn,
+} from "./connector-sign-in.ts";
 
-type CallbackResolution =
-  | {
-      readonly kind: "error";
-      readonly message: string;
-      readonly returnPath: string;
-    }
-  | {
-      readonly kind: "handoff_remote";
-      readonly environmentId: string;
-      readonly code: string;
-      readonly state: string;
-      readonly returnPath: string;
-    }
-  | {
-      readonly kind: "complete_local";
-      readonly environmentId: string;
-      readonly code: string;
-      readonly state: string;
-      readonly returnPath: string;
-    };
-
-function resolveInitialOAuthCallback(localEnvironmentId: string | undefined): CallbackResolution {
-  const rawHash = takeHashFragment();
-  const fragment = parseOAuthCallbackFragment(rawHash);
-  const pending = takePendingConnectorOAuth();
-  const returnPath = pending?.returnPath ?? "/";
-
-  if (!fragment) {
-    return { kind: "error", message: "Missing OAuth callback parameters.", returnPath };
-  }
-  if (fragment.error) {
-    return {
-      kind: "error",
-      message: fragment.errorDescription ?? `Authorization failed: ${fragment.error}`,
-      returnPath,
-    };
-  }
-  if (!fragment.code || !fragment.state) {
-    return { kind: "error", message: "Incomplete OAuth callback parameters.", returnPath };
-  }
-
-  const environmentId = pending?.environmentId ?? localEnvironmentId;
-  if (!environmentId) {
-    return {
-      kind: "error",
-      message: "Could not determine target computer for this authorization.",
-      returnPath,
-    };
-  }
-  if (pending && pending.state !== fragment.state) {
-    return {
-      kind: "error",
-      message: "OAuth state mismatch. Please restart authorization from your Bot.",
-      returnPath,
-    };
-  }
-
-  if (!localEnvironmentId || localEnvironmentId !== environmentId) {
-    return {
-      kind: "handoff_remote",
-      environmentId,
-      code: fragment.code,
-      state: fragment.state,
-      returnPath,
-    };
-  }
-
-  return {
-    kind: "complete_local",
+function signInClient({ service, environmentId }: ConnectorSignIn) {
+  const session = resolveEnvironmentSession({
+    service: selectedService({ service }),
     environmentId,
-    code: fragment.code,
-    state: fragment.state,
-    returnPath,
-  };
+  });
+  if (!session) throw new Error("No Service reaches this computer.");
+  return session.client.rpc;
 }
 
+/** Where the sign-in was started from. */
+function startOf({ environmentId, botId, service }: ConnectorSignIn) {
+  return botId === undefined
+    ? ({ to: "/", search: { service, settings: "connectors" }, replace: true } as const)
+    : { ...botLink(environmentId, botId), search: { service }, replace: true };
+}
+
+/** Completes the sign-in once, however often the page asks. */
+function completeOnce(returned: NonNullable<ReturnType<typeof takeReturnedSignIn>>) {
+  let result: ReturnType<typeof returned.complete> | undefined;
+  return () => (result ??= returned.complete(signInClient(returned.signIn)));
+}
+
+/** A waiting tab answers at once; one that the browser has put to sleep needs a moment. */
+const HAND_OVER_MS = 3_000;
+
 /**
- * Stateless OAuth callback landing view (`/oauth/callback`, ADR-0030).
- * Receives `#code=...&state=...` bounced from `apps/relay`'s zero-persistence `/oauth/callback`,
- * strips the fragment via `page-location.ts`, and completes PKCE token exchange with Host daemon.
+ * Where the browser comes back to after the sign-in to a connector (`/oauth/callback`, ADR-0110).
+ * The account service puts the answer into the fragment. The tab that started the sign-in waits for
+ * it and gets it from here; where the browser had only one tab, this page ends the sign-in itself.
  */
-export function OAuthCallbackPage({
-  localEnvironmentId,
+export function OAuthCallbackPage() {
+  const [answer] = useState(() => {
+    const fragment = takeHashFragment();
+    const taken = takeReturnedSignIn(fragment);
+    return { fragment, returned: taken && { signIn: taken.signIn, complete: completeOnce(taken) } };
+  });
+  return answer.returned ? (
+    <FinishHere returned={answer.returned} />
+  ) : (
+    <HandOver fragment={answer.fragment} />
+  );
+}
+
+function HandOver({ fragment }: { readonly fragment: string }) {
+  const navigate = useNavigate();
+  const [state, setState] = useState<"offering" | "taken" | "alone">("offering");
+  useEffect(() => {
+    const stop = offerSignInAnswer(fragment, () => {
+      setState("taken");
+      closeOwnTab();
+    });
+    const timer = setTimeout(
+      () => setState((now) => (now === "offering" ? "alone" : now)),
+      HAND_OVER_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [fragment]);
+
+  if (state === "offering")
+    return <CallbackMessage title="Going back to Sigo" text="This takes a moment." />;
+  if (state === "taken")
+    return (
+      <CallbackMessage
+        title="Go back to Sigo"
+        text="The sign-in goes on in the tab where you started it. You can close this one."
+      />
+    );
+  return (
+    <CallbackMessage
+      title="This sign-in has ended"
+      text="No tab of Sigo waits for it any more. Nothing was changed. Connect again from the settings of your Bot."
+    >
+      <Button
+        type="button"
+        variant="primary"
+        onClick={() => void navigate({ to: "/", replace: true })}
+      >
+        Back to Sigo
+      </Button>
+    </CallbackMessage>
+  );
+}
+
+function FinishHere({
+  returned,
 }: {
-  readonly localEnvironmentId: string | undefined;
+  readonly returned: {
+    readonly signIn: ConnectorSignIn;
+    readonly complete: ReturnType<typeof completeOnce>;
+  };
 }) {
   const navigate = useNavigate();
-  const [resolution] = useState<CallbackResolution>(() =>
-    resolveInitialOAuthCallback(localEnvironmentId),
-  );
-  const [asyncStatus, setAsyncStatus] = useState<{
-    readonly status: "completing" | "done" | "error";
-    readonly message: string;
-  }>(() =>
-    resolution.kind === "error"
-      ? { status: "error", message: resolution.message }
-      : { status: "completing", message: "Completing service authorization…" },
-  );
+  const [problem, setProblem] = useState<string>();
+  const again = useMutation({
+    async mutationFn(signIn: ConnectorSignIn) {
+      const requested = await requestSignIn(
+        signInClient(signIn),
+        signIn,
+        signInReturnAddress(false),
+      );
+      if (requested.kind === "page") leaveForSignIn(signIn, requested.page);
+      else void navigate(startOf(signIn));
+    },
+    onError: (error) => setProblem(signInProblem(error)),
+  });
 
   useEffect(() => {
-    if (resolution.kind === "error") return;
-
-    if (resolution.kind === "handoff_remote") {
-      savePendingConnectorOAuthResult({
-        environmentId: resolution.environmentId,
-        state: resolution.state,
-        code: resolution.code,
-      });
-      void navigate({ to: resolution.returnPath, replace: true });
-      return;
-    }
-
-    const client = environmentClient({ via: "local", environmentId: resolution.environmentId });
-    const controller = new AbortController();
-
-    void completeConnectorOAuth(
-      client.rpc,
-      { code: resolution.code, state: resolution.state },
-      controller.signal,
-    )
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setAsyncStatus({
-          status: "done",
-          message: `Connected ${res.connection.displayName}. Returning to Sigo…`,
-        });
-        void navigate({ to: resolution.returnPath, replace: true });
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setAsyncStatus({
-          status: "error",
-          message: "Could not complete token exchange with this computer.",
-        });
-      });
-
+    let left = false;
+    const { signIn, complete } = returned;
+    void complete().then(
+      (connection) => {
+        if (left) return;
+        toast.success(signedInText(connection));
+        void navigate(startOf(signIn));
+      },
+      (error: unknown) => {
+        if (!left) setProblem(signInProblem(error));
+      },
+    );
     return () => {
-      controller.abort();
+      left = true;
     };
-  }, [navigate, resolution]);
+  }, [navigate, returned]);
 
+  const { signIn } = returned;
+  if (problem === undefined) {
+    return <CallbackMessage title={`Connecting ${signIn.name}`} text="This takes a moment." />;
+  }
+  return (
+    <CallbackMessage title={`${signIn.name} is not connected`} text={problem} alert>
+      <Button
+        type="button"
+        variant="primary"
+        disabled={again.isPending}
+        onClick={() => again.mutate(signIn)}
+      >
+        Try again
+      </Button>
+      <Button type="button" variant="ghost" onClick={() => void navigate(startOf(signIn))}>
+        {signIn.botId === undefined ? "Back to Settings" : "Back to the Bot"}
+      </Button>
+    </CallbackMessage>
+  );
+}
+
+function CallbackMessage({
+  title,
+  text,
+  alert = false,
+  children,
+}: {
+  readonly title: string;
+  readonly text: string;
+  readonly alert?: boolean;
+  readonly children?: ReactNode;
+}) {
   return (
     <main
-      aria-label="Service authorization"
+      aria-label="Connector sign-in"
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-surface-ground p-6 text-center"
     >
-      <h1 className="m-0 text-title font-semibold text-fg">
-        {asyncStatus.status === "error" ? "Authorization failed" : "Connected services"}
-      </h1>
-      <p className="m-0 max-w-120 text-body text-fg-muted">{asyncStatus.message}</p>
-      {asyncStatus.status === "error" && (
-        <Button
-          type="button"
-          variant="primary"
-          onClick={() => void navigate({ to: resolution.returnPath, replace: true })}
-        >
-          Return to Sigo
-        </Button>
-      )}
+      <h1 className="m-0 text-title font-semibold text-fg">{title}</h1>
+      <p role={alert ? "alert" : "status"} className="m-0 max-w-120 text-body text-fg-muted">
+        {text}
+      </p>
+      {children && <div className="flex flex-wrap justify-center gap-2">{children}</div>}
     </main>
   );
 }

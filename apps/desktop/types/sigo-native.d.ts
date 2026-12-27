@@ -719,6 +719,40 @@ export interface ConnectModelCredentialVm {
 
 export type ConnectionLabel = "disconnected" | "connecting" | "handshaking" | "connected" | "reconnecting" | "failed";
 
+export type ConnectionLevel = "read" | "write";
+
+export type ConnectionState = "connected" | "expired" | "unreviewed" | "changed";
+
+/** A Bot that uses a sign-in. */
+export interface ConnectionUseVm {
+  botId: string;
+  level: ConnectionLevel;
+}
+
+/** One sign-in of a computer. */
+export interface ConnectionVm {
+  id: string;
+  /** The service, or the name of a server that was added by URL. */
+  name: string;
+  mark?: string | null;
+  /** Whose account it is, or the host of an added server. */
+  account: string;
+  /** When it was signed in to. Set when only that tells it from another sign-in of the account. */
+  since?: number | null;
+  state: ConnectionState;
+  /** The page of the service where the owner chooses what it shares, such as repositories. */
+  accessUrl?: string | null;
+  addedByUrl: boolean;
+  /** Something is there to sign in with: this version lists the service, or it has an address. */
+  canSignIn: boolean;
+  uses: (ConnectionUseVm)[];
+}
+
+/** The sign-ins of a computer, in the order that Settings lists them. */
+export interface ConnectorsVm {
+  connections: (ConnectionVm)[];
+}
+
 export type ControlLabel = "Unmounted" | "Mounting" | "Observing" | "Taking" | "Controlled";
 
 /** One connection log entry. `scope`, `stage`, `code` and `outcome` stay wire tokens; the labels people read belong to the view. */
@@ -810,6 +844,11 @@ export interface DialogVisibility {
 }
 
 export type DirectoryStatus = "fresh" | "syncing" | "stale";
+
+export interface DisconnectConnectorVm {
+  /** Set when the service may still take the old sign-in. */
+  manualRevocation?: ManualRevocationVm | null;
+}
 
 export interface DisconnectModelCredentialVm {
   deleted: boolean;
@@ -1407,6 +1446,11 @@ export interface MachineFoldVm {
 }
 
 export type MachineStatus = "disconnected" | "online" | "ready" | "live" | "connected" | "connecting" | "reconnecting" | "unreachable" | "offline" | "unknown" | "identity_mismatch";
+
+export interface ManualRevocationVm {
+  message: string;
+  url?: string | null;
+}
 
 export interface MenuDecorationVm {
   hasIcon?: boolean;
@@ -2742,7 +2786,7 @@ export interface WebSurfaceSnapshot {
   peekTabId: string;
   peekRoute: string;
   peekTitle: string;
-  /** The page in front is a dialog over the whole window (New Bot), so the stage keeps showing what was open before: the page at `behind_route`, or the terminals when that is empty. */
+  /** The page in front is a dialog over the whole window (such as New Bot), so the stage keeps showing what was open before: the page at `behind_route`, or the terminals when that is empty. */
   dialog: boolean;
   behindRoute: string;
   theme: PreferredScheme;
@@ -3023,6 +3067,17 @@ export interface SigoComputersModule {
 
 /** Native multi-computer bridge exposed to TSX via `import { SigoComputers } from "sigo-native"`. */
 export declare const SigoComputers: SigoComputersModule;
+
+/** The sign-ins of a computer for Settings > Connectors (SIGO-1364). A sign-in token never reaches the client, so nothing here is secret. */
+export interface SigoConnectorsModule {
+  /** Reads every sign-in of a computer and the Bots that use it. */
+  list(computer: string): Promise<ConnectorsVm>;
+  /** Ends a sign-in for every Bot. The answer says what is left to do at the service. */
+  disconnect(computer: string, connectionId: string): Promise<DisconnectConnectorVm>;
+}
+
+/** The sign-ins of a computer for Settings > Connectors (SIGO-1364). A sign-in token never reaches the client, so nothing here is secret. */
+export declare const SigoConnectors: SigoConnectorsModule;
 
 /** Devices that can access this computer, exposed to native Settings. Decisions return `false` when they did not happen: the owner cancelled, or the device or request changed since it was shown. */
 export interface SigoDevicesModule {

@@ -34,7 +34,7 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 - `asked`: true / false
 - `focused`: true / false
 
-`asked` puts `Asked by Mei in #eng (Telegram)` under the title when the Task came from an **Outside conversation** ([decision 0218](../../../../docs/design/decisions/0218-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1341).
+`asked` puts `Asked by Mei in #eng (Telegram)` under the title when the Task came from an **Outside conversation** ([decision 0219](../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1341).
 
 `superseded` is what a person sees who had r1 open when r2 arrived: gray, no answer, and `Show r2`. `supersededLine` is r1 in the conversation afterwards. `leftover` and `discard` come after `Accept`, only when the Worktree holds more than the accepted revision, and never for a Lent terminal, whose files the Bot does not touch. The host shows `loading` and `changesLoading` only after 300 ms.
 

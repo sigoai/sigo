@@ -68,6 +68,7 @@ import pencilSvg from "./assets/icons/pencil.svg";
 import pinOffSvg from "./assets/icons/pin-off.svg";
 import pinSvg from "./assets/icons/pin.svg";
 import playSvg from "./assets/icons/play.svg";
+import plugSvg from "./assets/icons/plug.svg";
 import plusSvg from "./assets/icons/plus.svg";
 import refreshCwSvg from "./assets/icons/refresh-cw.svg";
 import rotateCcwSvg from "./assets/icons/rotate-ccw.svg";
@@ -169,6 +170,7 @@ export const ICON_ASSETS = {
   pin: pinSvg,
   "pin-off": pinOffSvg,
   play: playSvg,
+  plug: plugSvg,
   plus: plusSvg,
   "refresh-cw": refreshCwSvg,
   "rotate-ccw": rotateCcwSvg,

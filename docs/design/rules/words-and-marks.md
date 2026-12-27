@@ -25,13 +25,26 @@ Only what works moves. With reduced motion the dots stand still. A phone row has
 
 The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent, and `In progress` is one of its words, never an agent's.
 
+## Connectors
+
+What a Bot may use outside Sigo is a **connector** ([0218](../decisions/0218-connectors.md)). The same words on every platform:
+
+| State              | Look        | What to press             |
+| ------------------ | ----------- | ------------------------- |
+| `Connected`        | `fg-subtle` | Nothing                   |
+| `Sign-in expired`  | `danger`    | `Reconnect`               |
+| `Changed`          | `fg`        | `Review`                  |
+| `Computer offline` | `fg-subtle` | `Try again`, once for all |
+
+What a Bot may do: `Read and write`, `Read only`, `Off`. `Turn on` and `Turn off` are for one Bot and can be undone. `Disconnect` ends the sign-in for every Bot and asks first.
+
 ## Rules
 
 | #   | Rule                                                                                                                                                                                                                                                | Check         |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | W1  | **No internal names**: not `core`, `socket`, `daemon`, `PTY`, `Relay`, `HEAD`, `checkout`, `hc`, a protocol or a file path that is not the person's own. Say what it is to the person: the computer, the terminal, the connection, the last commit. | `plain-words` |
 | W2  | A state is said in one sentence: what happened, and only if it is not plain, what it means. `vps-tokyo is offline. Its agents keep running.`                                                                                                        |               |
-| W3  | Normal is not said. Nothing reads `Online`, `Connected`, `Ready`, `Up to date` or `Secure` unless it was asked.                                                                                                                                     |               |
+| W3  | Normal is not said. Nothing reads `Online`, `Connected`, `Ready`, `Up to date` or `Secure` unless it was asked. The list of connectors is where it is asked: each says `Connected` ([0218](../decisions/0218-connectors.md)).                       |               |
 | W4  | Encryption is explained once, where a computer or phone is added. It is not repeated on cards, previews or lists.                                                                                                                                   |               |
 | W5  | Buttons start with a verb and are at most three words. `…` only when more is asked before anything happens. No arrow after a label.                                                                                                                 |               |
 | W6  | Sentence case. A short sentence of its own ends with a period; a label, a title and a button do not.                                                                                                                                                |               |

@@ -8,13 +8,15 @@
 //! - Atomic context compaction checkpoints with verbatim `ConstraintLedger` verification
 //! - Real-time multi-subscriber `StreamBots` fan-out (`part_started`, `part_delta`, `part_completed`,
 //!   `conversation_item`, `decision_card_updated`, `model_readiness_updated`, `turn_finished`).
-use sigo_types::id::{BotId, CliSessionId, ConnectionId, ModelId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, CliSessionId, ModelId, ToolCallId, TurnId};
 
 pub(crate) mod adapters;
 pub(crate) mod compaction;
+mod connection_waits;
 mod connector_calls;
 mod decisions;
 mod execution;
+mod http_tools;
 mod lifecycle;
 mod messaging;
 pub(crate) mod provider;
@@ -29,14 +31,17 @@ pub(crate) mod tools;
 pub use lifecycle::TurnSnapshotError;
 pub use supervisor::TurnSupervisor;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::records::{BotConversationItem, BotDocument, BotSummary};
 use serde_json::Value;
-use sigo_connectors::{ConnectorApproval, ConnectorToolInput, ConnectorToolResult};
+use sigo_connectors::{
+    ConnectorApproval, ConnectorToolInput, ConnectorToolResult, ConversationKind, MissingAccess,
+    ToolSearch,
+};
 use sigo_model_access::{ModelReadiness, ModelReadinessFix};
 use sigo_store::StoreError;
 use sigo_types::BoxFuture;
@@ -71,7 +76,6 @@ use self::taint::{
 use self::tools::{
     builtin_tool_specs, execute_builtin_tool, tool_effect_for_name, wait_at_barrier,
 };
-use sigo_connectors::{BotConnectorToolRoute, ConnectorsError};
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
 
@@ -101,6 +105,8 @@ pub(crate) enum TurnContextError {
     Task(#[from] JoinError),
     #[error("{0}")]
     Machine(#[from] crate::turn_machine::TurnError),
+    #[error("{0}")]
+    Connectors(#[from] sigo_connectors::ConnectorsError),
 }
 
 impl IntoDomainError for TurnContextError {
@@ -217,7 +223,8 @@ enum ToolCallFlow {
     Parked,
 }
 
-const MAX_TOOL_STEPS_PER_TURN: usize = 8;
+/// A driver without a loop of its own takes one step for each round of tool calls.
+const MAX_TOOL_STEPS_PER_TURN: usize = 32;
 const COMPACTION_TRIGGER_TOKENS: usize = 64_000;
 const RETRY_OPERATION_PREFIX: &str = "retry:";
 const MAX_SUMMARY_CHARS: usize = 2000;
@@ -252,6 +259,8 @@ pub struct TurnEngine {
     supervisor: TurnSupervisor,
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
+    /// Held while turns of a Bot go on after a wait for a connection.
+    going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
 }
 
 impl TurnEngine {
@@ -267,6 +276,7 @@ impl TurnEngine {
             supervisor,
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
+            going_on: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
@@ -493,57 +503,19 @@ fn clip_str(text: &str, max_chars: usize) -> String {
     format!("{prefix}\u{2026}")
 }
 
-#[derive(Debug, Clone)]
-enum McpToolRoute {
-    FirstParty {
-        connection_id: ConnectionId,
-        effect: ToolEffect,
-    },
-    RemoteMcpDirect {
-        connection_id: ConnectionId,
-        remote_tool_name: String,
-        effect: ToolEffect,
-    },
-    RemoteMcpGeneric,
-}
-
-#[derive(Debug, Clone, Default)]
-struct McpToolRouting {
-    routes: HashMap<String, McpToolRoute>,
-}
-
-/// One connector action, resolved from the tool name and arguments the model sent.
-struct ConnectorCall {
-    call_id: ToolCallId,
-    connection_id: ConnectionId,
-    tool_name: String,
-    effect: ToolEffect,
-    args: Value,
-}
-
-/// Why a connector tool the model named cannot be called. The text goes back to the model.
-#[derive(Debug, Error)]
-enum ConnectorCallError {
-    #[error("Connector runtime is unavailable for tool \"{0}\".")]
-    RuntimeUnavailable(String),
-    #[error("Tool \"{0}\" is not declared for this Bot.")]
-    NotDeclared(String),
-    #[error("mcp_call_tool requires a non-empty {0}.")]
-    MissingArgument(&'static str),
-}
-
 enum ConnectorOutcome {
     /// The action ran, or was refused for good.
     Finished(tools::ExecutedToolOutcome),
     /// Nothing ran; the connector policy wants the user to decide first.
     NeedsApproval(ConnectorApproval),
+    /// Nothing ran; the owner has to connect the service first.
+    NeedsConnection(MissingAccess),
 }
 
 struct TurnMcpToolExecutor {
     engine: TurnEngine,
     bot_id: BotId,
     turn_id: TurnId,
-    routing: McpToolRouting,
     /// Whether a call in this provider run parked the turn.
     parked: Arc<AsyncMutex<bool>>,
 }
@@ -564,7 +536,6 @@ impl McpToolExecutor for TurnMcpToolExecutor {
             &self.bot_id,
             &self.turn_id,
             call,
-            &self.routing,
             &self.parked,
         ))
     }

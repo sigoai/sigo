@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use sigo_access::OfflineAccess;
 use sigo_bots::BotsStore;
-use sigo_connectors::ActivityLease as ConnectorsActivityLease;
+use sigo_connectors::{AccountService, ActivityLease as ConnectorsActivityLease};
 use sigo_model_access::ActivityLease as ModelAccessActivityLease;
+use sigo_service_client::{DEFAULT_SERVICE_ORIGIN, RuntimeRelay, ServiceOrigin};
 use sigo_types::BoxFuture;
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::id::BotId;
@@ -71,6 +72,37 @@ impl ConnectorsActivityPort {
 impl sigo_connectors::ActivityPort for ConnectorsActivityPort {
     fn acquire_lease(&self) -> ConnectorsActivityLease {
         ConnectorsActivityLease::new(self.tracker.acquire_lease())
+    }
+}
+
+/// The account service that this computer is linked to, or the default one without a link: the way
+/// back from a sign-in needs no account.
+pub(crate) struct LinkedAccountService {
+    host: Arc<dyn RuntimeRelay>,
+}
+
+impl LinkedAccountService {
+    pub(crate) fn new(host: Arc<dyn RuntimeRelay>) -> Self {
+        Self { host }
+    }
+}
+
+impl sigo_connectors::AccountServicePort for LinkedAccountService {
+    fn current(&self) -> BoxFuture<'_, AccountService> {
+        Box::pin(async move {
+            let linked = self.host.linked_identity().await.ok().flatten();
+            let origin = linked
+                .map(|identity| identity.service_origin)
+                .or_else(|| ServiceOrigin::from_env().ok())
+                .map_or_else(
+                    || DEFAULT_SERVICE_ORIGIN.to_owned(),
+                    |origin| origin.as_str().to_owned(),
+                );
+            AccountService {
+                official: origin == DEFAULT_SERVICE_ORIGIN,
+                origin,
+            }
+        })
     }
 }
 

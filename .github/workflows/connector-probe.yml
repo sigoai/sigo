@@ -1,0 +1,46 @@
+name: Connector probe
+# Reads the sign-in metadata of every connector in the catalog (ADR-0110), so maintainers learn that a service moved
+# or closed its registration before people do. It holds no credentials and gates nothing: no commit, merge or release
+# waits for it. A manual run probes the catalog of the chosen branch.
+on:
+  schedule:
+    # Mondays at 09:20 Asia/Shanghai.
+    - cron: "20 1 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      failures: ${{ steps.probe.outputs.failures }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - id: probe
+        run: node tooling/check/connector-probe.mjs
+  report:
+    # A failed scheduled run opens or updates one `ci-connectors` issue that names the entry and the step; a green one
+    # closes it.
+    if: always() && github.event_name == 'schedule'
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/report-scheduled-run
+        with:
+          label: ci-connectors
+          name: Connector probe
+          result: ${{ needs.probe.result }}
+          details: ${{ needs.probe.outputs.failures }}

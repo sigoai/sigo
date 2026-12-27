@@ -14,6 +14,8 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use sigo_store::{enforce_private_file_mode, ensure_private_dir};
 use sigo_types::secret::{SecretKey32, SecretString};
 use thiserror::Error;
@@ -24,8 +26,8 @@ const KEY_BYTES: usize = 32;
 const IV_BYTES: usize = 12;
 const TAG_BYTES: usize = 16;
 
-/// Envelope-encrypted credential blob persisted across columns of `conn_connections`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Envelope-encrypted blob: across the columns of `conn_connections`, or as JSON in one column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct EncryptedSecretEnvelope {
     pub key_version: i64,
     pub wrapped_dek: String,
@@ -146,6 +148,26 @@ impl ConnectorVault {
             secret_iv: URL_SAFE_NO_PAD.encode(secret_iv),
             secret_tag: URL_SAFE_NO_PAD.encode(secret_tag),
         })
+    }
+
+    /// Encrypts `value` as JSON into one text column.
+    pub(crate) fn seal(&self, value: &impl Serialize, aad: &str) -> Result<String, VaultError> {
+        let plaintext = serde_json::to_string(value)
+            .map(Zeroizing::new)
+            .map_err(|_| VaultError::InvalidEncoding)?;
+        serde_json::to_string(&self.encrypt(&plaintext, aad)?)
+            .map_err(|_| VaultError::InvalidEncoding)
+    }
+
+    /// Reads what [`Self::seal`] wrote.
+    pub(crate) fn unseal<T: DeserializeOwned>(
+        &self,
+        sealed: &str,
+        aad: &str,
+    ) -> Result<T, VaultError> {
+        let envelope = serde_json::from_str(sealed).map_err(|_| VaultError::InvalidEncoding)?;
+        serde_json::from_str(self.decrypt(&envelope, aad)?.expose_secret())
+            .map_err(|_| VaultError::InvalidEncoding)
     }
 
     /// Unwraps the per-record DEK and decrypts the secret payload, failing closed on any tamper.

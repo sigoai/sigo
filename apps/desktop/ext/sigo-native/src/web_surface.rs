@@ -11,6 +11,7 @@ pub use crate::bindings::web_surface::snapshot::{
 };
 use nsh_core::prelude::PropEnum;
 use sigo_types::id::{AccountId, BotId, PaneId, TabId};
+use sigo_types::secret::SecretString;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -87,7 +88,9 @@ impl StoreWipe {
     }
 }
 
-struct DesktopSurface;
+struct DesktopSurface {
+    commands: Commands,
+}
 
 impl SurfacePort for DesktopSurface {
     fn deliver(&self, frame: String) {
@@ -104,6 +107,10 @@ impl SurfacePort for DesktopSurface {
         crate::appkit::webview::set_page_zoom(level);
         #[cfg(not(target_os = "macos"))]
         let _ = level;
+    }
+
+    fn open_settings(&self, section: String) {
+        open_settings(&self.commands, section);
     }
 }
 
@@ -175,7 +182,9 @@ impl WebSurfaceController {
                 account_id: account_snap.account_id.into_option(),
                 ..Snapshot::default()
             },
-            Arc::new(DesktopSurface),
+            Arc::new(DesktopSurface {
+                commands: shortcuts.clone(),
+            }),
         );
         layout.apply_persisted_theme(
             WebSurfaceSnapshot::from(surface.snapshot())
@@ -444,6 +453,11 @@ impl WebSurfaceController {
         true
     }
 
+    /// Hands the page what the system browser brought back from the sign-in to a connector.
+    pub fn connector_sign_in_returned(&self, answer: SecretString) {
+        self.surface.apply(Command::ConnectorSignInReturned(answer));
+    }
+
     pub fn record_blocked_bridge(&self, _origin: &str) {
         self.surface.post(Command::BlockedBridge);
     }
@@ -492,15 +506,7 @@ impl WebSurfaceController {
     ) -> WebSurfaceSnapshot {
         let normalized_route = normalize_web_route(route);
         if let Some(section) = settings_section_for_route(&normalized_route) {
-            if let Err(error) = self
-                .shortcuts
-                .try_send(sigo_command_client::Command::Settings {
-                    open: true,
-                    section,
-                })
-            {
-                tracing::warn!(%error, "failed to queue settings request");
-            }
+            open_settings(&self.shortcuts, section);
             return self.snapshot();
         }
         self.surface
@@ -821,6 +827,15 @@ impl WebSurfaceController {
             let _ = script;
             Err(ShellError::WebViewNotMounted)
         }
+    }
+}
+
+fn open_settings(commands: &Commands, section: String) {
+    if let Err(error) = commands.try_send(sigo_command_client::Command::Settings {
+        open: true,
+        section,
+    }) {
+        tracing::warn!(%error, "failed to queue settings request");
     }
 }
 

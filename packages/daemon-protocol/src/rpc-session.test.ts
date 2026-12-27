@@ -155,7 +155,7 @@ describe("createDaemonRpcSession", () => {
   it("checks a guarded write once its stream is open and cancels it as unsent", async () => {
     const { raw, server } = await connect();
     const removed = vi.fn(() => ({}));
-    server.handleUnary(ConnectorsService.method.removeMcpServer, removed);
+    server.handleUnary(ConnectorsService.method.disconnectConnector, removed);
     let current = true;
     const opened: ReturnType<Session["openStream"]>[] = [];
     const session = createDaemonRpcSession({
@@ -174,10 +174,10 @@ describe("createDaemonRpcSession", () => {
     });
     const input = { connectionId: "conn-1" };
     await expect(
-      guarded.unary(ConnectorsService.method.removeMcpServer, input),
+      guarded.unary(ConnectorsService.method.disconnectConnector, input),
     ).rejects.toBeInstanceOf(Moved);
     expect(opened[0]?.signal.aborted).toBe(true);
-    await session.rpc.unary(ConnectorsService.method.removeMcpServer, input);
+    await session.rpc.unary(ConnectorsService.method.disconnectConnector, input);
     expect(removed).toHaveBeenCalledTimes(1);
   });
 
@@ -200,7 +200,7 @@ describe("createDaemonRpcSession", () => {
     server.handleUnary(ConnectorsService.method.listConnectors, () => {
       throw new DaemonRpcError(StatusCode.UNAVAILABLE, "runtime_unavailable", "down");
     });
-    server.handleUnary(ConnectorsService.method.removeMcpServer, () => {
+    server.handleUnary(ConnectorsService.method.disconnectConnector, () => {
       started.resolve();
       return new Promise(() => {});
     });
@@ -213,7 +213,7 @@ describe("createDaemonRpcSession", () => {
       domainCode: "runtime_unavailable",
     });
     const write = session.rpc
-      .unary(ConnectorsService.method.removeMcpServer, { connectionId: "conn-1" })
+      .unary(ConnectorsService.method.disconnectConnector, { connectionId: "conn-1" })
       .catch((caught: unknown) => caught);
     await started.promise;
     raw.close(new Error("channel lost"));

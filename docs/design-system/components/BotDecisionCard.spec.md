@@ -22,18 +22,22 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 
 `platform` changes type sizes, corner radius, target height and the direction of the buttons.
 
+- `reconnect`, `connect`, `turnOn` (decision 0218, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
+
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers / proposal
-- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / declined / stale
+- `kind`: question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers / proposal
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / declined / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `asked`: true / false
 - `focused`: true / false
 
-A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0218](../../design/decisions/0218-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1340, SIGO-1341).
+A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1340, SIGO-1341).
 
 `cause` belongs to a question and makes it a failure: `worktree`, `gaveUp` and `lost` are about a Task, `model` and `interrupted` about an answer of the Bot. `confirm` and `offline` belong to the first three. `longOptions` belongs to a question without a cause, `longText` to a guardrail.
+
+`signingIn` and `notSignedIn` exist only for `reconnect` and `connect`: the sign-in is open in the browser, or it ended without one.
 
 ## Props mapping
 

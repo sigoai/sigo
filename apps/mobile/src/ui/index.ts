@@ -59,6 +59,10 @@ export {
   unreadTitleClassName,
 } from "./primitives/unread-title/UnreadTitle.tsx";
 export { AgentMark } from "./primitives/agent-mark/AgentMark.tsx";
+export {
+  ConnectorMark,
+  type ConnectorMarkProps,
+} from "./primitives/connector-mark/ConnectorMark.tsx";
 export { StateMark, type AgentMarkState } from "./primitives/state-mark/StateMark.tsx";
 export { InitialTile } from "./primitives/initial-tile/InitialTile.tsx";
 export {

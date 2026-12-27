@@ -20,6 +20,7 @@ export const FIXTURE_STATES = [
   { page: "appearance", platform: "desktop", signedIn: "true" },
   { page: "keyboard", platform: "desktop", signedIn: "true" },
   { page: "models", platform: "desktop", signedIn: "true" },
+  { page: "connectors", platform: "desktop", signedIn: "true" },
   { page: "account", platform: "desktop", signedIn: "true" },
   { page: "account", platform: "desktop", signedIn: "false" },
 ] as const;

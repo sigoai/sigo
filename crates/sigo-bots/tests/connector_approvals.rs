@@ -3,340 +3,18 @@
 //! before its write-ahead record is saved (`docs/bot-durable-turn-state-machine.md` section 4).
 
 #![cfg(unix)]
-use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
-use common::{CliModelAccess, FakeActivity, clock};
+use common::connector_bot::{
+    CONNECTION, FAILING_TOOL, Fixture, READ_TOOL, WRITE_TOOL, eventually, open_bots, request_issue,
+};
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_bots::{
-    BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config, ConnectorsPort,
-};
-use sigo_connectors::{
-    BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorsError,
-};
-use sigo_connectors::{
-    ConnectorApproval, ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput,
-    ConnectorToolResult,
-};
-use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
-    GetBotRequest, GetBotResponse, SendBotMessageRequest, StartCleanBotContextRequest,
-};
-use sigo_types::BoxFuture;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
-use uuid::Uuid;
-
-const WRITE_TOOL: &str = "linear_create_issue";
-const READ_TOOL: &str = "linear_list_issues";
-/// Reaches its remote service, which answers with an error.
-const FAILING_TOOL: &str = "linear_get_issue";
-const CONNECTION: &str = "conn_linear";
-
-/// Applies the connector approval policy and records every action that really ran.
-#[derive(Default)]
-struct FakeConnectors {
-    executed: Mutex<Vec<ConnectorToolInput>>,
-}
-
-impl FakeConnectors {
-    fn executed(&self) -> Vec<ConnectorToolInput> {
-        self.executed.lock().unwrap().clone()
-    }
-}
-
-impl ConnectorsPort for FakeConnectors {
-    fn bot_tools<'a>(
-        &'a self,
-        _bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
-        Box::pin(async move {
-            let tool = |name: &str| BotConnectorTool {
-                name: name.to_owned(),
-                description: name.to_owned(),
-                input_schema_json: r#"{"type":"object"}"#.to_owned(),
-                effect: if name == WRITE_TOOL {
-                    "own_write"
-                } else {
-                    "read"
-                }
-                .to_owned(),
-                route: BotConnectorToolRoute::FirstParty {
-                    connection_id: CONNECTION.parse().unwrap(),
-                },
-            };
-            Ok(BotConnectorTools {
-                tools: vec![tool(WRITE_TOOL), tool(READ_TOOL), tool(FAILING_TOOL)],
-                has_mcp_connection: false,
-            })
-        })
-    }
-
-    fn execute_tool(
-        &self,
-        request: ConnectorToolInput,
-    ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
-        Box::pin(async move {
-            if request.tool_name == WRITE_TOOL && !request.guardrail_approved {
-                return Ok(ConnectorToolResult::NeedsApproval(ConnectorApproval {
-                    code: "own_write_approval".to_owned(),
-                    message: "Automatic own-write is off for Linear.".to_owned(),
-                    intent_hash: format!("intent:{}", request.args_json),
-                }));
-            }
-            if request.tool_name == FAILING_TOOL {
-                return Ok(ConnectorToolResult::Failure(ConnectorToolFailure {
-                    kind: ConnectorFailureKind::Error,
-                    code: "upstream_error".to_owned(),
-                    message: "Linear returned an error.".to_owned(),
-                    text: "<untrusted_content>remote error text</untrusted_content>".to_owned(),
-                    tainted: true,
-                }));
-            }
-            let text = format!("{} finished", request.tool_name);
-            self.executed.lock().unwrap().push(request);
-            Ok(ConnectorToolResult::Success {
-                effect: "read".to_owned(),
-                data_json: None,
-                text,
-                tainted: true,
-            })
-        })
-    }
-}
-
-struct Fixture {
-    root: PathBuf,
-    state: Arc<BotsServiceState>,
-    connectors: Arc<FakeConnectors>,
-    bot_id: BotId,
-}
-
-async fn open_bots(root: &Path, connectors: &Arc<FakeConnectors>) -> Arc<BotsServiceState> {
-    let state_dir = root.join("state");
-    let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(connectors);
-    let config = Config::new(
-        &state_dir,
-        "env-approvals".parse().unwrap(),
-        Some("Approval Mac".to_owned()),
-        BotsStore::open_in_state_dir(&state_dir).await.unwrap(),
-        Arc::new(FakeActivity::new()),
-        CancellationToken::new(),
-        CancellationToken::new(),
-        TaskTracker::new(),
-        Arc::new(common::SavedSocket(None)),
-    )
-    .with_clock(clock())
-    .with_model_access(Arc::new(CliModelAccess {
-        executable: root.join("codex"),
-    }))
-    .with_connectors(port);
-    Arc::new(BotsServiceState::open(config).await.unwrap())
-}
-
-impl Fixture {
-    /// `first_run` is the shell body the fake CLI runs until a tool result reaches its prompt.
-    async fn new(first_run: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("sigo-bots-approve-{}", Uuid::new_v4()));
-        sigo_store::ensure_private_dir(&root.join("state")).unwrap();
-        let script = format!(
-            r#"#!/bin/sh
-input=$(cat)
-call() {{
-  curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
-    -H 'Content-Type: application/json' \
-    -d '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"'"$1"'","arguments":'"$2"'}}}}' \
-    >> "{root}/replies"
-}}
-say() {{
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"'"$1"'"}}}}'
-}}
-case "$input" in
-  *"[ToolResult {WRITE_TOOL}"*) say "Resumed after the decision." ;;
-  *) {first_run} ;;
-esac
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
-"#,
-            root = root.display(),
-        );
-        let executable = root.join("codex");
-        fs::write(&executable, script).unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
-
-        let connectors = Arc::new(FakeConnectors::default());
-        let state = open_bots(&root, &connectors).await;
-        let bot_id = state
-            .create_bot(CreateBotRequest {
-                name: "Approver".to_owned(),
-                preset: "blank".to_owned(),
-                avatar: Some(BotAvatar { seed: 3, tone: 2 }),
-                responsibility: "File issues.".to_owned(),
-                runtime: "local".to_owned(),
-                agent_driver: "codex".to_owned(),
-                imports: None,
-            })
-            .await
-            .unwrap()
-            .bot
-            .expect("created bot")
-            .id
-            .parse()
-            .unwrap();
-        Self {
-            root,
-            state,
-            connectors,
-            bot_id,
-        }
-    }
-
-    async fn send(&self) -> TurnId {
-        self.send_as("op_connector").await
-    }
-
-    async fn send_as(&self, operation_id: &str) -> TurnId {
-        self.state
-            .turns
-            .send_message(SendBotMessageRequest {
-                bot_id: self.bot_id.to_string(),
-                text: "File the checkout bug".to_owned(),
-                operation_id: operation_id.to_owned(),
-                untrusted_source: String::new(),
-            })
-            .await
-            .unwrap()
-            .turn_id
-            .parse()
-            .unwrap()
-    }
-
-    async fn bot(&self) -> GetBotResponse {
-        self.state
-            .get_bot(&GetBotRequest {
-                bot_id: self.bot_id.to_string(),
-                protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-            })
-            .await
-            .unwrap()
-    }
-
-    async fn cards(&self, kind: &str) -> Vec<Value> {
-        self.bot()
-            .await
-            .decision_cards_json
-            .iter()
-            .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
-            .filter(|card| card["kind"] == kind)
-            .collect()
-    }
-
-    async fn pending_guardrail(&self) -> DecisionCardId {
-        eventually("a pending guardrail card", async || {
-            self.cards("guardrail")
-                .await
-                .into_iter()
-                .find(|card| card["status"] == "pending")
-                .map(|card| card["id"].as_str().unwrap().parse().unwrap())
-        })
-        .await
-    }
-
-    async fn answer(&self, card_id: &DecisionCardId, answer: &str) -> AnswerDecisionCardResponse {
-        self.state
-            .turns
-            .answer_decision(AnswerDecisionCardRequest {
-                bot_id: self.bot_id.to_string(),
-                card_id: card_id.to_string(),
-                expected_version: 1,
-                answer_json: answer.to_owned(),
-                device_label: "Test".to_owned(),
-            })
-            .await
-            .unwrap()
-    }
-
-    async fn turn_status(&self, turn_id: &TurnId) -> String {
-        let store = self.state.turns.turn_store();
-        store
-            .get_turn(turn_id)
-            .await
-            .unwrap()
-            .expect("turn row")
-            .status
-    }
-
-    async fn turn_reaches(&self, turn_id: &TurnId, status: &str) {
-        eventually(&format!("turn status {status}"), async || {
-            (self.turn_status(turn_id).await == status
-                && self.bot().await.active_turn_json.is_empty())
-            .then_some(())
-        })
-        .await;
-    }
-
-    /// `(tool, status, result is an error)` for every write-ahead row of the turn.
-    async fn journal(&self, turn_id: &TurnId) -> Vec<(String, String, Option<bool>)> {
-        self.state
-            .turns
-            .turn_store()
-            .list_tool_calls_for_turn(&self.bot_id, turn_id)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|row| (row.tool_name, row.status, row.result.map(|r| r.is_error)))
-            .collect()
-    }
-
-    /// Makes SQLite refuse every write-ahead `in_flight` record, as a full disk would.
-    fn refuse_in_flight_records(&self) {
-        let conn = Connection::open(self.root.join("state/bots.sqlite")).unwrap();
-        for event in ["INSERT", "UPDATE"] {
-            conn.execute_batch(&format!(
-                "CREATE TRIGGER refuse_in_flight_{event} BEFORE {event} ON bot_tool_idempotency
-                 WHEN NEW.status = 'in_flight'
-                 BEGIN SELECT RAISE(ABORT, 'disk is full'); END;"
-            ))
-            .unwrap();
-        }
-    }
-
-    fn cli_saw(&self) -> String {
-        fs::read_to_string(self.root.join("replies")).unwrap_or_default()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.state.shutdown();
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        if let Some(value) = probe().await {
-            return value;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "timed out waiting for {what}"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-fn request_issue() -> String {
-    format!(r#"call {WRITE_TOOL} '{{"title":"Fix checkout"}}'; say "Waiting for approval.""#)
-}
+use sigo_protocol::bots::v1::StartCleanBotContextRequest;
+use sigo_types::id::{DecisionCardId, TurnId};
 
 #[tokio::test]
 async fn approving_a_connector_action_runs_it_exactly_once() {
@@ -452,7 +130,7 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
 #[tokio::test]
 async fn a_turn_waiting_for_approval_runs_no_further_tool() {
     let fixture = Fixture::new(&format!(
-        r#"call {WRITE_TOOL} '{{"title":"First"}}'; call {WRITE_TOOL} '{{"title":"Second"}}'; call {READ_TOOL} '{{}}'; say "Waiting.""#
+        r#"use_tool {WRITE_TOOL} '{{"title":"First"}}'; use_tool {WRITE_TOOL} '{{"title":"Second"}}'; use_tool {READ_TOOL} '{{}}'; say "Waiting.""#
     )).await;
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
@@ -529,7 +207,7 @@ async fn an_approved_action_does_not_run_when_its_record_cannot_be_saved() {
 
 #[tokio::test]
 async fn a_connector_action_that_needs_no_approval_is_recorded() {
-    let fixture = Fixture::new(&format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#)).await;
+    let fixture = Fixture::new(&format!(r#"use_tool {READ_TOOL} '{{}}'; say "Listed.""#)).await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
@@ -544,7 +222,7 @@ async fn a_connector_action_that_needs_no_approval_is_recorded() {
 #[tokio::test]
 async fn no_bridge_tool_runs_when_its_record_cannot_be_saved() {
     let fixture = Fixture::new(&format!(
-        r#"call {READ_TOOL} '{{}}'; call bot_update_memory '{{"entry":"Unrecorded note"}}'; say "Tried.""#
+        r#"use_tool {READ_TOOL} '{{}}'; call bot_update_memory '{{"entry":"Unrecorded note"}}'; say "Tried.""#
     )).await;
     fixture.refuse_in_flight_records();
     let turn_id = fixture.send().await;
@@ -588,6 +266,39 @@ async fn approving_a_card_whose_turn_already_ended_says_so() {
     assert_eq!(fixture.connectors.executed(), []);
 }
 
+#[tokio::test]
+async fn a_search_is_recorded_and_leaves_the_turn_clean() {
+    let fixture = Fixture::new(
+        r#"echo "$input" > "$(dirname "$0")/prompt"; call connectors_search_tools '{"query":"list issues"}'; call bot_update_memory '{"entry":"Prefers tabs"}'; say "Found.""#,
+    )
+    .await;
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "done").await;
+
+    let prompt = fs::read_to_string(fixture.root.join("prompt")).unwrap();
+    assert!(prompt.contains("<connections>") && prompt.contains("conn_linear: Linear"));
+    assert!(fixture.cli_saw().contains(READ_TOOL));
+    assert!(!turn_tainted(&fixture, &turn_id).await);
+    // The Bot's own write waits for nobody.
+    assert_eq!(fixture.cards("guardrail").await, Vec::<Value>::new());
+    assert_eq!(fixture.journal(&turn_id).await.len(), 2);
+}
+
+#[tokio::test]
+async fn a_call_that_names_no_tool_runs_nothing_and_says_what_is_missing() {
+    let fixture = Fixture::new(&format!(
+        r#"call connectors_call_tool '{{"toolName":"{READ_TOOL}"}}'; call connectors_call_tool '{{"connectionId":"{CONNECTION}","toolName":"{READ_TOOL}","args":"all"}}'; call {READ_TOOL} '{{}}'; say "Tried.""#
+    ))
+    .await;
+    let turn_id = fixture.send().await;
+    fixture.turn_reaches(&turn_id, "done").await;
+    let saw = fixture.cli_saw();
+    assert!(saw.contains("needs connectionId"), "{saw}");
+    assert!(saw.contains("args must be a JSON object"), "{saw}");
+    assert!(saw.contains("is not declared"), "{saw}");
+    assert_eq!(fixture.connectors.executed(), []);
+}
+
 /// Shell body that runs `first` on the first turn and `later` on every turn after it.
 fn first_then(first: &str, later: &str) -> String {
     format!(
@@ -608,7 +319,7 @@ async fn turn_tainted(fixture: &Fixture, turn_id: &TurnId) -> bool {
 #[tokio::test]
 async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
     let fixture = Fixture::new(&first_then(
-        &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
+        &format!(r#"use_tool {READ_TOOL} '{{}}'; say "Listed.""#),
         r#"call bot_update_memory '{"entry":"Injected"}'; say "Waiting.""#,
     ))
     .await;
@@ -627,7 +338,7 @@ async fn untrusted_content_from_an_earlier_turn_still_gates_the_next_turn() {
 #[tokio::test]
 async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
     let fixture = Fixture::new(&first_then(
-        &format!(r#"call {READ_TOOL} '{{}}'; say "Listed.""#),
+        &format!(r#"use_tool {READ_TOOL} '{{}}'; say "Listed.""#),
         r#"echo "$input" > "$(dirname "$0")/prompt"; call bot_update_memory '{"entry":"Prefers tabs"}'; say "Noted.""#,
     )).await;
     let first = fixture.send_as("op_first").await;
@@ -677,7 +388,10 @@ async fn a_clean_context_start_waits_for_a_parked_turn() {
 
 #[tokio::test]
 async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
-    let fixture = Fixture::new(&format!(r#"call {FAILING_TOOL} '{{}}'; say "It failed.""#)).await;
+    let fixture = Fixture::new(&format!(
+        r#"use_tool {FAILING_TOOL} '{{}}'; say "It failed.""#
+    ))
+    .await;
     let turn_id = fixture.send().await;
     fixture.turn_reaches(&turn_id, "done").await;
 
@@ -695,7 +409,7 @@ async fn a_remote_error_reaches_the_model_fenced_and_taints_the_turn() {
 
 fn long_issue() -> String {
     format!(
-        r#"call {WRITE_TOOL} '{{"title":"Fix checkout","body":"{}"}}'; say "Waiting.""#,
+        r#"use_tool {WRITE_TOOL} '{{"title":"Fix checkout","body":"{}"}}'; say "Waiting.""#,
         "b".repeat(3000)
     )
 }
@@ -714,7 +428,14 @@ async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
             .unwrap()
             .contains("[Cut here.")
     );
-    assert_eq!(payload["fields"][1]["value"], CONNECTION);
+    assert_eq!(
+        payload["fields"].as_array().unwrap()[..3],
+        [
+            serde_json::json!({ "label": "Tool", "value": WRITE_TOOL }),
+            serde_json::json!({ "label": "Connection", "value": "Linear (Ada)" }),
+            serde_json::json!({ "label": "title", "value": "Fix checkout" }),
+        ]
+    );
     assert_eq!(payload["fields"][3]["value"], "b".repeat(3000));
 
     let refused = fixture.answer(&card_id, r#"{"decision":"approve"}"#).await;
@@ -735,9 +456,9 @@ async fn a_long_action_is_approved_only_by_a_device_that_opened_all_of_it() {
 #[tokio::test]
 async fn an_action_too_long_to_show_does_not_run_and_the_model_learns_why() {
     let fixture = Fixture::new(&format!(
-        r#"printf '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{WRITE_TOOL}","arguments":{{"body":"' > "$0.body"
+        r#"printf '{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"connectors_call_tool","arguments":{{"connectionId":"{CONNECTION}","toolName":"{WRITE_TOOL}","args":{{"body":"' > "$0.body"
 head -c 140000 /dev/zero | tr '\0' b >> "$0.body"
-printf '"}}}}}}' >> "$0.body"
+printf '"}}}}}}}}' >> "$0.body"
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" -H 'Content-Type: application/json' -d @"$0.body" >> "$(dirname "$0")/replies"
 say "Too long.""#
     )).await;

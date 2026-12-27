@@ -47,7 +47,7 @@ body{margin:0}
     </header>
     <!-- The name of the Task, not the claim that it is done: the claim is the agent's and says so -->
     <h3 style="{{s.title}}">{{card.title}}</h3>
-    <!-- The Task came from an Outside conversation: the same line as on BotDecisionCard (decision 0218) -->
+    <!-- The Task came from an Outside conversation: the same line as on BotDecisionCard (decision 0219) -->
     <sc-if value="{{asked}}" hint-placeholder-val="{{ false }}"><button type="button" class="rc-quiet" style="{{s.origin}}"><span style="min-width: 0; overflow-wrap: anywhere">Asked by <bdi>Mei</bdi> in <bdi>#eng (Telegram)</bdi></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
     <h4 style="{{s.label}} margin-top: 6px">What the agent says</h4>
     <p style="{{s.about}}">{{card.about}}</p>

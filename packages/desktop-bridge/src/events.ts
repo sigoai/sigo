@@ -15,6 +15,7 @@ export interface DesktopBridgeEventBus {
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
@@ -30,6 +31,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const navigateListeners = new Set<(event: DesktopBridgeNavigateEvent) => void>();
   const closeTabListeners = new Set<(tabId: string) => void>();
   const toggleRightPanelListeners = new Set<(tabId: string) => void>();
+  const signInReturnedListeners = new Set<(answer: string) => void>();
   const preferencesListeners = new Set<(prefs: DesktopBridgePreferences) => void>();
   const shortcutsListeners = new Set<(event: DesktopBridgeShortcutsSyncEvent) => void>();
   const focusListeners = new Set<(event: DesktopBridgeFocusEvent) => void>();
@@ -55,6 +57,9 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       } else if (envelope.payload.case === "toggleRightPanel") {
         const tabId = envelope.payload.value.tabId;
         for (const listener of toggleRightPanelListeners) listener(tabId);
+      } else if (envelope.payload.case === "connectorSignInReturned") {
+        const answer = envelope.payload.value.answer;
+        for (const listener of signInReturnedListeners) listener(answer);
       } else if (envelope.payload.case === "syncPreferences") {
         const sync = envelope.payload.value;
         const prefs: DesktopBridgePreferences = {
@@ -143,6 +148,12 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         toggleRightPanelListeners.delete(listener);
       };
     },
+    onConnectorSignInReturned(listener) {
+      signInReturnedListeners.add(listener);
+      return () => {
+        signInReturnedListeners.delete(listener);
+      };
+    },
     onSyncPreferences(listener) {
       preferencesListeners.add(listener);
       return () => {
@@ -183,6 +194,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       navigateListeners.clear();
       closeTabListeners.clear();
       toggleRightPanelListeners.clear();
+      signInReturnedListeners.clear();
       preferencesListeners.clear();
       shortcutsListeners.clear();
       focusListeners.clear();

@@ -483,6 +483,39 @@ mod tests {
     }
 
     #[test]
+    fn a_card_about_a_connection_is_pushed_in_its_own_words() {
+        let card = serde_json::json!({
+            "id": "c1", "botId": "iris", "kind": "connector", "status": "pending", "version": 1,
+            "payload": { "title": "Linear needs you to sign in again", "ask": "reconnect" },
+            "createdAt": 9, "updatedAt": 9,
+        });
+        let card: DecisionCardView = serde_json::from_value(card).unwrap();
+        let bot = Bot {
+            id: "iris".parse().unwrap(),
+            name: "Iris".to_owned(),
+            status: String::new(),
+            notifications_muted: false,
+        };
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let cards = [card];
+        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &cards, &[], &[]);
+        let [alert] = &alerts[..] else {
+            panic!("one alert");
+        };
+        // A category that the phone knows, and that has no answer on the lock screen.
+        assert_eq!(alert.category, "guardrail");
+        assert_eq!(alert.message, "Linear needs you to sign in again");
+        assert_eq!(alert.options, []);
+        assert!(!alert.resolved);
+        let activity = build_live_activity(&bots, &[], &cards);
+        assert_eq!(activity.waiting, 1);
+        assert_eq!(
+            activity.front_message.as_deref(),
+            Some(alert.message.as_str())
+        );
+    }
+
+    #[test]
     fn a_question_in_a_lent_terminal_is_shown_by_that_terminal_only() {
         let lent = |id: &str, lent_terminal| TaskAttempt {
             id: id.to_owned(),

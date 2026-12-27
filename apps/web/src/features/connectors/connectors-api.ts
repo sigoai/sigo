@@ -1,80 +1,42 @@
-import { useBotConnectors as useSharedConnectors } from "@sigo/connectors/headless";
-import { useEffect } from "react";
-import { z } from "zod";
+import {
+  useBotConnectors as useSharedConnectors,
+  type BotConnectors,
+} from "@sigo/connectors/headless";
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 
-const PENDING_OAUTH_STORAGE_KEY = "sigo:connector-oauth-pending";
-const PENDING_OAUTH_RESULT_KEY = "sigo:connector-oauth-result";
-
-const pendingOAuthSchema = z.object({
-  environmentId: z.string().min(1),
-  botId: z.string().min(1).optional(),
-  returnPath: z.string().min(1),
-  state: z.string().min(1),
-});
-
-const pendingOAuthResultSchema = z.object({
-  environmentId: z.string().min(1),
-  state: z.string().min(1),
-  code: z.string().min(1),
-});
-
-export type PendingConnectorOAuth = z.infer<typeof pendingOAuthSchema>;
-export type PendingConnectorOAuthResult = z.infer<typeof pendingOAuthResultSchema>;
-
-export function savePendingConnectorOAuth(record: PendingConnectorOAuth): void {
-  try {
-    sessionStorage.setItem(PENDING_OAUTH_STORAGE_KEY, JSON.stringify(record));
-  } catch {
-    // Session storage may be unavailable in restricted contexts.
-  }
+export interface ConnectorsApi extends BotConnectors {
+  readonly environmentId: string;
+  /** What the answers of the computer are kept under. */
+  readonly environmentKey: string;
+  readonly rpc: DaemonRpcClient;
+  /** Desktop, where a sign-in page opens in the system browser. */
+  readonly host: boolean;
+  /** Service that this computer is reached through. */
+  readonly service: string | undefined;
 }
 
-export function takePendingConnectorOAuth(): PendingConnectorOAuth | undefined {
-  try {
-    const raw = sessionStorage.getItem(PENDING_OAUTH_STORAGE_KEY);
-    sessionStorage.removeItem(PENDING_OAUTH_STORAGE_KEY);
-    if (!raw) return undefined;
-    const parsed = pendingOAuthSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function savePendingConnectorOAuthResult(record: PendingConnectorOAuthResult): void {
-  try {
-    sessionStorage.setItem(PENDING_OAUTH_RESULT_KEY, JSON.stringify(record));
-  } catch {
-    // Session storage may be unavailable in restricted contexts.
-  }
-}
-
-export function takePendingConnectorOAuthResult(
+/**
+ * The Connectors of a computer with their changes. `setGrant` changes what `botId` may do. While
+ * `enabled` is false only what was read before is there.
+ */
+export function useBotConnectors(
   environmentId: string,
-): PendingConnectorOAuthResult | undefined {
-  try {
-    const raw = sessionStorage.getItem(PENDING_OAUTH_RESULT_KEY);
-    if (!raw) return undefined;
-    const parsed = pendingOAuthResultSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success || parsed.data.environmentId !== environmentId) return undefined;
-    sessionStorage.removeItem(PENDING_OAUTH_RESULT_KEY);
-    return parsed.data;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Query and mutations for environment Connections, per-Bot grants, and owner-added remote MCP servers. */
-export function useBotConnectors(environmentId: string, botId: string) {
-  const client = computerClient(useEnvironmentContext(), environmentId);
-  const result = useSharedConnectors(environmentKey(client.target), client.rpc, botId);
-  const { mutate } = result.completeOAuth;
-  useEffect(() => {
-    const handoff = takePendingConnectorOAuthResult(environmentId);
-    if (handoff) mutate({ code: handoff.code, state: handoff.state });
-  }, [environmentId, mutate]);
-  return result;
+  botId: string | undefined,
+  enabled = true,
+): ConnectorsApi {
+  const session = useEnvironmentContext();
+  const client = computerClient(session, environmentId);
+  const key = environmentKey(client.target);
+  const connectors = useSharedConnectors(key, client.rpc, botId, enabled);
+  return {
+    ...connectors,
+    environmentId,
+    environmentKey: key,
+    rpc: client.rpc,
+    host: session.host,
+    service: session.service?.origin,
+  };
 }

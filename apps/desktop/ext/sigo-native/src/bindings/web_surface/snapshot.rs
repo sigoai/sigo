@@ -104,7 +104,7 @@ pub struct WebSurfaceSnapshot {
     pub peek_tab_id: OptionalJsId<TabId>,
     pub peek_route: String,
     pub peek_title: String,
-    /// The page in front is a dialog over the whole window (New Bot), so the stage keeps showing
+    /// The page in front is a dialog over the whole window (such as New Bot), so the stage keeps showing
     /// what was open before: the page at `behind_route`, or the terminals when that is empty.
     pub dialog: bool,
     pub behind_route: String,

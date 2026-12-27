@@ -12,15 +12,13 @@ use crate::store::query_bot_by_id;
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnError, TurnEvent, TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus,
-    decide_expire_card_effect, step,
+    TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, decide_expire_card_effect,
 };
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{BotId, DecisionCardId, TaskId, ToolCallId, TurnId};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use sigo_types::time::UnixMs;
 
 fn json_string<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|err| StoreError::Io(std::io::Error::other(err)))
@@ -118,7 +116,7 @@ fn load_cards_with_intent(
     Ok(out)
 }
 
-fn load_mirror(
+pub(super) fn load_mirror(
     conn: &Connection,
     bot_id: &BotId,
 ) -> Result<Option<CompactionMirrorState>, StoreError> {
@@ -531,6 +529,24 @@ pub(super) fn expire_card_tx(
     apply_effect_tx(conn, &decide_expire_card_effect(&state, card, now_ms))
 }
 
+fn settle_card_tx(conn: &Connection, card: &DecisionCardState, now: i64) -> Result<(), StoreError> {
+    update_card_tx(conn, card)?;
+    recompute_needs_you_count_tx(conn, &card.bot_id, now)
+}
+
+fn go_on_tx(
+    conn: &Connection,
+    turn: &TurnProgress,
+    answered: Option<&(ToolCallState, TurnMessageState)>,
+) -> Result<(), StoreError> {
+    update_turn_row_tx(conn, turn)?;
+    if let Some((call, message)) = answered {
+        upsert_tool_call_tx(conn, call)?;
+        insert_turn_message_tx(conn, message)?;
+    }
+    Ok(())
+}
+
 /// Applies one [`TurnEffect`] atomically inside an existing transaction/connection.
 pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<(), StoreError> {
     match effect {
@@ -641,6 +657,8 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             }
             recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
         }
+        TurnEffect::EndConnectionWait { card, now } => settle_card_tx(conn, card, *now)?,
+        TurnEffect::GoOn { turn, answered } => go_on_tx(conn, turn, answered.as_ref())?,
         TurnEffect::SetTurnStatus { turn } => {
             update_turn_row_tx(conn, turn)?;
         }
@@ -648,7 +666,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             record,
             active_turn,
             delete_cursors_before_epoch,
-            now,
+            ..
         } => {
             let constraints_json = json_string(&record.constraints)?;
             conn.execute(
@@ -680,7 +698,6 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             if let Some(turn) = active_turn {
                 update_turn_row_tx(conn, turn)?;
             }
-            let _ = now;
         }
         TurnEffect::StartCleanContext { record } => {
             // Unlike a compaction checkpoint, this one overwrites the taint latch.
@@ -808,34 +825,6 @@ impl TurnStore {
         let bot_id = bot_id.to_owned();
         self.sqlite
             .read_async(move |conn| load_bot_state_conn(conn, &bot_id, ""))
-            .await
-    }
-
-    /// Runs [`TurnEvent::StartCleanContext`] in one transaction, so no turn can start between the
-    /// check and the new checkpoint. Returns `None` for an unknown Bot.
-    pub async fn start_clean_context(
-        &self,
-        bot_id: &BotId,
-        now_ms: i64,
-    ) -> Result<Option<Result<CompactionMirrorState, TurnError>>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                let tx = conn.transaction()?;
-                let Some(state) = load_bot_state_conn(&tx, &bot_id, "")? else {
-                    return Ok(None);
-                };
-                let effects = match step(state, TurnEvent::StartCleanContext, UnixMs(now_ms)) {
-                    Ok((_, effects)) => effects,
-                    Err(err) => return Ok(Some(Err(err))),
-                };
-                for effect in &effects {
-                    apply_effect_tx(&tx, effect)?;
-                }
-                let checkpoint = load_mirror(&tx, &bot_id)?;
-                tx.commit()?;
-                Ok(checkpoint.map(Ok))
-            })
             .await
     }
 

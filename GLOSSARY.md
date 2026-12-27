@@ -680,7 +680,7 @@ A structured prompt in a bot conversation (also surfaced in `Agents` on the desk
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
-An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)).
+An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). One that the bot asks for in the middle of its work, for a service that it cannot use, holds that work and makes the bot `Needs you` until the service works or the owner says `Not now` ([ADR-0110](./docs/adr/0110-connectors.md)).
 
 **Delivery evidence**:
 What shows that an **Attempt**'s work meets its Task: a summary, each **Acceptance checklist** item with its result, test and CI results, QA screenshots or recordings, a live preview, and a read-only diff. A Bot checks it before presenting a **Delivery revision**, and the part copied out of the computer with that revision is **Published evidence**.
@@ -719,11 +719,11 @@ The event source that wakes a routine: a `Schedule`, a deterministic `Condition`
 _Avoid_: Watcher, listener
 
 **Connector**:
-The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `own write`, or `external send`).
+The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `secret read`, `own write`, or `external send`).
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connected services`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)); the label becomes **`Connectors`** ([ADR-0110](./docs/adr/0110-connectors.md), not implemented yet).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot's model is told its connections and finds their tools by searching; it never gets a connector's list of tools. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:

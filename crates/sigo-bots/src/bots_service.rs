@@ -183,7 +183,7 @@ impl BotsServiceState {
         self.evidence.as_ref().map_err(Clone::clone)
     }
 
-    /// Decision cards in the four pushable categories for the Runtime state snapshot.
+    /// Decision cards of the kinds that are pushed for the Runtime state snapshot.
     pub async fn list_push_decision_cards(
         &self,
     ) -> Result<Vec<crate::turns::store::DecisionCardView>, StoreError> {
@@ -442,6 +442,7 @@ impl BotsServiceState {
             // A resumed Bot gets the wake-ups that waited.
             work.attempts.look_again();
         }
+        self.turns.go_on_later(bot_id).await;
         Ok(bot)
     }
 
@@ -552,15 +553,20 @@ impl BotsServiceState {
 }
 
 fn build_onboarding_connect_payload(preset: &str) -> serde_json::Value {
-    let connector_ids: &[&str] = match preset {
-        "issue-to-pr" => &["github", "linear"],
-        "sentry-hotfix" => &["sentry", "github"],
-        "pr-acceptance" => &["github"],
-        _ => &["github", "linear", "sentry", "slack"],
+    let mut connector_ids: Vec<&str> = sigo_connectors::catalog_ids().collect();
+    let wanted: Option<&[&str]> = match preset {
+        "issue-to-pr" => Some(&["github", "linear"]),
+        "sentry-hotfix" => Some(&["sentry", "github"]),
+        "pr-acceptance" => Some(&["github"]),
+        _ => None,
     };
+    // A preset may want a service that this release does not list yet.
+    if let Some(wanted) = wanted {
+        connector_ids.retain(|id| wanted.contains(id));
+    }
     let prompt = match preset {
         "sentry-hotfix" => {
-            "Connect Sentry and GitHub so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
+            "Connect the services below so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
         }
         "issue-to-pr" => {
             "Issues -> PRs need to know where to pick up work. Connect a service now; add more in chat anytime."

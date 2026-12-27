@@ -250,45 +250,53 @@ export function createRoutineAwareBotResponder(
   };
 }
 
+const REQUEST_CONNECTION = "connectors_request_connection";
+
 /**
- * Wrap the default Bot responder so conversational prompts like `"connect github"` or
- * `"connect services"` invoke `connectors_open_settings_card` inline in the Bot conversation.
+ * Wrap the default Bot responder so that `"connect linear"` asks for the service, and
+ * `"list the issues in linear"` calls `list_issues` on the connection that the prompt names.
  */
 export function createConnectorAwareBotResponder(
   baseResponder: (request: DefaultBotResponderRequest) => DefaultBotResponderStep,
 ): (request: DefaultBotResponderRequest) => DefaultBotResponderStep {
   return (request) => {
     const lastMsg = request.messages[request.messages.length - 1];
-    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "connectors_open_settings_card") {
-      return {
-        kind: "text",
-        text: "I added a Connect services card above — authorize what you need and click Done when ready.",
-      };
-    }
+    if (lastMsg?.role === "toolResult" && lastMsg.toolName === REQUEST_CONNECTION)
+      return { kind: "text", text: `About the service: ${lastMsg.text}` };
+    if (lastMsg?.role === "toolResult" && lastMsg.toolName === "list_issues")
+      return { kind: "text", text: `The issues: ${lastMsg.text}` };
 
-    if (lastMsg?.role === "user" && request.toolNames.includes("connectors_open_settings_card")) {
-      const text = lastMsg.text.trim();
-      if (
-        /\bconnect\b.*\b(github|linear|sentry|slack|service|services|connector|connectors)\b/i.test(
-          text,
-        )
-      ) {
-        const mentioned: string[] = [];
-        if (/\bgithub\b/i.test(text)) mentioned.push("github");
-        if (/\blinear\b/i.test(text)) mentioned.push("linear");
-        if (/\bsentry\b/i.test(text)) mentioned.push("sentry");
-        if (/\bslack\b/i.test(text)) mentioned.push("slack");
+    if (lastMsg?.role === "user" && request.toolNames.includes(REQUEST_CONNECTION)) {
+      const [, action, service] =
+        /\b(connect|list the issues in)\s+(github|linear)\b/i.exec(lastMsg.text) ?? [];
+      const connectorId = service?.toLowerCase();
+      if (action?.toLowerCase() === "connect")
         return {
           kind: "tool_call",
-          id: `conn_card_${randomBytes(4).toString("hex")}`,
-          name: "connectors_open_settings_card",
-          args: mentioned.length > 0 ? { connectorIds: mentioned } : {},
+          id: `conn_ask_${randomBytes(4).toString("hex")}`,
+          name: REQUEST_CONNECTION,
+          args: { connectorId, why: "to look at your issues" },
         };
-      }
+      const connectionId = service && connectionTo(service, request.systemPrompt);
+      if (connectionId)
+        return {
+          kind: "tool_call",
+          id: `conn_call_${randomBytes(4).toString("hex")}`,
+          name: "connectors_call_tool",
+          args: { connectionId, toolName: "list_issues", args: {} },
+        };
     }
 
     return baseResponder(request);
   };
+}
+
+/** The connections of the Bot are JSON lines in the prompt. */
+function connectionTo(service: string, prompt: string | undefined): string | undefined {
+  const line = prompt
+    ?.split("\n")
+    .find((text) => text.toLowerCase().includes(`"service":"${service.toLowerCase()}"`));
+  return line && /"connectionId":"([^"]+)"/.exec(line)?.[1];
 }
 
 /**

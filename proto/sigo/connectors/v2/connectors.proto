@@ -1,0 +1,397 @@
+syntax = "proto3";
+
+package sigo.connectors.v2;
+
+import "sigo/rpc/v1/rpc.proto";
+
+// Connectors: the catalog of remote MCP servers, the owner's connections and the grants of each Bot
+// (ADR-0110). Replaces sigo.connectors.v1; the Environment hello stops a client that still speaks it
+// (ADR-0108).
+service ConnectorsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
+  rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
+  rpc StartConnectorOAuth(StartConnectorOAuthRequest) returns (StartConnectorOAuthResponse);
+  rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc StartConnectorDeviceSignIn(StartConnectorDeviceSignInRequest) returns (StartConnectorDeviceSignInResponse);
+  // The Host daemon asks the service at most as often as the service allows, however often clients
+  // ask here. A sign-in that is done keeps its answer until its code expires, so a client that lost
+  // the answer asks again. One that nobody asks about any more connects nothing.
+  rpc PollConnectorDeviceSignIn(PollConnectorDeviceSignInRequest) returns (PollConnectorDeviceSignInResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Ends a sign-in for every Bot: deletes it from the computer, then asks the service to revoke it.
+  rpc DisconnectConnector(DisconnectConnectorRequest) returns (DisconnectConnectorResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc SetConnectionGrant(SetConnectionGrantRequest) returns (SetConnectionGrantResponse);
+  rpc ExecuteConnectorTool(ExecuteConnectorToolRequest) returns (ExecuteConnectorToolResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  // Adds a server by its address, or signs in again to one that was added. It is `unreviewed` until
+  // the owner approves its tools with ApproveMcpDrift; DisconnectConnector takes it back.
+  rpc AddMcpServer(AddMcpServerRequest) returns (AddMcpServerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RefreshMcpServer(RefreshMcpServerRequest) returns (RefreshMcpServerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ApproveMcpDrift(ApproveMcpDriftRequest) returns (ApproveMcpDriftResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+}
+
+// One service of the catalog that ships with the Host daemon.
+message ConnectorCatalogEntry {
+  string id = 1;
+  string name = 2;
+  // One line for the owner.
+  string description = 3;
+  // Group in the catalog, such as "development".
+  string category = 4;
+  // Name of the brand mark that clients draw.
+  string mark = 5;
+  // Address of the service's remote MCP server.
+  string server_url = 6;
+  // Ways to sign in, the preferred one first: "oauth", "device_code" or "token".
+  repeated string sign_in = 7;
+  // Tools of the server that only change something of the Bot's own.
+  repeated string own_write_tools = 8;
+  // The page of the service where the owner chooses what Sigo may see, at any time. Absent where a
+  // sign-in alone decides that.
+  optional string access_url = 9;
+}
+
+message McpFrozenTool {
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+  string schema_hash = 4;
+  string effect = 5;
+  bool enabled = 6;
+  bool drifted = 7;
+  optional string drift_summary = 8;
+  optional string live_description = 9;
+  optional string live_input_schema_json = 10;
+  optional string live_schema_hash = 11;
+  // What the server now says the tool may do. Set with the other live fields on a drifted tool.
+  optional string live_effect = 12;
+  // Why the tool is drifted: "added" (no review has covered it), "changed" or "removed". Absent
+  // without drift, from older versions, and when a stored drift does not say; then treat it as
+  // not reviewed.
+  optional string drift_kind = 13;
+}
+
+message McpFrozenManifest {
+  string connection_id = 1;
+  string server_url = 2;
+  string server_name = 3;
+  // Zero, with an empty approved_by, until the owner approved the tools once. Every tool is then
+  // drifted with the kind "added".
+  int64 approved_at = 4 [jstype = JS_NUMBER];
+  string approved_by = 5;
+  string manifest_hash = 6;
+  int64 last_checked_at = 7 [jstype = JS_NUMBER];
+  bool has_drift = 8;
+  repeated McpFrozenTool tools = 9;
+  // Hash of the manifest that approving the drift would freeze: the one the live fields of `tools`
+  // describe. ApproveMcpDrift needs it. Absent without drift, and when the drift was recorded by a
+  // version that did not compare effects; RefreshMcpServer then sets it.
+  optional string live_manifest_hash = 10;
+}
+
+message McpToolDriftItem {
+  string tool_name = 1;
+  // added, removed, description_changed or schema_changed.
+  string kind = 2;
+  optional string frozen_description = 3;
+  optional string live_description = 4;
+  optional string frozen_schema_hash = 5;
+  optional string live_schema_hash = 6;
+  optional string frozen_effect = 7;
+  optional string live_effect = 8;
+}
+
+message McpManifestDiff {
+  bool has_drift = 1;
+  repeated McpToolDriftItem items = 2;
+}
+
+// One sign-in to a connector, shared by the Bots of the computer.
+message ConnectionView {
+  string id = 1;
+  string environment_id = 2;
+  // A catalog id, or "mcp" for a server that the owner added. The entry of a catalog id may be
+  // missing: an older sign-in waits until this version of Sigo lists its service.
+  string connector_id = 3;
+  // "catalog" or "owner_added".
+  string kind = 4;
+  string display_name = 5;
+  // Empty while the service has not said whose account it is.
+  string external_account_id = 6;
+  string external_account_label = 7;
+  repeated string scopes = 8;
+  // "active", "unreviewed" (a server that the owner added, whose tools the owner has not approved
+  // yet), "changed" (it no longer offers the tools that were reviewed) or "reauth_required" (the
+  // service said that the sign-in is gone, or this computer never had it). Tools run only while it is
+  // "active".
+  string status = 9;
+  optional string last_error = 10;
+  optional int64 authorized_at = 11 [jstype = JS_NUMBER];
+  int64 updated_at = 12 [jstype = JS_NUMBER];
+  // The next two are set for a server that the owner added.
+  optional string server_url = 13;
+  McpFrozenManifest mcp_manifest = 14;
+}
+
+message ConnectionGrant {
+  string bot_id = 1;
+  string connection_id = 2;
+  // "off", "read" or "write". A server that the owner added has no "read": each of its tools asks
+  // every time. A Bot has at most one grant that is not "off" for each connector.
+  string level = 3;
+  int64 updated_at = 4 [jstype = JS_NUMBER];
+}
+
+message ListConnectorsRequest {
+  optional string bot_id = 1;
+}
+
+message ListConnectorsResponse {
+  string environment_id = 1;
+  repeated ConnectorCatalogEntry catalog = 2;
+  repeated ConnectionView connections = 3;
+  repeated ConnectionGrant grants = 4;
+  // Absent when the plan of the owner sets no limit.
+  AddedServerLimit added_server_limit = 5;
+}
+
+// How many servers the owner may add by address. Services of the catalog do not count.
+message AddedServerLimit {
+  // Name of the plan, such as "Pro".
+  string plan = 1;
+  uint32 servers = 2;
+  uint32 used = 3;
+}
+
+message StartConnectorOAuthRequest {
+  string connector_id = 1;
+  optional string bot_id = 2;
+  // Address of the app that starts the sign-in. The account service sends the browser back to it.
+  string return_to = 3;
+  // Defaults to "write" for the Bot that signs in.
+  optional string grant_level = 4;
+  // The connection to sign in again. Absent, the sign-in makes a new one.
+  optional string reconnect_connection_id = 5;
+}
+
+message StartConnectorOAuthResponse {
+  string state = 1;
+  string authorize_url = 2;
+  string redirect_uri = 3;
+  int64 expires_at = 4 [jstype = JS_NUMBER];
+}
+
+// What the browser brought back from the service: a code, or why there is none.
+message CompleteConnectorOAuthRequest {
+  string state = 1;
+  string code = 2;
+  // The `error` of RFC 6749 section 4.1.2.1, such as "access_denied". Ends the sign-in.
+  optional string error = 3;
+  // The `iss` of RFC 9207, from services that name the authorization server that answered.
+  optional string issuer = 4;
+}
+
+message CompleteConnectorOAuthResponse {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+}
+
+// Signing in with a short code that the owner enters on a page of the service, on any device
+// (RFC 8628).
+message StartConnectorDeviceSignInRequest {
+  string connector_id = 1;
+  optional string bot_id = 2;
+  // Defaults to "write" for the Bot that signs in.
+  optional string grant_level = 3;
+  // The connection to sign in again. Absent, the sign-in makes a new one.
+  optional string reconnect_connection_id = 4;
+}
+
+message StartConnectorDeviceSignInResponse {
+  string sign_in_id = 1;
+  // What the owner enters.
+  string user_code = 2;
+  // The page where the owner enters it.
+  string verification_url = 3;
+  int64 expires_at = 4 [jstype = JS_NUMBER];
+  // When to poll first.
+  int64 retry_after_ms = 5 [jstype = JS_NUMBER];
+}
+
+message PollConnectorDeviceSignInRequest {
+  string sign_in_id = 1;
+}
+
+// A code that expired answers `invalid_oauth_state`, a sign-in that the owner or the service refused
+// `sign_in_failed`. Both end the sign-in.
+message PollConnectorDeviceSignInResponse {
+  oneof outcome {
+    ConnectorDeviceSignInWaiting waiting = 1;
+    ConnectorDeviceSignInDone done = 2;
+  }
+}
+
+message ConnectorDeviceSignInWaiting {
+  // When to poll next. It grows when the service asks to slow down.
+  int64 retry_after_ms = 1 [jstype = JS_NUMBER];
+}
+
+message ConnectorDeviceSignInDone {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+  // Set while the owner has not chosen anything at ConnectorCatalogEntry.access_url, as far as the
+  // service says. The connection works without it. Poll again after so long to learn of the choice.
+  optional int64 choose_access_retry_after_ms = 3 [jstype = JS_NUMBER];
+}
+
+message ConnectConnectorTokenRequest {
+  string connector_id = 1;
+  string token = 2;
+  optional string bot_id = 3;
+  // Defaults to "write" for the Bot that connects.
+  optional string grant_level = 4;
+  // The connection to sign in again. Absent, the token makes a new one.
+  optional string reconnect_connection_id = 5;
+}
+
+message ConnectConnectorTokenResponse {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+}
+
+message DisconnectConnectorRequest {
+  string connection_id = 1;
+}
+
+// The connection is gone, with its credential and every grant.
+message DisconnectConnectorResponse {
+  string connection_id = 1;
+  // What the Bots that used it could do. Before the call, ListConnectors without a Bot has the same.
+  repeated ConnectionGrant ended_grants = 2;
+  // Set when the service may still take the old sign-in. Absent when it confirmed the end, and when
+  // there was nothing to revoke.
+  ManualRevocation manual_revocation = 3;
+}
+
+// What the owner can do at the service itself.
+message ManualRevocation {
+  // One or two sentences for the owner.
+  string message = 1;
+  // The page of the service that lists its sign-ins, when Sigo knows it.
+  optional string url = 2;
+}
+
+// Any level but "off" turns off the grant that the Bot has on another connection of the connector.
+message SetConnectionGrantRequest {
+  string bot_id = 1;
+  string connection_id = 2;
+  string level = 3;
+}
+
+message SetConnectionGrantResponse {
+  ConnectionGrant grant = 1;
+}
+
+message ExecuteConnectorToolRequest {
+  string bot_id = 1;
+  string connection_id = 2;
+  string tool_name = 3;
+  string args_json = 4;
+  optional bool tainted = 5;
+  optional bool guardrail_approved = 6;
+}
+
+message ExecuteConnectorToolResponse {
+  bool ok = 1;
+  string text = 2;
+  bool tainted = 3;
+  string effect = 4;
+  optional string data_json = 5;
+  string outcome = 6;
+  string code = 7;
+  string message = 8;
+  optional string decision_card_id = 9;
+  optional string intent_hash = 10;
+  McpManifestDiff diff = 11;
+}
+
+// An address that was added before keeps its connection, its grants and its review.
+message AddMcpServerRequest {
+  // What the owner entered. The Host daemon says what is wrong with it.
+  string server_url = 1;
+  oneof sign_in {
+    McpDiscoverSignIn discover = 2;
+    McpTokenSignIn token = 3;
+    McpNoSignIn none = 4;
+  }
+  // The Bot that may use the server once it is reviewed.
+  optional string bot_id = 5;
+}
+
+// The server is asked how it signs in.
+message McpDiscoverSignIn {
+  // As in StartConnectorOAuthRequest.
+  string return_to = 1;
+}
+
+message McpTokenSignIn {
+  string token = 1;
+}
+
+message McpNoSignIn {}
+
+// Domain codes: `invalid_request` and `unsupported` (the address), `server_unreachable`,
+// `not_mcp_server`, `token_required` (the server does not say how to sign in), `sign_in_required`
+// (it does not let anybody in without one), `auth_failed` (the token), `sign_in_failed` and
+// `limit_exceeded`. Each message names the next step.
+message AddMcpServerResponse {
+  oneof outcome {
+    McpServerAdded added = 1;
+    // The owner signs in on this page. CompleteConnectorOAuth then adds the server.
+    StartConnectorOAuthResponse sign_in = 2;
+  }
+}
+
+message McpServerAdded {
+  ConnectionView connection = 1;
+  ConnectionGrant grant = 2;
+}
+
+message RefreshMcpServerRequest {
+  string connection_id = 1;
+}
+
+message RefreshMcpServerResponse {
+  ConnectionView connection = 1;
+  McpFrozenManifest manifest = 2;
+  McpManifestDiff diff = 3;
+}
+
+// Approves the tools of an added server as they are now: the first review and every later one.
+message ApproveMcpDriftRequest {
+  string connection_id = 1;
+  // McpFrozenManifest.live_manifest_hash of the drift that the owner reviewed.
+  string expected_manifest_hash = 2;
+  optional string approved_by = 3;
+}
+
+message ApproveMcpDriftResponse {
+  ConnectionView connection = 1;
+  McpFrozenManifest manifest = 2;
+}

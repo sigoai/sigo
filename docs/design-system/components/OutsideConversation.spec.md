@@ -4,7 +4,7 @@ board: OutsideConversation
 
 # OutsideConversation (Pending Implementation)
 
-What people said with a Bot in one thread of a chat app, for its owner to read. It fills Bot home on Desktop and Web, and a page of its own on the phone. Board [OutsideConversation](../../design/OutsideConversation.dc.html), the phone's page [IOSOutsideConversation](../../design/IOSOutsideConversation.dc.html), [decision 0218](../../design/decisions/0218-outside-conversations-are-read-in-bot-home.md), [ADR-0105](../../adr/0105-outside-conversations.md). Built by SIGO-1341.
+What people said with a Bot in one thread of a chat app, for its owner to read. It fills Bot home on Desktop and Web, and a page of its own on the phone. Board [OutsideConversation](../../design/OutsideConversation.dc.html), the phone's page [IOSOutsideConversation](../../design/IOSOutsideConversation.dc.html), [decision 0219](../../design/decisions/0219-outside-conversations-are-read-in-bot-home.md), [ADR-0105](../../adr/0105-outside-conversations.md). Built by SIGO-1341.
 
 ## Structure
 

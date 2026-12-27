@@ -32,11 +32,13 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## States
 
-- `page`: general / appearance / keyboard / models / account
+- `page`: general / appearance / keyboard / models / connectors / account
 - `signedIn`: true / false
 - `platform`: desktop / web
 
 `page` (`section` in code) highlights the active section. Code also has Shortcuts, Plan and usage (decision 0054), Models and Personal access tokens (board [DeskAccessTokens](../../../../../docs/design/DeskAccessTokens.dc.html), decision 0100); see `settingsSections` for which show on each platform.
+
+`connectors` (decision 0218) is `ConnectorsSettingsPage` in `features/connectors/settings`.
 
 ## Props mapping
 

@@ -111,6 +111,17 @@ describe("desktop-web-tab-pool-state", () => {
       botId: "b",
       environmentId: "e",
     });
+    expect(parseDesktopWebRoute("/?bot=b&env=e&connectors=add")).toEqual({
+      kind: "bot",
+      botId: "b",
+      environmentId: "e",
+      connectors: "add",
+    });
+    expect(parseDesktopWebRoute("/?connector=conn_1&env=e")).toEqual({
+      kind: "connector",
+      connectionId: "conn_1",
+      environmentId: "e",
+    });
     expect(parseDesktopWebRoute("/?bot=new&env=e")).toEqual({
       kind: "new-bot",
       environmentId: "e",

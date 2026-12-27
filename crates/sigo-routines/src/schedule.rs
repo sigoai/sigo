@@ -419,9 +419,7 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
             };
             let source_label = match &cond.source {
                 ConditionSource::Repository { metric, .. } => format!("repo {metric}"),
-                ConditionSource::Connector {
-                    tool_name, metric, ..
-                } => format!("{tool_name} ({metric})"),
+                ConditionSource::Removed => "condition".to_owned(),
             };
             if cond.operator == "changed" {
                 format!("{source_label} changes")
