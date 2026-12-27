@@ -760,8 +760,8 @@ mod tests {
             stale.is_empty(),
             "Stale RPC services in CARRIER_SERVICE_TABLE not found in DescriptorRegistry: {stale:?}"
         );
-        assert_eq!(registered_services.len(), 30);
-        assert_eq!(allow_count, 10);
+        assert_eq!(registered_services.len(), 31);
+        assert_eq!(allow_count, 11);
         assert_eq!(confirm_count, 1);
         assert_eq!(deny_count, 19);
     }
