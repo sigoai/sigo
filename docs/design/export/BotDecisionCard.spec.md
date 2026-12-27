@@ -72,12 +72,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, kind=agentQuestion / agentPermission, state=note, cause=none | ios | partial | 0 |
 | platform=ios, kind=agentGuardrail, state=longText, cause=none | ios | partial | 0 |
 | platform=ios, kind=agentAnswers, state=open / note, cause=none | ios | partial | 0 |
-| platform=desk, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | desktop | not-started | 0 |
-| platform=desk, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | desktop | not-started | 0 |
-| platform=ios, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | ios | not-started | 0 |
-| platform=ios, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | ios | not-started | 0 |
-| platform=android, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | android | not-started | 0 |
-| platform=android, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | android | not-started | 0 |
+| platform=desk, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | desktop | partial | 0 |
+| platform=desk, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | desktop | partial | 0 |
+| platform=ios, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | ios | partial | 0 |
+| platform=ios, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | ios | partial | 0 |
+| platform=android, kind=proposal, state=open / longText / notSent / offline / resolved / resolvedElsewhere / declined, cause=none | android | partial | 0 |
+| platform=android, kind=guardrail / agentPermission, state=open, cause=none, asked=true / false | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/export/BotDecisionCard/`, 2×, not committed):
 

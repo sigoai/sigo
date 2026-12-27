@@ -25,10 +25,13 @@ import {
   SettledLineButton,
   type DecisionCardPlace,
 } from "./decision-card-parts.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "./decision-origin.tsx";
 
 export interface FailedQuestionCardProps {
   readonly question: FailedQuestionView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: FailureAnswer) => void;
   readonly ref?: Ref<HTMLElement> | undefined;
@@ -46,6 +49,8 @@ const CHOOSING: Step = { step: "choosing" };
 export function FailedQuestionCard({
   question,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   ref,
@@ -94,6 +99,7 @@ export function FailedQuestionCard({
         waiting={waiting}
       />
       <CardTitle>{title}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       <CardText>{canceling?.text ?? words.text}</CardText>
       {!canceling && words.said && (
         <pre

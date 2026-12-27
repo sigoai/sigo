@@ -41,9 +41,9 @@ export function useShellLocalTasks(
           botId={opened.botId}
           taskId={opened.taskId}
           computerName={computerName(opened.environmentId)}
-          onOpenChat={() => {
+          onOpenChat={(outside) => {
             close();
-            void navigate(botLink(opened.environmentId, opened.botId));
+            void navigate({ ...botLink(opened.environmentId, opened.botId), search: { outside } });
           }}
           onClose={close}
         />

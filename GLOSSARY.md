@@ -636,7 +636,7 @@ The **Bot conversation** about one Task, opened when the Task is first assigned 
 _Avoid_: Task thread (the thread is the Task page), sub-session, Bot task
 
 **Outside conversation**:
-A conversation between a bot and the people in one thread of a **Chat app**, separate from the **Bot conversation**. It is always treated as untrusted: it never sees bot memory, the bot acts on nothing said there and can only propose a Task that the owner starts, and it reads the owner's data only in an **Allowed group** set to `Can read`. The owner sees its transcript in **Bot home** and speaks in it from the chat app ([ADR-0105](./docs/adr/0105-outside-conversations.md), not implemented yet).
+A conversation between a bot and the people in one thread of a **Chat app**, separate from the **Bot conversation**. It is always treated as untrusted: it never sees bot memory, the bot acts on nothing said there and can only propose a Task that the owner starts, and it reads the owner's data only in an **Allowed group** set to `Can read`. The owner sees its transcript in **Bot home** and speaks in it from the chat app ([ADR-0105](./docs/adr/0105-outside-conversations.md)).
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:

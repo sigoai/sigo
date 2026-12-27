@@ -19,6 +19,7 @@ import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { useCopy } from "../../infra/use-copy/useCopy.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
+import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import {
   CardActions,
   CardBlock,
@@ -42,6 +43,8 @@ import { ReviewChecklist } from "./ReviewChecklist.tsx";
 export interface ReviewCardProps {
   readonly review: ReviewView;
   readonly botName: string;
+  readonly origin?: DecisionOriginProps["origin"];
+  readonly onOpenOutside?: DecisionOriginProps["onOpenOutside"];
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: ReviewAnswer) => void;
   /** Opens the page with the whole diff, which `ReviewChanges` shows. */
@@ -56,6 +59,8 @@ export interface ReviewCardProps {
 export function ReviewCard({
   review,
   botName,
+  origin,
+  onOpenOutside,
   place,
   onAnswer,
   onOpenChanges,
@@ -88,6 +93,7 @@ export function ReviewCard({
         waiting={review.waiting}
       />
       <CardTitle>{taskTitle}</CardTitle>
+      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       <Text className="mb-0.5 mt-1.5 text-label font-medium text-fg-muted">
         What the agent says
       </Text>

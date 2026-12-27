@@ -42,6 +42,7 @@ interface BotChatTimelineProps {
   readonly onViewGuardrails: () => void;
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly onOpenBotSettings: () => void;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly onStartReply: (card: BotDecisionCardView) => void;
   readonly onReply: (cardId: string, text: string) => void;
 }
@@ -70,6 +71,7 @@ export function BotChatTimeline({
   onViewGuardrails,
   onAnswer,
   onOpenBotSettings,
+  onOpenOutside,
   onStartReply,
   onReply,
 }: BotChatTimelineProps) {
@@ -161,6 +163,7 @@ export function BotChatTimeline({
               botName={bot.name}
               onOpenModelSettings={onOpenBotSettings}
               onOpenBotSettings={onOpenBotSettings}
+              onOpenOutside={onOpenOutside}
               onStartReply={() => onStartReply(card)}
               onReply={(text) => onReply(card.id, text)}
               {...(settingContent !== undefined && { settingContent })}

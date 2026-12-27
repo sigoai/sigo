@@ -36,7 +36,10 @@ export function kindMetaOf(
   }
   switch (card.kind) {
     case "question":
-      return { label: "Question", toneClass: "text-status-attention" };
+      return {
+        label: card.payload.proposal ? "Proposed Task" : "Question",
+        toneClass: "text-status-attention",
+      };
     case "guardrail":
       return { label: "Guardrail · needs approval", toneClass: "text-status-attention" };
     case "delivery":

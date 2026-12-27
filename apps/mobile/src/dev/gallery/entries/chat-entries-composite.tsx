@@ -27,6 +27,52 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
     component: "BotDecisionCard",
     states: [
       {
+        label: "platform=ios, kind=proposal, state=open",
+        render: () => (
+          <BotDecisionCard
+            card={{
+              id: "proposal",
+              botId: "bot-iris",
+              conversationId: "bot-iris",
+              kind: "question",
+              status: "pending",
+              version: 1,
+              createdAt: 1000,
+              updatedAt: 1000,
+              origin: {
+                conversationId: "group",
+                title: "Payout export",
+                speaker: "Mei",
+                sourceLabel: "#eng (Telegram)",
+              },
+              payload: {
+                title: "Make the payout export faster",
+                prompt: "Proposed Task",
+                answerableOn: "trusted_device",
+                allowFreeText: false,
+                options: [
+                  { key: "start", label: "Start" },
+                  { key: "decline", label: "Don't start" },
+                ],
+                proposal: {
+                  description:
+                    "The export builds the whole file before it sends anything, so it times out for merchants with many payouts. Send it in parts instead.",
+                  checklist: [
+                    "A month with 200,000 payouts downloads without a timeout",
+                    "The file has the same columns and order as today",
+                    "The export tests pass",
+                  ],
+                },
+              },
+            }}
+            botName="Iris"
+            timeLabel="2m"
+            onOpenOutside={noop}
+            onAnswer={async () => true}
+          />
+        ),
+      },
+      {
         label: "platform=ios, kind=guardrail, state=open",
         render: () => (
           <BotDecisionCard

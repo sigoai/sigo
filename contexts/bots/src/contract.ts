@@ -191,6 +191,7 @@ export {
   botDocumentKindSchema,
   botDocumentSchema,
   botIdSchema,
+  conversationIdSchema,
   botInboxResponseSchema,
   botPresenceSnapshotPlaintextSchema,
   botPresetIdSchema,
@@ -333,3 +334,4 @@ export {
 } from "./contract/review-diff.ts";
 
 export type { MessageSource } from "./contract/message-source.ts";
+export { outsideMessages, type OutsideMessage } from "./contract/outside-messages.ts";

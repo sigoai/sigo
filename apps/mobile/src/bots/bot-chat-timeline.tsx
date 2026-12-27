@@ -62,6 +62,7 @@ export interface BotChatTimelineView {
 export interface BotChatTimelineActions {
   readonly onSelectStarter: (starter: string) => void;
   readonly onOpenBotSettings: () => void;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly onNotice: (notice: string | null) => void;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onOpenPreview: (target: LivePreviewTarget) => void;
@@ -91,6 +92,7 @@ export function BotChatTimeline({
   const {
     onSelectStarter,
     onOpenBotSettings,
+    onOpenOutside,
     onNotice,
     onOpenTerminal,
     onOpenPreview,
@@ -191,6 +193,7 @@ export function BotChatTimeline({
                   onOpenTerminal({ environmentId: bot.environmentId, coreId, terminalId }, title)
                 }
                 onOpenPreview={onOpenPreview}
+                onOpenOutside={onOpenOutside}
                 onShowCard={onShowLocalTask}
               />
             </>
@@ -262,23 +265,7 @@ export function BotChatTimeline({
             );
           }
           if (item.kind === "user_message") {
-            return (
-              <View className="max-w-[82%] gap-1 self-end">
-                <View
-                  testID={`bot-msg-user-${item.seq}`}
-                  className="rounded-[20px] bg-accent px-3.5 py-2.5"
-                >
-                  <Text className="text-body text-fg-on-accent">{item.text}</Text>
-                </View>
-                {item.source.kind === "chat_account" && (
-                  <Text className="self-end pr-4 text-label text-fg-muted">
-                    via {"\u2068"}
-                    {item.source.label}
-                    {"\u2069"}
-                  </Text>
-                )}
-              </View>
-            );
+            return <BotOwnerMessage item={item} />;
           }
           if (item.kind === "assistant_message") {
             return (
@@ -324,6 +311,7 @@ export function BotChatTimeline({
                   {...(bot && { botName: bot.name })}
                   onOpenModelSettings={onOpenBotSettings}
                   onOpenBotSettings={onOpenBotSettings}
+                  onOpenOutside={onOpenOutside}
                 />
               </View>
             );
@@ -388,4 +376,25 @@ export function botTimelineItems(
         !items.some((item) => item.kind === "assistant_message" && item.turnId === liveTurnId)
       ? [...items, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]
       : items;
+}
+
+export function BotOwnerMessage({
+  item,
+}: {
+  readonly item: Extract<BotConversationItem, { kind: "user_message" }>;
+}) {
+  return (
+    <View className="max-w-[82%] gap-1 self-end">
+      <View testID={`bot-msg-user-${item.seq}`} className="rounded-[20px] bg-accent px-3.5 py-2.5">
+        <Text className="text-body text-fg-on-accent">{item.text}</Text>
+      </View>
+      {item.source.kind === "chat_account" && (
+        <Text className="self-end pr-4 text-label text-fg-muted">
+          via {"\u2068"}
+          {item.source.label}
+          {"\u2069"}
+        </Text>
+      )}
+    </View>
+  );
 }

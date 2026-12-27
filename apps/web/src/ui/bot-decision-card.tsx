@@ -23,10 +23,12 @@ import {
   visualStateOf,
   type InlineComposeMode,
 } from "./bot-decision-card-shared.tsx";
+import { DecisionOrigin } from "./decision-origin.tsx";
 import { cn } from "./lib/utils.ts";
 
 export interface BotDecisionCardProps {
   readonly card: BotDecisionCardView;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   /** Current device label used to distinguish local settlement vs `"Approved on <Device>"`. */
   readonly currentDeviceLabel?: string | undefined;
   /** Relative time label for open/settled timestamps (e.g., `"waiting 1 min"`, `"2 min ago"`). */
@@ -58,6 +60,7 @@ export interface BotDecisionCardProps {
  */
 export function BotDecisionCard({
   card,
+  onOpenOutside,
   currentDeviceLabel,
   timeLabel,
   pending = false,
@@ -72,7 +75,9 @@ export function BotDecisionCard({
 }: BotDecisionCardProps) {
   const [composeMode, setComposeMode] = useState<InlineComposeMode>(null);
   const [draft, setDraft] = useState("");
-  const { review, cause, showFullText } = useApprovalReview(card, botName);
+  const { review, cause, showFullText, fullTextOpened } = useApprovalReview(card, botName);
+  const proposal = card.kind === "question" && card.payload.proposal;
+  const origin = <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />;
   const resolvedInfo = formatDecisionResolvedLine(card, currentDeviceLabel);
   const visualState = visualStateOf(card, resolvedInfo.elsewhere);
   const isStale = visualState === "stale";
@@ -102,11 +107,14 @@ export function BotDecisionCard({
         ) : (
           <CheckCircle2 aria-hidden="true" className="size-3.5 flex-none text-status-done" />
         )}
-        <span data-slot="decision-resolved-text" className="min-w-0 truncate text-fg-muted">
-          {card.status === "answered"
-            ? resolvedInfo.text
-            : [card.payload.title, card.staleReason].filter(Boolean).join(" · ")}
-        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span data-slot="decision-resolved-text" className="min-w-0 truncate text-fg-muted">
+            {card.status === "answered"
+              ? resolvedInfo.text
+              : [card.payload.title, card.staleReason].filter(Boolean).join(" · ")}
+          </span>
+          {origin}
+        </div>
         {timeLabel && (
           <span className="ml-auto flex-none text-label text-fg-subtle">{timeLabel}</span>
         )}
@@ -164,9 +172,11 @@ export function BotDecisionCard({
         "box-border flex w-full max-w-160 flex-col gap-3 rounded-card p-3.5 text-body outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
         isStale
           ? "bg-surface-card-dim text-fg-muted ring-1 ring-line-hair"
-          : card.kind === "guardrail"
-            ? "bg-surface-card text-fg ring-1 ring-status-attention-ring"
-            : "bg-surface-card text-fg ring-[0.5px] ring-line-hair",
+          : proposal
+            ? "bg-surface-popover px-5.5 pt-4.5 pb-4 text-fg shadow-composer"
+            : card.kind === "guardrail"
+              ? "bg-surface-card text-fg ring-1 ring-status-attention-ring"
+              : "bg-surface-card text-fg ring-[0.5px] ring-line-hair",
         className,
       )}
     >
@@ -182,24 +192,33 @@ export function BotDecisionCard({
         <span
           className={cn(
             "inline-flex flex-none items-center gap-1.5 text-label font-semibold",
-            toneClass,
+            proposal ? "font-normal text-fg-muted" : toneClass,
           )}
         >
-          <KindIcon kind={card.kind} />
+          {!proposal && <KindIcon kind={card.kind} />}
           <span>{kindLabel}</span>
         </span>
-        <h3
-          className={cn(
-            "m-0 min-w-0 text-body font-semibold",
-            card.kind === "guardrail" ? "wrap-anywhere" : "truncate",
-            isStale ? "text-fg-muted" : "text-fg",
-          )}
-        >
-          {card.payload.title}
-        </h3>
+        {!proposal && (
+          <h3
+            className={cn(
+              "m-0 min-w-0 text-body font-semibold",
+              card.kind === "guardrail" ? "wrap-anywhere" : "truncate",
+              isStale ? "text-fg-muted" : "text-fg",
+            )}
+          >
+            {card.payload.title}
+          </h3>
+        )}
         <span className="flex-1" />
         {headerMeta && <span className="flex-none text-label text-fg-subtle">{headerMeta}</span>}
       </header>
+
+      {proposal && (
+        <h3 className="m-0 text-title-lg font-semibold wrap-anywhere">
+          <bdi>{card.payload.title}</bdi>
+        </h3>
+      )}
+      {origin}
 
       {/* Expired / Stale banner */}
       {isStale && (
@@ -217,6 +236,7 @@ export function BotDecisionCard({
         review={review}
         cause={cause}
         onShowFullText={showFullText}
+        fullTextOpened={fullTextOpened}
         isStale={isStale}
         disabled={disabled}
         botName={botName}
@@ -262,19 +282,21 @@ export function BotDecisionCard({
         </div>
       )}
 
-      <DecisionActions
-        card={card}
-        review={review}
-        onApprove={approve}
-        isStale={isStale}
-        disabled={disabled}
-        turnError={turnError}
-        onAnswer={onAnswer}
-        onOpenModelSettings={onOpenModelSettings}
-        onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
-        onStartReply={onStartReply}
-        setComposeMode={setComposeMode}
-      />
+      {!proposal && (
+        <DecisionActions
+          card={card}
+          review={review}
+          onApprove={approve}
+          isStale={isStale}
+          disabled={disabled}
+          turnError={turnError}
+          onAnswer={onAnswer}
+          onOpenModelSettings={onOpenModelSettings}
+          onOpenBotSettings={cause?.kind === "outside_text" ? onOpenBotSettings : undefined}
+          onStartReply={onStartReply}
+          setComposeMode={setComposeMode}
+        />
+      )}
     </section>
   );
 }

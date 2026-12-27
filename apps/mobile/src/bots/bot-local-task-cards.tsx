@@ -25,12 +25,14 @@ export function BotLocalTaskCards({
   tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
   onOpenPreview,
+  onOpenOutside,
   onShowCard,
 }: {
   readonly ref?: Ref<LocalTaskCardsHandle> | undefined;
   readonly botName: string;
   readonly tasks: BotLocalTasks;
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly onOpenPreview: (target: LivePreviewTarget) => void;
   /** Scrolls to a card, told by how far its top is from the end of these cards. */
   readonly onShowCard: (fromEnd: number) => void;
@@ -95,6 +97,7 @@ export function BotLocalTaskCards({
         >
           <LocalTaskCard
             card={card}
+            onOpenOutside={onOpenOutside}
             botName={botName}
             place={placeOf(card)}
             onAnswer={(value) => answer(card, value)}

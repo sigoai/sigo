@@ -41,11 +41,11 @@ import { homeTasks, idleLivePreview, sampleBot } from "./testing/home-tasks.ts";
 
 function render(ui: ReactElement) {
   const modalStackStore = createModalStackStore();
-  return renderView(ui, {
-    wrapper: ({ children }) => (
-      <ModalStackProvider store={modalStackStore}>{children}</ModalStackProvider>
-    ),
-  });
+  return renderView(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <ModalStackProvider store={modalStackStore}>{ui}</ModalStackProvider>
+    </QueryClientProvider>,
+  );
 }
 
 vi.mock("../skills/bot-skills-section.tsx", () => ({

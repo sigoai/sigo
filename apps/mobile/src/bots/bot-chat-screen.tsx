@@ -31,6 +31,7 @@ import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-c
 import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
+import { useOutsidePage } from "./bot-outside-conversation.tsx";
 import { ConnectorsRow } from "./connectors/connectors-sheet.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
@@ -49,6 +50,7 @@ export interface BotChatScreenProps {
   readonly environmentName: string;
   /** The name a notification gave, until the Bot itself is read. */
   readonly botName?: string | undefined;
+  readonly initialOutside?: string | undefined;
   readonly online?: boolean | undefined;
   readonly quotaExhausted?: boolean | undefined;
   readonly resetTimeLabel?: string | undefined;
@@ -71,6 +73,7 @@ export function BotChatScreen({
   environmentId,
   environmentName,
   botName,
+  initialOutside,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
   resetTimeLabel,
@@ -85,8 +88,6 @@ export function BotChatScreen({
   onMoveToCloud,
   voiceBackend,
 }: BotChatScreenProps) {
-  const [tabletHomeOpen, setTabletHomeOpen] = useState(false);
-  const [homeSettingsOpen, setHomeSettingsOpen] = useState(false);
   const [draft, setDraft] = useBotDraft({
     serviceOrigin: service.origin,
     environmentId,
@@ -150,7 +151,10 @@ export function BotChatScreen({
       botName={bot.name}
       computerLabel={botComputerName(bot.runtime)}
       modelReadiness={state.modelReadiness}
-      onOpenTerminal={handleOpenTerminalFromHome}
+      onOpenTerminal={(reference, title) => {
+        homeSheet.leave();
+        onOpenTerminal(reference, title);
+      }}
     />
   );
   const cardsById = new Map<string, BotDecisionCardView>(
@@ -185,18 +189,18 @@ export function BotChatScreen({
   }
 
   function openBotSettings() {
-    setHomeSettingsOpen(true);
+    homeSheet.setHomeSettingsOpen(true);
     if (tablet) {
-      setTabletHomeOpen(true);
+      homeSheet.setTabletHomeOpen(true);
     } else {
       void homeSheet.present();
     }
   }
 
   function toggleHome() {
-    setHomeSettingsOpen(false);
+    homeSheet.setHomeSettingsOpen(false);
     if (tablet) {
-      setTabletHomeOpen((open) => !open);
+      homeSheet.setTabletHomeOpen((open) => !open);
     } else {
       void homeSheet.present();
     }
@@ -211,46 +215,26 @@ export function BotChatScreen({
       bot={listed}
       disabled={!bot}
       readiness={modelReadiness}
-      expanded={tablet ? tabletHomeOpen : false}
+      expanded={tablet ? homeSheet.tabletHomeOpen : false}
       onPress={toggleHome}
     />
   );
   // Pinned native bar (IOSBotChat, decision 0126): the narrow stack (with the system back button) or the iPad detail
   // column declares a visible standard bar from the first frame; this page adds the Bot name (also the next page's
   // back title) and the capsule.
+  const outside = useOutsidePage(conv, bot, now, initialOutside);
   const { barInset } = usePageHeader({
     ...(name !== undefined && { title: name }),
     ...(nameCapsule && { titleView: nameCapsule }),
+    ...outside.header,
     scrolled,
   });
 
   if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
 
-  function handleOpenTerminalFromHome(reference: TerminalReference, title?: string) {
-    homeSheet.leave();
-    onOpenTerminal(reference, title);
-  }
-
   function handleOpenChangesFromHome(ref: ReviewChangesRef) {
     homeSheet.leave();
     setChanges(ref);
-  }
-
-  function handleOpenPreviewFromHome(target: LivePreviewTarget) {
-    homeSheet.leave();
-    void livePreview.open(target);
-  }
-
-  function handleFreshStarted() {
-    homeSheet.leave();
-    freshNotice.show();
-  }
-
-  async function handleDeleteBot() {
-    await conv.removeBot();
-    setDraft("");
-    homeSheet.leave();
-    onDeleted?.();
   }
 
   const home = localTaskHome(conv.localTasks.tasks ?? [], now);
@@ -320,6 +304,7 @@ export function BotChatScreen({
             actions={{
               onSelectStarter: (starter) => void handleSelectStarter(starter),
               onOpenBotSettings: openBotSettings,
+              onOpenOutside: outside.open,
               onNotice: setNotice,
               onOpenTerminal,
               onOpenPreview: (target) => void livePreview.open(target),
@@ -398,16 +383,29 @@ export function BotChatScreen({
                 },
                 documents: state.documents,
                 onOpenChanges: handleOpenChangesFromHome,
-                ...(!readOnly && { onOpenPreview: handleOpenPreviewFromHome }),
+                ...(!readOnly && {
+                  onOpenPreview: (preview: LivePreviewTarget) => {
+                    homeSheet.leave();
+                    void livePreview.open(preview);
+                  },
+                }),
                 onSaveDocument: conv.saveDocument,
                 freshStart: conv.freshStart,
-                onFreshStarted: handleFreshStarted,
+                onFreshStarted: () => {
+                  homeSheet.leave();
+                  freshNotice.show();
+                },
                 ...botHomeActions(conv, bot),
-                onDeleteBot: handleDeleteBot,
-                settingsOpen: homeSettingsOpen,
-                onSettingsOpenChange: setHomeSettingsOpen,
+                onDeleteBot: async () => {
+                  await conv.removeBot();
+                  setDraft("");
+                  homeSheet.leave();
+                  onDeleted?.();
+                },
+                settingsOpen: homeSheet.homeSettingsOpen,
+                onSettingsOpenChange: homeSheet.setHomeSettingsOpen,
                 tablet,
-                tabletOpen: tabletHomeOpen,
+                tabletOpen: homeSheet.tabletHomeOpen,
                 controller: homeSheet.controller,
               }
             : null
@@ -419,6 +417,7 @@ export function BotChatScreen({
           onClose: livePreview.close,
         }}
       />
+      {outside.page}
       {connectorCards.sheet}
       {changes && (
         <LocalTaskChangesPage

@@ -89,3 +89,8 @@ export {
   type TaskWords,
 } from "./use-task-actions.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";
+export {
+  useOutsideList,
+  useOutsideConversation,
+  type OutsideWindow,
+} from "./use-outside-conversation.ts";

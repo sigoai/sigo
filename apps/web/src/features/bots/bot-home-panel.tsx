@@ -5,8 +5,14 @@ import {
   type BotDocument,
   type BotModelReadiness,
   type BotSummary,
+  type OutsideConversation,
 } from "@sigo/bots/contract";
-import { resultChanges, unreadTasks, type ReviewChangesRef } from "@sigo/bots/headless";
+import {
+  type OutsideWindow,
+  resultChanges,
+  unreadTasks,
+  type ReviewChangesRef,
+} from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import {
   use,
@@ -18,28 +24,24 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  cn,
-} from "../../ui/index.ts";
+import { cn } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { SkillDetailView } from "../skills/skill-detail-view.tsx";
 import { SkillImportView } from "../skills/skill-import-form.tsx";
 import { BotGuarantees } from "./bot-answering-settings.tsx";
 import { BotDocumentView } from "./bot-document-view.tsx";
-import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
+import {
+  BotDeleteDialog,
+  BOT_HOME_BAR_TITLE_CLASS,
+  BotHomeCardBar,
+  BotHomeCardBody,
+} from "./bot-home-card.tsx";
 import { BotHomeMaterialsTab } from "./bot-home-materials.tsx";
 import { BotHomeTasksTab } from "./bot-home-tasks.tsx";
 import type { BotHomeTab, BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-section.tsx";
+import { OutsideMaterials } from "./bot-outside-conversation.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 import { BotActionsMenu, BotSettingsView } from "./bot-settings-view.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
@@ -145,6 +147,8 @@ export function BotHomePanel({
   tasks,
   livePreview,
   documents,
+  outsideConversations,
+  savedOutside,
   savingDocument,
   updatingBot,
   updatingPolicy,
@@ -171,6 +175,8 @@ export function BotHomePanel({
   tasks: BotHomeLocalTasks;
   livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   documents: readonly BotDocument[];
+  outsideConversations?: readonly OutsideConversation[] | undefined;
+  savedOutside?: readonly OutsideWindow[] | undefined;
   savingDocument: boolean;
   updatingBot: boolean;
   updatingPolicy: boolean;
@@ -229,7 +235,20 @@ export function BotHomePanel({
   }
 
   let content: ReactNode;
-  if (openedDocument) {
+  const outside = view.tab === "materials" && (
+    <OutsideMaterials
+      bot={bot}
+      target={tasks.target}
+      initial={outsideConversations}
+      saved={savedOutside}
+      offline={!tasks.place.live}
+      page={page}
+      onViewChange={onViewChange}
+    />
+  );
+  if (page?.kind === "outsideList" || page?.kind === "outside") {
+    content = outside;
+  } else if (openedDocument) {
     content = (
       <BotDocumentView
         key={openedDocument.kind}
@@ -322,6 +341,7 @@ export function BotHomePanel({
                 busyPreviewAttemptId={livePreview.busyAttemptId}
                 documents={documents}
                 savingDocument={savingDocument}
+                outsideSection={outside}
                 skillsSection={
                   <BotSkillsSection
                     environmentId={bot.environmentId}
@@ -384,30 +404,13 @@ export function BotHomePanel({
         onShowInChat={detailsOf === undefined ? undefined : showInChat(detailsOf)}
         onClose={() => setDetailsOf(undefined)}
       />
-      <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {bot.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently removes {bot.name}, its conversation history, SOUL.md, and MEMORY.md
-              from this computer.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deletingBot}
-              onClick={() => {
-                setConfirmDeleteOpen(false);
-                onDelete();
-              }}
-            >
-              Delete Bot
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <BotDeleteDialog
+        botName={bot.name}
+        open={confirmDeleteOpen}
+        deleting={deletingBot}
+        onOpenChange={setConfirmDeleteOpen}
+        onDelete={onDelete}
+      />
     </div>
   );
 }

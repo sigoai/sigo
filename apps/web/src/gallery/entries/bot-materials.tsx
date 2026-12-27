@@ -1,11 +1,11 @@
 import type { BotDocument, BotSummary, LocalTaskHome } from "@sigo/bots/contract";
 import type { SkillDetail } from "@sigo/skills/contract";
-import type { ReactNode } from "react";
 
 import { BotDocumentView } from "../../features/bots/bot-document-view.tsx";
 import { BotHomeCardBody } from "../../features/bots/bot-home-card.tsx";
 import { BotHomeMaterialsTab } from "../../features/bots/bot-home-materials.tsx";
 import { BotHomeTasksTab } from "../../features/bots/bot-home-tasks.tsx";
+import { OutsideList } from "../../features/bots/bot-outside-conversation.tsx";
 import { SkillList } from "../../features/skills/bot-skill-rows.tsx";
 import { SkillDetailSurface } from "../../features/skills/skill-detail-surface.tsx";
 import { skillDetail, skillSummary, skillVersion } from "../../features/skills/skill-fixtures.ts";
@@ -13,6 +13,8 @@ import { SkillImportForm } from "../../features/skills/skill-import-form.tsx";
 import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { conversations } from "./bot-outside-fixtures.ts";
+import { OutsideGallery, RailCard } from "./bot-outside.tsx";
 
 // DeskBotMaterials (decisions 0142, 0203): what the tabs of Bot home show, and the pages over Materials, at the size of
 // the card. The title row with the tabs is part of the Bot page, which the browser tests cover.
@@ -22,7 +24,6 @@ const NOW = GALLERY_NOW.getTime();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-
 const IRIS: BotSummary = {
   id: "bot_iris",
   ownerConversationId: "bot_iris",
@@ -207,16 +208,6 @@ const importMarkdown = (withName: boolean) =>
   `---\n${withName ? "name: team-lint\n" : ""}description: Run the team lint rules\n---\n\n${TEAM_LINT_BODY}`;
 
 /** The card of Bot home, at the board's 332px. */
-function RailCard({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="flex h-225 w-87 flex-none">
-      <div className="bot-page">
-        <div className="bot-page-card bot-page-home w-83">{children}</div>
-      </div>
-    </div>
-  );
-}
-
 function SkillCard({ detail }: { readonly detail: SkillDetail }) {
   return (
     <RailCard>
@@ -299,6 +290,16 @@ function BotMaterialsGallery() {
               onOpenPreview={noop}
               documents={DOCUMENTS}
               savingDocument={false}
+              outsideSection={
+                <OutsideList
+                  botName="Iris"
+                  conversations={conversations}
+                  offline={false}
+                  all={false}
+                  onShowAll={noop}
+                  onOpen={noop}
+                />
+              }
               skillsSection={
                 <SkillList
                   skills={SKILLS}
@@ -321,6 +322,16 @@ function BotMaterialsGallery() {
               bot={{ ...IRIS, memoryNoteCount: 0 }}
               results={[]}
               onOpenChanges={noop}
+              outsideSection={
+                <OutsideList
+                  botName="Iris"
+                  conversations={[]}
+                  offline={false}
+                  all={false}
+                  onShowAll={noop}
+                  onOpen={noop}
+                />
+              }
               documents={NEW_DOCUMENTS}
               savingDocument={false}
               skillsSection={
@@ -340,6 +351,7 @@ function BotMaterialsGallery() {
         </RailCard>
       </GalleryState>
 
+      <OutsideGallery bot={IRIS} />
       <GalleryState title="Rules and Memory" code="view=rules|memory">
         <RailCard>
           <BotDocumentView

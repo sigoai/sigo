@@ -20,6 +20,7 @@ import { ReviewChanges } from "../ui/patterns/review-card/ReviewChanges.tsx";
 /** What one Local Task shows its owner, in a conversation or on Home (design decision 0208). */
 export function LocalTaskCard({
   card,
+  onOpenOutside,
   botName,
   place,
   onAnswer,
@@ -28,6 +29,7 @@ export function LocalTaskCard({
   onShowNewer,
 }: {
   readonly card: LocalTaskCardModel;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly botName: string;
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: LocalTaskAnswer) => void;
@@ -40,6 +42,8 @@ export function LocalTaskCard({
       const { changes, view } = card;
       return (
         <ReviewCard
+          origin={card.task.outsideOrigin}
+          onOpenOutside={onOpenOutside}
           review={view}
           botName={botName}
           place={place}
@@ -53,6 +57,8 @@ export function LocalTaskCard({
     case "failure":
       return (
         <FailedQuestionCard
+          origin={card.task.outsideOrigin}
+          onOpenOutside={onOpenOutside}
           question={card.view}
           botName={botName}
           place={place}
@@ -62,7 +68,15 @@ export function LocalTaskCard({
     case "leftover":
       return <LeftoverChangesCard leftover={card.view} place={place} onAnswer={onAnswer} />;
     case "request":
-      return <AgentRequestCard request={card.view} place={place} onAnswer={onAnswer} />;
+      return (
+        <AgentRequestCard
+          origin={card.task.outsideOrigin}
+          onOpenOutside={onOpenOutside}
+          request={card.view}
+          place={place}
+          onAnswer={onAnswer}
+        />
+      );
     case "answers":
       return <DelegatedAnswers answers={card.view} botName={botName} onCorrect={onAnswer} />;
   }

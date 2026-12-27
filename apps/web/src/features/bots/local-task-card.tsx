@@ -21,6 +21,7 @@ import { CardDialog } from "./card-dialog.tsx";
 /** What one Local Task shows its owner, in a conversation or over a page (design decision 0208). */
 export function LocalTaskCard({
   card,
+  onOpenOutside,
   botName,
   place,
   onAnswer,
@@ -30,6 +31,7 @@ export function LocalTaskCard({
   ref,
 }: {
   readonly card: LocalTaskCardModel;
+  readonly onOpenOutside?: ((id: string) => void) | undefined;
   readonly botName: string;
   readonly place: DecisionCardPlace;
   readonly onAnswer: (answer: LocalTaskAnswer) => void;
@@ -43,6 +45,8 @@ export function LocalTaskCard({
       const { changes, view } = card;
       return (
         <ReviewCard
+          origin={card.task.outsideOrigin}
+          onOpenOutside={onOpenOutside}
           ref={ref}
           review={view}
           botName={botName}
@@ -57,6 +61,8 @@ export function LocalTaskCard({
     case "failure":
       return (
         <FailedQuestionCard
+          origin={card.task.outsideOrigin}
+          onOpenOutside={onOpenOutside}
           ref={ref}
           question={card.view}
           botName={botName}
@@ -69,7 +75,16 @@ export function LocalTaskCard({
         <LeftoverChangesCard ref={ref} leftover={card.view} place={place} onAnswer={onAnswer} />
       );
     case "request":
-      return <AgentRequestCard ref={ref} request={card.view} place={place} onAnswer={onAnswer} />;
+      return (
+        <AgentRequestCard
+          origin={card.task.outsideOrigin}
+          onOpenOutside={onOpenOutside}
+          ref={ref}
+          request={card.view}
+          place={place}
+          onAnswer={onAnswer}
+        />
+      );
     case "answers":
       return <DelegatedAnswers answers={card.view} botName={botName} onCorrect={onAnswer} />;
   }

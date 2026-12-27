@@ -88,6 +88,7 @@ export function BotHomeMaterialsTab({
   documents,
   savingDocument,
   skillsSection,
+  outsideSection,
   onOpenDocument,
   onSaveDocument,
   onOpenChanges,
@@ -100,6 +101,7 @@ export function BotHomeMaterialsTab({
   readonly documents: readonly BotDocument[];
   readonly savingDocument: boolean;
   readonly skillsSection: ReactNode;
+  readonly outsideSection: ReactNode;
   readonly onOpenDocument: (doc: BotDocumentKind) => void;
   readonly onSaveDocument: SaveBotDocumentFn;
   readonly onOpenChanges: (changes: ReviewChangesRef) => void;
@@ -141,6 +143,7 @@ export function BotHomeMaterialsTab({
         )}
       </BotSettingsSection>
 
+      {outsideSection}
       <BotMaterialsSection
         environmentId={environmentId}
         botId={bot.id}

@@ -18,6 +18,9 @@ Unified interactive DecisionCard rendered inside Bot conversations. What a Local
 
 ## Variants
 
+- A question with a proposal shows the proposed Task, its description, checklist and two actions. Start waits for Show full text when a field exceeds 600 characters or 12 lines (decision 0219). Don't start is available immediately.
+- The origin adds the full speaker and source beneath the title, including on settled cards. Pressing it opens that conversation.
+
 - `question`: 1–3 quick options as 32px `fill-faint` rows (`radius-row`, `fill-hover` on hover, no outline; decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)) + free-text quoted reply.
 - `guardrail`: amber attention outline (`ring-status-attention-ring`), neutral rule box (`bg-fill-faint`; the header and ring carry the alert, decision 0148), one labelled block for each value that the approval uses (`bg-surface-terminal`, `"Pending action"` from an older Host daemon), and `"Decline with note…"`, `"Approve ⌘⏎"` actions.
   A value over 12 lines or 600 characters is cut with a mark; `Approve` and its key wait until `"Show full text"` was pressed, and the footer says so (board state `longText`). A new card version closes the text again.

@@ -1,6 +1,8 @@
 // Bot DecisionCard details: turn-error output and the per-kind card body.
 import {
   isTurnErrorCard,
+  formatApprovalCut,
+  type ApprovalReviewField,
   type ApprovalCause,
   type ApprovalReview,
   type BotDecisionAnswer,
@@ -12,6 +14,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { Button } from "../../primitives/button/Button.tsx";
 import { ApprovalText } from "./ApprovalText.tsx";
 import { botDecisionCardStyles as styles } from "./BotDecisionCard.styles.ts";
 
@@ -71,6 +74,7 @@ export function DecisionCardBody({
   review,
   cause,
   onShowFullText,
+  fullTextOpened,
   isStale,
   disabled,
   settingContent,
@@ -84,6 +88,7 @@ export function DecisionCardBody({
   /** Only on a guardrail card. */
   readonly cause: ApprovalCause | undefined;
   readonly onShowFullText: () => void;
+  readonly fullTextOpened: boolean;
   readonly isStale: boolean;
   readonly disabled: boolean;
   readonly settingContent: ReactNode;
@@ -92,6 +97,60 @@ export function DecisionCardBody({
   readonly testID: string;
 }) {
   const turnError = card.kind === "error" && isTurnErrorCard(card) ? card.payload : undefined;
+  if (card.kind === "question" && card.payload.proposal && review) {
+    const [description, ...checks] = review.fields;
+    return (
+      <View className="gap-2.5">
+        {description && <ProposalText field={description} />}
+        <Text className="text-callout font-medium text-fg-muted">It is done when</Text>
+        {checks.map((field) => (
+          <View key={field.label} className="flex-row gap-2">
+            <Text className="text-body text-fg">•</Text>
+            <ProposalText field={field} />
+          </View>
+        ))}
+        <Text className="text-label text-fg-muted">
+          {botName ?? "The Bot"} wrote this from what was said there. Start gives it to an agent, as
+          if you had asked.
+        </Text>
+        {review.state === "closed" && (
+          <>
+            <Button
+              variant="secondary"
+              full
+              testID={`${testID}-show-full-text`}
+              onPress={onShowFullText}
+            >
+              Show full text
+            </Button>
+            <Text className="text-label text-fg-muted">{review.reason}</Text>
+          </>
+        )}
+        {card.payload.options.map((option) => {
+          const start = option.key === "start";
+          return (
+            <Button
+              key={option.key}
+              testID={`${testID}-option-${option.key}`}
+              full
+              variant={start ? "primary" : "secondary"}
+              disabled={disabled || (start && review.state !== "ready")}
+              onPress={() =>
+                void onAnswer?.({
+                  kind: "option",
+                  optionKey: option.key,
+                  label: option.label,
+                  ...(start && fullTextOpened && { fullTextOpened: true }),
+                })
+              }
+            >
+              {option.label}
+            </Button>
+          );
+        })}
+      </View>
+    );
+  }
   return (
     <>
       {card.kind === "question" && (
@@ -192,6 +251,19 @@ function QuestionOptions({
           </View>
         </Pressable>
       ))}
+    </View>
+  );
+}
+
+function ProposalText({ field }: { readonly field: ApprovalReviewField }) {
+  return (
+    <View className="shrink">
+      <Text className="text-body text-fg">{field.text}</Text>
+      {field.hidden > 0 && (
+        <Text className="text-label font-semibold text-fg-muted">
+          {formatApprovalCut(field.hidden)}
+        </Text>
+      )}
     </View>
   );
 }
