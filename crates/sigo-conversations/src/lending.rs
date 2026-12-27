@@ -13,7 +13,7 @@ const TAILS: [u64; 2] = [1024 * 1024, 32 * 1024 * 1024];
 
 /// How much an agent does without asking.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PermissionMode {
+pub(crate) enum PermissionMode {
     Asks,
     MayActWithoutAsking,
     DoesNotAsk,
@@ -22,7 +22,7 @@ pub enum PermissionMode {
 
 /// What about the terminal itself speaks against a loan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotLendable {
+pub(crate) enum NotLendable {
     RemoteMachine,
     NoAgent,
     /// The agent has said nothing yet.
@@ -33,7 +33,7 @@ pub enum NotLendable {
 
 /// What is known of one terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Examined {
+pub(crate) struct Examined {
     /// "Claude Code". Empty when no agent is known.
     pub agent_name: &'static str,
     /// Why no Bot can look after it. `None` when nothing about the terminal speaks against it.
@@ -43,7 +43,7 @@ pub struct Examined {
 
 /// Looks at the conversation of a terminal. The mode is read again each time: an agent can change it
 /// in the middle of a conversation, and the flags it was started with do not say so.
-pub async fn examine(facts: TerminalFacts, paths: AdapterPaths) -> Examined {
+pub(crate) async fn examine(facts: TerminalFacts, paths: AdapterPaths) -> Examined {
     let stops = CancellationToken::new();
     let read = crate::worker::run(&stops, move |stops| examine_now(&facts, &paths, stops));
     read.await.unwrap_or(Examined {
