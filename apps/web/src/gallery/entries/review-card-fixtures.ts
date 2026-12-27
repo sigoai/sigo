@@ -79,11 +79,11 @@ export const PICTURES: ReviewView["pictures"] = [
 ];
 
 export const IDLE: ReviewStateView = { state: "open", delivery: { state: "idle" } };
-export const REVIEW_OFFLINE: ReviewStateView = {
+export const REVIEW_OFFLINE = {
   state: "offline",
   computer: { kind: "cloud" },
   readAgo: "4 minutes",
-};
+} satisfies ReviewStateView;
 export const NO_REPLY = "The Cloud computer did not reply.";
 
 const CHANGES = {
