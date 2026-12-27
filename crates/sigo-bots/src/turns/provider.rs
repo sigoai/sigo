@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
-use super::http_tools::{HttpApi, message_text, takes_no_tools};
+use super::http_tools::{HttpApi, message_text};
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +245,9 @@ async fn invoke_http_provider(
         fields.insert("tools".to_owned(), api.declare(&req.tools));
     }
 
+    // The first refusal of a request with tools. It is the error to report when the request fails
+    // without them too.
+    let mut refused = None;
     let (status, content_type, body_text) = loop {
         let mut request = client
             .post(&url)
@@ -267,6 +270,9 @@ async fn invoke_http_provider(
             res = request.send() => match res {
                 Ok(r) => r,
                 Err(err) => {
+                    if let Some(first) = refused {
+                        break first;
+                    }
                     return ProviderStepOutcome::Failed(ProviderFailure {
                         failure_code: "model_error".to_owned(),
                         summary: format!("Model request to {url} failed: {err}"),
@@ -282,6 +288,9 @@ async fn invoke_http_provider(
 
         let status = response.status();
         if status.is_redirection() {
+            if let Some(first) = refused {
+                break first;
+            }
             return ProviderStepOutcome::Failed(ProviderFailure {
                 failure_code: "model_error".to_owned(),
                 summary: format!("HTTP redirect ({status}) rejected for model endpoint."),
@@ -299,13 +308,22 @@ async fn invoke_http_provider(
             .unwrap_or("")
             .to_ascii_lowercase();
         let body_text = response.text().await.unwrap_or_default();
-        // Such a model can still talk with the owner.
-        if with_tools && takes_no_tools(status.as_u16(), &body_text) {
+        // Endpoints say in many ways that their model takes no tools. Such a model can still talk with
+        // the owner.
+        if with_tools && matches!(status.as_u16(), 400 | 404 | 422) {
             with_tools = false;
             if let Some(fields) = body.as_object_mut() {
                 fields.remove("tools");
             }
+            refused = Some((status, content_type, body_text));
             continue;
+        }
+        if let Some(first) = refused {
+            if !status.is_success() {
+                break first;
+            }
+            let reason: String = first.2.chars().take(300).collect();
+            tracing::warn!(status = %first.0, reason, "The model answered only without tools");
         }
         break (status, content_type, body_text);
     };

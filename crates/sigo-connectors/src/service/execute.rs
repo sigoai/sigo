@@ -1,5 +1,7 @@
 //! Connector tool execution handler with policy, drift, and credential checks.
 
+use std::borrow::Cow;
+
 use sigo_types::id::{BotId, ConnectionId};
 
 use super::credentials::SignedInError;
@@ -11,6 +13,7 @@ use super::{
     format_untrusted_mcp_output, invalid_request, json, refuse_connection, wrap_untrusted_content,
 };
 use crate::http::McpSession;
+use crate::policy::approval_covers;
 
 /// A Bot's tool invocation on an authorized Connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +24,9 @@ pub struct ConnectorToolInput {
     pub args_json: String,
     pub tainted: bool,
     pub guardrail_approved: bool,
+    /// The rule on the card that the owner approved. A call that does more than that rule allows asks
+    /// again. `None` when the caller has only a yes.
+    pub approved_rule: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,7 +120,10 @@ impl ConnectorsServiceState {
             effect,
             args: &args,
             tainted: req.tainted,
-            guardrail_approved: req.guardrail_approved,
+            guardrail_approved: req.guardrail_approved
+                && req
+                    .approved_rule
+                    .is_none_or(|rule| approval_covers(&rule, effect)),
         });
         match decision {
             PolicyDecision::Allow => {}
@@ -158,21 +167,35 @@ impl ConnectorsServiceState {
                 .await
             })
             .await;
-        // A call that fails may have named a tool that the server took away or changed.
+        // A call that fails may have named a tool that the server took away or changed. The call was
+        // made, so what became of it counts more than the list.
         let outdated = match &called {
-            Ok(result) => result.tools_changed,
+            Ok(result) => result.tools_changed || result.is_error,
             Err(error) => matches!(error, SignedInError::Http(_)),
         };
         if outdated {
-            self.store.outdate_tool_list(&connection.id).await?;
+            let _ = self.store.outdate_tool_list(&connection.id).await;
         }
         match called {
-            Ok(result) => Ok(ConnectorToolResult::Success {
-                text: format_untrusted_mcp_output(nonce, service, &req.tool_name, &result.text),
-                tainted: true,
-                effect: effect.as_str().to_owned(),
-                data_json: serde_json::to_string(&result.data).ok(),
-            }),
+            Ok(result) => {
+                let text = cut_result(&result.text);
+                let text = format_untrusted_mcp_output(nonce, service, &req.tool_name, &text);
+                if result.is_error {
+                    let failure =
+                        failed("mcp_call_failed", format!("{service} returned an error."));
+                    return Ok(ConnectorToolFailure {
+                        text,
+                        ..after_remote_contact(failure)
+                    }
+                    .into());
+                }
+                Ok(ConnectorToolResult::Success {
+                    text,
+                    tainted: true,
+                    effect: effect.as_str().to_owned(),
+                    data_json: serde_json::to_string(&result.data).ok(),
+                })
+            }
             Err(error) => remote_failure(
                 &connection.id,
                 service,
@@ -338,6 +361,26 @@ enum ToolRule {
     Catalog(Box<CatalogEntry>),
     /// Only the tools the owner reviewed, as they were then.
     Frozen(Box<McpFrozenManifest>),
+}
+
+/// Longest answer of a tool passed to the model.
+const MAX_RESULT_BYTES: usize = 64 * 1024;
+
+fn cut_result(text: &str) -> Cow<'_, str> {
+    if text.len() <= MAX_RESULT_BYTES {
+        return text.into();
+    }
+    let kept: String = text
+        .char_indices()
+        .take_while(|(at, char)| at + char.len_utf8() <= MAX_RESULT_BYTES)
+        .map(|(_, char)| char)
+        .collect();
+    format!(
+        "{kept}\n[Sigo cut this answer: these are the first {} of {} KB. Ask for less, or for the next part.]",
+        MAX_RESULT_BYTES / 1024,
+        text.len().div_ceil(1024)
+    )
+    .into()
 }
 
 /// Longest remote error text passed to the model.

@@ -1,4 +1,5 @@
 use super::connector_calls::ConnectorCall;
+use super::http_tools::{name_calls, reason_not_to_run};
 use super::{
     Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, DecisionCardView, FinishedCliSession, InsertQuietTurnInput,
@@ -256,7 +257,9 @@ impl TurnEngine {
         let args: Value = serde_json::from_str(&call.args_json)
             .map_err(|err| not_run(StoreError::Io(io::Error::other(err)).into()))?;
         let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
-        let approved = snapshot.owner_approved(turn_id, &call.pi_tool_call_id);
+        let approved_rule = snapshot
+            .approved_rule(turn_id, &call.pi_tool_call_id)
+            .map(str::to_owned);
         // A connector action runs on the Connection its card showed. Remote MCP servers choose
         // their own tool names, so the card, not the name, tells a connector action from a
         // built-in tool.
@@ -275,7 +278,7 @@ impl TurnEngine {
                 tool_name: call.tool_name.clone(),
                 effect: call.effect_class,
                 args: args.clone(),
-                approved_for_call: approved,
+                approved_for_call: approved_rule.is_some(),
                 expires_at: None,
             },
             UnixMs(self.core.now_ms()),
@@ -306,7 +309,7 @@ impl TurnEngine {
             tool_name: call.tool_name.clone(),
             args,
         };
-        self.run_recorded_connector_call(bot_id, turn_id, &call, tainted, approved)
+        self.run_recorded_connector_call(bot_id, turn_id, &call, tainted, approved_rule.as_deref())
             .await
     }
 
@@ -666,17 +669,28 @@ impl TurnEngine {
                     .await;
 
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
+                    let stopped_by_user = || *cancel_rx.borrow() && !turn_token.is_cancelled();
+                    let mut parked = false;
                     for call in tool_calls {
+                        if stopped_by_user() {
+                            break;
+                        }
+                        if let Some(reason) = reason_not_to_run(&call, parked) {
+                            // The turn goes on without this record; the model only knows less.
+                            if let Err(error) = self
+                                .answer_model_call(&bot_id, &turn_id, &call, reason, true)
+                                .await
+                            {
+                                tracing::warn!(%error, "A call that did not run was not recorded");
+                            }
+                            continue;
+                        }
                         match self
                             .run_model_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
                             .await
                         {
                             Ok(ToolCallFlow::Continue) => {}
-                            Ok(ToolCallFlow::Parked) => {
-                                // Parked on human DecisionCard: clear live streaming state & drop lease!
-                                self.release_active_turn_for_park(&bot_id, &turn_id).await;
-                                return;
-                            }
+                            Ok(ToolCallFlow::Parked) => parked = true,
                             Err(err) => {
                                 self.finish_tool_run_error(
                                     &bot_id,
@@ -689,6 +703,17 @@ impl TurnEngine {
                                 return;
                             }
                         }
+                    }
+                    if stopped_by_user() {
+                        let text = self.supervisor.reply_text(&bot_id).unwrap_or(final_reply);
+                        self.finish_aborted(&bot_id, &turn_id, started_at, &text)
+                            .await;
+                        return;
+                    }
+                    if parked {
+                        // Parked on human DecisionCard: clear live streaming state & drop lease!
+                        self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                        return;
                     }
                 }
             }
@@ -807,7 +832,12 @@ impl TurnEngine {
                 }
                 _ => (false, None, messages.clone()),
             },
-            ResolvedBrainTarget::HttpApi { .. } => (false, None, messages.clone()),
+            ResolvedBrainTarget::HttpApi { .. } => {
+                let store = &self.core.turn_store;
+                let calls = store.list_tool_calls_for_turn(bot_id, turn_id).await;
+                let named = name_calls(messages.clone(), &calls.unwrap_or_default());
+                (false, None, named)
+            }
         };
 
         request.mode_delta = mode_delta;
