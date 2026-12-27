@@ -1569,6 +1569,14 @@
     },
     "snapshot_start": {
       "properties": {
+        "role": {
+          "enum": [
+            "owner",
+            "member",
+            "guest"
+          ],
+          "type": "string"
+        },
         "seq": {
           "maximum": 9007199254740991,
           "minimum": 0,
@@ -1591,6 +1599,7 @@
         "type",
         "seq",
         "workspaceKey",
+        "role",
         "totalCount"
       ],
       "type": "object"

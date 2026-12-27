@@ -58,7 +58,7 @@ const row = (number: number): TaskRow => ({
 });
 
 const snapshot = (items: readonly unknown[]) => [
-  { type: "snapshot_start", seq: 1, workspaceKey: "PAY", totalCount: items.length },
+  { type: "snapshot_start", seq: 1, workspaceKey: "PAY", role: "owner", totalCount: items.length },
   { type: "snapshot_chunk", collection: TASKS_COLLECTION, items },
   { type: "snapshot_end", seq: 1 },
   { type: "caught_up", seq: 1, workspaceKey: "PAY", role: "owner" },

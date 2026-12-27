@@ -25,15 +25,16 @@ export interface SyncDeferredRows {
 
 export interface SyncDeferredStorage {
   /** Reads the rows of the collections that `loadInitialState` named as deferred, in parts. */
-  readDeferred(): AsyncIterable<SyncDeferredRows>;
-  saveDeferredChunk(input: SyncDeferredRows): Promise<void>;
+  read(): AsyncIterable<SyncDeferredRows>;
+  saveChunk(input: SyncDeferredRows): Promise<void>;
   /** States that every chunk of these collections is stored. */
-  finishDeferred(collections: readonly string[]): Promise<void>;
+  finish(collections: readonly string[]): Promise<void>;
 }
 
-interface MetaStoreWriter {
-  getAllKeys(): Promise<IDBValidKey[]>;
-  delete(key: IDBValidKey): Promise<void>;
+/** Generic in its key type, because Workers have no DOM types. */
+interface MetaStoreWriter<Key> {
+  getAllKeys(): Promise<Key[]>;
+  delete(key: Key): Promise<void>;
 }
 
 interface RowsReader {
@@ -79,12 +80,12 @@ async function readChanges(db: IDBPDatabase, collection: string) {
 
 export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncDeferredStorage & {
   /** Drops the chunks of the previous snapshot in the transaction that replaces it. */
-  readonly clearDeferred: (metaStore: MetaStoreWriter) => Promise<void>;
+  readonly clear: <Key>(metaStore: MetaStoreWriter<Key>) => Promise<void>;
 } {
   let chunks = 0;
 
   return {
-    async *readDeferred() {
+    async *read() {
       const db = await getDb();
       const stored = await readStored(db);
       if (!stored) return;
@@ -113,14 +114,14 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
       yield* changes;
     },
 
-    async saveDeferredChunk({ collection, items }) {
+    async saveChunk({ collection, items }) {
       const db = await getDb();
       const key = chunkKey(chunks);
       chunks += 1;
       await db.put(META_STORE, { key, collection, items });
     },
 
-    async finishDeferred(collections) {
+    async finish(collections) {
       const db = await getDb();
       const tx = db.transaction(META_STORE, "readwrite");
       const state: unknown = await tx.store.get(META_STATE_KEY);
@@ -130,7 +131,7 @@ export function createDeferredStorage(getDb: () => Promise<IDBPDatabase>): SyncD
       await tx.done;
     },
 
-    async clearDeferred(metaStore) {
+    async clear(metaStore) {
       chunks = 0;
       const keys = (await metaStore.getAllKeys()).filter(
         (key) => typeof key === "string" && key.startsWith(META_DEFERRED_PREFIX),

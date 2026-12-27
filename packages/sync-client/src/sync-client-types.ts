@@ -65,9 +65,14 @@ export interface SyncProgress {
 }
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
-export interface SyncStoragePort extends SyncDeferredStorage {
+export interface SyncStoragePort {
+  /**
+   * Keeps the deferred collections. Without it they are not stored on this device, and every session
+   * loads them from the Service.
+   */
+  readonly deferred?: SyncDeferredStorage | undefined;
   loadInitialState(): Promise<SyncPersistedState | null>;
-  /** Replaces the replica. Deferred collections are missing from it until `finishDeferred`. */
+  /** Replaces the replica. Deferred collections are missing from it until they are finished. */
   saveSnapshot(input: {
     readonly seq: number;
     readonly scopeKey: string;

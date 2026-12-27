@@ -1,4 +1,4 @@
-import type { SyncStoragePort } from "./sync-client-types.ts";
+import type { SyncDeferredStorage } from "./sync-idb-deferred.ts";
 import type { PersistedOutboxEntry } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
@@ -60,7 +60,7 @@ function whenIdle(): Promise<void> {
 /** Loads the collections that the first view did not wait for, while the session already syncs. */
 async function hydrateDeferred(
   runtime: SyncSessionRuntime,
-  storage: SyncStoragePort,
+  storage: SyncDeferredStorage,
   names: readonly string[],
 ): Promise<void> {
   const reloads = new Map(
@@ -69,7 +69,7 @@ async function hydrateDeferred(
   let invalid: SyncRowError | undefined;
   try {
     await whenIdle();
-    for await (const { collection, items } of storage.readDeferred()) {
+    for await (const { collection, items } of storage.read()) {
       await whenIdle();
       if (runtime.closed || runtime.revoked) return;
       const problem = reloads.get(collection)?.add(items);
@@ -133,8 +133,8 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
   }
   runtime.notifySession();
   runtime.resolveLocalReady();
-  if (storage && deferred.length > 0 && !runtime.closed && !runtime.revoked) {
-    void hydrateDeferred(runtime, storage, deferred);
+  if (storage?.deferred && deferred.length > 0 && !runtime.closed && !runtime.revoked) {
+    void hydrateDeferred(runtime, storage.deferred, deferred);
   }
 }
 

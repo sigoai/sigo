@@ -48,10 +48,7 @@ export type WorkspaceSyncConnectWebSocket = (
 export type WorkspaceSyncProgress = SyncProgress;
 
 /** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
-export interface WorkspaceSyncStoragePort extends Pick<
-  SyncStoragePort,
-  "readDeferred" | "saveDeferredChunk" | "finishDeferred"
-> {
+export interface WorkspaceSyncStoragePort extends Pick<SyncStoragePort, "deferred"> {
   loadInitialState(): Promise<WorkspaceSyncPersistedState | null>;
   saveSnapshot(input: {
     readonly seq: number;

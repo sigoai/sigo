@@ -53,7 +53,7 @@ export interface SyncPersistedState {
   readonly seq: number;
   /** Collections included in the snapshot before overlaying any later deltas. */
   readonly snapshotCollections?: readonly string[] | undefined;
-  /** Those of `snapshotCollections` whose rows come from `readDeferred`, not from `collections`. */
+  /** Those of `snapshotCollections` whose rows come from `deferred`, not from `collections`. */
   readonly deferredCollections?: readonly string[] | undefined;
   readonly scopeKey: string;
   readonly role?: SyncRole | null | undefined;
@@ -62,7 +62,8 @@ export interface SyncPersistedState {
   readonly invalidRows?: readonly SyncRowError[] | undefined;
 }
 
-export interface SyncIndexedDbStore extends SyncDeferredStorage {
+export interface SyncIndexedDbStore {
+  readonly deferred: SyncDeferredStorage;
   readonly dbName: string;
   readonly outboxStorage: SyncOutboxStorageAdapter;
   loadInitialState(): Promise<SyncPersistedState | null>;
@@ -167,10 +168,10 @@ export function createIndexedDbSyncStorage(
     }
   }
 
-  const { clearDeferred, ...deferredStorage } = createDeferredStorage(getDb);
+  const { clear: clearDeferred, ...deferred } = createDeferredStorage(getDb);
 
   return {
-    ...deferredStorage,
+    deferred,
     dbName,
     outboxStorage: createOutboxStorage(getDb),
     async loadInitialState(): Promise<SyncPersistedState | null> {

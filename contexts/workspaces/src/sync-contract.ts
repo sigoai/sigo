@@ -170,6 +170,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
       type: z.ZodLiteral<"snapshot_start">;
       seq: z.ZodNumber;
       workspaceKey: z.ZodString;
+      role: typeof syncRoleSchema;
       totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
@@ -209,6 +210,8 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     type: z.literal("snapshot_start"),
     seq: z.number().int().min(0),
     workspaceKey: z.string(),
+    /** The first view needs it: it decides what the person may do there. */
+    role: syncRoleSchema,
     totalCount: z.number().int().min(0),
   }),
   z.object({

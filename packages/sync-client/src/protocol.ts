@@ -34,6 +34,7 @@ export const syncEventSchema: z.ZodDiscriminatedUnion<
       type: z.ZodLiteral<"snapshot_start">;
       seq: z.ZodNumber;
       scopeKey: z.ZodOptional<z.ZodString>;
+      role: z.ZodOptional<z.ZodNullable<typeof syncRoleSchema>>;
       totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
@@ -72,6 +73,7 @@ export const syncEventSchema: z.ZodDiscriminatedUnion<
     type: z.literal("snapshot_start"),
     seq: z.number().int().min(0),
     scopeKey: z.string().optional(),
+    role: syncRoleSchema.nullable().optional(),
     totalCount: z.number().int().min(0),
   }),
   z.object({

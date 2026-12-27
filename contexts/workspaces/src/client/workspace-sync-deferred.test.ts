@@ -137,6 +137,7 @@ it("is ready before the deferred rows arrive, and counts only what it waited for
 
   await view.session.ready;
   expect(view.items()).toBe(1);
+  expect(view.session.getRole()).toBe("owner");
   expect(view.session.getStatus()).toBe("connecting");
   expect(progress).toEqual([
     { loaded: 0, total: 1 },

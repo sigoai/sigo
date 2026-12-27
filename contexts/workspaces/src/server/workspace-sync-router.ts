@@ -104,6 +104,7 @@ export function buildInitialSyncEvents(
       type: "snapshot_start",
       seq: initial.seq,
       workspaceKey: initial.workspaceKey,
+      role: initial.role,
       totalCount: countRows(primary),
     });
     pushChunks(primary);

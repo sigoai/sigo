@@ -33,9 +33,10 @@ function finishDeferredSnapshot(runtime: SyncSessionRuntime): void {
   const known = runtime.snapshotDeferred.filter((name) => runtime.collectionsByName.has(name));
   for (const name of known) pruneSnapshotCollection(runtime, name);
   const { storage, role, snapshotSeq: seq, snapshotKey: scopeKey } = runtime;
-  if (storage) {
+  if (storage?.deferred) {
+    const { deferred } = storage;
     void runtime.enqueueStorageWrite(async () => {
-      await storage.finishDeferred(known);
+      await deferred.finish(known);
       broadcastStoredSnapshot(runtime, seq, scopeKey, role);
     });
   }
@@ -68,6 +69,7 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
       runtime.snapshotDeferred = [];
       runtime.snapshotSeq = event.seq;
       runtime.snapshotKey = event.scopeKey ?? runtime.scopeKey;
+      if (event.role !== undefined) runtime.role = event.role;
       runtime.snapshotTotal = event.totalCount;
       runtime.snapshotLoaded = 0;
       runtime.scopeKey = runtime.snapshotKey;
@@ -85,10 +87,10 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
       for (const id of col?.upsertSyncedBatch(event.items) ?? []) seen.add(id);
 
       if (runtime.snapshotDeferred.includes(event.collection)) {
-        const { storage } = runtime;
-        if (storage && col) {
+        const deferred = runtime.storage?.deferred;
+        if (deferred && col) {
           const { collection, items } = event;
-          void runtime.enqueueStorageWrite(() => storage.saveDeferredChunk({ collection, items }));
+          void runtime.enqueueStorageWrite(() => deferred.saveChunk({ collection, items }));
         }
         return;
       }
