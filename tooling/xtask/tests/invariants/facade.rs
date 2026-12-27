@@ -1,4 +1,4 @@
-//! Layer 3 and 4 crate roots expose a minimal facade (ADR-0103).
+//! Layer 3 and 4 crate roots expose a minimal facade (ADR-0107).
 
 use crate::support::Fixture;
 use xtask::Rule;

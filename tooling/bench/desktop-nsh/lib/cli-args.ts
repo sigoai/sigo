@@ -40,6 +40,7 @@ export interface ParsedCliOptions {
   readonly noDisplayLock: boolean;
   readonly reportOnlyDir?: string;
   readonly steadyDurationSec: number;
+  readonly recoveryDurationSec: number;
   readonly steadyWarmupSec: number;
   readonly scenarios: readonly IdleScenarioId[];
   readonly candidateCommit?: string;
@@ -76,7 +77,8 @@ export function usageText(): string {
     "  --skip-quiet-wait       Do not sleep waiting for load1 <= max-load (still records & validates load)",
     "  --no-display-lock       Skip tooling/accept/device-lock.sh --display (use only if caller holds lock)",
     "  --report-only <dir>     Re-aggregate existing gate*.json files in <dir> into summary.json and REPORT.md",
-    "  --steady-duration <sec> Gate 10 warm steady-state window per scenario (default: 300)",
+    "  --steady-duration <sec> Gate 10 window of the four idle scenarios (default: 300)",
+    "  --recovery-duration <sec> Gate 10 window of the six recovery scenarios (default: 60)",
     "  --steady-warmup <sec>   Gate 10 warm-up settle before steady measurement (default: 15)",
     "  --scenarios <list|all>  Gate 10 scenarios: all or comma-separated scenario ids (default: all)",
     "  --candidate-commit <sha> Bind Gate 10 evidence to a full 40-character commit SHA",
@@ -149,6 +151,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
       "no-display-lock": { type: "boolean", default: false },
       "report-only": { type: "string" },
       "steady-duration": { type: "string", default: "300" },
+      "recovery-duration": { type: "string", default: "60" },
       "steady-warmup": { type: "string", default: "15" },
       scenarios: { type: "string", default: "all" },
       "candidate-commit": { type: "string" },
@@ -200,10 +203,16 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   );
   const appBundlePath = resolvePackagedAppPath(appMode, values.app);
   const steadyDurationSec = Number(values["steady-duration"]);
+  const recoveryDurationSec = Number(values["recovery-duration"]);
   const steadyWarmupSec = Number(values["steady-warmup"]);
   if (!Number.isFinite(steadyDurationSec) || steadyDurationSec <= 0) {
     throw new Error(
       `--steady-duration must be a positive number of seconds, got "${values["steady-duration"]}".`,
+    );
+  }
+  if (!Number.isFinite(recoveryDurationSec) || recoveryDurationSec <= 0) {
+    throw new Error(
+      `--recovery-duration must be a positive number of seconds, got "${values["recovery-duration"]}".`,
     );
   }
   if (!Number.isFinite(steadyWarmupSec) || steadyWarmupSec < 0) {
@@ -278,6 +287,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     noDisplayLock: values["no-display-lock"],
     ...(values["report-only"] !== undefined && { reportOnlyDir: resolve(values["report-only"]) }),
     steadyDurationSec,
+    recoveryDurationSec,
     steadyWarmupSec,
     scenarios,
     ...(candidateCommit !== undefined && { candidateCommit }),

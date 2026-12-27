@@ -1,4 +1,4 @@
-//! The daemon and Desktop composition roots (ADR-0103 sections 3 and 4).
+//! The daemon and Desktop composition roots (ADR-0107 sections 3 and 4).
 
 use crate::support::Fixture;
 use xtask::Rule;

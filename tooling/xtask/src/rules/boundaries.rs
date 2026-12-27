@@ -1,4 +1,4 @@
-//! Production boundary checks (ADR-0103 section 6).
+//! Production boundary checks (ADR-0107 section 6).
 
 mod futures;
 
@@ -159,7 +159,7 @@ impl Checks<'_> {
                             .is_some_and(|rest| rest.starts_with("::"))
                 })
         {
-            self.report(at, "sigo_rpc::Trailer outside an RPC adapter; use a domain error and convert in rpc (ADR-0103 section 6)");
+            self.report(at, "sigo_rpc::Trailer outside an RPC adapter; use a domain error and convert in rpc (ADR-0107 section 6)");
         }
         if !self.module.rpc
             && !self.module.conversion
@@ -170,13 +170,13 @@ impl Checks<'_> {
             )
             && !self.krate.ends_with("-client")
         {
-            self.report(at, "sigo_protocol outside an adapter; move wire types into rpc or a dedicated conversion module (ADR-0103 section 6)");
+            self.report(at, "sigo_protocol outside an adapter; move wire types into rpc or a dedicated conversion module (ADR-0107 section 6)");
         }
     }
 
     fn blocking(&mut self, at: usize, resolved: &str) {
         if self.krate != "sigo-store" && resolved.starts_with("spawn_blocking") {
-            self.report(at, format!("{resolved} outside sigo-store; use the async store or a thread joined by its owner (ADR-0103 section 6)"));
+            self.report(at, format!("{resolved} outside sigo-store; use the async store or a thread joined by its owner (ADR-0107 section 6)"));
         }
     }
 
@@ -185,7 +185,7 @@ impl Checks<'_> {
             return;
         }
         if string_id(ty) {
-            self.report(line(name.span()), format!("{name} is a string ID; use a sigo-types newtype and parse at the boundary (ADR-0103 section 6)"));
+            self.report(line(name.span()), format!("{name} is a string ID; use a sigo-types newtype and parse at the boundary (ADR-0107 section 6)"));
         }
     }
 
@@ -314,7 +314,7 @@ impl<'ast> Visit<'ast> for Checks<'_> {
 
     fn visit_item_type(&mut self, item: &'ast syn::ItemType) {
         if futures::duplicates(self, item) {
-            self.report(line(item.ident.span()), "duplicate boxed future alias; use sigo_types::BoxFuture directly (ADR-0103 section 7)");
+            self.report(line(item.ident.span()), "duplicate boxed future alias; use sigo_types::BoxFuture directly (ADR-0107 section 7)");
         }
         visit::visit_item_type(self, item);
     }
@@ -398,7 +398,7 @@ impl<'ast> Visit<'ast> for Checks<'_> {
         {
             let at = line(name.ident.span());
             if !self.reason(at) && !self.reason(self.statement) {
-                self.report(at, format!("{} has no reason; bound the queue or add // Unbounded: <reason> immediately above it (ADR-0103 section 6)", name.ident));
+                self.report(at, format!("{} has no reason; bound the queue or add // Unbounded: <reason> immediately above it (ADR-0107 section 6)", name.ident));
             }
         }
         visit::visit_expr_call(self, call);

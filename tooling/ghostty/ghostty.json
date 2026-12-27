@@ -40,24 +40,14 @@
       "targets": ["ios"]
     },
     {
-      "file": "observer-snapshot.patch",
-      "sha256": "25e94b06e8297faaf3830da149ace81b427a54c370ba57a89d26213f5d6fa685",
-      "targets": ["ios", "android"]
-    },
-    {
-      "file": "ios-observer-snapshot.patch",
-      "sha256": "1ddfa2ddc7a117eaa0ed2eb928615cbd4fcf0f5b1e3ceffbe9b9dad9c3b476a2",
+      "file": "ios-terminal-replies.patch",
+      "sha256": "36be19d485a1f2a6206727a7504ea50bd2dfbe544e1b818f37331a7c799910ce",
       "targets": ["ios"]
     },
     {
-      "file": "ios-input-modes.patch",
-      "sha256": "07cb3f0f6778c70b195dbcebb51bc8644eaf80debd214273cbc48eee1c623201",
+      "file": "ios-terminal-state.patch",
+      "sha256": "83d952e23546b22e1ab063e82e520228f36b8aba33bfee6b5af5b8a81f1cc973",
       "targets": ["ios"]
-    },
-    {
-      "file": "android-observer-snapshot.patch",
-      "sha256": "744adbcafda72581a7dadf5b3d94cd409fa085e02ef6b1ef701e49ac17fe2940",
-      "targets": ["android"]
     }
   ]
 }

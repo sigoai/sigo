@@ -37,7 +37,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
         return vec![Violation::new(
             "clippy.toml",
             1,
-            "set a positive too-many-lines-threshold (ADR-0103 section 8)",
+            "set a positive too-many-lines-threshold (ADR-0107 section 8)",
         )];
     };
     for krate in &sources.crates {
@@ -61,7 +61,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
             if lines.len() > FILE_LIMIT {
                 baseline.violations.push(Violation::new(
                     &file.path, 1,
-                    format!("file has {} production lines, limit {FILE_LIMIT}; split by responsibility (ADR-0103 section 8)", lines.len()),
+                    format!("file has {} production lines, limit {FILE_LIMIT}; split by responsibility (ADR-0107 section 8)", lines.len()),
                 ));
             }
             if krate.name != "sigo-native" || !file.path.starts_with(&appkit) {

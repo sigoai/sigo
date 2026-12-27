@@ -1,4 +1,4 @@
-//! The crate layer DAG (ADR-0103 section 1).
+//! The crate layer DAG (ADR-0107 section 1).
 
 use crate::support::{Fixture, dependencies};
 use xtask::Rule;
@@ -80,7 +80,7 @@ fn an_upward_edge_fails_at_its_dependency_line() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-store/Cargo.toml:6: crate edge 'sigo-store -> sigo-daemon-client' goes from Layer 1 to Layer 2 (ADR-0103 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
+            "crates/sigo-store/Cargo.toml:6: crate edge 'sigo-store -> sigo-daemon-client' goes from Layer 1 to Layer 2 (ADR-0107 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
         ]
     );
 }
@@ -97,7 +97,7 @@ fn a_forbidden_edge_fails_even_when_it_points_down() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-daemon/Cargo.toml:6: forbidden crate edge 'sigo-daemon -> sigo-terminal-client' (ADR-0103 section 1): remove the dependency and move the shared code into a lower-layer crate both may use"
+            "crates/sigo-daemon/Cargo.toml:6: forbidden crate edge 'sigo-daemon -> sigo-terminal-client' (ADR-0107 section 1): remove the dependency and move the shared code into a lower-layer crate both may use"
         ]
     );
 }
@@ -152,7 +152,7 @@ fn a_crate_without_a_layer_fails() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-mystery/Cargo.toml:1: crate 'sigo-mystery' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0103 section 1 layer"
+            "crates/sigo-mystery/Cargo.toml:1: crate 'sigo-mystery' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0107 section 1 layer"
         ]
     );
 }

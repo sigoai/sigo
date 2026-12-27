@@ -1,4 +1,4 @@
-//! Native composition for the Desktop Host supervisor (ADR-0103).
+//! Native composition for the Desktop Host supervisor (ADR-0107).
 
 use crate::account::AccountController;
 use crate::bindings::account::snapshot::AccountStatus;

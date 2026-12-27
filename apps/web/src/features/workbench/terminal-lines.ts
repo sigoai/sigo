@@ -1,5 +1,5 @@
+import { CELL_WORDS, EXTRA_WORDS, INFO } from "@sigo/terminal-engine/layout";
 import type { VtTerminal } from "@sigo/terminal-engine/parser";
-import { CELL_WORDS, EXTRA_WORDS, INFO } from "@sigo/terminal-vt/layout";
 
 import type { PackedLines } from "./terminal-selection.ts";
 

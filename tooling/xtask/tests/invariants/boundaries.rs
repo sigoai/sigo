@@ -1,4 +1,4 @@
-//! Boundary rules against production source (ADR-0103 sections 6 and 8).
+//! Boundary rules against production source (ADR-0107 sections 6 and 8).
 
 use crate::support::Fixture;
 use xtask::Rule;

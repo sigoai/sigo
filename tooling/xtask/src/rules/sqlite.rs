@@ -1,4 +1,4 @@
-//! SQLite ownership (ADR-0103 sections 2 and 8).
+//! SQLite ownership (ADR-0107 sections 2 and 8).
 
 mod sync;
 
@@ -65,7 +65,7 @@ pub(crate) fn dependencies(workspace: &Workspace) -> Vec<Violation> {
             };
             if !allowed {
                 errors.push(Violation::new(&member.manifest.path, member.manifest.dependency_line(&dep.name),
-                    format!("{krate} cannot depend on {} in production; use the owning SQLite store's API (ADR-0103 section 2)", dep.name)));
+                    format!("{krate} cannot depend on {} in production; use the owning SQLite store's API (ADR-0107 section 2)", dep.name)));
             }
         }
     }
@@ -360,7 +360,7 @@ impl<'ast> Visit<'ast> for Opens<'_> {
                     self.errors.push(Violation::new(
                         self.file,
                         line(call.span()),
-                        format!("SQLite owner of {file} cannot open {path} (ADR-0103 section 8)"),
+                        format!("SQLite owner of {file} cannot open {path} (ADR-0107 section 8)"),
                     ));
                 }
             }
@@ -391,7 +391,7 @@ impl<'ast> Visit<'ast> for Opens<'_> {
                 self.file,
                 line(expr.span()),
                 format!(
-                    "SQLite maintenance {path} must go through the store owner (ADR-0103 section 8)"
+                    "SQLite maintenance {path} must go through the store owner (ADR-0107 section 8)"
                 ),
             ));
         }
@@ -400,7 +400,7 @@ impl<'ast> Visit<'ast> for Opens<'_> {
             && !synchronous_store_open
             && owner(self.krate, self.relative, &self.function).is_none()
         {
-            self.errors.push(Violation::new(self.file, line(expr.span()), format!("unclassified SQLite open {path}; use the owning store's API (ADR-0103 section 8)")));
+            self.errors.push(Violation::new(self.file, line(expr.span()), format!("unclassified SQLite open {path}; use the owning store's API (ADR-0107 section 8)")));
         }
         if (path.ends_with("AccessStore::new")
             || path.ends_with("AccessManager::new")
@@ -413,7 +413,7 @@ impl<'ast> Visit<'ast> for Opens<'_> {
             self.errors.push(Violation::new(
                 self.file,
                 line(expr.span()),
-                "access.sqlite belongs to sigo-access; use its owner port (ADR-0103 section 8)",
+                "access.sqlite belongs to sigo-access; use its owner port (ADR-0107 section 8)",
             ));
         }
         if path.ends_with("InboxMarksStore::new")
@@ -422,14 +422,14 @@ impl<'ast> Visit<'ast> for Opens<'_> {
             self.errors.push(Violation::new(
                 self.file,
                 line(expr.span()),
-                "inbox.sqlite belongs to sigo-inbox; use its owner port (ADR-0103 section 8)",
+                "inbox.sqlite belongs to sigo-inbox; use its owner port (ADR-0107 section 8)",
             ));
         }
         if path.ends_with("NotificationsStore::new") && self.krate != "sigo-notifications" {
-            self.errors.push(Violation::new(self.file, line(expr.span()), "notifications.sqlite belongs to sigo-notifications; use its owner port (ADR-0103 section 8)"));
+            self.errors.push(Violation::new(self.file, line(expr.span()), "notifications.sqlite belongs to sigo-notifications; use its owner port (ADR-0107 section 8)"));
         }
         if path.contains("WorkspaceReplicaStore::open") && self.krate != "sigo-workspace-replica" {
-            self.errors.push(Violation::new(self.file, line(expr.span()), "workspace-replica.sqlite belongs to sigo-workspace-replica; use its owner port (ADR-0103 section 8)"));
+            self.errors.push(Violation::new(self.file, line(expr.span()), "workspace-replica.sqlite belongs to sigo-workspace-replica; use its owner port (ADR-0107 section 8)"));
         }
         if (path.ends_with("BotsStore::open_in_state_dir")
             || path.ends_with("BotsStore::open_path")
@@ -440,11 +440,11 @@ impl<'ast> Visit<'ast> for Opens<'_> {
             self.errors.push(Violation::new(
                 self.file,
                 line(expr.span()),
-                "bots.sqlite belongs to the Runtime; use the Runtime's API (ADR-0103 section 8)",
+                "bots.sqlite belongs to the Runtime; use the Runtime's API (ADR-0107 section 8)",
             ));
         }
         if path.ends_with("EnvironmentStore::new") && !environment_host(self.krate) {
-            self.errors.push(Violation::new(self.file, line(expr.span()), "environment.sqlite belongs to the Host and CLI; ask the Host for the value (ADR-0103 section 2)"));
+            self.errors.push(Violation::new(self.file, line(expr.span()), "environment.sqlite belongs to the Host and CLI; ask the Host for the value (ADR-0107 section 2)"));
         }
         visit::visit_expr_path(self, expr);
     }

@@ -119,10 +119,11 @@ export function useTerminalInput(ctx: {
       void runCommand({ kind: "resize", ...ptyGrid });
   }
 
-  /** After a resumed holder's keys: a grid stated while their receipts were pending is corrected first. */
-  function continueAfterResume(connection: Viewer) {
+  /** After a take: a grid that changed meanwhile is corrected first, then the keys and the draft that waited go out. */
+  function continueInput(connection: Viewer) {
     correctGrid(connection);
     keyQueue.continueKeys(connection);
+    continueReply(connection);
   }
 
   function receiveControl(connection: Viewer, event: ChannelControl) {
@@ -161,8 +162,12 @@ export function useTerminalInput(ctx: {
       delete connection.targetGrid;
       delete connection.movedPty;
     } else if (event.grid) {
+      const { returningGrid } = connection;
       connection.targetGrid = event.grid;
+      delete connection.returningGrid;
       delete connection.movedPty;
+      // Someone else resized the terminal while this device was away. Coming back is no attention, so their size stays.
+      if (returningGrid && !fitsGrid(returningGrid, event.grid)) connection.movedPty = event.grid;
     }
     syncControl(connection);
     correctGrid(connection);
@@ -183,7 +188,7 @@ export function useTerminalInput(ctx: {
     )
       return;
     if (!writable(connection)) {
-      void takeControl().then((taken) => {
+      void takeControl("draft").then((taken) => {
         if (taken) {
           // Flush keys pressed during take-control before sending the queued draft.
           keyQueue.continueKeys(connection);
@@ -200,11 +205,6 @@ export function useTerminalInput(ctx: {
     sendText(reply);
   }
 
-  /**
-   * Single exit when implicit take-control fails: discard undelivered keys and queued draft so they never
-   * replay on a future control event (SIGO-202 A2). Let the user inspect the screen and re-enter input.
-   */
-
   /** Send draft: only triggered manually while observing with a fresh first frame; never sends or auto-replays during disconnect, reconnect, or upstream faults. */
   function sendDraft(enter = true) {
     const connection = viewer.current;
@@ -219,30 +219,49 @@ export function useTerminalInput(ctx: {
     continueReply(connection);
   }
 
-  /** Implicit take-control: combines take-control and RESIZE into one record and awaits ack (reconciled by takeId); keys and draft pressed before ack queue locally. */
-  async function takeControl(showOperation = true): Promise<boolean> {
+  /**
+   * The person turned to this terminal: it takes this device's size (ADR-0016). A refusal stays quiet, because the next
+   * attention asks again. Resolves to whether the terminal answered, so an interrupted claim can be repeated.
+   */
+  async function claimSize(): Promise<boolean> {
     const connection = viewer.current;
+    if (!connection) return false;
+    if (writable(connection)) {
+      if (connection.movedPty && ptyGrid) await runCommand({ kind: "resize", ...ptyGrid });
+    } else {
+      await takeControl("attention");
+    }
+    return viewer.current === connection && !connection.signal.aborted;
+  }
+
+  /**
+   * Implicit take-control: combines take-control and RESIZE into one record and awaits ack (reconciled by takeId); keys and draft pressed before ack queue locally.
+   * Input needs a screen to answer to; `attention` asks as soon as the control state is known, so the first screen already has this device's size.
+   */
+  async function takeControl(reason: "attention" | "draft" | "keys"): Promise<boolean> {
+    const connection = viewer.current;
+    const quiet = reason === "attention";
+    const showOperation = reason === "draft";
     if (
       !connection ||
       connection.signal.aborted ||
-      !connection.firstFrameReceived ||
-      inputBlocked ||
+      (!quiet && (!connection.firstFrameReceived || inputBlocked)) ||
       writable(connection) ||
       connection.pending
     )
       return false;
     if (!connection.control || !connection.channel) {
-      setOperationError("Terminal is not connected yet. Please try again shortly.");
+      if (!quiet) setOperationError("Terminal is not connected yet. Please try again shortly.");
       return false;
     }
     if (!ptyGrid) {
-      setOperationError("Terminal view is not ready yet. Please try again shortly.");
+      if (!quiet) setOperationError("Terminal view is not ready yet. Please try again shortly.");
       return false;
     }
 
     connection.pending = "take";
     if (showOperation) setOperation("take");
-    setOperationError("");
+    if (!quiet) setOperationError("");
     try {
       const control = await connection.channel.take(ptyGrid);
       if (viewer.current !== connection || connection.signal.aborted) return false;
@@ -254,7 +273,7 @@ export function useTerminalInput(ctx: {
       syncControl(connection);
       return true;
     } catch (error) {
-      if (viewer.current !== connection || connection.signal.aborted) return false;
+      if (viewer.current !== connection || connection.signal.aborted || quiet) return false;
       setOperationError(
         error instanceof TakeRefused && error.result === "conflict"
           ? "Another device just took control. Please send again."
@@ -418,16 +437,12 @@ export function useTerminalInput(ctx: {
     syncControl,
     receiveControl,
     continueReply,
-    abandonQueuedInput: keyQueue.abandonQueuedInput,
     sendDraft,
-    takeControl,
+    claimSize,
     runCommand,
-    queueReconnectInput: keyQueue.queueReconnectInput,
     sendKeys: keyQueue.sendKeys,
     sendPanelKeys: keyQueue.sendPanelKeys,
-    enqueueKeys: keyQueue.enqueueKeys,
-    continueAfterResume,
-    flushKeys: keyQueue.flushKeys,
+    continueInput,
     sendText,
   };
 }

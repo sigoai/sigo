@@ -1,6 +1,5 @@
 // Terminal observer view model: pane status, connection issue, control/viewing flags, and terminal palette.
 import { useConnectionNotice } from "@sigo/environment/headless";
-import type { TerminalGrid } from "@sigo/terminals/contract";
 
 import {
   findMachineForCore,
@@ -12,7 +11,6 @@ import { useElevations } from "./platform/theme/elevation.ts";
 import { useTerminalPalette } from "./platform/theme/useTerminalPalette.ts";
 import { useThemeColors } from "./platform/theme/useThemeColors.ts";
 import type { TerminalLink } from "./terminal-link.ts";
-import { projectObserverFrame, type ObserverFrame } from "./terminal-observer-frame.ts";
 import type { ObserverControlState } from "./terminal-observer-surface.ts";
 
 export function useTerminalObserverModel({
@@ -24,9 +22,6 @@ export function useTerminalObserverModel({
   active,
   visible,
   screenText,
-  observerFrame,
-  preferredGrid,
-  scrollHistory,
   control,
   observedGrid,
   previewFontSize,
@@ -40,9 +35,6 @@ export function useTerminalObserverModel({
   readonly active: boolean;
   readonly visible: boolean;
   readonly screenText: string | undefined;
-  readonly observerFrame: ObserverFrame | undefined;
-  readonly preferredGrid: TerminalGrid | undefined;
-  readonly scrollHistory: boolean;
   readonly control: ObserverControlState | undefined;
   readonly observedGrid: { readonly cellWidth: number } | undefined;
   readonly previewFontSize: number | undefined;
@@ -89,10 +81,6 @@ export function useTerminalObserverModel({
   const viewing = status === "observing" && !inputBlocked && !readingText;
   const canRead = status === "observing" || lastFrameAt !== undefined;
   const controlling = status === "observing" && !inputBlocked && control?.writable;
-  const flowColumns = preferredGrid?.cols;
-  const flow =
-    observerFrame && flowColumns ? projectObserverFrame(observerFrame, flowColumns) : undefined;
-  const displayedFlow = controlling || scrollHistory ? undefined : flow;
   const colors = useThemeColors();
   const terminalColors = useTerminalPalette();
   const terminalElevation = useElevations();
@@ -117,8 +105,6 @@ export function useTerminalObserverModel({
     viewing,
     canRead,
     controlling,
-    flow,
-    displayedFlow,
     colors,
     terminalColors,
     terminalElevation,

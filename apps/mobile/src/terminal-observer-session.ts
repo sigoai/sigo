@@ -10,11 +10,11 @@ import { useTerminalHistoryRecall } from "./terminal-history.ts";
 import { useTerminalInputSurface } from "./terminal-input-surface.ts";
 import { useKeyboardFitGrid } from "./terminal-keyboard-fit.ts";
 import { useTerminalModifierKeys } from "./terminal-modifier-keys.ts";
+import { useSizeClaim } from "./terminal-observer-claim.ts";
 import { useTerminalClipboard } from "./terminal-observer-clipboard.ts";
 import { useTerminalObserverConnection } from "./terminal-observer-connect.ts";
 import { useObserverLifecycleEffects } from "./terminal-observer-effects.ts";
 import { useFontPreviewSize, useTerminalFontGesture } from "./terminal-observer-font.ts";
-import type { ObserverFrame } from "./terminal-observer-frame.ts";
 import { useObserverGrid } from "./terminal-observer-grid.ts";
 import { useTerminalInput } from "./terminal-observer-input.ts";
 import { useTerminalObserverModel } from "./terminal-observer-model.ts";
@@ -60,17 +60,8 @@ export function useObserverSession(props: TerminalObserverProps) {
   });
   const draft = controlledDraft ?? storedDraft;
   const setDraft = controlledSetDraft ?? setStoredDraft;
-  const {
-    terminal,
-    flowView,
-    getReadingPosition,
-    saveReadingPosition,
-    viewer,
-    attemptSeq,
-    clipboardRef,
-    draftSelection,
-    draftRevisionRef,
-  } = useObserverSessionRefs();
+  const { terminal, viewer, attemptSeq, clipboardRef, draftSelection, draftRevisionRef } =
+    useObserverSessionRefs();
   const { pasteNotice, setPasteNotice } = clipboardFeedback;
   const { pasteSelection, setPasteSelection, editDraft } = useDraftEditing(
     draftRevisionRef,
@@ -92,7 +83,6 @@ export function useObserverSession(props: TerminalObserverProps) {
   const enabledKeyBarSet = new Set<string>(enabledKeyBarPageIds);
   const enabledKeyBarPages = TERMINAL_KEY_PAGES.filter((page) => enabledKeyBarSet.has(page.id));
   const { previewFontSize, setPreviewFontSize } = useFontPreviewSize();
-  const [observerFrame, setObserverFrame] = useState<ObserverFrame>();
   const [status, setStatus] = useState<TerminalPaneStatus>("connecting");
   const [autoReconnect, setAutoReconnect] = useState(0);
   const [control, setControl] = useState<ObserverControlState>();
@@ -138,9 +128,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     active,
     visible,
     screenText,
-    observerFrame,
-    preferredGrid,
-    scrollHistory,
     control,
     observedGrid,
     previewFontSize,
@@ -161,7 +148,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     viewing,
     canRead,
     controlling,
-    displayedFlow,
     colors,
     terminalColors,
     terminalElevation,
@@ -210,12 +196,25 @@ export function useObserverSession(props: TerminalObserverProps) {
   const { syncControl, receiveControl, sendDraft, runCommand, sendKeys, sendPanelKeys } =
     terminalInput;
 
+  const opening = useSizeClaim({
+    watching: active && visible,
+    control,
+    status,
+    ptyGrid,
+    observedGrid,
+    typing: inputSurface.keyboardUp && !inputSurface.messageBoxOpen,
+    claimSize: terminalInput.claimSize,
+    onAnswered: () => {
+      if (viewer.current) terminalInput.continueInput(viewer.current);
+    },
+  });
+
   const modifierKeys = useTerminalModifierKeys({
     latestModes,
     sendPanelKeys,
   });
 
-  const continueDirectInput = useEffectEvent(terminalInput.continueAfterResume);
+  const continueDirectInput = useEffectEvent(terminalInput.continueInput);
   const controlChanged = useEffectEvent(receiveControl);
   // Observing stream tracks only the terminal address: reopening the same terminal may pass a new link object,
   // which must not trigger a reconnect or drop the take-control ack and in-flight send (SIGO-202 A3).
@@ -256,7 +255,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     setObservedGrid,
     setLastFrameAt,
     setRetryExhausted,
-    setObserverFrame,
   });
 
   const pictures =
@@ -272,7 +270,6 @@ export function useObserverSession(props: TerminalObserverProps) {
   const terminalClipboard = useTerminalClipboard({
     clipboard: clipboardRef,
     terminal,
-    flowView,
     draftRevision: draftRevisionRef,
     draftSelection,
     draft,
@@ -341,9 +338,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     active,
     visible,
     terminal,
-    flowView,
-    getReadingPosition,
-    saveReadingPosition,
     viewer,
     clipboard: clipboardRef,
     metrics,
@@ -352,7 +346,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     // Observed screen state.
     viewport,
     observedGrid,
-    observerFrame,
     status,
     control,
     lost,
@@ -385,6 +378,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     readScreen: terminalClipboard.readScreen,
     measureGrid,
     // Derived model.
+    opening,
     attaching,
     connectionInterrupted,
     failed,
@@ -396,7 +390,6 @@ export function useObserverSession(props: TerminalObserverProps) {
     readingText,
     canRead,
     controlling,
-    displayedFlow,
     colors,
     terminalColors,
     terminalElevation,

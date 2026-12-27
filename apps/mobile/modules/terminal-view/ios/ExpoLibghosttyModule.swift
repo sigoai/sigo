@@ -23,8 +23,8 @@ public class ExpoLibghosttyModule: Module {
         view.allowTerminalReplies = allowed ?? false
       }
 
-      AsyncFunction("readObserverSnapshot") { (view: ExpoLibghosttyView, promise: Promise) in
-        view.readObserverSnapshot { snapshot in promise.resolve(snapshot) }
+      AsyncFunction("parserGrid") { (view: ExpoLibghosttyView) in
+        view.parserGrid()
       }.runOnQueue(.main)
 
       AsyncFunction("blurObservedInput") { (view: ExpoLibghosttyView) in

@@ -43,7 +43,7 @@ pub enum SupervisorError {
     Workbench(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// The workbench and menu bar are owned by other Desktop contexts (ADR-0103).
+/// The workbench and menu bar are owned by other Desktop contexts (ADR-0107).
 pub trait SupervisorPort: Send + Sync {
     fn surface(&self, service: &HostService, reached: bool) -> Surface;
     fn gate_input(&self, gated: bool);

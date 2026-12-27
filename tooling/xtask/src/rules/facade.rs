@@ -1,4 +1,4 @@
-//! Layer 3 and 4 crate roots keep their store and RPC modules private (ADR-0103).
+//! Layer 3 and 4 crate roots keep their store and RPC modules private (ADR-0107).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,7 +39,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                 violations.push(Violation::new(
                     &lib,
                     export.line,
-                    format!("Layer {layer} crate lib.rs must not export the '{name}' module; keep it private and re-export individual types or functions (ADR-0103 section 1)"),
+                    format!("Layer {layer} crate lib.rs must not export the '{name}' module; keep it private and re-export individual types or functions (ADR-0107 section 1)"),
                 ));
             }
         }

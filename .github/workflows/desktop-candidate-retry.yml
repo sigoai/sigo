@@ -1,0 +1,32 @@
+name: Desktop release candidate retry
+# Reruns the failed jobs of a candidate when all they lacked was a hosted machine, three times at most
+# (ADR-0106). A failed test is never retried. A job cannot do this for the run it belongs to.
+on:
+  workflow_run:
+    workflows: [Desktop release candidate]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Rerun the jobs that got no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node .agents/skills/release-desktop/scripts/candidate.mjs retry "$RUN_ID"

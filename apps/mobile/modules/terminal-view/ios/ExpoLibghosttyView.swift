@@ -111,12 +111,9 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
     session?.readViewportText() ?? ""
   }
 
-  func readObserverSnapshot(completion: @escaping @Sendable (String?) -> Void) {
-    guard let session else {
-      completion(nil)
-      return
-    }
-    session.readObserverSnapshot(completion: completion)
+  /// The parser's grid, which can lag behind the size that `onResize` reports.
+  func parserGrid() -> [String: Int]? {
+    session?.parserGrid().map { ["cols": $0.columns, "rows": $0.rows] }
   }
 
   func focusObservedInput() -> Bool {
@@ -188,6 +185,21 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate 
         self.predictedCursor.isHidden = cell == nil
         if let cell { self.predictedCursor.frame = cell }
       }
+    }
+  }
+
+  /// React unmounted the view, unless the same mount transaction gives it a new
+  /// parent. A page pushed over the terminal keeps the parent. UIKit can hold
+  /// on to the last keyboard owner, so do not wait for deinit to free the surface.
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    guard superview == nil else {
+      terminalView.controller = TerminalController.shared
+      return
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.superview == nil else { return }
+      self.terminalView.controller = nil
     }
   }
 

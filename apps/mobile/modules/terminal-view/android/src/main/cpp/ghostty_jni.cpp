@@ -331,26 +331,6 @@ Java_expo_modules_libghostty_GhosttyVt_nativeInputModes(JNIEnv*, jobject, jlong 
   return modes;
 }
 
-JNIEXPORT jbyteArray JNICALL
-Java_expo_modules_libghostty_GhosttyVt_nativeObserverSnapshot(
-    JNIEnv* env, jobject, jlong handle, jfloat fontSizeDp) {
-  auto* session = fromHandle(handle);
-  if (session == nullptr) return nullptr;
-
-  uint8_t* bytes = nullptr;
-  size_t len = 0;
-  if (sigo_ghostty_terminal_observer_snapshot(session->term, fontSizeDp, &bytes, &len) !=
-      GHOSTTY_SUCCESS) return nullptr;
-
-  const auto size = static_cast<jsize>(len);
-  jbyteArray snapshot = env->NewByteArray(size);
-  if (snapshot != nullptr) {
-    env->SetByteArrayRegion(snapshot, 0, size, reinterpret_cast<const jbyte*>(bytes));
-  }
-  ghostty_free(nullptr, bytes, len + 1);
-  return snapshot;
-}
-
 JNIEXPORT void JNICALL
 Java_expo_modules_libghostty_GhosttyVt_nativeResize(
     JNIEnv*, jobject, jlong handle, jint cols, jint rows, jint cellWidthPx, jint cellHeightPx) {

@@ -73,7 +73,7 @@ test("looks for a message that the engine loader really contains", () => {
 });
 
 test("packaging and bundle verification run the check", () => {
-  for (const file of ["package-nsh-mac.sh", "verify-nsh-bundle.sh"])
+  for (const file of ["build-nsh-mac.sh", "verify-nsh-bundle.sh"])
     expect(readFileSync(`apps/desktop/scripts/${file}`, "utf8")).toMatch(
       /^\s*node .*check-no-web-workbench\.mjs"/m,
     );

@@ -1,21 +1,22 @@
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 65d72b8..537d4f8 100644
+index ec218b4..85bdd01 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
-@@ -1258,6 +1258,7 @@ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+@@ -1257,6 +1257,8 @@ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+                                               ghostty_selection_s,
                                                ghostty_text_s*);
  GHOSTTY_API void ghostty_surface_set_terminal_replies(ghostty_surface_t, bool);
- GHOSTTY_API bool ghostty_surface_read_observer_snapshot(ghostty_surface_t, ghostty_text_s*);
 +GHOSTTY_API uint32_t ghostty_surface_input_modes(ghostty_surface_t);
++GHOSTTY_API uint32_t ghostty_surface_parser_grid(ghostty_surface_t);
  GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
  
  #ifdef __APPLE__
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index 442b27c..97f8702 100644
+index 9598caf..e55be84 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
-@@ -2042,6 +2042,23 @@ pub const CAPI = struct {
-         return true;
+@@ -2018,6 +2018,35 @@ pub const CAPI = struct {
+         core.io.terminal_stream.handler.allow_terminal_replies = allowed;
      }
  
 +    /// Screen and input modes the host needs to encode sends, packed as bits:
@@ -33,6 +34,18 @@ index 442b27c..97f8702 100644
 +        if (term.modes.get(.cursor_keys)) modes |= 4;
 +        modes |= @as(u32, term.screens.active.kitty_keyboard.current().int()) << 8;
 +        return modes;
++    }
++
++    /// The grid the parser has now: columns in the high half, rows in the low.
++    /// It follows ghostty_surface_set_size on the IO thread, so output written
++    /// before it changed wraps at the old width.
++    export fn ghostty_surface_parser_grid(surface: *Surface) u32 {
++        const core = &surface.core_surface;
++        core.renderer_state.mutex.lockUncancelable(global.io());
++        defer core.renderer_state.mutex.unlock(global.io());
++
++        const term = &core.io.terminal;
++        return @as(u32, term.cols) << 16 | term.rows;
 +    }
 +
      export fn ghostty_surface_free_text(_: *Surface, ptr: *Text) void {

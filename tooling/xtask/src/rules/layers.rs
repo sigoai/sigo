@@ -1,4 +1,4 @@
-//! The crate layer DAG with its allowlisted and forbidden edges (ADR-0103 section 1).
+//! The crate layer DAG with its allowlisted and forbidden edges (ADR-0107 section 1).
 
 use std::collections::BTreeSet;
 
@@ -82,7 +82,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("sigo-native", 5),
 ];
 
-/// On-demand Runtime domain crates that `sigo-daemon` never depends on (ADR-0103 section 1).
+/// On-demand Runtime domain crates that `sigo-daemon` never depends on (ADR-0107 section 1).
 const RUNTIME_DOMAIN_CRATES: &[&str] = &[
     "sigo-model-access",
     "sigo-connectors",
@@ -165,7 +165,7 @@ const FORBIDDEN_EDGES: &[(&str, &str)] = &[
     ("sigo-native", "sigo-protocol"),
 ];
 
-/// Unidirectional same-layer edges that an ADR allows (ADR-0103 section 1).
+/// Unidirectional same-layer edges that an ADR allows (ADR-0107 section 1).
 const ALLOWED_SAME_LAYER_EDGES: &[(&str, &str)] = &[
     ("sigo-platform", "sigo-types"),
     ("sigo-rpc", "sigo-channel"),
@@ -202,7 +202,7 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
                 violations.push(Violation::new(
                     &member.manifest.path,
                     1,
-                    format!("Desktop and Web client crates must not link SQLite (ADR-0103 section 1): {path}"),
+                    format!("Desktop and Web client crates must not link SQLite (ADR-0107 section 1): {path}"),
                 ));
             }
             violations
@@ -210,7 +210,7 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .collect()
 }
 
-/// Follow the resolved graph, which excludes dev dependencies. ADR-0103 allows the Desktop
+/// Follow the resolved graph, which excludes dev dependencies. ADR-0107 allows the Desktop
 /// supervisor to read the instance lock through sigo-store, and native to link it.
 fn sqlite_path(workspace: &Workspace, start: &str) -> Option<String> {
     let mut visited = BTreeSet::new();
@@ -239,7 +239,7 @@ fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
             manifest.path.as_str(),
             1,
             format!(
-                "crate '{from}' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0103 section 1 layer"
+                "crate '{from}' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0107 section 1 layer"
             ),
         )];
     };
@@ -264,7 +264,7 @@ fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
         .filter_map(|to| {
             let message = edge_violation(from, from_layer, to).or_else(|| {
                 (production.contains(to) && !owner_dependency(from, to)).then(|| format!(
-                    "forbidden production edge '{from} -> {to}' (ADR-0103 sections 2-4): use the owner's allowed dependencies or update the architecture decision"
+                    "forbidden production edge '{from} -> {to}' (ADR-0107 sections 2-4): use the owner's allowed dependencies or update the architecture decision"
                 ))
             })?;
             Some(Violation::new(
@@ -286,14 +286,14 @@ fn edge_violation(from: &str, from_layer: u8, to: &str) -> Option<String> {
     let to_layer = layer(to)?;
     if forbidden(from, to) {
         return Some(format!(
-            "forbidden crate edge '{from} -> {to}' (ADR-0103 section 1): remove the dependency and move the shared code into a lower-layer crate both may use"
+            "forbidden crate edge '{from} -> {to}' (ADR-0107 section 1): remove the dependency and move the shared code into a lower-layer crate both may use"
         ));
     }
     let allowed = from_layer > to_layer
         || (from_layer == to_layer && ALLOWED_SAME_LAYER_EDGES.contains(&(from, to)));
     (!allowed).then(|| {
         format!(
-            "crate edge '{from} -> {to}' goes from Layer {from_layer} to Layer {to_layer} (ADR-0103 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
+            "crate edge '{from} -> {to}' goes from Layer {from_layer} to Layer {to_layer} (ADR-0107 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
         )
     })
 }

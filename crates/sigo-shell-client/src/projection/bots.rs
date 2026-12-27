@@ -336,4 +336,39 @@ mod bots_projection_tests {
         assert_eq!(bots.active_bots[1].offline_computer_name, None);
         assert_eq!(bots.active_bots[1].offline_queue_count, 0);
     }
+
+    #[test]
+    fn bots_of_every_computer_are_listed_until_the_computer_leaves() {
+        let proj = WorkbenchProjection::new();
+        proj.set_shell_flags("connected", true, false);
+        for (id, is_self) in [("env-other", false), ("env-local", true)] {
+            proj.upsert_computer(ComputerMetadataInput {
+                environment_id: id.parse().unwrap(),
+                name: id.into(),
+                is_self,
+                online: true,
+                ..ComputerMetadataInput::new(id.parse().unwrap())
+            });
+        }
+        proj.set_computer_bots(
+            &"env-other".parse().unwrap(),
+            vec![sample_bot("nova", "Nova", "active", "local")],
+        );
+        proj.set_computer_bots(
+            &"env-local".parse().unwrap(),
+            vec![sample_bot("iris", "Iris", "active", "local")],
+        );
+        let routes = || -> Vec<String> {
+            let bots = proj.sidebar_bots().active_bots;
+            bots.into_iter().map(|bot| bot.route).collect()
+        };
+        assert_eq!(
+            routes(),
+            ["/?bot=iris&env=env-local", "/?bot=nova&env=env-other"]
+        );
+
+        proj.remove_computer(&"env-other".parse().unwrap());
+        assert_eq!(routes(), ["/?bot=iris&env=env-local"]);
+        assert_eq!(proj.palette_index().bots.len(), 1);
+    }
 }

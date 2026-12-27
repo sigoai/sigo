@@ -65,6 +65,7 @@ describe("desktop-nsh CLI parser", () => {
     expect(ALL_GATES).toContain("gate10-idle-recovery");
     expect(parsed.gates).toEqual(["gate10-idle-recovery"]);
     expect(parsed.steadyDurationSec).toBe(120);
+    expect(parsed.recoveryDurationSec).toBe(60);
     expect(parsed.steadyWarmupSec).toBe(5);
     expect(parsed.scenarios).toEqual(["foreground-idle-terminal", "menu-only-desktop"]);
     expect(parsed.candidateCommit).toBe(commit);
@@ -76,6 +77,7 @@ describe("desktop-nsh CLI parser", () => {
       /Unknown scenario/,
     );
     expect(() => parseCliArgs(["--steady-duration", "0"])).toThrow(/--steady-duration/);
+    expect(() => parseCliArgs(["--recovery-duration", "0"])).toThrow(/--recovery-duration/);
     expect(() => parseCliArgs(["--candidate-commit", "abc"])).toThrow(/--candidate-commit/);
     expect(() => parseCliArgs(["--package-digest", "xyz"])).toThrow(/--package-digest/);
   });

@@ -1,6 +1,6 @@
 [package]
 name = "sigo-live-preview"
-description = "Host Live Preview grants, isolated HTTP proxy and Relay tunnel (ADR-0103)."
+description = "Host Live Preview grants, isolated HTTP proxy and Relay tunnel (ADR-0107)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

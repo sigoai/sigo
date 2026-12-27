@@ -4,6 +4,8 @@ status: accepted
 
 # One Chat State, Computed by the Host Daemon
 
+> **Amended 2026-12-26 by [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md).** A Bot with an unfinished Attempt counts as watching that terminal, for its status only.
+
 Date: 2026-12-25. Accepted by the owner on 2026-12-25, with the boards of Decisions 0198 and 0199. The brief: the cleanest and fastest Chat with the best experience, in one cut, because Sigo is still in development. Amends [ADR-0078](./0078-chat-layers-registry-adapters-display.md) (where the display layer runs) and [ADR-0086](./0086-chat-view-over-the-agents-own-program.md) (the adapter interface, and `Needs the terminal`, which becomes a panel in Chat). ADR-0086's other safety rules stay as they are. It also amends when limits are read ([ADR-0053](./0053-agent-limits-from-agent-reported-local-channels.md)) and how settings change ([Decision 0114](../design/decisions/0114-chat-agent-settings-and-text-size.md)).
 
 What the **Chat view** shows is decided twice: in Rust for Desktop (`projection.rs`) and in TypeScript for Web and Mobile (`toChatEntries`). They have drifted. Desktop also converts each entry four times on its way to the screen, and one name that did not match (`tool_call` and `tool`) made it draw tool calls as replies. The channel has 11 requests and 23 responses, and an agent adapter has 18 methods. While a Chat view is open, the transcript is polled every 250 ms and the screen every 300 ms, even when the agent is idle. Opening one reads the whole transcript, and transcripts reach hundreds of megabytes. Chat also sends people back to the terminal: for every answer in their own words, and for 14 of Claude Code's 20 built-in commands.

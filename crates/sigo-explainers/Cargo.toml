@@ -1,6 +1,6 @@
 [package]
 name = "sigo-explainers"
-description = "Host Explainer publication, follow-up delivery, and source comparison (ADR-0103)."
+description = "Host Explainer publication, follow-up delivery, and source comparison (ADR-0107)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

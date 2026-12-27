@@ -29,7 +29,7 @@ pub(super) fn committed(root: &Path, path: &str) -> Result<Option<Toml>, Violati
                 path,
                 1,
                 format!(
-                    "cannot compare with {base}: {error}; fetch the base commit and rerun cargo xtask invariants (ADR-0103 section 8)"
+                    "cannot compare with {base}: {error}; fetch the base commit and rerun cargo xtask invariants (ADR-0107 section 8)"
                 ),
             )
         };

@@ -16,8 +16,8 @@ test("maps @sigo/* conditional source exports back to worktree source files", ()
   expect(workspaceSource(packages, "@sigo/design-tokens")).toBe(
     join(repositoryRoot, "packages/design-tokens/src/index.ts"),
   );
-  expect(workspaceSource(packages, "@sigo/terminal-vt/flow")).toBe(
-    join(repositoryRoot, "packages/terminal-vt/src/flow.ts"),
+  expect(workspaceSource(packages, "@sigo/terminal-engine/parser")).toBe(
+    join(repositoryRoot, "packages/terminal-engine/src/parser.ts"),
   );
 });
 

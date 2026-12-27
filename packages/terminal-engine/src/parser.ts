@@ -1,15 +1,8 @@
-// Ghostty's parser in the browser. One VtRuntime hosts many terminals. It does not import the
-// renderer, so a Worker that only parses does not download it; the two meet in `ScreenUpdate`.
-import {
-  CELL_WORDS,
-  EXTRA_WORDS,
-  INFO,
-  INFO_WORDS,
-  PLACEMENT_WORDS,
-} from "@sigo/terminal-vt/layout";
-
 import { droppedRows } from "./dropped-rows.ts";
 import { KeyEncoder, type InputModes, type KeyPress } from "./key-encoder.ts";
+// Ghostty's parser in the browser. One VtRuntime hosts many terminals. It does not import the
+// renderer, so a Worker that only parses does not download it; the two meet in `ScreenUpdate`.
+import { CELL_WORDS, EXTRA_WORDS, INFO, INFO_WORDS, PLACEMENT_WORDS } from "./layout.ts";
 import { MouseEncoder, type MouseReport } from "./mouse-encoder.ts";
 import { decodeEvents } from "./vt-events.ts";
 import type {

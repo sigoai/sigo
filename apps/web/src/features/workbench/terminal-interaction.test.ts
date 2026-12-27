@@ -1,4 +1,4 @@
-import { INFO, INFO_WORDS } from "@sigo/terminal-vt/layout";
+import { INFO, INFO_WORDS } from "@sigo/terminal-engine/layout";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { TerminalFiles } from "../files/terminal-files.ts";

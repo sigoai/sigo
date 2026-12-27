@@ -655,7 +655,7 @@ impl ShellProjectionController {
         };
         runtime.spawn_tracked(self.driver.clone().run(sources, runtime.shutdown_token()));
         ComputerWatch {
-            projection: self.projection.clone(),
+            driver: self.driver.clone(),
             workbench: self.workbench.clone(),
             layout: self.layout.clone(),
             computers: self.computers.clone(),

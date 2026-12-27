@@ -1,4 +1,4 @@
-//! One shared alias for boxed futures (ADR-0103 section 7).
+//! One shared alias for boxed futures (ADR-0107 section 7).
 
 use syn::{GenericArgument, ItemType, PathArguments, Type, TypeParamBound};
 

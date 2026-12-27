@@ -1,5 +1,5 @@
+import { INFO } from "@sigo/terminal-engine/layout";
 import type { VtTerminal } from "@sigo/terminal-engine/parser";
-import { INFO } from "@sigo/terminal-vt/layout";
 import {
   decodeDownstreamRecord,
   encodeTerminalRecord,

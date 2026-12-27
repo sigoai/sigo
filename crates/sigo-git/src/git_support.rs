@@ -4,7 +4,7 @@
 //! drivers and transports. The runners here turn all of them off by themselves, so a caller cannot
 //! forget to. Trusted config of the user, such as a global `git-lfs` filter, keeps working.
 //!
-//! Keep this runner independent of the Host and Runtime (ADR-0103).
+//! Keep this runner independent of the Host and Runtime (ADR-0107).
 
 use std::collections::BTreeSet;
 use std::io;

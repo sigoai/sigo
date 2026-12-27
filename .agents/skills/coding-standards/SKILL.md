@@ -57,7 +57,7 @@ Four top-level zones. This list is the single owner of the repository layout; `C
 - `apps/` - runnable applications: `web` (account pages, Web surfaces, and settings), `desktop` (native macOS NSH app with the `sigo-native` Rust extension), `mobile` (Expo), `server` (API Worker), `relay` (Relay Worker), `self-host` (combined self-host Worker), `explainer-public` (public Explainer pages), and `turbo-cache` (CI turbo remote cache Worker).
 - `crates/` - Rust workspace: the `sigo` CLI and Host daemon (`sigo-daemon`, `sigo-host-core`), `herdr-core` clients, and native domain crates ([ADR-0072](../../../docs/adr/0072-rust-host-daemon-and-sigo-cli.md), [ADR-0080](../../../docs/adr/0080-rust-workspace-governance-and-harness.md)).
 - `contexts/` - domain contexts holding domain constraints, contracts, and projections.
-- `packages/` - React-free shared libraries (`design-tokens`, `keymap`, `commands`, `state`, `sync-client`, `terminal-vt`, `desktop-bridge`, etc.).
+- `packages/` - React-free shared libraries (`design-tokens`, `keymap`, `commands`, `state`, `sync-client`, `terminal-engine`, `desktop-bridge`, etc.).
 - `tooling/` - quality gates (`tooling/check/`), custom lint rules, design harness, test configurations, and maintainer-only ticket tooling (`tooling/ticket/`).
 
 - Keep context `domain/`, `application/`, and `infrastructure/` layers and all `packages/` React-free: no imports from `react`, `react-dom`, `react-native`, `@types/react*`, or `@tanstack/react-query`, and no JSX or hooks (`sigo/boundaries` enforces this).

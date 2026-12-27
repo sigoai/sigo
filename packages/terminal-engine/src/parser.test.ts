@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
 import {
   CELL_WORDS,
   EXTRA_WORDS,
@@ -13,9 +15,7 @@ import {
   decodePlacements,
   modeBit,
   type TrackedMode,
-} from "@sigo/terminal-vt/layout";
-import { beforeAll, describe, expect, it, vi } from "vitest";
-
+} from "./layout.ts";
 import {
   BACKGROUND_SCROLLBACK_BYTES,
   BACKGROUND_SCROLLBACK_LINES,

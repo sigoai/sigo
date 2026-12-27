@@ -10,6 +10,7 @@ use sigo_environment_client::{
 };
 use sigo_layout_client::LayoutSceneView;
 use sigo_types::{BoxFuture, id::PaneId};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, watch};
@@ -61,7 +62,7 @@ struct FeatureRetries {
 
 #[derive(Clone)]
 pub struct ProjectionDriver {
-    projection: WorkbenchProjection,
+    pub(crate) projection: WorkbenchProjection,
     retries: Arc<FeatureRetries>,
 }
 
@@ -71,6 +72,10 @@ impl ProjectionDriver {
             projection,
             retries: Arc::default(),
         }
+    }
+
+    pub(crate) fn bots_retry(&self) -> &Notify {
+        &self.retries.bots
     }
 
     pub fn retry_bots(&self) {
@@ -114,7 +119,7 @@ impl ProjectionDriver {
                     self.follow_shell(shell.as_mut()),
                     self.follow_computers(&mut computers),
                     self.follow_layout(&mut scene, &mut front),
-                    self.follow_streams(&mut environment),
+                    self.follow_local_inbox(&mut environment),
                     self.flush_titles(),
                 );
             };
@@ -169,9 +174,19 @@ impl ProjectionDriver {
     }
 
     async fn follow_computers(&self, rx: &mut watch::Receiver<ComputersSnapshot>) {
+        let mut listed = BTreeSet::new();
         loop {
+            let computers = rx.borrow_and_update().computers.clone();
+            let current = computers
+                .iter()
+                .map(|computer| computer.environment_id.clone())
+                .collect();
+            for gone in listed.difference(&current) {
+                self.projection.remove_computer(gone);
+            }
+            listed = current;
             let mut attention = false;
-            for computer in rx.borrow_and_update().computers.clone() {
+            for computer in computers {
                 attention |= matches!(
                     computer.status,
                     ComputerStatus::PendingApproval | ComputerStatus::Refused
@@ -218,30 +233,18 @@ impl ProjectionDriver {
         }
     }
 
-    async fn follow_streams(&self, local: &mut watch::Receiver<Option<EnvironmentClient>>) {
+    async fn follow_local_inbox(&self, local: &mut watch::Receiver<Option<EnvironmentClient>>) {
         loop {
             let env = local.borrow_and_update().clone();
             let follow = async {
                 let Some(env) = env else { return };
-                let inbox = async {
-                    loop {
-                        let id = connected(&env).await;
-                        self.projection
-                            .watch_inbox(&id, &env, &self.retries.inbox)
-                            .await;
-                        tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
-                    }
-                };
-                let bots = async {
-                    loop {
-                        let id = connected(&env).await;
-                        self.projection
-                            .watch_bots(&id, &env, &self.retries.bots)
-                            .await;
-                        tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
-                    }
-                };
-                tokio::join!(inbox, bots);
+                loop {
+                    let id = connected(&env).await;
+                    self.projection
+                        .watch_inbox(&id, &env, &self.retries.inbox)
+                        .await;
+                    tokio::time::sleep(STREAM_RETRY_BACKOFF).await;
+                }
             };
             tokio::select! {
                 () = follow => {

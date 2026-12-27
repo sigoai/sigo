@@ -1,4 +1,4 @@
-//! Production SQLite opens belong to their owners (ADR-0103).
+//! Production SQLite opens belong to their owners (ADR-0107).
 
 use crate::support::Fixture;
 use xtask::Rule;

@@ -395,7 +395,7 @@ fn ensure_computer_record<'a>(
         })
 }
 
-/// The problem of a feature of this computer, the only one whose features the sidebar follows.
+/// The problem of a feature of this computer, the only one whose problems the sidebar shows.
 fn own_problem(state: &ProjectionState, feature: Feature) -> Option<FeatureProblem> {
     let own = state
         .computers

@@ -1,4 +1,5 @@
-import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
+import type { TerminalGrid } from "@sigo/terminals/contract";
+import { act, type ReactNode } from "react";
 import type { Root } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,16 +26,10 @@ const keyboard = vi.hoisted(() => {
     },
   };
 });
-const { previewLink, readObserverSnapshot, openURL, writeTerminal, scrollToOffset } = vi.hoisted(
-  () => ({
-    previewLink:
-      vi.fn<(title: string, message: string, buttons: { onPress?: () => void }[]) => void>(),
-    writeTerminal: vi.fn<() => Promise<string | undefined>>(),
-    readObserverSnapshot: vi.fn<() => Promise<string | null>>(),
-    openURL: vi.fn(async (_url: string) => undefined),
-    scrollToOffset: vi.fn(),
-  }),
-);
+const { readParserGrid, writeTerminal } = vi.hoisted(() => ({
+  readParserGrid: vi.fn<() => Promise<TerminalGrid | null>>(),
+  writeTerminal: vi.fn<() => Promise<string | undefined>>(),
+}));
 
 vi.mock("react-native-reanimated", async () => {
   const { createReanimatedMock } = await import("./test/reanimated.ts");
@@ -70,7 +65,7 @@ vi.mock("expo", async () => {
           () => ({
             write: writeTerminal,
             viewportText: async () => "",
-            readObserverSnapshot,
+            parserGrid: readParserGrid,
             focusObservedInput: async () => true,
             blurObservedInput: async () => undefined,
           }),
@@ -88,35 +83,12 @@ vi.mock("react-native", () => ({
     isReduceMotionEnabled: async () => true,
   },
   ActivityIndicator: "ActivityIndicator",
-  Alert: { alert: previewLink },
   AppState: {
     currentState: "active",
     addEventListener: () => ({ remove: () => undefined }),
   },
   BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
   Keyboard: keyboard,
-  FlatList: ({
-    data,
-    renderItem,
-    keyExtractor,
-    ref,
-    ...props
-  }: {
-    data: unknown[];
-    renderItem: (info: { item: unknown; index: number }) => ReactNode;
-    keyExtractor: (item: unknown) => string;
-    ref?: Ref<unknown>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToOffset, scrollToEnd: vi.fn() }));
-    return createElement(
-      "FlatList",
-      props,
-      data.map((item, index) => (
-        <Fragment key={keyExtractor(item)}>{renderItem({ item, index })}</Fragment>
-      )),
-    );
-  },
-  Linking: { openURL },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
   StyleSheet: { absoluteFill: {}, create: (styles: unknown) => styles },
@@ -213,10 +185,7 @@ describe("TerminalObserver 断线保帧", () => {
   beforeEach(() => {
     mounts.count = 0;
     terminalFontSizeStore.clear();
-    readObserverSnapshot.mockReset().mockResolvedValue(null);
-    openURL.mockClear();
-    previewLink.mockClear();
-    scrollToOffset.mockClear();
+    readParserGrid.mockReset().mockResolvedValue(null);
     writeTerminal.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(channel)) fn.mockClear();
     channel.take.mockReset();
@@ -266,11 +235,18 @@ describe("TerminalObserver 断线保帧", () => {
       stream.push(dataEvent);
     });
     await flush();
+    // The refused claim from opening is quiet: the next attention asks again.
+    expect(channel.take).toHaveBeenCalledTimes(1);
+    expect(
+      renderer.container.queryAll(({ props }) => props.testID === "terminal-operation-error"),
+    ).toHaveLength(0);
+    channel.take.mockClear();
 
     const composer = byTestID(renderer, "terminal-message-box");
     act(() => (composer.props.onSend as () => void)());
     await flush();
     expect(channel.take).toHaveBeenCalledTimes(1);
+    expect(byTestID(renderer, "terminal-operation-error")).toBeDefined();
     expect(channel.input).not.toHaveBeenCalled();
 
     // The next control event should not re-take or send out the queued draft.
@@ -306,7 +282,11 @@ describe("TerminalObserver 断线保帧", () => {
       stream.push(dataEvent);
     });
     await flush();
-    // Opening and viewing alone do not take control (mobile: only sending triggers implicit take control); mounted as visible.
+    // Opening takes control at the pane's size; then another device takes it, and watching does not take it back.
+    expect(channel.take).toHaveBeenCalledExactlyOnceWith({ cols: 20, rows: 8 });
+    channel.take.mockClear();
+    act(() => stream.push(controlEvent("other", 2)));
+    await flush();
     expect(channel.take).not.toHaveBeenCalled();
     expect(vi.mocked(openTerminalChannel).mock.calls[0]?.[3]).toBe(true);
 

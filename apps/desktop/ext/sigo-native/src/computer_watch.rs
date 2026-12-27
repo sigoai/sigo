@@ -1,6 +1,6 @@
-//! Follows the directory and the layouts of every connected Computer for the sidebar (SIGO-1214).
+//! Follows the directory and the layouts and the Bots of every connected Computer for the sidebar (SIGO-1214).
 //!
-//! Each Computer has one directory stream and one `WatchLayout` stream over all its cores. Both end
+//! Each Computer has one directory stream and one `WatchLayout` stream over all its cores and one Bot stream. They end
 //! when the window closes (ADR-0093) or when the client of the Computer is replaced.
 
 use sigo_types::id::EnvironmentId;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use sigo_environment_client::{EnvironmentClient, EnvironmentStreamEvent, WindowDemand};
 use sigo_layout_client::LayoutWatchHub;
-use sigo_shell_client::WorkbenchProjection;
+use sigo_shell_client::projection_driver::ProjectionDriver;
 
 use sigo_shell_client::computers::{ComputerWatch as ClientWatch, ComputerWatchPort};
 use sigo_types::BoxFuture;
@@ -24,7 +24,7 @@ use crate::workbench::WorkbenchManager;
 /// Owner of the per-Computer streams behind the sidebar.
 #[derive(Clone)]
 pub(crate) struct ComputerWatch {
-    pub(crate) projection: WorkbenchProjection,
+    pub(crate) driver: ProjectionDriver,
     pub(crate) workbench: WorkbenchManager,
     pub(crate) layout: LayoutController,
     pub(crate) computers: ComputersManager,
@@ -41,7 +41,7 @@ struct DesktopWatch {
 impl ComputerWatch {
     pub(crate) fn start(self, runtime: &ShellRuntime) {
         ClientWatch {
-            projection: self.projection,
+            driver: self.driver,
             computers: self.computers.client,
             port: Arc::new(DesktopWatch {
                 workbench: self.workbench,

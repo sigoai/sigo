@@ -7,7 +7,6 @@ import type { StyleProp, ViewStyle } from "react-native";
 
 import type { ChannelControl, TerminalChannel } from "./terminal-channel.ts";
 import type { TerminalMeter } from "./terminal-metrics.ts";
-import { decodeObserverFrame, decodeObserverGrid } from "./terminal-observer-frame.ts";
 
 export interface GridMetrics extends TerminalGrid {
   cellWidth: number;
@@ -18,7 +17,8 @@ export interface GridMetrics extends TerminalGrid {
 export interface TerminalSurface {
   write(data: string): Promise<string | null | void>;
   viewportText(): Promise<string>;
-  readObserverSnapshot?(): Promise<string | null>;
+  /** The grid that the parser has now (iOS, where the parser follows the view on another thread). */
+  parserGrid?(): Promise<TerminalGrid | null>;
   /** Raises the system keyboard for the terminal itself. */
   focusObservedInput(): Promise<boolean>;
   /** Puts it away again. */
@@ -27,55 +27,20 @@ export interface TerminalSurface {
 
 export const nativeResizeTimeoutMs = 5000;
 
-export async function waitForObserverGrid(
+/** Waits until the parser has `grid`: output written earlier would wrap at the old width. */
+export async function waitForParserGrid(
   surface: TerminalSurface,
   grid: TerminalGrid,
   signal: AbortSignal,
 ) {
-  if (!surface.readObserverSnapshot || signal.aborted) return;
-  await new Promise<void>((resolve, reject) => {
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let finished = false;
-    let mismatched = false;
-    const timeout = setTimeout(
-      () => finish(new Error("Device cannot display the current terminal size.")),
-      nativeResizeTimeoutMs,
-    );
-    const abort = () => finish(new Error("Terminal attachment canceled."));
-    function finish(error?: Error) {
-      finished = true;
-      clearTimeout(timeout);
-      clearTimeout(retry);
-      signal.removeEventListener("abort", abort);
-      if (error) reject(error);
-      else resolve();
-    }
-    async function check() {
-      let raw: string | null = null;
-      try {
-        raw = (await surface.readObserverSnapshot?.()) ?? null;
-      } catch {
-        // Older native views can reject an unsupported snapshot call.
-      }
-      if (finished) return;
-      const current = decodeObserverGrid(raw ?? null);
-      if (current) mismatched = !fitsGrid(current, grid);
-      if (!mismatched) finish();
-      else retry = setTimeout(() => void check(), 16);
-    }
-    signal.addEventListener("abort", abort, { once: true });
-    void check();
-  });
-}
-
-export async function readObserverFrame(surface: TerminalSurface, grid: TerminalGrid | undefined) {
-  try {
-    const raw = await surface.readObserverSnapshot?.();
-    const frame = decodeObserverFrame(raw ?? null);
-    return frame && fitsGrid(grid, frame) ? frame : undefined;
-  } catch {
-    // The native surface is still usable if projection is unsupported or the capture fails.
-    return undefined;
+  if (!surface.parserGrid) return;
+  const deadline = Date.now() + nativeResizeTimeoutMs;
+  while (!signal.aborted) {
+    const current = await surface.parserGrid();
+    // Without a surface there is no parser to wait for.
+    if (current === null || fitsGrid(current, grid)) return;
+    if (Date.now() >= deadline) throw new Error("Device cannot display the current terminal size.");
+    await new Promise((resolve) => setTimeout(resolve, 16));
   }
 }
 
@@ -113,6 +78,8 @@ export interface Viewer {
   targetGrid?: TerminalGrid;
   /** The size something else gave this holder's PTY. Layout changes then wait for the user's attention (ADR-0016). */
   movedPty?: TerminalGrid | undefined;
+  /** This device asks for control back only because its stream returned: the size it had, until the answer states the PTY's. */
+  returningGrid?: TerminalGrid | undefined;
   preferredGrid?: TerminalGrid;
   pending?: Operation;
   /** Draft queued to send once take-control succeeds. */
@@ -130,6 +97,9 @@ export interface Viewer {
 export class MobileTerminalResume {
   readonly href: string;
   readonly queue: ReconnectInput;
+  /** The size this device gave the terminal while it held control: a reconnected stream asks for control back (ADR-0095). */
+  heldGrid: TerminalGrid | undefined;
+  #viewer: Viewer | undefined;
   #cursor: TerminalResumeCursor | undefined;
   #usable = false;
   #uncertain = false;
@@ -137,6 +107,12 @@ export class MobileTerminalResume {
   constructor(href: string, queue: ReconnectInput) {
     this.href = href;
     this.queue = queue;
+  }
+
+  /** Moves on to the stream of `viewer`, keeping the size that the one before it left. */
+  follow(viewer: Viewer) {
+    this.heldGrid = this.#viewer?.targetGrid ?? this.heldGrid;
+    this.#viewer = viewer;
   }
 
   get cursor() {

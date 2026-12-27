@@ -8,9 +8,10 @@ use std::time::Duration;
 use crate::{
     CallError, ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
     EnvironmentConnectionPort, EnvironmentConnector, InboxMarkActionKind, InboxMarkTarget,
-    OperationApprovalDecisionKind, TransportTarget,
+    OperationApprovalDecisionKind, RpcResponseStreamPort, TransportTarget,
 };
 use prost::Message;
+use sigo_protocol::bots::v1::StreamBotsResponse;
 use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, DaemonDescriptor, DiagnosticsResponse,
     GetLocalEnvironmentResponse, HelloRequest, HelloResponse, core_management_service,
@@ -36,6 +37,8 @@ pub struct FakeHost {
     row_calls: Recorded<String>,
     /// How many Secure channels were opened to it.
     connects: Arc<AtomicUsize>,
+    bots: Recorded<String>,
+    bot_events: tokio::sync::broadcast::Sender<&'static str>,
 }
 
 /// A client connected to its own [`FakeHost`].
@@ -52,6 +55,8 @@ impl FakeHost {
             marks: Recorded::default(),
             row_calls: Recorded::default(),
             connects: Arc::default(),
+            bots: Recorded::default(),
+            bot_events: tokio::sync::broadcast::Sender::new(8),
         };
         let client = EnvironmentClient::connect_with_ports(
             TransportTarget::Local {
@@ -78,9 +83,50 @@ impl FakeHost {
         self.marks.lock().unwrap().clone()
     }
 
+    /// Adds a Bot and reports the change on any open Bot streams.
+    pub fn add_bot(&self, name: &str, event: &'static str) {
+        self.bots.lock().unwrap().push(name.to_owned());
+        let _ = self.bot_events.send(event);
+    }
+
     pub fn row_calls(&self) -> Vec<String> {
         self.row_calls.lock().unwrap().clone()
     }
+}
+
+struct BotEvents {
+    bots: Recorded<String>,
+    events: tokio::sync::broadcast::Receiver<&'static str>,
+    opened: bool,
+}
+
+impl RpcResponseStreamPort for BotEvents {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+        Box::pin(async {
+            let kind = if std::mem::replace(&mut self.opened, true) {
+                self.events.recv().await.ok()
+            } else {
+                Some("snapshot")
+            };
+            Ok(kind.map(|kind| {
+                let bots: Vec<_> = self
+                    .bots
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|name| serde_json::json!({ "id": name.replace(' ', "-"), "name": name }))
+                    .collect();
+                StreamBotsResponse {
+                    kind: kind.to_owned(),
+                    event_json: serde_json::json!({ "kind": kind, "bots": bots }).to_string(),
+                    ..Default::default()
+                }
+                .encode_to_vec()
+            }))
+        })
+    }
+
+    fn cancel(&self) {}
 }
 
 fn unsupported<T>() -> Result<T, EnvironmentClientError> {
@@ -231,6 +277,7 @@ impl EnvironmentConnectionPort for FakeHost {
                 }
                 // An empty message is an empty layout, and a Bot that was deleted.
                 sigo_protocol::layout::v1::layout_service::methods::READ_LAYOUT => Ok(Vec::new()),
+                crate::bots::BOTS_GET_INBOX_PATH => Ok(Vec::new()),
                 _ if method.ends_with("/DeleteBot") => {
                     let bot_id = String::from_utf8_lossy(&request[2..]);
                     let call = format!("delete bot {bot_id}");
@@ -239,6 +286,25 @@ impl EnvironmentConnectionPort for FakeHost {
                 }
                 _ => unsupported(),
             }
+        })
+    }
+
+    fn open_server_stream_bytes<'a>(
+        &'a self,
+        method: &'a str,
+        _request: Vec<u8>,
+        _timeout: Option<Duration>,
+    ) -> BoxFuture<'a, Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError>> {
+        Box::pin(async move {
+            if method != crate::bots::BOTS_STREAM_PATH {
+                return unsupported();
+            }
+            let stream: Box<dyn RpcResponseStreamPort> = Box::new(BotEvents {
+                bots: Arc::clone(&self.bots),
+                events: self.bot_events.subscribe(),
+                opened: false,
+            });
+            Ok(stream)
         })
     }
 

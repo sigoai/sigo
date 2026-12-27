@@ -94,6 +94,32 @@ final class TerminalSurfaceCoordinator {
 
     // MARK: - Surface Lifecycle
 
+    /// The view entered a window: show the surface it already has, or build one.
+    func attach() {
+        setDisplayVisible(true)
+        guard let controller, surface != nil else {
+            rebuildIfReady()
+            return
+        }
+        observeWakeups(of: controller)
+        synchronizeMetrics()
+        requestImmediateTick()
+    }
+
+    /// The view left its window: stop drawing and keep the surface.
+    func detach() {
+        setDisplayVisible(false)
+    }
+
+    private func observeWakeups(of controller: TerminalController) {
+        controller.shouldProcessWakeup = { [weak self] in
+            self?.canRenderFrame == true
+        }
+        controller.onWakeup = { [weak self] in
+            self?.requestImmediateTick()
+        }
+    }
+
     func rebuildIfReady(removingBridgeFrom previousController: TerminalController? = nil) {
         tearDownSurface(removingBridgeFrom: previousController ?? controller)
         guard let controller else {
@@ -135,12 +161,7 @@ final class TerminalSurfaceCoordinator {
         let newSurface = TerminalSurface(rawSurface)
         surface = newSurface
         newSurface.setOcclusion(effectiveSurfaceVisible)
-        controller.shouldProcessWakeup = { [weak self] in
-            self?.canRenderFrame == true
-        }
-        controller.onWakeup = { [weak self] in
-            self?.requestImmediateTick()
-        }
+        observeWakeups(of: controller)
         TerminalDebugLog.log(.lifecycle, "surface rebuild succeeded")
         (delegate as? any TerminalSurfaceLifecycleDelegate)?
             .terminalDidAttachSurface(newSurface)
@@ -291,11 +312,6 @@ final class TerminalSurfaceCoordinator {
     }
 
     // MARK: - Cleanup
-
-    func freeSurface() {
-        TerminalDebugLog.log(.lifecycle, "free surface")
-        tearDownSurface(removingBridgeFrom: controller)
-    }
 
     deinit {
         // `@MainActor` classes have a nonisolated deinit by default, but

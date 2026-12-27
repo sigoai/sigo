@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0065 Task is a first-class Workspace object with workflow-only status
 
+> **Amended 2026-12-26 by [ADR-0103](../../adr/0103-one-task-kept-on-a-computer-or-a-workspace.md).** A Task may also be kept on one computer as a **Local Task**. Everything here describes a Workspace Task.
+
 > **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** Tasks are numbered per Workspace (`PAY-41`). Projects and the Project filter are removed. Status, execution state, and per-person `Needs you` rules are unchanged.
 
 > 2026-12-06, decided by the owner for SIGO-391: Tasks belong to the Workspace and have their own list and detail pages. Task status describes workflow only. "Needs you" is derived per member in Inbox.

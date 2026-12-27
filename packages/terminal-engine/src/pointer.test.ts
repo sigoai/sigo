@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 
-import { INFO } from "@sigo/terminal-vt/layout";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
 import init, {
@@ -9,6 +8,7 @@ import init, {
   TerminalSelection,
   linkAt,
 } from "../wasm/sigo_web_bindings.js";
+import { INFO } from "./layout.ts";
 import { createVtRuntime, type VtRuntime, type VtTerminal } from "./parser.ts";
 
 // The rules are tested in Rust; these tests cover the way from the parser's rows to JavaScript.

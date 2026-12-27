@@ -43,8 +43,9 @@
             lazy var terminalInputAccessory = TerminalInputAccessoryView(terminalView: self)
             let stickyModifiers = TerminalStickyModifierState()
             var softwareKeyboardVisible = false
-            var pendingKeyboardDismissOnTouchEnd = false
+            var pendingKeyboardToggleOnTouchEnd = false
             var touchDidScrollDuringCurrentTouch = false
+            var touchScrollGesture: UIPanGestureRecognizer?
         #endif
 
         #if !targetEnvironment(macCatalyst)

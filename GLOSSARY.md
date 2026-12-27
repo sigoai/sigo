@@ -396,8 +396,16 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (which may hold an **Acceptance checklist**), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list. `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work with a title and a description (which may hold an **Acceptance checklist**) that stays open until a person accepts one **Delivery revision** of it or cancels it. A Task is kept in exactly one place, on one computer (a **Local Task**) or on one Workspace (a **Workspace Task**), and that place alone decides whether it is accepted. Who created it, a person or a Bot acting for a person, never changes what it is: a Bot works a Task a person wrote exactly as it works one it created. A Bot never holds its own copy of a Task; it holds only the work done on it. `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
+
+**Local Task**:
+A Task kept on one computer and seen only by that computer's owner, with nothing beyond its title, description, and whether it is open, accepted, or canceled. It needs no account and no Workspace, and it can be read and accepted only while its computer can be reached. Its owner may move it to a Workspace, where it becomes a **Workspace Task** and stays the same Task; a Workspace Task never moves back to a computer.
+_Avoid_: Bot task, private Task, draft Task, offline Task
+
+**Workspace Task**:
+A Task kept on one Workspace and seen by its members, numbered within it (for example `PAY-41`), which adds to the Task an optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list.
+_Avoid_: Shared Task, cloud Task, team Task
 
 **Task status**:
 Where a Task stands, named by its Workspace, for example `Planned` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
@@ -488,15 +496,15 @@ A Git repository a Project works in, named by its remote (for example `github.co
 _Avoid_: Project folder, project root, resource, Space repository (which follows a terminal's working directory)
 
 **Execution state**:
-The state of a Task's latest execution attempt, shown separately from Task status: `Not started`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting for computer`, `Waiting for cloud time`, `Failed`, or `Finished`. A failed attempt never changes the Task status.
-_Avoid_: Run status (in UI), Error (as a Task status)
+The state of a Task's latest **Attempt**, shown separately from Task status: `Not started`, `Queued`, `Waiting on blockers` (shown as `Waiting on PAY-38`), `Running`, `Waiting for computer`, `Waiting for cloud time`, `Waiting for agent limit`, `Failed`, or `Finished`. A failed Attempt never changes the Task status.
+_Avoid_: Attempt status (in UI), Error (as a Task status)
 
 **Delegation**:
-Handing a Task to a bot that its owner has added to the Task's Workspace. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Workspace, because runs use the bot owner's model setup and cloud computer time.
+Handing a Task to a bot that its owner has added to the Task's Workspace. Delegation is independent of the Task owner. When someone other than the bot's owner delegates, the bot's owner gets a **delegation request** (`Accept` / `Decline`) unless they turned on `Accept delegations automatically` for that Workspace, because Attempts use the bot owner's model setup and cloud computer time.
 _Avoid_: Assignment (reserved for the human Task owner)
 
 **Delivery revision**:
-An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...), with source references such as a commit SHA and the published delivery evidence. Publishing a new revision makes it current and closes open review requests on older revisions, which then read `Superseded by r3` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md)).
+An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...) put before a person for review, and when a Bot delivers it, only after the Bot has checked it, with source references such as a commit SHA and its **Delivery evidence**. It exists only from the moment it is presented: work a Bot sent back to the agent is the result of an **Attempt**, stays on the computer, and never gets a number. Presenting a new revision makes it current and closes open review requests on older revisions, which then read `Superseded by r3`. Once a person accepts a revision, the Task takes no further revisions ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md)).
 _Avoid_: Version, build, delivery (without a revision number when one is meant)
 
 **Published evidence**:
@@ -504,7 +512,7 @@ Delivery evidence deliberately copied out of an environment into a delivery revi
 _Avoid_: Shared logs, artifacts (as the whole package)
 
 **Review request**:
-A request for one named Workspace member to decide on one delivery revision. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
+A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. A Bot that asks for the review names the person who delegated the Task to it, or else the Task owner. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge; GitHub keeps merge and branch protection.
 _Avoid_: Approval, approve merge, sign-off
 
 **Document**:
@@ -540,7 +548,7 @@ A proposed change to a Document or Design, based on a named revision and attribu
 _Avoid_: Bot edit, auto-edit, pull request, tracked change
 
 **Read receipt**:
-The record of which Document revision, Design revision, or Explainer version a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
+The record of which Document revision, Design revision, or Explainer version a Bot turn read, kept in the **Attempt** or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
 _Avoid_: Access log, citation
 
 ### Explainers
@@ -576,7 +584,7 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Workspaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, delegate runs, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), optionally added by its owner to Workspaces so members can delegate Tasks to it, communicating through a single bot conversation to accept work, dispatch it to agents, report progress, and ask for decisions ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md)).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
@@ -588,8 +596,8 @@ The panel beside or over a **Bot conversation**, on the same page ([Design Decis
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
-One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, run event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with an `Error` decision card.
-_Avoid_: Run (reserved for a Task's coding session), fiber, thread run
+One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, Attempt event, or card resolution inside its bot conversation. It ends done, stopped by its owner (`Stopped`), or failed with a `Question` decision card that names the failure.
+_Avoid_: Run, Attempt (an agent's go at a Task), fiber, thread run
 
 **Live reply**:
 The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
@@ -623,34 +631,51 @@ _Avoid_: Subscription CLI (in UI)
 Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No model`, `Not found`, `Sign in required`, or `Limit reached`. Sigo keeps it current on its own. A Bot never answers with a stand-in: while its model is not `Ready`, sending a message shows what to fix instead, and a turn that fails ends in an `Error` decision card ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
 _Avoid_: Brain status, provider health
 
-**Run**:
-An individual agent session executing work for a Task - a terminal and its agent inside a worktree, with lifecycle owned by core. A task may have multiple runs. **`Run` is an internal code and documentation term and must not appear in user-facing UI** (for example, use `Approve` rather than `Approve run`).
-_Avoid_: Worker, execution record
+**Attempt**:
+One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts, and a Terminal works at most one unfinished Attempt at a time. Attempts stay on the computer and are seen only by the Bot's owner.
+_Avoid_: Run, session, job, execution, worker (the agent working an Attempt is a role, not a thing)
+
+**Dispatch**:
+A Bot giving an **Attempt** to a coding agent, in a terminal the Bot starts or one its owner lent. Distinct from **Delegation**, which is a person handing a Task to a Bot.
+_Avoid_: Delegate (for Bot to agent), spawn, assign
+
+**Bot terminal**:
+A **Terminal** a Bot started to work an **Attempt**. The Bot may type into it, stop it, and clean up after it.
+_Avoid_: Run terminal, worker terminal, hidden terminal
+
+**Lent terminal**:
+A **Terminal** a person started and then lent to a Bot, so the Bot supervises the agent already working in it. From that moment the agent's **Requests** go to the Bot first. The Bot may read it and type into it, and never stops it, closes it, or cleans up its **Worktree**. Only the person lends a terminal.
+_Avoid_: Adopted terminal, borrowed terminal, shared terminal
+
+**Take back**:
+A person ending the loan of a **Lent terminal**. The Attempt in it is canceled, the terminal and its agent keep running untouched, and the Bot never uses that terminal again unless it is lent again. Distinct from **Take control**, which moves input ownership between devices.
+_Avoid_: Revoke, reclaim, detach
 
 **Decision card**:
-A structured prompt in a bot conversation (also surfaced in `Agents` on the desktop and on `Home` on the phone) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
-_Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
+A structured prompt in a bot conversation (also surfaced in `Agents` on the desktop and on `Home` on the phone) requiring an explicit human decision of one of three kinds: `Question`, `Guardrail`, or `Review` (a **Review request**). Each names exactly one person who may answer it, and a Bot never answers a `Guardrail` or a `Review`. A failure that needs a person is a `Question` that states what failed and offers the next steps; it is shown in the error style and is not a fourth kind ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+_Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
 An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)).
 
-**Proof**:
-The verification package produced by a run - summary, acceptance criteria check, test/CI results, QA screenshots or recordings, live preview, and read-only diff - presented on a delivery decision card. User-facing UI labels this **`Delivery evidence`**.
-_Avoid_: Deliverables (in UI)
+**Delivery evidence**:
+What shows that an **Attempt**'s work meets its Task: a summary, each **Acceptance checklist** item with its result, test and CI results, QA screenshots or recordings, a live preview, and a read-only diff. A Bot checks it before presenting a **Delivery revision**, and the part copied out of the computer with that revision is **Published evidence**.
+_Avoid_: Proof, deliverables, artifacts (as the whole package)
 
 **Guardrail**:
-A rule that forces a bot to pause with a `Guardrail` decision card for explicit human approval before high-risk actions such as merging to the main branch, external writes, sign-ins/2FA, or run timeouts. Guardrail approvals can never be answered by delegation.
+A rule that stops a high-risk action, such as merging to the main branch, an external write, or a sign-in or 2FA step, until one named person approves it on a `Guardrail` decision card. Sigo matches guardrails itself against the exact command or change the agent asked for, before a Bot sees the request; a Bot never answers one and cannot switch one off. A guardrail acts only on what an agent asks permission for: it is not a sandbox.
+_Avoid_: Approval (as the name of the card), safety check, time limit (an Attempt that runs long wakes the Bot and is not a guardrail)
 
 **Autonomy level**:
-A bot's policy governing which run questions it may answer via a delegated answer: `Ask everything`, `Routine questions` (default), or `All except guardrails`.
-_Avoid_: Auto mode, full auto, trust computer
+A Bot's setting for the **Requests** of agents working its Attempts: `Ask me everything`, or `Answer for me` (default), where the Bot answers what it can judge against the Task and passes the rest to its owner. Guardrails go to a person at either level.
+_Avoid_: Auto mode, full auto, trust computer, Routine questions (no such level)
 
 **Delegated answer**:
-An answer a bot provides on the user's behalf when a run blocks on a question within the bot's autonomy level. Every delegated answer is logged and correctable; anything outside authorization escalates to `Needs you`.
-_Avoid_: Proxy answer
+An answer a Bot gives on its owner's behalf to a **Request** from an agent working one of its Attempts. The Bot chooses among the options the agent showed, or types a reply to a question; it never chooses an option that allows something from now on, and never answers a request it cannot read in full. Every delegated answer is listed in the Bot conversation, where its owner can correct it.
+_Avoid_: Proxy answer, auto-answer, auto-approve
 
 **Skill**:
-A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its runs. Skills track version provenance and untrusted-content taint, and never grant permissions on their own. Distinct from an **Agent skill**, which a coding agent owns and Sigo only lists.
+A named, reusable procedural guide (`SKILL.md` plus optional reference text files) loaded on demand by a bot or mounted into its Attempts. Skills track version provenance and untrusted-content taint, and never grant permissions on their own. Distinct from an **Agent skill**, which a coding agent owns and Sigo only lists.
 _Avoid_: Plugin, playbook, recipe, prompt template
 
 **Official skill**:

@@ -20,6 +20,8 @@ Date: 2026-12-21. The signed Desktop 0.1.27 app repeatedly redrew its macOS stat
 
 ## Release evidence (P1, P5)
 
+> [ADR-0106](./0106-desktop-release-candidates-before-the-tag.md) amends this section once its cutover is done: the gate runs before the tag, six of the ten scenarios measure 1 minute, and waivers end except for a security or data-loss fix.
+
 Extend the existing Desktop benchmark harness and require passing evidence for the signed release candidate before publication under [ADR-0043](./0043-desktop-release-publication.md). Bind evidence to the candidate commit and package digest. Use an isolated core and a fixed Apple Silicon runner under the quiet-machine rule in ADR-0087. A noisy run is invalid and must be rerun. A candidate-specific regression fails the gate.
 
 - Cover a foreground idle terminal, menu-only Desktop after closing the last window, a disconnected idle Host daemon, connected Mobile while Desktop is closed, hidden and restored panes, a cold Web open, sleep and wake, and Core and Host daemon restarts. Retain the established active multi-pane key-to-pixel and frame budgets.
@@ -27,6 +29,8 @@ Extend the existing Desktop benchmark harness and require passing evidence for t
 - Attribute CPU time and wakeups to Desktop, Host daemon, herdr-core, and WebKit helpers. Record WindowServer and external load separately. Include physical footprint and first-actionable Web open time. On the reference runner, measure five-minute steady-state CPU per scenario. Use a mean of at most 1% of one core as the initial Desktop and idle Host daemon engineering target. Set signed-off numeric release limits from repeated reference runs, before publication of the first candidate under this decision.
 
 **One-time waiver for 0.1.30.** Amended 2026-12-25. The maintainer chose to publish Desktop 0.1.30 before the reference runs exist: the reference runner was offline and too noisy to measure, and the numeric limits were not signed off. Only this version skips the evidence. Its idle CPU, sleep and wake recovery, and Core and Host daemon restart recovery are unmeasured. Signing, notarization, package integrity, and update feed verification still apply. Every later version requires passing evidence and signed-off limits. Record the reference runs before the next release, then remove `release-waiver.ts` and the version conditions in `desktop-nsh-package.yml`.
+
+**Second one-time waiver, for 0.1.32.** Amended 2026-12-26. The maintainer chose to publish one more Desktop version before the reference runs exist: the reference runner is still offline and the numeric limits are still not signed off. The waiver first named 0.1.31, which was tagged but never published, because defects in the tests of the upgrade gate stopped it and a release tag cannot move. It now names 0.1.32 and replaces the one for 0.1.30, which is published. Only 0.1.32 skips the evidence, on the same terms, so the same behaviors ship unmeasured for a second release. The upgrade gate of [ADR-0101](./0101-one-os-managed-daemon-that-follows-desktop.md) still applies. Every later version requires passing evidence and signed-off limits.
 
 ## Delivery
 

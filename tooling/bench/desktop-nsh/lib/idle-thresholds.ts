@@ -21,10 +21,31 @@ export const IDLE_SCENARIO_IDS: readonly IdleScenarioId[] = [
   "active-multipane",
 ];
 
+/** Scenarios about staying idle. The other six are about recovering, which shows in a shorter window. */
+const LONG_WINDOW_SCENARIOS: ReadonlySet<IdleScenarioId> = new Set([
+  "foreground-idle-terminal",
+  "menu-only-desktop",
+  "disconnected-idle-host-daemon",
+  "desktop-closed-mobile-connected",
+]);
+
+/** The measuring windows of one Gate 10 run (ADR-0106). */
+export interface IdleWindows {
+  readonly steadyDurationSec: number;
+  readonly recoveryDurationSec: number;
+}
+
+export function idleWindowSec(scenario: IdleScenarioId, windows: IdleWindows): number {
+  return LONG_WINDOW_SCENARIOS.has(scenario)
+    ? windows.steadyDurationSec
+    : windows.recoveryDurationSec;
+}
+
 export const ADR0093_IDLE_THRESHOLDS = {
   idleCpuPercentMeanTarget: 1.0,
   disconnectedIdleDaemonWakeupsPerMinute: 1.0,
   requiredSteadyDurationSec: 300,
+  requiredRecoveryDurationSec: 60,
   extraMenuCommitsBudget: 0,
   periodicLivenessProbesBudget: 0,
   hiddenFrameSubmissionBudget: 0,
@@ -41,6 +62,7 @@ export interface IdleGateLimits {
   readonly hostDaemonCpuPercentMean: number;
   readonly disconnectedIdleDaemonWakeupsPerMinute: number;
   readonly requiredSteadyDurationSec: number;
+  readonly requiredRecoveryDurationSec: number;
   readonly hostDaemonRestartWorstCaseMs: number;
   readonly sleepWakeRecoveryWorstCaseMs: number;
   readonly coreRestartWorstCaseMs: number;
@@ -53,6 +75,7 @@ export const DEFAULT_IDLE_GATE_LIMITS: IdleGateLimits = {
   disconnectedIdleDaemonWakeupsPerMinute:
     ADR0093_IDLE_THRESHOLDS.disconnectedIdleDaemonWakeupsPerMinute,
   requiredSteadyDurationSec: ADR0093_IDLE_THRESHOLDS.requiredSteadyDurationSec,
+  requiredRecoveryDurationSec: ADR0093_IDLE_THRESHOLDS.requiredRecoveryDurationSec,
   hostDaemonRestartWorstCaseMs: ADR0093_IDLE_THRESHOLDS.hostDaemonRestartWorstCaseMs,
   sleepWakeRecoveryWorstCaseMs: ADR0093_IDLE_THRESHOLDS.sleepWakeRecoveryWorstCaseMs,
   coreRestartWorstCaseMs: ADR0093_IDLE_THRESHOLDS.coreRestartWorstCaseMs,
@@ -279,9 +302,13 @@ export function evaluateIdleScenario(
 ): IdleScenarioEvaluation {
   const limits = resolveIdleGateLimits(overrides);
   const reasons: string[] = [];
-  if (scenario.measurement.durationSec < limits.requiredSteadyDurationSec) {
+  const requiredSec = idleWindowSec(scenario.scenario, {
+    steadyDurationSec: limits.requiredSteadyDurationSec,
+    recoveryDurationSec: limits.requiredRecoveryDurationSec,
+  });
+  if (scenario.measurement.durationSec < requiredSec) {
     reasons.push(
-      `Steady window ${scenario.measurement.durationSec.toFixed(1)}s is shorter than required ${limits.requiredSteadyDurationSec}s (five minutes after warm-up).`,
+      `Steady window ${scenario.measurement.durationSec.toFixed(1)}s is shorter than required ${requiredSec}s after warm-up.`,
     );
   }
   if (!scenario.measurement.quiet.valid) {

@@ -80,24 +80,24 @@ rules! {
     NshVersion => Check::Files(rules::nsh::check),
     /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0097 section 1).
     LockAgreement => Check::Files(rules::locks::check),
-    /// Process shells assemble services, and AppKit stays behind ports (ADR-0103 sections 3 and 4).
+    /// Process shells assemble services, and AppKit stays behind ports (ADR-0107 sections 3 and 4).
     Assembly => Check::Source(rules::assembly::check),
-    /// Generated messages and services have one owning crate (ADR-0103 section 5).
+    /// Generated messages and services have one owning crate (ADR-0107 section 5).
     ProtocolGeneration => Check::Metadata(rules::protocol::generators),
     /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
     /// (ADR-0087 section 10).
     ProtocolLeakage => Check::Source(rules::protocol::check),
-    /// Channel reasons, typed IDs, blocking work and wire boundaries (ADR-0103 section 6).
+    /// Channel reasons, typed IDs, blocking work and wire boundaries (ADR-0107 section 6).
     Boundaries => Check::Source(rules::boundaries::check),
-    /// Only owner crates can link SQLite storage (ADR-0103 section 2).
+    /// Only owner crates can link SQLite storage (ADR-0107 section 2).
     SqliteDependencies => Check::Metadata(rules::sqlite::dependencies),
-    /// SQLite opens belong to their store owner (ADR-0103 sections 2 and 8).
+    /// SQLite opens belong to their store owner (ADR-0107 sections 2 and 8).
     SqliteOwnership => Check::Source(rules::sqlite::check),
-    /// Layer 3 and 4 crate roots keep their `store` and `rpc` modules private (ADR-0103).
+    /// Layer 3 and 4 crate roots keep their `store` and `rpc` modules private (ADR-0107).
     FacadeEncapsulation => Check::Source(rules::facade::check),
     /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
     StringErrors => Check::Source(rules::string_errors::check),
-    /// File, function and composition-root line budgets (ADR-0103 section 8).
+    /// File, function and composition-root line budgets (ADR-0107 section 8).
     Structure => Check::Source(rules::structure::check),
     /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
     /// ADR-0097 section 5).

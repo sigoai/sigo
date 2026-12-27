@@ -175,7 +175,7 @@ Acyclic. Only `/contract` may cross trust boundaries.
 
 Each SQLite database and owner-only state file has one owning Rust crate:
 
-`sigo-environment-store` owns the schema and `EnvironmentStore` API. The Host daemon and CLI access `environment.sqlite` through that API. The Runtime uses private Host RPC through `sigo-runtime-supervisor` for linked identity, core selection and Relay authorization. Desktop requests local Environment information from the Host daemon. The Desktop SQLite exception permits `sigo-desktop-supervisor` to inspect `instance.lock` through `sigo-store` when Host negotiation fails ([ADR-0103](./adr/0103-rust-crate-dag-v2-and-typed-boundaries.md)).
+`sigo-environment-store` owns the schema and `EnvironmentStore` API. The Host daemon and CLI access `environment.sqlite` through that API. The Runtime uses private Host RPC through `sigo-runtime-supervisor` for linked identity, core selection and Relay authorization. Desktop requests local Environment information from the Host daemon. The Desktop SQLite exception permits `sigo-desktop-supervisor` to inspect `instance.lock` through `sigo-store` when Host negotiation fails ([ADR-0107](./adr/0107-rust-crate-dag-v2-and-typed-boundaries.md)).
 
 | Store / file                         | Owning crate                                                                                                                 | Notes                                                                                                                                                                                      |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -339,7 +339,7 @@ contexts/            side     package entry points (package.json "exports")
   layout/            shared   server contract client
   files/             shared   server contract client headless
 
-crates/              native Rust workspace (six-layer DAG, ADR-0103)
+crates/              native Rust workspace (six-layer DAG, ADR-0107)
   Layer 0:           sigo-types, sigo-platform;
                      Desktop and Web client branch: sigo-terminal-input
   Layer 1:           sigo-store, sigo-channel, sigo-rpc, sigo-records, sigo-explainer-capture,
@@ -365,7 +365,7 @@ crates/              native Rust workspace (six-layer DAG, ADR-0103)
                      apps/desktop/ext/sigo-native (Desktop composition root, nsh.json "rust")
 
 packages/
-  desktop-bridge/ relay-tunnel/ terminal-vt/ terminal-engine/ streaming-render/ code-view/
+  desktop-bridge/ relay-tunnel/ terminal-engine/ streaming-render/ code-view/
   sqlite-store/ daemon-protocol/ secure-channel/
   collab/ state/ commands/ keymap/ design-tokens/ brand/ golden-vectors/
 ```

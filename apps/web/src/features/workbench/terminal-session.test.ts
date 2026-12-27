@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { INFO_WORDS } from "@sigo/terminal-vt/layout";
+import { INFO_WORDS } from "@sigo/terminal-engine/layout";
 import {
   decodeTerminalRecords,
   encodeTerminalRecord,

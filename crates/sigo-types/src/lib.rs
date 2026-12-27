@@ -46,7 +46,7 @@ pub fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-/// Sendable future returned by object-safe async ports (ADR-0103 section 7).
+/// Sendable future returned by object-safe async ports (ADR-0107 section 7).
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Runs a signed update for one Host, optionally using its verified listening port.

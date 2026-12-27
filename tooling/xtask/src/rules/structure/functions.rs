@@ -48,7 +48,7 @@ impl Functions<'_> {
         if count > self.limit {
             self.violations.push(Violation::new(
                 self.path, at,
-                format!("function {qualified} has {count} production lines, limit {}; split by responsibility (ADR-0103 section 8)", self.limit),
+                format!("function {qualified} has {count} production lines, limit {}; split by responsibility (ADR-0107 section 8)", self.limit),
             ));
         }
         for attr in attrs {
@@ -101,7 +101,7 @@ impl<'ast> Visit<'ast> for Functions<'_> {
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
         let position = attr.pound_token.span.start();
         if let Some(level) = exemption(attr) {
-            self.violations.push(Violation::new(self.path, position.line, format!("forbidden {level}(clippy::too_many_lines), limit {} production lines; remove the exemption and split by responsibility (ADR-0103 section 8)", self.limit)));
+            self.violations.push(Violation::new(self.path, position.line, format!("forbidden {level}(clippy::too_many_lines), limit {} production lines; remove the exemption and split by responsibility (ADR-0107 section 8)", self.limit)));
         }
     }
 }

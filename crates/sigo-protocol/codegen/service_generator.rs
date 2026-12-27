@@ -243,7 +243,7 @@ impl<A: ::sigo_rpc::RpcAuthorizer, T: {name}<A>> ::sigo_rpc::ServiceDispatcher<A
         {module}::SERVICE_NAME
     }}
     #[expect(clippy::allow_attributes, reason = \"the number of generated methods varies by service\")]
-    #[allow(clippy::too_many_lines, reason = \"generated RPC dispatch has one arm per method (ADR-0103 section 8)\")]
+    #[allow(clippy::too_many_lines, reason = \"generated RPC dispatch has one arm per method (ADR-0107 section 8)\")]
     fn dispatch(
         &self,
         method: &str,

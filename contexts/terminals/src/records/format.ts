@@ -91,7 +91,7 @@ export const MAX_TERMINAL_RECORDS_MESSAGE_BYTES: number = 1024 * 1024;
 
 /**
  * History tiers for client-local terminal engines (ADR-0028): `recent` for visible and recently visited terminals, `background` for all other background mounts.
- * Host daemon asks core to replay the same tier of history lines based on mount visibility; `@sigo/terminal-vt` scrollback limits match this (verified by web tests).
+ * Host daemon asks core to replay the same tier of history lines based on mount visibility.
  */
 export const TERMINAL_HISTORY_LINES: Readonly<{ recent: number; background: number }> = {
   recent: 10_000,

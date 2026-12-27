@@ -34,7 +34,7 @@ pub(crate) fn generators(workspace: &Workspace) -> Vec<Violation> {
                 violations.push(Violation::new(
                     &member.manifest.path,
                     member.manifest.dependency_line(&dep.name),
-                    format!("{} adds a second protocol generator ({}); generate messages and services in sigo-protocol (ADR-0103 section 5)", member.package.name, dep.name),
+                    format!("{} adds a second protocol generator ({}); generate messages and services in sigo-protocol (ADR-0107 section 5)", member.package.name, dep.name),
                 ));
             }
         }

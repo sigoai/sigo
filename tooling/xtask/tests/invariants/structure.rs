@@ -1,4 +1,4 @@
-//! Production line budgets (ADR-0103 section 8).
+//! Production line budgets (ADR-0107 section 8).
 
 use crate::support::Fixture;
 use std::process::Command;
@@ -61,7 +61,7 @@ fn file_limit_counts_production_code_only() {
     assert_eq!(
         violations(&fixture),
         [
-            "crates/sigo-types/src/lib.rs:1: file has 1001 production lines, limit 1000; split by responsibility (ADR-0103 section 8)"
+            "crates/sigo-types/src/lib.rs:1: file has 1001 production lines, limit 1000; split by responsibility (ADR-0107 section 8)"
         ]
     );
 }
@@ -84,7 +84,7 @@ fn root_budget_includes_automation_but_excludes_native_appkit() {
         ("sigo-daemon", 6_001, 6_000),
     ] {
         let message = format!(
-            "crates/{name}/src/lib.rs:1: {name} has {value} production lines, limit {limit}; split by responsibility (ADR-0103 section 8)"
+            "crates/{name}/src/lib.rs:1: {name} has {value} production lines, limit {limit}; split by responsibility (ADR-0107 section 8)"
         );
         assert!(errors.contains(&message), "{errors:?}");
     }
@@ -98,7 +98,7 @@ fn function_limit_rejects_all_exemptions() {
     assert_eq!(
         violations(&fixture),
         [
-            "crates/sigo-types/src/lib.rs:1: function work has 4 production lines, limit 3; split by responsibility (ADR-0103 section 8)"
+            "crates/sigo-types/src/lib.rs:1: function work has 4 production lines, limit 3; split by responsibility (ADR-0107 section 8)"
         ]
     );
     let expect = "#[expect(clippy::too_many_lines, reason = \"SIGO-1258\")]\n";

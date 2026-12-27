@@ -43,7 +43,7 @@ impl Opens<'_> {
         self.errors.push(Violation::new(
             self.file,
             at,
-            format!("synchronous SQLite SqliteStore::{method} blocks the caller; use {method}_async (ADR-0103 section 6)"),
+            format!("synchronous SQLite SqliteStore::{method} blocks the caller; use {method}_async (ADR-0107 section 6)"),
         ));
     }
 

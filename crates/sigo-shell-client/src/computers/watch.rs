@@ -1,6 +1,8 @@
 //! Follow one stream per current Computer and release it on window closure or replacement.
 use super::{ComputerListing, ComputersManager};
-use crate::{ShellEnvironmentStreamPort, WorkbenchProjection};
+use crate::{ShellEnvironmentStreamPort, projection_driver::ProjectionDriver};
+
+mod bots;
 use sigo_environment_client::{
     EnvironmentClient, EnvironmentClientError, EnvironmentStream, EnvironmentStreamEvent,
     WindowDemand, WindowWorkGate,
@@ -38,7 +40,7 @@ const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
 /// Owner of the per-Computer streams behind the sidebar.
 #[derive(Clone)]
 pub struct ComputerWatch {
-    pub projection: WorkbenchProjection,
+    pub driver: ProjectionDriver,
     pub computers: ComputersManager,
     pub port: Arc<dyn ComputerWatchPort>,
 }
@@ -115,7 +117,9 @@ impl ComputerWatch {
             self.port.spawn(Box::pin(async move {
                 tokio::select! {
                     () = ended.cancelled() => {}
-                    () = watch.follow(&id, &client) => {}
+                    ((), ()) = async {
+                        tokio::join!(watch.follow(&id, &client), watch.follow_bots(&id, &client))
+                    } => {}
                 }
                 watch.port.release_watch_hub(&client).await;
             }));
@@ -149,7 +153,9 @@ impl ComputerWatch {
         loop {
             let known = layouts.borrow_and_update().clone();
             for layout in known.values() {
-                self.projection.set_core_layout(environment_id, layout);
+                self.driver
+                    .projection
+                    .set_core_layout(environment_id, layout);
             }
             if layouts.changed().await.is_err() {
                 return;
@@ -173,6 +179,7 @@ impl ComputerWatch {
                 hub,
             };
             let _ = self
+                .driver
                 .projection
                 .ingest_directory_stream(environment_id, &mut events, CancellationToken::new())
                 .await;
@@ -213,7 +220,11 @@ impl ShellEnvironmentStreamPort for DirectoryEvents<'_> {
     ) -> BoxFuture<'_, Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>> {
         Box::pin(async move {
             // The projection holds the previous event by now.
-            let cores = self.watch.projection.reachable_cores(self.environment_id);
+            let cores = self
+                .watch
+                .driver
+                .projection
+                .reachable_cores(self.environment_id);
             if !cores.is_empty() {
                 self.hub.set_cores(cores);
             }

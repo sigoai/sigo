@@ -9,6 +9,13 @@ use super::{
 use super::{bots::bot_inbox_rank, derive::ordered_computer_ids, spaces::machine_online};
 
 impl WorkbenchProjection {
+    /// Forgets a Computer that left the account, with its Spaces, Inbox and Bots.
+    pub fn remove_computer(&self, environment_id: &EnvironmentId) {
+        if self.lock_state().computers.remove(environment_id).is_some() {
+            self.recompute_all();
+        }
+    }
+
     /// Replaces the read-only Bot summaries for a Computer (sourced from `ListBots`/`StreamBots`).
     pub fn set_computer_bots(&self, environment_id: &EnvironmentId, bots: Vec<BotSummaryInfo>) {
         {

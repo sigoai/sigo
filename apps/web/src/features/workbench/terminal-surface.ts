@@ -3,7 +3,7 @@ import {
   type RendererBackend,
   type TerminalRenderer,
 } from "@sigo/terminal-engine/bindings";
-import { INFO } from "@sigo/terminal-vt/layout";
+import { INFO } from "@sigo/terminal-engine/layout";
 
 import { recordDrawnRows } from "./screen-probe.ts";
 import type { CaretRect, Preedit } from "./terminal-input.ts";

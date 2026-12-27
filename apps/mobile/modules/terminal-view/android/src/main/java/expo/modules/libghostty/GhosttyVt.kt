@@ -24,8 +24,6 @@ internal object GhosttyVt {
    */
   external fun nativeWrite(handle: Long, data: ByteArray): ByteArray?
 
-  external fun nativeObserverSnapshot(handle: Long, fontSizeDp: Float): ByteArray?
-
   /** Packed screen and input modes (see ghostty_jni.cpp), or -1 without a terminal. */
   external fun nativeInputModes(handle: Long): Int
 

@@ -29,10 +29,9 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     inputSurface,
     readScreen,
     failed,
+    opening,
     otherInput,
     canRead,
-    displayedFlow,
-    observerFrame,
     scrollHistory,
     setScrollHistory,
   } = session;
@@ -40,7 +39,9 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
   const sendDisabled = inputBlocked;
   const unavailable = status === "unavailable";
   const bannerVisible = connectionNotice === "reconnecting" || connectionNotice === "warning";
-  const showCenteredLoading = attaching && lastFrameAt === undefined && !connectionInterrupted;
+  const showCenteredLoading =
+    !connectionInterrupted &&
+    ((attaching && lastFrameAt === undefined) || (opening && status === "observing"));
   const loadingLabel = "Opening terminal...";
   // The key bar and its message box are there from the first moment, so nothing moves once the terminal connects or
   // drops. Once the terminal is gone for good only a draft that was never sent is left, to read and not to edit.
@@ -100,7 +101,7 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     destinations: props.destinations,
     onReadScreen: canRead ? () => void readScreen() : undefined,
     history:
-      status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)
+      status === "observing"
         ? { on: scrollHistory, toggle: () => setScrollHistory((current) => !current) }
         : undefined,
   });

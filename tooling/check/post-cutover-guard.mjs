@@ -184,35 +184,6 @@ export function staleAllowlistViolations(usedAllowlist, rules = FORBIDDEN_RULES)
   );
 }
 
-export function checkTerminalVtExports(root = REPO_ROOT) {
-  const pkgPath = join(root, "packages/terminal-vt/package.json");
-  if (!existsSync(pkgPath)) {
-    return [
-      {
-        ruleId: "terminal-vt-mobile-exports",
-        path: "packages/terminal-vt/package.json",
-        line: 1,
-        message: "Missing packages/terminal-vt/package.json required by Mobile (./flow, ./layout).",
-        excerpt: "",
-      },
-    ];
-  }
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  const exportKeys = Object.keys(pkg.exports ?? {}).sort();
-  if (JSON.stringify(exportKeys) !== JSON.stringify(["./flow", "./layout"])) {
-    return [
-      {
-        ruleId: "terminal-vt-mobile-exports",
-        path: "packages/terminal-vt/package.json",
-        line: 1,
-        message: `packages/terminal-vt must export ONLY ["./flow", "./layout"], found ${JSON.stringify(exportKeys)}.`,
-        excerpt: "",
-      },
-    ];
-  }
-  return [];
-}
-
 function listTrackedFiles(root) {
   const raw = execFileSync("git", ["ls-files", "-z"], {
     cwd: root,
@@ -236,8 +207,6 @@ export function runPostCutoverGuard(root = REPO_ROOT) {
       });
     }
   }
-
-  violations.push(...checkTerminalVtExports(root));
 
   const usedAllowlist = new Set();
   for (const repoPath of listTrackedFiles(root)) {

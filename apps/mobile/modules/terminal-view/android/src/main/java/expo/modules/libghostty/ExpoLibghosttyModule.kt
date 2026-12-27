@@ -26,10 +26,6 @@ class ExpoLibghosttyModule : Module() {
         view.setAllowTerminalReplies(allowed ?: false)
       }
 
-      AsyncFunction("readObserverSnapshot") { view: ExpoLibghosttyView ->
-        view.readObserverSnapshot()
-      }
-
       AsyncFunction("blurObservedInput") { view: ExpoLibghosttyView ->
         view.blurObservedInput()
       }

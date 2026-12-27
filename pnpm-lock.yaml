@@ -210,9 +210,6 @@ importers:
       '@sigo/streaming-render':
         specifier: workspace:*
         version: link:../../packages/streaming-render
-      '@sigo/terminal-vt':
-        specifier: workspace:*
-        version: link:../../packages/terminal-vt
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../../contexts/terminals
@@ -699,9 +696,6 @@ importers:
       '@sigo/terminal-engine':
         specifier: workspace:*
         version: link:../../packages/terminal-engine
-      '@sigo/terminal-vt':
-        specifier: workspace:*
-        version: link:../../packages/terminal-vt
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../../contexts/terminals
@@ -1818,19 +1812,6 @@ importers:
         version: link:../../tooling/typescript-config
 
   packages/terminal-engine:
-    dependencies:
-      '@sigo/terminal-vt':
-        specifier: workspace:*
-        version: link:../terminal-vt
-    devDependencies:
-      '@sigo/typescript-config':
-        specifier: workspace:*
-        version: link:../../tooling/typescript-config
-      '@types/node':
-        specifier: ^26.0.0
-        version: 26.6.11
-
-  packages/terminal-vt:
     devDependencies:
       '@sigo/typescript-config':
         specifier: workspace:*

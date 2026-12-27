@@ -1,4 +1,4 @@
-//! Process shells assemble services and adapters (ADR-0103 sections 3 and 4).
+//! Process shells assemble services and adapters (ADR-0107 sections 3 and 4).
 
 use syn::visit::{self, Visit};
 use syn::{Item, Meta, Token, punctuated::Punctuated};
@@ -46,7 +46,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                             && !DAEMON_MODULES.contains(&module.ident.to_string().as_str())
                         {
                             violations.push(Violation::new(path, line(module.ident.span()),
-                                format!("unexpected daemon root module '{}'; put subsystem implementations in their owning crate (ADR-0103 section 3)", module.ident)));
+                                format!("unexpected daemon root module '{}'; put subsystem implementations in their owning crate (ADR-0107 section 3)", module.ident)));
                         }
                     }
                     for item in &file.items {
@@ -54,7 +54,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                             && item.ident == "DaemonWiring"
                         {
                             violations.push(Violation::new(path, line(item.ident.span()),
-                                "DaemonWiring couples subsystems; keep wiring with each service (ADR-0103 section 3)"));
+                                "DaemonWiring couples subsystems; keep wiring with each service (ADR-0107 section 3)"));
                         }
                     }
                 }
@@ -68,7 +68,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                             })
                         {
                             violations.push(Violation::new(path, line(module.ident.span()),
-                                "gate the automation module with #[cfg(feature = \"automation\")] (ADR-0103 section 4)"));
+                                "gate the automation module with #[cfg(feature = \"automation\")] (ADR-0107 section 4)"));
                         }
                     }
                 }
@@ -130,11 +130,11 @@ impl References<'_> {
                 .split("::")
                 .any(|part| part == "controller" || part.ends_with("Controller"))
         {
-            "AppKit must not call controllers; implement a port and send events through it (ADR-0103 section 4)"
+            "AppKit must not call controllers; implement a port and send events through it (ADR-0107 section 4)"
         } else if !self.appkit
             && (path == "nsh" || path.starts_with("nsh_") || path.starts_with("nsh::"))
         {
-            "controllers must not depend on NSH; move platform access to sigo-native (ADR-0103 section 4)"
+            "controllers must not depend on NSH; move platform access to sigo-native (ADR-0107 section 4)"
         } else {
             return;
         };

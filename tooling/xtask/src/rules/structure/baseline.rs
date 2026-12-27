@@ -26,7 +26,7 @@ impl Baseline {
                     .get(&(group.clone(), key.clone()))
                     .map_or(0, |&(lines, _)| lines);
                 if count > limit {
-                    baseline.violations.push(Violation::new(PATH, at, format!("{group} entry {key} has {count} lines, committed limit {limit}; remove new entries and split by responsibility (ADR-0103 section 8)")));
+                    baseline.violations.push(Violation::new(PATH, at, format!("{group} entry {key} has {count} lines, committed limit {limit}; remove new entries and split by responsibility (ADR-0107 section 8)")));
                 }
             }
         }
@@ -76,18 +76,18 @@ impl Baseline {
         let entry = self.entries.remove(&(group.to_owned(), key.to_owned()));
         let maximum = entry.map_or(limit, |(lines, _)| lines);
         if count > maximum {
-            self.violations.push(Violation::new(location.0, location.1, format!("{label} has {count} production lines, limit {maximum}; split by responsibility (ADR-0103 section 8)")));
+            self.violations.push(Violation::new(location.0, location.1, format!("{label} has {count} production lines, limit {maximum}; split by responsibility (ADR-0107 section 8)")));
         } else if let Some((lines, at)) = entry
             && (count < lines || count <= limit)
         {
-            self.violations.push(Violation::new(PATH, at, format!("{label} has {count} production lines, baseline {lines}, limit {limit}; lower the entry to {count} or delete it at or below the limit (ADR-0103 section 8)")));
+            self.violations.push(Violation::new(PATH, at, format!("{label} has {count} production lines, baseline {lines}, limit {limit}; lower the entry to {count} or delete it at or below the limit (ADR-0107 section 8)")));
         }
         entry.is_some()
     }
 
     pub(super) fn finish(mut self) -> Vec<Violation> {
         for ((group, key), (lines, at)) in self.entries {
-            self.violations.push(Violation::new(PATH, at, format!("{group} entry {key} has 0 production lines, baseline {lines}; delete the stale entry (ADR-0103 section 8)")));
+            self.violations.push(Violation::new(PATH, at, format!("{group} entry {key} has 0 production lines, baseline {lines}; delete the stale entry (ADR-0107 section 8)")));
         }
         self.violations
     }
@@ -97,6 +97,6 @@ fn invalid(line: usize) -> Violation {
     Violation::new(
         PATH,
         line,
-        "expected shells with entries of the form { lines = 1001, ticket = \"SIGO-1258\" }; fix the baseline (ADR-0103 section 8)",
+        "expected shells with entries of the form { lines = 1001, ticket = \"SIGO-1258\" }; fix the baseline (ADR-0107 section 8)",
     )
 }
