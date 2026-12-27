@@ -280,6 +280,16 @@ pub enum GitReadScope {
     RepositoryConfig,
     /// As `RepositoryConfig`, and the command compares commits only, never files on disk.
     CommittedData,
+    /// As `CommittedData`, and `cwd` is the folder of the repository itself, such as `.git`. Git is
+    /// told so: with `safe.bareRepository=explicit` it does not use a bare repository that it finds
+    /// by itself, and before 2.44 not even a `.git` folder.
+    RepositoryFolder,
+}
+
+impl GitReadScope {
+    const fn is_committed_data(self) -> bool {
+        matches!(self, Self::CommittedData | Self::RepositoryFolder)
+    }
 }
 
 /// Runs a hardened read-only Git command with the user's global config, bounded stdout and stderr,
@@ -320,7 +330,7 @@ pub async fn run_scoped_readonly_git(
         Err(err) => return refused(&err),
     };
     let mut argv = Vec::new();
-    if scope == GitReadScope::CommittedData {
+    if scope.is_committed_data() {
         argv.extend(
             [
                 "--no-pager",
@@ -486,7 +496,7 @@ fn base_command(cwd: &Path, argv: &[String]) -> Command {
 
 fn readonly_command(scope: GitReadScope, cwd: &Path, argv: &[String]) -> Command {
     let mut cmd = base_command(cwd, argv);
-    if scope == GitReadScope::CommittedData {
+    if scope.is_committed_data() {
         cmd.env_clear();
         if let Some(path) = std::env::var_os("PATH") {
             cmd.env("PATH", path);
@@ -498,6 +508,9 @@ fn readonly_command(scope: GitReadScope, cwd: &Path, argv: &[String]) -> Command
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C")
             .envs(NO_FETCH_ENV.iter().copied());
+    }
+    if scope == GitReadScope::RepositoryFolder {
+        cmd.env("GIT_DIR", cwd);
     }
     if scope != GitReadScope::UserConfig {
         cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");

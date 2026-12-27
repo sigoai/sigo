@@ -333,7 +333,7 @@ async fn is_on_a_branch(now: &Snapshot) -> bool {
 async fn read(repository: &Path, args: &[&str]) -> Option<String> {
     let (_keep_open, mut cancel) = watch::channel(false);
     let outcome = run_scoped_readonly_git(
-        GitReadScope::CommittedData,
+        GitReadScope::RepositoryFolder,
         args,
         repository,
         None,

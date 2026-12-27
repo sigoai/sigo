@@ -230,7 +230,7 @@ async fn a_linked_worktree_is_recorded_without_a_trace_in_it_or_in_its_repositor
     main.git(&["gc", "-q", "--prune=now"]);
     let (_keep_open, mut cancel) = watch::channel(false);
     let outcome = run_scoped_readonly_git(
-        GitReadScope::CommittedData,
+        GitReadScope::RepositoryFolder,
         &["diff", "--name-only", "HEAD", &taken.commit],
         &taken.repository,
         None,
@@ -243,6 +243,49 @@ async fn a_linked_worktree_is_recorded_without_a_trace_in_it_or_in_its_repositor
         panic!("{outcome:?}");
     };
     assert_eq!(String::from_utf8(stdout).unwrap(), "same\nuntracked\n");
+}
+
+/// Git before 2.44 treats every `.git` folder like the bare repository here.
+#[tokio::test]
+async fn a_bare_repository_is_read_only_when_it_is_named() {
+    let main = Repo::busy();
+    let bare = main.base.join("bare.git");
+    let linked = main.base.join("linked");
+    let folder = |path: &Path| path.to_str().unwrap().to_owned();
+    main.git(&["clone", "-q", "--bare", ".", &folder(&bare)]);
+    let git_dir = format!("--git-dir={}", folder(&bare));
+    main.git(&[&git_dir, "worktree", "add", "-q", &folder(&linked), "work"]);
+    fs::write(linked.join("new"), "new\n").unwrap();
+    let limits = SnapshotLimits::default();
+    let scratch = main.base.join("scratch");
+    let taken = snapshot_worktree(&linked, "a", &scratch, limits, Duration::from_secs(20))
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::canonicalize(&taken.repository).unwrap(),
+        fs::canonicalize(&bare).unwrap()
+    );
+
+    let (_keep_open, mut cancel) = watch::channel(false);
+    let mut read = async |scope| {
+        run_scoped_readonly_git(
+            scope,
+            &["diff", "--name-only", "work", &taken.commit],
+            &taken.repository,
+            None,
+            64 * 1024,
+            Duration::from_secs(20),
+            &mut cancel,
+        )
+        .await
+    };
+    let found = read(GitReadScope::CommittedData).await;
+    assert!(matches!(found, GitRunOutcome::Failed { .. }), "{found:?}");
+    let named = read(GitReadScope::RepositoryFolder).await;
+    let GitRunOutcome::Success { stdout, .. } = named else {
+        panic!("{named:?}");
+    };
+    assert_eq!(String::from_utf8(stdout).unwrap(), "new\n");
 }
 
 #[tokio::test]
