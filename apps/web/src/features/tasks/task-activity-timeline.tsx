@@ -13,7 +13,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface TaskActivityTimelineProps {
   readonly task: TaskRow;
-  /** Ids of its direct sub-tasks: adding one is an event of this Task. */
+  /** Ids of the direct sub-tasks that the Service has: adding one is an event of this Task. */
   readonly subTaskIds: string;
   readonly statuses: readonly TaskStatusRow[];
   readonly now: number;

@@ -1,9 +1,10 @@
+import { useStore } from "@sigo/state/react";
 import {
   useWorkspaceSyncCollection,
   type UseWorkspaceSyncCollectionResult,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 
 import {
   createTaskDiscussion,
@@ -90,7 +91,7 @@ export function useTaskDiscussion(
   taskId: string,
 ): readonly TaskDiscussionThread[] {
   const discussion = useMemo(() => createTaskDiscussion(session, taskId), [session, taskId]);
-  return useSyncExternalStore(discussion.subscribe, discussion.getState, discussion.getState);
+  return useStore(discussion, (threads) => threads);
 }
 
 /** Live-updating saved Views this account may see, shared ones first, each in their set order. */

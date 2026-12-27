@@ -100,6 +100,16 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
             let clicked = crate::appkit::webview::click_page(x, y).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
+        "test.window.composeInWebPage" => {
+            let text = params.get("text").and_then(Value::as_str);
+            let composing = params.get("composing").and_then(Value::as_bool);
+            let Some((text, composing)) = text.zip(composing) else {
+                return RpcResponse::err(id, -32602, "expected text and composing", None);
+            };
+            let given =
+                crate::appkit::webview::input_method_text(text.to_owned(), composing).await;
+            RpcResponse::ok(id, json!({ "given": given }))
+        }
         "test.ui.visibleIds" => RpcResponse::ok(
             id,
             json!({ "ids": crate::appkit::ui_automation::visible_ids().await }),

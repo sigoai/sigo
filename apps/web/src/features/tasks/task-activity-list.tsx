@@ -75,8 +75,7 @@ export function TaskActivityList({
     if (item.kind === "collapsed") {
       // A run grows at its end, so its first event names it.
       const foldKey = item.events[0]?.id ?? "";
-      if (unfolded.has(foldKey))
-        return item.events.map((event) => row({ kind: "event", event }));
+      if (unfolded.has(foldKey)) return item.events.map((event) => row({ kind: "event", event }));
       return (
         <li key={`fold:${foldKey}`} data-slot="task-activity-collapsed">
           <button

@@ -15,6 +15,7 @@ export interface TaskDiscussionThread extends TaskCommentThreadView {
 /** The threads of one Task, in the shape of a store. */
 export interface TaskDiscussion {
   getState(): readonly TaskDiscussionThread[];
+  getInitialState(): readonly TaskDiscussionThread[];
   subscribe(listener: () => void): () => void;
 }
 
@@ -54,11 +55,17 @@ export function createTaskDiscussion(
     const said = comments.list().filter(({ threadId }) => threadIds.has(threadId));
     const known = new Map(current.map((thread) => [thread.id, thread]));
     const next = groupTaskCommentThreads(ofTask, said).map((view) => {
+      const { id, resolution } = view;
       const thread: TaskDiscussionThread = {
-        ...view,
-        unsentIds: view.comments.flatMap(({ id }) => (comments.isConfirmed(id) ? [] : [id])),
+        id,
+        taskId,
+        resolution,
+        comments: view.comments,
+        unsentIds: view.comments.flatMap((said) =>
+          comments.isConfirmed(said.id) ? [] : [said.id],
+        ),
       };
-      const before = known.get(thread.id);
+      const before = known.get(id);
       return before && sameThread(before, thread) ? before : thread;
     });
     return sameItems(current, next) ? current : next;
@@ -76,6 +83,7 @@ export function createTaskDiscussion(
 
   return {
     getState,
+    getInitialState: getState,
     subscribe(listener) {
       const changed = () => {
         stale = true;

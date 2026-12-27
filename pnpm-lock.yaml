@@ -1366,6 +1366,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/state':
+        specifier: workspace:*
+        version: link:../../packages/state
       '@sigo/workspaces':
         specifier: workspace:*
         version: link:../workspaces

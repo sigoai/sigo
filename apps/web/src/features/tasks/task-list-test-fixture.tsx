@@ -200,7 +200,8 @@ export async function createSeededSession(options: {
     outbox: {
       enqueue: async (input) => {
         // A View change or a comment stays pending, which keeps showing it as the person made it.
-        if (input.type.startsWith("taskViews.") || input.type === POST_TASK_COMMENT_MUTATION) return new Promise(() => undefined);
+        if (input.type.startsWith("taskViews.") || input.type === POST_TASK_COMMENT_MUTATION)
+          return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"
             ? (input.payload as Record<string, unknown>)

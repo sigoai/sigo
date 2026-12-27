@@ -153,9 +153,7 @@ test("posts a comment with the keys, last and at once, and does nothing else wit
   expect(field()).toHaveTextContent("");
   expect(field()).toHaveFocus();
   expect(pageKey.mock.calls.filter(([{ key }]) => key === "Enter")).toEqual([]);
-  expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.statusId).toBe(
-    TASK.statusId,
-  );
+  expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.statusId).toBe(TASK.statusId);
 });
 
 test("lets a Guest reply, and closes the field that was left empty", async () => {

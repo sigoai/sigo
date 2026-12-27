@@ -26,8 +26,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | desktop | not-started | 0 |
-| state=open / empty / writing / replying / mentioning / offline / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | web | not-started | 0 |
+| state=open / empty / offline | desktop | partial | 3 |
+| state=writing | desktop | partial | 2 |
+| state=replying | desktop | partial | 2 |
+| state=mentioning / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | desktop | not-started | 0 |
+| state=open / empty / offline | web | partial | 3 |
+| state=writing | web | partial | 2 |
+| state=replying | web | partial | 2 |
+| state=mentioning / refused / hover / menu / reacting / editing / attachments / long / resolved / conclusion / deleted / unread / linked | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -37,14 +43,14 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=open | light | `TaskActivity/state-open.light.png` |
 | state=empty | dark | `TaskActivity/state-empty.dark.png` |
 | state=empty | light | `TaskActivity/state-empty.light.png` |
+| state=offline | dark | `TaskActivity/state-offline.dark.png` |
+| state=offline | light | `TaskActivity/state-offline.light.png` |
 | state=writing | dark | `TaskActivity/state-writing.dark.png` |
 | state=writing | light | `TaskActivity/state-writing.light.png` |
 | state=replying | dark | `TaskActivity/state-replying.dark.png` |
 | state=replying | light | `TaskActivity/state-replying.light.png` |
 | state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
 | state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
-| state=offline | dark | `TaskActivity/state-offline.dark.png` |
-| state=offline | light | `TaskActivity/state-offline.light.png` |
 | state=refused | dark | `TaskActivity/state-refused.dark.png` |
 | state=refused | light | `TaskActivity/state-refused.light.png` |
 | state=hover | dark | `TaskActivity/state-hover.dark.png` |

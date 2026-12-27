@@ -399,7 +399,10 @@ export function TaskDetailView({
             <TaskActivityTimeline
               key={`activity:${task.id}`}
               task={task}
-              subTaskIds={(childrenByParent.get(task.id) ?? []).map(({ id }) => id).join(" ")}
+              // Without the ones that have no number yet: the Service does not know them, nor their event.
+              subTaskIds={(childrenByParent.get(task.id) ?? [])
+                .flatMap(({ id, number }) => (number === null ? [] : [id]))
+                .join(" ")}
               statuses={statuses}
               now={now}
               eventsOverride={eventsOverride}

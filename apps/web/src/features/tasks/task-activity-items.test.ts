@@ -27,12 +27,17 @@ function thread(id: string, createdAt: number, unsentIds: string[] = []): TaskDi
 
 const order = (events: TaskEvent[], threads: TaskDiscussionThread[]) =>
   taskActivityItems(events, threads).map((item) =>
-    item.kind === "event" ? item.event.id : `${item.label}: ${item.events.map(({ id }) => id)}`,
+    item.kind === "event"
+      ? item.event.id
+      : `${item.label}: ${item.events.map(({ id }) => id).join(",")}`,
   );
 
 it("puts a thread at the time of its first comment", () => {
   expect(
-    order([event("made", 10), event("moved", 20), event("done", 40)], [thread("a", 20), thread("b", 30)]),
+    order(
+      [event("made", 10), event("moved", 20), event("done", 40)],
+      [thread("a", 20), thread("b", 30)],
+    ),
   ).toEqual(["made", "moved", "a", "b", "done"]);
 });
 

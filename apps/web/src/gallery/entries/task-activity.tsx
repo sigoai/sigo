@@ -71,34 +71,36 @@ function said(author: string, body: string, ago: number, via: string | null = nu
   };
 }
 
-function thread(first: TaskComment, ...replies: TaskComment[]): TaskDiscussionThread {
-  const comments = [first, ...replies].map((comment) => ({ ...comment, threadId: first.id }));
-  return { id: first.id, taskId: TASK.id, resolution: null, comments, unsentIds: [] };
+function thread(comments: TaskComment[], unsentIds: readonly string[] = []): TaskDiscussionThread {
+  return { id: comments[0]?.id ?? "", taskId: TASK.id, resolution: null, comments, unsentIds };
 }
 
-const MINE = said(
-  ME,
-  "Good. I will ship it with the refund flow in [PAY-39](sigo://task/39).",
-  12 * MINUTE,
-);
-const TALK = [
-  thread(
-    said("Mei", "Only Safari 17 is affected. Keep Chrome and Firefox unchanged.", 2 * DAY),
-    said("Leen", "Confirmed on 17.2 as well. 17.1 is fine.", DAY),
-  ),
-  thread(
-    said(
-      "Leen",
-      "The WebKit trace shows why: the click is lost while the address form closes. `pointerup` arrives every time.",
-      40 * MINUTE,
-      "Codex",
+function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
+  return [
+    thread([
+      said("Mei", "Only Safari 17 is affected. Keep Chrome and Firefox unchanged.", 2 * DAY),
+      said("Leen", "Confirmed on 17.2 as well. 17.1 is fine.", DAY),
+    ]),
+    thread(
+      [
+        said(
+          "Leen",
+          "The WebKit trace shows why: the click is lost while the address form closes. `pointerup` arrives every time.",
+          40 * MINUTE,
+          "Codex",
+        ),
+        said(
+          ME,
+          "Good. I will ship it with the refund flow in [PAY-39](sigo://task/39).",
+          12 * MINUTE,
+        ),
+      ],
+      unsentIds,
     ),
-    MINE,
-  ),
-];
-const WAITING = TALK.map((item) =>
-  item.comments.some(({ id }) => id === MINE.id) ? { ...item, unsentIds: [MINE.id] } : item,
-);
+  ];
+}
+const TALK = talk();
+const WAITING = talk([`${ME}-${12 * MINUTE}`]);
 
 function Activity({
   threads = TALK,
@@ -139,7 +141,8 @@ function Written({
     function write() {
       const place = box.current;
       const field = place?.querySelector<HTMLElement>("[role=textbox]");
-      const ready = field && (!reply || (field.closest("li") && field.contains(document.activeElement)));
+      const ready =
+        field && (!reply || (field.closest("li") && field.contains(document.activeElement)));
       if (!ready) {
         if (performance.now() < deadline) frame = requestAnimationFrame(write);
         return;

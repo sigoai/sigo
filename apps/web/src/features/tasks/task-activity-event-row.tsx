@@ -101,9 +101,7 @@ function formatActivityLine(
     };
   }
 
-  const activeName = event.actorAccountId
-    ? options.roster.get(event.actorAccountId)
-    : undefined;
+  const activeName = event.actorAccountId ? options.roster.get(event.actorAccountId) : undefined;
   const isFormerMember =
     event.actorAccountId !== null && hasLeft(options.roster, event.actorAccountId);
   const actor = activeName ?? event.actorName ?? "Former member";

@@ -1,8 +1,9 @@
 ---
 board: TaskActivity
+component: apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView
 ---
 
-# TaskActivity (Pending Implementation)
+# TaskActivity
 
 What happened to a Task and what people said about it, in one list, with the field to add to it. Board [TaskActivity](../../design/TaskActivity.dc.html), design decision [0215](../../design/decisions/0215-task-comments.md). The host is the Task page.
 
@@ -30,13 +31,17 @@ What happened to a Task and what people said about it, in one list, with the fie
 
 ## Props mapping
 
-| Board     | Code | Notes                                                                      |
-| --------- | ---- | -------------------------------------------------------------------------- |
-| `state`   | --   | Pending: follows from the threads, the drafts, and the pointer.            |
-| `before`  | --   | Pending: events before the first thread. The app merges all by time.       |
-| `between` | --   | Pending: events between the two threads.                                   |
-| `after`   | --   | Pending: events after the last thread.                                     |
-| `placed`  | --   | Board only: drops the stage around the list when another board imports it. |
+| Board     | Code                | Notes                                                                      |
+| --------- | ------------------- | -------------------------------------------------------------------------- |
+| `state`   | `threads`, `reader` | Follows from the threads, the drafts, and the pointer.                     |
+| `before`  | `history`           | Events before the first thread. The app merges all by time.                |
+| `between` | `history`           | Events between the two threads.                                            |
+| `after`   | `history`           | Events after the last thread.                                              |
+| `placed`  | --                  | Board only: drops the stage around the list when another board imports it. |
+
+## Keeping the place
+
+Lines that arrive above a comment do not move it, and lines above the field do not move the field while somebody writes. [`KeepReadingPlace`](../../../apps/web/src/features/tasks/keep-reading-place.tsx) scrolls the page by what came in, and makes room at its end when the page is too short to scroll. It leaves the page alone in its first half second at the top, when nobody reads yet.
 
 ## Tokens
 
