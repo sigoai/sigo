@@ -211,7 +211,7 @@ pub(crate) fn was_made_by_sigo(state_dir: &Path, directory: &Path) -> bool {
 }
 
 /// [`was_made_by_sigo`] for an async task.
-pub(super) async fn is_sigos(state_dir: &Path, directory: &Path) -> bool {
+pub(crate) async fn is_sigos(state_dir: &Path, directory: &Path) -> bool {
     let real = tokio::fs::canonicalize(directory).await;
     let real = real.unwrap_or_else(|_| directory.to_owned());
     tokio::fs::canonicalize(state_dir.join(WORKTREES_FOLDER))
