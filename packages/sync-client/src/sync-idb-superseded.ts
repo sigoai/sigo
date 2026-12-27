@@ -17,6 +17,8 @@ export interface SupersededRows {
   complete(): void;
   /** A snapshot record holds these rows. */
   locate(key: string, collection: string, items: readonly unknown[]): void;
+  /** The same for the rows of a first view, without doing the work before the first paint. */
+  locateLater(key: string, collection: string, items: readonly unknown[]): void;
   /** A stored change replaces this row. */
   add(pk: string): void;
   /** Takes the replaced rows out of their records. */
@@ -26,9 +28,24 @@ export interface SupersededRows {
 export function createSupersededRows(getDb: () => Promise<IDBPDatabase>): SupersededRows {
   const recordOf = new Map<string, string>();
   const waiting = new Set<string>();
+  /** Records whose rows are not in `recordOf` yet. */
+  let unsorted: Parameters<SupersededRows["locate"]>[] = [];
   let isComplete = true;
 
+  function locate(key: string, collection: string, items: readonly unknown[]): void {
+    for (const item of items) {
+      const id = readRowId(item);
+      if (id !== null) recordOf.set(rowPrimaryKey(collection, id), key);
+    }
+  }
+
+  function sort(): void {
+    for (const record of unsorted) locate(...record);
+    unsorted = [];
+  }
+
   function takeByRecord(): Map<string, string[]> {
+    sort();
     const byRecord = new Map<string, string[]>();
     for (const pk of waiting) {
       const key = recordOf.get(pk);
@@ -48,6 +65,7 @@ export function createSupersededRows(getDb: () => Promise<IDBPDatabase>): Supers
     reset() {
       recordOf.clear();
       waiting.clear();
+      unsorted = [];
       isComplete = true;
     },
     expectMore() {
@@ -55,15 +73,14 @@ export function createSupersededRows(getDb: () => Promise<IDBPDatabase>): Supers
     },
     complete() {
       isComplete = true;
+      sort();
     },
-    locate(key, collection, items) {
-      for (const item of items) {
-        const id = readRowId(item);
-        if (id !== null) recordOf.set(rowPrimaryKey(collection, id), key);
-      }
+    locate,
+    locateLater(...record) {
+      unsorted.push(record);
     },
     add(pk) {
-      if (!isComplete || recordOf.has(pk)) waiting.add(pk);
+      if (!isComplete || unsorted.length > 0 || recordOf.has(pk)) waiting.add(pk);
     },
     async remove() {
       const byRecord = takeByRecord();

@@ -212,7 +212,7 @@ export function createIndexedDbSyncStorage(
       const { rows: collections, invalid: invalidRows } = joinSnapshot(
         snapshot,
         records,
-        (...chunk) => superseded.locate(...chunk),
+        (...chunk) => superseded.locateLater(...chunk),
       );
       const snapshotCollections = Object.keys(collections);
       // Overlay incremental deltas (and remain backward-compatible with legacy per-row records).
