@@ -10,6 +10,9 @@ import {
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
 import {
+  DELETE_TASK_COMMENT_MUTATION,
+  EDIT_TASK_COMMENT_MUTATION,
+  RESTORE_TASK_COMMENT_MUTATION,
   MOVE_TASK_MUTATION,
   MOVE_TASK_BOARD_MUTATION,
   taskBoardMoveInputSchema,
@@ -360,6 +363,13 @@ export function readSessionSyncFields(
   };
 }
 
+/** The Service says what happened to the comment, and Guests may send these. */
+const COMMENT_CHANGES: ReadonlySet<string> = new Set([
+  EDIT_TASK_COMMENT_MUTATION,
+  DELETE_TASK_COMMENT_MUTATION,
+  RESTORE_TASK_COMMENT_MUTATION,
+]);
+
 /** Formats a server mutation rejection into clear, non-blocking toast copy (Decision 0124). */
 export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejection): string {
   const deletedConflict = parseDeletedTaskConflict(rejection);
@@ -391,6 +401,9 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
     return rejection.code === "GUEST_READ_ONLY"
       ? "Guests can open Views but cannot change them."
       : rejection.reason || "Could not save that View.";
+  }
+  if (COMMENT_CHANGES.has(rejection.type)) {
+    return rejection.reason || "Could not save that comment.";
   }
   if (rejection.code === "GUEST_READ_ONLY") {
     return "Guests can view Tasks but cannot edit them.";

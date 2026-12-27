@@ -9719,6 +9719,48 @@
         "type": "object"
       }
     },
+    "tasks.deleteComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
     "tasks.deleteMany": {
       "attribution": {
         "properties": {
@@ -9764,6 +9806,127 @@
         },
         "required": [
           "deletedTaskIds"
+        ],
+        "type": "object"
+      }
+    },
+    "tasks.editComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 65536,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "body"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "comment": {
+            "properties": {
+              "authorId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "authorName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "editedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "threadId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "threadId",
+              "body",
+              "authorId",
+              "authorName",
+              "via",
+              "createdAt",
+              "editedAt",
+              "deletedAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "comment"
         ],
         "type": "object"
       }
@@ -10950,6 +11113,121 @@
         },
         "required": [
           "task"
+        ],
+        "type": "object"
+      }
+    },
+    "tasks.restoreComment": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "minimumRole": "guest",
+      "result": {
+        "properties": {
+          "comment": {
+            "properties": {
+              "authorId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "authorName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdAt": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "editedAt": {
+                "anyOf": [
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "threadId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "threadId",
+              "body",
+              "authorId",
+              "authorName",
+              "via",
+              "createdAt",
+              "editedAt",
+              "deletedAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "comment"
         ],
         "type": "object"
       }

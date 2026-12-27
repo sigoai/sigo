@@ -95,3 +95,22 @@ it("knows the Task of a reply that was refused because the Task is deleted", () 
     problem: "Not posted. The Task was deleted. Your text is still here.",
   });
 });
+
+it("gives a refused edit back to the comment, and names the Task when the comment is gone", async () => {
+  const edit = (mutationId: string, id: string, rest = {}) =>
+    refusal(mutationId, { id, body: `Edit of ${id}` }, { type: "tasks.editComment", ...rest });
+  const data = { reason: "comment_deleted", taskId: "t-1" };
+  const kept = keptIn(edit("m-1", "c-1"), edit("m-2", "gone", { code: "CONFLICT", data }));
+  await giveBackRefusedComments(await openTab(kept), drafts);
+  expect(kept.size).toBe(0);
+  const all = drafts.getState();
+  expect(all["comment:c-1"]).toMatchObject({
+    taskId: "t-1",
+    text: "Edit of c-1",
+    returned: { problem: "Not saved. Sigo could not save it. Your text is still here." },
+  });
+  expect(all["comment:gone"]).toMatchObject({
+    taskId: "t-1",
+    returned: { problem: "Not saved. The comment was deleted. Your text is still here." },
+  });
+});

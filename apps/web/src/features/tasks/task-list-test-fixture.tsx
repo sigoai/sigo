@@ -1,8 +1,6 @@
 import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
-  POST_TASK_COMMENT_MUTATION,
-  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   TASK_COMMENTS_COLLECTION,
@@ -28,6 +26,7 @@ import {
 import { render } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 import { TaskListView } from "./task-list-view.tsx";
 import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
@@ -212,11 +211,7 @@ export async function createSeededSession(options: {
     outbox: {
       enqueue: async (input) => {
         // A View change or a comment stays pending, which keeps showing it as the person made it.
-        if (
-          input.type.startsWith("taskViews.") ||
-          input.type === POST_TASK_COMMENT_MUTATION ||
-          input.type === SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION
-        )
+        if (input.type.startsWith("taskViews.") || input.type.includes("Comment"))
           return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"
@@ -304,7 +299,8 @@ export async function createSeededSession(options: {
   return {
     session: patchedSession,
     emitRejection: (rejection) => {
-      if (rejection.type === POST_TASK_COMMENT_MUTATION) kept.set(rejection.mutationId, rejection);
+      if (TASK_COMMENT_TEXT_MUTATIONS.has(rejection.type))
+        kept.set(rejection.mutationId, rejection);
       for (const listener of rejectionListeners) listener(rejection);
     },
   };

@@ -17,6 +17,10 @@ import {
   type ResolvedTask,
   type TaskEvent,
 } from "../contract.ts";
+import {
+  deletedTaskCommentConflictDataSchema,
+  type DeletedTaskCommentConflictData,
+} from "../contract/task-comments.ts";
 
 /** Fetches the Activity system event timeline for one Task on demand. */
 export async function listTaskEvents(
@@ -88,6 +92,14 @@ export async function resolveTaskByIdentifier(
   }
   const body: unknown = await response.json();
   return resolvedTaskSchema.parse(body);
+}
+
+/** The same for an edit that came too late for its comment. */
+export function parseDeletedTaskCommentConflict(
+  error: unknown,
+): DeletedTaskCommentConflictData | null {
+  if (!error || typeof error !== "object" || !("data" in error)) return null;
+  return deletedTaskCommentConflictDataSchema.safeParse(error.data).data ?? null;
 }
 
 /**

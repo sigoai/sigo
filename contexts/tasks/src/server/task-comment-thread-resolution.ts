@@ -5,7 +5,12 @@ import {
   setTaskCommentThreadResolutionInputSchema,
   type SetTaskCommentThreadResolutionResult,
 } from "../contract/task-comments.ts";
-import { requireLiveTask, requireThread, writeThreadResolution } from "./task-comment-store.ts";
+import {
+  hasLiveComment,
+  requireLiveTask,
+  requireThread,
+  writeThreadResolution,
+} from "./task-comment-store.ts";
 
 // How a comment thread ends, and how it goes on (ADR-0112, decision 0215).
 
@@ -21,6 +26,9 @@ export function handleSetTaskCommentThreadResolution(
   }
   const thread = requireThread(ctx.tx, parsed.data.threadId);
   requireLiveTask(ctx, thread.taskId);
+  if (!hasLiveComment(ctx.tx, thread.id)) {
+    throw new WorkspaceStoreError("NOT_FOUND", "This comment thread was deleted.");
+  }
 
   const wanted = parsed.data.resolution;
   if (wanted === null) {

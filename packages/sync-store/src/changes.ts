@@ -90,6 +90,11 @@ const mutationRowSchema = z.object({
   result_json: z.string(),
   changes_json: z.string(),
 });
+const recordedTextRowSchema = z.object({
+  mutation_id: z.string(),
+  result_json: z.string(),
+  changes_json: z.string(),
+});
 const storedChangeListSchema = z.array(storedChangeSchema);
 const minSeqRowSchema = z.object({ min_seq: z.number().int().nullable() });
 const metaValueRowSchema = z.object({ value: z.string() });
@@ -196,4 +201,53 @@ export function readRecordedMutation(
     changes: changes.success ? changes.data : [],
     deduplicated: true,
   };
+}
+
+export interface SyncEntityRedaction {
+  readonly collection: string;
+  readonly entityId: string;
+  /**
+   * Takes the entity out of a recorded mutation result. The result must stay one that the mutation
+   * could return, because a client that never heard back is still answered with it.
+   */
+  readonly redactResult: (result: unknown) => unknown;
+}
+
+/**
+ * Removes every retained version of an entity from the change log and from the recorded mutations.
+ * Each change keeps its `seq` and becomes a deletion, so a client that catches up sees no gap.
+ */
+export function redactEntityHistory(
+  tx: SqliteExecutor,
+  tables: { readonly changes: string; readonly mutations: string },
+  { collection, entityId, redactResult }: SyncEntityRedaction,
+): void {
+  tx.run(
+    `UPDATE ${tables.changes} SET op = 'delete', payload = NULL
+     WHERE collection = ? AND entity_id = ? AND op = 'upsert'`,
+    collection,
+    entityId,
+  );
+  // The id as it stands inside JSON finds the few receipts that name the entity.
+  const needle = JSON.stringify(entityId);
+  const rows = tx.all(
+    `SELECT mutation_id, result_json, changes_json FROM ${tables.mutations}
+     WHERE instr(result_json, ?) > 0 OR instr(changes_json, ?) > 0`,
+    needle,
+    needle,
+  );
+  for (const raw of rows) {
+    const row = recordedTextRowSchema.parse(raw);
+    const changes = storedChangeListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
+    const kept = changes.success ? changes.data : [];
+    for (const change of kept)
+      if (change.collection === collection && change.entityId === entityId)
+        Object.assign(change, { op: "delete", payload: null });
+    tx.run(
+      `UPDATE ${tables.mutations} SET result_json = ?, changes_json = ? WHERE mutation_id = ?`,
+      JSON.stringify(redactResult(JSON.parse(row.result_json) as unknown) ?? null),
+      JSON.stringify(kept),
+      row.mutation_id,
+    );
+  }
 }

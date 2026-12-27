@@ -8,6 +8,9 @@ import { taskAccountIdSchema, taskIdSchema } from "./tasks.ts";
 export const TASK_COMMENT_THREADS_COLLECTION = "task_comment_threads";
 export const TASK_COMMENTS_COLLECTION = "task_comments";
 export const POST_TASK_COMMENT_MUTATION = "tasks.postComment";
+export const EDIT_TASK_COMMENT_MUTATION = "tasks.editComment";
+export const DELETE_TASK_COMMENT_MUTATION = "tasks.deleteComment";
+export const RESTORE_TASK_COMMENT_MUTATION = "tasks.restoreComment";
 export const SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION = "tasks.setCommentThreadResolution";
 
 /** The longest comment the Service keeps, in UTF-16 code units of its Markdown. */
@@ -154,6 +157,34 @@ export function isTaskComment(raw: unknown): raw is TaskComment {
 export const postTaskCommentResultSchema: z.ZodObject<{ comment: typeof taskCommentSchema }> =
   z.object({ comment: taskCommentSchema });
 export type PostTaskCommentResult = z.infer<typeof postTaskCommentResultSchema>;
+
+/** Replaces the text of one's own comment. The last save wins. */
+export const editTaskCommentInputSchema: z.ZodObject<
+  { id: z.ZodString; body: z.ZodString },
+  z.core.$strict
+> = z.strictObject({ id: taskCommentIdSchema, body: taskCommentBodySchema });
+export type EditTaskCommentInput = z.infer<typeof editTaskCommentInputSchema>;
+
+/** Why an edit was refused: the comment is gone. Names the Task, which the device may not find any more. */
+export const deletedTaskCommentConflictDataSchema: z.ZodObject<{
+  reason: z.ZodLiteral<"comment_deleted">;
+  taskId: z.ZodString;
+}> = z.object({ reason: z.literal("comment_deleted"), taskId: taskIdSchema });
+export type DeletedTaskCommentConflictData = z.infer<typeof deletedTaskCommentConflictDataSchema>;
+
+/** Names the comment to delete, or to restore. */
+export const taskCommentIdInputSchema: z.ZodObject<{ id: z.ZodString }, z.core.$strict> =
+  z.strictObject({ id: taskCommentIdSchema });
+export type TaskCommentIdInput = z.infer<typeof taskCommentIdInputSchema>;
+
+/** The comment as it is now: edited, restored, or deleted since if an old request is answered again. */
+export const changeTaskCommentResultSchema: typeof postTaskCommentResultSchema =
+  postTaskCommentResultSchema;
+
+export const deleteTaskCommentResultSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
+  id: taskCommentIdSchema,
+});
+export type DeleteTaskCommentResult = z.infer<typeof deleteTaskCommentResultSchema>;
 
 /** A thread with its comments, oldest first. */
 export const taskCommentThreadViewSchema: z.ZodObject<{

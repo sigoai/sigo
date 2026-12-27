@@ -1,11 +1,10 @@
-import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import { postTaskCommentOptimistically } from "@sigo/tasks/client";
 import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
 import { NewCommentsButton } from "./new-comments-button.tsx";
-import { COMMENT_NOT_SAVED_PROBLEM } from "./refused-task-comments.ts";
+import { COMMENT_NOT_SAVED_PROBLEM, isCommentLost } from "./refused-task-comments.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
 import { FloatOverTaskPage } from "./task-page-scroll.tsx";
@@ -13,6 +12,7 @@ import { useNewComments } from "./use-new-comments.ts";
 import { usePointedComment } from "./use-pointed-comment.ts";
 import { useTaskActivityEvents } from "./use-task-activity-events.ts";
 import { useTaskCommentActions } from "./use-task-comment-actions.ts";
+import { useTaskCommentEditing } from "./use-task-comment-editing.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
@@ -65,7 +65,8 @@ export function TaskActivityTimeline({
   const roster = taskActivityRoster(members);
   // Guests write here too, so this is not `canMutate`.
   const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
-  const actionsFor = useTaskCommentActions(task, canPost);
+  const editing = useTaskCommentEditing(task.id);
+  const actionsFor = useTaskCommentActions(task, editing, canPost);
 
   function post(body: string, threadId?: string) {
     if (currentAccountId === null) return;
@@ -78,9 +79,7 @@ export function TaskActivityTimeline({
     });
     void confirmed.catch((error: unknown) => {
       // `useRefusedTaskComments` handles a refusal. Here the device could not even keep the comment.
-      const isLost =
-        error instanceof SyncMutationNotQueuedError || error instanceof SyncUpgradeRequiredError;
-      if (!isLost) return;
+      if (!isCommentLost(error)) return;
       commentDrafts.giveBack({
         mutationId: id,
         target: threadId === undefined ? `task:${task.id}` : `thread:${threadId}`,
@@ -96,6 +95,7 @@ export function TaskActivityTimeline({
       <TaskActivityView
         ref={root}
         settled={known}
+        complete={known && syncStatus === "synced"}
         pointed={pointed}
         task={task}
         history={history}
@@ -109,6 +109,7 @@ export function TaskActivityTimeline({
           drafts: commentDrafts,
           now,
           actionsFor,
+          editing,
         }}
         loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
         onPost={post}

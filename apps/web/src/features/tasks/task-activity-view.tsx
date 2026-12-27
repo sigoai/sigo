@@ -6,6 +6,7 @@ import { KeepReadingPlace } from "./keep-reading-place.tsx";
 import { TaskActivityList } from "./task-activity-list.tsx";
 import { TaskCommentField } from "./task-comment-field.tsx";
 import type { PointedComment, TaskCommentReader } from "./task-comment-thread.tsx";
+import { StrandedTaskComments } from "./unsent-task-comments.tsx";
 import type { TaskActivityEvents } from "./use-task-activity-events.ts";
 
 const HELD_IN_PLACE = ["[data-slot='task-comment']", "li"];
@@ -21,6 +22,7 @@ export function TaskActivityView({
   settled,
   pointed,
   ref,
+  complete,
   onPost,
 }: {
   readonly task: TaskRow;
@@ -34,6 +36,8 @@ export function TaskActivityView({
   readonly settled: boolean;
   readonly pointed?: PointedComment | undefined;
   readonly ref?: Ref<HTMLElement> | undefined;
+  /** Everything that was said is on this device, so a thread that is not there was deleted. */
+  readonly complete: boolean;
   /** Replies to `threadId`, or starts a thread. */
   readonly onPost: (markdown: string, threadId?: string) => void;
 }) {
@@ -69,6 +73,9 @@ export function TaskActivityView({
           pointed={pointed}
           onReply={(threadId, markdown) => onPost(markdown, threadId)}
         />
+        {complete && (
+          <StrandedTaskComments threads={threads} drafts={reader.drafts} taskId={task.id} />
+        )}
         <div className="mt-3">
           {fieldDrawn ? (
             <TaskCommentField

@@ -9854,14 +9854,6 @@
           "what": "No reaction chips under a comment.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
-        },
-        {
-          "state": {
-            "state": "open"
-          },
-          "what": "No `Edited` before the time.",
-          "reason": "A comment cannot be edited yet.",
-          "ticket": "SIGO-1375"
         }
       ]
     },
@@ -9980,6 +9972,125 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "hover"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "hover"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "hover"
+          },
+          "what": "The tools have no `React` button.",
+          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1380"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "menu"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-menu",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The tools have no `React` button.",
+          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1380"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "editing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-editing",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The field has no `Attach a file` button.",
+          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1381"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "deleted"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-deleted",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The toast is not part of the component.",
+          "reason": "The page of the Task draws every toast in one place, with a button that dismisses it."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "long"
       },
       "platform": "desktop",
@@ -10024,7 +10135,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|hover|menu|reacting|editing|attachments|deleted|unread"
+        "state": "mentioning|reacting|attachments|unread"
       },
       "platform": "desktop",
       "target": {
@@ -10059,14 +10170,6 @@
           "what": "No reaction chips under a comment.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
-        },
-        {
-          "state": {
-            "state": "open"
-          },
-          "what": "No `Edited` before the time.",
-          "reason": "A comment cannot be edited yet.",
-          "ticket": "SIGO-1375"
         }
       ]
     },
@@ -10185,6 +10288,125 @@
     {
       "board": "TaskActivity",
       "state": {
+        "state": "hover"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comment-changes.spec.ts#edits one's own comment, and keeps the edit until it is saved",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "hover"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "hover"
+          },
+          "what": "The tools have no `React` button.",
+          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1380"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "menu"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-menu",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The tools have no `React` button.",
+          "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1380"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "editing"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-editing",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The field has no `Attach a file` button.",
+          "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1381"
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "deleted"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-deleted",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The header has no `Following` button.",
+          "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
+          "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The toast is not part of the component.",
+          "reason": "The page of the Task draws every toast in one place, with a button that dismisses it."
+        }
+      ]
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
         "state": "long"
       },
       "platform": "web",
@@ -10229,7 +10451,7 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "mentioning|hover|menu|reacting|editing|attachments|deleted|unread"
+        "state": "mentioning|reacting|attachments|unread"
       },
       "platform": "web",
       "target": {

@@ -13,6 +13,7 @@ import {
 import { TaskCommentArticle } from "./task-comment.tsx";
 import type { LineRange } from "./use-drawn-lines.ts";
 import type { TaskCommentActionsFor } from "./use-task-comment-actions.ts";
+import type { TaskCommentEditing } from "./use-task-comment-editing.ts";
 
 const REPLY_LABEL = "Leave a reply\u2026";
 
@@ -26,6 +27,7 @@ export interface TaskCommentReader {
   readonly drafts: TaskCommentDraftStore;
   readonly now: number;
   readonly actionsFor: TaskCommentActionsFor;
+  readonly editing: TaskCommentEditing;
 }
 
 /** The comment that the page leads to. */
@@ -121,6 +123,10 @@ export function TaskCommentThread({
         actions={reader.actionsFor(comment, thread)}
         lit={pointed?.id === comment.id && pointed.lit}
         whole={pointed?.id === comment.id && pointed.whole}
+        taskId={thread.taskId}
+        drafts={reader.drafts}
+        editing={reader.editing}
+        canSave={reader.canPost}
         settledBy={comment === conclusion ? (resolver ?? undefined) : undefined}
       />
     );

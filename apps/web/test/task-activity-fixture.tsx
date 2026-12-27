@@ -29,6 +29,8 @@ export interface TaskPageProps {
   readonly history?: readonly TaskEvent[];
   /** The comment that a link leads to. */
   readonly linked?: string;
+  /** The device has everything that was said. */
+  readonly synced?: boolean;
   /** Draws as a page does, over several frames. Otherwise all of it is there at once. */
   readonly unhurried?: boolean;
 }
@@ -51,6 +53,9 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
       comments[0] && { resolutions: { [comments[0].id]: initial.resolution } }),
   });
   onTestFinished(() => session.session.close());
+  const override: typeof session.session = initial.synced
+    ? { ...session.session, getStatus: () => "synced" }
+    : session.session;
   const client = createTestQueryClient();
   const page = (props: TaskPageProps) => (
     <QueryClientProvider client={client}>
@@ -58,7 +63,7 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
         workspace={{ ...WORKSPACE, role: props.role ?? "owner" }}
         members={props.members ?? MEMBERS}
         currentAccountId="acc-zio"
-        sessionOverride={session.session}
+        sessionOverride={override}
         initialOffline={props.offline ?? false}
       >
         <div style={{ display: "flex", height: props.height ?? 700, width: props.width ?? 1100 }}>
@@ -77,6 +82,11 @@ export async function openTask(comments: readonly TaskComment[], initial: TaskPa
   const { rerender } = initial.unhurried ? drawAsPage(page(initial)) : render(page(initial));
   return {
     ...session,
+    /** Leaves the page and comes back to it. */
+    reopen: () => {
+      rerender(<div />);
+      rerender(page(initial));
+    },
     show: (props: TaskPageProps) => rerender(page({ ...initial, ...props })),
   };
 }

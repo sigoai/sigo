@@ -1,5 +1,6 @@
 import {
   taskCommentThreadsCollectionDescriptor,
+  taskCommentsCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
 import type { TaskCommentThread, TaskEvent } from "@sigo/tasks/contract";
@@ -175,6 +176,11 @@ test("keeps the field in its place when others write above it", async () => {
 
 const more = (author: string) =>
   activity().getByRole("button", { name: `More actions for the comment by ${author}` });
+const toast = () => {
+  const notice = document.querySelector<HTMLElement>('[data-slot="task-toast"]');
+  if (!notice) throw new Error("There is no notice.");
+  return notice;
+};
 const menuItems = () => screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
 
 test("copies the text of a comment from its menu with the keyboard alone", async () => {
@@ -196,7 +202,7 @@ test("copies the text of a comment from its menu with the keyboard alone", async
 
   expect(writeText).toHaveBeenCalledExactlyOnceWith("Only Safari 17 is affected.");
   await waitFor(() => expect(button).toHaveFocus());
-  expect(screen.getByRole("status")).toHaveTextContent("Text copied");
+  expect(toast()).toHaveTextContent("Text copied");
 });
 
 test("shows the tools of the comment under the pointer, and moves nothing", async () => {
@@ -212,6 +218,117 @@ test("shows the tools of the comment under the pointer, and moves nothing", asyn
   expect(menuItems()).toContain("Copy text");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(more("Mei")).toHaveFocus());
+});
+
+async function openMenu(author: string) {
+  // While a menu closes, the page behind it is still hidden from assistive technology.
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await userEvent.click(more(author));
+  await screen.findByRole("menu");
+}
+
+test.each([
+  ["owner", ["Copy text", "Resolve thread", "Delete"]],
+  ["member", ["Copy text", "Resolve thread"]],
+  ["guest", ["Copy text", "Resolve thread"]],
+] as const)("offers a %s only what they may do", async (role, others) => {
+  await openTask(TALK, { role });
+  await openMenu("Mei");
+  expect(menuItems()).toEqual(others);
+  await userEvent.keyboard("{Escape}");
+  await openMenu("Zio");
+  expect(menuItems()).toEqual(["Edit", "Copy text", "Resolve with this reply", "Delete"]);
+});
+
+test("edits a comment with the keyboard alone and says when it was edited", async () => {
+  await openTask(TALK, { role: "guest" });
+  expect(activity().queryByText("Edited")).toBeNull();
+  more("Zio").focus();
+  await userEvent.keyboard("{Enter}");
+  await screen.findByRole("menu");
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(field("Edit comment")).toHaveFocus());
+  expect(field("Edit comment")).toHaveTextContent("Confirmed on 17.2 as well.");
+  await userEvent.keyboard(` And 17.3.{${MOD}>}{Enter}{/${MOD}}`);
+
+  expect(said()).toEqual(["Only Safari 17 is affected.", "Confirmed on 17.2 as well. And 17.3."]);
+  expect(more("Zio")).toHaveFocus();
+  expect(within(comments()[1]!).getByText("Edited")).toHaveAttribute(
+    "title",
+    expect.stringMatching(/^Edited /),
+  );
+});
+
+test("keeps what is being edited apart from the comment until it is saved or canceled", async () => {
+  const { reopen } = await openTask(TALK);
+  await openMenu("Zio");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await waitFor(() => expect(field("Edit comment")).toHaveFocus());
+  await userEvent.keyboard(" Not sure");
+  expect(field()).toHaveTextContent("");
+
+  reopen();
+  expect(field("Edit comment")).toHaveTextContent("Confirmed on 17.2 as well. Not sure");
+  expect(field("Edit comment")).not.toHaveFocus();
+  await userEvent.click(activity().getByRole("button", { name: "Cancel" }));
+  expect(said()[1]).toBe("Confirmed on 17.2 as well.");
+  expect(more("Zio")).toHaveFocus();
+  expect(activity().queryByText("Edited")).toBeNull();
+
+  reopen();
+  expect(activity().queryByRole("textbox", { name: "Edit comment" })).toBeNull();
+  // An edit that changed nothing closes with the focus.
+  await openMenu("Zio");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await waitFor(() => expect(field("Edit comment")).toHaveFocus());
+  await userEvent.click(field());
+  expect(activity().queryByRole("textbox", { name: "Edit comment" })).toBeNull();
+});
+
+test("lets an emptied edit stay empty, and does not save it", async () => {
+  await openTask(TALK);
+  await openMenu("Zio");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await waitFor(() => expect(field("Edit comment")).toHaveFocus());
+  await userEvent.keyboard(`{${MOD}>}a{/${MOD}}{Backspace}`);
+  expect(field("Edit comment")).toHaveTextContent("");
+  expect(activity().getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+test("deletes without asking and brings it back with Undo and with the keys", async () => {
+  await openTask([
+    ...TALK,
+    makeComment({ id: "c-3", body: "Mine", authorId: "acc-ken", authorName: "Ken" }),
+  ]);
+  await openMenu("Mei");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  expect(activity().getByText("Comment deleted")).toBeVisible();
+  expect(said()).toEqual(["Confirmed on 17.2 as well.", "Mine"]);
+  expect(toast().textContent).toMatch(/^Comment deletedUndo/);
+
+  await openMenu("Zio");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  // Nothing is left of a thread in which nobody says anything.
+  expect(activity().queryByText("Comment deleted")).toBeNull();
+  expect(said()).toEqual(["Mine"]);
+
+  await userEvent.click(within(toast()).getByRole("button", { name: /Undo/ }));
+  expect(said()).toEqual(["Confirmed on 17.2 as well.", "Mine"]);
+  await userEvent.keyboard(`{${MOD}>}z{/${MOD}}`);
+  expect(said()).toEqual(["Only Safari 17 is affected.", "Confirmed on 17.2 as well.", "Mine"]);
+});
+
+test("lets a Guest undo the deletion of their own comment", async () => {
+  await openTask(TALK, { role: "guest" });
+  more("Zio").focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveFocus());
+  await userEvent.keyboard("{End}");
+  await waitFor(() => expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus());
+  await userEvent.keyboard("{Enter}");
+  expect(said()).toEqual(["Only Safari 17 is affected."]);
+  await userEvent.keyboard(`{${MOD}>}z{/${MOD}}`);
+  expect(said()).toEqual(["Only Safari 17 is affected.", "Confirmed on 17.2 as well."]);
 });
 
 const REPLIES = [
@@ -435,6 +552,18 @@ test("opens the field of a thread for a reply that was refused", async () => {
   expect(field()).toHaveTextContent("");
 });
 
+test("opens the edit again with the text that was refused, and says why", async () => {
+  const { emitRejection } = await openTask(TALK);
+  const payload = { id: "c-2", body: "Better words" };
+  emitRejection({ ...refusal("m-1", payload), type: "tasks.editComment" });
+  await waitFor(() => expect(field("Edit comment")).toHaveTextContent("Better words"));
+  expect(activity().getByRole("alert")).toHaveTextContent(
+    "Not saved. Sigo could not save it. Your text is still here.",
+  );
+  await userEvent.click(activity().getByRole("button", { name: "Save" }));
+  expect(said()[1]).toBe("Better words");
+});
+
 test("keeps the reply that is being written in sight when its thread is folded", async () => {
   await openTask(REPLIES);
   await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
@@ -458,4 +587,40 @@ test("keeps the reply that is being written in sight when its thread is folded",
   await userEvent.click(activity().getByRole("button", { name: "Reply" }));
   expect(said()).toEqual([...everything, "Half a thought"]);
   expect(activity().queryByText("Conclusion")).toBeNull();
+});
+
+test("takes the conclusion away with its comment, and brings both back", async () => {
+  await openTask(REPLIES, { resolution: { ...BY_MEI, conclusionId: "c-3" } });
+  await choose(1, "Delete");
+  expect(line()).toHaveTextContent("MeiOnly Safari 17 is affected.Resolved, 2 replies");
+  expect(activity().queryByText("Conclusion")).toBeNull();
+  await userEvent.click(within(toast()).getByRole("button", { name: /Undo/ }));
+  expect(said()).toEqual([said1, "17.1 works, so we fix all of 17."]);
+  expect(activity().getByText("Conclusion")).toBeVisible();
+});
+
+test("shows what was being written in a thread or an edit that somebody deleted", async () => {
+  const { session } = await openTask(TALK, { synced: true });
+  await openMenu("Zio");
+  await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await waitFor(() => expect(field("Edit comment")).toHaveFocus());
+  await userEvent.keyboard(" My edit");
+  await userEvent.click(activity().getByRole("button", { name: "Leave a reply\u2026" }));
+  await waitFor(() => expect(field("Leave a reply\u2026")).toHaveFocus());
+  await userEvent.keyboard("My reply");
+  expect(activity().queryByText(/was not/)).toBeNull();
+
+  for (const id of ["c-1", "c-2"])
+    session.getCollection(taskCommentsCollectionDescriptor).applyOptimisticDelete("gone", id);
+  session
+    .getCollection(taskCommentThreadsCollectionDescriptor)
+    .applyOptimisticDelete("gone", "c-1");
+  const edit = await activity().findByRole("region", { name: "Your edit was not saved" });
+  const reply = activity().getByRole("region", { name: "Your comment was not posted" });
+  expect(edit.textContent).toContain("Confirmed on 17.2 as well. My edit");
+  expect(reply.textContent).toContain("My reply");
+  expect(within(reply).getByRole("button", { name: "Copy text" })).toBeVisible();
+  await userEvent.click(within(reply).getByRole("button", { name: "Discard" }));
+  expect(activity().queryByText("My reply")).toBeNull();
+  expect(edit).toBeVisible();
 });

@@ -26,22 +26,30 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / empty / offline | desktop | partial | 3 |
+| state=open / empty / offline | desktop | partial | 2 |
 | state=writing | desktop | partial | 2 |
 | state=replying | desktop | partial | 2 |
 | state=refused | desktop | partial | 2 |
 | state=resolved / conclusion | desktop | partial | 1 |
+| state=hover | desktop | partial | 2 |
+| state=menu | desktop | partial | 2 |
+| state=editing | desktop | partial | 2 |
+| state=deleted | desktop | partial | 2 |
 | state=long | desktop | partial | 1 |
 | state=linked | desktop | partial | 1 |
-| state=mentioning / hover / menu / reacting / editing / attachments / deleted / unread | desktop | not-started | 0 |
-| state=open / empty / offline | web | partial | 3 |
+| state=mentioning / reacting / attachments / unread | desktop | not-started | 0 |
+| state=open / empty / offline | web | partial | 2 |
 | state=writing | web | partial | 2 |
 | state=replying | web | partial | 2 |
 | state=refused | web | partial | 2 |
 | state=resolved / conclusion | web | partial | 1 |
+| state=hover | web | partial | 2 |
+| state=menu | web | partial | 2 |
+| state=editing | web | partial | 2 |
+| state=deleted | web | partial | 2 |
 | state=long | web | partial | 1 |
 | state=linked | web | partial | 1 |
-| state=mentioning / hover / menu / reacting / editing / attachments / deleted / unread | web | not-started | 0 |
+| state=mentioning / reacting / attachments / unread | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render TaskActivity` into `docs/design/export/TaskActivity/`, 2×, not committed):
 
@@ -63,24 +71,24 @@ State screenshots (run `pnpm design:render TaskActivity` into `docs/design/expor
 | state=resolved | light | `TaskActivity/state-resolved.light.png` |
 | state=conclusion | dark | `TaskActivity/state-conclusion.dark.png` |
 | state=conclusion | light | `TaskActivity/state-conclusion.light.png` |
+| state=hover | dark | `TaskActivity/state-hover.dark.png` |
+| state=hover | light | `TaskActivity/state-hover.light.png` |
+| state=menu | dark | `TaskActivity/state-menu.dark.png` |
+| state=menu | light | `TaskActivity/state-menu.light.png` |
+| state=editing | dark | `TaskActivity/state-editing.dark.png` |
+| state=editing | light | `TaskActivity/state-editing.light.png` |
+| state=deleted | dark | `TaskActivity/state-deleted.dark.png` |
+| state=deleted | light | `TaskActivity/state-deleted.light.png` |
 | state=long | dark | `TaskActivity/state-long.dark.png` |
 | state=long | light | `TaskActivity/state-long.light.png` |
 | state=linked | dark | `TaskActivity/state-linked.dark.png` |
 | state=linked | light | `TaskActivity/state-linked.light.png` |
 | state=mentioning | dark | `TaskActivity/state-mentioning.dark.png` |
 | state=mentioning | light | `TaskActivity/state-mentioning.light.png` |
-| state=hover | dark | `TaskActivity/state-hover.dark.png` |
-| state=hover | light | `TaskActivity/state-hover.light.png` |
-| state=menu | dark | `TaskActivity/state-menu.dark.png` |
-| state=menu | light | `TaskActivity/state-menu.light.png` |
 | state=reacting | dark | `TaskActivity/state-reacting.dark.png` |
 | state=reacting | light | `TaskActivity/state-reacting.light.png` |
-| state=editing | dark | `TaskActivity/state-editing.dark.png` |
-| state=editing | light | `TaskActivity/state-editing.light.png` |
 | state=attachments | dark | `TaskActivity/state-attachments.dark.png` |
 | state=attachments | light | `TaskActivity/state-attachments.light.png` |
-| state=deleted | dark | `TaskActivity/state-deleted.dark.png` |
-| state=deleted | light | `TaskActivity/state-deleted.light.png` |
 | state=unread | dark | `TaskActivity/state-unread.dark.png` |
 | state=unread | light | `TaskActivity/state-unread.light.png` |
 

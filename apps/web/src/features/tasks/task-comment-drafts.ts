@@ -56,6 +56,8 @@ export interface TaskCommentDraftStore extends Pick<
 > {
   /** Keeps what a field holds. Empty text removes the draft. */
   write(target: TaskCommentDraftTarget, taskId: string, text: string): void;
+  /** Lets go of a draft, whatever field it had. */
+  discard(target: string): void;
   /**
    * Puts a text that was not posted back in its field, before what was typed since and after what came
    * back earlier. True once this device keeps it, so the caller may let go of its own copy.
@@ -139,6 +141,12 @@ function withTyped(
 /** The drafts of one person in one Workspace. The same scope always gives the same drafts. */
 export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraftStore {
   const { name, store } = persistedDrafts(scope);
+  function discard(target: string): void {
+    const { [target]: before, ...others } = store.getState();
+    if (!before) return;
+    if (Object.keys(others).length > 0) store.setState(others);
+    else store.clear();
+  }
   return {
     getState: store.getState,
     getInitialState: store.getInitialState,
@@ -147,9 +155,9 @@ export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraf
       const { [target]: before, ...others } = store.getState();
       if ((before?.text ?? "") === text) return;
       if (text) store.setState({ ...others, [target]: withTyped(before, taskId, text) });
-      else if (Object.keys(others).length > 0) store.setState(others);
-      else store.clear();
+      else discard(target);
     },
+    discard,
     giveBack(comment) {
       const { target, mutationId } = comment;
       const drafts = store.getState();

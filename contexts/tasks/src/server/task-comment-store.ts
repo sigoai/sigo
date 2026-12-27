@@ -31,6 +31,17 @@ const COMMENT_COLUMNS = `id, thread_id AS threadId, CASE WHEN deleted_at IS NULL
   author_id AS authorId, author_name AS authorName, via, created_at AS createdAt,
   edited_at AS editedAt, deleted_at AS deletedAt`;
 
+/** A thread is there for people while one of its comments is. */
+const THREAD_IS_SHOWN = `EXISTS (
+  SELECT 1 FROM task_comments live
+  WHERE live.thread_id = task_comment_threads.id AND live.deleted_at IS NULL
+)`;
+/** A deleted comment keeps its place only as the first one of a thread that is there. */
+const COMMENT_IS_SHOWN = `(deleted_at IS NULL OR (id = thread_id AND EXISTS (
+  SELECT 1 FROM task_comments live
+  WHERE live.thread_id = task_comments.thread_id AND live.deleted_at IS NULL
+)))`;
+
 const storedThreadSchema = z
   .object({
     id: z.string(),
@@ -65,7 +76,10 @@ function parseComment(raw: Record<string, unknown>): TaskComment {
 // few records.
 export function readTaskCommentThreads(tx: SqliteExecutor): TaskCommentThread[] {
   return tx
-    .all(`SELECT ${THREAD_COLUMNS} FROM task_comment_threads ORDER BY task_id`)
+    .all(
+      `SELECT ${THREAD_COLUMNS} FROM task_comment_threads
+       WHERE ${THREAD_IS_SHOWN} ORDER BY task_id`,
+    )
     .map((raw) => storedThreadSchema.parse(raw));
 }
 
@@ -75,6 +89,7 @@ export function readTaskComments(tx: SqliteExecutor): TaskComment[] {
       `SELECT ${COMMENT_COLUMNS}
        FROM (SELECT id AS opening_id, task_id FROM task_comment_threads)
        CROSS JOIN task_comments ON thread_id = opening_id
+       WHERE ${COMMENT_IS_SHOWN}
        ORDER BY task_id`,
     )
     .map(parseComment);
@@ -83,12 +98,16 @@ export function readTaskComments(tx: SqliteExecutor): TaskComment[] {
 /** The threads of one Task with their comments, oldest first. */
 export function readTaskDiscussion(tx: SqliteExecutor, taskId: string): TaskCommentThreadView[] {
   const threads = tx
-    .all(`SELECT ${THREAD_COLUMNS} FROM task_comment_threads WHERE task_id = ?`, taskId)
+    .all(
+      `SELECT ${THREAD_COLUMNS} FROM task_comment_threads WHERE task_id = ? AND ${THREAD_IS_SHOWN}`,
+      taskId,
+    )
     .map((raw) => storedThreadSchema.parse(raw));
   const comments = tx
     .all(
       `SELECT ${COMMENT_COLUMNS} FROM task_comments
-       WHERE thread_id IN (SELECT id FROM task_comment_threads WHERE task_id = ?)`,
+       WHERE thread_id IN (SELECT id FROM task_comment_threads WHERE task_id = ?)
+         AND ${COMMENT_IS_SHOWN}`,
       taskId,
     )
     .map(parseComment);
@@ -117,15 +136,14 @@ export function handlePostTaskComment(
       thread.id,
       thread.taskId,
     );
-    ctx.emitChange({
-      collection: TASK_COMMENT_THREADS_COLLECTION,
-      op: "upsert",
-      entityId: thread.id,
-      payload: thread,
-    });
-  } else if (thread.resolution !== null) {
+    emitThread(ctx, thread);
+  } else {
+    const wasGone = !hasLiveComment(ctx.tx, thread.id);
     // Whoever replies has something left to say, so nobody misses it in a fold.
-    writeThreadResolution(ctx, thread, null);
+    if (thread.resolution !== null) writeThreadResolution(ctx, thread, null);
+    else if (wasGone) emitThread(ctx, thread);
+    // Nobody loses a reply to someone else's delete: the thread comes back around it.
+    if (wasGone) emitFirstComment(ctx, thread.id);
   }
 
   const comment = {
@@ -150,18 +168,48 @@ export function handlePostTaskComment(
     comment.via,
     comment.createdAt,
   );
+  emitComment(ctx, comment);
+  return { comment };
+}
+
+export function emitThread(ctx: WorkspaceMutationContext, thread: TaskCommentThread): void {
+  ctx.emitChange({
+    collection: TASK_COMMENT_THREADS_COLLECTION,
+    op: "upsert",
+    entityId: thread.id,
+    payload: thread,
+  });
+}
+
+export function emitComment(ctx: WorkspaceMutationContext, comment: TaskComment): void {
   ctx.emitChange({
     collection: TASK_COMMENTS_COLLECTION,
     op: "upsert",
     entityId: comment.id,
     payload: comment,
   });
-  return { comment };
+}
+
+/** Brings the place of a deleted first comment back with its thread, which had left every replica. */
+export function emitFirstComment(ctx: WorkspaceMutationContext, threadId: string): void {
+  const first = readTaskComment(ctx.tx, threadId);
+  if (first) emitComment(ctx, first);
+}
+
+export function hasLiveComment(tx: SqliteExecutor, threadId: string): boolean {
+  const sql = "SELECT 1 FROM task_comments WHERE thread_id = ? AND deleted_at IS NULL LIMIT 1";
+  return tx.get(sql, threadId) !== undefined;
+}
+
+/** One comment as clients may see it, whether its thread is there or not. */
+export function readTaskComment(tx: SqliteExecutor, id: string): TaskComment | undefined {
+  const raw = tx.get(`SELECT ${COMMENT_COLUMNS} FROM task_comments WHERE id = ?`, id);
+  return raw && parseComment(raw);
 }
 
 /** Settles or opens a thread, and tells every replica. */
 export function writeThreadResolution(
-  ctx: Pick<WorkspaceMutationContext, "tx" | "emitChange">,
+  ctx: WorkspaceMutationContext,
   before: TaskCommentThread,
   resolution: TaskCommentThread["resolution"],
 ): TaskCommentThread {
@@ -175,12 +223,7 @@ export function writeThreadResolution(
     resolution?.conclusionId ?? null,
     thread.id,
   );
-  ctx.emitChange({
-    collection: TASK_COMMENT_THREADS_COLLECTION,
-    op: "upsert",
-    entityId: thread.id,
-    payload: thread,
-  });
+  emitThread(ctx, thread);
   return thread;
 }
 
