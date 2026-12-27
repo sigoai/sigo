@@ -57,31 +57,6 @@ fn complete_old_approval_cards(conn: &Connection, now_ms: i64) -> Result<(), Sto
         }
         replace_card_payload(conn, &card_id, &payload, now_ms)?;
     }
-    close_old_run_approvals(conn, now_ms)
-}
-
-/// An open guardrail card of a Run that an older version made can show the words of the agent instead
-/// of its command, and the command is not stored. Its terminal still shows it.
-fn close_old_run_approvals(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
-    let old: Vec<(String, String)> = {
-        let mut stmt = conn.prepare(
-            "SELECT id, payload_json FROM bot_decision_cards
-             WHERE kind = 'guardrail' AND status = 'pending'
-               AND json_extract(payload_json, '$.runId') IS NOT NULL
-               AND json_extract(payload_json, '$.fields') IS NULL
-               AND json_extract(payload_json, '$.fullTextRequired') IS NULL",
-        )?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect::<Result<_, _>>()?
-    };
-    for (card_id, payload_json) in old {
-        let mut payload: Value = serde_json::from_str(&payload_json).unwrap_or(Value::Null);
-        if !payload.is_object() {
-            continue;
-        }
-        mark_unreadable(&mut payload);
-        replace_card_payload(conn, &card_id, &payload, now_ms)?;
-    }
     Ok(())
 }
 

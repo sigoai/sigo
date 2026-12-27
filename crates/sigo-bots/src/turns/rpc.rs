@@ -761,14 +761,9 @@ impl TurnEngine {
     }
 }
 
-/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task. A
-/// question of an agent names the Run that waits for it.
+/// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
 fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
-    if card.kind != "question"
-        || card.payload.get("runId").is_some()
-        || card.payload.get("terminalRef").is_some()
-        || card.payload.get("taskId").is_none()
-    {
+    if card.kind != "question" || card.payload.get("taskId").is_none() {
         return None;
     }
     let text = answer.get("text").or_else(|| answer.get("label"))?;

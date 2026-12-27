@@ -410,11 +410,7 @@
         "requestId": "",
         "payloadCase": "syncShortcuts",
         "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}",
-        "globalKeystrokes": [
-          "cmd+k",
-          "cmd+w",
-          "cmd+1"
-        ]
+        "globalKeystrokes": ["cmd+k", "cmd+w", "cmd+1"]
       }
     },
     {
