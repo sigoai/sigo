@@ -23,7 +23,14 @@ import {
   type EffectiveShortcutBindings,
   type ShortcutId,
 } from "@sigo/keymap";
-import type { LayoutShellSnapshot, PaletteWebResultItemVm, PaletteQuery, PaletteScopeInput, PaletteCommandEntry, PaletteTabEntry } from "sigo-native";
+import type {
+  LayoutShellSnapshot,
+  PaletteWebResultItemVm,
+  PaletteQuery,
+  PaletteScopeInput,
+  PaletteCommandEntry,
+  PaletteTabEntry,
+} from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {

@@ -76,6 +76,10 @@ test("the native drop query returns a typed target only over another pane", () =
     y: 160,
     previous: null,
   };
-  expect(resolveStageDropZone(query)?.target).toEqual({ kind: "pane", paneId: "p2", zone: "center" });
+  expect(resolveStageDropZone(query)?.target).toEqual({
+    kind: "pane",
+    paneId: "p2",
+    zone: "center",
+  });
   expect(resolveStageDropZone({ ...query, x: 150 })).toBe(null);
 });

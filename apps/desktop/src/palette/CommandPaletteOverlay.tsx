@@ -1,4 +1,3 @@
-import { paletteQueryResultSchema } from "./palette-types.ts";
 import { type Accessor, cleanup, computed, effect, type KeyEvent, keymap, signal, View } from "nsh";
 import {
   type PaletteIndexSliceVm,
@@ -33,6 +32,7 @@ import {
   executePaletteItemAction,
   filterPaletteActions,
 } from "./palette-row-actions.ts";
+import { paletteQueryResultSchema } from "./palette-types.ts";
 import type {
   PaletteActionRowVm,
   PaletteQueryResultVm,

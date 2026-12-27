@@ -1,5 +1,5 @@
-import type { LayoutCommand } from "sigo-native";
 import { type Accessor, computed, effect, keymap, signal, Text, View } from "nsh";
+import type { LayoutCommand } from "sigo-native";
 import {
   type LayoutShellSnapshot,
   type SidebarSpacesSliceVm,

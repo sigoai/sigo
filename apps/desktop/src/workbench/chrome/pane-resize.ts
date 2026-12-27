@@ -1,5 +1,5 @@
-import type { LayoutCommand } from "sigo-native";
 import { type Accessor, computed, effect } from "nsh";
+import type { LayoutCommand } from "sigo-native";
 import { type LayoutShellSnapshot, SigoLayout } from "sigo-native";
 
 /** Below this width the title row of Resize mode shows the two keys without their words. */
