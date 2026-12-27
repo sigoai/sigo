@@ -113,6 +113,7 @@ test("the sidebar, the Files rail and a folded Computer stay as they were after 
           sidebarCollapsed: true,
           filesRailOpen: true,
           computerFolds: [{ environmentId, open: false }],
+          machineFolds: [],
         });
     });
     const chosen = await client.sidebarChrome();

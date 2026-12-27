@@ -156,9 +156,11 @@ mod tests {
 
     #[test]
     fn automation_keeps_flat_scratch_fields_and_empty_ids() {
-        let mut snapshot = ScratchSnapshot::default();
-        snapshot.phase = ScratchPhase::NeedsSpace;
-        snapshot.placement = ScratchPlacement::Placing;
+        let snapshot = ScratchSnapshot {
+            phase: ScratchPhase::NeedsSpace,
+            placement: ScratchPlacement::Placing,
+            ..ScratchSnapshot::default()
+        };
         let json = automation_snapshot(&snapshot);
         assert_eq!(json["needsSpace"], true);
         assert_eq!(json["openAsPaneBusy"], true);

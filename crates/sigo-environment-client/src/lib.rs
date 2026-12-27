@@ -106,7 +106,9 @@ pub use transport::local::{
     LocalUnixConnector, default_local_state_dir, resolve_local_socket_endpoint,
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
-pub use transport::rpc::{ActivityStream, EnvironmentStream, InboxDisplayStream};
+pub use transport::rpc::{
+    ActivityStream, EnvironmentStream, InboxDisplayStream, UpdateRequestStream,
+};
 pub use transport::{
     CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
@@ -118,7 +120,7 @@ pub use types::{
     EnvironmentClientOptions, EnvironmentConnectionSnapshot, EnvironmentDevicesInfo,
     EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome, LayoutSnapshot,
     LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget, RevokedDeviceInfo,
-    TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
+    TerminalStreamPriority, TransportTarget, UpdateStage, VersionMismatchInfo,
 };
 pub use window::{
     WindowDemand, WindowDemandWatcher, WindowForeground, WindowLifecycleState, WindowWorkGate,

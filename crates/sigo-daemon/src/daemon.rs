@@ -850,6 +850,7 @@ pub(crate) fn environment_dependencies(
         allow_remote_writes: peer.allow_remote_writes,
         agents: inbox.agents.clone(),
         activity: host.runtime.activity(),
+        updates: sigo_environment::ComputerUpdates::new(&host.state_dir),
     }
 }
 

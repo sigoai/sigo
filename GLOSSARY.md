@@ -325,6 +325,10 @@ _Avoid_: Continue watching
 A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)). Distinct from an **Agent command**, which a coding agent owns.
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
+**Computer filter**:
+The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+_Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
+
 **Command palette**:
 The single keyboard-first entry point that finds any Palette item and runs Commands on it, the same model on desktop, web, and mobile. User-facing copy names it `Search`.
 _Avoid_: Launcher, Go to, quick open, spotlight
@@ -588,8 +592,12 @@ A persistent digital teammate owned by one account, with a name, avatar, soul (`
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. A bot never opens side threads.
-_Avoid_: Thread, bot session, chat room
+The single, continuous conversation between a bot and its owner where requests, updates, collapsed activity, decision cards, and settings cards appear. The owner never chooses between threads; other people talk to the bot in **Outside conversations**.
+_Avoid_: Thread, bot session, chat room, home conversation (**Bot home** is the panel beside it)
+
+**Outside conversation**:
+A conversation between a bot and the people in one thread of a **Chat app**, separate from the **Bot conversation**. It is always treated as untrusted: it never sees bot memory, the bot acts on nothing said there and can only propose a Task that the owner starts, and it reads the owner's data only in an **Allowed group** set to `Can read`. The owner sees its transcript in **Bot home** and speaks in it from the chat app ([ADR-0105](./docs/adr/0105-outside-conversations.md), not implemented yet).
+_Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
 The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
@@ -699,5 +707,21 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-An authorized, credentialed instance of a connector stored inside an environment, granted to individual bots via a **connection grant** (`off`, `read`, or `write`). User-facing UI labels these **`Connected services`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connected services`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md)); the label becomes **`Connectors`** ([ADR-0110](./docs/adr/0110-connectors.md), not implemented yet).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
+
+**Chat app**:
+A messaging product a bot can be reached from: Telegram, Lark, or Slack. A chat app is where a bot is reached; a **Connector** is what a bot can use, and the two are separate. User-facing UI labels these **`Chat apps`** ([ADR-0109](./docs/adr/0109-chat-apps.md), not implemented yet).
+_Avoid_: Channel (a **Secure channel** is something else), connector, integration, messenger
+
+**Chat account**:
+A bot's own account on a **Chat app**, such as a Telegram bot, a Lark app, or a Slack app. Its owner creates it, its credentials stay on the bot's environment, it belongs to exactly one bot, and a bot has at most one per chat app.
+_Avoid_: Connection (a connector credential), shared bot, bot token (as the name of the account)
+
+**Direct chat**:
+The private chat between a **Chat account** and the one person paired with it as the bot's owner. What the owner writes there is the owner's message in the **Bot conversation**.
+_Avoid_: DM, private conversation, owner chat
+
+**Allowed group**:
+A group of a **Chat app** in which a bot's owner lets it answer, with an access level: `Answer only` (the default) or `Can read`. Each thread of an allowed group is its own **Outside conversation**.
+_Avoid_: Channel, member list, allowlist

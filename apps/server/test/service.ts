@@ -12,7 +12,7 @@ import { Miniflare, type MiniflareOptions, type WorkerOptions } from "miniflare"
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
 import { z } from "zod";
 
-import { applyMigrations } from "./d1.ts";
+import { applyMigrations, applyPendingMigrations } from "./d1.ts";
 
 const STARTUP_TIMEOUT_MS = 20_000;
 const SERVER = "sigo-server";
@@ -86,6 +86,8 @@ export interface ServiceOptions extends ServiceFaults {
   outbound?: (request: Request) => Response | Promise<Response>;
   /** Add or override API Worker bindings, e.g. to omit credentials for a sign-in provider. */
   bindings?: Record<string, string>;
+  /** Read the API and Relay bundles from `<bundleRoot>/<app>/index.js` instead of each app's `dist`. */
+  bundleRoot?: string;
   /** Persist D1, R2, and DO state here; required to support `restart()` with data preserved. */
   persistRoot?: string;
   /**
@@ -177,9 +179,12 @@ function builtWorkerOptions(
   app: "server" | "relay" | "explainer-public" | "self-host",
   name: string,
   bundle = "index.js",
+  bundleRoot?: string,
 ) {
   const config = fileURLToPath(new URL(`../../${app}/wrangler.jsonc`, import.meta.url).href);
-  const script = fileURLToPath(new URL(`../../${app}/dist/${bundle}`, import.meta.url).href);
+  const script = bundleRoot
+    ? join(bundleRoot, app, bundle)
+    : fileURLToPath(new URL(`../../${app}/dist/${bundle}`, import.meta.url).href);
   const { workerOptions } = unstable_getMiniflareWorkerOptions(config);
   return {
     ...workerOptions,
@@ -254,7 +259,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   function config(faults: ServiceFaults): MiniflareOptions {
     const relayFault = faults.relayCleanupUnavailable || faults.relayPublicationUnavailable;
     const server = {
-      ...builtWorkerOptions("server", SERVER, serverBundle(options)),
+      ...builtWorkerOptions("server", SERVER, serverBundle(options), options.bundleRoot),
       d1Databases,
       r2Buckets: {
         ...(!faults.explainerPublicContentUnavailable && {
@@ -295,7 +300,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         ],
       };
     }
-    const relayBundle = builtWorkerOptions("relay", RELAY);
+    const relayBundle = builtWorkerOptions("relay", RELAY, undefined, options.bundleRoot);
     const relay = {
       ...relayBundle,
       ...((options.rejectStandbyRegistration ||
@@ -419,17 +424,18 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     return AbortSignal.any([lifetime.signal, AbortSignal.timeout(startupTimeout)]);
   }
 
-  async function startWorker(migrate = false) {
+  async function startWorker() {
     const signal = startupSignal();
     signal.throwIfAborted();
     const replacement = new Miniflare(config(faults));
     worker = replacement;
     try {
       await waitForWorkerOrigin(replacement, signal);
-      if (migrate) {
-        const database = await untilAborted(replacement.getD1Database("DB"), signal);
-        await untilAborted(applyMigrations(database), signal);
-      }
+      const database = await untilAborted(replacement.getD1Database("DB"), signal);
+      await untilAborted(
+        options.persistRoot ? applyPendingMigrations(database) : applyMigrations(database),
+        signal,
+      );
       signal.throwIfAborted();
     } catch (error) {
       await releaseWorker();
@@ -459,7 +465,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     });
   }
 
-  await startWorker(true);
+  await startWorker();
   return {
     origin,
     relayOrigin,

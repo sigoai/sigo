@@ -1,6 +1,6 @@
 use super::{
-    BTreeMap, ComputerGroupSlice, ComputerInboxSource, CoreId, EnvironmentId, Feature,
-    InboxProjectionOptions, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
+    BTreeMap, ComputerFilter, ComputerGroupSlice, ComputerInboxSource, CoreId, EnvironmentId,
+    Feature, InboxProjectionOptions, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
     PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice, PaneId, ProjectionState,
     SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, TabBarSlice, TerminalId,
     WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
@@ -139,6 +139,7 @@ fn project_computers(state: &ProjectionState, ordered_all_ids: &[EnvironmentId])
             .as_ref()
             .map(|active| active.scene.core_id.clone()),
         active_space_id: state.active_space_id.clone(),
+        shown_environment_id: shown_environment_id(state),
         computers: computer_groups,
     };
 
@@ -148,6 +149,26 @@ fn project_computers(state: &ProjectionState, ordered_all_ids: &[EnvironmentId])
         palette_computers,
         palette_spaces,
         palette_terminals,
+    }
+}
+
+/// The one Computer the sidebar lists, or `None` for all of them. A chosen Computer that is not in
+/// the account (any more, or yet) gives way to this one; the choice itself stays.
+fn shown_environment_id(state: &ProjectionState) -> Option<EnvironmentId> {
+    if !state.signed_in || state.computers.len() < 2 {
+        return None;
+    }
+    let this = || {
+        state
+            .computers
+            .iter()
+            .find(|(_, record)| record.meta.is_self)
+            .map(|(id, _)| id.clone())
+    };
+    match &state.computer_filter {
+        ComputerFilter::All => None,
+        ComputerFilter::Computer(id) if state.computers.contains_key(id) => Some(id.clone()),
+        ComputerFilter::This | ComputerFilter::Computer(_) => this(),
     }
 }
 

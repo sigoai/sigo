@@ -71,3 +71,9 @@ export {
   issueAddDeviceCode,
   listOwnerDevices,
 } from "./client/owner-access.ts";
+
+export {
+  followComputerUpdate,
+  requestComputerUpdate,
+  type ComputerUpdateProgress,
+} from "./client/computer-update.ts";

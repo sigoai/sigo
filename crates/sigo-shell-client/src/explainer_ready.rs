@@ -582,6 +582,6 @@ mod tests {
         let fixture = Fixture::new(None);
         fixture.mount("term-1", "pane-1");
         fixture.publish("term-1", "../../settings", "Bad");
-        assert!(fixture.cards().is_empty());
+        assert_eq!(fixture.cards().len(), 0);
     }
 }

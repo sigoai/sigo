@@ -1,5 +1,5 @@
-//! What the person chose for the frame around the panes: the sidebar, the Files rail, the folded
-//! Computers and the hidden Bots (SIGO-1212).
+//! What the person chose for the frame around the panes: the sidebar, the Files rail, the Computers
+//! it lists, what is folded in it and the hidden Bots (SIGO-1212, Decision 0212).
 //!
 //! [`SidebarChromeController`] is the only owner. TSX reads its snapshot and sends intents, and the
 //! choices stay on this device. A window that is too narrow hides the sidebar without telling this
@@ -10,20 +10,30 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{BotId, CoreId, EnvironmentId};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use sigo_platform::worker::OwnedWorker;
 
-const SIDEBAR_CHROME_FILE: &str = "desktop-sidebar-chrome.json";
-const SIDEBAR_CHROME_VERSION: u32 = 1;
+use crate::slices::ComputerFilter;
 
-/// What the person did to a Computer row. No record means that the sidebar decides.
+const SIDEBAR_CHROME_FILE: &str = "desktop-sidebar-chrome.json";
+const SIDEBAR_CHROME_VERSION: u32 = 2;
+
+/// What the person did to the row of a Computer or a Remote machine. No record means that the
+/// sidebar decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum ComputerFold {
+pub enum Fold {
     Open,
     Closed,
+}
+
+impl Fold {
+    #[must_use]
+    pub const fn from_open(open: bool) -> Self {
+        if open { Self::Open } else { Self::Closed }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,22 +41,55 @@ pub enum ComputerFold {
 pub struct SidebarChrome {
     pub sidebar_collapsed: bool,
     pub files_rail_open: bool,
+    pub computer_filter: ComputerFilter,
     /// By Environment ID.
-    pub computers: BTreeMap<EnvironmentId, ComputerFold>,
+    pub computers: BTreeMap<EnvironmentId, Fold>,
+    /// By Environment ID, then by the core ID of the Remote machine there.
+    pub machines: BTreeMap<EnvironmentId, BTreeMap<CoreId, Fold>>,
     pub hidden_bot_ids: BTreeSet<BotId>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct StoredSidebarChrome {
+#[derive(Serialize)]
+struct StoredSidebarChrome<'a> {
     version: u32,
     #[serde(flatten)]
-    chrome: SidebarChrome,
+    chrome: &'a SidebarChrome,
+}
+
+#[derive(Deserialize)]
+struct StoredVersion {
+    version: u32,
+}
+
+/// Version 1 had no filter, and Remote machines did not fold.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SidebarChromeV1 {
+    sidebar_collapsed: bool,
+    files_rail_open: bool,
+    computers: BTreeMap<EnvironmentId, Fold>,
+    hidden_bot_ids: BTreeSet<BotId>,
+}
+
+impl From<SidebarChromeV1> for SidebarChrome {
+    fn from(v1: SidebarChromeV1) -> Self {
+        Self {
+            sidebar_collapsed: v1.sidebar_collapsed,
+            files_rail_open: v1.files_rail_open,
+            computers: v1.computers,
+            hidden_bot_ids: v1.hidden_bot_ids,
+            ..Self::default()
+        }
+    }
 }
 
 enum Change {
     ToggleSidebar,
     FilesRail(bool),
-    Fold(EnvironmentId, ComputerFold),
+    Fold(EnvironmentId, Fold),
+    FoldMachine(EnvironmentId, CoreId, Fold),
+    Show(ComputerFilter, EnvironmentId),
+    ShowAll,
     Hide(BotId),
     ShowHidden,
 }
@@ -59,6 +102,16 @@ impl Change {
             Self::Fold(id, fold) => {
                 chrome.computers.insert(id, fold);
             }
+            Self::FoldMachine(id, machine, fold) => {
+                chrome.machines.entry(id).or_default().insert(machine, fold);
+            }
+            Self::Show(filter, id) => {
+                chrome.computer_filter = filter;
+                if chrome.computers.get(&id) == Some(&Fold::Closed) {
+                    chrome.computers.remove(&id);
+                }
+            }
+            Self::ShowAll => chrome.computer_filter = ComputerFilter::All,
             Self::Hide(id) => {
                 chrome.hidden_bot_ids.insert(id);
             }
@@ -123,9 +176,33 @@ impl SidebarChromeController {
         self.change(Change::FilesRail(open)).await;
     }
 
-    pub async fn set_computer_fold(&self, environment_id: &EnvironmentId, fold: ComputerFold) {
+    pub async fn set_computer_fold(&self, environment_id: &EnvironmentId, fold: Fold) {
         self.change(Change::Fold(environment_id.clone(), fold))
             .await;
+    }
+
+    pub async fn set_machine_fold(
+        &self,
+        environment_id: &EnvironmentId,
+        machine_id: &CoreId,
+        fold: Fold,
+    ) {
+        self.change(Change::FoldMachine(
+            environment_id.clone(),
+            machine_id.clone(),
+            fold,
+        ))
+        .await;
+    }
+
+    /// Lists one Computer, `environment_id`, which is not left folded: nothing else is there to see.
+    pub async fn show_computer(&self, filter: ComputerFilter, environment_id: &EnvironmentId) {
+        self.change(Change::Show(filter, environment_id.clone()))
+            .await;
+    }
+
+    pub async fn show_all_computers(&self) {
+        self.change(Change::ShowAll).await;
     }
 
     pub async fn hide_bot(&self, bot_id: &BotId) {
@@ -146,14 +223,20 @@ impl SidebarChromeController {
 
 fn load(path: &Path) -> Option<SidebarChrome> {
     let raw = std::fs::read_to_string(path).ok()?;
-    let stored: StoredSidebarChrome = serde_json::from_str(&raw).ok()?;
-    (stored.version == SIDEBAR_CHROME_VERSION).then_some(stored.chrome)
+    let StoredVersion { version } = serde_json::from_str(&raw).ok()?;
+    match version {
+        1 => serde_json::from_str::<SidebarChromeV1>(&raw)
+            .ok()
+            .map(Into::into),
+        SIDEBAR_CHROME_VERSION => serde_json::from_str(&raw).ok(),
+        _ => None,
+    }
 }
 
 fn save(path: &Path, chrome: &SidebarChrome) -> std::io::Result<()> {
     let content = serde_json::to_string(&StoredSidebarChrome {
         version: SIDEBAR_CHROME_VERSION,
-        chrome: chrome.clone(),
+        chrome,
     })?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -199,16 +282,61 @@ mod tests {
 
     const V1: &str = r#"{"version":1,"sidebarCollapsed":true,"filesRailOpen":true,"computers":{"env-a":"closed","env-b":"open"},"hiddenBotIds":["bot-1"]}"#;
 
+    const V2: &str = r#"{"version":2,"sidebarCollapsed":false,"filesRailOpen":false,"computerFilter":{"computer":"env-b"},"computers":{},"machines":{"env-a":{"box":"open"}},"hiddenBotIds":[]}"#;
+
     #[test]
-    fn a_v1_file_is_restored() {
+    fn a_v2_file_is_restored() {
+        let chrome = TempDir::new().loaded_from(V2);
+        assert_eq!(
+            chrome.computer_filter,
+            ComputerFilter::Computer("env-b".parse().unwrap())
+        );
+        assert_eq!(
+            chrome.machines,
+            BTreeMap::from([(
+                "env-a".parse().unwrap(),
+                BTreeMap::from([("box".parse().unwrap(), Fold::Open)])
+            )])
+        );
+        for (stored, filter) in [
+            ("\"this\"", ComputerFilter::This),
+            ("\"all\"", ComputerFilter::All),
+        ] {
+            let file = V2.replace(r#"{"computer":"env-b"}"#, stored);
+            assert_eq!(TempDir::new().loaded_from(&file).computer_filter, filter);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_computer_that_is_shown_alone_is_not_left_folded() {
+        let mut dir = TempDir::new();
+        let controller = dir.controller();
+        let (a, b) = ("env-a".parse().unwrap(), "env-b".parse().unwrap());
+        controller.set_computer_fold(&a, Fold::Closed).await;
+        controller.set_computer_fold(&b, Fold::Closed).await;
+        controller
+            .show_computer(ComputerFilter::Computer(b.clone()), &b)
+            .await;
+        assert_eq!(
+            controller.chrome().computers,
+            BTreeMap::from([(a, Fold::Closed)])
+        );
+        controller.show_all_computers().await;
+        assert_eq!(controller.chrome().computer_filter, ComputerFilter::All);
+    }
+
+    #[test]
+    fn a_v1_file_keeps_its_choices_and_lists_this_computer() {
         let chrome = TempDir::new().loaded_from(V1);
         assert!(chrome.sidebar_collapsed);
         assert!(chrome.files_rail_open);
+        assert_eq!(chrome.computer_filter, ComputerFilter::This);
+        assert!(chrome.machines.is_empty());
         assert_eq!(
             chrome.computers,
             BTreeMap::from([
-                ("env-a".parse().unwrap(), ComputerFold::Closed),
-                ("env-b".parse().unwrap(), ComputerFold::Open),
+                ("env-a".parse().unwrap(), Fold::Closed),
+                ("env-b".parse().unwrap(), Fold::Open),
             ])
         );
         assert_eq!(
@@ -229,7 +357,9 @@ mod tests {
             "{\"version\":1,",
             r#"{"sidebarCollapsed":true}"#,
             &V1.replace("closed", "half"),
+            // A file of version 2 names its filter.
             &V1.replace("\"version\":1", "\"version\":2"),
+            &V2.replace("\"version\":2", "\"version\":3"),
         ] {
             assert_eq!(
                 dir.loaded_from(unusable),
@@ -246,7 +376,21 @@ mod tests {
         controller.toggle_sidebar().await;
         controller.set_files_rail_open(true).await;
         controller
-            .set_computer_fold(&"env-a".parse().unwrap(), ComputerFold::Closed)
+            .set_computer_fold(&"env-a".parse().unwrap(), Fold::Closed)
+            .await;
+        controller
+            .set_machine_fold(
+                &"env-a".parse().unwrap(),
+                &"box".parse().unwrap(),
+                Fold::Open,
+            )
+            .await;
+        let shown = "env-b".parse().unwrap();
+        controller
+            .show_computer(
+                ComputerFilter::Computer(EnvironmentId::clone(&shown)),
+                &shown,
+            )
             .await;
         controller.hide_bot(&"bot-1".parse().unwrap()).await;
         controller.hide_bot(&"bot-2".parse().unwrap()).await;
@@ -254,7 +398,9 @@ mod tests {
         let restarted = dir.controller();
         let chrome = restarted.chrome();
         assert!(chrome.sidebar_collapsed && chrome.files_rail_open);
-        assert_eq!(chrome.computers.get("env-a"), Some(&ComputerFold::Closed));
+        assert_eq!(chrome.computers.get("env-a"), Some(&Fold::Closed));
+        assert_eq!(chrome.machines["env-a"]["box"], Fold::Open);
+        assert_eq!(chrome.computer_filter, ComputerFilter::Computer(shown));
         assert_eq!(chrome.hidden_bot_ids.len(), 2);
         #[cfg(unix)]
         {

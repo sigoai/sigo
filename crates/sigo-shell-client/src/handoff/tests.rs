@@ -84,7 +84,7 @@ struct Fixture {
     controller: HandoffController,
     demand: WindowDemand,
     environment: watch::Sender<Option<EnvironmentClient>>,
-    _core: watch::Sender<Option<ConnectedCoreHandle>>,
+    core: watch::Sender<Option<ConnectedCoreHandle>>,
     layout: watch::Sender<Option<HandoffTarget>>,
     signals: Signals,
     task: tokio::task::JoinHandle<()>,
@@ -106,14 +106,14 @@ impl Fixture {
         let demand = WindowDemand::new(false);
         let (signals, presence) = Signals::new(PresenceSample::Active);
         let (layout, focus) = watch::channel::<Option<HandoffTarget>>(None);
-        let (_core, core) = watch::channel(None);
+        let (core, core_changes) = watch::channel(None);
         let shutdown = CancellationToken::new();
         let (controller, actor) = HandoffController::start(
             HandoffSources {
                 environment: host,
                 window: demand.clone(),
                 layout: focus,
-                core,
+                core: core_changes,
                 project: |target, _| target.clone(),
                 presence,
             },
@@ -124,13 +124,13 @@ impl Fixture {
             controller,
             demand,
             environment,
-            _core,
+            core,
             layout,
             signals,
+            task,
             daemon,
             reports,
             shutdown,
-            task,
         };
         assert_eq!(fixture.next_report().await, Report::Focus(None));
         assert_eq!(fixture.next_report().await, Report::Presence(false));
@@ -140,6 +140,7 @@ impl Fixture {
     async fn stop(self) {
         self.shutdown.cancel();
         self.task.await.unwrap();
+        drop(self.core);
     }
 
     async fn next_report(&mut self) -> Report {

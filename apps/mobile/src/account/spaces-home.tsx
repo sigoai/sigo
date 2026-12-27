@@ -18,10 +18,10 @@ import { Callout, PullRefreshControl, SkeletonList } from "../ui/index.ts";
 import { ApprovalRequests, WaitingForApproval } from "./approval-views.tsx";
 import { DirectoryNote, DirectoryShape } from "./computer-directory-note.tsx";
 import { ComputerRefused } from "./computer-refused.tsx";
-import { ComputerUpdateCallout } from "./computer-screen.tsx";
 import { ComputerSectionHeader } from "./computer-section-header.tsx";
 import { computerStatus } from "./computer-status.ts";
 import { ComputerTreeSection } from "./computer-tree-section.tsx";
+import { ComputerUpdateCallout } from "./computer-update-callout.tsx";
 import { NoComputerGuide } from "./no-computer-guide.tsx";
 import { OfflineComputerSection } from "./offline-computer.tsx";
 import { type SpacePageTarget } from "./space-target.ts";
@@ -343,7 +343,8 @@ function ComputerSection({
       )}
       {state.kind === "update-required" && (
         <ComputerUpdateCallout
-          action={state.action}
+          environment={connection}
+          update={state.update}
           testID={`computer-update-required-${computer.id}`}
         />
       )}

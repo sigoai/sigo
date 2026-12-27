@@ -55,6 +55,7 @@ const computerRows = (computer: ComputerGroupSliceVm) =>
     computerMenu({ kind: "computer", computer }, recordingActions().actions, {
       serviceOrigin: "https://sigo.test",
       nowMs: NOW_MS,
+      shownAlone: null,
     }),
   );
 const spaceTarget = (space: SidebarSpaceSliceVm, computer: ComputerGroupSliceVm) => ({
@@ -128,7 +129,7 @@ test("a computer that cannot work with this version says which side to update", 
         },
       },
       actions,
-      { serviceOrigin: "", nowMs: NOW_MS },
+      { serviceOrigin: "", nowMs: NOW_MS, shownAlone: null },
     );
   expect(rows(menuOf("update_computer"))).toEqual([
     "Try again",
@@ -500,4 +501,21 @@ test("a picked icon wins over the one of the turn", () => {
     color: "label-violet",
     shape: "bottom-left",
   });
+});
+
+test("a computer is shown alone from its menu, and so are all of them again", () => {
+  const { calls, actions } = recordingActions();
+  const filterRow = (shownAlone: boolean | null, computer = other) =>
+    computerMenu({ kind: "computer", computer }, actions, {
+      serviceOrigin: "",
+      nowMs: NOW_MS,
+      shownAlone,
+    }).flatMap((item) => (item && "id" in item && item.id === "computer-filter" ? [item] : []))[0];
+  expect(filterRow(null)).toBe(undefined);
+  expect(filterRow(false, { ...other, isSelf: true })?.label).toBe("Show only this computer");
+  expect(filterRow(false)?.label).toBe(`Show only ${other.name}`);
+  expect(filterRow(true)?.label).toBe("Show all computers");
+  filterRow(false)?.onSelect?.();
+  filterRow(true)?.onSelect?.();
+  expect(calls).toEqual([["showComputer", other.environmentId], ["showAllComputers"]]);
 });

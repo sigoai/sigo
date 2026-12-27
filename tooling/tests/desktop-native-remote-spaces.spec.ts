@@ -13,6 +13,7 @@ import { hc, readSpaces, space, writeSpaces } from "./worktree-entry-fixture.ts"
 // (SIGO-1214, Decision 0168). The machine is an isolated second core on the same Mac.
 
 const coreIdentitySchema = z.object({ core: z.object({ id: z.string() }) });
+const visibleIdsSchema = z.object({ ids: z.array(z.string()) });
 
 test("local Spaces stay listed while a Remote machine is open, and a click returns to them @desktop-native", async () => {
   test.skip(
@@ -70,6 +71,19 @@ test("local Spaces stay listed while a Remote machine is open, and a click retur
     const remoteRow = `sidebar-row-space:${environmentId}:${machineCore}:sp-m`;
     /** `Offline` at the end of the row of the machine, which itself is always there. */
     const machineState = `sidebar-extra-machine:${environmentId}:${machineCore}`;
+
+    await test.step("a Remote machine waits folded, and opens with a click", async () => {
+      const machineRow = `sidebar-row-machine:${environmentId}:${machineCore}`;
+      await expect(() => expectViewVisible(client, machineRow)).toPass({ timeout: 20_000 });
+      const { ids } = visibleIdsSchema.parse(await client.call("test.ui.visibleIds"));
+      expect(ids).not.toContain(remoteRow);
+      await clickView(client, machineRow);
+      await expect(() => expectViewVisible(client, remoteRow)).toPass();
+      expect(await frontTarget()).toEqual({ core: frontCore, activeSpaceId: "sp-1" });
+      expect((await client.sidebarChrome()).machineFolds).toEqual([
+        { environmentId, machineId: machineCore, open: true },
+      ]);
+    });
 
     await test.step("open the Space of the Remote machine, then the local one", async () => {
       await clickView(client, remoteRow);

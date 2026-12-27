@@ -6,6 +6,7 @@ import { createRoot } from "test-renderer";
 import { expect, it, vi } from "vitest";
 
 const applyLayoutEdit = vi.hoisted(() => vi.fn());
+vi.mock("./computer-update-callout.tsx", () => ({ ComputerUpdateCallout: "Update" }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: "View",
@@ -28,7 +29,7 @@ vi.mock("../page-header/page-header-slot.tsx", () => ({ PageHeaderDeclaration: "
 vi.mock("../page-header/use-page-scrolled.ts", () => ({
   usePageScrolled: () => ({ scrolled: false, scrollProps: {} }),
 }));
-vi.mock("./computer-screen.tsx", () => ({ ComputerUpdateCallout: "Update", refusalMessages: {} }));
+vi.mock("./computer-screen.tsx", () => ({ refusalMessages: {} }));
 vi.mock("./space-detail.tsx", () => ({
   SpaceDetail: "SpaceDetail",
   spaceDetailPageHeader: (header: object) => header,

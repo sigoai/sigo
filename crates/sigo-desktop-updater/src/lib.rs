@@ -8,8 +8,10 @@
 
 mod actor;
 mod checks;
+mod device;
 mod feed;
 mod machine;
+mod remote_update;
 use feed::{
     build_anonymous_http_client, fetch_minimum_version, fetch_signed_nsh_manifest, parse_feed_url,
     resolve_relative_url,
@@ -38,7 +40,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use url::Url;
 
-use sigo_environment_client::PowerEventStream;
+use sigo_environment_client::{EnvironmentClient, PowerEventStream};
 mod install;
 use crate::updater_schedule::{STARTUP_CHECK_DELAY, Unattended, UpdateWork};
 use actor::{Actor, Command, ReplyAt, Request};
@@ -505,14 +507,21 @@ impl UpdaterStore {
         self.status.borrow().ready
     }
 
-    /// Starts the scheduled checks and the installs nobody has to ask for. Does nothing when
-    /// updates are disabled or this build has no key to verify them with.
+    /// Runs the updates that other devices ask for through `environments`, the scheduled checks and
+    /// the installs nobody has to ask for. Nothing is scheduled when updates are disabled or this
+    /// build has no key to verify them with.
     pub fn start_background(
         &self,
         runtime: &impl UpdateTasks,
         power: PowerEventStream,
         attendance: Attendance,
+        environments: watch::Receiver<Option<EnvironmentClient>>,
     ) {
+        let attendance = Arc::new(attendance);
+        let seen = Arc::clone(&attendance);
+        remote_update::follow_requests(runtime, environments, self.clone(), move || {
+            (seen.open_windows)() > 0
+        });
         let Some(task) = self.background_task(power, attendance, startup_check_delay()) else {
             return;
         };
@@ -525,13 +534,13 @@ impl UpdaterStore {
     fn background_task(
         &self,
         power: PowerEventStream,
-        attendance: Attendance,
+        attendance: Arc<Attendance>,
         startup_delay: Duration,
     ) -> Option<impl Future<Output = ()> + Send + use<>> {
         self.can_check.then(|| {
             let work = BackgroundUpdates {
                 store: self.clone(),
-                attendance: Arc::new(attendance),
+                attendance,
             };
             async move {
                 let attendance = Arc::clone(&work.attendance);

@@ -6,8 +6,7 @@ mod navigation;
 mod platform;
 pub(crate) use navigation::dispatch_desktop_layout_intent;
 
-use crate::live_preview::controller::LivePreviewController;
-use crate::live_preview::port::DesktopPreviewPort;
+use crate::live_preview::{controller::LivePreviewController, port::DesktopPreviewPort};
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
     ExplainerReadyController, FilesController, HandoffController, InboxController,
@@ -167,6 +166,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         &runtime,
         power_events.subscribe(),
         desktop_attendance(&workbench, &shortcuts, &live_previews),
+        workbench.subscribe_environment(),
     );
     let handoff = HandoffController::start(
         &runtime,
@@ -214,7 +214,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         }));
     }
 
-    let root = CompositionRoot {
+    let root = Arc::new(CompositionRoot {
         add_phone: add_phone::start(account.clone(), workbench.clone(), &runtime.spawner()),
         runtime,
         store,
@@ -236,8 +236,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         projection,
         files,
         snapshots,
-    };
-    let root = Arc::new(root);
+    });
     #[cfg(target_os = "macos")]
     platform::install(&root);
     #[cfg(feature = "automation")]

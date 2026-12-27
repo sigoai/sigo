@@ -70,9 +70,6 @@ const trayHeld = signal(computerSnapshot().windowOpen);
 setTimeout(() => trayHeld.set(false), 250);
 const theme = computed(() => (windowChrome().theme === "light" ? "light" : "dark"));
 const confirmationWindow = signal("main");
-// The Settings request after which the main window came forward. A new request, or using Settings
-// again, puts the main window behind it. Going to another app changes nothing.
-const mainInFrontSince = signal(-1);
 
 Application.setQuitMode("platform");
 function reportWindowDemand(open: boolean) {
@@ -151,7 +148,6 @@ mount(() => (
       }}
       onFocusChange={({ focused }) => {
         mainWindowFocused.set(focused);
-        if (focused) mainInFrontSince.set(shortcuts().settingsRequest);
       }}
       onModeChange={(event) => {
         // Never mutate `closable` during full-screen transitions (workaround for longbridge/nsh#6743).
@@ -162,14 +158,7 @@ mount(() => (
     >
       {() => (
         <>
-          <OutOfFocus
-            active={() =>
-              dialogOverMain() ||
-              webSurface().dialog ||
-              (shortcuts().dialogs.settingsOpen &&
-                shortcuts().settingsRequest !== mainInFrontSince())
-            }
-          >
+          <OutOfFocus active={() => dialogOverMain() || webSurface().dialog}>
             <DesktopShell
               snapshot={snapshot}
               windowChrome={windowChrome}
@@ -215,7 +204,6 @@ mount(() => (
       webSurface={webSurface}
       windowChrome={windowChrome}
       confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
-      onFront={() => mainInFrontSince.set(-1)}
     />
     <LivePreviewWindows previews={livePreviews} onOpenMainWindow={openMainWindow} />
   </>

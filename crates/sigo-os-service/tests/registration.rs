@@ -14,6 +14,10 @@ fn temp_dir(prefix: &str) -> PathBuf {
     path
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registration lock port can fail"
+)]
 fn lock(path: &Path) -> Result<Box<dyn Send>, sigo_types::RegistrationLockError> {
     assert!(path.ends_with(".sigo-host/daemon-registration.lock"));
     Ok(Box::new(()))

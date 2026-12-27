@@ -118,7 +118,7 @@ fn function_limit_rejects_all_exemptions() {
         FILE,
         "fn work() {\n    first();\n    second();\n    third();\n}\n",
     );
-    assert!(violations(&fixture).is_empty());
+    assert_eq!(violations(&fixture), Vec::<String>::new());
 }
 
 #[test]
