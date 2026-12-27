@@ -439,6 +439,25 @@ test("what is left after Accept goes on as a Task or is discarded", async () => 
   ]);
 });
 
+test("changes that came after the press are not discarded, and the new card says so", async () => {
+  const kept = { attemptId: "a1", directory: "/tmp/w", reason: "", changes: captured.value };
+  const seen = { ...accepted, keptWorktrees: [{ ...kept, discardToken: "seen" }] };
+  const newer = { ...accepted, keptWorktrees: [{ ...kept, discardToken: "newer" }] };
+  const computer = showCards(seen);
+  await screen.findByRole("region", { name: "Changes after r1" });
+  press("Discard changes\u2026");
+  computer.onDecision(
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.VERSION_CONFLICT, ""),
+    newer,
+  );
+  press("Discard changes");
+  await screen.findByRole("button", { name: "Discard changes\u2026" });
+  expect(
+    screen.getByText("Not sent. Something changed meanwhile. Look at it again."),
+  ).toBeVisible();
+  expect(computer.sent).toMatchObject([{ discardToken: "seen" }]);
+});
+
 test("an accepted result on no branch says in which folder it is, also after a reload", async () => {
   const writeText = vi.fn(async () => undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -532,6 +551,24 @@ test("several questions of an agent are asked one by one and answered together",
       operationId: "click1",
     },
   ]);
+});
+
+test("own words stay until they were carried out, also when going back", async () => {
+  const [first] = question.questions;
+  const words = { ...asking, agentRequests: [{ ...question, questions: [first, first] }] };
+  const computer = showCards(words);
+  await asked("Which color?");
+  press("Answer in your own words\u2026");
+  write("Your answer", "Green");
+  press("Next");
+  press("Answer in your own words\u2026");
+  write("Your answer", "Teal");
+  computer.onDecision(new Error("connection lost"), words);
+  press("Send");
+  await screen.findByText("Not sent. Studio did not reply.");
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Teal");
+  press("Question 2 of 2. Back to question 1");
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("Green");
 });
 
 test("a question that is gone without an answer here takes no more answers", async () => {

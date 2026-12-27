@@ -84,6 +84,8 @@ export interface ComputerOfflineView {
   readonly computer: TaskComputerView;
   /** How old what is shown is, such as `4 minutes`. */
   readonly readAgo: string;
+  /** An answer was on its way when the computer went offline. */
+  readonly notSent?: boolean;
 }
 
 export type ReviewAnswer =
@@ -147,7 +149,7 @@ export function verdictBasis(item: ChecklistItemView): string {
   if (item.reason) return item.reason;
   return item.inPreview
     ? "No check covers this. Try it in the preview."
-    : "No check covers this. Try it yourself, or ask for proof.";
+    : "No check covers this. Try it yourself, or request changes.";
 }
 
 /** A list of up to this many items is shown whole. */
@@ -254,12 +256,12 @@ export const COPY_RESULT_PLACE = { branch: "Copy name", path: "Copy path" } as c
 
 /** The block of a card whose computer cannot be reached. `answer` is what waits, such as `accept it`. */
 export function offlineNotice(
-  { computer, readAgo }: ComputerOfflineView,
+  { computer, notSent, readAgo }: ComputerOfflineView,
   answer: string,
 ): { readonly title: string; readonly text: string } {
   return {
     title: "Computer offline",
-    text: `${computerSubject(computer)} keeps this Task. You can ${answer} when the computer is back. What you see is from ${readAgo} ago.`,
+    text: `${notSent ? "Your answer was not sent. " : ""}${computerSubject(computer)} keeps this Task. You can ${answer} when the computer is back. What you see is from ${readAgo} ago.`,
   };
 }
 

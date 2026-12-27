@@ -79,7 +79,7 @@ describe("the checklist of a review", () => {
 
   test("an item without a check says what the person can do", () => {
     expect(verdictBasis(open("a"))).toBe(
-      "No check covers this. Try it yourself, or ask for proof.",
+      "No check covers this. Try it yourself, or request changes.",
     );
     expect(verdictBasis(met("a"))).toBe("14 passed");
   });

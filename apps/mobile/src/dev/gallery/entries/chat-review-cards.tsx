@@ -119,6 +119,7 @@ const ANSWERS: readonly (readonly [string, ReviewStateView])[] = [
   ["sending", { state: "open", delivery: { state: "sending", answer: "accept" } }],
   ["notSent", { state: "open", delivery: { state: "not_sent", reason: NO_REPLY } }],
   ["offline", OFFLINE],
+  ["offlineNotSent", { ...OFFLINE, notSent: true }],
   ["superseded", { state: "superseded", by: 2, onScreen: true, when: "now" }],
   ["resolved", { state: "accepted", when: "2m" }],
   ["changesRequested", { state: "changes_requested", when: "2m" }],

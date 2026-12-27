@@ -4,10 +4,11 @@ import {
   useOneLocalTask,
   type LocalTaskAnswer,
   type LocalTaskCard as LocalTaskCardModel,
+  type LocalTaskCards,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { AppState, Keyboard, Pressable, Text, View } from "react-native";
 
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { LocalTaskCard, LocalTaskChangesPage } from "../bots/local-task-card.tsx";
@@ -66,7 +67,10 @@ export function InboxLocalTasks({
   if (inFront && (!front || keyOf(inFront) !== keyOf(front))) setFront(inFront);
   if (!inFront && answered.length === 0) return null;
   const rows = deck.filter((item) => !inFront || keyOf(item) !== keyOf(inFront));
-  const last = answered.at(-1);
+  // As the list has them now: their computer may have gone offline since the press.
+  const held = answered.map(
+    (item) => waiting.find((other) => keyOf(other) === keyOf(item)) ?? item,
+  );
 
   function without(item: WaitingLocalTask) {
     setAnswered((items) => items.filter((other) => keyOf(other) !== keyOf(item)));
@@ -74,14 +78,14 @@ export function InboxLocalTasks({
 
   return (
     <View testID="inbox-local-tasks" className="gap-3 px-4 pt-3">
-      {[...answered, ...(inFront ? [inFront] : [])].map((item) => (
+      {[...held, ...(inFront ? [inFront] : [])].map((item) => (
         <DeckCard
           key={keyOf(item)}
           service={service}
           item={item}
           now={now}
           held={away.has(keyOf(item))}
-          canUndo={item === last}
+          canUndo={item === held.at(-1)}
           onHold={() => setAnswered((items) => [...items, item])}
           onReturn={() => {
             without(item);
@@ -89,6 +93,8 @@ export function InboxLocalTasks({
           }}
           onSettled={() => {
             without(item);
+            // The list may still name it for a moment.
+            setLater((keys) => [...keys.filter((key) => key !== keyOf(item)), keyOf(item)]);
             setFront((shown) => (shown && keyOf(shown) === keyOf(item) ? undefined : shown));
           }}
           onLater={() => {
@@ -179,33 +185,42 @@ function DeckCard({
     computer,
     now,
   });
-  const { card, done, answer, showNewer } = useOneLocalTask(tasks, taskId);
+  const { card, done, notSent, dismiss, answer, showNewer } = useOneLocalTask(tasks, taskId);
   const [changes, setChanges] = useState<ReviewChangesRef>();
-  const [waitingAnswer, setWaitingAnswer] = useState<LocalTaskAnswer>();
+  /** With the card as it was at the press: another question may stand there when it is sent. */
+  const [waitingAnswer, setWaitingAnswer] = useState<{
+    readonly card: LocalTaskCardModel;
+    readonly answer: LocalTaskAnswer;
+  }>();
   const unsent = useRef<() => void>(undefined);
 
-  function send(value: LocalTaskAnswer) {
-    setWaitingAnswer(undefined);
-    answer(value);
-  }
   const sendHeld = useEffectEvent(() => {
-    if (waitingAnswer) send(waitingAnswer);
+    if (!waitingAnswer) return;
+    setWaitingAnswer(undefined);
+    answer(waitingAnswer.card, waitingAnswer.answer);
   });
   useEffect(() => {
-    unsent.current = waitingAnswer && (() => answer(waitingAnswer));
+    unsent.current = waitingAnswer && (() => answer(waitingAnswer.card, waitingAnswer.answer));
   });
   // Whoever leaves Home has not taken the answer back.
   useEffect(() => () => unsent.current?.(), []);
   useEffect(() => {
     if (!waitingAnswer) return undefined;
     const timer = setTimeout(() => sendHeld(), canUndo ? UNDO_MS : 0);
-    return () => clearTimeout(timer);
+    // In the background the system may end the app before the five seconds are over.
+    const app = AppState.addEventListener("change", (state) => {
+      if (state === "background") sendHeld();
+    });
+    return () => {
+      clearTimeout(timer);
+      app.remove();
+    };
   }, [waitingAnswer, canUndo]);
 
-  const problem = held && !waitingAnswer && card !== undefined && wasNotSent(card);
+  const problem = held && !waitingAnswer && notSent !== undefined;
   // A stale row: it was answered before its card was read.
   const nothing = card === undefined && !tasks.loading && !tasks.failed && !offline;
-  const settled = done || nothing;
+  const settled = done || (nothing && !held && notSent === undefined);
   const settle = useEffectEvent(onSettled);
   const comeBack = useEffectEvent(onReturn);
   useEffect(() => {
@@ -213,16 +228,16 @@ function DeckCard({
     else if (problem) comeBack();
   }, [settled, problem]);
 
-  if (held)
-    return (
-      waitingAnswer && (
+  return (
+    <>
+      {waitingAnswer && (
         <View
           testID="inbox-local-task-undo"
           accessibilityLiveRegion="polite"
           className="flex-row items-center gap-3 rounded-card bg-surface-card px-4 py-2"
         >
           <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-            {`${answerDone(waitingAnswer)} \u00b7 ${title}`}
+            {`${answerDone(waitingAnswer.answer)} \u00b7 ${title}`}
           </Text>
           <Button
             size="small"
@@ -235,42 +250,32 @@ function DeckCard({
             Undo
           </Button>
         </View>
-      )
-    );
-  if (!card)
-    return (
-      <View className="gap-3 rounded-card bg-surface-card p-4">
-        <Text className="text-callout font-semibold text-fg">{title}</Text>
-        {tasks.loading ? (
-          <Skeleton className="h-20 w-full rounded-card" />
-        ) : (
-          <Text className="text-body text-fg-muted">
-            {offline
-              ? "Computer offline. The card shows when the computer is back."
-              : "Could not read this Task."}
-          </Text>
-        )}
-        {tasks.failed && (
-          <Button size="small" variant="secondary" onPress={tasks.retry}>
-            Try again
-          </Button>
+      )}
+      {/* The card of a held answer keeps what was typed, for Undo and for an answer that does not arrive. */}
+      <View style={{ display: held ? "none" : "flex" }}>
+        {card ? (
+          <LocalTaskCard
+            key={card.key}
+            card={card}
+            botName={bot.name}
+            place={{ kind: "home", bot, computer, onOpenChat, onLater }}
+            onAnswer={(value) => {
+              Keyboard.dismiss();
+              setWaitingAnswer({ card, answer: value });
+              onHold();
+            }}
+            onOpenChanges={setChanges}
+            onShowNewer={showNewer}
+          />
+        ) : settled ? null : (
+          <NoCard
+            title={title}
+            tasks={tasks}
+            offline={offline}
+            onClose={notSent === undefined ? undefined : dismiss}
+          />
         )}
       </View>
-    );
-  return (
-    <>
-      <LocalTaskCard
-        key={card.key}
-        card={card}
-        botName={bot.name}
-        place={{ kind: "home", bot, computer, onOpenChat, onLater }}
-        onAnswer={(value) => {
-          setWaitingAnswer(value);
-          onHold();
-        }}
-        onOpenChanges={setChanges}
-        onShowNewer={showNewer}
-      />
       {changes && (
         <LocalTaskChangesPage
           target={tasks.target}
@@ -282,10 +287,46 @@ function DeckCard({
   );
 }
 
-function wasNotSent(card: LocalTaskCardModel): boolean {
-  if (card.kind === "answers") return false;
-  const state = card.kind === "review" ? card.view.review : card.view.state;
-  return state.state === "open" && state.delivery.state === "not_sent";
+/** In the place of a card that cannot be shown. */
+function NoCard({
+  title,
+  tasks,
+  offline,
+  onClose,
+}: {
+  readonly title: string;
+  readonly tasks: Pick<LocalTaskCards, "loading" | "failed" | "retry">;
+  readonly offline: boolean;
+  /** Set when an answer was not sent because nothing is left to decide. */
+  readonly onClose: (() => void) | undefined;
+}) {
+  const text = offline
+    ? "Computer offline. The card shows when the computer is back."
+    : tasks.failed
+      ? "Could not read this Task."
+      : "Not sent. Nothing is left to decide here.";
+  return (
+    <View className="gap-3 rounded-card bg-surface-card p-4">
+      <Text className="text-callout font-semibold text-fg">{title}</Text>
+      {tasks.loading ? (
+        <Skeleton className="h-20 w-full rounded-card" />
+      ) : (
+        <Text accessibilityLiveRegion="polite" className="text-body text-fg-muted">
+          {text}
+        </Text>
+      )}
+      {tasks.failed && (
+        <Button size="small" variant="secondary" onPress={tasks.retry}>
+          Try again
+        </Button>
+      )}
+      {onClose && !tasks.failed && !offline && (
+        <Button size="small" variant="secondary" onPress={onClose}>
+          Close
+        </Button>
+      )}
+    </View>
+  );
 }
 
 function answerDone(answer: LocalTaskAnswer): string {

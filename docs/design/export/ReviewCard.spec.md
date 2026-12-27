@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:d2250cd35fb6ec9b`
+- Source hash: `sha256:4125cb2feaca898e`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
 | `place` | enum | chat / needsYou / home | "chat" |
-| `state` | enum | open / note / sending / notSent / offline / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed | "open" |
+| `state` | enum | open / note / sending / notSent / offline / offlineNotSent / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed | "open" |
 | `checks` | enum | met / unverified / notMet / many / none | "unverified" |
 | `repository` | boolean | true / false | true |
 | `lent` | boolean | true / false | false |
@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, place=chat, state=open, repository=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, lent=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, pictures=true / false | desktop | partial | 0 |
-| platform=desk, place=chat, state=note / sending / notSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | desktop | partial | 0 |
+| platform=desk, place=chat, state=note / sending / notSent / offlineNotSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | desktop | partial | 0 |
 | platform=desk, place=chat, state=loading | desktop | partial | 0 |
 | platform=desk, place=chat, state=changes / changesLoading / changesFailed | desktop | partial | 0 |
 | platform=desk, place=chat, state=leftover / discard | desktop | partial | 0 |
@@ -47,7 +47,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, place=chat, state=open, repository=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, lent=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, pictures=true / false | ios | partial | 0 |
-| platform=ios, place=chat, state=note / sending / notSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | ios | partial | 0 |
+| platform=ios, place=chat, state=note / sending / notSent / offlineNotSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | ios | partial | 0 |
 | platform=ios, place=chat, state=changes / changesLoading / changesFailed | ios | partial | 0 |
 | platform=ios, place=chat, state=leftover / discard | ios | partial | 0 |
 | platform=ios, place=chat, state=loading | ios | partial | 0 |
@@ -56,7 +56,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, place=chat, state=open, repository=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, lent=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, pictures=true / false | android | partial | 0 |
-| platform=android, place=chat, state=note / sending / notSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | android | partial | 0 |
+| platform=android, place=chat, state=note / sending / notSent / offlineNotSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | android | partial | 0 |
 | platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 0 |
 | platform=android, place=chat, state=leftover / discard | android | partial | 0 |
 | platform=android, place=chat, state=loading | android | partial | 0 |
@@ -103,6 +103,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=desk, place=chat, state=sending | light | `ReviewCard/platform-desk__place-chat__state-sending.light.png` |
 | platform=desk, place=chat, state=notSent | dark | `ReviewCard/platform-desk__place-chat__state-notSent.dark.png` |
 | platform=desk, place=chat, state=notSent | light | `ReviewCard/platform-desk__place-chat__state-notSent.light.png` |
+| platform=desk, place=chat, state=offlineNotSent | dark | `ReviewCard/platform-desk__place-chat__state-offlineNotSent.dark.png` |
+| platform=desk, place=chat, state=offlineNotSent | light | `ReviewCard/platform-desk__place-chat__state-offlineNotSent.light.png` |
 | platform=desk, place=chat, state=resolved | dark | `ReviewCard/platform-desk__place-chat__state-resolved.dark.png` |
 | platform=desk, place=chat, state=resolved | light | `ReviewCard/platform-desk__place-chat__state-resolved.light.png` |
 | platform=desk, place=chat, state=resolvedOnBranch | dark | `ReviewCard/platform-desk__place-chat__state-resolvedOnBranch.dark.png` |
@@ -173,6 +175,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=ios, place=chat, state=sending | light | `ReviewCard/platform-ios__place-chat__state-sending.light.png` |
 | platform=ios, place=chat, state=notSent | dark | `ReviewCard/platform-ios__place-chat__state-notSent.dark.png` |
 | platform=ios, place=chat, state=notSent | light | `ReviewCard/platform-ios__place-chat__state-notSent.light.png` |
+| platform=ios, place=chat, state=offlineNotSent | dark | `ReviewCard/platform-ios__place-chat__state-offlineNotSent.dark.png` |
+| platform=ios, place=chat, state=offlineNotSent | light | `ReviewCard/platform-ios__place-chat__state-offlineNotSent.light.png` |
 | platform=ios, place=chat, state=resolved | dark | `ReviewCard/platform-ios__place-chat__state-resolved.dark.png` |
 | platform=ios, place=chat, state=resolved | light | `ReviewCard/platform-ios__place-chat__state-resolved.light.png` |
 | platform=ios, place=chat, state=resolvedOnBranch | dark | `ReviewCard/platform-ios__place-chat__state-resolvedOnBranch.dark.png` |
@@ -235,6 +239,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=android, place=chat, state=sending | light | `ReviewCard/platform-android__place-chat__state-sending.light.png` |
 | platform=android, place=chat, state=notSent | dark | `ReviewCard/platform-android__place-chat__state-notSent.dark.png` |
 | platform=android, place=chat, state=notSent | light | `ReviewCard/platform-android__place-chat__state-notSent.light.png` |
+| platform=android, place=chat, state=offlineNotSent | dark | `ReviewCard/platform-android__place-chat__state-offlineNotSent.dark.png` |
+| platform=android, place=chat, state=offlineNotSent | light | `ReviewCard/platform-android__place-chat__state-offlineNotSent.light.png` |
 | platform=android, place=chat, state=resolved | dark | `ReviewCard/platform-android__place-chat__state-resolved.dark.png` |
 | platform=android, place=chat, state=resolved | light | `ReviewCard/platform-android__place-chat__state-resolved.light.png` |
 | platform=android, place=chat, state=resolvedOnBranch | dark | `ReviewCard/platform-android__place-chat__state-resolvedOnBranch.dark.png` |
@@ -463,7 +469,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm test pay-label: 1 of 6 failed”
 - “VoiceOver reads the button label and the price”
 - “No check covers this. Turn on VoiceOver in the preview.”
-- “No check covers this. Try it yourself, or ask for proof.”
+- “No check covers this. Try it yourself, or request changes.”
 - “Open preview”
 - “The pay window opens within 300 ms in Safari 17”
 - “pnpm test pay-safari: 14 passed”
@@ -508,6 +514,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris has a newer result for this Task. This one can no longer be accepted.”
 - “Show”
 - “Computer offline”
+- “Your answer was not sent.”
 - “The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.”
 - “This Task has no checklist, so nothing was checked against one.”
 - “Safari”

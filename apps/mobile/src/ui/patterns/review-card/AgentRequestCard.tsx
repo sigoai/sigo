@@ -48,10 +48,10 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
   const colors = useThemeColors();
   const { ask, state, waiting, taskTitle, about, guardrail } = request;
   const questions = ask.kind === "questions" ? ask.questions : [];
-  const { step, last, chosen, choose, submit, back } = useRequestSteps(questions, (answers) =>
-    onAnswer({ kind: "answer", answers }),
+  const { step, last, chosen, choose, words, write, canSubmit, submit, back } = useRequestSteps(
+    questions,
+    (answers) => onAnswer({ kind: "answer", answers }),
   );
-  const [words, setWords] = useState<string>();
   const [fullText, setFullText] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // A tap that was meant for what was here before is lost (rule A6).
@@ -71,9 +71,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
   const review = place.kind === "home" && ask.kind === "approval" ? place.onOpenChat : undefined;
 
   function send() {
-    if (!ready || (!words?.trim() && chosen.length === 0)) return;
-    setWords(undefined);
-    submit(words ?? "");
+    if (ready) submit();
   }
 
   const card = (
@@ -95,10 +93,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${steps}. Back to question ${step}`}
-            onPress={() => {
-              setWords(undefined);
-              back();
-            }}
+            onPress={back}
             className="-mb-3 min-h-[48px] flex-row items-center gap-1.5 self-start"
           >
             <Icon name="chevron-back" size={12} color={colors.fgMuted} />
@@ -142,7 +137,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
           label={own.label}
           value={words}
           editable={ready}
-          onChange={setWords}
+          onChange={write}
         />
       )}
       {delivery?.state === "not_sent" && (
@@ -175,11 +170,7 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
             </>
           )}
           {question && (question.several || typing) && (
-            <CardButton
-              tone="primary"
-              disabled={!ready || (!words?.trim() && chosen.length === 0)}
-              onPress={send}
-            >
+            <CardButton tone="primary" disabled={!ready || !canSubmit} onPress={send}>
               {delivery?.state === "sending"
                 ? "Sending\u2026"
                 : sendWord(own, last, question.several ? chosen.length : 0)}
@@ -187,11 +178,11 @@ export function AgentRequestCard({ request, place, onAnswer }: AgentRequestCardP
           )}
           {own &&
             (typing ? (
-              <CardButton tone="ghost" onPress={() => setWords(undefined)}>
+              <CardButton tone="ghost" onPress={() => write(undefined)}>
                 Cancel
               </CardButton>
             ) : (
-              <CardButton tone="secondary" disabled={!ready} onPress={() => setWords("")}>
+              <CardButton tone="secondary" disabled={!ready} onPress={() => write("")}>
                 {own.open}
               </CardButton>
             ))}

@@ -165,7 +165,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","superseded","resolved","resolvedOnBranch","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","offlineNotSent","superseded","resolved","resolvedOnBranch","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -174,7 +174,7 @@ class Component extends DCLogic {
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     // chat: in the Bot conversation. needsYou: opened from its row in Agents, over the page. home: on the phone's Home
     const place = this.props.place ?? 'chat', away = place !== 'chat';
-    // note: Request changes was pressed. sending: Accept was pressed. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached.
+    // note: Request changes was pressed. sending: Accept was pressed. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached; offlineNotSent: it went away while an answer was on its way.
     // resolvedOnBranch: accepted, and Sigo put the result on a new branch (ADR-0104). resolvedInFolder: it could not, so the line says in which folder of the computer the result is, and why; nothing is left to decide. resolvedElsewhere names no device: Sigo does not record it.
     // superseded: r2 arrived while r1 was on the screen; supersededLine: r1 afterwards. resolved, changesRequested, resolvedElsewhere: answered here or on another device.
     // changes: the diff is open. leftover: the Worktree holds more than r1; discard: Discard changes was pressed
@@ -190,7 +190,7 @@ class Component extends DCLogic {
     const settled = ['resolved', 'resolvedOnBranch', 'resolvedInFolder', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
     const reading = state === 'loading', diffOpen = ['changes', 'changesLoading', 'changesFailed'].includes(state);
     const own = diffOpen || reading || state === 'leftover' || state === 'discard';
-    const gray = state === 'superseded', offline = state === 'offline', sending = state === 'sending';
+    const gray = state === 'superseded', offline = state === 'offline' || state === 'offlineNotSent', sending = state === 'sending';
     const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && state === 'open';
     const mono = phone ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
@@ -268,10 +268,10 @@ class Component extends DCLogic {
     const item = (result, text, how, below) => ({ met: result === 'Met', unverified: result === 'Not verified', notMet: result === 'Not met', result, text, how, below: below ?? '',
       style: result === 'Met' ? '' : 'font-weight: ' + strong + ';', resultStyle: 'flex: none; ' + z.small + ' margin-top: 2px; ' + (result === 'Met' ? 'color: ' + quietText + ';' : 'font-weight: ' + strong + '; color: var(--fg);') });
     const failed = item('Not met', 'The label fits in German on a narrow phone', 'pnpm test pay-label: 1 of 6 failed');
-    const unproven = item('Not verified', 'VoiceOver reads the button label and the price', pictures ? 'No check covers this. Turn on VoiceOver in the preview.' : 'No check covers this. Try it yourself, or ask for proof.', pictures ? 'Open preview' : '');
+    const unproven = item('Not verified', 'VoiceOver reads the button label and the price', pictures ? 'No check covers this. Turn on VoiceOver in the preview.' : 'No check covers this. Try it yourself, or request changes.', pictures ? 'Open preview' : '');
     const good = [item('Met', 'The pay window opens within 300 ms in Safari 17', 'pnpm test pay-safari: 14 passed'), item('Met', 'Chrome and Firefox behave as before', 'pnpm test:e2e checkout: 38 passed')];
     const checks = { met: [item('Met', 'VoiceOver reads the button label and the price', 'pnpm test pay-label: 6 passed'), ...good], unverified: [unproven, ...good], notMet: [failed, unproven, ...good],
-      many: [failed, unproven, item('Not verified', 'The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark', 'No check covers this. Try it yourself, or ask for proof.'), item('Not verified', 'Yen amounts have no decimals', 'No check covers this. Try it yourself, or ask for proof.')], none: null }[list];
+      many: [failed, unproven, item('Not verified', 'The pay window opens when a pop-up blocker is on, also when the person has blocked pop-ups for this site only and opened it from a saved bookmark', 'No check covers this. Try it yourself, or request changes.'), item('Not verified', 'Yen amounts have no decimals', 'No check covers this. Try it yourself, or request changes.')], none: null }[list];
     const mark = { met: '', none: '', unverified: '1 of 3 not verified', notMet: '1 not met, 1 not verified', many: '1 not met, 3 not verified' }[list];
     const short = { met: '', none: ' without a checklist', unverified: ' with 1 item not verified', notMet: ' with 1 item not met and 1 not verified', many: ' with 1 item not met and 3 not verified' }[list];
 
@@ -310,7 +310,7 @@ class Component extends DCLogic {
       ariaLabel: reading ? 'Review' : own ? (diffOpen ? 'Changes in r1' : 'Changes after r1') : 'Review ' + revision + ': ' + title,
       card: settled || own ? null : { what: away ? 'Review ' + revision + ' · Cloud computer' : 'Review ' + revision, title, about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.' },
       notice: gray ? { title: 'Superseded by ' + next, text: 'Iris has a newer result for this Task. This one can no longer be accepted.', button: 'Show ' + next }
-        : offline ? { title: 'Computer offline', text: 'The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.', button: '' } : null,
+        : offline ? { title: 'Computer offline', text: (state === 'offlineNotSent' ? 'Your answer was not sent. ' : '') + 'The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.', button: '' } : null,
       mark: gray ? '' : mark, markOpen: list === 'unverified', markFailed: list === 'notMet' || list === 'many', checks: gray ? null : checks, more: !gray && list === 'many' ? '24 more are met' : '', noList: !gray && list === 'none' ? 'This Task has no checklist, so nothing was checked against one.' : '',
       shots: pictures && !gray ? [{ label: 'Safari', video: false }, { label: 'Chrome', video: false }, { label: 'Recording, 0:42', video: true }] : null,
       changes: repository ? (offline ? 'Shown when it is back' : 'pay-button.tsx, use-pay-click.ts, pay-safari.spec.ts and 3 more') : '', noRepository: !repository,

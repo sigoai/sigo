@@ -5521,7 +5521,7 @@
       "state": {
         "platform": "desk",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|offlineNotSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "desktop",
       "target": {
@@ -5667,7 +5667,7 @@
       "state": {
         "platform": "ios",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|offlineNotSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "ios",
       "target": {
@@ -5798,7 +5798,7 @@
       "state": {
         "platform": "android",
         "place": "chat",
-        "state": "note|sending|notSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
+        "state": "note|sending|notSent|offlineNotSent|resolved|resolvedOnBranch|resolvedInFolder|changesRequested|resolvedElsewhere|supersededLine"
       },
       "platform": "android",
       "target": {
@@ -12470,7 +12470,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "ios",
-        "state": "review|reviewOffline|reviewAnswered|failure",
+        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
         "handoff": "false"
       },
       "platform": "ios",
@@ -12482,7 +12482,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "review|reviewOffline|reviewAnswered|failure"
+            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
           },
           "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
           "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"
@@ -12514,7 +12514,7 @@
       "board": "PhoneHome",
       "state": {
         "platform": "android",
-        "state": "review|reviewOffline|reviewAnswered|failure",
+        "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure",
         "handoff": "false"
       },
       "platform": "android",
@@ -12526,7 +12526,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "review|reviewOffline|reviewAnswered|failure"
+            "state": "review|reviewOffline|reviewAnswered|reviewNotSent|nothingLeft|failure"
           },
           "what": "The page is still titled Inbox, the card stands above the sections of today, and Next lists only Local Tasks",
           "reason": "The rest of Home is not built yet: other questions, guardrails and terminals keep their rows below the card"

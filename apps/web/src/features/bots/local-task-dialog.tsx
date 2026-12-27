@@ -60,7 +60,7 @@ export function LocalTaskDialog({
     computerName,
     isCloud: cloudEnv !== undefined,
   });
-  const { card, done, answer, showNewer } = useOneLocalTask(tasks, taskId);
+  const { card, done, notSent, answer, showNewer } = useOneLocalTask(tasks, taskId);
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const focused = useRef<{ readonly key: string; readonly element: HTMLElement }>(undefined);
   const close = useRef(onClose);
@@ -100,7 +100,7 @@ export function LocalTaskDialog({
               ? `Could not read this Task from ${computerName}.`
               : offline
                 ? `Computer offline. This Task is on ${computerName}, and its card shows when the computer is back.`
-                : "Nothing is left to decide here."
+                : `${notSent === undefined ? "" : "Not sent. "}Nothing is left to decide here.`
           }
           onRetry={tasks.failed ? tasks.retry : undefined}
         />
@@ -123,7 +123,7 @@ export function LocalTaskDialog({
         card={card}
         botName={place.bot.name}
         place={place}
-        onAnswer={answer}
+        onAnswer={(value) => answer(card, value)}
         onOpenChanges={setChanges}
         onShowNewer={showNewer}
       />
