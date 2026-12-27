@@ -26,6 +26,8 @@ async function verifyKeyboardMoves(browser: Browser, platform: ProjectPlatform) 
     await page.getByRole("button", { name: "Display", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Ordering/ }).hover();
     await page.getByRole("menuitemradio", { name: "Manual", exact: true }).click();
+    // A menu that is still closing takes the Escape that should cancel the move.
+    await expect(page.getByRole("menu")).toHaveCount(0);
     const board = page.getByRole("region", { name: "Task Kanban" });
     const review = board.getByRole("region", { name: "In review", exact: true });
     const progress = board.getByRole("region", { name: "In progress", exact: true });
