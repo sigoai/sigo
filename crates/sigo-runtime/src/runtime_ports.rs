@@ -10,8 +10,8 @@ use sigo_bots::{
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
 use sigo_connectors::{
-    BotConnectorTools, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
-    ConnectorsServiceState, ConversationKind,
+    ConnectorToolInput, ConnectorToolResult, ConnectorsError, ConnectorsServiceState,
+    ConversationKind, ToolSearch,
 };
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
@@ -202,19 +202,23 @@ impl ConnectorsAdapter {
 }
 
 impl ConnectorsPort for ConnectorsAdapter {
-    fn bot_tools<'a>(
+    fn describe_connections<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>> {
-        Box::pin(self.state.bot_tools(bot_id))
+    ) -> BoxFuture<'a, Result<String, ConnectorsError>> {
+        Box::pin(self.state.describe_connections(bot_id))
+    }
+
+    fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(self.state.search_tools(search))
     }
 
     fn execute_tool(
         &self,
+        conversation: ConversationKind,
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>> {
-        // Every turn belongs to the owner's conversation until Outside conversations exist (SIGO-1338).
-        Box::pin(self.state.execute_tool(ConversationKind::Owner, request))
+        Box::pin(self.state.execute_tool(conversation, request))
     }
 }
 

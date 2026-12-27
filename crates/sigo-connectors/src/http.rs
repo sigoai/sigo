@@ -82,16 +82,35 @@ impl ConnectorHttpError {
 #[derive(Debug, Clone)]
 pub(crate) struct McpListing {
     pub server_name: String,
-    /// For the calls that follow, when the server keeps sessions.
-    pub session_id: Option<McpSessionId>,
+    /// For the calls that follow.
+    pub session: McpSession,
     pub tools: Vec<McpLiveTool>,
+    /// The server said while it listed them that they are others by now.
+    pub outdated: bool,
+}
+
+/// A server that was greeted. `id` is set when it keeps sessions.
+#[derive(Debug, Clone)]
+pub(crate) struct McpSession {
+    id: Option<McpSessionId>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct McpToolResult {
     pub text: String,
     pub data: Value,
+    /// The server said beside its answer that its list of tools changed.
+    pub tools_changed: bool,
 }
+
+/// One JSON-RPC message that answers a request, and what the server said on the way.
+struct McpReply {
+    message: Value,
+    tools_changed: bool,
+}
+
+/// What a server sends when its list of tools changed.
+const TOOLS_CHANGED: &str = "notifications/tools/list_changed";
 
 /// Largest answer read from the endpoints of a sign-in. Metadata and tokens are a few kilobytes.
 const MAX_SIGN_IN_REPLY_BYTES: usize = 256 * 1024;
@@ -233,7 +252,8 @@ impl ConnectorHttpClient {
             .is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html"));
         // A small server may know no `initialize` and still answer in JSON-RPC.
         let speaks_mcp = if response.status().is_success() {
-            parse_mcp_json_or_sse(response).await.ok()
+            let reply = parse_mcp_json_or_sse(response).await.ok();
+            reply.map(|reply| reply.message)
         } else {
             read_capped(response, MAX_SIGN_IN_REPLY_BYTES)
                 .await
@@ -379,46 +399,26 @@ impl ConnectorHttpClient {
         token: Option<&str>,
     ) -> Result<McpListing, ConnectorHttpError> {
         let url = assert_allowed_connector_url(server_url)?;
+        let (session, server_name) = self.greet(&url, token).await;
         let mut listing = McpListing {
-            server_name: url.host_str().unwrap_or("mcp").to_owned(),
-            session_id: None,
+            server_name: server_name.unwrap_or_else(|| url.host_str().unwrap_or("mcp").to_owned()),
+            session,
             tools: Vec::new(),
+            outdated: false,
         };
-
-        // Best-effort `initialize` handshake (some lightweight MCP endpoints skip initialize).
-        let init_req = self
-            .build_mcp_request(&url, token, None)
-            .json(&initialize_request());
-        if let Ok(init_res) = init_req.send().await {
-            listing.session_id = session_id_of(&init_res);
-            if init_res.status().is_success()
-                && let Ok(init_json) = parse_mcp_json_or_sse(init_res).await
-                && let Some(name) = init_json
-                    .pointer("/result/serverInfo/name")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-            {
-                name.clone_into(&mut listing.server_name);
-            }
-            if let Some(session_id) = listing.session_id.as_ref() {
-                self.end_handshake(&url, token, session_id).await;
-            }
-        }
 
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOOL_PAGES {
             let params = cursor
                 .take()
                 .map_or_else(|| json!({}), |cursor| json!({ "cursor": cursor }));
-            let page = self
-                .call_method(
-                    &url,
-                    token,
-                    listing.session_id.as_ref(),
-                    "tools/list",
-                    &params,
-                )
+            let McpReply {
+                message: page,
+                tools_changed,
+            } = self
+                .call_method(&url, token, &listing.session, "tools/list", &params)
                 .await?;
+            listing.outdated |= tools_changed;
             listing.tools.extend(
                 page.get("tools")
                     .and_then(Value::as_array)
@@ -440,19 +440,56 @@ impl ConnectorHttpClient {
         )))
     }
 
-    /// Runs one tool (`tools/call`). `session_id` is the one that listing the tools returned.
+    /// Opens a session, and reads what the server calls itself. Some small servers know no
+    /// `initialize`, so what goes wrong here shows in the request that follows.
+    async fn greet(&self, url: &Url, token: Option<&str>) -> (McpSession, Option<String>) {
+        let greeting = self
+            .build_mcp_request(url, token, None)
+            .json(&initialize_request());
+        let Ok(answer) = greeting.send().await else {
+            return (McpSession { id: None }, None);
+        };
+        let id = session_id_of(&answer);
+        let mut name = None;
+        if answer.status().is_success()
+            && let Ok(reply) = parse_mcp_json_or_sse(answer).await
+        {
+            name = reply
+                .message
+                .pointer("/result/serverInfo/name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned);
+        }
+        if let Some(id) = id.as_ref() {
+            self.end_handshake(url, token, id).await;
+        }
+        (McpSession { id }, name)
+    }
+
+    /// Runs one tool (`tools/call`), in the session that listing the tools opened or in a new one.
     pub(crate) async fn call_tool(
         &self,
         server_url: &str,
         token: Option<&str>,
-        session_id: Option<&McpSessionId>,
+        session: Option<&McpSession>,
         tool_name: &str,
         args: &Value,
     ) -> Result<McpToolResult, ConnectorHttpError> {
         let url = assert_allowed_connector_url(server_url)?;
         let params = json!({ "name": tool_name, "arguments": args });
-        let data = self
-            .call_method(&url, token, session_id, "tools/call", &params)
+        let opened;
+        let session = if let Some(session) = session {
+            session
+        } else {
+            opened = self.greet(&url, token).await.0;
+            &opened
+        };
+        let McpReply {
+            message: data,
+            tools_changed,
+        } = self
+            .call_method(&url, token, session, "tools/call", &params)
             .await?;
         let text = data
             .get("content")
@@ -467,33 +504,43 @@ impl ConnectorHttpClient {
             })
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| data.to_string());
-        Ok(McpToolResult { text, data })
+        Ok(McpToolResult {
+            text,
+            data,
+            tools_changed,
+        })
     }
 
-    /// Sends one JSON-RPC request and returns its `result`.
+    /// Sends one JSON-RPC request. The message of the reply is its `result`.
     async fn call_method(
         &self,
         url: &Url,
         token: Option<&str>,
-        session_id: Option<&McpSessionId>,
+        session: &McpSession,
         method: &'static str,
         params: &Value,
-    ) -> Result<Value, ConnectorHttpError> {
+    ) -> Result<McpReply, ConnectorHttpError> {
         let response = self
-            .build_mcp_request(url, token, session_id)
+            .build_mcp_request(url, token, session.id.as_ref())
             .json(&method_request(method, params))
             .send()
             .await
             .map_err(|source| ConnectorHttpError::McpRequest { method, source })?;
         let mut reply = parse_mcp_json_or_sse(response).await?;
-        if let Some(message) = reply.pointer("/error/message").and_then(Value::as_str) {
+        if let Some(message) = reply
+            .message
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+        {
             return Err(ConnectorHttpError::Upstream(format!(
                 "MCP {method} failed: {message}"
             )));
         }
-        Ok(reply
+        reply.message = reply
+            .message
             .get_mut("result")
-            .map_or_else(|| json!({}), Value::take))
+            .map_or_else(|| json!({}), Value::take);
+        Ok(reply)
     }
 
     fn build_mcp_request(
@@ -627,7 +674,7 @@ fn live_tool(raw: &Value) -> Option<McpLiveTool> {
 
 /// Parses either a direct JSON-RPC response body or a Streamable HTTP SSE (`text/event-stream`)
 /// body carrying `data: {...}` JSON-RPC frames.
-async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, ConnectorHttpError> {
+async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<McpReply, ConnectorHttpError> {
     let status = resp.status().as_u16();
     if status == 401 || status == 403 {
         return Err(ConnectorHttpError::AuthFailed {
@@ -652,11 +699,17 @@ async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, Connect
     let body = String::from_utf8_lossy(&body);
 
     if !is_sse {
-        return serde_json::from_str(&body).map_err(ConnectorHttpError::InvalidMcpResponse);
+        let message =
+            serde_json::from_str(&body).map_err(ConnectorHttpError::InvalidMcpResponse)?;
+        return Ok(McpReply {
+            message,
+            tools_changed: false,
+        });
     }
 
     // Streamable HTTP SSE: collect `data:` blocks per SSE event and return the last JSON-RPC reply.
     let mut last_rpc: Option<Value> = None;
+    let mut tools_changed = false;
     let mut data_lines: Vec<&str> = Vec::new();
     for line in body.lines().chain(std::iter::once("")) {
         if let Some(rest) = line.strip_prefix("data:") {
@@ -664,15 +717,22 @@ async fn parse_mcp_json_or_sse(resp: reqwest::Response) -> Result<Value, Connect
         } else if line.trim().is_empty() && !data_lines.is_empty() {
             let chunk = data_lines.join("\n");
             data_lines.clear();
-            if let Ok(val) = serde_json::from_str::<Value>(&chunk)
-                && (val.get("result").is_some() || val.get("error").is_some())
-            {
+            let Ok(val) = serde_json::from_str::<Value>(&chunk) else {
+                continue;
+            };
+            if val.get("result").is_some() || val.get("error").is_some() {
                 last_rpc = Some(val);
+            } else if val.get("method").and_then(Value::as_str) == Some(TOOLS_CHANGED) {
+                tools_changed = true;
             }
         }
     }
-    last_rpc.ok_or_else(|| {
+    let message = last_rpc.ok_or_else(|| {
         ConnectorHttpError::Upstream("MCP SSE stream contained no JSON-RPC response.".to_owned())
+    })?;
+    Ok(McpReply {
+        message,
+        tools_changed,
     })
 }
 

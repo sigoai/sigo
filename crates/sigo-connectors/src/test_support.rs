@@ -137,6 +137,9 @@ struct State {
     hold: Option<Hold>,
     page_size: Option<usize>,
     calls: Vec<FakeCall>,
+    lists: usize,
+    /// Whether the next answer to a call says that the tools changed.
+    announce: bool,
     sign_in: Option<AuthorizationServer>,
     device: Option<DeviceSignInServer>,
     /// Answers every request with this status, content type and body instead.
@@ -441,6 +444,16 @@ impl FakeService {
         self.state.lock_unpoisoned().page_size = Some(size);
     }
 
+    /// How often somebody asked for the tools. A list in pages counts once.
+    pub fn lists(&self) -> usize {
+        self.state.lock_unpoisoned().lists
+    }
+
+    /// Says beside the answer to the next call that the list of tools changed.
+    pub fn announce_change(&self) {
+        self.state.lock_unpoisoned().announce = true;
+    }
+
     /// Every call of a tool that the service has, oldest first.
     pub fn calls(&self) -> Vec<FakeCall> {
         self.state.lock_unpoisoned().calls.clone()
@@ -662,7 +675,10 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
         Some("initialize") => {
             Reply::Result(json!({ "serverInfo": { "name": state.name.unwrap_or("Fake MCP") } }))
         }
-        Some("tools/list") => Reply::Result(list_page(state, params)),
+        Some("tools/list") => {
+            state.lists += usize::from(params["cursor"].is_null());
+            Reply::Result(list_page(state, params))
+        }
         Some("tools/call") => {
             let tool = params["name"].as_str().unwrap_or_default().to_owned();
             let found = state
@@ -685,6 +701,15 @@ fn answer(state: &Mutex<State>, request: &HttpRequest) -> HttpReply {
     match outcome {
         Reply::Result(result) => reply["result"] = result,
         Reply::Error(message) => reply["error"] = json!({ "code": -32603, "message": message }),
+    }
+    if is_tool_call(request) && std::mem::take(&mut state.announce) {
+        let changed = json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" });
+        return HttpReply::Answer {
+            status: "200 OK",
+            challenge: None,
+            content_type: "text/event-stream",
+            body: format!("data: {changed}\n\ndata: {reply}\n\n"),
+        };
     }
     HttpReply::ok(&reply)
 }

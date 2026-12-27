@@ -1,10 +1,10 @@
+use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
-    ConnectorsError, DecisionCardView, HashSet, McpToolCallResult, McpToolRoute, McpToolRouting,
-    ModelToolCall, ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord,
-    TurnContextError, TurnEngine, Value, bot_item_to_json, bot_summary_to_json, builtin_tool_specs,
-    execute_builtin_tool, render_compaction_mirror_section, short_hex_12, tool_effect_for_name,
-    tools,
+    DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
+    ToolExecutionResult, ToolIdempotencyRecord, TurnContextError, TurnEngine, Value,
+    bot_item_to_json, bot_summary_to_json, builtin_tool_specs, execute_builtin_tool,
+    render_compaction_mirror_section, short_hex_12, tool_effect_for_name, tools,
 };
 use crate::foreman;
 use sigo_types::id::{BotId, ConnectorId, ToolCallId, TurnId};
@@ -58,6 +58,9 @@ impl TurnEngine {
             return self
                 .execute_foreman_tool(bot_id, call_id, tool_name, args)
                 .await;
+        }
+        if tool_name == SEARCH_TOOLS {
+            return self.search_connector_tools(bot_id, args).await;
         }
         if tool_name == "connectors_open_settings_card" {
             return self.execute_connect_services_card_tool(bot_id, args).await;
@@ -400,43 +403,7 @@ impl TurnEngine {
         bot_id: &BotId,
         through_seq: u32,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let soul = self
-            .core
-            .files
-            .read_document(bot_id, "soul")
-            .await?
-            .unwrap_or_default();
-        let memory = self
-            .core
-            .files
-            .read_document(bot_id, "memory")
-            .await?
-            .unwrap_or_default();
-        let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
-        let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
-        let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
-
-        let mut sys_sections = Vec::new();
-        if !soul.trim().is_empty() {
-            sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
-        }
-        if !memory.trim().is_empty() {
-            sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
-        }
-        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
-            sys_sections.push(format!(
-                "<compaction>\n{}\n</compaction>",
-                render_compaction_mirror_section(m)
-            ));
-        }
-        if let Some(skills) = &self.ports.skills
-            && let Some(skill_catalog) = skills.prompt_section_for_bot(bot_id).await
-        {
-            sys_sections.push(format!(
-                "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
-            ));
-        }
-        let system_prompt = sys_sections.join("\n\n");
+        let (system_prompt, epoch, after_seq) = self.build_system_prompt(bot_id).await?;
 
         let mut messages = Vec::new();
         let items = self.core.bot_store.list_items(bot_id).await?;
@@ -474,62 +441,64 @@ impl TurnEngine {
         Ok((system_prompt, messages, epoch))
     }
 
-    pub(super) async fn build_mcp_toolset_for_bot(
+    /// The tools of a turn. Their number does not grow with the services the Bot is connected to.
+    pub(super) fn turn_tools(&self) -> Vec<BrainToolSpec> {
+        let mut specs = builtin_tool_specs();
+        if self.ports.connectors.is_some() {
+            specs.extend(connector_tool_specs());
+        }
+        specs
+    }
+
+    /// What the model reads before the conversation, with the compaction checkpoint in it: its epoch
+    /// and the last item it covers.
+    async fn build_system_prompt(
         &self,
         bot_id: &BotId,
-    ) -> Result<(Vec<BrainToolSpec>, McpToolRouting), ConnectorsError> {
-        let mut specs = builtin_tool_specs();
-        let mut seen: HashSet<String> = specs.iter().map(|t| t.name.clone()).collect();
-        let mut routing = McpToolRouting::default();
+    ) -> Result<(String, u32, u32), TurnContextError> {
+        let soul = self
+            .core
+            .files
+            .read_document(bot_id, "soul")
+            .await?
+            .unwrap_or_default();
+        let memory = self
+            .core
+            .files
+            .read_document(bot_id, "memory")
+            .await?
+            .unwrap_or_default();
+        let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
+        let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
+        let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
-        let Some(connectors) = self.ports.connectors.as_ref() else {
-            return Ok((specs, routing));
-        };
-        let catalog = connectors.bot_tools(bot_id).await?;
-        for tool in catalog.tools {
-            if !seen.insert(tool.name.clone()) {
-                continue;
-            }
-            let parameters = serde_json::from_str::<Value>(&tool.input_schema_json)
-                .unwrap_or_else(|_| serde_json::json!({ "type": "object", "properties": {} }));
-            specs.push(BrainToolSpec {
-                name: tool.name.clone(),
-                description: tool.description,
-                parameters,
-            });
-            let effect = match ToolEffect::from_str_lossy(&tool.effect) {
-                // Only Sigo's own Task commands have this class.
-                ToolEffect::Foreman => ToolEffect::ExternalSend,
-                effect => effect,
-            };
-            let route = McpToolRoute::RemoteMcpDirect {
-                connection_id: tool.connection_id,
-                remote_tool_name: tool.remote_tool_name,
-                effect,
-            };
-            routing.routes.insert(tool.name, route);
+        let mut sys_sections = Vec::new();
+        if !soul.trim().is_empty() {
+            sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
         }
-
-        if catalog.has_mcp_connection && seen.insert("mcp_call_tool".to_owned()) {
-            specs.push(BrainToolSpec {
-                name: "mcp_call_tool".to_owned(),
-                description: "Call an owner-approved, non-drifted tool on an existing remote MCP server the owner added in Connectors.".to_owned(),
-                parameters: serde_json::json!({
-                    "type": "object",
-                    "properties": {
-                        "connectionId": { "type": "string", "minLength": 1, "maxLength": 128 },
-                        "toolName": { "type": "string", "minLength": 1, "maxLength": 160 },
-                        "args": { "type": "object" }
-                    },
-                    "required": ["connectionId", "toolName"]
-                }),
-            });
-            routing
-                .routes
-                .insert("mcp_call_tool".to_owned(), McpToolRoute::RemoteMcpGeneric);
+        if !memory.trim().is_empty() {
+            sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
         }
-
-        Ok((specs, routing))
+        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
+            sys_sections.push(format!(
+                "<compaction>\n{}\n</compaction>",
+                render_compaction_mirror_section(m)
+            ));
+        }
+        if let Some(skills) = &self.ports.skills
+            && let Some(skill_catalog) = skills.prompt_section_for_bot(bot_id).await
+        {
+            sys_sections.push(format!(
+                "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
+            ));
+        }
+        if let Some(connectors) = &self.ports.connectors {
+            sys_sections.push(format!(
+                "<connections>\nServices this Bot may use. Find a tool with {SEARCH_TOOLS}, then run it with {CALL_TOOL}. For a service that is not here, connectors_open_settings_card asks the owner to connect it.\n{}\n</connections>",
+                connectors.describe_connections(bot_id).await?
+            ));
+        }
+        Ok((sys_sections.join("\n\n"), epoch, after_seq))
     }
 
     /// Runs one tool call a CLI requests over the MCP bridge.
@@ -541,7 +510,6 @@ impl TurnEngine {
         bot_id: &BotId,
         turn_id: &TurnId,
         call: ModelToolCall,
-        routing: &McpToolRouting,
         parked: &AsyncMutex<bool>,
     ) -> McpToolCallResult {
         let mut parked = parked.lock().await;
@@ -553,15 +521,7 @@ impl TurnEngine {
         }
         let name = call.name.clone();
         let call_id = call.id.clone();
-        let flow = if tool_effect_for_name(&name).is_some() {
-            self.handle_tool_call(bot_id, turn_id, call, None).await
-        } else {
-            match self.resolve_connector_call(call, routing) {
-                Ok(call) => self.handle_connector_call(bot_id, turn_id, &call).await,
-                Err(err) => return bridge_error(err.to_string()),
-            }
-        };
-        match flow {
+        match self.run_model_call(bot_id, turn_id, call, None).await {
             Ok(ToolCallFlow::Parked) => {
                 *parked = true;
                 bridge_error(format!(
@@ -629,43 +589,7 @@ impl TurnEngine {
         bot_id: &BotId,
         turn_id: &TurnId,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
-        let soul = self
-            .core
-            .files
-            .read_document(bot_id, "soul")
-            .await?
-            .unwrap_or_default();
-        let memory = self
-            .core
-            .files
-            .read_document(bot_id, "memory")
-            .await?
-            .unwrap_or_default();
-        let mirror = self.core.turn_store.get_compaction_mirror(bot_id).await?;
-        let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
-        let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
-
-        let mut sys_sections = Vec::new();
-        if !soul.trim().is_empty() {
-            sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
-        }
-        if !memory.trim().is_empty() {
-            sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
-        }
-        if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
-            sys_sections.push(format!(
-                "<compaction>\n{}\n</compaction>",
-                render_compaction_mirror_section(m)
-            ));
-        }
-        if let Some(skills) = &self.ports.skills
-            && let Some(skill_catalog) = skills.prompt_section_for_bot(bot_id).await
-        {
-            sys_sections.push(format!(
-                "<skill_catalog>\n{skill_catalog}\n</skill_catalog>"
-            ));
-        }
-        let system_prompt = sys_sections.join("\n\n");
+        let (system_prompt, epoch, after_seq) = self.build_system_prompt(bot_id).await?;
 
         let mut messages = Vec::new();
         let items = self.core.bot_store.list_items(bot_id).await?;

@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_connectors::{BotConnectorTools, ConnectorsError};
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
+use sigo_connectors::{ConnectorsError, ConversationKind, ToolSearch};
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::RoutineSummary;
@@ -110,12 +110,16 @@ pub trait SkillsPort: Send + Sync + 'static {
 
 /// Narrow port for Connector tool discovery and execution on the Bot brain path.
 pub trait ConnectorsPort: Send + Sync + 'static {
-    fn bot_tools<'a>(
+    /// The connections of a Bot, as text for its model.
+    fn describe_connections<'a>(
         &'a self,
         bot_id: &'a BotId,
-    ) -> BoxFuture<'a, Result<BotConnectorTools, ConnectorsError>>;
+    ) -> BoxFuture<'a, Result<String, ConnectorsError>>;
+    /// The tools that fit a search, as text for the model.
+    fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>>;
     fn execute_tool(
         &self,
+        conversation: ConversationKind,
         request: ConnectorToolInput,
     ) -> BoxFuture<'_, Result<ConnectorToolResult, ConnectorsError>>;
 }

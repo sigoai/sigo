@@ -4,7 +4,7 @@ status: accepted
 
 # Connectors: Shared Sign-ins, a Catalog of Remote MCP Servers, and Tools Found on Demand
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that the model is still handed every tool (`Tools are found, not listed`, SIGO-1360), a broken connection raises no card (SIGO-1363), and the phone has only the list with its levels (SIGO-1365). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Built by SIGO-1351, except that a broken connection raises no card (SIGO-1363), and the phone has only the list with its levels (SIGO-1365). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `connectors` context holds) and [ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md) (what the MCP server limit counts). Keeps [ADR-0030](./0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md): tokens live only on the computer.
 
 A Bot can use GitHub, Linear, Sentry and Slack through tools written by hand in `sigo-connectors`, and remote MCP servers the owner adds by address. Read on 2026-12-26, the code has three faults:
 
@@ -90,8 +90,14 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 ### Tools are found, not listed
 
 - **The model is given the Bot's connections and two tools:** one that finds tools by what they do, and one that calls a tool of a connection. It is never handed every tool of every server.
-- **One path for every connector and every model driver,** with no number of tools below which they are listed instead. A service's first use in a turn costs one more step.
-- The policy is applied when a tool is called, as it is today.
+- **One path for every connector and every model driver,** with no number of tools below which they are listed instead. A service's first use in a turn costs one more step. A model behind an API key or a custom endpoint gets its tools in the request, and a CLI through the MCP bridge. A model that takes no tools still answers.
+- **The list of connections is in the system prompt:** service, account, access and state, without the ones that are `off`.
+- **A search matches every word or nothing** (P1): the name, the description, the parameters and the service. Up to six tools come back with their whole definitions, and more by name. When nothing fits, the answer says so and names the services it looked at.
+- **The policy is applied when a tool is called.** A search only names the effect of each tool, so the model knows that a `secret read` or an `external send` asks.
+- **What a search returns does not taint the turn.** It stays inside a fence, and only a catalog service or a server that the owner reviewed wrote it. Otherwise every `own write` would ask, since a search comes before each. What a tool answers taints, as before.
+- **The parameter descriptions of an owner-added server are left out,** because the review does not show them either.
+- **The Host daemon keeps the tools of a catalog server for 10 minutes.** It reads them again sooner when the server says that they changed, when a call fails, and when a tool that is called is not among them. It hears that notice only beside the answer to a request of its own; it holds no stream open for it. Within that time a call goes by the effect the server last gave the tool.
+- **The tools of an owner-added server are still read before every call,** so one that changed never runs before its review.
 - **Linear alone lists 150 tools in 540 KB of definitions** (seen on 2026-12-26), more than a model's context holds beside a conversation. It marks 49 of them read-only and every other one destructive, so a server's marks tell reads from writes and nothing more.
 
 ### When a connection breaks
@@ -190,4 +196,5 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 - **Which tools of each service are `own write`.** The list is written with each catalog entry, with its reason. Vercel has none, so each of its 147 changes asks. Cloudflare marks neither of its two lookups as read-only, so its list names them.
 - **Which read-only tools show secrets.** Vercel's entry lists four, from the descriptions its server sends. No other service of the catalog describes such a tool. Vercel's tools for drains, webhooks, storage stores and integrations do not say whether an answer holds a secret, and nobody has looked.
 - **Not measured:** how well a model finds the right tool through search, by driver.
+- **Antigravity gets no tools of Sigo.** Its CLI takes MCP servers only from the user's own settings, so the bridge does not reach it (`agy` help, read on 2026-12-27; not tried in a turn).
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.

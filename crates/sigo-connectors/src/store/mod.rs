@@ -38,6 +38,16 @@ pub(crate) struct StoredConnection {
     pub mcp_manifest: Option<McpFrozenManifest>,
 }
 
+/// The tools of a catalog server and when it listed them.
+#[derive(Debug, Clone)]
+pub(crate) struct StoredToolList {
+    pub tools: Vec<McpLiveTool>,
+    pub listed_at: i64,
+}
+
+/// `listed_at` of a list that the server took back.
+pub(crate) const NEVER_LISTED: i64 = 0;
+
 /// What one Bot may do with a connection.
 #[derive(Debug, Clone)]
 pub(crate) struct StoredGrant {
@@ -822,25 +832,42 @@ impl ConnectorStore {
             .await
     }
 
-    /// The tools that a catalog server last listed.
+    /// The tools that a catalog server last listed. `None` when there is no list that can be read.
     pub(crate) async fn tool_list(
         &self,
         connection_id: &ConnectionId,
-    ) -> Result<Vec<McpLiveTool>, StoreError> {
+    ) -> Result<Option<StoredToolList>, StoreError> {
         let connection_id = connection_id.clone();
         self.sqlite
             .read_async(move |conn| {
-                let raw: Option<String> = conn
+                let row: Option<(String, i64)> = conn
                     .query_row(
-                        "SELECT tools_json FROM conn_tool_lists WHERE connection_id = ?1",
+                        "SELECT tools_json, listed_at FROM conn_tool_lists WHERE connection_id = ?1",
                         params![connection_id.as_str()],
-                        |row| row.get(0),
+                        |row| Ok((row.get(0)?, row.get(1)?)),
                     )
                     .optional()?;
-                // A list that cannot be read is read from the server again before the next call.
-                Ok(raw
-                    .and_then(|raw| serde_json::from_str(&raw).ok())
-                    .unwrap_or_default())
+                Ok(row.and_then(|(raw, listed_at)| {
+                    let tools = serde_json::from_str(&raw).ok()?;
+                    Some(StoredToolList { tools, listed_at })
+                }))
+            })
+            .await
+    }
+
+    /// Makes the list count as old, so it is read from the server again before its next use.
+    pub(crate) async fn outdate_tool_list(
+        &self,
+        connection_id: &ConnectionId,
+    ) -> Result<(), StoreError> {
+        let connection_id = connection_id.clone();
+        self.sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "UPDATE conn_tool_lists SET listed_at = ?2 WHERE connection_id = ?1",
+                    params![connection_id.as_str(), NEVER_LISTED],
+                )?;
+                Ok(())
             })
             .await
     }

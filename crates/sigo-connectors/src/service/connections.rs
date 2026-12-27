@@ -163,7 +163,7 @@ impl ConnectorsServiceState {
             .call_tool(
                 &entry.server_url,
                 Some(token),
-                listing.session_id.as_ref(),
+                Some(&listing.session),
                 account.tool,
                 &json!({}),
             )

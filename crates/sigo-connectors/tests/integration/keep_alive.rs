@@ -6,7 +6,7 @@ use serde_json::json;
 use sigo_connectors::test_support::{FakeOutage, FakeService, FakeSignIn, FakeTool, catalog_at};
 
 use crate::sign_in::{linear, sign_in};
-use crate::support::{BOT, Fixture, paste_token};
+use crate::support::{BOT, Fixture, fenced_lines, paste_token};
 
 /// Longer than a token of the fake service lasts.
 const TWO_HOURS: Duration = Duration::from_hours(2);
@@ -146,9 +146,11 @@ async fn an_ended_sign_in_keeps_its_tools_and_says_what_to_do() {
     // The service said it once, and is not asked again.
     assert_eq!(service.refreshes().len(), 1);
     assert_eq!(fixture.status().await, "reauth_required");
-    let tools = fixture.tools(BOT).await;
-    assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].name, "linear_list_issues");
+    let found = fixture.search(BOT, "list issues").await;
+    assert_eq!(fenced_lines(&found)[0]["toolName"], "list_issues");
+    assert!(found.ends_with("The sign-in to Linear expired. Reconnect it in Connectors."));
+    let listed = fixture.describe(BOT).await;
+    assert!(listed.contains("sign-in expired: the owner"), "{listed}");
     assert_eq!(
         fixture.grants(&id).await,
         [(BOT.to_owned(), "write".to_owned())]

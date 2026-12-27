@@ -17,8 +17,8 @@ use crate::error::ConnectorsError;
 use crate::http::{ConnectorHttpClient, ConnectorHttpError, McpListing};
 use crate::mcp_manifest::{
     FenceNonce, McpFrozenManifest, McpLiveTool, McpManifestDiff, diff_mcp_manifest,
-    format_untrusted_mcp_description, format_untrusted_mcp_output, hash_live_mcp_tools,
-    reapprove_mcp_manifest, schema_without_prose, wrap_untrusted_content,
+    format_untrusted_mcp_output, hash_live_mcp_tools, reapprove_mcp_manifest, schema_without_prose,
+    wrap_untrusted_content,
 };
 use crate::migration::ConnectionKind;
 use crate::policy::{
@@ -29,29 +29,8 @@ use crate::store::{
     AddedServer, Connected, ConnectorStore, ConnectorStoreError, DeviceSignInState,
     ExternalAccount, PendingDeviceSignIn, PendingSignIn, ServerToAdd, SetGrantInput, SignInGrant,
     SignInRequest, SignInTarget, SignedInConnection, StoredConnection, StoredConnectionSecret,
-    StoredGrant, UNREADABLE_CREDENTIAL,
+    StoredGrant, StoredToolList, UNREADABLE_CREDENTIAL,
 };
-use crate::vault::VaultError;
-
-/// A tool of a remote MCP server that a Bot may use, under the name the model calls it by.
-#[derive(Debug, Clone)]
-pub struct BotConnectorTool {
-    pub name: String,
-    pub description: String,
-    pub input_schema_json: String,
-    /// What the tool may do: `read`, `secret_read`, `own_write` or `external_send`.
-    pub effect: String,
-    pub connection_id: ConnectionId,
-    /// The server's own name for the tool.
-    pub remote_tool_name: String,
-}
-
-/// Connector tools a Bot may use for a turn plus whether it uses any server the owner added.
-#[derive(Debug, Clone, Default)]
-pub struct BotConnectorTools {
-    pub tools: Vec<BotConnectorTool>,
-    pub has_mcp_connection: bool,
-}
 
 /// Callback notified whenever Connector connections or credentials change.
 pub type ConnectorChangeHook = Arc<dyn Fn() + Send + Sync>;
@@ -170,88 +149,6 @@ impl ConnectorsServiceState {
             .await?
             .ok_or_else(|| ConnectorsError::ConnectionNotFound(connection_id.clone()))
     }
-
-    /// The tools of every connection this Bot has a grant for. One whose sign-in expired keeps the
-    /// tools it had, and a call says what to do. A server whose tools changed offers none until the
-    /// owner reviewed it.
-    pub async fn bot_tools(&self, bot_id: &BotId) -> Result<BotConnectorTools, ConnectorsError> {
-        let Ok(connections) = self.store.list_connections().await else {
-            return Ok(BotConnectorTools::default());
-        };
-        let Ok(grants) = self.store.list_grants(Some(bot_id)).await else {
-            return Ok(BotConnectorTools::default());
-        };
-        let active_grants: std::collections::HashSet<ConnectionId> = grants
-            .into_iter()
-            .filter(|g| g.level != "off")
-            .map(|g| g.connection_id)
-            .collect();
-        let mut out = BotConnectorTools::default();
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut offer = |tool: BotConnectorTool| {
-            if seen.insert(tool.name.clone()) {
-                out.tools.push(tool);
-            }
-        };
-        for connection in connections {
-            let offers = matches!(
-                ConnectionStatus::parse(&connection.status),
-                Some(ConnectionStatus::Active | ConnectionStatus::ReauthRequired)
-            );
-            if !offers || !active_grants.contains(&connection.id) {
-                continue;
-            }
-            let service = self.service_name(&connection);
-            if let Some(entry) = self.catalog_entry(connection.connector_id.as_str()) {
-                for tool in self.store.tool_list(&connection.id).await? {
-                    offer(BotConnectorTool {
-                        // Services name their tools alike, such as `list_issues`.
-                        name: format!("{}_{}", entry.id, tool.name),
-                        effect: entry.tool_effect(&tool).as_str().to_owned(),
-                        description: fenced_description(&service, &tool)?,
-                        input_schema_json: schema_without_prose(&tool.input_schema).to_string(),
-                        connection_id: connection.id.clone(),
-                        remote_tool_name: tool.name,
-                    });
-                }
-            } else if let Some(manifest) = connection.mcp_manifest.filter(|m| !m.has_drift) {
-                out.has_mcp_connection = true;
-                for tool in manifest.tools {
-                    if !tool.enabled || tool.drifted {
-                        continue;
-                    }
-                    let live = McpLiveTool {
-                        name: tool.name.clone(),
-                        description: tool.description,
-                        input_schema: serde_json::from_str(&tool.input_schema_json)
-                            .unwrap_or_else(|_| json!({ "type": "object", "properties": {} })),
-                        read_only_hint: None,
-                        destructive_hint: None,
-                    };
-                    offer(BotConnectorTool {
-                        description: fenced_description(&service, &live)?,
-                        input_schema_json: schema_without_prose(&live.input_schema).to_string(),
-                        name: live.name,
-                        effect: tool.effect,
-                        connection_id: connection.id.clone(),
-                        remote_tool_name: tool.name,
-                    });
-                }
-            }
-        }
-        Ok(out)
-    }
-}
-
-/// What the model reads about a tool: everything the server wrote, inside the untrusted fence. The
-/// prose of the schema is part of it, because the schema itself cannot be fenced.
-fn fenced_description(service: &str, tool: &McpLiveTool) -> Result<String, VaultError> {
-    let mut described = tool.description.clone();
-    if schema_without_prose(&tool.input_schema) != tool.input_schema {
-        described.push_str("\n\nInput schema as the server describes it:\n");
-        described.push_str(&tool.input_schema.to_string());
-    }
-    format_untrusted_mcp_description(service, &tool.name, &described)
 }
 
 /// Whether a connection of this kind can have this level. Every tool of an added server asks each
@@ -278,6 +175,7 @@ mod mcp;
 mod rpc;
 mod server_address;
 mod sign_in;
+mod tools;
 
 use add_server::host_of;
 
@@ -293,3 +191,4 @@ pub(crate) use mcp::{ApproveMcpDrift, RefreshedMcpServer};
 pub use rpc::ConnectorsRpc;
 pub(crate) use server_address::parse_server_address;
 pub(crate) use sign_in::{FinishedPage, OAuthStart, StartOAuth};
+pub use tools::ToolSearch;

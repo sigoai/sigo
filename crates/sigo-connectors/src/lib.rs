@@ -18,6 +18,7 @@ mod oauth;
 mod policy;
 mod service;
 mod store;
+mod tool_match;
 mod vault;
 
 #[cfg(feature = "test-support")]
@@ -35,9 +36,8 @@ pub use mcp_manifest::{McpManifestDiff, McpToolDriftItem};
 pub use migration::{ConnectionKind, ConnectorMigrationGrant};
 pub use policy::ConversationKind;
 pub use service::{
-    BotConnectorTool, BotConnectorTools, ConnectorApproval, ConnectorChangeHook,
-    ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput, ConnectorToolResult,
-    ConnectorsRpc, ConnectorsServiceState,
+    ConnectorApproval, ConnectorChangeHook, ConnectorFailureKind, ConnectorToolFailure,
+    ConnectorToolInput, ConnectorToolResult, ConnectorsRpc, ConnectorsServiceState, ToolSearch,
 };
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.

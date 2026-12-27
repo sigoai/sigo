@@ -483,6 +483,7 @@ mod tests {
                 code: "rule".to_owned(),
                 message: "Ask".to_owned(),
                 intent_hash: "hash".to_owned(),
+                connection_name: "Linear".to_owned(),
             }),
         );
         assert_eq!(

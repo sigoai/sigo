@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 use sigo_connectors::{
-    AccountService, AccountServicePort, ActivityLease, ActivityPort, AddedServerPlan,
-    BotConnectorTool, CatalogEntry, Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState,
-    PlanPort, WorkbenchCall,
+    AccountService, AccountServicePort, ActivityLease, ActivityPort, AddedServerPlan, CatalogEntry,
+    Config, ConnectorsError, ConnectorsRpc, ConnectorsServiceState, PlanPort, ToolSearch,
+    WorkbenchCall,
 };
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
@@ -295,12 +295,42 @@ impl Fixture {
             .await
     }
 
-    pub(crate) async fn tools(&self, bot_id: &str) -> Vec<BotConnectorTool> {
+    /// What the model reads about the connections of a Bot.
+    pub(crate) async fn describe(&self, bot_id: &str) -> String {
+        let bot_id = bot_id.parse().unwrap();
+        self.state.describe_connections(&bot_id).await.unwrap()
+    }
+
+    /// What the model reads when a Bot searches for tools.
+    pub(crate) async fn search(&self, bot_id: &str, query: &str) -> String {
+        self.search_in(bot_id, query, None).await.unwrap()
+    }
+
+    pub(crate) async fn search_in(
+        &self,
+        bot_id: &str,
+        query: &str,
+        connection_id: Option<&str>,
+    ) -> Result<String, ConnectorsError> {
         self.state
-            .bot_tools(&bot_id.parse().unwrap())
+            .search_tools(ToolSearch {
+                bot_id: bot_id.parse().unwrap(),
+                query: query.to_owned(),
+                connection_id: connection_id.map(|id| id.parse().unwrap()),
+            })
             .await
-            .unwrap()
-            .tools
+    }
+
+    /// The tools that a search finds, the best first.
+    pub(crate) async fn find(&self, bot_id: &str, query: &str) -> Vec<Value> {
+        fenced_lines(&self.search(bot_id, query).await)
+    }
+
+    /// Their names.
+    pub(crate) async fn find_names(&self, bot_id: &str, query: &str) -> Vec<String> {
+        let found = self.find(bot_id, query).await;
+        let name = |tool: &Value| tool["toolName"].as_str().unwrap().to_owned();
+        found.iter().map(name).collect()
     }
 
     pub(crate) fn database(&self) -> PathBuf {
@@ -460,4 +490,14 @@ pub(crate) fn paste_token(connector_id: &str, token: &str) -> ConnectConnectorTo
         grant_level: None,
         reconnect_connection_id: None,
     }
+}
+
+/// The JSON lines inside the fence of a text for the model.
+pub(crate) fn fenced_lines(text: &str) -> Vec<Value> {
+    text.lines()
+        .skip_while(|line| !line.starts_with("<untrusted_content nonce="))
+        .skip(1)
+        .take_while(|line| !line.starts_with("</untrusted_content nonce="))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
 }

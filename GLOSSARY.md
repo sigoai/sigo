@@ -723,7 +723,7 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot's model is told its connections and finds their tools by searching; it never gets a connector's list of tools. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:

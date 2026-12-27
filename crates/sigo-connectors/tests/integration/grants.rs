@@ -97,13 +97,9 @@ async fn a_bot_uses_one_connection_of_a_connector_at_a_time() {
     // Turning the first one on again needs no sign-in.
     set_level(&fixture, BOT, &first, "read").await.unwrap();
     assert_eq!(fixture.grants(&second).await, levels(&[(BOT, "off")]));
-    let tools = fixture.tools(BOT).await;
-    assert_eq!(tools.len(), 3);
-    assert!(
-        tools
-            .iter()
-            .all(|tool| tool.connection_id.as_str() == first)
-    );
+    let found = fixture.find(BOT, "issue").await;
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|tool| tool["connectionId"] == *first));
 
     // `off` for one connection leaves the one in use alone.
     set_level(&fixture, BOT, &second, "off").await.unwrap();
@@ -197,7 +193,10 @@ async fn the_level_and_the_effect_decide_when_a_tool_runs() {
             "{level} {tool} tainted={tainted}"
         );
     }
-    assert!(fixture.tools(BOT).await.is_empty());
+    assert_eq!(
+        fixture.find(BOT, "issue").await,
+        Vec::<serde_json::Value>::new()
+    );
 }
 
 #[tokio::test]

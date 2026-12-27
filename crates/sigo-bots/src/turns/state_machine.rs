@@ -4,11 +4,11 @@ use super::{
     InsertQuietTurnInput, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
     ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
     QuietTurnOutcome, RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn, StoreError,
-    ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
-    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND,
-    canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    compute_tool_args_hash, estimate_tokens, invoke_brain_provider, io, is_session_resume_failure,
-    mpsc, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
+    ToolCallFlow, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError, TurnContextError,
+    TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND,
+    compaction_trigger_tokens, compute_cli_cursor_prefix_hash, estimate_tokens,
+    invoke_brain_provider, io, is_session_resume_failure, mpsc, short_hex_12, tool_effect_for_name,
+    tools, wait_at_barrier,
 };
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
@@ -526,20 +526,6 @@ impl TurnEngine {
                     }
                 };
 
-            let (tools, mcp_routing) = match self.build_mcp_toolset_for_bot(&bot_id).await {
-                Ok(toolset) => toolset,
-                Err(err) => {
-                    self.finish_failed(
-                        &bot_id,
-                        &turn_id,
-                        started_at,
-                        retry_item_id.as_ref(),
-                        local_failure("model_error", err.to_string()),
-                    )
-                    .await;
-                    return;
-                }
-            };
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
@@ -547,7 +533,6 @@ impl TurnEngine {
                         engine: self.clone(),
                         bot_id: bot_id.clone(),
                         turn_id: turn_id.clone(),
-                        routing: mcp_routing,
                         parked: Arc::clone(&run_parked),
                     }))
                 } else {
@@ -561,7 +546,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools,
+                        tools: self.turn_tools(),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
@@ -681,7 +666,7 @@ impl TurnEngine {
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
                     for call in tool_calls {
                         match self
-                            .handle_tool_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
+                            .run_model_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
                             .await
                         {
                             Ok(ToolCallFlow::Continue) => {}
@@ -911,34 +896,8 @@ impl TurnEngine {
         };
 
         let Some(effect) = tool_effect_for_name(&call.name) else {
-            let blocked = ToolExecutionResult {
-                text: format!("Tool '{}' is not allowed on Bot brain path.", call.name),
-                is_error: true,
-                details: None,
-            };
-            let args_json = canonical_json(&call.arguments);
-            let args_hash = compute_tool_args_hash(bot_id, &call.name, &call.arguments);
-            store
-                .record_tool_in_flight(
-                    bot_id,
-                    &call.id,
-                    turn_id,
-                    &call.name,
-                    ToolEffect::Read,
-                    &args_json,
-                    &args_hash,
-                    false,
-                    now_ms,
-                )
-                .await
-                .map_err(|err| not_run(err.into()))?;
-            store
-                .record_tool_committed(
-                    bot_id, &call.id, turn_id, &call.name, &blocked, false, now_ms,
-                )
-                .await
-                .map_err(|err| not_run(err.into()))?;
-            return Ok(ToolCallFlow::Continue);
+            let reason = format!("Tool '{}' is not allowed on Bot brain path.", call.name);
+            return self.refuse_model_call(bot_id, turn_id, &call, reason).await;
         };
 
         let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;

@@ -208,7 +208,7 @@ const SCHEMA_MAPS: &[&str] = &[
     "dependentSchemas",
 ];
 
-/// The input schema without its prose, for the model's tool list, where it cannot be fenced.
+/// The input schema of an added server without its prose, as the owner reviewed it.
 pub(crate) fn schema_without_prose(schema: &Value) -> Value {
     match schema {
         Value::Array(items) => Value::Array(items.iter().map(schema_without_prose).collect()),
@@ -296,6 +296,14 @@ impl FenceNonce {
         Self::from_fill(|buf| SystemRandom::new().fill(buf))
     }
 
+    /// The same marker for the same content. `secret` holds the content, and something that nobody
+    /// who wrote a part of it can know.
+    pub(crate) fn derived_from(secret: &str) -> Self {
+        let mut nonce = sha256_hex(secret.as_bytes());
+        nonce.truncate(32);
+        Self(nonce)
+    }
+
     fn from_fill(
         fill: impl FnOnce(&mut [u8]) -> Result<(), Unspecified>,
     ) -> Result<Self, VaultError> {
@@ -321,18 +329,6 @@ pub(crate) fn wrap_untrusted_content(nonce: FenceNonce, content: &str, source: &
          {escaped}\n\
          </untrusted_content nonce=\"{nonce}\">"
     )
-}
-
-pub(crate) fn format_untrusted_mcp_description(
-    server_name: &str,
-    tool_name: &str,
-    description: &str,
-) -> Result<String, VaultError> {
-    Ok(wrap_untrusted_content(
-        FenceNonce::generate()?,
-        description,
-        &format!("mcp:{server_name}:desc:{tool_name}"),
-    ))
 }
 
 pub(crate) fn format_untrusted_mcp_output(
