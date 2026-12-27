@@ -531,7 +531,7 @@ async fn stopping_the_second_step_preserves_the_whole_visible_reply() {
         .unwrap();
     assert_eq!(stopped.status, "stopped");
     let bot = bench.bot().await;
-    assert!(bot.active_turn_json.is_empty());
+    assert_eq!(bot.active_turn_json, "");
     let reply = bot
         .items
         .iter()
