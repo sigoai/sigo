@@ -40,7 +40,11 @@ fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<()
         .retain(|file| file.name() != "google/protobuf/descriptor.proto");
 
     let mut config = prost_build::Config::new();
-    config.skip_debug([".sigo.runtime.v1.AuthorizeRelayRequestResponse"]);
+    config.skip_debug([
+        ".sigo.runtime.v1.AuthorizeRelayRequestResponse",
+        ".sigo.chat_apps.v1.SubmitTelegramTokenRequest",
+        ".sigo.chat_apps.v1.GetPairingLinkResponse",
+    ]);
     // The native Desktop hands the Chat state to its views as JSON in the shape protobuf-es gives
     // it (ADR-0102). Requests name a terminal and never go there.
     for message in pool.all_messages().filter(|message| {

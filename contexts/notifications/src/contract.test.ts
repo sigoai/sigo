@@ -113,8 +113,8 @@ describe("pushAlertText and unreadable copy", () => {
 });
 
 describe("Bot push categories and Live Activity contract (SIGO-378)", () => {
-  test("defines the four Bot categories and allows only terminal request or Bot question categories on sealed messages", () => {
-    expect(BOT_PUSH_CATEGORIES).toEqual(["guardrail", "delivery", "error", "question"]);
+  test("defines the Bot categories and allows only terminal request or Bot question categories on sealed messages", () => {
+    expect(BOT_PUSH_CATEGORIES).toEqual(["guardrail", "delivery", "error", "question", "pairing"]);
     expect(
       sealedPushMessageSchema.safeParse({
         ...baseMessage(),

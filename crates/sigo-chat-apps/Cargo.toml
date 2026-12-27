@@ -1,0 +1,33 @@
+[package]
+name = "sigo-chat-apps"
+description = "Chat accounts, pairing, and delivery from the Runtime (ADR-0109)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+test-support = ["tokio/io-util", "tokio/net"]
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+reqwest = { workspace = true, features = ["json", "rustls-tls-webpki-roots-no-provider"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { workspace = true, features = ["derive"] }
+sha2.workspace = true
+tokio-util.workspace = true
+webpki-roots.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "macros", "time"] }
+
+rusqlite.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-store.workspace = true
+sigo-types.workspace = true
+
+[lints]
+workspace = true

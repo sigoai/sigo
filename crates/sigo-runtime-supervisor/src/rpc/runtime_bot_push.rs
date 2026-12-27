@@ -25,6 +25,7 @@ fn parse_push_category(kind: &str) -> Option<BotPushCategory> {
         "delivery" => Some(BotPushCategory::Delivery),
         "error" => Some(BotPushCategory::Error),
         "question" => Some(BotPushCategory::Question),
+        "pairing" => Some(BotPushCategory::Pairing),
         _ => None,
     }
 }
@@ -177,6 +178,15 @@ mod tests {
             resolved,
             expires_at_ms,
         }
+    }
+
+    #[test]
+    fn pairing_is_a_security_notice_with_no_quick_reply() {
+        let raw = alert("pairing:account", "pairing", false, Some(200), 100);
+        let notice = map_alert(&raw, 101).unwrap();
+        assert_eq!(notice.category, BotPushCategory::Pairing);
+        assert_eq!(notice.options, Vec::<BotPushOption>::new());
+        assert!(map_alert(&raw, 200).is_none());
     }
 
     #[test]

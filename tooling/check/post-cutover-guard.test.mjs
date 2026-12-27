@@ -135,7 +135,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     expect([...used].map(String)).toEqual([
       String(/^crates\/sigo-relay-initiator\//),
       String(/^apps\/server\/test\/account-login-cutover\.test\.ts$/),
-      String(/^crates\/sigo-(?:bots|connectors|routines|model-access|skills)\//),
+      String(/^crates\/sigo-(?:bots|connectors|chat-apps|routines|model-access|skills)\//),
     ]);
 
     const stale = staleAllowlistViolations(used);

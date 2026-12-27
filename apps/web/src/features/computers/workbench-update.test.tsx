@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useWorkbenchUpdate, WorkbenchNeedsUpdate } from "./workbench-update.tsx";
 
-const ACCEPTED = { protocolVersion: 6, appVersion: "1.0.0", features: [] };
+const ACCEPTED = { protocolVersion: 7, appVersion: "1.0.0", features: [] };
 
 function ask(answer: () => object, connected = true) {
   const calls: FakeRpcCall[] = [];
@@ -40,7 +40,7 @@ test("a computer on an older protocol needs an update until it has one", async (
     throw new DaemonRpcError(StatusCode.FAILED_PRECONDITION, "update_daemon", "");
   });
   await waitFor(() => expect(result.current).toMatchObject({ canUpdate: false }));
-  expect(calls[0]).toMatchObject({ method: "Hello", input: { protocolVersions: [6] } });
+  expect(calls[0]).toMatchObject({ method: "Hello", input: { protocolVersions: [7] } });
   updated = true;
   await vi.advanceTimersByTimeAsync(10_000);
   await waitFor(() => expect(result.current).toBeUndefined());

@@ -672,7 +672,7 @@ fn open_owner_only_log_file(path: &Path) -> io::Result<(File, u64)> {
 pub fn redact_log_message(input: &str) -> String {
     let step1 = strip_terminal_escapes_and_controls(input);
     let step2 = redact_pem_private_keys(&step1);
-    let step3 = redact_pat_tokens(&step2);
+    let step3 = redact_pat_tokens(&redact_telegram_urls(&step2));
     let step4 = redact_auth_schemes(&step3);
     let step5 = redact_cookie_headers(&step4);
     redact_sensitive_key_values(&step5)
@@ -766,6 +766,31 @@ fn redact_pem_private_keys(input: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+fn redact_telegram_urls(input: &str) -> String {
+    const PREFIX: &str = "/bot";
+    let mut output = String::new();
+    let mut rest = input;
+    while let Some((before, after)) = rest.split_once(PREFIX) {
+        output.push_str(before);
+        output.push_str(PREFIX);
+        rest = after;
+        let Some((id, secret)) = rest.split_once(':') else {
+            break;
+        };
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let len = secret
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            .count();
+        output.push_str("[redacted]");
+        rest = &secret[len..];
+    }
+    output.push_str(rest);
+    output
 }
 
 fn redact_pat_tokens(input: &str) -> String {
@@ -1317,6 +1342,13 @@ mod tests {
         assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
 
         let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn telegram_bot_urls_never_log_the_token() {
+        let token = "123456789:fixture_telegram_bot_token_0123456789";
+        let message = format!("POST https://api.telegram.org/bot{token}/getUpdates failed");
+        assert!(!redact_log_message(&message).contains(token));
     }
 
     #[test]

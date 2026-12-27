@@ -12,6 +12,7 @@ use sigo_protocol::bots::v1::{
     ExportMigrationRequest, GetBotInboxRequest, GetSnapshotKeyRequest, ListBotsRequest,
     ListLocalTasksRequest, StreamBotsRequest,
 };
+use sigo_protocol::chat_apps::v1::{ChatAppsServiceClient, ListChatAccountsRequest};
 use sigo_protocol::connectors::v2::{ConnectorsServiceClient, ListConnectorsRequest};
 use sigo_protocol::model_access::v1::{GetOverviewRequest, ModelAccessServiceClient};
 use sigo_protocol::routines::v1::{
@@ -29,7 +30,8 @@ use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-const NAMESPACES: [&str; 6] = [
+const NAMESPACES: [&str; 7] = [
+    "chat-apps",
     "bots",
     "routines",
     "skills",
@@ -143,6 +145,15 @@ impl Runtime {
                 .map(|_| ()),
             "model-access" => ModelAccessServiceClient::new(rpc)
                 .get_overview(&GetOverviewRequest::default(), options)
+                .await
+                .map(|_| ()),
+            "chat-apps" => ChatAppsServiceClient::new(rpc)
+                .list_chat_accounts(
+                    &ListChatAccountsRequest {
+                        bot_id: "bot_any".to_owned(),
+                    },
+                    options,
+                )
                 .await
                 .map(|_| ()),
             "connectors" => ConnectorsServiceClient::new(rpc)

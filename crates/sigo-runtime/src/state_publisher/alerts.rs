@@ -13,6 +13,7 @@ const PUSH_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AlertSource {
+    Pairing(String),
     Decision(DecisionCardId),
     /// The second part names the decision within its Task, so that the next one is another alert.
     Task(TaskId, String),
@@ -168,6 +169,31 @@ fn extract_question_options(category: &str, payload: &Value) -> Vec<(String, Str
             Some((key, label))
         })
         .collect()
+}
+
+/// A pairing is a security notice. Muting the Bot only affects its own decisions and work.
+pub(super) fn pairing(
+    environment: &EnvironmentId,
+    bot: &Bot,
+    account: &sigo_chat_apps::AccountPresence,
+) -> Option<Alert> {
+    let created_at = u64::try_from(account.paired_at_ms?).ok()?;
+    Some(Alert {
+        source: AlertSource::Pairing(account.id.clone()),
+        category: "pairing",
+        environment_id: environment.clone(),
+        bot_id: bot.id.clone(),
+        bot_name: bot.name.clone(),
+        card_version: 1,
+        task_id: None,
+        task_number: None,
+        message: "Telegram paired. Remove the account in Sigo if this was not you.".to_owned(),
+        tail: Vec::new(),
+        options: Vec::new(),
+        created_at,
+        resolved: false,
+        expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS)),
+    })
 }
 
 pub(super) fn build_alerts(

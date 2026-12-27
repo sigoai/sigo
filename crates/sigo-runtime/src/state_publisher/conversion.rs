@@ -199,6 +199,7 @@ fn task_ask(task: &LocalTask, decision: &Decision) -> Option<TaskAsk> {
 impl From<&Alert> for RuntimeBotPushAlert {
     fn from(alert: &Alert) -> Self {
         let card_id = match &alert.source {
+            AlertSource::Pairing(id) => format!("pairing:{id}"),
             AlertSource::Decision(card) => card.to_string(),
             AlertSource::Task(task, name) => format!("task:{task}:{name}"),
             AlertSource::RoutineTurn(routine, turn) => format!("routine:{routine}:{turn}"),
@@ -586,6 +587,7 @@ mod tests {
             state_dir.clone(),
             "env-test".parse().unwrap(),
             Some(Arc::clone(&state)),
+            None,
             None,
         );
         (state_dir, state, bot, publisher)

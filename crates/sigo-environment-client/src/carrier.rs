@@ -40,10 +40,14 @@ pub enum CarrierServicePolicy {
     Deny,
 }
 
-/// Exhaustive classification of all 30 daemon RPC services registered in `DescriptorRegistry`
+/// Exhaustive classification of all 31 daemon RPC services registered in `DescriptorRegistry`
 /// (ADR-0087 §5). Any unlisted service defaults to [`CarrierServicePolicy::Deny`].
 pub const CARRIER_SERVICE_TABLE: &[(&str, CarrierServicePolicy)] = &[
-    // 10 Allowed services (Web surface non-terminal features).
+    // 11 Allowed services (Web surface non-terminal features).
+    (
+        "sigo.chat_apps.v1.ChatAppsService",
+        CarrierServicePolicy::Allow,
+    ),
     ("sigo.bots.v1.BotsService", CarrierServicePolicy::Allow),
     (
         "sigo.bots.v1.BotSnapshotsService",

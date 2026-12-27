@@ -1,0 +1,225 @@
+use std::path::Path;
+
+use crate::{Account, PairingLink};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rusqlite::{OptionalExtension, params};
+use sha2::{Digest, Sha256};
+use sigo_store::{SqliteStore, envelope};
+use sigo_types::{
+    id::{BotId, TurnId},
+    secret::{SecretKey32, SecretString},
+};
+use uuid::Uuid;
+
+use crate::{Error, Result, telegram::Identity};
+
+pub(crate) struct Store {
+    pub sqlite: SqliteStore,
+    key: SecretKey32,
+    environment: String,
+}
+
+pub(crate) struct Connection {
+    pub id: String,
+    pub bot: BotId,
+    pub token: SecretString,
+}
+
+impl Store {
+    pub(crate) async fn open(sqlite: SqliteStore, dir: &Path, environment: String) -> Result<Self> {
+        let dir = dir.to_path_buf();
+        let key = sigo_store::run_sqlite_async(move || {
+            envelope::load_or_create_master_key(&dir, "chat-apps.key")
+        })
+        .await
+        .map_err(|_| Error::Storage)?
+        .map_err(|_| Error::Storage)?;
+        Ok(Self {
+            sqlite,
+            key,
+            environment,
+        })
+    }
+
+    fn aad(&self, id: &str, bot: &BotId) -> String {
+        format!("sigo:telegram:v1:{}:{id}:{bot}", self.environment)
+    }
+
+    pub(crate) async fn connections(&self, now: i64) -> Result<Vec<Connection>> {
+        let rows = self.sqlite.read_async(move |db| {
+            let mut query = db.prepare("SELECT id, bot_id, token_envelope FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
+            Ok(query.query_map([now], |row| Ok((row.get::<_, String>(0)?, sigo_store::row_id(row, 1)?, row.get::<_, String>(2)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?)
+        }).await?;
+        rows.into_iter()
+            .map(|(id, bot, sealed)| {
+                let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
+                    .map_err(|_| Error::Storage)?;
+                Ok(Connection { id, bot, token })
+            })
+            .collect()
+    }
+
+    pub(crate) async fn list(&self, bot: BotId) -> Result<Vec<Account>> {
+        Ok(self.sqlite.read_async(move |db| {
+            let mut query = db.prepare("SELECT id, name, username, owner_id, token_envelope IS NULL FROM chatapp_accounts WHERE bot_id = ?1")?;
+            Ok(query.query_map([bot.as_str()], |row| {
+                Ok(Account { id: row.get(0)?, bot: bot.clone(), name: row.get(1)?, username: row.get(2)?,
+                    paired: row.get::<_, Option<i64>>(3)?.is_some(), has_token: !row.get::<_, bool>(4)? })
+            })?.collect::<rusqlite::Result<Vec<_>>>()?)
+        }).await?)
+    }
+
+    pub(crate) async fn insert(
+        &self,
+        bot: BotId,
+        identity: Identity,
+        token: SecretString,
+    ) -> Result<Account> {
+        let id = Uuid::new_v4().to_string();
+        let sealed =
+            envelope::seal_envelope(token.expose_secret(), &self.key, &self.aad(&id, &bot))
+                .map_err(|_| Error::Storage)?;
+        let account = Account {
+            id,
+            bot,
+            name: identity.first_name,
+            username: identity.username,
+            paired: false,
+            has_token: true,
+        };
+        let row = account.clone();
+        let stored = self.sqlite.write_async(move |db| Ok(db.execute(
+            "INSERT INTO chatapp_accounts (id, bot_id, telegram_id, name, username, token_envelope) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
+            params![row.id, row.bot.as_str(), identity.id, row.name, row.username, sealed],
+        )?)).await?;
+        if stored == 0 {
+            return Err(Error::Duplicate);
+        }
+        Ok(account)
+    }
+
+    pub(crate) async fn link(&self, id: String, now: i64) -> Result<(PairingLink, Connection)> {
+        let mut random = [0; 32];
+        SystemRandom::new()
+            .fill(&mut random)
+            .map_err(|_| Error::Storage)?;
+        let value = URL_SAFE_NO_PAD.encode(random);
+        let hash = Sha256::digest(value.as_bytes()).to_vec();
+        let expires_at_ms = now.saturating_add(600_000);
+        let account = id.clone();
+        let (username, bot, sealed): (String, BotId, String) = self.sqlite.write_async(move |db| Ok(db.query_row(
+            "UPDATE chatapp_accounts SET pairing_hash = ?1, pairing_expires_ms = ?2 WHERE id = ?3 AND owner_id IS NULL AND token_envelope IS NOT NULL RETURNING username, bot_id, token_envelope",
+            params![hash, expires_at_ms, account], |row| Ok((row.get(0)?, sigo_store::row_id(row,1)?, row.get(2)?)),
+        ).optional()?)).await?.ok_or(Error::Missing)?;
+        let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
+            .map_err(|_| Error::Storage)?;
+        Ok((
+            PairingLink {
+                url: format!("https://t.me/{username}?start={value}"),
+                expires_at_ms,
+            },
+            Connection { id, bot, token },
+        ))
+    }
+
+    pub(crate) async fn pair(
+        &self,
+        id: String,
+        hash: Vec<u8>,
+        sender: i64,
+        now: i64,
+    ) -> Result<bool> {
+        Ok(self.sqlite.write_async(move |db| Ok(db.execute(
+            "UPDATE chatapp_accounts SET owner_id = ?1, paired_at_ms = ?2, pairing_hash = NULL, pairing_expires_ms = NULL
+            WHERE id = ?3 AND owner_id IS NULL AND pairing_hash = ?4 AND pairing_expires_ms > ?2",
+            params![sender, now, id, hash],
+        )? == 1)).await?)
+    }
+
+    pub(crate) async fn remove(&self, id: String) -> Result<()> {
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute("DELETE FROM chatapp_accounts WHERE id = ?1", [id])?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn seen(&self, id: String, update: i64) -> Result<bool> {
+        Ok(self.sqlite.read_async(move |db| Ok(db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM chatapp_updates WHERE account_id = ?1 AND update_id = ?2)",
+            params![id, update], |row| row.get(0)
+        )?)).await?)
+    }
+
+    pub(crate) async fn accepted(&self, id: String, update: i64, turn: TurnId) -> Result<()> {
+        self.sqlite.write_async(move |db| {
+            let tx = db.transaction()?;
+            tx.execute("INSERT INTO chatapp_updates (account_id, update_id, turn_id) VALUES (?1, ?2, ?3)",
+                params![id, update, turn.as_str()])?;
+            tx.execute("INSERT INTO chatapp_replies (account_id, turn_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+                params![id, turn.as_str()])?;
+            tx.commit()?;
+            Ok(())
+        }).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn pending(&self, id: String) -> Result<Vec<(TurnId, Option<String>)>> {
+        Ok(self.sqlite.read_async(move |db| {
+            let mut query = db.prepare("SELECT turn_id, reply FROM chatapp_replies WHERE account_id = ?1 AND sent = 0 ORDER BY rowid")?;
+            Ok(query.query_map([id], |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        }).await?)
+    }
+
+    pub(crate) async fn save_reply(&self, id: String, turn: TurnId, reply: String) -> Result<()> {
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_replies SET reply = ?3 WHERE account_id = ?1 AND turn_id = ?2",
+                    params![id, turn.as_str(), reply],
+                )?)
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn sent(&self, id: String, turn: TurnId) -> Result<()> {
+        self.sqlite.write_async(move |db| Ok(db.execute(
+            "UPDATE chatapp_replies SET sent = 1, reply = NULL WHERE account_id = ?1 AND turn_id = ?2",
+            params![id, turn.as_str()]
+        )?)).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn allow_notice(&self, id: String, sender: i64, now: i64) -> Result<bool> {
+        Ok(self.sqlite.write_async(move |db| Ok(db.execute(
+            "INSERT INTO chatapp_private_notices (account_id, sender_id, sent_at_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account_id, sender_id) DO UPDATE SET sent_at_ms = excluded.sent_at_ms
+             WHERE sent_at_ms <= ?4",
+            params![id, sender, now, now.saturating_sub(3_600_000)]
+        )? == 1)).await?)
+    }
+
+    pub(crate) async fn expired(&self, id: String, now: i64) -> Result<bool> {
+        Ok(self.sqlite.read_async(move |db| Ok(db.query_row(
+            "SELECT owner_id IS NULL AND pairing_expires_ms <= ?2 FROM chatapp_accounts WHERE id = ?1",
+            params![id, now], |row| row.get(0)
+        )?)).await?)
+    }
+
+    pub(crate) async fn owner(&self, id: String) -> Result<Option<i64>> {
+        Ok(self
+            .sqlite
+            .read_async(move |db| {
+                Ok(db.query_row(
+                    "SELECT owner_id FROM chatapp_accounts WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )?)
+            })
+            .await?)
+    }
+}

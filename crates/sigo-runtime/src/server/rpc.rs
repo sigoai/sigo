@@ -329,6 +329,7 @@ pub(super) fn router(
     model_access_state: &Namespace<Arc<ModelAccessServiceState>>,
     skills_state: &Namespace<Arc<SkillsServiceState>>,
     connectors_state: Option<&Namespace<Arc<ConnectorsServiceState>>>,
+    chat_apps: &Namespace<sigo_chat_apps::ChatApps>,
     state_publisher: &RuntimeStatePublisher,
     bot_events_notify: Arc<Notify>,
     activity: RuntimeActivityTracker,
@@ -400,6 +401,15 @@ pub(super) fn router(
             router.with_service(DriftedService::new(connectors_service::SERVICE_NAME, drift))
         }
         None => router,
+    };
+    router = match chat_apps {
+        Namespace::Ready(state) => router.with_service(
+            sigo_protocol::chat_apps::v1::ChatAppsServiceServer::new(state.clone()),
+        ),
+        Namespace::Drifted(drift) => router.with_service(DriftedService::new(
+            sigo_protocol::chat_apps::v1::chat_apps_service::SERVICE_NAME,
+            drift,
+        )),
     };
     Arc::new(router)
 }
