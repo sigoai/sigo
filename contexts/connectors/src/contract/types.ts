@@ -15,7 +15,12 @@ export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 export const CONNECTION_GRANT_LEVELS = ["off", "read", "write"] as const;
 export type ConnectionGrantLevel = (typeof CONNECTION_GRANT_LEVELS)[number];
 
-export const CONNECTOR_EFFECT_CLASSES = ["read", "own_write", "external_send"] as const;
+export const CONNECTOR_EFFECT_CLASSES = [
+  "read",
+  "secret_read",
+  "own_write",
+  "external_send",
+] as const;
 export type ConnectorEffectClass = (typeof CONNECTOR_EFFECT_CLASSES)[number];
 
 /** One service of the catalog that ships with the Host daemon (ADR-0107). */

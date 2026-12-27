@@ -33,6 +33,8 @@ pub struct CatalogEntry {
     pub access_url: Option<Cow<'static, str>>,
     /// Tools that only change something of the Bot's own.
     pub own_write_tools: &'static [&'static str],
+    /// Tools that the server marks read-only and that may answer with a secret, so each call asks.
+    pub secret_read_tools: &'static [&'static str],
     pub account: Option<AccountTool>,
     /// The page of the service where the owner ends a sign-in or deletes a token.
     pub manage_url: Option<&'static str>,
@@ -84,11 +86,16 @@ impl CatalogEntry {
         self.sign_in.contains(&"token")
     }
 
-    /// What a tool of this server may do. A server that marks a tool read-only is believed; every
-    /// tool that nobody has looked at asks each time.
+    /// What a tool of this server may do. A server that marks a tool read-only is believed,
+    /// except where the catalog says that it shows secrets; every other tool that nobody has looked
+    /// at asks each time.
     pub(crate) fn tool_effect(&self, tool: &McpLiveTool) -> ToolEffect {
         if tool.is_read_only() {
-            ToolEffect::Read
+            if self.secret_read_tools.contains(&tool.name.as_str()) {
+                ToolEffect::SecretRead
+            } else {
+                ToolEffect::Read
+            }
         } else if self.own_write_tools.contains(&tool.name.as_str()) {
             ToolEffect::OwnWrite
         } else {

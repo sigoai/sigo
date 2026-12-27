@@ -62,6 +62,13 @@ test.each([
   ["a client secret", (c) => (c[0].deviceSignIn.clientSecret = "x"), /deviceSignIn/],
   ["an unknown category", (c) => (c[0].category = "misc"), /category/],
   ["own writes without a reason", (c) => delete c[0].ownWriteBasis, /ownWriteBasis/],
+  ["an empty list of secret reads", (c) => (c[0].secretReadTools = []), /secretReadTools/],
+  ["secret reads without a reason", (c) => (c[0].secretReadTools = ["x"]), /secretReadBasis/],
+  [
+    "a tool that is a secret read and an own write",
+    (c) => Object.assign(c[0], { secretReadTools: ["issue_write"], secretReadBasis: "x" }),
+    /both secretReadTools and ownWriteTools/,
+  ],
   ["an unknown field", (c) => (c[0].secret = "x"), /unknown field "secret"/],
 ])("refuses %s", (_name, edit, problem) => {
   const violations = checkConnectorCatalog(workspace(edit));

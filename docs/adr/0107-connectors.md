@@ -39,7 +39,7 @@ The words of the glossary stay. What changes is marked.
 
 ### The catalog is data, and most of it is remote MCP servers (P3)
 
-- **One file in the repository** holds the catalog. The Rust and TypeScript copies are generated from it and ship with a release. An entry has an id, a name, one line of description, a category, a mark, the address of the service's remote MCP server, how to sign in, and the few tools marked `own write`.
+- **One file in the repository** holds the catalog. The Rust and TypeScript copies are generated from it and ship with a release. An entry has an id, a name, one line of description, a category, a mark, the address of the service's remote MCP server, how to sign in, the few tools marked `own write`, and the few reads that may show a secret.
 - **Sigo's servers never send the catalog.** A catalog they could change would let them point a Bot at a server of their choosing.
 - **The tools written by hand are deleted,** with the manifests of both languages. A service's own MCP server lists its tools.
 - **Only what was tried is listed.** An entry ships after someone signed in with a real account, saw the token refreshed, and called a tool. A weekly job in CI reads every entry's OAuth metadata and fails when a service changes it.
@@ -76,14 +76,16 @@ The owner's computer is the OAuth client. Sigo's servers hold no client secret a
 | Effect          | What it is                                | When it runs                                                      |
 | --------------- | ----------------------------------------- | ----------------------------------------------------------------- |
 | `read`          | Reads from the service                    | At once, with a grant of `read` or `write`                        |
+| `secret read`   | Reads something that may be a secret      | Asks every time, with a grant of `read` or `write`                |
 | `own write`     | Changes something that is the Bot's       | At once with `write`; asks first when the turn holds outside text |
 | `external send` | Reaches other people, or cannot be undone | Asks every time, with `write`                                     |
 
 - **Nothing is chosen when connecting.** The grant has three levels, `Off`, `Read only` and `Read and write`, and the rule above decides the rest. The switch that made the Bot ask before its own writes is removed.
-- **A catalog server's tool is `read` when the server marks it read-only,** `own write` when the catalog entry lists it, and `external send` otherwise. Its tools follow the server as it changes them; the owner reviews nothing.
+- **A catalog server's tool is `read` when the server marks it read-only,** or `secret read` when the catalog entry lists that tool as one that may answer with a secret; `own write` when the catalog entry lists it, and `external send` otherwise. Its tools follow the server as it changes them; the owner reviews nothing.
+- **A secret that a Bot reads cannot be taken back:** it stays in the conversation and has gone to the model. A question costs one tap (P1), so such a tool asks even with `Read only`. The rule is for a tool, not for its arguments. Decided on 2026-12-27.
 - **An owner-added server is believed in nothing.** The owner reviews its tools once, each starts as `external send`, the reviewed list is frozen, and a tool that changes waits for a new review, as today.
 - **Every description a server sends is outside text** to the model, a catalog server's too.
-- **An Outside conversation gets less** ([ADR-0105](./0105-outside-conversations.md), [ADR-0109](./0109-chat-apps.md)): no connector tool in a group set to `Answer only`, every `read` the Bot is granted in a group set to `Can read`, and never a write. The policy takes the kind of conversation as one more input.
+- **An Outside conversation gets less** ([ADR-0105](./0105-outside-conversations.md), [ADR-0109](./0109-chat-apps.md)): no connector tool in a group set to `Answer only`, every `read` the Bot is granted in a group set to `Can read`, and never a `secret read` or a write. The policy takes the kind of conversation as one more input.
 
 ### Tools are found, not listed
 
@@ -156,7 +158,7 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 
 ## What this gives up
 
-- **A catalog server is believed when it calls a tool read-only.** A vendor that marks a write as a read lets it run without a question.
+- **A catalog server is believed when it calls a tool read-only.** A vendor that marks a write as a read lets it run without a question, and so does a read that shows a secret when neither the vendor's description nor the catalog says so.
 - **Most writes ask every time,** because only the tools the catalog lists are `own write`.
 - **A new service waits for a release,** though it is one entry.
 - The first use of a service in a turn takes one more step.
@@ -183,8 +185,9 @@ The first services tried are those the owner has accounts for: GitHub, Linear, S
 - **Tried with a fake service only:** the redirect through the account service (SIGO-1356).
 - **Tried with the owner on 2026-12-26 (SIGO-1367):** GitHub's MCP server takes a token from the device flow of a GitHub App, also after a refresh without a client secret. A refresh ends the old access token at once.
 - **Tried with the owner on 2026-12-26 (SIGO-1366):** Sentry, Notion, Vercel and Cloudflare sign in through the account service with a registration of their own and no code for one service. Each listed its tools and answered one read-only call.
-- **Not tried yet:** naming the client by a metadata document, a refresh and an end of the sign-in with those four, and what a GitHub token reads before the owner installs the app on repositories. Each is tried before its part is built.
+- **Seen on 2026-12-27:** GitHub, Vercel, Sentry and Cloudflare still answered the morning after the sign-in, each with a credential written anew without a Reconnect by the tester.
+- **Not tried yet:** naming the client by a metadata document, an end of the sign-in with those four, a refresh with Notion and Linear, and what a GitHub token reads before the owner installs the app on repositories. Each is tried before its part is built.
 - **Which tools of each service are `own write`.** The list is written with each catalog entry, with its reason. Vercel has none, so each of its 147 changes asks. Cloudflare marks neither of its two lookups as read-only, so its list names them.
-- **Some read-only tools show secrets.** Vercel marks tools as read-only that return the values of environment variables, so `Read only` lets a Bot read them.
+- **Which read-only tools show secrets.** Vercel's entry lists four, from the descriptions its server sends. No other service of the catalog describes such a tool. Vercel's tools for drains, webhooks, storage stores and integrations do not say whether an answer holds a secret, and nobody has looked.
 - **Not measured:** how well a model finds the right tool through search, by driver.
 - **Later:** servers started as a local command, request headers for owner-added servers, and adding a connector from a phone.

@@ -45,6 +45,8 @@ impl GrantLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolEffect {
     Read,
+    /// A read whose answer may hold a secret. The Bot keeps what it reads, so each call asks.
+    SecretRead,
     OwnWrite,
     ExternalSend,
 }
@@ -54,6 +56,7 @@ impl ToolEffect {
     pub(crate) fn parse(raw: &str) -> Self {
         match raw {
             "read" => Self::Read,
+            "secret_read" => Self::SecretRead,
             "own_write" => Self::OwnWrite,
             _ => Self::ExternalSend,
         }
@@ -62,6 +65,7 @@ impl ToolEffect {
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Read => "read",
+            Self::SecretRead => "secret_read",
             Self::OwnWrite => "own_write",
             Self::ExternalSend => "external_send",
         }
@@ -170,6 +174,27 @@ fn evaluate_for_owner(input: &PolicyInput<'_>) -> PolicyDecision {
 
     if input.effect == ToolEffect::Read {
         return PolicyDecision::Allow;
+    }
+
+    // It changes nothing, so a grant to read is enough to ask for it.
+    if input.effect == ToolEffect::SecretRead {
+        if input.guardrail_approved {
+            return PolicyDecision::Allow;
+        }
+        return PolicyDecision::ParkForDecision {
+            rule_id: "secret_read",
+            intent_hash: compute_intent_hash(&json!({
+                "gate": "connector_secret_read",
+                "botId": input.bot_id,
+                "connectionId": input.connection_id,
+                "tool": input.tool_name,
+                "args": input.args,
+            })),
+            detail: format!(
+                "The answer of {} may hold secrets, such as keys and passwords. If you approve, the Bot reads them and they stay in this conversation.",
+                input.service
+            ),
+        };
     }
 
     if input.level == GrantLevel::Read {

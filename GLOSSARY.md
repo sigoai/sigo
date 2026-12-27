@@ -699,7 +699,7 @@ The event source that wakes a routine: a `Schedule`, a deterministic `Condition`
 _Avoid_: Watcher, listener
 
 **Connector**:
-The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `own write`, or `external send`).
+The definition of an external service type integrated with bots (such as GitHub, Linear, Sentry, or an owner-added remote MCP server), declaring its authentication flow, tool manifest, and each tool's effect class (`read`, `secret read`, `own write`, or `external send`).
 _Avoid_: Plugin, integration, app
 
 **Connection**:

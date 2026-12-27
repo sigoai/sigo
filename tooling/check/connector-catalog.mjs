@@ -27,6 +27,8 @@ const FIELDS = new Set([
   "accessUrl",
   "ownWriteTools",
   "ownWriteBasis",
+  "secretReadTools",
+  "secretReadBasis",
   "account",
   "manageUrl",
 ]);
@@ -88,6 +90,16 @@ function entryProblem(entry) {
   // These tools run without a question, so the entry says why each may.
   if (isText(entry.ownWriteBasis) !== entry.ownWriteTools.length > 0) {
     return "needs ownWriteBasis exactly when ownWriteTools names a tool";
+  }
+  const { secretReadTools } = entry;
+  if (secretReadTools !== undefined && !(isTextList(secretReadTools) && secretReadTools.length)) {
+    return "secretReadTools must list tool names, or be left out";
+  }
+  if (isText(entry.secretReadBasis) !== (secretReadTools !== undefined)) {
+    return "needs secretReadBasis exactly when it has secretReadTools";
+  }
+  if (secretReadTools?.some((tool) => entry.ownWriteTools.includes(tool))) {
+    return "names a tool in both secretReadTools and ownWriteTools";
   }
   if (entry.manageUrl !== undefined && !isServerUrl(entry.manageUrl)) {
     return "manageUrl must be an https address";
@@ -154,6 +166,7 @@ function renderRust(connectors) {
       `        server_url: Cow::Borrowed(${rustText(entry.serverUrl)}),`,
       ...rustTextList("sign_in", entry.signIn),
       ...rustTextList("own_write_tools", entry.ownWriteTools),
+      ...rustTextList("secret_read_tools", entry.secretReadTools ?? []),
     );
     if (entry.deviceSignIn) {
       const { clientId, codeUrl, tokenUrl, installationsUrl } = entry.deviceSignIn;
@@ -191,14 +204,16 @@ function renderRust(connectors) {
 }
 
 function renderTypeScript(connectors) {
-  // How the Host daemon signs in, learns the account and names the page to end a sign-in is its own
-  // business, and the basis is for maintainers.
+  // How the Host daemon signs in, learns the account, names the page to end a sign-in and decides
+  // which reads ask is its own business, and each basis is for maintainers.
   const entries = connectors.map(
     ({
       account: _account,
       deviceSignIn: _device,
       manageUrl: _manageUrl,
       ownWriteBasis: _basis,
+      secretReadBasis: _secretBasis,
+      secretReadTools: _secretReads,
       ...entry
     }) => entry,
   );

@@ -101,6 +101,13 @@
       "serverUrl": "https://mcp.vercel.com",
       "signIn": ["oauth"],
       "ownWriteTools": [],
+      "secretReadTools": [
+        "filter_project_envs",
+        "get_project_env",
+        "get_shared_env_var",
+        "list_global_config_tokens"
+      ],
+      "secretReadBasis": "The server marks them read-only, and its own descriptions say that the answer may hold a decrypted environment variable or a token. filter_project_envs asks also when it is not told to decrypt: the rule is for a tool, not for its arguments. Left out, so they run at once: get_global_config_token, which is described as metadata and needs the token itself as input, and list_feature_flag_sdk_keys, which masks the keys. From the live tool list, read with the owner's sign-in on 2026-12-26.",
       "account": {
         "tool": "get_auth_user",
         "idField": "result.user.id",

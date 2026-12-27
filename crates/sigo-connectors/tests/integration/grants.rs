@@ -197,6 +197,55 @@ async fn the_level_and_the_effect_decide_when_a_tool_runs() {
 }
 
 #[tokio::test]
+async fn a_read_that_may_show_a_secret_asks_at_every_level() {
+    let service = linear().await;
+    let mut catalog = catalog_at(&[("linear", &service)]);
+    catalog
+        .iter_mut()
+        .find(|entry| entry.id == "linear")
+        .unwrap()
+        .secret_read_tools = &["list_issues"];
+    let fixture = Fixture::new(catalog);
+    let id = sign_in(&fixture, BOT).await;
+    let ran = || {
+        let calls = service.calls();
+        calls.iter().filter(|c| c.tool == "list_issues").count()
+    };
+
+    for level in ["read", "write"] {
+        set_level(&fixture, BOT, &id, level).await.unwrap();
+        let before = ran();
+        for tainted in [false, true] {
+            assert_eq!(
+                call(&fixture, &id, "list_issues", tainted).await,
+                is("park_for_decision", "secret_read"),
+                "{level} tainted={tainted}"
+            );
+        }
+        assert_eq!(ran(), before, "{level}");
+
+        let approved = fixture
+            .execute_request(ExecuteConnectorToolRequest {
+                bot_id: BOT.to_owned(),
+                connection_id: id.clone(),
+                tool_name: "list_issues".to_owned(),
+                guardrail_approved: Some(true),
+                ..Default::default()
+            })
+            .await;
+        assert!(approved.ok, "{approved:?}");
+        assert_eq!(approved.effect, "secret_read");
+        assert_eq!(ran(), before + 1, "{level}");
+    }
+
+    set_level(&fixture, BOT, &id, "off").await.unwrap();
+    assert_eq!(
+        call(&fixture, &id, "list_issues", false).await,
+        is("denied", "grant_off")
+    );
+}
+
+#[tokio::test]
 async fn an_approval_counts_for_one_call() {
     let service = linear().await;
     let fixture = Fixture::new(catalog_at(&[("linear", &service)]));

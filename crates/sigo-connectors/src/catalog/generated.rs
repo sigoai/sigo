@@ -25,6 +25,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
             "sub_issue_write",
             "update_issue_comment",
         ],
+        secret_read_tools: &[],
         device_sign_in: Some(DeviceSignIn {
             client_id: "Iv23liaWb7D5YXBzadsQ",
             code_url: Cow::Borrowed("https://github.com/login/device/code"),
@@ -59,6 +60,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
             "UpdateProject",
             "UpdateProjectMilestone",
         ],
+        secret_read_tools: &[],
         device_sign_in: None,
         access_url: None,
         account: Some(AccountTool {
@@ -77,6 +79,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         server_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
         sign_in: &["oauth"],
         own_write_tools: &["add_issue_note", "update_issue"],
+        secret_read_tools: &[],
         device_sign_in: None,
         access_url: None,
         account: Some(AccountTool {
@@ -103,6 +106,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
             "notion-create-view",
             "notion-update-view",
         ],
+        secret_read_tools: &[],
         device_sign_in: None,
         access_url: None,
         account: Some(AccountTool {
@@ -121,6 +125,12 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         server_url: Cow::Borrowed("https://mcp.vercel.com"),
         sign_in: &["oauth"],
         own_write_tools: &[],
+        secret_read_tools: &[
+            "filter_project_envs",
+            "get_project_env",
+            "get_shared_env_var",
+            "list_global_config_tokens",
+        ],
         device_sign_in: None,
         access_url: None,
         account: Some(AccountTool {
@@ -139,6 +149,7 @@ pub(super) const CATALOG: &[CatalogEntry] = &[
         server_url: Cow::Borrowed("https://mcp.cloudflare.com/mcp"),
         sign_in: &["oauth"],
         own_write_tools: &["docs", "search"],
+        secret_read_tools: &[],
         device_sign_in: None,
         access_url: None,
         account: Some(AccountTool {

@@ -169,6 +169,7 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
    - If that write fails, the tool MUST NOT run. A provider tool call or an approved call settles the turn `failed` with an `Error` Decision card that says the tool did not run; an MCP bridge call returns the same message to the CLI as a tool error.
    - If the write succeeds but saving the result fails, the tool has run. The turn settles `failed` (or the bridge returns an error) with a message to check the outcome before retrying; the row stays `in_flight`.
    - The connector policy is evaluated by the same request that runs the action, so a connector row is `in_flight` before the policy answers. `park_for_decision` moves it to `parked`; nothing has run at that point.
+   - A connector's `secret_read` is recorded with `effect_class = 'external_send'`, the strongest one, so a crash never runs it a second time.
 2. **Idempotent lookup before dispatch**: Before evaluating or running a tool call, the engine checks `bot_tool_idempotency(bot_id, tool_call_id)`:
    - `committed`: return the persisted `result_json` verbatim; **never** invoke the tool again.
    - `parked`: do not invoke; verify the linked `DecisionCard` is still `pending` (or consume its settled answer).
