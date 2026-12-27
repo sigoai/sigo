@@ -30,6 +30,10 @@ impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
     /// If the card belongs to a `parked_decision` turn, atomically transitions the turn back to
     /// `running` (recording rejection immediately when declined).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the proposal's Task shares the card CAS transaction"
+    )]
     pub async fn answer_decision_card(
         &self,
         bot_id: &BotId,
@@ -38,6 +42,7 @@ impl TurnStore {
         answer: &Value,
         answered_by: &str,
         now_ms: i64,
+        work: Option<crate::local_tasks::LocalTaskWork>,
     ) -> Result<AnswerCardOutcome, StoreError> {
         let bot_id = bot_id.to_owned();
         let card_id = card_id.to_owned();
@@ -111,6 +116,17 @@ impl TurnStore {
                         bot: query_bot_by_id(&tx, &bot_id)?,
                     });
                 }
+                let mut answer = answer;
+                let starts_task = current.payload.get("proposal").is_some()
+                    && answer.get("optionKey").and_then(Value::as_str) == Some("start");
+                if current.payload.get("proposal").is_some() {
+                    answer = serde_json::json!({
+                        "kind":"option",
+                        "optionKey":if starts_task { "start" } else { "decline" },
+                        "label":if starts_task { "Start" } else { "Don't start" },
+                        "source":crate::MessageSource::TrustedDevice,
+                    });
+                }
                 let answer_json = serde_json::to_string(&answer)
                     .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
                 let changed = tx.execute(
@@ -143,6 +159,11 @@ impl TurnStore {
 
                 let settled = query_card_by_id(&tx, &card_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("settled card missing")))?;
+
+                let place_question = if starts_task {
+                    let work = work.ok_or_else(|| StoreError::Io(std::io::Error::other("Local Tasks unavailable")))?;
+                    Some(Box::new(super::outside::start_proposal(&tx, &settled, &work, now_ms)?))
+                } else { None };
 
                 // Check if a parked turn is waiting on this DecisionCard.
                 let parked_turn = tx
@@ -237,6 +258,7 @@ impl TurnStore {
                     card: settled,
                     bot,
                     resumed_turn: resumed_turn.map(Box::new),
+                    place_question,
                 })
             })
             .await
@@ -520,6 +542,7 @@ impl TurnStore {
                     let (created, card) = create_or_dedupe_card_tx(
                         &tx,
                         &bot_id,
+                        &ConversationId::owner(&bot_id),
                         "error",
                         &intent_hash,
                         &payload,

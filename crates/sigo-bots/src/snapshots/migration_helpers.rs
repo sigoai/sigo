@@ -317,10 +317,25 @@ fn import_bot_history(
 
     for card in &core.decision_cards {
         let card_id = json_str(card, "id", "");
-        let payload_json = card
+        let mut payload = card
             .get("payload")
-            .and_then(|v| serde_json::to_string(v).ok())
-            .unwrap_or_else(|| "{}".to_owned());
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let intent = if payload.get("proposal").is_some() {
+            crate::turns::taint::compute_intent_hash(&payload)
+        } else {
+            format!("migrated:{card_id}")
+        };
+        if let Some(origin) = card.get("origin") {
+            let fields = payload
+                .as_object_mut()
+                .ok_or(rusqlite::Error::InvalidQuery)?;
+            fields.insert("origin".to_owned(), origin.clone());
+            if let Some(turn) = card.get("turnId") {
+                fields.insert("turnId".to_owned(), turn.clone());
+            }
+        }
+        let payload_json = payload.to_string();
         let answer_json = card
             .get("answer")
             .filter(|v| !v.is_null())
@@ -341,7 +356,7 @@ fn import_bot_history(
                 card_id,
                 bot_id.as_str(),
                 kind,
-                format!("migrated:{card_id}"),
+                intent,
                 if left_behind { "superseded" } else { status },
                 json_i64(card, "version", 1),
                 payload_json,

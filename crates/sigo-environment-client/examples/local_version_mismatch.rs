@@ -73,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use sigo_environment_client::{
-        EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
+        ChannelError, EnvironmentClient, EnvironmentClientError, EnvironmentClientOptions,
     };
 
     #[tokio::test]

@@ -242,3 +242,35 @@ test("a chat account stays visible on the owner's message and answer", () => {
   expect(card).toMatchObject({ payload: { answerableOn: "typing" }, answer: { source } });
   expect(formatDecisionResolvedLine(card).text).toContain("via \u2068Direct chat\u2069");
 });
+
+test("an Outside proposal keeps its draft and origin on the owner's Question", () => {
+  const card = {
+    id: "card_1",
+    botId: "bot_1",
+    conversationId: "group_1",
+    kind: "question",
+    status: "pending",
+    version: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    origin: { conversationId: "group_1", title: "#eng", sourceLabel: "Telegram", speaker: "Mei" },
+    payload: {
+      title: "Fix login",
+      prompt: "Proposed Task",
+      answerableOn: "trusted_device",
+      allowFreeText: false,
+      options: [
+        { key: "start", label: "Start" },
+        { key: "decline", label: "Don't start" },
+      ],
+      proposal: { description: "Fix the redirect", checklist: ["Sign in twice"] },
+    },
+  };
+  expect(botDecisionCardViewSchema.parse(card)).toEqual(card);
+  expect(
+    botDecisionCardViewSchema.safeParse({
+      ...card,
+      payload: { ...card.payload, answerableOn: "typing" },
+    }).success,
+  ).toBe(false);
+});

@@ -25,13 +25,17 @@ const OF_ATTEMPT: &str = "attempt_id IN (SELECT id FROM bot_attempts JOIN bot_ta
 
 /// What moves, parents first. Left out is what only means something on the computer that has the
 /// terminals and repositories: launches, report tokens, baselines, kept Worktrees, loans and effects.
-const MOVES: [(&str, &str); 13] = [
+const MOVES: [(&str, &str); 14] = [
     (
         "task_tasks",
         "id IN (SELECT task_id FROM bot_task_work WHERE bot_id = ?1)",
     ),
     ("task_requirements", OF_TASK),
     ("bot_task_work", "bot_id = ?1"),
+    (
+        "bot_proposal_lines",
+        "card_id IN (SELECT id FROM bot_decision_cards WHERE scope_id = ?1)",
+    ),
     ("bot_attempts", OF_TASK),
     ("bot_task_terminals", OF_TASK),
     ("bot_attempt_requests", OF_TASK),
@@ -110,6 +114,31 @@ pub(super) fn write_moved_rows(
         for row in moved.get(table).into_iter().flatten() {
             if let Some(column) = row.keys().find(|column| !known.contains(column)) {
                 return Err(unknown(column));
+            }
+            if table == "bot_task_work"
+                && let Some(proposal) = row.get("proposal_id")
+            {
+                let valid: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_decision_cards WHERE id = ?1 AND scope_id = ?2
+                       AND conversation_id != scope_id AND kind = 'question' AND status = 'answered'
+                       AND json_extract(answer_json, '$.optionKey') = 'start'
+                       AND json_extract(answer_json, '$.source.kind') = 'trusted_device'
+                       AND json_extract(payload_json, '$.proposal') IS NOT NULL)",
+                    [proposal.as_str().unwrap_or_default(), bot_id.as_str()], |r|r.get(0)
+                )?;
+                if !valid {
+                    return Err(unknown("Task proposal"));
+                }
+            }
+            if table == "bot_proposal_lines" {
+                let valid: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_decision_cards WHERE id = ?1 AND scope_id = ?2
+                       AND conversation_id != scope_id AND json_extract(payload_json, '$.proposal') IS NOT NULL)",
+                    [row.get("card_id").and_then(Value::as_str).unwrap_or_default(), bot_id.as_str()], |r|r.get(0)
+                )?;
+                if !valid {
+                    return Err(unknown("proposal line"));
+                }
             }
             if row
                 .get("bot_id")

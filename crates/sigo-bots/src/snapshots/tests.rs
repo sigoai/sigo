@@ -798,7 +798,7 @@ async fn a_moved_bot_keeps_its_context_taint() {
     );
 
     let mut later = source.bundle(&clean).await;
-    later["version"] = json!(7);
+    later["version"] = json!(8);
     assert_eq!(
         target.import(&later, &clean).await,
         Err("invalid_bundle".to_owned())
@@ -944,7 +944,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 6);
+    assert_eq!(bundle["version"], 7);
     let outside = outside_conversation(&bot);
     bundle["core"]["outsideConversations"] = json!([outside]);
     target.import(&bundle, &bot).await.unwrap();
@@ -1086,7 +1086,7 @@ fn seed_running_task(source: &Computer, bot: &BotId) {
                 r#"INSERT INTO task_tasks (id, requirements_version, outcome, created_at, updated_at)
                     VALUES ('t1', 1, 'open', 1, 1);
                 INSERT INTO task_requirements VALUES ('t1', 1, 'Fix the login page', '', 1);
-                INSERT INTO bot_task_work VALUES ('t1', '{id}', 1, 1);
+                INSERT INTO bot_task_work (task_id, bot_id, created_at, updated_at) VALUES ('t1', '{id}', 1, 1);
                 INSERT INTO bot_attempts (id, task_id, position, terminal, origin,
                     requirements_version, directory, status, created_at, started_at, placed)
                 VALUES ('a1', 't1', 0, '{{"bot":"a1"}}', '"dispatched"', 1, '{{"named":"/work"}}',
@@ -1201,7 +1201,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(6));
+    assert_eq!(onward["version"], json!(7));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();
@@ -1436,4 +1436,56 @@ async fn migration_checks_active_tasks_before_exporting_an_encrypted_bundle() {
     assert_eq!(active.active_tasks.len(), 1);
     assert_eq!(active.active_tasks[0].task_id, "t1");
     assert_eq!(active.active_tasks[0].title, "Fix the login page");
+}
+
+#[tokio::test]
+async fn a_moved_task_keeps_its_outside_origin_and_only_unacknowledged_lines() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let mut bundle = source.bundle(&bot).await;
+    bundle["core"]["outsideConversations"] = json!([outside_conversation(&bot)]);
+    let origin = json!({"conversationId":"group_1","speaker":"Mei","sourceLabel":"#eng","title":"Engineering"});
+    bundle["core"]["decisionCards"] = json!([{
+        "id":"proposal","botId":bot,"conversationId":"group_1","turnId":"turn_group_1",
+        "kind":"question","status":"answered","version":2,"origin":origin,
+        "payload":{"title":"Fix login","prompt":"Proposed Task","proposal":{"description":"Fix redirect","checklist":["Sign in"]},
+            "answerableOn":"trusted_device","allowFreeText":false,
+            "options":[{"key":"start","label":"Start"},{"key":"decline","label":"Don't start"}]},
+        "answer":{"source":{"kind":"trusted_device"},"kind":"option","optionKey":"start","label":"Start"},
+        "createdAt":110,"updatedAt":120,"settledAt":120,
+    }]);
+    let work = &mut bundle["core"]["work"];
+    work["task_tasks"] = json!([{"id":"t1","requirements_version":1,"outcome":"open","created_at":120,"updated_at":120}]);
+    work["task_requirements"] = json!([{"task_id":"t1","version":1,"title":"Fix login","description":"Fix redirect
+
+- [ ] Sign in","created_at":120}]);
+    work["bot_task_work"] = json!([{"task_id":"t1","bot_id":bot,"proposal_id":"proposal","created_at":120,"updated_at":120}]);
+    work["bot_proposal_lines"] =
+        json!([{"card_id":"proposal","position":1,"kind":"asked","acknowledged":1}]);
+    target.import(&bundle, &bot).await.unwrap();
+    let cards = target
+        .bots
+        .turns
+        .turn_store()
+        .list_decision_cards(&bot)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(&cards[0].origin).unwrap(), origin);
+    let tasks = target.tasks(&bot).await;
+    assert_eq!(tasks[0].outside_origin.as_ref().unwrap().speaker, "Mei");
+    let group = "group_1".parse().unwrap();
+    let pending = target
+        .bots
+        .turns
+        .owner_messages()
+        .proposal_lines(&bot, &group)
+        .await
+        .unwrap();
+    assert_eq!(pending, []);
+    let moved = target.bundle(&bot).await;
+    assert_eq!(
+        moved["core"]["work"]["bot_proposal_lines"],
+        bundle["core"]["work"]["bot_proposal_lines"]
+    );
 }

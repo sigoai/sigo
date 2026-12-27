@@ -2157,7 +2157,7 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
                     TurnStatus::Queued
                 }
             );
-            assert!(state.cards.is_empty());
+            assert_eq!(state.cards, []);
             assert_eq!(state.tool_calls.len(), usize::from(end > 0));
             if end == 1 {
                 assert_eq!(state.tool_calls[0].status, ToolCallStatus::Uncertain);

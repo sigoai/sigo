@@ -33,7 +33,18 @@ export const questionDecisionOptionSchema: z.ZodType<QuestionDecisionOption> = z
   description: z.string().min(1).max(400).optional(),
 });
 
+interface TaskProposal {
+  readonly description: string;
+  readonly checklist: readonly string[];
+}
+
+const taskProposalSchema: z.ZodType<TaskProposal> = z.object({
+  description: z.string().min(1).max(40000),
+  checklist: z.array(z.string().min(1).max(40000)).min(1),
+});
+
 export interface QuestionDecisionPayload {
+  readonly proposal?: TaskProposal | undefined;
   readonly title: string;
   readonly prompt: string;
   /** Empty when there is nothing to pick, and only a typed reply is offered. */
@@ -46,20 +57,36 @@ export interface QuestionDecisionPayload {
     | undefined;
 }
 
-export const questionDecisionPayloadSchema: z.ZodType<QuestionDecisionPayload> = z.object({
-  title: z.string().min(1).max(200),
-  prompt: z.string().min(1).max(2000),
-  options: z.array(questionDecisionOptionSchema).max(10),
-  answerableOn: z.enum(["typing", "trusted_device"]),
-  allowFreeText: z.boolean().optional(),
-  questions: z
-    .array(z.object({ options: z.array(questionDecisionOptionSchema).max(10) }))
-    .max(8)
-    .optional(),
-});
+export const questionDecisionPayloadSchema: z.ZodType<QuestionDecisionPayload> = z
+  .object({
+    title: z.string().min(1).max(200),
+    prompt: z.string().min(1).max(2000),
+    proposal: taskProposalSchema.optional(),
+    options: z.array(questionDecisionOptionSchema).max(10),
+    answerableOn: z.enum(["typing", "trusted_device"]),
+    allowFreeText: z.boolean().optional(),
+    questions: z
+      .array(z.object({ options: z.array(questionDecisionOptionSchema).max(10) }))
+      .max(8)
+      .optional(),
+  })
+  .refine(
+    ({ proposal, answerableOn, allowFreeText, options }) =>
+      !proposal ||
+      (answerableOn === "trusted_device" &&
+        allowFreeText === false &&
+        options.length === 2 &&
+        options[0]?.key === "start" &&
+        options[1]?.key === "decline"),
+  );
 
 export type QuestionDecisionAnswer =
-  | { readonly kind: "option"; readonly optionKey: string; readonly label: string }
+  | {
+      readonly kind: "option";
+      readonly optionKey: string;
+      readonly label: string;
+      readonly fullTextOpened?: boolean | undefined;
+    }
   | { readonly kind: "text"; readonly text: string };
 
 export const questionDecisionAnswerSchema: z.ZodType<QuestionDecisionAnswer> = z.discriminatedUnion(
@@ -67,6 +94,7 @@ export const questionDecisionAnswerSchema: z.ZodType<QuestionDecisionAnswer> = z
   [
     z.object({
       kind: z.literal("option"),
+      fullTextOpened: z.boolean().optional(),
       optionKey: z.string().min(1).max(8),
       label: z.string().min(1).max(240),
     }),
