@@ -13,7 +13,7 @@ import { Pressable, Text, View } from "react-native";
 import { useNetworkReconnect } from "../../app-signals.ts";
 import { relayConnectionFor } from "../../environment/relay.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
-import { Icon, Sheet, SheetFooter, useSheet, type SheetController } from "../../ui/index.ts";
+import { Icon, Sheet, useSheet, type SheetController } from "../../ui/index.ts";
 import { ConnectionPage } from "./connection-page.tsx";
 import { ConnectorList, type ConnectorsUnreachable } from "./connector-list.tsx";
 import { ConnectorsNoticeBar } from "./notice-bar.tsx";
@@ -120,9 +120,10 @@ function ConnectorsSheetContent({
         onClose={onClose}
       />
       {flow.notice && (
-        <SheetFooter>
+        // A native footer would make the sheet taller, and every row would move.
+        <View className="absolute inset-x-0 bottom-0">
           <ConnectorsNoticeBar notice={flow.notice} onUndo={flow.undo} />
-        </SheetFooter>
+        </View>
       )}
     </View>
   );
