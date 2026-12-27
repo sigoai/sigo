@@ -25,10 +25,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure, handoff=false | ios | partial | 1 |
+| platform=ios, state=review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure, handoff=false | ios | partial | 2 |
 | platform=ios, state=needsYou / longOptions / guardrail / terminalOnly / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | ios | not-started | 0 |
 | platform=ios, handoff=true | ios | not-started | 0 |
-| platform=android, state=review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure, handoff=false | android | partial | 1 |
+| platform=android, state=review / reviewOffline / reviewAnswered / reviewNotSent / nothingLeft / failure, handoff=false | android | partial | 2 |
 | platform=android, state=needsYou / longOptions / guardrail / terminalOnly / answered / answeredElsewhere / notSent / invitation / accessRequest / explainerRequest / result / calm / offline / noConnection / swiped / long, handoff=false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneHome` into `docs/design/export/PhoneHome/`, 2×, not committed):

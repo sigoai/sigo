@@ -248,3 +248,18 @@ export function takenBackNotice(terminal: string, botName: string): string {
 export function loanLabel(loan: { readonly botName: string; readonly answering: boolean }): string {
   return loan.answering ? `${loan.botName} is answering` : `Lent to ${loan.botName}`;
 }
+
+export interface LoanOffer {
+  readonly label: string;
+  /** Set when the terminal is lent: the Bot that it is taken back from. */
+  readonly takeBackFrom?: string;
+}
+
+/** What the menu of an agent offers about lending. A terminal without an agent has nothing. */
+export function loanOffer(entry: {
+  readonly agent?: unknown;
+  readonly loan?: { readonly botName: string } | null | undefined;
+}): LoanOffer | undefined {
+  if (entry.loan) return { label: "Take back", takeBackFrom: entry.loan.botName };
+  return entry.agent ? { label: "Lend to a Bot\u2026" } : undefined;
+}
