@@ -12,6 +12,7 @@ import {
   listChatAccounts,
   removeChatAccount,
   submitTelegramToken,
+  activateHere,
 } from "./client.ts";
 
 it("pairs a Telegram account using the same link for opening and scanning", async () => {
@@ -42,6 +43,10 @@ it("pairs a Telegram account using the same link for opening and scanning", asyn
   server.handleUnary(ChatAppsService.method.listChatAccounts, () => ({
     accounts: [{ ...account, status: ChatAccountStatus.CONNECTED }],
   }));
+  server.handleUnary(ChatAppsService.method.useHere, ({ accountId }) => {
+    expect(accountId).toBe("account");
+    return {};
+  });
   server.handleUnary(ChatAppsService.method.removeChatAccount, ({ accountId }) => {
     expect(accountId).toBe("account");
     return {};
@@ -53,6 +58,7 @@ it("pairs a Telegram account using the same link for opening and scanning", asyn
     });
     expect(await getPairingLink(rpc, "account")).toEqual(link);
     expect(await listChatAccounts(rpc, "bot")).toEqual([{ ...account, status: "connected" }]);
+    await activateHere(rpc, "account");
     await removeChatAccount(rpc, "account");
   } finally {
     server.dispose();

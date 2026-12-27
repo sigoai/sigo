@@ -45,7 +45,8 @@ use sigo_routines::{
 /// connection anew (SIGO-1354). Version 5 records message and answer sources (SIGO-1388).
 /// Version 6 carries each Outside conversation and its checkpoint (ADR-0105).
 /// Version 7 carries Task proposals, origin and pending lines.
-const BUNDLE_VERSION: u32 = 7;
+/// Version 8 carries the Telegram account, pairing and delivery records without credentials.
+const BUNDLE_VERSION: u32 = 8;
 const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]
@@ -301,6 +302,7 @@ pub struct BotMigrationBundle {
     pub routines: BotRoutinesMigrationBundle,
     #[serde(default)]
     pub connector_grants: Vec<BotMigrationGrantRecord>,
+    pub extensions: Option<Value>,
 }
 
 pub(super) fn require_migration_available(bots: &BotsServiceState) -> Result<(), MigrationError> {
@@ -338,7 +340,8 @@ pub(super) async fn build_migration_bundle(
     bots.local_tasks()?;
 
     let bid = bot_id.to_owned();
-    let (work, skills, connector_grants, context, outside_conversations) = bots
+    let migration = bots.migration.clone();
+    let (work, skills, connector_grants, context, outside_conversations, extensions) = bots
         .core
         .store
         .sqlite()
@@ -352,7 +355,11 @@ pub(super) async fn build_migration_bundle(
                 context_tainted_conn(conn, &bid)?,
             )?;
             let outside = OutsideMigrationData::read_all(conn, &bid)?;
-            Ok((work, skills, grants, context, outside))
+            let extensions = match migration {
+                Some(port) => port.export(conn, &bid)?,
+                None => None,
+            };
+            Ok((work, skills, grants, context, outside, extensions))
         })
         .await?;
 
@@ -439,6 +446,7 @@ pub(super) async fn build_migration_bundle(
             routines: routine_entries,
         },
         connector_grants,
+        extensions,
     }))
 }
 
@@ -638,6 +646,7 @@ pub(super) async fn import_bot_migration(
         serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle)?;
     let bundle_bot_id = bundle.core.bot.get("id").and_then(Value::as_str);
     if !(1..=BUNDLE_VERSION).contains(&bundle.version)
+        || (bundle.extensions.is_some() && (bundle.version < 8 || bots.migration.is_none()))
         || bundle_bot_id != Some(bot_id.as_str())
         || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
         || (bundle.version >= 6) != bundle.core.outside_conversations.is_some()
@@ -725,6 +734,7 @@ pub(super) async fn import_bot_migration(
     let env_id = bots.environment_id.clone();
     let env_name = bots.environment_name.clone();
     let routines_for_import = bots.routines.clone();
+    let migration = bots.migration.clone();
     let sqlite = bots.core.bot_store.sqlite();
     let timestamp = bots.core.now_ms();
     let work = bots.local_tasks()?.clone();
@@ -772,6 +782,9 @@ pub(super) async fn import_bot_migration(
                 &bundle.connector_grants,
                 UnixMs(timestamp),
             )?;
+            if let Some(port) = migration {
+                port.import(&tx, &target_bot_id, bundle.extensions)?;
+            }
             let repoint_targets = match routines_for_import.as_ref() {
                 Some(routines) => routines.import_migration_routines_tx(
                     &tx,

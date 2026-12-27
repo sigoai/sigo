@@ -59,6 +59,10 @@ export async function getPairingLink(
   return result.data;
 }
 
+export async function activateHere(rpc: DaemonRpcClient, accountId: string): Promise<void> {
+  await rpc.unary(ChatAppsService.method.useHere, { accountId });
+}
+
 export async function removeChatAccount(rpc: DaemonRpcClient, accountId: string): Promise<void> {
   await rpc.unary(ChatAppsService.method.removeChatAccount, { accountId });
 }

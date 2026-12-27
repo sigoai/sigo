@@ -42,6 +42,11 @@ struct State {
     sent: Vec<Value>,
     typing: Vec<Value>,
     fail_sends: bool,
+    rotated: bool,
+    webhook: bool,
+    polling: bool,
+    polls: Vec<tokio::time::Instant>,
+    deletions: Vec<Value>,
     disconnect_at: Option<usize>,
     attempts: Vec<Value>,
     retry_after: Option<u32>,
@@ -60,6 +65,7 @@ pub struct FakeTelegram {
     task: tokio::task::JoinHandle<()>,
 }
 
+pub const NEW_TOKEN: &str = "123456789:fixture_replacement_token";
 pub const TOKEN: &str = "123456789:fixture_telegram_bot_token_0123456789";
 
 impl FakeTelegram {
@@ -118,6 +124,27 @@ impl FakeTelegram {
         self.api.state.lock().await.attempts.clone()
     }
 
+    pub async fn set_conflict(&self, webhook: bool, polling: bool) {
+        let mut state = self.api.state.lock().await;
+        state.webhook = webhook;
+        state.polling = polling;
+        state.polls.clear();
+        self.api.arrived.notify_waiters();
+    }
+
+    pub async fn polls(&self) -> Vec<tokio::time::Instant> {
+        self.api.state.lock().await.polls.clone()
+    }
+
+    pub async fn deletions(&self) -> Vec<Value> {
+        self.api.state.lock().await.deletions.clone()
+    }
+
+    pub async fn rotate_token(&self) {
+        self.api.state.lock().await.rotated = true;
+        self.api.arrived.notify_waiters();
+    }
+
     pub async fn fail_sends(&self, fail: bool) {
         self.api.state.lock().await.fail_sends = fail;
     }
@@ -159,13 +186,45 @@ impl Api {
         let mut bytes = vec![0; size];
         reader.read_exact(&mut bytes).await.unwrap();
         let input: Value = serde_json::from_slice(&bytes).unwrap();
-        let result = match path.strip_prefix(&format!("/bot{TOKEN}/")) {
+        let token = if self.state.lock().await.rotated {
+            NEW_TOKEN
+        } else {
+            TOKEN
+        };
+        let result = match path.strip_prefix(&format!("/bot{token}/")) {
             Some("getMe") => {
                 json!({"id": 123_456_789, "is_bot": true, "first_name": "Ada", "username": "ada_bot", "can_read_all_group_messages": false})
+            }
+            Some("getWebhookInfo") => {
+                let state = self.state.lock().await;
+                let url = if state.webhook {
+                    "https://example.test/hidden"
+                } else {
+                    ""
+                };
+                json!({"url": url, "has_custom_certificate": false, "pending_update_count": state.updates.len()})
+            }
+            Some("deleteWebhook") => {
+                let mut state = self.state.lock().await;
+                state.webhook = false;
+                state.deletions.push(input);
+                json!(true)
             }
             Some("getUpdates") => {
                 let arrived = self.arrived.notified();
                 let mut state = self.state.lock().await;
+                state.polls.push(tokio::time::Instant::now());
+                if state.webhook || state.polling {
+                    let body = json!({"ok": false, "error_code": 409, "description": "Conflict"})
+                        .to_string();
+                    let response = format!(
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    drop(state);
+                    let _ = reader.into_inner().write_all(response.as_bytes()).await;
+                    return;
+                }
                 if let Some(offset) = input["offset"].as_i64() {
                     state
                         .updates

@@ -383,6 +383,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 tracker: lifecycle.tracker.clone(),
                 stop: lifecycle.attempts_token.clone(),
             }));
+            bots_config.migration = Some(Arc::new(chat_apps::Migration));
             if let Some(state) = model_access_state.ready() {
                 bots_config = bots_config
                     .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));

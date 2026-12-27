@@ -5,6 +5,7 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
+use sigo_protocol::chat_apps::v1::ChatAccountStatus;
 use sigo_store::{SqliteStore, envelope};
 use sigo_types::{
     id::{BotId, TurnId},
@@ -55,7 +56,7 @@ impl Store {
 
     pub(crate) async fn connections(&self, now: i64) -> Result<Vec<Connection>> {
         let rows = self.sqlite.read_async(move |db| {
-            let mut query = db.prepare("SELECT id, bot_id, token_envelope FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
+            let mut query = db.prepare("SELECT id, bot_id, token_envelope FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
             Ok(query.query_map([now], |row| Ok((row.get::<_, String>(0)?, sigo_store::row_id(row, 1)?, row.get::<_, String>(2)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
         }).await?;
@@ -70,41 +71,94 @@ impl Store {
 
     pub(crate) async fn list(&self, bot: BotId) -> Result<Vec<Account>> {
         Ok(self.sqlite.read_async(move |db| {
-            let mut query = db.prepare("SELECT id, name, username, owner_id, token_envelope IS NULL FROM chatapp_accounts WHERE bot_id = ?1")?;
+            let mut query = db.prepare("SELECT id, name, username, owner_id, token_envelope IS NULL, connection_state FROM chatapp_accounts WHERE bot_id = ?1")?;
             Ok(query.query_map([bot.as_str()], |row| {
-                Ok(Account { id: row.get(0)?, bot: bot.clone(), name: row.get(1)?, username: row.get(2)?,
-                    paired: row.get::<_, Option<i64>>(3)?.is_some(), has_token: !row.get::<_, bool>(4)? })
+                let paired = row.get::<_, Option<i64>>(3)?.is_some();
+                let status = match (row.get::<_, bool>(4)?, row.get::<_, String>(5)?.as_str()) {
+                    (true, _) => ChatAccountStatus::TokenNeeded,
+                    (_, "rejected") => ChatAccountStatus::TokenRejected,
+                    (_, "webhook") => ChatAccountStatus::UsedElsewhereWebhook,
+                    (_, "polling") => ChatAccountStatus::UsedElsewherePolling,
+                    _ if !paired => ChatAccountStatus::NotPaired,
+                    (_, "connected") => ChatAccountStatus::Connected,
+                    _ => ChatAccountStatus::Connecting,
+                };
+                Ok(Account { id: row.get(0)?, bot: bot.clone(), name: row.get(1)?, username: row.get(2)?, paired, status })
             })?.collect::<rusqlite::Result<Vec<_>>>()?)
         }).await?)
     }
 
-    pub(crate) async fn insert(
+    pub(crate) async fn save(
         &self,
         bot: BotId,
         identity: Identity,
         token: SecretString,
-    ) -> Result<Account> {
-        let id = Uuid::new_v4().to_string();
+    ) -> Result<(Account, Connection)> {
+        let id = self
+            .list(bot.clone())
+            .await?
+            .pop()
+            .map_or_else(|| Uuid::new_v4().to_string(), |a| a.id);
         let sealed =
             envelope::seal_envelope(token.expose_secret(), &self.key, &self.aad(&id, &bot))
                 .map_err(|_| Error::Storage)?;
-        let account = Account {
-            id,
-            bot,
-            name: identity.first_name,
-            username: identity.username,
-            paired: false,
-            has_token: true,
+        let row_id = id.clone();
+        let row_bot = bot.clone();
+        let (paired, name, username) = self.sqlite.write_async(move |db| Ok(db.query_row(
+            "INSERT INTO chatapp_accounts (id, bot_id, telegram_id, name, username, token_envelope)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT DO UPDATE SET token_envelope = excluded.token_envelope, name = excluded.name,
+                 username = excluded.username, connection_state = 'connecting', pairing_hash = NULL, pairing_expires_ms = NULL
+             WHERE id = excluded.id AND bot_id = excluded.bot_id AND telegram_id = excluded.telegram_id
+             RETURNING owner_id IS NOT NULL, name, username",
+            params![row_id, row_bot.as_str(), identity.id, identity.first_name, identity.username, sealed],
+            |row| Ok((row.get::<_, bool>(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?)).await?.ok_or(Error::Duplicate)?;
+        let status = if paired {
+            ChatAccountStatus::Connecting
+        } else {
+            ChatAccountStatus::NotPaired
         };
-        let row = account.clone();
-        let stored = self.sqlite.write_async(move |db| Ok(db.execute(
-            "INSERT INTO chatapp_accounts (id, bot_id, telegram_id, name, username, token_envelope) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
-            params![row.id, row.bot.as_str(), identity.id, row.name, row.username, sealed],
+        Ok((
+            Account {
+                id: id.clone(),
+                bot: bot.clone(),
+                name,
+                username,
+                paired,
+                status,
+            },
+            Connection { id, bot, token },
+        ))
+    }
+
+    pub(crate) async fn webhook(&self, id: String) -> Result<Connection> {
+        let account = id.clone();
+        let (bot, sealed): (BotId, String) = self
+            .sqlite
+            .read_async(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT bot_id, token_envelope FROM chatapp_accounts
+             WHERE id = ?1 AND connection_state = 'webhook' AND token_envelope IS NOT NULL",
+                        [account],
+                        |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?)),
+                    )
+                    .optional()?)
+            })
+            .await?
+            .ok_or(Error::Missing)?;
+        let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
+            .map_err(|_| Error::Storage)?;
+        Ok(Connection { id, bot, token })
+    }
+
+    pub(crate) async fn state(&self, id: String, state: &'static str) -> Result<()> {
+        self.sqlite.write_async(move |db| Ok(db.execute(
+            "UPDATE chatapp_accounts SET connection_state = ?2 WHERE id = ?1 AND token_envelope IS NOT NULL",
+            params![id, state]
         )?)).await?;
-        if stored == 0 {
-            return Err(Error::Duplicate);
-        }
-        Ok(account)
+        Ok(())
     }
 
     pub(crate) async fn link(&self, id: String, now: i64) -> Result<(PairingLink, Connection)> {
@@ -117,7 +171,7 @@ impl Store {
         let expires_at_ms = now.saturating_add(600_000);
         let account = id.clone();
         let (username, bot, sealed): (String, BotId, String) = self.sqlite.write_async(move |db| Ok(db.query_row(
-            "UPDATE chatapp_accounts SET pairing_hash = ?1, pairing_expires_ms = ?2 WHERE id = ?3 AND owner_id IS NULL AND token_envelope IS NOT NULL RETURNING username, bot_id, token_envelope",
+            "UPDATE chatapp_accounts SET pairing_hash = ?1, pairing_expires_ms = ?2 WHERE id = ?3 AND owner_id IS NULL AND token_envelope IS NOT NULL AND connection_state != 'rejected' RETURNING username, bot_id, token_envelope",
             params![hash, expires_at_ms, account], |row| Ok((row.get(0)?, sigo_store::row_id(row,1)?, row.get(2)?)),
         ).optional()?)).await?.ok_or(Error::Missing)?;
         let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
@@ -257,7 +311,7 @@ impl Store {
 
     pub(crate) async fn expired(&self, id: String, now: i64) -> Result<bool> {
         Ok(self.sqlite.read_async(move |db| Ok(db.query_row(
-            "SELECT owner_id IS NULL AND pairing_expires_ms <= ?2 FROM chatapp_accounts WHERE id = ?1",
+            "SELECT token_envelope IS NULL OR (owner_id IS NULL AND (pairing_expires_ms IS NULL OR pairing_expires_ms <= ?2)) FROM chatapp_accounts WHERE id = ?1",
             params![id, now], |row| row.get(0)
         )?)).await?)
     }

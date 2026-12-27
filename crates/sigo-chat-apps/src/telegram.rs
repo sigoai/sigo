@@ -109,6 +109,7 @@ impl Telegram {
         match status {
             200 | 429 => {}
             401 | 404 => return Err(Error::Rejected),
+            409 => return Err(Error::Conflict),
             _ => return Err(Error::Unavailable),
         }
         let mut bytes = Vec::new();
@@ -169,6 +170,29 @@ impl Telegram {
             return Err(Error::Privacy);
         }
         Ok(bot)
+    }
+
+    pub(crate) async fn has_webhook(&self, token: &SecretString) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct WebhookInfo {
+            url: String,
+        }
+        let info: WebhookInfo = self.call(token, "getWebhookInfo", json!({})).await?;
+        Ok(!info.url.is_empty())
+    }
+
+    pub(crate) async fn delete_webhook(&self, token: &SecretString) -> Result<()> {
+        let deleted: bool = self
+            .call(
+                token,
+                "deleteWebhook",
+                json!({"drop_pending_updates": false}),
+            )
+            .await?;
+        if !deleted {
+            return Err(Error::Unavailable);
+        }
+        Ok(())
     }
 
     pub(crate) async fn typing(&self, token: &SecretString, recipient: i64) -> Result<()> {

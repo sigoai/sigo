@@ -76,6 +76,7 @@ pub struct BotsServiceState {
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
     pub(crate) migration_blocked: Option<DomainError>,
+    pub(crate) migration: Option<Arc<dyn crate::MigrationPort>>,
 }
 
 impl BotsServiceState {
@@ -138,6 +139,7 @@ impl BotsServiceState {
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,
+            migration: config.migration,
         })
     }
 

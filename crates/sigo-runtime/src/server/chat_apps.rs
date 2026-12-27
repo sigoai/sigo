@@ -127,3 +127,32 @@ pub(super) async fn open(
     )
     .await
 }
+
+pub(super) struct Migration;
+
+impl sigo_bots::MigrationPort for Migration {
+    fn export(
+        &self,
+        conn: &rusqlite::Connection,
+        bot: &BotId,
+    ) -> Result<Option<serde_json::Value>, sigo_store::StoreError> {
+        sigo_chat_apps::migration::export(conn, bot)?
+            .map(|account| {
+                serde_json::to_value(account).map_err(|_| rusqlite::Error::InvalidQuery.into())
+            })
+            .transpose()
+    }
+
+    fn import(
+        &self,
+        conn: &rusqlite::Connection,
+        bot: &BotId,
+        data: Option<serde_json::Value>,
+    ) -> Result<(), sigo_store::StoreError> {
+        let account = data
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        sigo_chat_apps::migration::import(conn, bot, account.as_ref())
+    }
+}

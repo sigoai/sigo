@@ -45,8 +45,8 @@ pub use attempts::{
 pub use bots_rpc::BotsRpc;
 pub use bots_service::BotsServiceState;
 pub use config::{
-    ActivityLease, ActivityPort, Config, ConnectorsPort, ModelAccessPort, ProposalCardOpener,
-    RoutinesPort, SavedCoreSelectionPort, SkillsPort,
+    ActivityLease, ActivityPort, Config, ConnectorsPort, MigrationPort, ModelAccessPort,
+    ProposalCardOpener, RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
 pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use error::BotsOpenError;

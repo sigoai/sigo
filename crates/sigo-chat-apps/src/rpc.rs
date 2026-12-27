@@ -1,7 +1,8 @@
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAccountStatus, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
+    ChatAccount, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
     ListChatAccountsRequest, ListChatAccountsResponse, RemoveChatAccountRequest,
     RemoveChatAccountResponse, SubmitTelegramTokenRequest, SubmitTelegramTokenResponse,
+    UseHereRequest, UseHereResponse,
 };
 use sigo_rpc::{RpcAuthorizer, Trailer};
 use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
@@ -10,19 +11,12 @@ use crate::{ChatApps, Error};
 
 impl From<crate::Account> for ChatAccount {
     fn from(account: crate::Account) -> Self {
-        let status = if !account.has_token {
-            ChatAccountStatus::TokenNeeded
-        } else if account.paired {
-            ChatAccountStatus::Connected
-        } else {
-            ChatAccountStatus::NotPaired
-        };
         Self {
             id: account.id,
             bot_id: account.bot.to_string(),
             name: account.name,
             username: account.username,
-            status: status.into(),
+            status: account.status.into(),
             app: "telegram".into(),
         }
     }
@@ -80,6 +74,18 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
             url: link.url,
             expires_at_ms: link.expires_at_ms,
         })
+    }
+
+    async fn use_here(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: UseHereRequest,
+    ) -> Result<UseHereResponse, Trailer> {
+        let _lease = self.context.host.acquire_lease();
+        self.use_here(request.account_id)
+            .await
+            .map_err(DomainError::from)?;
+        Ok(UseHereResponse {})
     }
 
     async fn remove_chat_account(

@@ -8,6 +8,7 @@ use test_support::Boundary;
 
 mod format;
 mod messages;
+pub mod migration;
 mod rpc;
 mod store;
 mod telegram;
@@ -37,7 +38,7 @@ struct Account {
     name: String,
     username: String,
     paired: bool,
-    has_token: bool,
+    status: sigo_protocol::chat_apps::v1::ChatAccountStatus,
 }
 
 struct PairingLink {
@@ -68,6 +69,7 @@ pub enum Error {
     Unavailable,
     RateLimited(Duration),
     Rejected,
+    Conflict,
     Privacy,
     Duplicate,
     Missing,
@@ -91,6 +93,10 @@ impl From<Error> for DomainError {
             Error::Unavailable | Error::RateLimited(_) => (
                 ErrorKind::Unavailable,
                 "Telegram is unavailable. Try again.",
+            ),
+            Error::Conflict => (
+                ErrorKind::FailedPrecondition,
+                "Telegram is used elsewhere. Check Chat apps.",
             ),
             Error::Rejected => (
                 ErrorKind::InvalidArgument,
@@ -167,12 +173,52 @@ impl ChatApps {
         })
     }
 
+    async fn stop_worker(workers: &mut HashMap<String, Worker>, id: &str) -> Result<()> {
+        if let Some(worker) = workers.remove(id) {
+            worker.cancel.cancel();
+            worker.task.await.map_err(|_| Error::Storage)?;
+        }
+        Ok(())
+    }
+
     async fn submit(&self, bot: BotId, token: SecretString) -> Result<Account> {
         if !self.context.host.bot_exists(&bot).await {
             return Err(Error::Missing);
         }
         let identity = self.context.telegram.verify(&token).await?;
-        self.context.store.insert(bot, identity, token).await
+        let mut workers = self.workers.lock().await;
+        let (account, connection) = self.context.store.save(bot, identity, token).await?;
+        Self::stop_worker(&mut workers, &account.id).await?;
+        if account.paired {
+            workers.insert(account.id.clone(), self.context.start(connection));
+        }
+        self.context.host.changed();
+        Ok(account)
+    }
+
+    async fn use_here(&self, id: String) -> Result<()> {
+        let mut workers = self.workers.lock().await;
+        let connection = self.context.store.webhook(id.clone()).await?;
+        if !self.context.host.bot_exists(&connection.bot).await {
+            return Err(Error::Missing);
+        }
+        Self::stop_worker(&mut workers, &id).await?;
+        if let Err(error) = self.context.clear_webhook(&connection).await {
+            if matches!(error, Error::Rejected) {
+                self.context.set_state(&connection, "rejected").await?;
+            }
+            return Err(error);
+        }
+        self.context.set_state(&connection, "connecting").await?;
+        if !self
+            .context
+            .store
+            .expired(id.clone(), self.context.clock.now().0)
+            .await?
+        {
+            workers.insert(id, self.context.start(connection));
+        }
+        Ok(())
     }
 
     async fn link(&self, id: String) -> Result<PairingLink> {
@@ -182,10 +228,7 @@ impl ChatApps {
             .store
             .link(id.clone(), self.context.clock.now().0)
             .await?;
-        if let Some(worker) = workers.remove(&id) {
-            worker.cancel.cancel();
-            worker.task.await.map_err(|_| Error::Storage)?;
-        }
+        Self::stop_worker(&mut workers, &id).await?;
         workers.insert(id, self.context.start(connection));
         self.context.host.changed();
         Ok(link)
@@ -193,10 +236,7 @@ impl ChatApps {
 
     async fn remove(&self, id: String) -> Result<()> {
         let mut workers = self.workers.lock().await;
-        if let Some(worker) = workers.remove(&id) {
-            worker.cancel.cancel();
-            worker.task.await.map_err(|_| Error::Storage)?;
-        }
+        Self::stop_worker(&mut workers, &id).await?;
         self.context.store.remove(id).await?;
         self.context.host.changed();
         Ok(())
@@ -224,35 +264,73 @@ impl Context {
         let wake = Notify::new();
         let sender = self.deliver(&connection, &wake);
         let polls = self.poll(&connection, &wake);
-        tokio::select! {
-            () = sender => {}
-            () = polls => {}
+        let result = tokio::select! {
+            result = sender => result,
+            result = polls => result,
+        };
+        if matches!(result, Err(Error::Rejected)) {
+            let _ = self.set_state(&connection, "rejected").await;
         }
+        self.host.changed();
     }
 
-    async fn poll(&self, connection: &Connection, wake: &Notify) {
+    async fn clear_webhook(&self, connection: &Connection) -> Result<()> {
+        if self.telegram.has_webhook(&connection.token).await? {
+            self.telegram.delete_webhook(&connection.token).await?;
+        }
+        Ok(())
+    }
+
+    async fn set_state(&self, connection: &Connection, state: &'static str) -> Result<()> {
+        self.store.state(connection.id.clone(), state).await?;
+        self.host.changed();
+        Ok(())
+    }
+
+    async fn poll(&self, connection: &Connection, wake: &Notify) -> Result<()> {
         let mut offset = None;
+        let mut state = "connecting";
+        let mut retry = Duration::from_secs(1);
+        self.set_state(connection, state).await?;
         loop {
-            match self.receive(connection, offset, wake).await {
+            if !self.host.bot_exists(&connection.bot).await {
+                return Ok(());
+            }
+            let (next_state, delay) = match self.receive(connection, offset, wake).await {
                 Ok(next) => {
                     offset = next;
-                    if next.is_none()
-                        && self
-                            .store
-                            .expired(connection.id.clone(), self.clock.now().0)
-                            .await
-                            .unwrap_or(false)
-                    {
-                        self.host.changed();
-                        return;
-                    }
-                    if !self.host.bot_exists(&connection.bot).await {
-                        self.host.changed();
-                        return;
-                    }
+                    retry = Duration::from_secs(1);
+                    ("connected", Duration::ZERO)
                 }
-                Err(Error::RateLimited(delay)) => tokio::time::sleep(delay).await,
-                Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
+                Err(Error::Rejected) => return Err(Error::Rejected),
+                Err(Error::Conflict) => match self.telegram.has_webhook(&connection.token).await {
+                    Ok(true) => {
+                        self.set_state(connection, "webhook").await?;
+                        return Ok(());
+                    }
+                    Ok(false) => ("polling", retry),
+                    Err(Error::Rejected) => return Err(Error::Rejected),
+                    Err(Error::RateLimited(delay)) => ("connecting", delay),
+                    Err(_) => ("connecting", retry),
+                },
+                Err(Error::RateLimited(delay)) => ("connecting", delay),
+                Err(_) => ("connecting", retry),
+            };
+            if state != next_state {
+                self.set_state(connection, next_state).await?;
+                state = next_state;
+            }
+            if (offset.is_none() || !delay.is_zero())
+                && self
+                    .store
+                    .expired(connection.id.clone(), self.clock.now().0)
+                    .await?
+            {
+                return Ok(());
+            }
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+                retry = (retry * 2).min(Duration::from_secs(60));
             }
         }
     }
@@ -336,15 +414,19 @@ impl Context {
         }
         Ok(next)
     }
-    async fn deliver(&self, connection: &Connection, wake: &Notify) {
+    async fn deliver(&self, connection: &Connection, wake: &Notify) -> Result<()> {
         let mut next_typing = tokio::time::Instant::now();
         loop {
+            if !self.host.bot_exists(&connection.bot).await {
+                return Ok(());
+            }
             match self.flush(connection, &mut next_typing).await {
                 Ok(false) => {
                     next_typing = tokio::time::Instant::now();
                     wake.notified().await;
                 }
                 Err(Error::RateLimited(delay)) => tokio::time::sleep(delay).await,
+                Err(Error::Rejected) => return Err(Error::Rejected),
                 Ok(true) | Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
             }
         }
@@ -448,14 +530,15 @@ pub struct AccountPresence {
     pub bot: BotId,
     pub paired_at_ms: Option<i64>,
     pub pairing_expires_ms: Option<i64>,
+    pub active: bool,
 }
 
 pub async fn presence(
     sqlite: &SqliteStore,
 ) -> std::result::Result<Vec<AccountPresence>, sigo_store::StoreError> {
     sqlite.read_async(|db| {
-        let mut query = db.prepare("SELECT id, bot_id, paired_at_ms, pairing_expires_ms FROM chatapp_accounts WHERE token_envelope IS NOT NULL ORDER BY id")?;
-        Ok(query.query_map([], |row| Ok(AccountPresence { id: row.get(0)?, bot: sigo_store::row_id(row, 1)?, paired_at_ms: row.get(2)?, pairing_expires_ms: row.get(3)? }))?
+        let mut query = db.prepare("SELECT id, bot_id, paired_at_ms, pairing_expires_ms, token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') FROM chatapp_accounts ORDER BY id")?;
+        Ok(query.query_map([], |row| Ok(AccountPresence { id: row.get(0)?, bot: sigo_store::row_id(row, 1)?, paired_at_ms: row.get(2)?, pairing_expires_ms: row.get(3)?, active: row.get(4)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     }).await
 }
@@ -473,6 +556,11 @@ pub fn schema_plan() -> SchemaPlan {
                 version: 2,
                 name: "telegram_reply_parts",
                 sql: include_str!("outbox.sql"),
+            },
+            Migration {
+                version: 4,
+                name: "telegram_connection_state",
+                sql: include_str!("connection.sql"),
             },
         ],
     }

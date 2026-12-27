@@ -140,6 +140,20 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
     }
   }
 
+  async function activateHere(target: ChatAccount) {
+    if (busy || offline) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await api.activateHere(target.id);
+      close();
+    } catch {
+      setProblem("Could not use Telegram here. Check the connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(target: ChatAccount) {
     if (busy || offline) return;
     setBusy(true);
@@ -157,9 +171,9 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
     }
   }
 
-  if (step?.name === "pair" && account?.id === step.account.id && account.status === "connected") {
+  if (step?.name === "pair" && account?.id === step.account.id && account.status !== "not_paired") {
     close();
-    setNotice(`Paired. Send ${botName} a message in Telegram.`);
+    if (account.status === "connected") setNotice(`Paired. Send ${botName} a message in Telegram.`);
   }
   if (slow && account?.status !== "connecting") setSlow(false);
 
@@ -280,8 +294,8 @@ export function useTelegramSetup(api: BotChatAccounts, place: Place): TelegramSe
         lead: `This removes the webhook for ${username}. The other app will stop receiving messages.`,
         label: "Use here",
         destructive: true,
-        // SIGO-1348 supplies UseHere({ accountId }) on the computer.
-        confirm: () => setProblem("Update Sigo on the computer to use Telegram here."),
+        disabled: busy,
+        confirm: () => void activateHere(step.account),
       };
     if (expired)
       return {

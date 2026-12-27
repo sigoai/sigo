@@ -33,6 +33,9 @@ function open(status?: ChatAccountStatus) {
           url: "https://t.me/iris_example_bot?start=code",
           expiresAtMs: Date.now() + 600_000,
         };
+      case "UseHere":
+        current = ChatAccountStatus.CONNECTED;
+        return {};
       case "RemoveChatAccount":
         current = undefined;
         return {};
@@ -61,8 +64,8 @@ function open(status?: ChatAccountStatus) {
     },
     user: userEvent.setup(),
     setOffline: (offline: boolean) => view.rerender(show(offline)),
-    pair: () => {
-      current = ChatAccountStatus.CONNECTED;
+    pair: (next = ChatAccountStatus.CONNECTED) => {
+      current = next;
       return cache.refetchQueries();
     },
   };
@@ -131,8 +134,25 @@ test.each([
   const { user } = open(status);
   expect(await screen.findByText(title)).toBeVisible();
   expect(screen.getByText(help)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Use here" })).toBeNull();
   await user.click(await button(action));
   expect(screen.getByText(/Get a new token for @iris_example_bot/)).toBeVisible();
+});
+
+test("a connection in progress shows the reconnecting state", async () => {
+  open(ChatAccountStatus.CONNECTING);
+  expect(await screen.findByText("Connecting")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Use here" })).toBeNull();
+});
+
+test("a webhook found during pairing returns the owner to the recovery action", async () => {
+  const { user, pair, calls } = open(ChatAccountStatus.NOT_PAIRED);
+  await user.click(await button("Open in Telegram"));
+  expect(await screen.findByText("Pair with Iris for Payments")).toBeVisible();
+  await pair(ChatAccountStatus.USED_ELSEWHERE_WEBHOOK);
+  expect(await button("Use here")).toBeEnabled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(calls).not.toHaveBeenCalledWith("UseHere");
 });
 
 test("a webhook requires explicit confirmation before using Telegram here", async () => {
@@ -142,6 +162,9 @@ test("a webhook requires explicit confirmation before using Telegram here", asyn
   await user.click(await button("Use here"));
   expect(screen.getByText(/The other app will stop receiving/)).toBeVisible();
   expect(calls).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Use here", exact: true }));
+  expect(await screen.findByText("Connected")).toBeVisible();
+  expect(calls.mock.calls.filter(([method]) => method === "UseHere")).toHaveLength(1);
 });
 
 test("an offline computer keeps the last account visible and blocks changes", async () => {

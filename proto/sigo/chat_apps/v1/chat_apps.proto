@@ -19,6 +19,11 @@ service ChatAppsService {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  // Remove a configured webhook only on explicit confirmation.
+  rpc UseHere(UseHereRequest) returns (UseHereResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc RemoveChatAccount(RemoveChatAccountRequest) returns (RemoveChatAccountResponse) {
     option (sigo.rpc.v1.person_only) = true;
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -77,3 +82,9 @@ message RemoveChatAccountRequest {
 }
 
 message RemoveChatAccountResponse {}
+
+message UseHereRequest {
+  string account_id = 1;
+}
+
+message UseHereResponse {}

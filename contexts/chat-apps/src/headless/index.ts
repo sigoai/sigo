@@ -7,6 +7,7 @@ import {
   submitTelegramToken,
   getPairingLink,
   removeChatAccount,
+  activateHere,
 } from "../client.ts";
 import type { ChatAccount, PairingLink } from "../contract.ts";
 
@@ -17,6 +18,7 @@ export interface BotChatAccounts {
   submitToken(token: string): Promise<ChatAccount>;
   pairingLink(accountId: string): Promise<PairingLink>;
   remove(accountId: string): Promise<void>;
+  activateHere(accountId: string): Promise<void>;
 }
 
 export function useBotChatAccounts(
@@ -32,7 +34,11 @@ export function useBotChatAccounts(
     enabled,
     queryFn: ({ signal }) => listChatAccounts(rpc, botId, signal),
     refetchInterval: ({ state }) =>
-      state.data?.some((account) => account.status === "not_paired") ? 2_000 : 10_000,
+      state.data?.some(
+        (account) => account.status === "not_paired" || account.status === "connecting",
+      )
+        ? 2_000
+        : 10_000,
   });
   async function update(saved: ChatAccount[]) {
     await cache.cancelQueries({ queryKey });
@@ -48,6 +54,10 @@ export function useBotChatAccounts(
       return account;
     },
     pairingLink: (accountId) => getPairingLink(rpc, accountId),
+    activateHere: async (accountId) => {
+      await activateHere(rpc, accountId);
+      await cache.invalidateQueries({ queryKey });
+    },
     remove: async (accountId) => {
       await removeChatAccount(rpc, accountId);
       await update([]);
