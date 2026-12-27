@@ -71,6 +71,7 @@ test("two people end a discussion, and a reply written offline goes on with it",
     // The owner writes a reply on the train while the Guest resolves the thread.
     await leen.context().setOffline(true);
     await button(leen, REPLY).first().click();
+    await expect(activity(leen).getByRole("textbox", { name: REPLY })).toBeFocused();
     await leen.keyboard.type("17.1 fails for me");
     await leen.keyboard.press(`${projectMod}+Enter`);
     await expect(texts(leen)).toHaveCount(5);
