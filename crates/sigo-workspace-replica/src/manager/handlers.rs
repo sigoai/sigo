@@ -1,6 +1,6 @@
 //! RPC handler implementations over the Workspace replica manager.
 
-use sigo_types::id::{DocumentId, TaskId, WorkspaceId};
+use sigo_types::id::{DocumentId, TaskId, WorkspaceId, WorkspaceMutationId};
 use std::time::{Duration, Instant};
 
 use sigo_service_client::WorkspaceQueryInput;
@@ -14,7 +14,7 @@ use crate::error::ReplicaError;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
 use crate::model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
-    ProjectListSnapshot, ProjectViewSnapshot, TaskListSnapshot, TaskViewSnapshot,
+    ProjectListSnapshot, ProjectViewSnapshot, TaskListSnapshot, TaskViewSnapshot, UnsentChange,
 };
 use crate::mutations::{
     CacheInfo, MutationOutcome, ReplicaMutation, TaskFilters, validate_replica_mutation,
@@ -408,6 +408,47 @@ impl WorkspaceReplicaManager {
             return Err(ReplicaError::sign_in_required());
         }
         Ok(None)
+    }
+
+    /// Reads what is on this computer. Neither needs the Service to be reachable.
+    pub(crate) async fn handle_list_unsent(
+        &self,
+        cred: Credential,
+    ) -> Result<Vec<UnsentChange>, ReplicaError> {
+        let (store, credential, _guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        store
+            .unsent_changes(&credential.scope)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))
+    }
+
+    pub(crate) async fn handle_discard_unsent(
+        &self,
+        cred: Credential,
+        mutation_ids: Vec<WorkspaceMutationId>,
+    ) -> Result<(), ReplicaError> {
+        let (store, credential, _guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        store
+            .discard_unsent(&credential.scope, mutation_ids)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))
+    }
+
+    pub(crate) async fn handle_announce_unsent(
+        &self,
+        cred: Credential,
+    ) -> Result<i64, ReplicaError> {
+        let (store, credential, _guard) = self
+            .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        store
+            .announce_unsent(&credential.scope)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))
     }
 
     pub(crate) async fn handle_forget(

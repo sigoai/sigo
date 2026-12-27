@@ -786,6 +786,87 @@
         },
         "type": {
           "type": "string",
+          "const": "workspace_unsent"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "mutationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "workspaceId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "workspaceKey": {
+                "type": "string"
+              },
+              "workspaceName": {
+                "type": "string"
+              },
+              "mutationType": {
+                "type": "string",
+                "minLength": 1
+              },
+              "payload": {
+                "description": "What the older version was about to send, in the shape of its own contract."
+              },
+              "queuedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "mutationId",
+              "workspaceId",
+              "workspaceKey",
+              "workspaceName",
+              "mutationType",
+              "payload",
+              "queuedAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "changes"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "workspace_unsent_discard"
+        },
+        "mutationIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": ["schemaVersion", "type", "mutationIds"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
           "const": "task_list"
         },
         "workspace": {
@@ -957,7 +1038,10 @@
               },
               "labelIds": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1 }
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
               },
               "createdBy": {
                 "type": "string"
@@ -1349,7 +1433,10 @@
             },
             "labelIds": {
               "type": "array",
-              "items": { "type": "string", "minLength": 1 }
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             },
             "createdBy": {
               "type": "string"
@@ -1896,7 +1983,10 @@
             },
             "labelIds": {
               "type": "array",
-              "items": { "type": "string", "minLength": 1 }
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             },
             "createdBy": {
               "type": "string"

@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
-    GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
-    ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
-    ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
+    AnnounceUnsentChangesRequest, AnnounceUnsentChangesResponse, CatalogRequest, CatalogResponse,
+    DiscardUnsentChangesRequest, DiscardUnsentChangesResponse, ForgetRequest, ForgetResponse,
+    GetDocumentRequest, GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest,
+    GetTaskResponse, ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest,
+    ListProjectsResponse, ListTasksRequest, ListTasksResponse, ListUnsentChangesRequest,
+    ListUnsentChangesResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
     SelectWorkspaceResponse, WorkspaceReplicaService,
 };
 use sigo_rpc::{RpcAuthorizer, TerminalOwnerCall, Trailer};
@@ -24,7 +26,7 @@ use crate::mutations::{ReplicaMutation, TaskFilters};
 use crate::proto::{
     cache_to_proto, comment_thread_to_proto, document_list_item_to_proto, document_to_proto,
     project_context_to_proto, project_progress_to_proto, project_to_proto, status_to_proto,
-    task_to_proto, workspace_to_proto,
+    task_to_proto, unsent_change_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -303,6 +305,52 @@ where
                 serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned())
             }),
         })
+    }
+
+    async fn list_unsent_changes(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ListUnsentChangesRequest,
+    ) -> Result<ListUnsentChangesResponse, Trailer> {
+        let changes = self
+            .manager
+            .handle_list_unsent(credential(request.credential))
+            .await
+            .map_err(into_trailer)?;
+        Ok(ListUnsentChangesResponse {
+            changes: changes.iter().map(unsent_change_to_proto).collect(),
+        })
+    }
+
+    async fn discard_unsent_changes(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: DiscardUnsentChangesRequest,
+    ) -> Result<DiscardUnsentChangesResponse, Trailer> {
+        let mutation_ids = request
+            .mutation_ids
+            .into_iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()
+            .map_err(|_| into_trailer(ReplicaError::usage("Invalid mutation ID.")))?;
+        self.manager
+            .handle_discard_unsent(credential(request.credential), mutation_ids)
+            .await
+            .map_err(into_trailer)?;
+        Ok(DiscardUnsentChangesResponse {})
+    }
+
+    async fn announce_unsent_changes(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: AnnounceUnsentChangesRequest,
+    ) -> Result<AnnounceUnsentChangesResponse, Trailer> {
+        let count = self
+            .manager
+            .handle_announce_unsent(credential(request.credential))
+            .await
+            .map_err(into_trailer)?;
+        Ok(AnnounceUnsentChangesResponse { count })
     }
 
     async fn forget(

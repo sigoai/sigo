@@ -17,6 +17,11 @@ service WorkspaceReplicaService {
   rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
   rpc Mutate(MutateRequest) returns (MutateResponse);
   rpc Forget(ForgetRequest) returns (ForgetResponse);
+  // Changes that an older version of Sigo queued and that were never sent (ADR-0090).
+  rpc ListUnsentChanges(ListUnsentChangesRequest) returns (ListUnsentChangesResponse);
+  rpc DiscardUnsentChanges(DiscardUnsentChangesRequest) returns (DiscardUnsentChangesResponse);
+  // Counts the unsent changes that nobody was told about yet. The next call no longer has them.
+  rpc AnnounceUnsentChanges(AnnounceUnsentChangesRequest) returns (AnnounceUnsentChangesResponse);
 }
 
 message ReplicaScopeCredential {
@@ -217,6 +222,40 @@ message ForgetRequest {
 }
 
 message ForgetResponse {}
+
+message UnsentChangeEntry {
+  string mutation_id = 1;
+  string workspace_id = 2;
+  string workspace_key = 3;
+  string workspace_name = 4;
+  string mutation_type = 5;
+  // What the older version was about to send, in the shape of its contract.
+  string payload_json = 6;
+  int64 queued_at = 7 [jstype = JS_NUMBER];
+}
+
+message ListUnsentChangesRequest {
+  ReplicaScopeCredential credential = 1;
+}
+
+message ListUnsentChangesResponse {
+  repeated UnsentChangeEntry changes = 1;
+}
+
+message DiscardUnsentChangesRequest {
+  ReplicaScopeCredential credential = 1;
+  repeated string mutation_ids = 2;
+}
+
+message DiscardUnsentChangesResponse {}
+
+message AnnounceUnsentChangesRequest {
+  ReplicaScopeCredential credential = 1;
+}
+
+message AnnounceUnsentChangesResponse {
+  int64 count = 1 [jstype = JS_NUMBER];
+}
 
 message DocumentListItemEntry {
   string id = 1;

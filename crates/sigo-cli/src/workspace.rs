@@ -39,12 +39,14 @@ mod defaults;
 mod http;
 mod picker;
 mod selection;
+mod unsent;
 mod web;
 pub use defaults::{forget_workspace_default, read_workspace_default, save_workspace_default};
 use http::read_workspace_http;
 pub use http::resolve_live_task;
 pub use picker::{PickerOption, can_choose_reference, choose_reference};
 pub use selection::{preferred_workspace_selector, select_workspace};
+pub(crate) use unsent::{announce_unsent, run_unsent};
 pub use web::open_workspace_web;
 pub(crate) use web::resolve_service_web_origin;
 mod identity;
@@ -256,19 +258,23 @@ fn is_replica_offline(err: &LocalClientError) -> bool {
     )
 }
 
-pub async fn workspace_request(
-    state_dir: &Path,
-    action: WorkspaceOperation,
-) -> Result<WorkspaceReply, CliError> {
+fn replica_credential() -> Result<ReplicaScopeCredential, CliError> {
     let service = read_service_origin()?;
     let token = std::env::var("SIGO_TOKEN").ok().map(SecretString::new);
-    let credential = ReplicaScopeCredential {
+    Ok(ReplicaScopeCredential {
         service: service.as_str().to_owned(),
         token: token
             .as_ref()
             .map(|token| token.expose_secret().to_owned())
             .unwrap_or_default(),
-    };
+    })
+}
+
+pub async fn workspace_request(
+    state_dir: &Path,
+    action: WorkspaceOperation,
+) -> Result<WorkspaceReply, CliError> {
+    let credential = replica_credential()?;
 
     match CliDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
         Ok(client) => {

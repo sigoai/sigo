@@ -197,6 +197,13 @@ const MIG_10_INDEX_TASK_COMMENTS: Migration = Migration {
     ",
 };
 
+// The CLI tells people once about changes that an older version queued and that were never sent.
+const MIG_11_TELL_UNSENT_CHANGES: Migration = Migration {
+    version: 11,
+    name: "tell_unsent_changes",
+    sql: "ALTER TABLE replica_outbox ADD COLUMN told_at INTEGER;",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -210,5 +217,6 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_8_MANUAL_ORDER,
         MIG_9_RECORD_CONTRACT_VERSION,
         MIG_10_INDEX_TASK_COMMENTS,
+        MIG_11_TELL_UNSENT_CHANGES,
     ],
 };

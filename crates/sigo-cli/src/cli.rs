@@ -396,6 +396,17 @@ enum WorkspaceCommand {
         #[arg(long)]
         web: bool,
     },
+    /// Show changes that an older version of Sigo queued and never sent, in all your Workspaces.
+    ///
+    /// This version does not send them. Copy what you still need, make the change again, and discard
+    /// the rest.
+    Unsent {
+        /// Discard the changes with these IDs for good. Without an ID, discard all of them.
+        #[arg(long, value_name = "ID", num_args = 0..)]
+        discard: Option<Vec<String>>,
+        #[arg(long, requires = "discard")]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

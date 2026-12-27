@@ -342,6 +342,7 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
         ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
         ALTER TABLE replica_outbox DROP COLUMN archived;
         ALTER TABLE replica_outbox DROP COLUMN contract_version;
+        ALTER TABLE replica_outbox DROP COLUMN told_at;
         DROP TABLE replica_snapshot_staging;
         DROP TABLE replica_contract;
         DROP INDEX replica_comment_threads_by_task;

@@ -1,6 +1,7 @@
 use crate::comments::{
     TaskComment, TaskCommentThread, TaskCommentThreadResolution, TaskCommentThreadView,
 };
+use crate::model::UnsentChange;
 use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
@@ -11,7 +12,7 @@ use crate::types::{
 use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
     TaskCommentEntry, TaskCommentThreadEntry, TaskCommentThreadResolutionEntry, TaskEntry,
-    TaskProjectContextEntry, TaskStatusEntry, WorkspaceEntry,
+    TaskProjectContextEntry, TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry,
 };
 use sigo_service_client::{Workspace, WorkspaceRole};
 use sigo_types::id::{IdError, TaskCommentId};
@@ -651,5 +652,18 @@ pub fn project_progress_from_proto(entry: ProjectProgressEntry) -> ProjectProgre
         completed: entry.completed,
         total: entry.total,
         ratio: entry.has_ratio.then_some(entry.ratio),
+    }
+}
+
+#[must_use]
+pub(crate) fn unsent_change_to_proto(change: &UnsentChange) -> UnsentChangeEntry {
+    UnsentChangeEntry {
+        mutation_id: change.mutation.mutation_id.to_string(),
+        workspace_id: change.workspace.id.to_string(),
+        workspace_key: change.workspace.key.clone(),
+        workspace_name: change.workspace.name.clone(),
+        mutation_type: change.mutation.mutation_type.clone(),
+        payload_json: change.mutation.payload.to_string(),
+        queued_at: change.queued_at,
     }
 }

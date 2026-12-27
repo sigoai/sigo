@@ -272,7 +272,7 @@ fn assert_can_write(workspace: &Workspace) -> Result<(), CliError> {
     Ok(())
 }
 
-fn confirm_change(yes: bool, message: &str, command: &str) -> Result<(), CliError> {
+pub(crate) fn confirm_change(yes: bool, message: &str, command: &str) -> Result<(), CliError> {
     if yes {
         return Ok(());
     }

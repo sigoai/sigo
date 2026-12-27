@@ -893,6 +893,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
              ALTER TABLE replica_outbox DROP COLUMN archived;
              ALTER TABLE replica_outbox DROP COLUMN contract_version;
+             ALTER TABLE replica_outbox DROP COLUMN told_at;
              DROP TABLE replica_contract;
              DROP TABLE IF EXISTS replica_snapshot_staging;
              DROP INDEX replica_comment_threads_by_task;
@@ -1487,4 +1488,84 @@ async fn a_guest_comments_offline_in_threads() {
     let first = &view.comment_threads[0].comments[0];
     assert_eq!(first.author_name.as_deref(), Some("Bea"));
     assert_eq!(first.via.as_deref(), Some("Codex"));
+}
+
+#[tokio::test]
+async fn unsent_changes_are_told_once_and_stay_until_their_account_discards_them() {
+    let dir = temp_state_dir("unsent-changes");
+    let scope_of = |account: &str| WorkspaceReplicaScope {
+        service: "https://api.example.test".to_owned(),
+        account_id: acct(account),
+        receipt_id: None,
+    };
+    let (leen, mei) = (scope_of("acct_leen"), scope_of("acct_mei"));
+    let ws = sample_workspace("ws-1", "PAY", "Payments", WorkspaceRole::Owner);
+    let change = |mutation_type: &str, text: &str| ReplicaMutation {
+        mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+        mutation_type: mutation_type.to_owned(),
+        payload: json!({ "id": "task-1", "text": text }),
+    };
+    let edit = change(UPDATE_TASK_MUTATION, "Leen's edit");
+    let project = change("projects.update", "Leen's Project");
+    let other = change(UPDATE_TASK_MUTATION, "Mei's edit");
+
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    for (scope, queued) in [(&leen, vec![&edit, &project]), (&mei, vec![&other])] {
+        store.save_catalog(scope, vec![ws.clone()]).await.unwrap();
+        for mutation in queued {
+            store
+                .enqueue(scope, &ws.id, mutation.clone())
+                .await
+                .unwrap();
+        }
+    }
+    // They still wait to be sent: nothing to tell, and nothing to discard.
+    assert_eq!(store.announce_unsent(&leen).await.unwrap(), 0);
+    store
+        .discard_unsent(&leen, vec![edit.mutation_id.clone()])
+        .await
+        .unwrap();
+    assert!(store.next_mutation(&leen).await.unwrap().is_some());
+    store.close().await;
+    {
+        let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+        conn.execute_batch(
+            "UPDATE replica_contract SET version = version - 1;
+             UPDATE replica_outbox SET contract_version = contract_version - 1;",
+        )
+        .unwrap();
+    }
+
+    let updated = WorkspaceReplicaStore::open_with_clock(&dir, test_clock())
+        .await
+        .unwrap();
+    let mutations = async |scope: &WorkspaceReplicaScope| -> Vec<ReplicaMutation> {
+        updated
+            .unsent_changes(scope)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|unsent| unsent.mutation)
+            .collect()
+    };
+    assert_eq!(mutations(&leen).await, [edit.clone(), project.clone()]);
+    assert_eq!(mutations(&mei).await, [other.clone()]);
+    assert_eq!(updated.announce_unsent(&leen).await.unwrap(), 2);
+    assert_eq!(updated.announce_unsent(&leen).await.unwrap(), 0);
+    assert_eq!(updated.announce_unsent(&mei).await.unwrap(), 1);
+
+    // Nobody discards what another Account wrote.
+    updated
+        .discard_unsent(
+            &leen,
+            vec![edit.mutation_id.clone(), other.mutation_id.clone()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(mutations(&leen).await, [project]);
+    assert_eq!(mutations(&mei).await, [other]);
+    updated.close().await;
+    let _ = fs::remove_dir_all(&dir);
 }

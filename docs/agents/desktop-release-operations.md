@@ -44,7 +44,7 @@ When `pnpm check:sync-contract` prints `RELEASE-COUPLED`, the Service, Web, Desk
 
 Neither side can go back alone. A rollback of the Service would refuse the new clients, and Durable Object migrations stay.
 
-What people see: the Web app needs a reload, Desktop updates itself, and the CLI says to run `sigo update`. Changes that an older version had not sent are kept and never sent. Web and Desktop offer to copy them. The CLI keeps them in `workspace-replica.sqlite` and has no command that shows them, so its users should be online once before they update. Whoever hosts Sigo themselves has to update the bundle with the clients. The text of the GitHub Release in `apps/desktop/scripts/publish-desktop-release.sh` says this to users.
+What people see: the Web app needs a reload, Desktop updates itself, and the CLI says to run `sigo update`. Changes that an older version had not sent are kept and never sent. Web and Desktop offer to copy them. The CLI says once that there are some, and `sigo workspace unsent` shows and discards them. Whoever hosts Sigo themselves has to update the bundle with the clients. The text of the GitHub Release in `apps/desktop/scripts/publish-desktop-release.sh` says this to users.
 
 ### Signed-candidate idle/recovery gate (ADR-0093)
 

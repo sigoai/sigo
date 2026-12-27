@@ -1,5 +1,5 @@
 use crate::comments::TaskCommentThreadView;
-use crate::mutations::CacheInfo;
+use crate::mutations::{CacheInfo, ReplicaMutation};
 use crate::projects::{ProjectProgress, WorkspaceProject};
 use crate::types::{
     TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
@@ -26,6 +26,14 @@ pub struct CatalogSnapshot {
     pub workspaces: Vec<Workspace>,
     pub default_id: Option<sigo_types::id::WorkspaceId>,
     pub cache: CacheInfo,
+}
+
+/// A change that an older version of Sigo queued and that was never sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnsentChange {
+    pub workspace: Workspace,
+    pub mutation: ReplicaMutation,
+    pub queued_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
