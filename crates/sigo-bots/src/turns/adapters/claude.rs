@@ -13,6 +13,28 @@ use crate::turns::provider::ProviderStreamEvent;
 
 pub(crate) const MAX_CLAUDE_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
+pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
+
+pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
+    let unexpected = |block: &Value| match block["type"].as_str() {
+        Some("tool_use") => !block["name"]
+            .as_str()
+            .is_some_and(|name| allowed.iter().any(|tool| full_tool_name(tool) == name)),
+        Some("server_tool_use" | "mcp_tool_use") => true,
+        _ => false,
+    };
+    match event["type"].as_str() {
+        Some("stream_event") => event
+            .pointer("/event/content_block")
+            .is_some_and(unexpected),
+        Some("assistant") => event
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .is_some_and(|blocks| blocks.iter().any(unexpected)),
+        _ => false,
+    }
+}
+
 pub(crate) fn build_claude_args(
     model_id: &ModelId,
     effort: Option<&str>,
@@ -27,6 +49,11 @@ pub(crate) fn build_claude_args(
         "stream-json".to_owned(),
         "--verbose".to_owned(),
         "--include-partial-messages".to_owned(),
+        "--setting-sources".to_owned(),
+        String::new(),
+        "--disable-slash-commands".to_owned(),
+        "--no-chrome".to_owned(),
+        "--strict-mcp-config".to_owned(),
         "--tools".to_owned(),
         String::new(),
         "--disallowedTools".to_owned(),
@@ -41,7 +68,6 @@ pub(crate) fn build_claude_args(
         args.push(level.to_owned());
     }
     if let Some(cfg) = mcp_config_path {
-        args.push("--strict-mcp-config".to_owned());
         args.push("--mcp-config".to_owned());
         args.push(cfg.to_string_lossy().into_owned());
         // Nobody can answer a permission prompt here. The bridge serves only the tools of this turn.
@@ -53,6 +79,48 @@ pub(crate) fn build_claude_args(
         args.push(sid.to_string());
     }
     args
+}
+
+pub(super) fn config_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".claude")))
+}
+
+/// Read only the owner's explicit Sigo denials. Passing the settings file to Claude
+/// would also load hooks, plugins and instructions into the Bot's turn.
+pub(super) async fn owner_denials(declared: &HashSet<&str>) -> std::io::Result<Vec<String>> {
+    let Some(path) = config_dir() else {
+        return Ok(Vec::new());
+    };
+    let path = path.join("settings.json");
+    let settings = match tokio::fs::read(path).await {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+            .map_err(|_| std::io::Error::other("Check Claude Code's settings and try again."))?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    let rules = settings
+        .pointer("/permissions/deny")
+        .and_then(Value::as_array);
+    let denied: HashSet<&str> = rules
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|rule| rule.split('(').next().unwrap_or(rule).trim())
+        .collect();
+    let mut names: Vec<String> = declared
+        .iter()
+        .filter(|name| {
+            denied.contains("mcp__sigo")
+                || denied.contains("mcp__sigo__*")
+                || denied.contains(full_tool_name(name).as_str())
+        })
+        .map(|&name| name.to_owned())
+        .collect();
+    names.sort_unstable();
+    Ok(names)
 }
 
 /// The tools of this turn that Claude Code took away when it started, as a deny rule in the owner's

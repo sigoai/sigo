@@ -1,9 +1,34 @@
 //! Codex (`codex-app-server`) coding-plan CLI adapter: argument builder for `codex exec` /
 //! `codex exec resume`.
+use std::collections::HashSet;
+
+use serde_json::Value;
 use sigo_types::id::{CliSessionId, ModelId};
 
 use super::is_default_model_placeholder;
 use super::mcp_bridge::{MCP_SERVER_NAME, MCP_TOKEN_ENV};
+
+pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
+
+pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
+    if !matches!(
+        event["type"].as_str(),
+        Some("item.started" | "item.updated" | "item.completed")
+    ) {
+        return false;
+    }
+    let item = &event["item"];
+    match item["type"].as_str() {
+        Some("agent_message" | "reasoning" | "error") => false,
+        Some("mcp_tool_call") => {
+            item["server"].as_str() != Some(MCP_SERVER_NAME)
+                || !item["tool"]
+                    .as_str()
+                    .is_some_and(|tool| allowed.contains(tool))
+        }
+        _ => true,
+    }
+}
 
 pub(crate) fn build_codex_args(
     model_id: &ModelId,
@@ -26,10 +51,43 @@ pub(crate) fn build_codex_args(
             "exec".to_owned(),
             "--json".to_owned(),
             "--skip-git-repo-check".to_owned(),
+            "--no-read-memories".to_owned(),
+            "--no-subagents".to_owned(),
             "--sandbox".to_owned(),
             "read-only".to_owned(),
         ]
     };
+    // These flags apply to exec and exec resume. The latter has no --sandbox.
+    args.extend(
+        [
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--web-search",
+            "disabled",
+        ]
+        .map(str::to_owned),
+    );
+    for feature in [
+        "shell_tool",
+        "shell_snapshot",
+        "plugins",
+        "hooks",
+        "apps",
+        "multi_agent",
+        "multi_agent_v2",
+        "computer_use",
+        "browser_use",
+        "goals",
+        "tool_search",
+        "tool_suggest",
+        "image_generation",
+        "view_image",
+        "sleep_tool",
+        "request_permissions_tool",
+        "auth_elicitation",
+    ] {
+        args.extend(["--disable".to_owned(), feature.to_owned()]);
+    }
     if include_model {
         args.push("--model".to_owned());
         args.push(model_id.to_string());
@@ -62,6 +120,20 @@ pub(crate) fn build_codex_args(
 mod tests {
     use super::*;
 
+    fn without_restrictions(mut args: Vec<String>) -> Vec<String> {
+        args.retain(|arg| !matches!(arg.as_str(), "--no-read-memories" | "--no-subagents"));
+        let start = args
+            .iter()
+            .position(|arg| arg == "--ignore-user-config")
+            .unwrap();
+        let end = args
+            .iter()
+            .position(|arg| arg == "auth_elicitation")
+            .unwrap();
+        args.drain(start..=end);
+        args
+    }
+
     #[test]
     fn codex_args_use_exec_resume_in_delta_mode() {
         let seed = build_codex_args(
@@ -72,7 +144,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            seed,
+            without_restrictions(seed),
             vec![
                 "exec",
                 "--json",
@@ -91,7 +163,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            delta,
+            without_restrictions(delta),
             vec![
                 "exec",
                 "resume",
@@ -110,7 +182,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            explicit_model,
+            without_restrictions(explicit_model),
             vec![
                 "exec",
                 "resume",
@@ -134,7 +206,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            seed,
+            without_restrictions(seed),
             vec![
                 "exec",
                 "--json",
@@ -157,7 +229,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            resume,
+            without_restrictions(resume),
             vec![
                 "exec",
                 "resume",
@@ -181,7 +253,7 @@ mod tests {
             Some("http://127.0.0.1:5/mcp"),
         );
         assert_eq!(
-            args,
+            without_restrictions(args),
             vec![
                 "exec",
                 "resume",

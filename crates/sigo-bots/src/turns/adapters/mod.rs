@@ -6,18 +6,17 @@ use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 pub(crate) mod antigravity;
 pub(crate) mod claude;
 pub(crate) mod codex;
+mod launch;
 pub(crate) mod mcp_bridge;
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::Value;
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process_group};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 
 use self::antigravity::build_antigravity_args;
@@ -26,13 +25,27 @@ use self::claude::{
     extract_claude_assistant_text,
 };
 use self::codex::build_codex_args;
-use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME, MCP_TOKEN_ENV};
+use self::launch::{TurnDirectory, provider_command};
+use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
 use crate::turns::provider::{
     BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
     ProviderStreamEvent,
 };
-use sigo_model_access::ModelAccessServiceState;
 
+/// The minimum verified [major, minor, patch] for an Outside conversation.
+/// None means the adapter is confined to the Bot conversation. A successful
+/// launch alone is insufficient. See the real CLI verification in ADR-0032.
+#[must_use]
+pub fn minimum_isolated_cli_version(adapter: &str) -> Option<[u32; 3]> {
+    match adapter {
+        "claude-agent-sdk" => claude::MINIMUM_ISOLATED_VERSION,
+        "codex-app-server" => codex::MINIMUM_ISOLATED_VERSION,
+        "antigravity-acp" => antigravity::MINIMUM_ISOLATED_VERSION,
+        _ => None,
+    }
+}
+
+pub(crate) const UNEXPECTED_TOOL: &str = "unexpected_tool";
 pub(crate) const STDERR_TAIL_LINES: usize = 20;
 pub(crate) const DISABLED_NATIVE_TOOLS: &str =
     "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,KillShell,Task";
@@ -307,9 +320,6 @@ impl CliOutput {
                     {
                         self.saw_first_content_event = true;
                         self.accumulated_text.push_str(delta);
-                        let _ = event_tx
-                            .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
-                            .await;
                     } else if step_type == "thinking" {
                         self.saw_first_content_event = true;
                         let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
@@ -334,9 +344,6 @@ impl CliOutput {
                             && !resp_text.is_empty()
                         {
                             self.accumulated_text.push_str(resp_text);
-                            let _ = event_tx
-                                .send(ProviderStreamEvent::TextDelta(resp_text.to_owned()))
-                                .await;
                         }
                         if let Some(usage) = parse_usage_object(res.get("usage")) {
                             self.captured_usage = Some(usage);
@@ -402,10 +409,11 @@ impl CliOutput {
             self.saw_claude_partial = true;
             if let Some(ev) = self.claude.take_partial(obj) {
                 self.saw_first_content_event = true;
-                if let ProviderStreamEvent::TextDelta(ref d) = ev {
-                    self.accumulated_text.push_str(d);
+                if let ProviderStreamEvent::TextDelta(d) = ev {
+                    self.accumulated_text.push_str(&d);
+                } else {
+                    let _ = event_tx.send(ev).await;
                 }
-                let _ = event_tx.send(ev).await;
             }
             return true;
         }
@@ -424,9 +432,6 @@ impl CliOutput {
                 {
                     self.saw_first_content_event = true;
                     self.accumulated_text.push_str(delta);
-                    let _ = event_tx
-                        .send(ProviderStreamEvent::TextDelta(delta.to_owned()))
-                        .await;
                 }
             }
             "assistant" => {
@@ -447,17 +452,17 @@ impl CliOutput {
                 if is_claude {
                     for ev in self.claude.take_assistant(obj) {
                         self.saw_first_content_event = true;
-                        if let ProviderStreamEvent::TextDelta(ref d) = ev {
-                            self.accumulated_text.push_str(d);
+                        if let ProviderStreamEvent::TextDelta(d) = ev {
+                            self.accumulated_text.push_str(&d);
+                        } else {
+                            let _ = event_tx.send(ev).await;
                         }
-                        let _ = event_tx.send(ev).await;
                     }
                 } else if let Some(text) = extract_claude_assistant_text(obj)
                     && !text.is_empty()
                 {
                     self.saw_first_content_event = true;
                     self.accumulated_text.push_str(&text);
-                    let _ = event_tx.send(ProviderStreamEvent::TextDelta(text)).await;
                 }
             }
             "item.started" => {
@@ -476,9 +481,6 @@ impl CliOutput {
                     {
                         self.saw_first_content_event = true;
                         self.accumulated_text.push_str(text);
-                        let _ = event_tx
-                            .send(ProviderStreamEvent::TextDelta(text.to_owned()))
-                            .await;
                     } else if item_type == "reasoning" {
                         self.saw_first_content_event = true;
                         let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
@@ -487,15 +489,6 @@ impl CliOutput {
             }
             "tool_call" => {
                 if let Some((call_id, name)) = native_tool_ids(obj) {
-                    if !allowed_tool_names.is_empty() && !allowed_tool_names.contains(name) {
-                        self.terminal_error = Some((
-                            "model_error",
-                            format!("Disallowed native tool \"{name}\" blocked on Bot brain path."),
-                            false,
-                            None,
-                        ));
-                        return false;
-                    }
                     self.saw_first_content_event = true;
                     let arguments = obj
                         .get("arguments")
@@ -557,9 +550,6 @@ impl CliOutput {
                         && !res_text.is_empty()
                     {
                         self.accumulated_text.push_str(res_text);
-                        let _ = event_tx
-                            .send(ProviderStreamEvent::TextDelta(res_text.to_owned()))
-                            .await;
                     }
                     if let Some(usage) = parse_usage_object(obj.get("usage")) {
                         self.captured_usage = Some(usage);
@@ -588,15 +578,18 @@ impl CliOutput {
     /// A Bot without its tools would only say that it cannot do anything.
     fn refuse_denied(&mut self, denied: &[String]) {
         if !denied.is_empty() {
-            let message = format!(
-                "Claude Code's settings do not let this Bot use {}. Remove the deny rule, hook or \
-                 permission mode that blocks the MCP server \"{MCP_SERVER_NAME}\", then try \
-                 again.",
-                denied.join(", ")
-            );
+            let message = denied_message(denied);
             self.terminal_error = Some(("model_error", message, false, None));
         }
     }
+}
+
+fn denied_message(denied: &[String]) -> String {
+    format!(
+        "Claude Code's settings do not let this Bot use {}. Remove the deny rule, hook or \
+         permission mode that blocks the MCP server \"{MCP_SERVER_NAME}\", then try again.",
+        denied.join(", ")
+    )
 }
 
 /// Runs one supervised Coding plan CLI turn (`claude`, `codex`, `agy`), exposing declared tools
@@ -619,15 +612,40 @@ pub(crate) async fn invoke_coding_plan_cli(
         .unwrap_or_else(|| agent_default_executable(adapter))
         .to_owned();
 
+    let start_failed = |err: std::io::Error| {
+        ProviderStepOutcome::Failed(ProviderFailure {
+            failure_code: "model_error".to_owned(),
+            summary: format!("Failed to start {agent_name}: {err}"),
+            agent_name: Some(agent_name.clone()),
+            agent_label: Some(agent_label.clone()),
+            output_tail: Vec::new(),
+            is_quota_exhausted: false,
+            resets_at: None,
+        })
+    };
+    let directory = match TurnDirectory::create() {
+        Ok(directory) => directory,
+        Err(err) => return start_failed(err),
+    };
     let mcp_bridge = if req.tools.is_empty() {
         None
     } else {
-        CliMcpBridge::start(req.tools.clone(), req.mcp_executor.clone())
-            .await
-            .ok()
+        match CliMcpBridge::start(req.tools.clone(), req.mcp_executor.clone()).await {
+            Ok(bridge) => Some(bridge),
+            Err(err) => return start_failed(err),
+        }
     };
 
+    // A later tool event can invalidate the whole answer. Keep text private until finish_done
+    // publishes the verified reply. Progress events can still reach the owner immediately.
     let allowed_tool_names: HashSet<&str> = req.tools.iter().map(|t| t.name.as_str()).collect();
+    if adapter == "claude-agent-sdk" && !allowed_tool_names.is_empty() {
+        match claude::owner_denials(&allowed_tool_names).await {
+            Ok(denied) if denied.is_empty() => {}
+            Ok(denied) => return start_failed(std::io::Error::other(denied_message(&denied))),
+            Err(err) => return start_failed(err),
+        }
+    }
     let prompt = format_prompt_payload(req.mode_delta, &req.system_prompt, &req.messages);
     let args = build_cli_args(
         adapter,
@@ -640,22 +658,14 @@ pub(crate) async fn invoke_coding_plan_cli(
     );
 
     let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
-    let mut child = match cmd.spawn() {
+    if adapter == "claude-agent-sdk"
+        && let Some(dir) = claude::config_dir()
+    {
+        cmd.env("CLAUDE_CONFIG_DIR", dir);
+    }
+    let mut child = match cmd.current_dir(&directory.0).spawn() {
         Ok(c) => c,
-        Err(err) => {
-            if let Some(b) = mcp_bridge {
-                b.close();
-            }
-            return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
-                summary: format!("Failed to start {agent_name}: {err}"),
-                agent_name: Some(agent_name),
-                agent_label: Some(agent_label),
-                output_tail: Vec::new(),
-                is_quota_exhausted: false,
-                resets_at: None,
-            });
-        }
+        Err(err) => return start_failed(err),
     };
 
     let child_pid = child.id();
@@ -752,9 +762,6 @@ pub(crate) async fn invoke_coding_plan_cli(
                 }
                 output.saw_first_content_event = true;
                 output.accumulated_text.push_str(trimmed);
-                let _ = event_tx
-                    .send(ProviderStreamEvent::TextDelta(trimmed.to_owned()))
-                    .await;
                 continue;
             };
 
@@ -767,6 +774,18 @@ pub(crate) async fn invoke_coding_plan_cli(
                 && !sid.is_empty()
             {
                 output.captured_session_id = sid.parse().ok();
+            }
+            if unexpected_tool(adapter, &obj, &allowed_tool_names) {
+                output.terminal_error = Some((
+                    UNEXPECTED_TOOL,
+                    "The agent used a tool outside this turn. Choose another model and try again."
+                        .to_owned(),
+                    false,
+                    None,
+                ));
+                kill_child_group(child_pid);
+                let _ = child.start_kill();
+                break;
             }
             if output.accept_antigravity(&obj, &event_tx).await {
                 continue;
@@ -862,7 +881,7 @@ impl CliOutput {
             terminal_done,
             ..
         } = self;
-        if aborted {
+        if aborted && !matches!(terminal_error, Some((UNEXPECTED_TOOL, ..))) {
             return ProviderStepOutcome::Aborted {
                 partial_text: accumulated_text,
             };
@@ -898,7 +917,11 @@ impl CliOutput {
                 summary: msg,
                 agent_name: Some(agent_name),
                 agent_label: Some(agent_label),
-                output_tail,
+                output_tail: if code == UNEXPECTED_TOOL {
+                    Vec::new()
+                } else {
+                    output_tail
+                },
                 is_quota_exhausted: is_quota,
                 resets_at,
             });
@@ -964,48 +987,15 @@ impl CliOutput {
     }
 }
 
-fn provider_command(
-    executable_path: &str,
-    args: &[String],
-    mcp_bridge: Option<&CliMcpBridge>,
-) -> Command {
-    let mut env = ModelAccessServiceState::login_shell_environment();
-    if let Some(parent) = Path::new(executable_path).parent().and_then(|p| p.to_str()) {
-        let base_path = env
-            .get("PATH")
-            .cloned()
-            .unwrap_or_else(|| "/usr/bin:/bin".to_owned());
-        env.insert("PATH".to_owned(), format!("{parent}:{base_path}"));
+fn unexpected_tool(adapter: &str, event: &Value, allowed: &HashSet<&str>) -> bool {
+    if event["type"] == "tool_call" {
+        return !native_tool_ids(event).is_some_and(|(_, name)| allowed.contains(name));
     }
-    env.insert("SIGO_BRAIN_MODE".to_owned(), "1".to_owned());
-    env.insert(
-        "SIGO_DISABLED_TOOLS".to_owned(),
-        DISABLED_NATIVE_TOOLS.to_owned(),
-    );
-    if let Some(bridge) = mcp_bridge {
-        env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
-        env.insert(
-            MCP_TOKEN_ENV.to_owned(),
-            bridge.token.expose_secret().to_owned(),
-        );
-        env.insert(
-            "SIGO_MCP_CONFIG".to_owned(),
-            bridge.config_path.to_string_lossy().into_owned(),
-        );
+    match adapter {
+        "codex-app-server" => codex::unexpected_tool(event, allowed),
+        "claude-agent-sdk" => claude::unexpected_tool(event, allowed),
+        _ => antigravity::unexpected_tool(event),
     }
-
-    let mut cmd = Command::new(executable_path);
-    cmd.args(args)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0);
-
-    cmd
 }
 
 fn native_tool_ids(value: &Value) -> Option<(ToolCallId, &str)> {

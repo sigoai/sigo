@@ -173,14 +173,14 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
         &Reply::when("Resize the button")
             .call(
                 "bot_create_task",
-                json!({ "title": "Resize the button", "repository": bench.repo("app") }),
+                json!({ "title": "Resize the button", "repository": bench.repo(&bot_id) }),
             )
             .say("On it."),
     );
     let request = SendBotMessageRequest {
         bot_id: bot_id.clone(),
         text: "Resize the button".to_owned(),
-        operation_id: "op".to_owned(),
+        operation_id: format!("op-{bot_id}"),
         untrusted_source: String::new(),
     };
     let sent = bots.send_bot_message(&request, RpcCallOptions::default());
@@ -234,13 +234,132 @@ fn the_owner_is_told_when_the_settings_of_claude_code_deny_sigos_tools() {
         async |bench| {
             let settings = bench.root().join("home/.claude/settings.json");
             std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-            let denies = json!({ "permissions": { "deny": ["mcp__sigo__bot_create_task"] } });
-            std::fs::write(settings, denies.to_string()).unwrap();
-            let (_, tasks, failure) = asks_for_a_task(&bench, bench.claude_brain_program()).await;
-            assert_eq!(tasks, 0);
-            let failure = failure.unwrap();
-            assert!(failure.contains("bot_create_task"), "{failure}");
-            assert!(failure.contains("Claude Code's settings"), "{failure}");
+            for rule in [
+                "mcp__sigo__bot_create_task",
+                "mcp__sigo__*",
+                "mcp__sigo__bot_create_task(*)",
+            ] {
+                let denies = json!({ "permissions": { "deny": [rule] } });
+                std::fs::write(&settings, denies.to_string()).unwrap();
+                let (_, tasks, failure) =
+                    asks_for_a_task(&bench, bench.claude_brain_program()).await;
+                assert_eq!(tasks, 0);
+                let failure = failure.unwrap();
+                assert!(failure.contains("bot_create_task"), "{failure}");
+                assert!(failure.contains("Claude Code's settings"), "{failure}");
+            }
+        },
+    );
+}
+
+#[test]
+fn a_native_tool_discards_the_entire_cli_answer() {
+    isolated(
+        a_native_tool_discards_the_entire_cli_answer,
+        async |bench| {
+            for (name, event) in [
+                (
+                    "codex",
+                    json!({"type":"item.started","item":{"type":"command_execution"}}),
+                ),
+                (
+                    "codex",
+                    json!({"type":"item.completed","item":{"type":"mcp_tool_call","server":"owner","tool":"bot_read_tasks"}}),
+                ),
+                (
+                    "codex",
+                    json!({"type":"item.updated","item":{"type":"mcp_tool_call","server":"sigo","tool":"unknown"}}),
+                ),
+                (
+                    "claude",
+                    json!({"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"Read"}}}),
+                ),
+                (
+                    "claude",
+                    json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__owner__bot_read_tasks"}]}}),
+                ),
+                (
+                    "agy",
+                    json!({"event":"step_update","step_update":{"step_type":"tool_call","tool_name":"read_file"}}),
+                ),
+            ] {
+                let brain = bench.root().join("bin").join(name);
+                std::fs::write(
+                    &brain,
+                    format!(
+                        r#"#!/bin/sh
+cat >/dev/null
+echo '{{"type":"text_delta","delta":"discard this answer"}}'
+echo 'discard this answer' >&2
+echo '{event}'
+echo '{{"type":"result","result":"discard this answer"}}'
+"#
+                    ),
+                )
+                .unwrap();
+                let state = open_state_with_brain(
+                    &bench.state_dir(),
+                    &FakeActivity::new(),
+                    brain,
+                    common::SavedSocket(None),
+                )
+                .await;
+                let (bots, _session, _revocation, _dispatch) = start_rpc(&state);
+                let bot_id = create_bot(&bots).await;
+                let mut events = state.subscribe_events();
+                bots.send_bot_message(
+                    &SendBotMessageRequest {
+                        bot_id: bot_id.clone(),
+                        text: "Check the fixture".to_owned(),
+                        operation_id: format!("op-{bot_id}"),
+                        untrusted_source: String::new(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+                let bot = eventually("the end of the turn", async || {
+                    let bot = bots
+                        .get_bot(
+                            &GetBotRequest {
+                                bot_id: bot_id.clone(),
+                                protocol_version: 3,
+                            },
+                            RpcCallOptions::default(),
+                        )
+                        .await
+                        .unwrap();
+                    (bot.decision_cards_json
+                        .iter()
+                        .any(|card| card.contains("stopped before answering"))
+                        || bot
+                            .items
+                            .iter()
+                            .any(|item| item.payload_json.contains("discard this answer")))
+                    .then_some(bot)
+                })
+                .await;
+                state.shutdown();
+                state.close().await;
+                assert!(
+                    bot.decision_cards_json
+                        .iter()
+                        .any(|card| card.contains("stopped before answering"))
+                );
+                assert!(
+                    !bot.decision_cards_json
+                        .iter()
+                        .any(|card| card.contains("discard this answer"))
+                );
+                assert!(
+                    !bot.items
+                        .iter()
+                        .any(|item| item.payload_json.contains("discard this answer"))
+                );
+                while let Ok(event) = events.try_recv() {
+                    assert!(!event.event_json.contains("discard this answer"));
+                }
+            }
         },
     );
 }

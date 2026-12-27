@@ -445,11 +445,13 @@ class ClaudeBrain:
             self.server = server["url"], server["headers"]["Authorization"].removeprefix("Bearer ")
             listed = post(*self.server, "tools/list", {})["result"]["tools"]
             self.tools = ["mcp__sigo__" + tool["name"] for tool in listed]
-        try:
-            with open(os.path.expanduser("~/.claude/settings.json")) as file:
-                denied = json.load(file)["permissions"]["deny"]
-        except FileNotFoundError:
-            denied = []
+        denied = []
+        if flags.get("--setting-sources") != "":
+            try:
+                with open(os.path.expanduser("~/.claude/settings.json")) as file:
+                    denied = json.load(file)["permissions"]["deny"]
+            except FileNotFoundError:
+                pass
         self.tools = [tool for tool in self.tools if not self.named(tool, denied)]
 
     @staticmethod

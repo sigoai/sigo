@@ -290,6 +290,7 @@ n_file="$trace_dir/claude.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
+printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
 input=$(cat)
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
 echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_c'"$n"'"}}}}}}'
@@ -309,6 +310,7 @@ n_file="$trace_dir/codex.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
+printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/codex_$n.cwd"
 input=$(cat)
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/codex_$n.log"
 echo '{{"type":"thread.started","thread_id":"codex_thread_888"}}'
@@ -328,6 +330,7 @@ n_file="$trace_dir/agy.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
+printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/agy_$n.cwd"
 printf 'ARGS:%s\n' "$*" > "$trace_dir/agy_$n.log"
 echo '{{"event":"init","init":{{"conversation_id":"agy_conv_999"}}}}'
 echo '{{"event":"step_update","step_update":{{"step_type":"agent_response","text_delta":"Agy reply '"$n"'"}}}}'
@@ -549,6 +552,28 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
 
         let log2 = fs::read_to_string(trace_dir.join(format!("{}_2.log", case.trace_prefix)))
             .expect("turn 2 trace log");
+        for (n, log) in [(1, &log1), (2, &log2)] {
+            let cwd = fs::read_to_string(trace_dir.join(format!("{}_{n}.cwd", case.trace_prefix)))
+                .unwrap();
+            let (dir, contents) = cwd.split_once('\n').unwrap();
+            assert!(contents.is_empty(), "the CLI started with files in {dir}");
+            assert!(
+                !Path::new(dir).exists(),
+                "the temporary directory survived the turn"
+            );
+            match case.trace_prefix {
+                "codex" => {
+                    assert!(log.contains("--ignore-user-config"));
+                    assert!(log.contains("--disable shell_tool"));
+                    assert!(log.contains("--web-search disabled"));
+                }
+                "claude" => {
+                    assert!(log.contains("--setting-sources  "));
+                    assert!(log.contains("--strict-mcp-config"));
+                }
+                _ => {}
+            }
+        }
         assert!(
             log2.contains(case.expected_resume_arg),
             "{} turn 2 MUST resume original session '{}', got:\n{log2}",

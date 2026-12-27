@@ -578,7 +578,9 @@ impl TurnEngine {
             // answer to the card decides what happens next; only the user's Stop overrides that.
             let stopped_by_user = matches!(step_outcome, ProviderStepOutcome::Aborted { .. })
                 && !turn_token.is_cancelled();
-            if *run_parked.lock().await && !stopped_by_user {
+            let rejected_tool = matches!(&step_outcome, ProviderStepOutcome::Failed(failure)
+                if failure.failure_code == super::adapters::UNEXPECTED_TOOL);
+            if *run_parked.lock().await && !stopped_by_user && !rejected_tool {
                 if let ProviderStepOutcome::Completed { cli_session_id, .. } = step_outcome {
                     self.save_step_cursor(
                         &bot_id,
@@ -596,7 +598,8 @@ impl TurnEngine {
 
             // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
             // it again.
-            if turn_token.is_cancelled()
+            if !rejected_tool
+                && turn_token.is_cancelled()
                 && matches!(initial_turn.kind.as_str(), WAKE_TURN_KIND | JUDGE_TURN_KIND)
                 && !matches!(step_outcome, ProviderStepOutcome::Completed { .. })
             {
@@ -816,6 +819,20 @@ impl TurnEngine {
                     cli_session_id,
                     delta_start_index,
                 }) if let Some(delta) = messages.get(delta_start_index..) => {
+                    // A resumed CLI mutates its session before we can validate its events.
+                    // Consume the cursor first so a crash or rejected call cannot replay it.
+                    if self
+                        .core
+                        .turn_store
+                        .delete_cli_cursor(bot_id, adapter)
+                        .await
+                        .is_err()
+                    {
+                        return ProviderStepOutcome::Failed(local_failure(
+                            "model_error",
+                            "Sigo could not reset the agent session. Try again.".to_owned(),
+                        ));
+                    }
                     (true, Some(cli_session_id), delta.to_vec())
                 }
                 _ => (false, None, messages.clone()),
