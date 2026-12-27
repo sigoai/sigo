@@ -46,7 +46,7 @@ pub(crate) use self::loans::{AgentIs, Giving, HeldLoan, LEND_TERMINALS, Loan, Ne
 pub(crate) use self::message_waits::{MessageWait, NOTE_MESSAGE_WAITS};
 pub(crate) use self::places::MAX_PLACES;
 pub use self::port::TaskPort;
-pub(crate) use self::report::{Reporting, redact_report_tokens};
+pub(crate) use self::report::{OFFER_REPORT_TOKENS, ReportToken, Reporting, redact_report_tokens};
 pub(crate) use self::requests::RunningAttempt;
 pub(crate) use self::requirements::{
     CONTINUE_OPENING, FEEDBACK_OPENING, NUDGE_OPENING, continue_text, correction_text,
