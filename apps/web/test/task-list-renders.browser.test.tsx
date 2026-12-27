@@ -26,8 +26,17 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const activeRow = () =>
   list.querySelector('[data-slot="task-row"][data-selected="true"]')?.getAttribute("data-task-id");
 
+/** Another test may have left the pointer where the list comes, and the row under the pointer is active. */
+async function movePointerAway() {
+  const corner = document.body.appendChild(document.createElement("div"));
+  Object.assign(corner.style, { position: "fixed", right: "0", bottom: "0", padding: "4px" });
+  await userEvent.hover(corner);
+  corner.remove();
+}
+
 /** Shows 300 Tasks in a list that is 640 px high with its toolbar. */
 async function openTaskList() {
+  await movePointerAway();
   localStorage.clear();
   const tasks = Array.from({ length: 300 }, (_, index) =>
     makeTask({
