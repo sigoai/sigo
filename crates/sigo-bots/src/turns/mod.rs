@@ -86,11 +86,12 @@ use self::tools::{
 use sigo_model_access::{ModelTargetError, ResolvedModelTarget};
 use sigo_routines::{AutomationError, scrub_webhook_tokens};
 
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::config::{ConnectorsPort, ModelAccessPort, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::foreman::AttemptTerminalsPort;
 use crate::local_tasks::LocalTaskWork;
-use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, truncate_preview};
+use crate::presets::truncate_preview;
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
@@ -99,6 +100,8 @@ enum BrainTargetError {
     ModelAccessUnavailable,
     #[error("{0}")]
     Target(#[from] ModelTargetError),
+    #[error(transparent)]
+    Outside(#[from] OutsideError),
 }
 
 /// Failure while reading or compacting the context a turn sends to its model.

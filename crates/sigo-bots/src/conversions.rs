@@ -1,5 +1,6 @@
 //! Project domain records to the existing Bots wire contract.
 
+pub use sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION;
 use sigo_protocol::bots::v1 as wire;
 
 use crate::records as domain;

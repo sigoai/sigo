@@ -42,12 +42,12 @@ mod stream_inbox;
 
 use self::local_tasks::{read_report, task_id};
 use self::stream_inbox::{SentInbox, changes_inbox};
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::attempts::AttemptsError;
 use crate::bots_service::BotsServiceState;
 use crate::config::ActivityLease;
 use crate::evidence::{Changes, NoPatch};
 use crate::local_tasks::LocalTaskWork;
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)

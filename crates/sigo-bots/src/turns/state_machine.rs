@@ -1,14 +1,12 @@
 use super::connector_calls::ConnectorCall;
 use super::http_tools::{name_calls, reason_not_to_run};
-use super::store::new_turn_id;
 use super::{
-    Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CompactionMirrorRecord, DecisionCardView, FinishedCliSession, InsertQuietTurnInput,
-    JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
-    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, QuietTurnOutcome,
-    RETRY_OPERATION_PREFIX, ResolvedBrainTarget, StoreError, ToolCallFlow, ToolIdempotencyRecord,
-    ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value,
-    WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash, estimate_tokens,
+    Arc, AsyncMutex, BrainMessage, CliCursorRecord, CliCursorResolution, CompactionMirrorRecord,
+    FinishedCliSession, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
+    ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
+    ResolvedBrainTarget, StoreError, ToolCallFlow, ToolIdempotencyRecord, ToolRunError,
+    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND,
+    compaction_trigger_tokens, compute_cli_cursor_prefix_hash, estimate_tokens,
     invoke_brain_provider, io, is_session_resume_failure, mpsc, tool_effect_for_name,
     wait_at_barrier,
 };
@@ -96,75 +94,6 @@ impl TurnEngine {
             compacted_through_seq: record.compacted_through_seq,
             tainted: record.tainted,
             updated_at: record.updated_at,
-        })
-    }
-
-    /// Runs the turn of an error card again, when the card offers it.
-    pub(super) async fn start_retry_turn_from_card(
-        &self,
-        bot: &BotSummary,
-        card: &DecisionCardView,
-    ) {
-        if bot.status != "active" {
-            return;
-        }
-        let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
-        let item_id = field("retryItemId").and_then(|id| id.parse().ok());
-        let turn_id = field("retryTurnId").and_then(|id| id.parse().ok());
-        match self.insert_retry_turn(card, item_id, turn_id).await {
-            Ok(Some((turn, _))) if turn.status == "queued" => self.start_waiting(&bot.id).await,
-            Ok(Some((turn, item_id))) => self.spawn_turn(turn, item_id).await,
-            Ok(None) => {}
-            Err(error) => {
-                tracing::error!(card = %card.id, %error, "A turn could not be retried");
-            }
-        }
-    }
-
-    /// Inserts the turn that repeats the turn `turn_id`, or the message `item_id` of the owner.
-    async fn insert_retry_turn(
-        &self,
-        card: &DecisionCardView,
-        item_id: Option<ConversationItemId>,
-        turn_id: Option<TurnId>,
-    ) -> Result<Option<(TurnRecord, Option<ConversationItemId>)>, StoreError> {
-        let store = &self.core.turn_store;
-        let (kind, prompt_text, original, item_id) = if let Some(turn_id) = turn_id {
-            let turn = store.get_turn(&turn_id).await?;
-            let Some(turn) = turn.filter(|turn| turn.bot_id == card.bot_id) else {
-                return Ok(None);
-            };
-            let prompt = turn.prompt_text.clone().unwrap_or_default();
-            (turn.kind.clone(), prompt, Some(turn), None)
-        } else {
-            let Some(item_id) = item_id else {
-                return Ok(None);
-            };
-            let Some(item) = store.find_item_by_id(&card.bot_id, &item_id).await? else {
-                return Ok(None);
-            };
-            let turn = match &item.turn_id {
-                Some(turn_id) => store.get_turn(turn_id).await?,
-                None => None,
-            };
-            ("user".to_owned(), item.text, turn, Some(item.id))
-        };
-        let input = InsertQuietTurnInput {
-            bot_id: card.bot_id.clone(),
-            turn_id: new_turn_id()?,
-            operation_id: format!("{RETRY_OPERATION_PREFIX}{}", card.id)
-                .parse()
-                .map_err(io::Error::other)?,
-            kind,
-            prompt_text,
-            // What is sent again keeps its taint even after a clean context start.
-            tainted: original.is_none_or(|original| original.tainted),
-            only_when_idle: false,
-            now_ms: self.core.now_ms(),
-        };
-        Ok(match store.insert_quiet_turn(input).await? {
-            QuietTurnOutcome::Inserted(turn) => Some((*turn, item_id)),
-            _ => None,
         })
     }
 
@@ -510,21 +439,6 @@ impl TurnEngine {
         }
     }
 
-    async fn resolve_turn_target(
-        &self,
-        bot: &BotId,
-        kind: crate::ConversationKind,
-    ) -> Result<ResolvedBrainTarget, String> {
-        let target = self
-            .resolve_brain_target(bot)
-            .await
-            .map_err(|err| err.to_string())?;
-        if kind != crate::ConversationKind::Owner && !target.isolated_for_outside() {
-            return Err(super::OutsideError::ModelNotIsolated.to_string());
-        }
-        Ok(target)
-    }
-
     async fn register_turn(
         &self,
         turn: &TurnRecord,
@@ -622,7 +536,7 @@ impl TurnEngine {
                         &turn_id,
                         started_at,
                         retry_item_id.as_ref(),
-                        local_failure("model_access", failure),
+                        local_failure("model_access", failure.to_string()),
                     )
                     .await;
                     return;

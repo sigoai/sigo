@@ -417,6 +417,18 @@ impl TurnEngine {
         })
     }
 
+    pub(super) async fn resolve_turn_target(
+        &self,
+        bot: &BotId,
+        kind: crate::ConversationKind,
+    ) -> Result<ResolvedBrainTarget, BrainTargetError> {
+        let target = self.resolve_brain_target(bot).await?;
+        if kind != crate::ConversationKind::Owner && !target.isolated_for_outside() {
+            return Err(super::OutsideError::ModelNotIsolated.into());
+        }
+        Ok(target)
+    }
+
     pub(super) async fn resolve_brain_target(
         &self,
         bot_id: &BotId,

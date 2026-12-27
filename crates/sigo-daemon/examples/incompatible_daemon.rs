@@ -9,6 +9,8 @@ use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon_
 
 #[tokio::main]
 async fn main() {
+    const NEWER: u32 = sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0] + 1;
+
     // A daemon starts its Bot Runtime by running its own executable, and only `sigo` has a Runtime.
     if std::env::args().nth(1).as_deref() == Some("--internal-runtime") {
         let own = std::env::current_exe().unwrap();
@@ -18,7 +20,6 @@ async fn main() {
             .exec();
         panic!("Could not run the Bot Runtime of sigo: {error}");
     }
-    const NEWER: u32 = sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS[0] + 1;
     let version: u32 = std::env::var("SIGO_FIXTURE_PROTOCOL_VERSION")
         .unwrap()
         .parse()

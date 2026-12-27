@@ -6,7 +6,7 @@ use crate::earlier_tasks::{self, SnapshotWork};
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, count_memory_notes};
 use crate::store::query_bot_by_id;
 use crate::turn_machine::CONNECTOR_CARD_KIND;
-use sigo_types::id::{BotId, ConversationItemId, EnvironmentId};
+use sigo_types::id::{BotId, ConversationId, ConversationItemId, EnvironmentId};
 
 use crate::records::BotSummary;
 use rusqlite::{Connection, params};
@@ -270,13 +270,14 @@ fn import_bot_history(
     timestamp: i64,
 ) -> Result<i64, StoreError> {
     let b = &core.bot;
+    let owner = ConversationId::owner(bot_id);
     let mut max_seq: i64 = json_i64(b, "lastMessageSeq", 0);
     for item in &core.items {
         let seq = json_i64(item, "seq", 0);
         if seq > max_seq {
             max_seq = seq;
         }
-        insert_history_item(tx, bot_id, bot_id.as_str(), item, timestamp)?;
+        insert_history_item(tx, bot_id, &owner, item, timestamp)?;
     }
 
     for outside in core.outside_conversations.iter().flatten() {
@@ -303,12 +304,12 @@ fn import_bot_history(
             ],
         )?;
         for item in &outside.items {
-            insert_history_item(tx, bot_id, outside.id.as_str(), item, timestamp)?;
+            insert_history_item(tx, bot_id, &outside.id, item, timestamp)?;
         }
         insert_context(
             tx,
             bot_id,
-            outside.id.as_str(),
+            &outside.id,
             &outside.context,
             last_seq,
             timestamp,
@@ -397,14 +398,14 @@ fn import_bot_history(
         .context
         .clone()
         .unwrap_or_else(ContextMigrationData::unknown);
-    insert_context(tx, bot_id, bot_id.as_str(), &context, max_seq, timestamp)?;
+    insert_context(tx, bot_id, &owner, &context, max_seq, timestamp)?;
     Ok(max_seq)
 }
 
 fn insert_history_item(
     tx: &Connection,
     bot_id: &BotId,
-    conversation_id: &str,
+    conversation_id: &ConversationId,
     item: &Value,
     timestamp: i64,
 ) -> Result<(), StoreError> {
@@ -412,7 +413,7 @@ fn insert_history_item(
     tx.execute(
         "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![bot_id.as_str(), conversation_id, json_i64(item, "seq", 0), json_str(item, "id", ""),
+        params![bot_id.as_str(), conversation_id.as_str(), json_i64(item, "seq", 0), json_str(item, "id", ""),
             kind, json_opt_str(item, "turnId"), migration_item_payload(item, kind)?,
             json_i64(item, "createdAt", timestamp)],
     )?;
@@ -422,7 +423,7 @@ fn insert_history_item(
 fn insert_context(
     tx: &Connection,
     bot_id: &BotId,
-    conversation_id: &str,
+    conversation_id: &ConversationId,
     context: &ContextMigrationData,
     max_seq: i64,
     timestamp: i64,
@@ -442,7 +443,7 @@ fn insert_context(
             i64::from(context.compacted_through_seq).min(max_seq),
             i32::from(context.tainted),
             timestamp,
-            conversation_id
+            conversation_id.as_str()
         ],
     )?;
 

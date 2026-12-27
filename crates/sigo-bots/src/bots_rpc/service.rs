@@ -10,9 +10,9 @@ use sigo_rpc::Trailer;
 use sigo_types::error::IntoDomainError;
 use sigo_types::id::BotId;
 
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::bots_service::{BotDraft, BotsServiceState, ImportedDocuments};
 use crate::error::BotError;
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::records::BotAvatar;
 
 pub(super) fn trailer(error: BotError) -> Trailer {

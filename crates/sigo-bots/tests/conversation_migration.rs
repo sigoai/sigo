@@ -233,12 +233,12 @@ fn pending_intents_and_tool_calls_are_unique_within_each_conversation() {
 }
 
 #[tokio::test]
-async fn owner_reads_only_see_the_owner_history() {
+async fn owner_history_stays_separate_while_outside_decisions_reach_the_owner() {
     let sample = Sample::new();
     rehearse_bots(&sample.path).unwrap();
-    sample.db.execute_batch("
-        INSERT INTO bot_conversations (id, bot_id, kind, access_level, last_message_seq)
-            VALUES ('room','bb','outside','read',4);
+    sample.db.execute_batch(r##"
+        INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label, last_message_seq)
+            VALUES ('room','bb','outside','read','#eng','Telegram',4);
         INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, payload_json, created_at)
             VALUES ('bb','room',4,'outside-item','user_message','{}',1);
         INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status, tainted, started_at)
@@ -251,8 +251,9 @@ async fn owner_reads_only_see_the_owner_history() {
             VALUES ('bb','room','codex',2,'outside-session',3,'prefix',4);
         INSERT INTO bot_decision_cards (id, scope_id, conversation_id, kind, intent_hash, status,
             payload_json, created_at, updated_at)
-            VALUES ('outside-card','bb','room','question','intent','pending','{}',1,1);
-    ").unwrap();
+            VALUES ('outside-card','bb','room','question','intent','pending',
+                '{"origin":{"conversationId":"room","speaker":"Mei","title":"#eng","sourceLabel":"Telegram"}}',1,1);
+    "##).unwrap();
     let store = BotStore::open_path(sample.path.clone()).await.unwrap();
     let turns = TurnStore::new(store.sqlite().clone());
     let bot = "bb".parse().unwrap();
@@ -276,12 +277,26 @@ async fn owner_reads_only_see_the_owner_history() {
             .unwrap()
             .is_none()
     );
+    let card = turns
+        .get_decision_card(&"outside-card".parse().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(card.bot_id, bot);
+    assert_eq!(card.conversation_id.as_str(), "room");
+    assert_eq!(card.kind, "question");
+    assert_eq!(card.status, "pending");
+    let origin = card.origin.as_ref().unwrap();
+    assert_eq!(origin.conversation_id, card.conversation_id);
+    assert_eq!(origin.speaker, "Mei");
+    assert_eq!(origin.title, "#eng");
+    assert_eq!(origin.source_label, "Telegram");
     assert!(
         turns
-            .get_decision_card(&"outside-card".parse().unwrap())
+            .list_decision_cards(&bot)
             .await
             .unwrap()
-            .is_none()
+            .contains(&card)
     );
     store.close().await;
 }

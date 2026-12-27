@@ -3,7 +3,7 @@
 //!
 //! Wire format matches `contexts/cloud-environments/src/domain/snapshot-crypto.ts` byte-for-byte:
 //! `base64url_no_pad( version_u8(1) || iv[12] || ciphertext || tag[16] )` using `aws-lc-rs`.
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use sigo_types::id::{ArchivePageId, BotId, EnvironmentId, MigrationId, SnapshotKeyId};
 
 use std::fmt::Write as _;

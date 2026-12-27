@@ -48,6 +48,7 @@ pub use config::{
     ActivityLease, ActivityPort, Config, ConnectorsPort, ModelAccessPort, ProposalCardOpener,
     RoutinesPort, SavedCoreSelectionPort, SkillsPort,
 };
+pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use error::BotsOpenError;
 pub use evidence::{CommandOutcome, RanCommand};
 pub use foreman::{
@@ -59,7 +60,6 @@ pub use foreman::{
 pub use lending::{PermissionMode, ShownLoan};
 pub use live_preview::LivePreview;
 pub use local_tasks::LocalTaskWork;
-pub use presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use records::{
     BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
 };

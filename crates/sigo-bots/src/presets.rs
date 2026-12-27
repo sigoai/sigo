@@ -3,8 +3,6 @@
 use crate::records::BotGuardrailRule;
 use sigo_types::id::GuardrailRuleId;
 
-pub use sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION;
-
 /// Maximum character count for `SOUL.md` and `MEMORY.md` documents.
 pub(crate) const MAX_BOT_DOCUMENT_CHARS: usize = 256_000;
 

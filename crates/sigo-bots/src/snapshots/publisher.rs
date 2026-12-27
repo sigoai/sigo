@@ -23,8 +23,8 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::bots_service::BotsServiceState;
-use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::records::OutsideConversation;
 use crate::snapshots::crypto::{
     MAX_READ_SNAPSHOT_JSON_BYTES, SnapshotCryptoError, SnapshotKeyMaterial, StoredSnapshotKey,
