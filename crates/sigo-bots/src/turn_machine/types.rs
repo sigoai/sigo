@@ -315,11 +315,12 @@ pub struct BotDurableState {
 pub type TurnSnapshot = BotDurableState;
 
 impl BotDurableState {
-    /// `has_pending_durable_work` is true iff any turn is `running` or `compacting`.
+    /// Whether a turn is `running` or `compacting`, or can go on after its wait for a connection.
     pub fn has_pending_durable_work(&self) -> bool {
         self.turns
             .iter()
             .any(|turn| turn.progress.status.has_pending_durable_work())
+            || (self.bot_active && self.next_to_go_on().is_some())
     }
 
     pub fn turn(&self, turn_id: &TurnId) -> Option<&TurnState> {
@@ -409,11 +410,16 @@ pub enum TurnEvent {
     },
     /// A connector call, or a request for a service, that needs the owner first.
     WaitForConnection(ConnectionWait),
-    /// What a card about a connection asked for was done, or will not be.
+    /// What a card about a connection asked for was done, or will not be. The turns that wait for it go
+    /// on one by one, each with its own [`Self::GoOn`].
     EndConnectionWait {
         card_id: DecisionCardId,
         expected_version: u32,
         end: ConnectionWaitEnd,
+    },
+    /// It is the turn of a turn whose card about a connection is settled.
+    GoOn {
+        turn_id: TurnId,
     },
     AdvanceClock,
     CompactionRequired {
@@ -442,6 +448,16 @@ pub enum TurnEvent {
     },
 }
 
+/// What happens to a call after its wait for a connection. The record of the call keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionWaitKind {
+    /// A call to the service, which then runs.
+    Call,
+    /// A request for the service. That it works is the answer.
+    Request,
+}
+
 /// A call that cannot run until the owner connects a service, and the card that asks for it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectionWait {
@@ -450,6 +466,7 @@ pub struct ConnectionWait {
     pub tool_name: String,
     pub effect: ToolEffect,
     pub args: Value,
+    pub kind: ConnectionWaitKind,
     /// The same for every call that needs this connection.
     pub intent_hash: String,
     pub card_payload: Value,
@@ -468,13 +485,6 @@ pub enum ConnectionWaitEnd {
     Withdrawn {
         reason: String,
     },
-}
-
-/// A turn that goes on after its wait. A call without an answer runs now.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WokenTurn {
-    pub turn: TurnProgress,
-    pub answered: Option<(ToolCallState, TurnMessageState)>,
 }
 
 /// Atomic durable transition (or external tool execution boundary) emitted by the pure machine.
@@ -544,8 +554,12 @@ pub enum TurnEffect {
     },
     EndConnectionWait {
         card: DecisionCardState,
-        woken: Vec<WokenTurn>,
         now: i64,
+    },
+    /// A call without an answer runs now.
+    GoOn {
+        turn: TurnProgress,
+        answered: Option<(ToolCallState, TurnMessageState)>,
     },
     SetTurnStatus {
         turn: TurnProgress,

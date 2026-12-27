@@ -442,6 +442,7 @@ impl BotsServiceState {
             // A resumed Bot gets the wake-ups that waited.
             work.attempts.look_again();
         }
+        self.turns.go_on_later(bot_id).await;
         Ok(bot)
     }
 

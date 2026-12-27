@@ -12,8 +12,7 @@ use crate::store::query_bot_by_id;
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
     DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
-    TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, WokenTurn,
-    decide_expire_card_effect,
+    TurnMessageState, TurnOrigin, TurnProgress, TurnState, TurnStatus, decide_expire_card_effect,
 };
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{BotId, DecisionCardId, TaskId, ToolCallId, TurnId};
@@ -530,21 +529,17 @@ pub(super) fn expire_card_tx(
     apply_effect_tx(conn, &decide_expire_card_effect(&state, card, now_ms))
 }
 
-fn end_connection_wait_tx(
+fn go_on_tx(
     conn: &Connection,
-    card: &DecisionCardState,
-    woken: &[WokenTurn],
-    now: i64,
+    turn: &TurnProgress,
+    answered: Option<&(ToolCallState, TurnMessageState)>,
 ) -> Result<(), StoreError> {
-    update_card_tx(conn, card)?;
-    for WokenTurn { turn, answered } in woken {
-        update_turn_row_tx(conn, turn)?;
-        if let Some((call, message)) = answered {
-            upsert_tool_call_tx(conn, call)?;
-            insert_turn_message_tx(conn, message)?;
-        }
+    update_turn_row_tx(conn, turn)?;
+    if let Some((call, message)) = answered {
+        upsert_tool_call_tx(conn, call)?;
+        insert_turn_message_tx(conn, message)?;
     }
-    recompute_needs_you_count_tx(conn, &card.bot_id, now)
+    Ok(())
 }
 
 /// Applies one [`TurnEffect`] atomically inside an existing transaction/connection.
@@ -657,9 +652,11 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             }
             recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
         }
-        TurnEffect::EndConnectionWait { card, woken, now } => {
-            end_connection_wait_tx(conn, card, woken, *now)?;
+        TurnEffect::EndConnectionWait { card, now } => {
+            update_card_tx(conn, card)?;
+            recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
         }
+        TurnEffect::GoOn { turn, answered } => go_on_tx(conn, turn, answered.as_ref())?,
         TurnEffect::SetTurnStatus { turn } => {
             update_turn_row_tx(conn, turn)?;
         }

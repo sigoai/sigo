@@ -13,9 +13,9 @@ use super::helpers::{
     require_turn,
 };
 use super::types::{
-    BotDurableState, CardStatus, ConnectionWait, ConnectionWaitEnd, DecisionCardState,
-    ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,
-    TurnState, TurnStatus, WokenTurn,
+    BotDurableState, CardStatus, ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind,
+    DecisionCardState, ToolCallState, ToolCallStatus, ToolExecutionResultState, TurnEffect,
+    TurnError, TurnState, TurnStatus,
 };
 use crate::turns::taint::{canonical_json, compute_tool_args_hash};
 
@@ -118,7 +118,7 @@ pub(super) fn decide_wait_for_connection(
         status: ToolCallStatus::Parked,
         result: None,
         task_id: None,
-        signal_key: None,
+        signal_key: Some(wait.kind.signal_key().to_owned()),
         card_id: None,
         tainted_at_call,
         updated_at: now,
@@ -198,8 +198,7 @@ pub(super) fn decide_wait_for_connection(
     }])
 }
 
-/// Settles the card and lets every turn that waited for it go on: a call to the service runs from the
-/// start, and every other one gets its result here.
+/// Settles the card. The turns that wait for it stay parked until each of them goes on.
 pub(super) fn decide_end_connection_wait(
     state: &BotDurableState,
     card_id: &DecisionCardId,
@@ -226,8 +225,6 @@ pub(super) fn decide_end_connection_wait(
             actual: card.version,
         });
     }
-    let service = service_of(&card.payload);
-    let granted = end == ConnectionWaitEnd::Granted;
     let mut settled = DecisionCardState {
         status: CardStatus::Answered,
         version: card.version.saturating_add(1),
@@ -235,75 +232,142 @@ pub(super) fn decide_end_connection_wait(
         settled_at: Some(now),
         ..card.clone()
     };
-    let text = match end {
+    match end {
         ConnectionWaitEnd::Granted => {
             settled.answer = Some(serde_json::json!({ "decision": "done" }));
-            format!(
-                "The owner connected {service}, and this Bot may use it now. Find its tools with connectors_search_tools."
-            )
         }
         ConnectionWaitEnd::NotNow { answered_by } => {
             settled.answer = Some(serde_json::json!({ "decision": "not_now" }));
             settled.answered_by = Some(answered_by);
-            format!(
-                "The owner does not want to connect {service} now. Go on without it, do not ask again, and say what you could not do."
-            )
         }
         ConnectionWaitEnd::Withdrawn { reason } => {
             settled.status = CardStatus::Superseded;
-            settled.stale_reason = Some(reason.clone());
-            format!("{reason} Go on without it, and say what you could not do.")
+            settled.stale_reason = Some(reason);
         }
-    };
+    }
+    Ok(vec![TurnEffect::EndConnectionWait { card: settled, now }])
+}
 
-    let mut woken = Vec::new();
-    for turn in turns_waiting_for(state, card_id) {
-        let mut progress = turn.progress.advance(TurnStatus::Running, now);
-        progress.parked_card_id = None;
-        let call = turn
-            .progress
-            .parked_call_id
-            .as_ref()
-            .and_then(|id| state.tool_call(&state.bot_id, id));
-        // Only a call to the service itself is recorded as the strongest effect.
-        let runs_now = granted && call.is_some_and(|call| call.effect == ToolEffect::ExternalSend);
-        let mut answered = None;
-        if !runs_now {
-            progress.parked_call_id = None;
-            answered = call.map(|call| {
-                let message = make_turn_message(
-                    state,
-                    &turn.progress.id,
-                    "toolResult",
-                    Some(&call.tool_name),
-                    Some(&call.call_id),
-                    &text,
-                    false,
-                    now,
-                );
-                let call = ToolCallState {
-                    status: ToolCallStatus::Committed,
-                    result: Some(ToolExecutionResultState {
-                        text: text.clone(),
-                        is_error: !granted,
-                        details: None,
-                    }),
-                    updated_at: now,
-                    ..call.clone()
-                };
-                (call, message)
-            });
+/// What the model reads after a wait, unless its call runs.
+fn answer_after_wait(card: &DecisionCardState) -> String {
+    let service = service_of(&card.payload);
+    if is_granted(card) {
+        return format!(
+            "The owner connected {service}, and this Bot may use it now. Find its tools with connectors_search_tools."
+        );
+    }
+    match &card.stale_reason {
+        Some(reason) => format!("{reason} Go on without it, and say what you could not do."),
+        None => format!(
+            "The owner does not want to connect {service} now. Go on without it, do not ask again, and say what you could not do."
+        ),
+    }
+}
+
+impl BotDurableState {
+    /// The settled card about a connection that `turn` still waits on.
+    fn settled_wait(&self, turn: &TurnState) -> Option<&DecisionCardState> {
+        if turn.progress.status != TurnStatus::ParkedDecision {
+            return None;
         }
-        woken.push(WokenTurn {
-            turn: progress,
-            answered,
+        let card = self.card(turn.progress.parked_card_id.as_ref()?)?;
+        (card.kind == CONNECTOR_CARD_KIND && card.status != CardStatus::Pending).then_some(card)
+    }
+
+    /// The oldest turn whose wait for a connection is over.
+    pub(crate) fn next_to_go_on(&self) -> Option<&TurnId> {
+        self.turns
+            .iter()
+            .filter(|turn| self.settled_wait(turn).is_some())
+            .min_by_key(|turn| (turn.origin.started_at, &turn.progress.id))
+            .map(|turn| &turn.progress.id)
+    }
+}
+
+/// Lets one turn go on after its wait: a call to the service runs from the start, and every other one
+/// gets its result here. A paused Bot keeps its turns parked.
+pub(super) fn decide_go_on(
+    state: &BotDurableState,
+    turn_id: &TurnId,
+    now: i64,
+) -> Result<Vec<TurnEffect>, TurnError> {
+    let turn = require_turn(state, turn_id, "GoOn")?;
+    let Some(card) = state.settled_wait(turn) else {
+        return Err(TurnError::InvalidTransition {
+            turn_id: turn_id.clone(),
+            from: turn.progress.status,
+            event: "GoOn",
+        });
+    };
+    if !state.bot_active {
+        return Err(TurnError::BotNotActive {
+            bot_id: state.bot_id.clone(),
         });
     }
-    Ok(vec![TurnEffect::EndConnectionWait {
-        card: settled,
-        woken,
-        now,
+    let mut progress = turn.progress.advance(TurnStatus::Running, now);
+    progress.parked_card_id = None;
+    let call = turn
+        .progress
+        .parked_call_id
+        .as_ref()
+        .and_then(|id| state.tool_call(&state.bot_id, id));
+    let granted = is_granted(card);
+    if granted && call.and_then(ConnectionWaitKind::of) == Some(ConnectionWaitKind::Call) {
+        return Ok(vec![TurnEffect::GoOn {
+            turn: progress,
+            answered: None,
+        }]);
+    }
+    progress.parked_call_id = None;
+    let text = answer_after_wait(card);
+    let answered = call.map(|call| {
+        let message = make_turn_message(
+            state,
+            turn_id,
+            "toolResult",
+            Some(&call.tool_name),
+            Some(&call.call_id),
+            &text,
+            false,
+            now,
+        );
+        let call = ToolCallState {
+            status: ToolCallStatus::Committed,
+            result: Some(ToolExecutionResultState {
+                text,
+                is_error: !granted,
+                details: None,
+            }),
+            updated_at: now,
+            ..call.clone()
+        };
+        (call, message)
+    });
+    Ok(vec![TurnEffect::GoOn {
+        turn: progress,
+        answered,
     }])
+}
+
+/// Beside the `gate:` of a call that waits for an approval.
+const WAITS_TO_RUN: &str = "connection:call";
+const WAITS_FOR_ANSWER: &str = "connection:request";
+
+impl ConnectionWaitKind {
+    const fn signal_key(self) -> &'static str {
+        match self {
+            Self::Call => WAITS_TO_RUN,
+            Self::Request => WAITS_FOR_ANSWER,
+        }
+    }
+
+    fn of(call: &ToolCallState) -> Option<Self> {
+        match call.signal_key.as_deref()? {
+            WAITS_TO_RUN => Some(Self::Call),
+            WAITS_FOR_ANSWER => Some(Self::Request),
+            _ => None,
+        }
+    }
 }
 
 fn service_of(payload: &Value) -> &str {

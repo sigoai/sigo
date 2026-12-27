@@ -47,6 +47,10 @@ pub struct ConnectorApproval {
 #[derive(Debug, Clone)]
 pub enum ConnectorFailureKind {
     Denied,
+    /// The service ended the sign-in. The owner can sign in again.
+    SignInEnded,
+    /// The Bot may not use the connection. The owner can turn it on.
+    TurnedOff,
     Error,
     DriftBlocked(Option<McpManifestDiff>),
 }
@@ -87,7 +91,14 @@ impl ConnectorsServiceState {
             .and_then(|grant| GrantLevel::parse(&grant.level))
             .unwrap_or(GrantLevel::Off);
         if let Some((code, reason)) = refuse_connection(status, service, level) {
-            return Ok(denied(code, reason).into());
+            let kind = match status {
+                ConnectionStatus::ReauthRequired => ConnectorFailureKind::SignInEnded,
+                ConnectionStatus::Unreviewed => ConnectorFailureKind::Denied,
+                ConnectionStatus::Active | ConnectionStatus::Changed => {
+                    ConnectorFailureKind::TurnedOff
+                }
+            };
+            return Ok(exec_fail(kind, code, reason).into());
         }
 
         let target = match self.remote_target(&connection) {
@@ -364,7 +375,8 @@ fn remote_failure(
     let (code, message, detail) = match error {
         SignedInError::NotFound => return Ok(connection_gone(connection_id)),
         SignedInError::Ended(reason) => {
-            return Ok(after_remote_contact(denied(
+            return Ok(after_remote_contact(exec_fail(
+                ConnectorFailureKind::SignInEnded,
                 "connection_reauth_required",
                 reason,
             )));

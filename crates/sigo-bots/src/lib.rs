@@ -78,9 +78,9 @@ pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
 pub use store::{BotStore, BotsStore, InsertBotRecord, rehearse_bots, verify_bots_ledger};
 pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConnectionWait, ConnectionWaitEnd,
-    ConstraintCandidate, DecisionCardState, ToolCallState, ToolCallStatus, ToolEffect,
-    ToolExecutionResultState, TurnEffect, TurnError, TurnEvent, TurnSnapshot, TurnState,
-    TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
+    ConnectionWaitKind, ConstraintCandidate, DecisionCardState, ToolCallState, ToolCallStatus,
+    ToolEffect, ToolExecutionResultState, TurnEffect, TurnError, TurnEvent, TurnSnapshot,
+    TurnState, TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
     sorted_tool_calls, sorted_turns, step,
 };
 pub use turns::provider::ResolvedBrainTarget;

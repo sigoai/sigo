@@ -317,7 +317,9 @@ impl From<ConnectorToolResult> for wire::ExecuteConnectorToolResponse {
             },
             ConnectorToolResult::Failure(failure) => {
                 let (outcome, diff) = match failure.kind {
-                    ConnectorFailureKind::Denied => ("denied", None),
+                    ConnectorFailureKind::Denied
+                    | ConnectorFailureKind::SignInEnded
+                    | ConnectorFailureKind::TurnedOff => ("denied", None),
                     ConnectorFailureKind::Error => ("error", None),
                     ConnectorFailureKind::DriftBlocked(diff) => {
                         ("drift_blocked", diff.map(Into::into))

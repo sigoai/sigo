@@ -175,7 +175,9 @@ A turn that needs a service the owner has to sign in to, connect or turn on is `
 
 - **The call keeps its rules.** After the wait it is `in_flight` before it runs, as every call, and a guardrail still parks it. An approval that the owner gave before the connection broke counts for the same call and is not asked for again.
 - **Waiting does not taint the turn**, also when the service was asked before it refused: nothing that it wrote is read.
-- All turns of one card start again one after the other.
+- **One turn at a time.** Settling a card leaves its turns `parked_decision`. The turns of a Bot whose card is settled go on one after the other, the oldest first, whichever cards they waited on. A turn becomes `running` only when it is its turn, so `Stop` ends one that still waits, and a Runtime that ends before starts again for it.
+- **A paused Bot does not go on.** Its card may settle, and the turn stays parked until the Bot is resumed.
+- `signal_key` of the parked call is `connection:call` for a call that runs after the wait, and `connection:request` for a request whose answer is that the service works.
 
 ---
 

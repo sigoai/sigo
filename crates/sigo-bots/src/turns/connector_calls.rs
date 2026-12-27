@@ -10,7 +10,8 @@ use super::{
     compute_intent_hash, compute_tool_args_hash, tools, wait_at_barrier,
 };
 use crate::approval_text::ApprovalText;
-use sigo_connectors::WantedAccess;
+use crate::turn_machine::ConnectionWaitKind;
+use sigo_connectors::{ConnectorFailureKind, WantedAccess};
 use sigo_types::id::{BotId, ConnectionId, ToolCallId, TurnId};
 
 pub(super) const SEARCH_TOOLS: &str = "connectors_search_tools";
@@ -308,6 +309,7 @@ impl TurnEngine {
                     call_id: &call.call_id,
                     tool_name: &call.tool_name,
                     effect: RECORDED_EFFECT,
+                    kind: ConnectionWaitKind::Call,
                     args: &call.args,
                 };
                 return self
@@ -497,8 +499,8 @@ impl TurnEngine {
             Ok(ConnectorToolResult::Failure(failure)) => {
                 // Nothing of the service was read, so a wait does not taint the turn.
                 if matches!(
-                    failure.code.as_str(),
-                    "connection_reauth_required" | "grant_off"
+                    failure.kind,
+                    ConnectorFailureKind::SignInEnded | ConnectorFailureKind::TurnedOff
                 ) && let Ok(Some(missing)) = connectors
                     .missing_access(bot_id, &WantedAccess::Connection(connection_id.clone()))
                     .await

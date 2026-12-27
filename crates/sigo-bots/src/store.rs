@@ -51,6 +51,14 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
     Ok(())
 }
 
+/// The turns of active Bots whose wait for a connection is over. They run one after the other, and a
+/// Runtime that ends before has to start again for them.
+pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
+    JOIN bot_decision_cards c ON c.id = t.parked_card_id
+    JOIN bot_bots b ON b.id = t.bot_id
+    WHERE t.status = 'parked_decision' AND c.kind = 'connector' AND c.status != 'pending'
+      AND b.status = 'active'";
+
 /// Default database filename inside the Host daemon state directory.
 pub(crate) const BOTS_SQLITE_FILE: &str = "bots.sqlite";
 
@@ -476,14 +484,15 @@ impl BotStore {
     pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite
             .read_async(move |conn| {
-                let running_turn: Option<i32> = conn
-                    .query_row(
-                        "SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting') LIMIT 1",
-                        [],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                Ok(running_turn.is_some())
+                Ok(conn.query_row(
+                    &format!(
+                        "SELECT EXISTS (
+                            SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting')
+                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})"
+                    ),
+                    [],
+                    |row| row.get(0),
+                )?)
             })
             .await
     }
