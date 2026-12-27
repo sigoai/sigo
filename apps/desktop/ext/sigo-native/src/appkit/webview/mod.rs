@@ -40,9 +40,9 @@ use nsh_platform_macos::objc2::{
 use nsh_platform_macos::objc2_app_kit::{
     NSAutoresizingMaskOptions, NSEvent, NSEventModifierFlags, NSResponder, NSView,
 };
-use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 #[cfg(feature = "automation")]
 use nsh_platform_macos::objc2_foundation::{NSNotFound, NSRange};
+use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use tokio::sync::oneshot;
 
@@ -929,13 +929,12 @@ pub(crate) async fn input_method_text(text: String, composing: bool) -> bool {
             let end = NSRange::new(text.encode_utf16().count(), 0);
             let text = NSString::from_str(&text);
             let anywhere = NSRange::new(NSNotFound.cast_unsigned(), 0);
-            // SAFETY: `WKWebView` is an `NSTextInputClient`, and both methods take a string and ranges.
-            unsafe {
-                if composing {
-                    let _: () = msg_send![&**view, setMarkedText: &*text, selectedRange: end, replacementRange: anywhere];
-                } else {
-                    let _: () = msg_send![&**view, insertText: &*text, replacementRange: anywhere];
-                }
+            if composing {
+                // SAFETY: `WKWebView` is an `NSTextInputClient`, which takes a string and two ranges here.
+                let _: () = unsafe { msg_send![&**view, setMarkedText: &*text, selectedRange: end, replacementRange: anywhere] };
+            } else {
+                // SAFETY: `WKWebView` is an `NSTextInputClient`, which takes a string and a range here.
+                let _: () = unsafe { msg_send![&**view, insertText: &*text, replacementRange: anywhere] };
             }
         }
         let _ = tx.send(view.is_some());
