@@ -1,5 +1,3 @@
-import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
-
 import {
   CONNECTION_GRANT_LEVELS,
   type ConnectionGrantLevel,
@@ -25,42 +23,11 @@ export function formatGrantLevelLabel(level: ConnectionGrantLevel): string {
   }
 }
 
-/** Shown when the Connectors of a computer cannot be read. */
-export const CONNECTORS_UNREADABLE =
-  "Could not load Connectors. Check the connection to the computer.";
-
-/** The Host daemon's message for a failure that it explains to the owner, or else `fallback`. */
-export function connectorErrorText(error: unknown, fallback: string): string {
-  const explained =
-    isDaemonRpcError(error) &&
-    (error.domainCode === DOMAIN_CODES.ACCOUNT_MISMATCH ||
-      error.domainCode === DOMAIN_CODES.SIGN_IN_FAILED ||
-      error.domainCode === DOMAIN_CODES.INVALID_OAUTH_STATE ||
-      error.domainCode === DOMAIN_CODES.UNSUPPORTED);
-  return explained ? error.rpcMessage : fallback;
-}
-
-const ADD_SERVER_CODES: ReadonlySet<string> = new Set([
-  DOMAIN_CODES.INVALID_REQUEST,
-  DOMAIN_CODES.UNSUPPORTED,
-  DOMAIN_CODES.SERVER_UNREACHABLE,
-  DOMAIN_CODES.NOT_MCP_SERVER,
-  DOMAIN_CODES.TOKEN_REQUIRED,
-  DOMAIN_CODES.SIGN_IN_REQUIRED,
-  DOMAIN_CODES.AUTH_FAILED,
-  DOMAIN_CODES.SIGN_IN_FAILED,
-  DOMAIN_CODES.LIMIT_EXCEEDED,
-]);
-
-/** Why a server was not added, with the next step. */
-export function addServerErrorText(error: unknown): string {
-  return isDaemonRpcError(error) && ADD_SERVER_CODES.has(error.domainCode)
-    ? error.rpcMessage
-    : "Could not reach the computer. Check that it is on, then try again.";
-}
-
+export * from "./browser-sign-in.ts";
 export * from "./catalog-list.ts";
 export * from "./connection-list.ts";
 export * from "./device-sign-in.ts";
 export * from "./disconnect.ts";
 export * from "./queries.ts";
+export * from "./server-tools.ts";
+export * from "./words.ts";

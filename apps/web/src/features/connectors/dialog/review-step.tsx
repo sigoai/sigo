@@ -1,8 +1,8 @@
 import { formatApprovalCut, reviewFields } from "@sigo/bots/contract";
+import type { ReviewedTool, ReviewedTools } from "@sigo/connectors/headless";
 import { useRef, useState } from "react";
 
 import { cn } from "../../../ui/index.ts";
-import type { ReviewedTool, ReviewedTools } from "./server-tools.ts";
 import { whoUses, type ConnectorPlace } from "./sign-in-target.ts";
 import { SMALL_BUTTON, SMALL_BUTTON_TONE, StepFrame } from "./step-frame.tsx";
 

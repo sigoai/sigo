@@ -4,21 +4,23 @@ import type {
   McpFrozenManifest,
 } from "@sigo/connectors/contract";
 import {
-  connectorKeyOf,
+  atStart,
   listBotConnections,
+  otherInUse,
+  tokenProblem,
+  useBrowserSignIn,
   type BotConnectionRow,
+  type BrowserSignIn,
   type ConnectionRow,
 } from "@sigo/connectors/headless";
 import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useRef, useState } from "react";
 
-import { signInReturnAddress } from "../connector-sign-in.ts";
+import { browserOf, signInReturnAddress, type ConnectorSignIn } from "../connector-sign-in.ts";
 import type { ConnectorsApi } from "../connectors-api.ts";
-import { useBrowserSignIn, type BrowserSignIn } from "../use-browser-sign-in.ts";
 import type { BrowserTarget } from "./browser-step.tsx";
 import { serverTrouble } from "./server-trouble.ts";
-import { atStart, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
-import { tokenProblem } from "./token-step.tsx";
+import type { ConnectorPlace, SignInTarget } from "./sign-in-target.ts";
 import { EMPTY_SERVER, type ServerDraft, type ServerTrouble } from "./url-step.tsx";
 
 /** Where the dialog is. One component draws each. */
@@ -70,7 +72,7 @@ export interface ConnectorDialogFlow {
   /** The Bot that a new connection is for. */
   readonly botId: string | undefined;
   readonly step: ConnectorStep | undefined;
-  readonly browser: BrowserSignIn;
+  readonly browser: BrowserSignIn<ConnectorSignIn>;
   readonly openCatalog: () => void;
   /** These start at once, so call them while a press is handled. */
   readonly signIn: (target: SignInTarget) => void;
@@ -146,18 +148,14 @@ export function useConnectorDialog({
     }
     await api.refresh();
     if (!current()) return;
-    const replaced = usedBefore.current.find(
-      (row) =>
-        row.connection.id !== connection.id &&
-        connectorKeyOf(row.connection) === connectorKeyOf(connection),
-    );
+    const replaced = otherInUse(usedBefore.current, connection);
     leave();
     onMade({ connection, replaced });
   }
 
-  const browser = useBrowserSignIn({
+  const browser = useBrowserSignIn<ConnectorSignIn>({
     rpc: api.rpc,
-    host: api.host,
+    browser: browserOf(api.host),
     onConnected: (connection, seen) => {
       const current = stillHere();
       void arrive(connection, () => seen && current(), !known(connection.id));

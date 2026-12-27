@@ -1,17 +1,18 @@
-import type { ApprovalField } from "@sigo/bots/contract";
-import {
-  revealHiddenCharacters,
-  type McpFrozenManifest,
-  type McpFrozenTool,
-} from "@sigo/connectors/contract";
+import { revealHiddenCharacters, type McpFrozenManifest, type McpFrozenTool } from "../contract.ts";
 
 // The tools of a server that was added by URL, as its owner reads them before a Bot may use them.
+
+/** A text of a tool. The fields of an approval card have the same shape. */
+export interface ToolField {
+  readonly label: string;
+  readonly value: string;
+}
 
 /** One tool in a review. */
 export interface ReviewedTool {
   readonly name: string;
   /** Its text in the words of the server. A long one is cut until it is opened (rule A8). */
-  readonly fields: readonly ApprovalField[];
+  readonly fields: readonly ToolField[];
   /** What it takes, by name. */
   readonly takes?: string | undefined;
 }
@@ -80,7 +81,7 @@ function liveOf(tool: McpFrozenTool): ToolText | undefined {
 /** Undefined when nothing that was stored differs, so that the whole tool is shown instead. */
 function reviewChanged(tool: McpFrozenTool, live: ToolText): ReviewedTool | undefined {
   const [before, now] = [takesOf(tool.inputSchema), takesOf(live.inputSchema)];
-  const pairs: ApprovalField[] = [];
+  const pairs: ToolField[] = [];
   if (tool.description !== live.description)
     pairs.push(
       { label: "Before", value: describe(tool.description) },

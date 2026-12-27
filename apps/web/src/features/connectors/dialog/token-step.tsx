@@ -1,9 +1,7 @@
-import { connectorErrorText } from "@sigo/connectors/headless";
-import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useState } from "react";
 
 import { cn } from "../../../ui/index.ts";
-import { atStart, whoUses, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
+import { whoUses, type ConnectorPlace, type SignInTarget } from "./sign-in-target.ts";
 import {
   SMALL_BUTTON,
   SMALL_BUTTON_TONE,
@@ -103,15 +101,4 @@ export function TokenStep({
       </StepField>
     </StepFrame>
   );
-}
-
-/** Why a token was not saved, with the next step. */
-export function tokenProblem(error: unknown, name: string, computerName: string): string {
-  const offline = `${atStart(computerName)} could not be reached to save the token. Nothing was changed. Wake it, then try again.`;
-  if (!isDaemonRpcError(error)) return offline;
-  if (error.domainCode === DOMAIN_CODES.AUTH_FAILED)
-    return `${name} did not accept this token. Check that it has not expired, or make a new one.`;
-  if (error.domainCode === DOMAIN_CODES.UPSTREAM_ERROR)
-    return `${name} did not answer ${computerName}. Nothing was changed. Try again.`;
-  return connectorErrorText(error, offline);
 }

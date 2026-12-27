@@ -1,19 +1,20 @@
 import { DESKTOP_PROTOCOL } from "@sigo/accounts/contract";
 import {
-  addMcpServer,
   completeConnectorOAuth,
   parseOAuthCallbackFragment,
-  startConnectorOAuth,
-  type CompleteConnectorOAuthRequest,
   type CompleteConnectorOAuthResponse,
   type ConnectionView,
   type StartConnectorOAuthResponse,
 } from "@sigo/connectors/client";
-import { connectorErrorText } from "@sigo/connectors/headless";
+import {
+  connectorErrorText,
+  type SignInAnswer,
+  type SignInBrowser,
+} from "@sigo/connectors/headless";
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { z } from "zod";
 
-import { leaveApp, pageOrigin } from "../account/page-location.ts";
+import { leaveApp, openBeside, openTab, pageOrigin } from "../account/page-location.ts";
 
 // The browser half of a sign-in to a connector (ADR-0110). The page of the service opens in a tab
 // beside this one, or in the system browser from Desktop, while the dialog waits. The account
@@ -45,42 +46,25 @@ export type ConnectorSignIn = z.infer<typeof connectorSignInSchema>;
 
 const pendingSignInSchema = connectorSignInSchema.and(z.object({ state: z.string().min(1) }));
 
-export type RequestedSignIn =
-  | { readonly kind: "page"; readonly page: StartConnectorOAuthResponse }
-  /** The server asks for no sign-in, so there is nothing to wait for. */
-  | { readonly kind: "connected"; readonly connection: ConnectionView };
-
-/** Asks the computer for the sign-in page of the connector. */
-export async function requestSignIn(
-  rpc: DaemonRpcClient,
-  signIn: ConnectorSignIn,
-  host: boolean,
-): Promise<RequestedSignIn> {
-  const { botId } = signIn;
-  const returnTo = signInReturnAddress(host);
-  if ("serverUrl" in signIn) {
-    const answer = await addMcpServer(rpc, {
-      serverUrl: signIn.serverUrl,
-      signIn: { method: "discover", returnTo },
-      ...(botId !== undefined && { botId }),
-    });
-    return answer.outcome === "sign_in"
-      ? { kind: "page", page: answer.signIn }
-      : { kind: "connected", connection: answer.connection };
-  }
-  const { connectorId, reconnectConnectionId } = signIn;
-  const page = await startConnectorOAuth(rpc, {
-    connectorId,
-    returnTo,
-    ...(botId !== undefined && { botId }),
-    ...(reconnectConnectionId !== undefined && { reconnectConnectionId }),
-  });
-  return { kind: "page", page };
-}
-
 /** Where the account service sends the browser after the page of the service. */
 export function signInReturnAddress(host: boolean): string {
   return host ? `${DESKTOP_PROTOCOL}://oauth/callback` : `${pageOrigin()}/oauth/callback`;
+}
+
+/** The browser that shows the page: a tab beside this one, or the system browser from Desktop. */
+export function browserOf(host: boolean): SignInBrowser<ConnectorSignIn> {
+  return {
+    returnTo: signInReturnAddress(host),
+    awaitAnswer: awaitSignInAnswer,
+    open(signIn) {
+      if (host) return { show: ({ authorizeUrl }) => leaveApp(authorizeUrl) };
+      const tab = openTab(`Opening ${signIn.name}…`);
+      return tab
+        ? { show: ({ authorizeUrl }) => tab.go(authorizeUrl), close: () => tab.close() }
+        : { show: (page) => leaveForSignIn(signIn, page), leaves: true };
+    },
+    reopen: ({ authorizeUrl }) => (host ? leaveApp(authorizeUrl) : openBeside(authorizeUrl)),
+  };
 }
 
 /** The next step after a sign-in that ended away from the dialog. */
@@ -130,8 +114,6 @@ function readPending(): z.infer<typeof pendingSignInSchema> | undefined {
     return undefined;
   }
 }
-
-export type SignInAnswer = CompleteConnectorOAuthRequest;
 
 /** The sign-ins that this page waits for, by the `state` that only it and the computer know. */
 const waiting = new Map<string, (answer: SignInAnswer) => void>();
