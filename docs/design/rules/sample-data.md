@@ -42,6 +42,21 @@ All boards show **one** person's day, so two boards can be put side by side and 
 | Long options             | `Two shortcuts differ from the keymap. Which one is right?`                                         | `Change the app to match the keymap, as the docs say`, `Change the keymap to match the app, because people already use it`                                                                                           |
 | Audit terminal shortcuts | Result: `Two wrong shortcuts are fixed`                                                             | `Open a pull request`, `Explain it to me`. 2 files, `+38 −12`                                                                                                                                                        |
 
+## Outside conversations of Iris
+
+People talk to Iris in two groups of Telegram, `#eng (Telegram)` and `Payments (Telegram)`. A third, `Checkout beta (Telegram)`, was removed.
+
+| Title                                                                   | Source                     | Last active                                   |
+| ----------------------------------------------------------------------- | -------------------------- | --------------------------------------------- |
+| `The payout export times out`                                           | `#eng (Telegram)`          | Working, or 13m. Mei asks first, then zio-314 |
+| `Which test covers the Safari button?`                                  | `Payments (Telegram)`      | 26m                                           |
+| `Who looks at the checkout changes this week?`                          | `#eng (Telegram)`          | 2h                                            |
+| `Why did some receipts arrive twice after the webhook retry on Friday?` | `Payments (Telegram)`      | 1d                                            |
+| `Release notes for 0.2.0`                                               | `#eng (Telegram)`          | Dec 18                                        |
+| `Can we still support Safari 15?`                                       | `Checkout beta (Telegram)` | Ended, Dec 9. Ana asks                        |
+
+From the first one comes the proposed Task `Make the payout export faster`, `Asked by Mei in #eng (Telegram)`, 2m. What zio-314 writes to Iris in Telegram has `via Telegram` in the Bot conversation.
+
 ## Explainers
 
 `How a terminal reaches your phone` (Claude Code, 29m), `Why the build takes 9 minutes` (Codex, 1h), `What happens when you sign in` (Claude Code, Dec 12), `Which agent answers your question` (Claude Code, Dec 11). Their own text may speak of Sigo's parts.

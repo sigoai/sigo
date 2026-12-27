@@ -24,6 +24,8 @@ body{margin:0}
   <sc-if value="{{thread}}" hint-placeholder-val="{{ true }}">
       <sc-for list="{{thread}}" as="m" hint-placeholder-count="2">
         <sc-if value="{{m.mine}}" hint-placeholder-val="{{ false }}"><p style="align-self: flex-end; max-width: 82%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-strong); text-wrap: pretty">{{m.mine}}</p></sc-if>
+        <!-- The owner wrote this in a chat app (decision 0218) -->
+        <sc-if value="{{m.via}}" hint-placeholder-val="{{ false }}"><p style="align-self: flex-end; margin: -8px 16px 0 0; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{m.via}}</p></sc-if>
         <sc-if value="{{m.iris}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 0 4px; text-wrap: pretty">{{m.iris}}</p></sc-if>
         <sc-if value="{{m.card}}" hint-placeholder-val="{{ false }}"><dc-import name="BotDecisionCard" theme="{{theme}}" platform="{{platform}}" kind="{{m.card}}" state="{{m.state}}" cause="{{m.cause}}" hint-size="358px,340px"></dc-import></sc-if>
         <sc-if value="{{m.review}}" hint-placeholder-val="{{ false }}"><dc-import name="ReviewCard" theme="{{theme}}" platform="{{platform}}" state="{{m.review}}" checks="{{m.checks}}" when="{{m.when}}" revision="{{m.revision}}" hint-size="358px,520px"></dc-import></sc-if>
@@ -96,8 +98,9 @@ body{margin:0}
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2"><button type="button" style="{{r.style}}">
             <sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
             <sc-if value="{{r.d}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="{{r.vb}}" fill="currentColor" aria-hidden="true" style="flex: none"><path fill-rule="evenodd" d="{{r.d}}"></path></svg></sc-if>
-            <span style="{{r.body}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: {{r.weight}}">{{r.name}}</span><sc-if value="{{r.line}}" hint-placeholder-val="{{ true }}"><span style="font-size: 15px; line-height: 20px; color: {{r.tone}}">{{r.line}}</span></sc-if></span>
+            <span style="{{r.body}}"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="{{r.nameStyle}}">{{r.name}}</span><sc-if value="{{r.line}}" hint-placeholder-val="{{ true }}"><span style="font-size: 15px; line-height: 20px; color: {{r.tone}}">{{r.line}}</span></sc-if></span>
               <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span><span role="button" aria-label="Details of {{r.name}}" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; margin: -8px -14px -8px 0; color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></span></sc-if>
+              <sc-if value="{{r.works}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 10px; height: 18px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" state="working" size="18" hint-size="10px,18px"></dc-import></span></sc-if>
               <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg></sc-if>
               <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{r.time}}</time></sc-if>
               <sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--accent)"><path d="M3 8.500l3.200 3L13 5"></path></svg></sc-if></span></button></sc-for>
@@ -108,7 +111,7 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","taskDetails","model","modelProblem","answers","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","taskDetails","model","modelProblem","answers","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone","viaTelegram","proposal","outside","outsideEmpty","outsideOffline"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -119,6 +122,7 @@ class Component extends DCLogic {
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     // review: its card is longer than the screen and opens at its top, reviewEnd is the same card scrolled to its buttons. reviewNote: Request changes was pressed. superseded: r1 is a line and r2 is the card. leftover: r1 is accepted, and the Worktree holds more. answers: whom the Bot asks, and what Sigo guarantees. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
     // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
+    // viaTelegram: the last message was written in the direct chat of Telegram. proposal: someone asked for work in an Outside conversation. outside: every Outside conversation, from the menu; a row opens IOSOutsideConversation. outsideOffline: the Bot's computer cannot be reached
     const state = this.props.state ?? 'guardrail';
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
@@ -140,7 +144,11 @@ class Component extends DCLogic {
     const slow = [mine('The orders page takes a second to open. Can you find out why?'), iris('It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.')];
     const notes = [mine('Write the release notes for 0.2.0 from what was merged.')];
     const guard = [...slow, card('guardrail')];
+    const outsideRow = (name, line, time, works) => ({ name, line, time: works && state !== 'outsideOffline' ? '' : time, works: !!works && state !== 'outsideOffline', quiet: state === 'outsideOffline' });
     const threads = {
+      outside: guard, outsideEmpty: guard, outsideOffline: [...slow, card('guardrail', 'resolved')],
+      viaTelegram: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), mine('Now make the checkout page open faster.'), iris('I started an agent on it in its own Worktree. I will write to you there and here when it is done.')].map((m, i) => (i === 2 ? { ...m, via: 'via Telegram' } : m)),
+      proposal: [card('proposal')],
       guardrail: guard, menu: guard, tasks: guard, taskDetails: guard, model: guard, modelProblem: notes, note: [...slow, card('guardrail', 'note')], notSent: [...slow, card('guardrail', 'notSent')],
       question: [mine('People can’t pay in Safari. Can you look?'), iris('I found it. Safari holds the click back until the payment window is ready.'), card('question')],
       review: [review('open')], reviewEnd: [review('open')], reviewNote: [review('note')], reviewOffline: [review('offline')],
@@ -166,9 +174,11 @@ class Component extends DCLogic {
       limitReached: ['Your ChatGPT plan is used up until 14:30', 'Iris goes on then, or now with another model.', ['Use another model']],
       keyRejected: ['DeepSeek rejected the key', 'Iris goes on as soon as it has a new one.', ['Replace key', 'Use another model']]
     }[state];
-    const row = (r, i, all) => ({ who: '', d: '', line: '', time: '', needs: false, runs: false, on: false, weight: r.needs || r.on ? 600 : 400, ...r, tone: r.bad ? 'var(--danger)' : 'var(--fg-muted)',
+    const row = (r, i, all) => ({ who: '', d: '', line: '', time: '', needs: false, runs: false, works: false, quiet: false, on: false, ...r, nameStyle: 'font-weight: ' + (r.needs || r.on ? 600 : 400) + ';' + (r.quiet ? ' color: var(--fg-muted);' : ''), tone: r.bad ? 'var(--danger)' : 'var(--fg-muted)',
       style: 'width: 100%; display: flex; align-items: center; gap: 14px; padding: 0 0 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
       body: 'flex: 1; min-width: 0; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 11px 18px 11px 0;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') });
+    // The same rows as in Bot home on the desk (DeskBotMaterials)
+    const talkRows = [outsideRow('The payout export times out', '#eng (Telegram)', '13m', true), outsideRow('Which test covers the Safari button?', 'Payments (Telegram)', '26m'), outsideRow('Who looks at the checkout changes this week?', '#eng (Telegram)', '2h'), outsideRow('Why did some receipts arrive twice after the webhook retry on Friday?', 'Payments (Telegram)', '1d'), outsideRow('Release notes for 0.2.0', '#eng (Telegram)', 'Dec 18'), outsideRow('Can we still support Safari 15?', 'Ended · Checkout beta (Telegram)', 'Dec 9')];
     const sheet = {
       tasks: { title: 'Tasks', text: '', action: '', groups: [
         { label: 'Needs you', rows: [{ name: 'Orders page is slow', line: 'Add an index to the orders table?', needs: true }] },
@@ -176,6 +186,9 @@ class Component extends DCLogic {
         { label: 'Done', rows: [{ name: 'Fix the Safari pay click', line: 'You accepted it', time: '2d' }, { name: 'Retire the old payment SDK', line: 'You accepted it', time: 'Dec 18' }] }] },
       // A press on a working Task, or on one that nobody works on, shows its words in the place of the list; the three dots do it for one that needs you
       taskDetails: { title: 'Tasks', text: '', action: '', details: ios ? 'ios' : 'android', groups: [] },
+      outside: { title: 'Outside conversations', text: '', action: '', groups: [{ label: '', rows: talkRows }] },
+      outsideOffline: { title: 'Outside conversations', text: 'Computer offline. These are the conversations this phone has.', action: '', groups: [{ label: '', rows: talkRows }] },
+      outsideEmpty: { title: 'Outside conversations', text: 'What people ask Iris in a chat app shows up here.', action: '', groups: [] },
       model: { title: 'Model', text: 'What Iris thinks with, also in its routines.', action: 'Add provider', groups: [{ label: '', rows: [
         state === 'modelProblem' ? { ...deepseek, name: 'DeepSeek', line: 'Key rejected. Replace it, or pick another.', bad: true, on: true } : { ...deepseek, name: 'DeepSeek', line: 'API key', on: true },
         { who: 'codex', name: 'Codex', line: 'Your ChatGPT plan' }, { who: 'claude', name: 'Claude Code', line: 'Sign in to use your Claude plan' }] }] },
@@ -200,8 +213,8 @@ class Component extends DCLogic {
     return {
       theme, platform, ios, android: !ios, font, radius, strong, heavy, body, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
       said: state === 'freshDone' ? 'Iris starts fresh with your next message.' : '',
-      place: state === 'offline' || state === 'freshOffline' ? 'No connection' : 'Cloud computer', more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
-      thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', iris: '', card: '', state: '', cause: '', review: '', checks: '', when: '2m', revision: 1, working: '', ...m })) : null,
+      place: state === 'outsideOffline' ? 'Cloud computer · offline' : state === 'offline' || state === 'freshOffline' ? 'No connection' : 'Cloud computer', more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
+      thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', via: '', iris: '', card: '', state: '', cause: '', review: '', checks: '', when: '2m', revision: 1, working: '', ...m })) : null,
       stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
       connecting: state === 'connecting' ? 'Connecting to Cloud computer…' : '',
       loading: state === 'loading', bars: [bar(62, 64, true), bar(90, 12), bar(78, 12), bar(46, 12), bar(54, 44, true), bar(86, 12), bar(64, 12)],
@@ -216,12 +229,13 @@ class Component extends DCLogic {
         name: 'margin: 0; font-size: ' + (ios ? 17 : 18) + 'px; line-height: ' + (ios ? 22 : 24) + 'px; font-weight: ' + strong + ';',
         field: 'position: relative; box-sizing: border-box; display: flex; align-items: center; ' + (ios ? 'min-height: 50px; border-radius: ' + radius + 'px; background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line-hair), var(--elevation-overlay);' : 'min-height: 56px; padding: 0 4px; border-radius: 28px; background: var(--surface-modal);'),
         target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
-        menu: 'position: absolute; z-index: 6; width: 250px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;'),
+        menu: 'position: absolute; z-index: 6; width: 270px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); ' + (ios ? 'top: 112px; right: 16px; padding: 6px 0; border-radius: ' + radius + 'px;' : 'top: 96px; right: 12px; padding: 8px 0; border-radius: 16px;'),
         menuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;'
       },
       menu: state === 'menu',
       menuItems: [
         { name: 'Tasks', value: '2 open', icon: 'M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010' },
+        { name: 'Outside conversations', value: '', icon: 'M3 5h12v8H8l-4 3v-3H3zM18 9h3v8h-1v3l-4-3h-5v-1' },
         { name: 'Model', value: 'DeepSeek', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z' },
         { name: 'Answers', value: 'For me', icon: 'M4 5h16v11H9l-5 4z' },
         { name: 'Open terminal', value: '', icon: 'm5 7 5 5-5 5M12.500 18H19' },

@@ -25,10 +25,13 @@ Mobile-enlarged Decision card for Bot conversations. What a Local Task asks has 
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
-- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
+- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers / proposal
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / declined / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
+- `asked`: true / false
 - `focused`: true / false
+
+A `proposal` is a Task that the Bot proposes because someone asked for it in an **Outside conversation**; `declined` is its `Don't start`. `asked` puts `Asked by Mei in #eng (Telegram)` under the title of any other card, and a proposal always has it ([decision 0218](../../../../../../docs/design/decisions/0218-outside-conversations-are-read-in-bot-home.md)). No code yet (SIGO-1340, SIGO-1341).
 
 The board is ahead of this component ([decision 0208](../../../../../../docs/design/decisions/0208-one-review-card-and-the-failed-question.md)): the code still has the kind `error` for a turn that failed, and no `worktree`, `gaveUp`, `lost`, `confirm` or `offline`. Those are the cards of a Local Task.
 
@@ -40,6 +43,7 @@ The board is ahead of this component ([decision 0208](../../../../../../docs/des
 | `kind`     | `card.kind`       | A question with a `cause` is `error` in code                                                                                                                                                                                            |
 | `state`    | `card.status`     | `pending` is `open`; `answered` is `resolved` or `resolvedElsewhere`; `expired` and `superseded` are `stale`; `longText` is a guardrail for which `reviewApproval` is not `ready`; `longOptions`, `note` and `notSent` have no code yet |
 | `cause`    | `payload.cause`   | `model` gave no answer, `interrupted` was cut off (decision 0122). The others are failures of a Task, which `FailedQuestionCard` shows. Nothing is sent again by itself                                                                 |
+| `asked`    | Pending           | Who asked and where; other people's text, shown as it is                                                                                                                                                                                |
 | `focused`  | —                 | Desktop and Web only (decision 0173): the card with the keyboard focus shows its keys                                                                                                                                                   |
 | `place`    | -                 | Pending: the header away from the chat                                                                                                                                                                                                  |
 | `item`     | `card`            | `setting` cards: `repo` or `connect`                                                                                                                                                                                                    |
