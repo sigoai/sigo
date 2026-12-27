@@ -73,8 +73,8 @@ pub(crate) use self::store::EarlierTurn;
 use self::store::{
     AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView,
     InsertQuietTurnInput, InsertUserTurnInput, JUDGE_TURN_KIND, ParkTurnDecisionInput,
-    QuietTurnOutcome, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
-    ToolIdempotencyRecord, TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
+    QuietTurnOutcome, StartupRecoveryReport, ToolExecutionResult, ToolIdempotencyRecord,
+    TurnRecord, TurnStore, WAKE_TURN_KIND, compute_cli_cursor_prefix_hash,
 };
 pub(crate) use self::store::{WAKE_TURNS, wake_operation};
 use self::taint::{

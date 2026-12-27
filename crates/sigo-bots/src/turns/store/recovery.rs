@@ -101,7 +101,7 @@ impl TurnStore {
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
     ///    `Error` DecisionCard for interrupted owner messages naming any uncertain external actions.
     /// 3. Stops work left behind in ended Outside conversations.
-    /// 4. Preserves every `parked_decision` turn and its non-expired `pending` DecisionCard intact.
+    /// 4. Preserves every `parked_decision` turn and its non-expired or settled DecisionCard intact.
     pub async fn reconcile_on_startup(
         &self,
         now_ms: i64,

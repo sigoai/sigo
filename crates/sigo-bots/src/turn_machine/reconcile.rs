@@ -221,7 +221,7 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         effects.push(effect);
     }
 
-    // Step 3: non-expired parked turns stay parked with identical cards; recompute counts.
+    // Step 3: pending and settled waits stay parked with identical cards; recompute counts.
     if state
         .turns
         .iter()

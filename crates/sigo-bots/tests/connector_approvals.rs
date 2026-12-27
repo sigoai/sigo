@@ -14,7 +14,7 @@ use common::connector_bot::{
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_protocol::bots::v1::StartCleanBotContextRequest;
-use sigo_types::id::{DecisionCardId, TurnId};
+use sigo_types::id::{ConversationId, DecisionCardId, TurnId};
 
 #[tokio::test]
 async fn approving_a_connector_action_runs_it_exactly_once() {
@@ -29,7 +29,7 @@ async fn approving_a_connector_action_runs_it_exactly_once() {
     assert_eq!(opened.bot_id, fixture.bot_id);
     assert_eq!(
         opened.conversation_id,
-        sigo_types::id::ConversationId::owner(&fixture.bot_id)
+        ConversationId::owner(&fixture.bot_id)
     );
     assert_eq!(opened.turn_id.as_ref(), Some(&turn_id));
     assert_eq!(opened.card_id, card_id);
@@ -193,6 +193,86 @@ async fn two_turns_asking_for_the_same_action_each_get_their_own_card() {
     fixture.turn_reaches(&first, "done").await;
     fixture.turn_reaches(&second, "done").await;
     assert_eq!(fixture.connectors.executed().len(), 2);
+}
+
+#[tokio::test]
+async fn answering_a_second_card_while_the_first_turn_is_running_waits_for_the_owner_slot() {
+    let fixture = Fixture::new(&request_issue()).await;
+    fixture.gate_resumptions();
+    let first = fixture.send_as("op_first").await;
+    fixture.turn_reaches(&first, "parked_decision").await;
+    let first_card = fixture.pending_guardrail().await;
+    let second = fixture.send_as("op_second").await;
+    fixture.turn_reaches(&second, "parked_decision").await;
+    let second_card = fixture
+        .cards("guardrail")
+        .await
+        .into_iter()
+        .find(|card| card["turnId"] == second.as_str())
+        .unwrap();
+    let second_card = second_card["id"].as_str().unwrap().parse().unwrap();
+
+    let approve = r#"{"decision":"approve"}"#;
+    assert!(fixture.answer(&first_card, approve).await.ok);
+    eventually("the first turn to resume", async || {
+        (fixture.runs() == "start\n").then_some(())
+    })
+    .await;
+    let answer = fixture.answer(&second_card, approve).await;
+    assert_eq!(fixture.turn_status(&first).await, "running");
+    assert_eq!(fixture.turn_status(&second).await, "parked_decision");
+    assert_eq!(fixture.connectors.executed().len(), 1);
+    fixture.open_gate();
+    assert!(answer.ok);
+    assert!(!fixture.answer(&second_card, approve).await.ok);
+    fixture.turn_reaches(&second, "done").await;
+    assert_eq!(fixture.turn_status(&first).await, "done");
+    assert_eq!(fixture.runs(), "start\nend\nstart\nend\n");
+    assert_eq!(fixture.connectors.executed().len(), 2);
+}
+
+#[tokio::test]
+async fn a_paused_bot_keeps_the_owners_decision_across_restart_until_resumed() {
+    for (decision, expected_calls) in [
+        (r#"{"decision":"approve"}"#, 1),
+        (r#"{"decision":"reject","note":"Not now"}"#, 0),
+    ] {
+        let mut fixture = Fixture::new(&request_issue()).await;
+        let turn = fixture.send().await;
+        fixture.turn_reaches(&turn, "parked_decision").await;
+        let card = fixture.pending_guardrail().await;
+        fixture.set_status("pause").await;
+        assert!(fixture.answer(&card, decision).await.ok);
+        assert_eq!(fixture.cards("guardrail").await[0]["status"], "answered");
+        assert!(!fixture.state.has_pending_durable_work().await.unwrap());
+
+        fixture.state.shutdown();
+        fixture.state.close().await;
+        fixture.state = open_bots(&fixture.root, &fixture.connectors).await;
+        fixture.state.turns.settle_connection_waits().await;
+        assert_eq!(fixture.turn_status(&turn).await, "parked_decision");
+        assert_eq!(fixture.connectors.executed(), []);
+
+        fixture.set_status("resume").await;
+        fixture.turn_reaches(&turn, "done").await;
+        assert_eq!(fixture.connectors.executed().len(), expected_calls);
+        if expected_calls == 0 {
+            let messages = fixture
+                .state
+                .turns
+                .turn_store()
+                .list_turn_messages(&ConversationId::owner(&fixture.bot_id), &turn)
+                .await
+                .unwrap();
+            assert_eq!(
+                messages
+                    .iter()
+                    .filter(|m| m.content.contains("declined by the user (Not now)"))
+                    .count(),
+                1
+            );
+        }
+    }
 }
 
 #[tokio::test]

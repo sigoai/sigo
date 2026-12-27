@@ -222,7 +222,7 @@ impl TurnStore {
             .await
     }
 
-    /// Runs [`TurnEvent::GoOn`] for the next turn of the Bot whose wait for a connection is over. The
+    /// Runs [`TurnEvent::GoOn`] for the next turn of the Bot whose decision is settled. The
     /// call is set when it runs now. `None` when there is none, or the Bot is paused.
     pub(crate) async fn next_turn_goes_on(
         &self,
@@ -272,7 +272,7 @@ impl TurnStore {
             .await
     }
 
-    /// The active Bots with a turn whose wait for a connection is over.
+    /// The active Bots with a turn whose decision is settled.
     pub(crate) async fn bots_that_can_go_on(&self) -> Result<Vec<BotId>, StoreError> {
         self.sqlite
             .read_async(move |conn| {

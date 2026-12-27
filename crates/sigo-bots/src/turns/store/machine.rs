@@ -698,25 +698,6 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             upsert_tool_call_tx(conn, tool_call)?;
             insert_turn_message_tx(conn, message)?;
         }
-        TurnEffect::AnswerDecisionCard {
-            card,
-            parked_turn,
-            reject_tool_call,
-            tool_message,
-            now,
-        } => {
-            update_card_tx(conn, card)?;
-            if let Some(turn) = parked_turn {
-                update_turn_row_tx(conn, turn)?;
-            }
-            if let Some(call) = reject_tool_call {
-                upsert_tool_call_tx(conn, call)?;
-            }
-            if let Some(message) = tool_message {
-                insert_turn_message_tx(conn, message)?;
-            }
-            recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
-        }
         TurnEffect::ExpireDecisionCard {
             card,
             parked_turn,
@@ -732,7 +713,10 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             }
             recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
         }
-        TurnEffect::EndConnectionWait { card, now } => settle_card_tx(conn, card, *now)?,
+        TurnEffect::AnswerDecisionCard { card, now }
+        | TurnEffect::EndConnectionWait { card, now } => {
+            settle_card_tx(conn, card, *now)?;
+        }
         TurnEffect::GoOn { turn, answered } => go_on_tx(conn, turn, answered.as_ref())?,
         TurnEffect::SetTurnStatus { turn } => {
             update_turn_row_tx(conn, turn)?;

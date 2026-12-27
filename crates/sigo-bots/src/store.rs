@@ -55,12 +55,13 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
     Ok(())
 }
 
-/// The turns of active Bots whose wait for a connection is over. They run one after the other, and a
+/// The turns of active Bots whose decision is settled. They run one after the other, and a
 /// Runtime that ends before has to start again for them.
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
     JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id
-    WHERE t.conversation_id = t.bot_id AND t.status = 'parked_decision' AND c.kind = 'connector' AND c.status != 'pending'
+    WHERE t.conversation_id = t.bot_id AND t.status = 'parked_decision' AND ((c.kind = 'connector' AND c.status != 'pending')
+           OR (c.kind = 'guardrail' AND c.status = 'answered'))
       AND b.status = 'active'";
 
 /// Default database filename inside the Host daemon state directory.
@@ -531,7 +532,7 @@ impl BotStore {
     }
 
     /// Checks whether durable active turns prevent idle exit.
-    /// Parked decision turns (`parked_decision`) persist in SQLite and do NOT block idle exit.
+    /// A parked turn blocks idle exit only when its decision is settled and its Bot is active.
     pub async fn has_pending_durable_work(&self) -> Result<bool, StoreError> {
         self.sqlite
             .read_async(move |conn| {

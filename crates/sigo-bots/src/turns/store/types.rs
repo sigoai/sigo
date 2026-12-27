@@ -293,7 +293,7 @@ pub enum AnswerCardOutcome {
     Answered {
         card: DecisionCardView,
         bot: BotSummary,
-        resumed_turn: Option<Box<ResumedParkedTurn>>,
+        resume_parked: bool,
         place_question: Option<Box<OpenDecisionCardOutcome>>,
         queued_answer: bool,
     },
@@ -303,15 +303,6 @@ pub enum AnswerCardOutcome {
         card: Option<DecisionCardView>,
         bot: Option<BotSummary>,
     },
-}
-
-/// Information about a parked turn unlocked by settling its DecisionCard.
-#[derive(Debug, Clone)]
-pub struct ResumedParkedTurn {
-    pub turn: TurnRecord,
-    pub tool_call: ToolIdempotencyRecord,
-    pub approved: bool,
-    pub rejection_note: Option<String>,
 }
 
 /// Summary of startup crash recovery actions performed before accepting RPC traffic.

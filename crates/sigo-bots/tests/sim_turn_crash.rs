@@ -384,7 +384,9 @@ impl SimDriver {
                 let card = turn.progress.parked_card_id.as_ref();
                 let card = card.and_then(|id| loaded.card(id)).expect("parked card");
                 assert!(
-                    card.status == CardStatus::Pending || card.kind == "connector",
+                    card.status == CardStatus::Pending
+                        || card.kind == "connector"
+                        || (card.kind == "guardrail" && card.status == CardStatus::Answered),
                     "turn {} waits on a settled card",
                     turn.progress.id
                 );
@@ -1647,6 +1649,9 @@ async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         driver.run_op(SimOp::AnswerApprove, None).await,
         StepOutcome::Applied
     );
+    // Crash after the card settles, before the turn claims the slot.
+    driver.crash_and_reconcile().await;
+    assert_eq!(driver.run_op(SimOp::GoOn, None).await, StepOutcome::Applied);
     let parked_call = driver.oracle.tool_calls[0].clone();
     assert_eq!(parked_call.status, ToolCallStatus::Parked);
     // Approval is bound to the exact (bot_id, tool_call_id, args_hash): changed arguments fail.
@@ -1745,6 +1750,7 @@ async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         driver.run_op(SimOp::AnswerApprove, None).await,
         StepOutcome::Applied
     );
+    assert_eq!(driver.run_op(SimOp::GoOn, None).await, StepOutcome::Applied);
     let approved_event = TurnEvent::ToolCall {
         turn_id: turn_id.clone(),
         call_id: call_2.clone(),
@@ -1807,6 +1813,7 @@ async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         driver.run_op(SimOp::AnswerApprove, None).await,
         StepOutcome::Applied
     );
+    assert_eq!(driver.run_op(SimOp::GoOn, None).await, StepOutcome::Applied);
     let before_approved = TurnEvent::ToolCall {
         turn_id: untainted_turn,
         call_id: before_exec_call.clone(),
@@ -2011,6 +2018,7 @@ async fn sim_turn_crash_model_error_and_reject_do_not_execute() {
         driver.run_op(SimOp::AnswerReject, None).await,
         StepOutcome::Applied
     );
+    assert_eq!(driver.run_op(SimOp::GoOn, None).await, StepOutcome::Applied);
     assert!(
         !driver
             .sink

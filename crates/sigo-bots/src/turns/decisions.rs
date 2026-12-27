@@ -7,9 +7,8 @@ use crate::turn_machine::CONNECTOR_CARD_KIND;
 use super::store::new_turn_id;
 use super::{
     AnswerCardOutcome, BotConversationItem, BotSummary, DecisionCardView, InsertQuietTurnInput,
-    InsertUserTurnInput, QuietTurnOutcome, RETRY_OPERATION_PREFIX, ResumedParkedTurn, StoreError,
-    TurnCommandError, TurnEngine, TurnRecord, bot_item_to_json, bot_summary_to_json, io,
-    short_hex_12,
+    InsertUserTurnInput, QuietTurnOutcome, RETRY_OPERATION_PREFIX, StoreError, TurnCommandError,
+    TurnEngine, TurnRecord, bot_item_to_json, bot_summary_to_json, io, short_hex_12,
 };
 
 pub(super) enum CardAnswer {
@@ -251,7 +250,7 @@ impl TurnEngine {
             AnswerCardOutcome::Answered {
                 card,
                 bot,
-                resumed_turn,
+                resume_parked,
                 place_question,
                 queued_answer,
             } => {
@@ -291,23 +290,8 @@ impl TurnEngine {
                     }
                 }
 
-                // Resume parked guardrail turn OR retry failed turn!
-                if let Some(resumed) = resumed_turn {
-                    let engine = self.clone();
-                    let _ = self
-                        .supervisor
-                        .spawn_task(Box::pin(async move {
-                            let ResumedParkedTurn {
-                                turn,
-                                tool_call,
-                                approved,
-                                ..
-                            } = *resumed;
-                            engine
-                                .resume_parked_turn_async(turn, approved.then_some(tool_call))
-                                .await;
-                        }))
-                        .await;
+                if resume_parked {
+                    self.go_on_later(&bot_id).await;
                 } else if card.kind == "error"
                     && answer.get("decision").and_then(Value::as_str) == Some("retry")
                 {

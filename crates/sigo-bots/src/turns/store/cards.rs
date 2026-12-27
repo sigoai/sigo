@@ -1,12 +1,11 @@
 use super::machine::expire_card_tx;
 use super::{
-    AnswerCardOutcome, FailedTurnTuple, ResumedParkedTurn, SettledTurnTuple, StoreError,
-    ToolExecutionResult, TurnStore, Value, append_conversation_item_tx, append_turn_message_tx,
-    compute_intent_hash, create_or_dedupe_card_tx, expire_stale_turn_error_cards_tx,
-    format_worked_duration, map_turn_row, query_bot_by_id, query_card_by_id, query_tool_call,
+    AnswerCardOutcome, FailedTurnTuple, SettledTurnTuple, StoreError, TurnStore, Value,
+    append_conversation_item_tx, compute_intent_hash, create_or_dedupe_card_tx,
+    expire_stale_turn_error_cards_tx, format_worked_duration, query_bot_by_id, query_card_by_id,
     query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, TurnId};
 
 /// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
@@ -76,8 +75,7 @@ fn others_wait_for_card(
 
 impl TurnStore {
     /// Optimistic CAS settlement of a pending DecisionCard.
-    /// If the card belongs to a `parked_decision` turn, atomically transitions the turn back to
-    /// `running` (recording rejection immediately when declined).
+    /// A parked turn keeps its card and call until the scheduler claims the owner slot.
     #[expect(
         clippy::too_many_arguments,
         reason = "the proposal's Task shares the card CAS transaction"
@@ -152,18 +150,6 @@ impl TurnStore {
                     });
                 }
 
-                if current.kind == "guardrail" && tx.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM bot_bots WHERE id = ?1 AND status != 'active')
-                      OR EXISTS (SELECT 1 FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting'))",
-                    [bot_id.as_str()], |row| row.get::<_, bool>(0),
-                )? {
-                    return Ok(AnswerCardOutcome::Rejected {
-                        reason: "conflict",
-                        detail: Some("Resume the Bot and wait for its current reply before answering this decision.".to_owned()),
-                        card: Some(current),
-                        bot: query_bot_by_id(&tx, &bot_id)?,
-                    });
-                }
                 let mut answer = answer;
                 let starts_task = current.payload.get("proposal").is_some()
                     && answer.get("optionKey").and_then(Value::as_str) == Some("start");
@@ -213,101 +199,24 @@ impl TurnStore {
                     Some(Box::new(super::outside::start_proposal(&tx, &settled, &work, now_ms)?))
                 } else { None };
 
-                // Check if a parked turn is waiting on this DecisionCard.
-                let parked_turn = tx
-                    .query_row(
-                        "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
-                            started_at, finished_at, steering_count, parked_card_id,
-                            parked_call_id, prompt_text, updated_at, conversation_id
-                     FROM bot_turns
-                     WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2
-                     LIMIT 1",
-                        params![ConversationId::owner(&bot_id).as_str(), card_id.as_str()],
-                        map_turn_row,
-                    )
-                    .optional()?;
-
-                let mut resumed_turn = None;
-                if let Some(turn) = parked_turn {
-                    let approved =
-                        answer.get("decision").and_then(Value::as_str) == Some("approve");
-                    let rejection_note = answer
-                        .get("note")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(ToOwned::to_owned);
-                    if let Some(ref call_id) = turn.parked_call_id
-                        && let Some(tool_call) = query_tool_call(&tx, &ConversationId::owner(&bot_id), call_id)?
-                    {
-                        if approved {
-                            // Unlock turn for exact single-call execution while preserving `turn.tainted`.
-                            tx.execute(
-                                "UPDATE bot_turns
-                             SET status = 'running', parked_card_id = NULL, updated_at = ?1
-                             WHERE id = ?2",
-                                params![now_ms, turn.id.as_str()],
-                            )?;
-                        } else {
-                            let suffix = rejection_note
-                                .as_deref()
-                                .map(|n| format!(" ({n})"))
-                                .unwrap_or_default();
-                            let declined_result = ToolExecutionResult {
-                                text: format!(
-                                    "{} was declined by the user{suffix}.",
-                                    tool_call.tool_name
-                                ),
-                                is_error: true,
-                                details: None,
-                            };
-                            let res_json = serde_json::to_string(&declined_result)
-                                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-                            tx.execute(
-                                "UPDATE bot_tool_idempotency
-                             SET status = 'committed', result_json = ?1, updated_at = ?2
-                             WHERE conversation_id = ?3 AND pi_tool_call_id = ?4",
-                                params![res_json, now_ms, ConversationId::owner(&bot_id).as_str(), call_id.as_str()],
-                            )?;
-                            append_turn_message_tx(
-                                &tx,
-                                &bot_id,
-                                &turn.id,
-                                "toolResult",
-                                Some(&tool_call.tool_name),
-                                Some(call_id),
-                                &declined_result.text,
-                                turn.tainted,
-                                now_ms,
-                            )?;
-                            tx.execute(
-                                "UPDATE bot_turns
-                             SET status = 'running', parked_card_id = NULL, parked_call_id = NULL,
-                                 updated_at = ?1
-                             WHERE id = ?2",
-                                params![now_ms, turn.id.as_str()],
-                            )?;
-                        }
-                        let refreshed_turn = query_turn_by_id(&tx, &turn.id)?.unwrap_or(turn);
-                        resumed_turn = Some(ResumedParkedTurn {
-                            turn: refreshed_turn,
-                            tool_call,
-                            approved,
-                            rejection_note,
-                        });
-                    }
-                }
+                // Keep the turn parked on its settled card until it owns the conversation slot.
+                let resume_parked = settled.kind == "guardrail" && tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM bot_turns
+                     WHERE conversation_id = ?1 AND status = 'parked_decision' AND parked_card_id = ?2)",
+                    params![ConversationId::owner(&bot_id).as_str(), card_id.as_str()],
+                    |row| row.get::<_, bool>(0),
+                )?;
 
                 recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
-                let queued_answer = resumed_turn.is_none() && queue_answer_tx(&tx, &settled, &answer, now_ms)?;
+                let queued_answer = queue_answer_tx(&tx, &settled, &answer, now_ms)?;
                 tx.commit()?;
                 Ok(AnswerCardOutcome::Answered {
                     queued_answer,
                     card: settled,
                     bot,
-                    resumed_turn: resumed_turn.map(Box::new),
+                    resume_parked,
                     place_question,
                 })
             })

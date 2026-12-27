@@ -334,7 +334,7 @@ pub struct BotDurableState {
 pub type TurnSnapshot = BotDurableState;
 
 impl BotDurableState {
-    /// Whether a turn is `running` or `compacting`, or can go on after its wait for a connection.
+    /// Whether a turn is `running` or `compacting`, or can go on after a decision.
     pub fn has_pending_durable_work(&self) -> bool {
         self.turns
             .iter()
@@ -439,7 +439,7 @@ pub enum TurnEvent {
         expected_version: u32,
         end: ConnectionWaitEnd,
     },
-    /// It is the turn of a turn whose card about a connection is settled.
+    /// Resume a parked turn whose card is settled.
     GoOn {
         turn_id: TurnId,
     },
@@ -561,11 +561,9 @@ pub enum TurnEffect {
         tool_name: String,
         result: ToolExecutionResultState,
     },
+    /// The answer is durable. A parked turn stays parked until `GoOn`.
     AnswerDecisionCard {
         card: DecisionCardState,
-        parked_turn: Option<TurnProgress>,
-        reject_tool_call: Option<ToolCallState>,
-        tool_message: Option<TurnMessageState>,
         now: i64,
     },
     ExpireDecisionCard {

@@ -18,7 +18,7 @@ use sigo_connectors::{
 };
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
-    GetBotRequest, GetBotResponse, SendBotMessageRequest,
+    GetBotRequest, GetBotResponse, SendBotMessageRequest, UpdateBotRequest,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
@@ -283,6 +283,39 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             connectors,
             bot_id,
         }
+    }
+
+    /// Hold the fake CLI after it sees the result of a parked tool call.
+    pub(crate) fn gate_resumptions(&self) {
+        let script = fs::read_to_string(self.root.join("codex")).unwrap();
+        let gated = script.replace(
+            r#"*"[ToolResult "*)"#,
+            r#"*"[ToolResult "*)
+                dir="$(dirname "$0")"
+                echo start >> "$dir/runs"
+                while [ ! -e "$dir/gate" ]; do sleep 0.02; done
+                echo end >> "$dir/runs"
+            "#,
+        );
+        assert_ne!(script, gated);
+        fs::write(self.root.join("codex"), gated).unwrap();
+    }
+
+    pub(crate) fn runs(&self) -> String {
+        fs::read_to_string(self.root.join("runs")).unwrap_or_default()
+    }
+
+    pub(crate) fn open_gate(&self) {
+        fs::write(self.root.join("gate"), "").unwrap();
+    }
+
+    pub(crate) async fn set_status(&self, action: &str) {
+        let request = UpdateBotRequest {
+            bot_id: self.bot_id.to_string(),
+            action: action.to_owned(),
+            ..Default::default()
+        };
+        self.state.update_bot(&request).await.unwrap();
     }
 
     pub(crate) async fn send(&self) -> TurnId {
