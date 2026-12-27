@@ -41,13 +41,20 @@ message AttemptTerminal {
   string bot_id = 1;
   // Shown as the one who answered.
   string bot_name = 2;
-  string attempt_id = 3;
-  // Set for a Lent terminal, which has no label of a Bot. The Runtime alone knows the loan, and
-  // names the terminal only while it lasts.
-  sigo.bots.v1.LentTerminalRef lent = 4;
-  // The conversation that was lent. Required with `lent`: the agent was lent and not the terminal, so
-  // nothing is read of another conversation there, or typed into it.
-  string conversation_id = 5;
+  oneof place {
+    // The Bot terminal that has the label of this Attempt.
+    string attempt_id = 3;
+    LentAgent lent = 4;
+  }
+}
+
+// A Lent terminal, which has no label of a Bot. The Runtime alone knows the loan, and names the
+// terminal only while it lasts.
+message LentAgent {
+  sigo.bots.v1.LentTerminalRef terminal = 1;
+  // The conversation that was lent. Required: the agent was lent and not the terminal, so nothing is
+  // read of another conversation there, or typed into it.
+  string conversation_id = 2;
 }
 
 message WatchAttemptRequest {

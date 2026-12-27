@@ -21,7 +21,7 @@ use sigo_protocol::model_access::v1::{
 };
 use sigo_protocol::runtime::v1::{
     AnswerAttemptRequest, AttemptTerminal, AttemptTerminalServiceClient, LookAtAttemptRequest,
-    SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse,
+    SendToAttemptRequest, WatchAttemptRequest, WatchAttemptResponse, attempt_terminal::Place,
 };
 use sigo_protocol::terminals::v1::{
     AgentRequest, AgentState, GetInboxRequest, GetInboxResponse, InboxControlHolderKind,
@@ -423,9 +423,7 @@ pub(crate) async fn dispatch(
     let terminal = AttemptTerminal {
         bot_id: bot,
         bot_name: "Iris".to_owned(),
-        attempt_id: task.attempts[0].id.clone(),
-        lent: None,
-        conversation_id: String::new(),
+        place: Some(Place::AttemptId(task.attempts[0].id.clone())),
     };
     (agent, terminal)
 }
