@@ -295,6 +295,25 @@ const captured = {
   },
 };
 
+test("the whole of a long command waits behind a button", async () => {
+  const value = { command: "cat > a.py <<'E'\nsecret line\nE", ending: "exit code 0", output: "" };
+  const checks = [
+    {
+      item: "Tests pass",
+      finding: ChecklistFinding.MET,
+      note: "",
+      basis: { case: "command" as const, value },
+    },
+  ];
+  showCards({ ...task, attempts: [{ ...attempt, evidence: { changes: captured, checks } }] });
+  const card = await review();
+  expect(card).not.toHaveTextContent("secret line");
+  press("Show the whole command");
+  expect(card).toHaveTextContent("secret line");
+  press("Hide the command");
+  expect(card).not.toHaveTextContent("secret line");
+});
+
 test("a result shows its changes, what the Bot found, and takes a request for changes", async () => {
   const evidence = {
     changes: captured,
@@ -525,19 +544,12 @@ test("the terminal of the work can be opened while it exists", async () => {
 });
 
 test("Tasks that cannot be read say so and can be read again", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.INTERNAL, "", "database"));
+  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the Tasks of Iris.");
   computer.onDecision(task);
   press("Try again");
   expect(await screen.findByRole("button", { name: "Accept" })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("a computer without Local Tasks shows nothing", async () => {
-  const computer = showCards(new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "no such method"));
-  await computer.settled();
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("several questions of an agent are asked one by one and answered together", async () => {

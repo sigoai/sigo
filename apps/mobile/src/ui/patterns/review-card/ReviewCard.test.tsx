@@ -266,7 +266,7 @@ it("says what happened to a file, and shows the lines that it left out", () => {
           },
         ],
       }}
-      onRetry={vi.fn()}
+      onClose={vi.fn()}
       onShowFile={onShowFile}
     />,
   );
@@ -276,9 +276,9 @@ it("says what happened to a file, and shows the lines that it left out", () => {
   expect(onShowFile).toHaveBeenCalledExactlyOnceWith("src/pay.tsx");
 });
 
-it("shows the lines of the diff, reads a long file on request, and retries a failed read", () => {
+it("shows the lines of the diff, reads a long file on request, and closes after a failed read", () => {
   const onShowFile = vi.fn();
-  const onRetry = vi.fn();
+  const onClose = vi.fn();
   const ready = render(
     <ReviewChanges
       revision={1}
@@ -308,7 +308,7 @@ it("shows the lines of the diff, reads a long file on request, and retries a fai
           { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
         ],
       }}
-      onRetry={onRetry}
+      onClose={onClose}
       onShowFile={onShowFile}
     />,
   );
@@ -320,13 +320,13 @@ it("shows the lines of the diff, reads a long file on request, and retries a fai
     <ReviewChanges
       revision={1}
       diff={{ state: "failed", reason: "Studio did not reply." }}
-      onRetry={onRetry}
+      onClose={onClose}
       onShowFile={onShowFile}
     />,
   );
   expect(textOf(failed.container)).toContain(
     "The changes could not be read. Studio did not reply.",
   );
-  press(failed.container, "Try again");
-  expect(onRetry).toHaveBeenCalledOnce();
+  press(failed.container, "Close");
+  expect(onClose).toHaveBeenCalledOnce();
 });

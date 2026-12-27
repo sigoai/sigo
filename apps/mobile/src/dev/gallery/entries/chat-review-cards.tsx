@@ -73,6 +73,30 @@ const NOT_MET: ReviewView["checklist"] = [
   ...UNVERIFIED,
 ];
 
+const SECOND_ROUND: ReviewView["checklist"] = [
+  {
+    id: "voiceover",
+    text: "VoiceOver reads the button label and the price",
+    verdict: "not_verified",
+    reason: "Verified in r1, not repeated",
+  },
+  {
+    id: "safari",
+    text: "The pay window opens within 300 ms in Safari 17",
+    verdict: "met",
+    basis: "cat > pay-safari.spec.ts <<'E'\u2026: 14 passed",
+    wholeCommand:
+      "cat > pay-safari.spec.ts <<'E'\ntest('opens within 300 ms', payWindowOpens);\nE\npnpm test pay-safari",
+  },
+  {
+    id: "others",
+    text: "Chrome and Firefox behave as before",
+    verdict: "met",
+    basis:
+      "The same command as for \u201cThe pay window opens within 300 ms in Safari 17\u201d: 14 passed",
+  },
+];
+
 const CHANGES = {
   kind: "files",
   fileCount: 6,
@@ -240,6 +264,9 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       review("platform=ios, place=home, state=open", {}, HOME),
       review("platform=ios, place=chat, state=open, checks=met", { checklist: MET }),
       review("platform=ios, place=chat, state=open, checks=notMet", { checklist: NOT_MET }),
+      review("platform=ios, place=chat, state=open, checks=secondRound", {
+        checklist: SECOND_ROUND,
+      }),
       review("platform=ios, place=chat, state=open, checks=many", {
         checklist: [
           ...NOT_MET,
@@ -299,7 +326,7 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       render: () => (
         // The list needs a height of its own in the scrolling Gallery.
         <View className={state === "changes" ? "h-[560px]" : ""}>
-          <ReviewChanges revision={1} diff={diff} onRetry={noop} onShowFile={noop} />
+          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
         </View>
       ),
     })),

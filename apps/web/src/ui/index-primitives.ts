@@ -41,7 +41,6 @@ export type { LendDialogProps } from "./lend-dialog.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
 export { DecisionCardNote } from "./decision-card-note.tsx";
-export { CardSmallButton } from "./decision-card-parts.tsx";
 export type { DecisionCardPlace, NeedsYouPlace } from "./decision-card-parts.tsx";
 export { AgentRequestCard } from "./agent-request-card.tsx";
 export type { AgentRequestCardProps } from "./agent-request-card.tsx";

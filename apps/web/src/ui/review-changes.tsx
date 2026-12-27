@@ -52,13 +52,11 @@ export function ReviewChanges({
   revision,
   diff,
   onClose,
-  onRetry,
   onShowFile,
 }: {
   readonly revision: number;
   readonly diff: ReviewDiffView;
   readonly onClose: () => void;
-  readonly onRetry: () => void;
   /** Shows the lines of a file that waits for it, or the rest of them. */
   readonly onShowFile: (path: string) => void;
 }) {
@@ -110,8 +108,8 @@ export function ReviewChanges({
       {diff.state === "failed" && (
         <>
           <CardProblem>The changes could not be read. {diff.reason}</CardProblem>
-          <CardSmallButton className="mt-3" onClick={onRetry}>
-            Try again
+          <CardSmallButton className="mt-3" onClick={onClose}>
+            Close
           </CardSmallButton>
         </>
       )}
