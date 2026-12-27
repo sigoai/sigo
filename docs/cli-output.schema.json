@@ -955,6 +955,10 @@
                 "type": "string",
                 "minLength": 1
               },
+              "labelIds": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
               "createdBy": {
                 "type": "string"
               },
@@ -1007,6 +1011,7 @@
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
+              "labelIds",
               "createdBy",
               "createdAt",
               "updatedAt",
@@ -1342,6 +1347,10 @@
               "type": "string",
               "minLength": 1
             },
+            "labelIds": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
             "createdBy": {
               "type": "string"
             },
@@ -1395,6 +1404,7 @@
             "parentTaskId",
             "subTaskOrderKey",
             "manualOrderKey",
+            "labelIds",
             "createdBy",
             "createdAt",
             "updatedAt",
@@ -1884,6 +1894,10 @@
               "type": "string",
               "minLength": 1
             },
+            "labelIds": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
             "createdBy": {
               "type": "string"
             },
@@ -1937,6 +1951,7 @@
             "parentTaskId",
             "subTaskOrderKey",
             "manualOrderKey",
+            "labelIds",
             "createdBy",
             "createdAt",
             "updatedAt",
