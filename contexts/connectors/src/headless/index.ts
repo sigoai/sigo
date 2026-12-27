@@ -29,5 +29,6 @@ export * from "./connection-list.ts";
 export * from "./device-sign-in.ts";
 export * from "./disconnect.ts";
 export * from "./queries.ts";
+export * from "./server-review.ts";
 export * from "./server-tools.ts";
 export * from "./words.ts";
