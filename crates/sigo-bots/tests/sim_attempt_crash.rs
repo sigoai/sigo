@@ -121,6 +121,8 @@ struct World {
     /// Effects in the order in which they were taken up, with what Sigo saw once they were over.
     log: Vec<Logged>,
     crash: Option<Boundary>,
+    /// The Bot does nothing in its turn, and a crash hits not its wake-up but what comes after it.
+    bot_is_idle: bool,
     /// An effect hangs at its boundary, as in a process that is about to die.
     hangs: bool,
     /// Boundaries at which a crash hit, by the kind of effect.
@@ -149,6 +151,10 @@ impl World {
                 let request = request.clone();
                 return EffectOutcome::Saw(System::ReplySent { request });
             }
+            Effect::AfterBotTurn { attempt } if self.bot_is_idle => {
+                let attempt = attempt.clone();
+                return EffectOutcome::Saw(System::BotTurnOver { attempt });
+            }
             _ => {
                 self.traces.insert(pending.id);
             }
@@ -157,7 +163,8 @@ impl World {
     }
 
     fn hang(&mut self, at: Boundary, effect: &Effect) -> bool {
-        if self.crash != Some(at) {
+        let is_passed_over = self.bot_is_idle && matches!(effect, Effect::WakeBot(_));
+        if self.crash != Some(at) || is_passed_over {
             return false;
         }
         self.crash = None;
@@ -253,6 +260,10 @@ impl Model {
             | Effect::WakeBot(sigo_bots::BotWake::Lent(attempt)) => ended(attempt),
             Effect::SendReply { request, .. } | Effect::SendGuardrailDecision { request, .. } => {
                 status(request).unwrap().status != RequestStatus::Sending
+            }
+            Effect::AfterBotTurn { attempt } => {
+                self.work.outcome != TaskOutcome::Open
+                    || self.work.attempts.last().unwrap().id != *attempt
             }
             Effect::WakeBot(sigo_bots::BotWake::Asked(request)) => {
                 status(request).unwrap().status != RequestStatus::Open
@@ -547,7 +558,11 @@ impl Sim {
     async fn play(&mut self, trace: Vec<Step>) {
         let mut trace = trace.into_iter().peekable();
         while let Some(step) = trace.next() {
-            self.world.lock_unpoisoned().crash = step.crash;
+            {
+                let mut world = self.world.lock_unpoisoned();
+                world.crash = step.crash;
+                world.bot_is_idle = step.detail % 2 == 1;
+            }
             self.apply(step.op, step.detail).await;
             while self.settle().await {
                 let next = trace.next_if(|next| next.during_crash);
@@ -729,7 +744,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
     // The terminal is being started when nobody wants it any more.
     let canceled = [(Dispatch, 0), (Cancel, 0)];
     // The first terminal is still to be stopped then.
-    let restarted = [(Dispatch, 0), (GaveUp, 0), (Restart, 0), (Cancel, 0)];
+    let restarted = [(Dispatch, 0), (GaveUp, 1), (Restart, 0), (Cancel, 0)];
     let mut hit = BTreeSet::new();
     for steps in [&whole[..], &lent, &canceled, &restarted] {
         for at in 0..steps.len() {
@@ -760,6 +775,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         "StopTerminal",
         "ReturnTerminal",
         "WakeBot",
+        "AfterBotTurn",
         "HaveDrafted",
         "AskOwner",
     ];

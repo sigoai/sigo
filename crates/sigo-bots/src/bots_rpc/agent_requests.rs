@@ -41,7 +41,9 @@ impl LocalTaskWork {
         let request_id = id.clone();
         // A question that hit a Guardrail has nothing to approve. For any other request that did,
         // the machine refuses a plain answer.
-        let command = if asked_of == AskedOf::OwnerGuardrail && asked.kind == AskedKind::Question {
+        let command = if asked_of == AskedOf::OwnerGuardrail
+            && matches!(asked.kind, AskedKind::Question | AskedKind::Stopped)
+        {
             OwnerCommand::DecideGuardrail {
                 request: request_id,
                 decision: GuardrailDecision::Reply(reply),
@@ -207,7 +209,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
     AttemptRequest {
         id: record.request.as_str().to_owned(),
         kind: match asked.kind {
-            AskedKind::Question => AgentRequestKind::Question,
+            AskedKind::Question | AskedKind::Stopped => AgentRequestKind::Question,
             AskedKind::Permission => AgentRequestKind::Permission,
             AskedKind::List => AgentRequestKind::List,
             AskedKind::Screen => AgentRequestKind::Screen,

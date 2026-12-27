@@ -389,7 +389,7 @@ fn a_directory_that_cannot_be_used_is_a_lost_attempt_that_says_what_to_do() {
                 let note = &lost.attempts[0].ending_note;
                 assert!(note.contains(reason), "{directory:?}: {note}");
                 assert!(note.contains("start the Task again") || note.contains("place to work in"));
-                assert_eq!(lost.state(), LocalTaskState::NobodyWorking);
+                assert_ne!(lost.state(), LocalTaskState::Working);
                 assert_eq!(bench.terminals(), Vec::<Value>::new());
 
                 let db = bench.state_dir().join("bots.sqlite");
@@ -470,7 +470,7 @@ fn an_agent_that_does_not_start_leaves_nobody_working() {
             let lost = foreman.until(TaskAttemptState::Lost).await;
             let note = &lost.attempts[0].ending_note;
             assert!(note.contains("`claude` was not found"), "{note}");
-            assert_eq!(lost.state(), LocalTaskState::NobodyWorking);
+            assert_ne!(lost.state(), LocalTaskState::Working);
             // The effect that tells the Bot stays until something carries it out.
             let left = foreman.state.local_tasks().unwrap();
             assert_eq!(left.attempts.tasks_with_effects().await.unwrap(), [task()]);

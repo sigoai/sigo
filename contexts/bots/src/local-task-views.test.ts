@@ -263,6 +263,15 @@ describe("a failed Question", () => {
     });
   });
 
+  it("does not call an agent that the Bot stopped a closed terminal", () => {
+    const stopped = failed({ state: "canceled", origin: "dispatched" });
+    expect(show(stopped, { attempts: [stopped] }).cause).toEqual({
+      kind: "stopped",
+      taskTitle: "Fix the login page",
+      tries: 1,
+    });
+  });
+
   it("counts only failures of the same kind", () => {
     const last = failed({ failure: "terminal_gone" });
     const first = { ...attempt, state: "lost", failure: "no_directory" } as const;

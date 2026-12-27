@@ -40,6 +40,7 @@ impl AttemptEffect {
             Self::KeepResult { .. }
             | Self::StopTerminal(_)
             | Self::ReturnTerminal(_)
+            | Self::AfterBotTurn { .. }
             | Self::WakeBot(_)
             | Self::AskOwner(_) => None,
         }
