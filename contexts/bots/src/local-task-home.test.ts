@@ -71,7 +71,7 @@ test("every Task is listed by who acts next, with what it waits for", () => {
   ]);
   expect(home.working.map(({ id, note }) => [id, note])).toEqual([
     ["runs", "working \u00b7 10m"],
-    ["queued", "waits for this computer"],
+    ["queued", "queued"],
   ]);
   expect(home.nobodyWorking).toEqual([{ id: "open", title: "Task open" }]);
   expect(home.done).toEqual([]);

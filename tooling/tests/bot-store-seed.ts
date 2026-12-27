@@ -185,6 +185,16 @@ export function seedFailedTask(
   );
 }
 
+/** Writes a Local Task that nobody works on: its agent gave up, and that was dealt with. */
+export function seedIdleTask(stateDirectory: string, task: SeededWork): SeededTask {
+  return seedAttempt(
+    stateDirectory,
+    task,
+    { ending: () => ({ gave_up: { summary: "" } }) },
+    () => undefined,
+  );
+}
+
 /** Writes a Local Task whose agent still works. */
 export function seedRunningTask(stateDirectory: string, task: SeededWork): SeededTask {
   return seedAttempt(stateDirectory, task, {}, () => undefined);

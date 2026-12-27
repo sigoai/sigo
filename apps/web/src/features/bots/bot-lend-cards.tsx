@@ -1,4 +1,4 @@
-import { withChecklist, type BotSummary, type LocalTask } from "@sigo/bots/contract";
+import { cancelTaskQuestion, type BotSummary, type LocalTask } from "@sigo/bots/contract";
 import { useLendCards, type BotActionTarget } from "@sigo/bots/headless";
 import { sameTerminalReference } from "@sigo/terminals/contract";
 import { useNavigate } from "@tanstack/react-router";
@@ -61,13 +61,9 @@ export function BotLendCards({
     toast.error(`${computer} did not confirm it. Check the connection and ${what} again.`);
 
   async function cancel(task: LocalTask) {
-    const sure = await confirm({
-      title: "Cancel this Task?",
-      description: `${bot.name} stops working on “${task.title}”. The terminal and its agent stay as they are.`,
-      confirmText: "Cancel Task",
-      cancelText: "Keep Task",
-    });
-    if (sure) lend.cancel(task, notConfirmed("cancel"));
+    const { confirm: confirmText, keep, text, title } = cancelTaskQuestion(task, bot.name);
+    const sure = await confirm({ title, description: text, confirmText, cancelText: keep });
+    if (sure) lend.cancel(task, { onError: notConfirmed("cancel") });
   }
 
   return (
@@ -79,7 +75,7 @@ export function BotLendCards({
               key={card.key}
               view={card.view}
               onLend={(terminal) => lend.lend(card.proposal, terminal)}
-              onDismiss={() => lend.dismiss(card.proposal)}
+              onDismiss={() => lend.dismiss(card.proposal, notConfirmed("dismiss"))}
               onNewTerminal={() => void navigate(computerLink(environmentId))}
             />
           );
@@ -89,9 +85,7 @@ export function BotLendCards({
           <LendTaskCard
             key={card.key}
             view={view}
-            onSave={({ about, checks, title, version }) =>
-              lend.save(task, version, { title, description: withChecklist(about, checks) })
-            }
+            onSave={(words) => lend.save(task, words)}
             onTakeBack={() => lend.takeBack(task, notConfirmed("take back"))}
             onOpenTerminal={() => {
               if (terminal) openTerminal({ environmentId, ...terminal });

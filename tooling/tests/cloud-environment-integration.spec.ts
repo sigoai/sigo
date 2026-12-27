@@ -438,7 +438,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
           (item) => item.kind === "activity_summary" && item.label.startsWith("Migrated from "),
         ),
       ).toBe(true);
-      const movedTasks = await listLocalTasks(cloudComp.rpc, localBotId);
+      const { tasks: movedTasks } = await listLocalTasks(cloudComp.rpc, localBotId);
       const states = Object.fromEntries(movedTasks.map(({ id, state }) => [id, state]));
       expect(states).toEqual({
         [runningTask.id]: "nobody_working",

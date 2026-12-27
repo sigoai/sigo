@@ -68,7 +68,6 @@ export { useRequestSteps, type RequestSteps } from "./use-request-steps.ts";
 export type { DecideLocalTask } from "./local-task-answers.ts";
 export { useOneLocalTask, type OneLocalTask } from "./use-one-local-task.ts";
 export {
-  lendProposalsQueryOptions,
   useLendCards,
   useLendDialog,
   useTakeBack,
@@ -76,6 +75,14 @@ export {
   type LendCards,
   type LendDialogState,
   type LendingTarget,
-  type SaveTaskResult,
 } from "./use-lending.ts";
+export {
+  useTaskActions,
+  useTaskDraft,
+  type SaveTaskResult,
+  type SaveTaskWords,
+  type TaskActions,
+  type TaskDraft,
+  type TaskWords,
+} from "./use-task-actions.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";

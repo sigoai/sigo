@@ -58,6 +58,7 @@ export type {
   LendCandidate,
   LendingBot,
   LendProposal,
+  LocalTaskList,
   LendTerminalRequest,
   LentTerminal,
   LentWork,
@@ -77,6 +78,14 @@ export {
   type ProposalView,
   type TerminalOnScreen,
 } from "./contract/lending-view.ts";
+export {
+  aboutTaskDraft,
+  cancelTaskQuestion,
+  taskDetailsView,
+  type CancelTaskQuestion,
+  type TaskDetailsView,
+  type TaskWordsView,
+} from "./contract/task-details.ts";
 export { attemptWaits, type AttemptWait } from "./contract/attempt-waits.ts";
 export {
   BOT_CONVERSATION_STARTERS,

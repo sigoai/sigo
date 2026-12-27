@@ -106,7 +106,8 @@ export interface InboxPermissionPrompt {
 export interface InboxLoan {
   botId: string;
   botName: string;
-  avatar: { seed: number; tone: number };
+  /** The tone is one of the five that a mark has. */
+  avatar: { seed: number; tone: 1 | 2 | 3 | 4 | 5 };
   /** The agent asked something and the Bot answers it. `state` is `in_progress` meanwhile. */
   answering: boolean;
 }
@@ -189,7 +190,7 @@ export const inboxPermissionPromptSchema: z.ZodType<InboxPermissionPrompt> = z.o
 export const inboxLoanSchema: z.ZodType<InboxLoan> = z.object({
   botId: z.string().min(1),
   botName: text,
-  avatar: z.object({ seed: z.number().int().nonnegative(), tone: z.number().int().min(1).max(5) }),
+  avatar: z.object({ seed: z.number().int().nonnegative(), tone: z.literal([1, 2, 3, 4, 5]) }),
   answering: z.boolean(),
 });
 

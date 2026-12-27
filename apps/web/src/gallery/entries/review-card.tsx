@@ -76,7 +76,7 @@ function ReviewCardGallery() {
   );
   return (
     <div className="flex flex-col gap-6">
-      {(["unverified", "met", "notMet", "many", "none"] as const).map((checks) => (
+      {(["unverified", "met", "notMet", "many", "secondRound", "none"] as const).map((checks) => (
         <GalleryState
           key={checks}
           title="In the conversation"
@@ -224,7 +224,7 @@ function ReviewChangesGallery() {
         ] as const
       ).map(([state, diff]) => (
         <GalleryState key={state} title="Diff" code={`platform=desk place=chat state=${state}`}>
-          <ReviewChanges revision={1} diff={diff} onClose={noop} onRetry={noop} onShowFile={noop} />
+          <ReviewChanges revision={1} diff={diff} onClose={noop} onShowFile={noop} />
         </GalleryState>
       ))}
     </div>

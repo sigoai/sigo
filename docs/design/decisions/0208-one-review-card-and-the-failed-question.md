@@ -30,6 +30,7 @@ A Bot now presents a numbered revision that it checked against the checklist, an
 ### After Accept
 
 - When the Worktree holds more than the accepted revision, one notice in the conversation lists the files, with `Open follow-up Task` and `Discard changes…`. Discarding asks once. Without such changes nothing is shown.
+- The settled line says where the result is: `The result is on branch <name>`, with `Copy name`, once Sigo put it on a branch.
 - When the Worktree holds exactly the accepted revision and no branch has it, that is no notice: the settled line says `The result is in <folder>`, with `Copy path`, until the folder is gone. Nothing is left to decide, but the result must be findable (P1).
 
 ### A failure is a Question

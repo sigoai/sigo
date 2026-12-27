@@ -27,7 +27,7 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 - `platform`: desk / ios / android
 - `place`: chat / needsYou / home
 - `state`: open / note / sending / notSent / offline / offlineNotSent / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed
-- `checks`: met / unverified / notMet / many / none
+- `checks`: met / unverified / notMet / many / secondRound / none
 - `repository`: true / false
 - `lent`: true / false
 - `pictures`: true / false

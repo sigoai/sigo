@@ -69,7 +69,7 @@ describe("Local Tasks client", () => {
         return { tasks: [waiting] };
       });
     });
-    expect(await listLocalTasks(rpc, "bot_a")).toEqual([
+    expect((await listLocalTasks(rpc, "bot_a")).tasks).toEqual([
       {
         id: "t1",
         botId: "bot_a",
@@ -228,7 +228,7 @@ describe("Local Tasks client", () => {
         tasks: [{ ...waiting, attempts: [{ ...attempt, evidence: shown }] }],
       }));
     });
-    const read = async () => (await listLocalTasks(rpc, "bot_a"))[0]?.attempts[0]?.evidence;
+    const read = async () => (await listLocalTasks(rpc, "bot_a")).tasks[0]?.attempts[0]?.evidence;
     expect(await read()).toEqual({
       changes: {
         kind: "captured",
@@ -317,7 +317,8 @@ describe("Local Tasks client", () => {
     const rpc = await serveTestRpc((server) => {
       server.handleUnary(BotsService.method.listLocalTasks, async () => ({ tasks: [shown] }));
     });
-    const [read] = await listLocalTasks(rpc, "bot_a");
+    const { tasks } = await listLocalTasks(rpc, "bot_a");
+    const [read] = tasks;
     expect(read).toMatchObject({
       resultDirectory: "/tmp/result",
       resultBranch: "sigo/login",

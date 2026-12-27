@@ -86,7 +86,7 @@ export function BotLocalTaskCards({
           </Button>
         </View>
       )}
-      <BotAttemptWaits waits={waits} />
+      <BotAttemptWaits waits={waits} hasTerminal={hasTerminal} onOpenTerminal={onOpenTerminal} />
       {cards.map((card) => (
         <View
           key={card.key}

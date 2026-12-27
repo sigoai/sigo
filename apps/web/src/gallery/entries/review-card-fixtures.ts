@@ -39,7 +39,7 @@ const GOOD: readonly ChecklistItemView[] = [
 ];
 
 export const CHECKS: Record<
-  "met" | "unverified" | "notMet" | "many" | "none",
+  "met" | "unverified" | "notMet" | "many" | "secondRound" | "none",
   readonly ChecklistItemView[]
 > = {
   met: [
@@ -68,6 +68,29 @@ export const CHECKS: Record<
       verdict: "met",
       basis: "pnpm test pay-label: passed",
     })),
+  ],
+  secondRound: [
+    {
+      id: "voiceover",
+      text: "VoiceOver reads the button label and the price",
+      verdict: "not_verified",
+      reason: "Verified in r1, not repeated",
+    },
+    {
+      id: "safari",
+      text: "The pay window opens within 300 ms in Safari 17",
+      verdict: "met",
+      basis: "cat > pay-safari.spec.ts <<'E'\u2026: 14 passed",
+      wholeCommand:
+        "cat > pay-safari.spec.ts <<'E'\ntest('opens within 300 ms', payWindowOpens);\nE\npnpm test pay-safari",
+    },
+    {
+      id: "others",
+      text: "Chrome and Firefox behave as before",
+      verdict: "met",
+      basis:
+        "The same command as for \u201cThe pay window opens within 300 ms in Safari 17\u201d: 14 passed",
+    },
   ],
   none: [],
 };

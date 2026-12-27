@@ -91,7 +91,6 @@ export function LocalTaskChanges({
       revision={changes.revision}
       diff={diff}
       onClose={onClose}
-      onRetry={onClose}
       onShowFile={showFile}
     />
   );
