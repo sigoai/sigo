@@ -492,10 +492,14 @@ pub(super) async fn import_bot_migration(
             .as_ref()
             .is_none_or(|context| context.tainted);
         for item in &mut bundle.core.items {
-            if item["kind"] == "user_message" && item.get("source").is_none() {
+            if item.get("kind").and_then(Value::as_str) == Some("user_message")
+                && let Some(fields) = item.as_object_mut()
+                && !fields.contains_key("source")
+            {
                 let source = if tainted
-                    || item["text"]
-                        .as_str()
+                    || fields
+                        .get("text")
+                        .and_then(Value::as_str)
                         .is_some_and(|text| text.contains(crate::turns::taint::UNTRUSTED_NOTICE))
                 {
                     crate::MessageSource::Untrusted {
@@ -504,20 +508,31 @@ pub(super) async fn import_bot_migration(
                 } else {
                     crate::MessageSource::TrustedDevice
                 };
-                item["source"] = serde_json::json!(source);
+                fields.insert("source".to_owned(), serde_json::json!(source));
             }
         }
         for card in &mut bundle.core.decision_cards {
-            if card["kind"] != "question" {
+            if card.get("kind").and_then(Value::as_str) != Some("question") {
                 continue;
             }
-            let access = if card["payload"]["taskId"].is_null() {
+            let payload = card
+                .as_object_mut()
+                .ok_or(MigrationError::BundleMismatch)?
+                .entry("payload")
+                .or_insert_with(|| serde_json::json!({}));
+            if payload.is_null() {
+                *payload = serde_json::json!({});
+            }
+            let fields = payload
+                .as_object_mut()
+                .ok_or(MigrationError::BundleMismatch)?;
+            let access = if fields.get("taskId").is_none_or(Value::is_null) {
                 crate::QuestionAccess::Typing
             } else {
                 crate::QuestionAccess::TrustedDevice
             };
-            card["payload"]["answerableOn"] = serde_json::json!(access);
-            if let Some(answer) = card["answer"].as_object_mut() {
+            fields.insert("answerableOn".to_owned(), serde_json::json!(access));
+            if let Some(answer) = card.get_mut("answer").and_then(Value::as_object_mut) {
                 answer.insert(
                     "source".to_owned(),
                     serde_json::json!(crate::MessageSource::TrustedDevice),

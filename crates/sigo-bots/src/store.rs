@@ -994,9 +994,9 @@ mod tests {
             namespace: "bots",
             migrations: BOTS_MIGRATIONS.split_at(16).0,
         };
+        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
         let dir = std::env::temp_dir().join(format!("sigo-bots-sources-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&dir).unwrap();
-        const TASKS: SchemaPlan = sigo_tasks::schema_plan();
         let tasks = SqliteStore::open_async(
             dir.join(BOTS_SQLITE_FILE),
             Some(&TASKS),

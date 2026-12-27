@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use serde_json::Value;
 use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
 
@@ -50,12 +51,12 @@ impl TurnEngine {
         if let Some(card) = card {
             if matches!(source, crate::MessageSource::ChatAccount { .. })
                 && (card.kind != "question"
-                    || serde_json::from_value::<crate::QuestionAccess>(
-                        card.payload["answerableOn"].clone(),
-                    )
-                    .ok()
+                    || card
+                        .payload
+                        .get("answerableOn")
+                        .and_then(|access| crate::QuestionAccess::deserialize(access).ok())
                         != Some(crate::QuestionAccess::Typing)
-                    || card.payload["allowFreeText"] == false)
+                    || card.payload.get("allowFreeText").and_then(Value::as_bool) == Some(false))
             {
                 return Ok(CardAnswer::Rejected {
                     reason: "trusted_device_required",
@@ -405,7 +406,12 @@ impl TurnEngine {
 /// The owner's words when `answer` settles a question the Bot itself asked about a Local Task.
 fn answer_for_bot<'a>(card: &DecisionCardView, answer: &'a Value) -> Option<&'a str> {
     if card.kind != "question"
-        || (card.payload.get("taskId").is_none() && card.payload["directoryQuestion"] != true)
+        || (card.payload.get("taskId").is_none()
+            && card
+                .payload
+                .get("directoryQuestion")
+                .and_then(Value::as_bool)
+                != Some(true))
     {
         return None;
     }

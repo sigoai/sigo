@@ -8,6 +8,7 @@ use super::{
     render_compaction_mirror_section, tool_effect_for_name, tools,
 };
 use crate::foreman;
+use serde::Deserialize;
 use sigo_types::id::{BotId, ToolCallId, TurnId};
 
 /// The display text is kept separate from quoted words. A later turn needs the same trust
@@ -16,12 +17,13 @@ fn history_text(item: BotConversationItem) -> String {
     let Ok(payload) = serde_json::from_str::<Value>(&item.payload_json) else {
         return item.text;
     };
-    if let Some(quote) = payload["quote"].as_str() {
+    if let Some(quote) = payload.get("quote").and_then(Value::as_str) {
         let wrapped = super::wrap_untrusted_content(quote, Some("quoted message"));
         return format!("{}\n{}", item.text, wrapped.wrapped);
     }
-    if let Ok(crate::MessageSource::Untrusted { label }) =
-        serde_json::from_value(payload["source"].clone())
+    if let Some(crate::MessageSource::Untrusted { label }) = payload
+        .get("source")
+        .and_then(|source| crate::MessageSource::deserialize(source).ok())
     {
         return super::wrap_untrusted_content(&item.text, Some(&label)).wrapped;
     }

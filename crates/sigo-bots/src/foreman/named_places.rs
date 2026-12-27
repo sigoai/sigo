@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
+use serde::Deserialize;
 use serde_json::Value;
 use sigo_types::id::BotId;
 
@@ -63,7 +64,9 @@ fn naming_in(conn: &Connection, bot: &BotId, forms: &[String]) -> Result<Naming,
         let Ok(value) = serde_json::from_str::<Value>(&row?) else {
             continue;
         };
-        let source = serde_json::from_value::<MessageSource>(value["source"].clone());
+        let source = value
+            .get("source")
+            .and_then(|source| MessageSource::deserialize(source).ok());
         let words = value
             .get("text")
             .or_else(|| value.get("label"))
@@ -71,12 +74,16 @@ fn naming_in(conn: &Connection, bot: &BotId, forms: &[String]) -> Result<Naming,
         let mentions = |text: &str| forms.iter().any(|path| names(text, path));
         if words.is_some_and(mentions) {
             match source {
-                Ok(MessageSource::TrustedDevice) => return Ok(Naming::Trusted),
-                Ok(MessageSource::ChatAccount { .. }) => result = Naming::NeedsDevice,
+                Some(MessageSource::TrustedDevice) => return Ok(Naming::Trusted),
+                Some(MessageSource::ChatAccount { .. }) => result = Naming::NeedsDevice,
                 _ => {}
             }
         }
-        if value["quote"].as_str().is_some_and(mentions) {
+        if value
+            .get("quote")
+            .and_then(Value::as_str)
+            .is_some_and(mentions)
+        {
             result = Naming::NeedsDevice;
         }
     }
