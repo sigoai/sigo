@@ -878,7 +878,7 @@ async fn a_snapshot_from_before_local_tasks_arrives_as_local_tasks() {
 
     // It moves on in the new form, and again onto a computer that still has it.
     let onward = target.bundle(&bot).await;
-    assert_eq!(onward["version"], json!(3));
+    assert_eq!(onward["version"], json!(4));
     assert_eq!(onward["core"].get("tasks"), None);
     source.import(&onward, &bot).await.unwrap();
     source.import(&onward, &bot).await.unwrap();
