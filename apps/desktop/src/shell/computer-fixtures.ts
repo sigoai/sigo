@@ -31,24 +31,13 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
 
 export function makeFixtureUpdaterSnapshot(currentVersion = "0.4.0"): UpdaterSnapshot {
   return {
-    state: "upToDate",
+    state: { kind: "upToDate", confirmed: false },
     currentVersion,
-    availableVersion: "",
-    minimumVersion: "",
-    releaseNotes: "",
-    releaseNotesUrl: "",
-    downloadUrl: "",
-    progressPercent: 0,
-    errorMessage: "",
+    justUpdated: false,
+    announce: false,
     autoCheck: true,
-    dismissedVersion: "",
-    toastVisible: false,
-    bannerRequired: false,
-    restarting: false,
-    suppressConnectionNotices: false,
+    disabled: false,
     menuLabel: "Check for Updates...",
     menuEnabled: true,
-    disabled: false,
-    revision: 1,
   };
 }

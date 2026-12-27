@@ -86,16 +86,20 @@
     },
     {
       "board": "DeskUpdateComplete",
-      "state": {},
+      "state": {
+        "state": "updated|ready|available|required|requiredBusy"
+      },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
+        "component": "apps/desktop/src/updater/UpdateNotices.tsx#UpdateNotices"
       },
-      "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
+      "fixture": "desktop-native:apps/desktop/src/updater/Updates.fixture.tsx",
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": {
+            "state": "updated|ready|available|required|requiredBusy"
+          },
           "what": "Native Desktop font and icon rasterization",
           "reason": "Desktop notifications use the system font and shared Sonner icons. The board renderer uses a deterministic fallback font and its icon strokes render differently. The content, actions, colors, and layout match.",
           "ticket": "SIGO-696"
@@ -758,7 +762,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/updater/UpdatePrompts.tsx#UpdatePrompts"
+        "component": "apps/desktop/src/updater/UpdateNotices.tsx#UpdateNotices"
       },
       "fixture": "e2e:tooling/tests/desktop-native-updates.spec.ts#DP-123: verified silent update during idle persists handoff and announces completion once",
       "status": "partial",
@@ -10718,7 +10722,7 @@
     {
       "board": "DeskSettingsGeneral",
       "state": {
-        "view": "default|updateReady|attention|degraded|removeConfirm"
+        "view": "default|updateReady|updateCurrent|updateChecking|updateDownloading|updateFailed|attention|degraded|removeConfirm"
       },
       "platform": "desktop",
       "target": {

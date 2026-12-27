@@ -68,7 +68,6 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod terminal_keys;
 pub mod updater;
-mod updater_schedule;
 pub mod web_host;
 pub mod web_surface;
 pub mod window;
@@ -162,11 +161,11 @@ pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, ShellError, ShellIntent,
     ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
 };
+use crate::updater::Attendance;
 pub use crate::updater::{
-    UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
-    UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
+    UpdateHandoffReceipt, UpdatePreferences, UpdateState, UpdateStep, UpdaterConfig, UpdaterError,
+    UpdaterSnapshot, UpdaterStore, WindowBounds,
 };
-use crate::updater_schedule::Attendance;
 pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
@@ -1771,80 +1770,72 @@ impl SigoComputers {
 }
 
 /// Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`.
+/// Every change shows in the snapshot signal, so the calls return nothing.
 #[module]
 pub struct SigoUpdater;
+
+fn updater() -> Result<UpdaterStore, UpdaterError> {
+    root()
+        .map(|active| active.updater.clone())
+        .map_err(|_| UpdaterError::StatePoisoned)
+}
 
 #[module]
 impl SigoUpdater {
     /// Returns a read-only reactive signal of the desktop updater view-model snapshot.
-    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<UpdaterSnapshot> {
-        match root() {
-            Ok(active) => {
-                ensure_lifecycle_bridge(&active.store);
-                let initial = active.updater.snapshot().unwrap_or_default();
-                watch_signal(initial, active.updater.subscribe_snapshots())
-            }
-            Err(_) => signal(UpdaterSnapshot::default()),
-        }
+    pub fn snapshot(_cx: &mut ModuleCx) -> Result<Signal<UpdaterSnapshot>, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_lifecycle_bridge(&active.store);
+        Ok(watch_signal(
+            active.updater.snapshot(),
+            active.updater.subscribe_snapshots(),
+        ))
     }
 
-    /// Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors).
-    pub fn check_for_updates(
-        manual: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
+    /// Checks the signed feed because the user asked to.
+    pub fn check_for_updates() -> Result<(), UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.spawn_check(&active.runtime, manual)?;
-        Ok(updated)
+        active.updater.check_now(&active.runtime);
+        Ok(())
     }
 
-    /// Downloads and verifies the available complete-app archive.
-    pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    /// Downloads the newest version, after a check when none is known, or opens its page when Sigo
+    /// cannot replace itself.
+    pub fn update_now() -> Result<(), UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.spawn_download(&active.runtime)?;
-        Ok(updated)
+        active.updater.update_now(&active.runtime);
+        Ok(())
     }
 
-    /// Checks for an update and downloads it for startup recovery.
-    pub fn check_and_download(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+    /// Installs the ready update and restarts Sigo.
+    pub async fn install_and_restart() -> Result<(), UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        active.updater.spawn_check_and_download(&active.runtime)
+        let updater = active.updater.clone();
+        active
+            .runtime
+            .run_tracked(async move { updater.install_and_restart(false).await })
+            .await
+            .map_err(|_| UpdaterError::InstallFailed)?
     }
 
-    /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
-    pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.install_and_restart(false)?;
-        Ok(updated)
-    }
-
-    /// Persists dismissal of the current optional update prompt (`0600` preferences).
-    pub fn dismiss_update_prompt(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.dismiss_update_prompt()?;
-        Ok(updated)
+    /// Remembers that the user was told about the version in the current state.
+    pub fn mark_announced() -> Result<(), UpdaterError> {
+        updater()?.mark_announced()
     }
 
     /// Updates and persists the automatic update check/download preference (`0600` preferences).
-    pub fn set_auto_check_preference(
-        enabled: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.set_auto_check_preference(enabled)?;
-        Ok(updated)
+    pub fn set_auto_check_preference(enabled: bool) -> Result<(), UpdaterError> {
+        updater()?.set_auto_check_preference(enabled)
     }
 
     /// Opens the validated release notes URL in the system browser.
-    pub fn open_release_notes(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        active.updater.open_release_notes()
+    pub fn open_release_notes() -> Result<(), UpdaterError> {
+        updater()?.open_release_notes()
     }
 
     /// Opens the validated manual download URL in the system browser.
-    pub fn open_download_url(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        active.updater.open_download_url()
+    pub fn open_download_page() -> Result<(), UpdaterError> {
+        updater()?.open_download_page()
     }
 
     /// Reports the route, Tab and window placement that an update restart brings back.
@@ -1853,23 +1844,17 @@ impl SigoUpdater {
         active_tab: String,
         window_bounds: WindowBounds,
     ) -> Result<(), UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        active
-            .updater
-            .record_window_context(route, active_tab, Some(window_bounds))
+        updater()?.record_window_context(route, active_tab, Some(window_bounds))
     }
 
     /// Returns what the update restart that led to this launch asked to bring back.
     pub fn restored_handoff() -> Result<Option<UpdateHandoffReceipt>, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        active.updater.restored_handoff()
+        updater()?.restored_handoff()
     }
 
-    /// Dismisses the one-time "Updated to `<version>`" completion banner.
-    pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
-        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
-        let updated = active.updater.clear_update_complete()?;
-        Ok(updated)
+    /// Remembers that the user was told that Sigo is updated.
+    pub fn clear_just_updated() -> Result<(), UpdaterError> {
+        updater()?.clear_just_updated()
     }
 }
 

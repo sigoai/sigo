@@ -129,8 +129,21 @@ body{margin:0}
           <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
             <div class="set-row"><span class="set-text">Sigo 0.2.0</span><button type="button" class="set-btn">Check for updates</button></div>
           </sc-if>
+          <!-- One row says where this copy stands. While Sigo works on it, the row has words and no button, and keeps its height (decision 0208) -->
+          <sc-if value="{{updateCurrent}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text">Sigo 0.2.0</span><span class="set-value">Up to date</span><button type="button" class="set-btn">Check for updates</button></div>
+          </sc-if>
+          <sc-if value="{{updateChecking}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text">Sigo 0.2.0</span><span class="set-value">Checking for updates…</span></div>
+          </sc-if>
+          <sc-if value="{{updateDownloading}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text">Sigo 0.2.0</span><span class="set-value">Downloading 0.3.0, 40%</span></div>
+          </sc-if>
+          <sc-if value="{{updateFailed}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two"><span class="set-text">Sigo 0.2.0<span class="set-sub bad">Could not download the update. Check your connection.</span></span><button type="button" class="set-btn">Try again</button></div>
+          </sc-if>
           <sc-if value="{{updateReady}}" hint-placeholder-val="{{ true }}">
-            <div class="set-row two"><span class="set-text">Sigo 0.3.0 is ready<span class="set-sub">Your terminals keep running.</span></span><button type="button" class="set-btn">Release notes</button><button type="button" class="set-btn main">Restart</button></div>
+            <div class="set-row two"><span class="set-text">Sigo 0.3.0 is ready<span class="set-sub">Your terminals keep running</span></span><button type="button" class="set-btn">Release notes</button><button type="button" class="set-btn main">Restart</button></div>
           </sc-if>
           <button type="button" class="set-row go" aria-expanded="{{advancedOpen}}"><span class="set-text">Advanced</span><span class="set-chev" style="transform: rotate({{advancedTurn}}deg)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></button>
           <sc-if value="{{advanced}}" hint-placeholder-val="{{ true }}">
@@ -157,7 +170,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","notificationsOff","attention","degraded","removeConfirm","neverAsks"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","updateCurrent","updateChecking","updateDownloading","updateFailed","notificationsOff","attention","degraded","removeConfirm","neverAsks"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -167,7 +180,8 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', sceneKind: '',
       service: { attention: 'attention', degraded: 'degraded' }[view] ?? 'running', degraded: view === 'degraded',
       asks: String(view !== 'neverAsks'), canNotify: view !== 'notificationsOff', noNotify: view === 'notificationsOff',
-      upToDate: view !== 'updateReady', updateReady: view === 'updateReady',
+      upToDate: !view.startsWith('update'), updateReady: view === 'updateReady', updateCurrent: view === 'updateCurrent',
+      updateChecking: view === 'updateChecking', updateDownloading: view === 'updateDownloading', updateFailed: view === 'updateFailed',
       advanced, advancedOpen: String(advanced), advancedTurn: advanced ? 90 : 0,
       coreOk: view !== 'attention', coreDown: view === 'attention', removing: view === 'removeConfirm'
     };

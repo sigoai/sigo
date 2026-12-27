@@ -4,6 +4,7 @@ import type { MenuItem } from "nsh/desktop";
 import type { NativeMenuItemVm, UpdaterSnapshot } from "sigo-native";
 
 import { getIconAsset } from "../ui/index.ts";
+import { type UpdateAction, updateStatus } from "../updater/update-words.ts";
 
 /** Maps one native menu VM row, preserving foreground-activity state through a template icon. */
 function toApplicationMenuItem(
@@ -36,25 +37,18 @@ function pageZoomMenuItems(zoom: PageZoomMenu): MenuItem[] {
   return [item("Actual Size  ⌘0", "reset"), item("Zoom In  ⌘+", "in"), item("Zoom Out  ⌘-", "out")];
 }
 
-export interface UpdateMenuActions {
-  readonly check: () => void;
-  readonly download: () => void;
-  readonly openDownloadPage: () => void;
-  readonly installAndRestart: () => void;
-}
-
 /** The update item that `UpdaterStore` labels, with the action its state offers. */
 export function updateMenuItem(
-  snapshot: Pick<UpdaterSnapshot, "state" | "menuLabel" | "menuEnabled">,
-  actions: UpdateMenuActions,
+  snapshot: UpdaterSnapshot,
+  run: (action: UpdateAction) => void,
 ): MenuItem {
-  const onSelect = () => {
-    if (snapshot.state === "available") actions.download();
-    else if (snapshot.state === "minimumVersionRequired") actions.openDownloadPage();
-    else if (snapshot.state === "readyToRestart") actions.installAndRestart();
-    else actions.check();
+  const action = updateStatus(snapshot).action?.run ?? "check";
+  return {
+    label: snapshot.menuLabel,
+    disabled: !snapshot.menuEnabled,
+    // The menu says "Check for Updates" after a failure too.
+    onSelect: () => run(snapshot.state.kind === "failed" ? "check" : action),
   };
-  return { label: snapshot.menuLabel, disabled: !snapshot.menuEnabled, onSelect };
 }
 
 /** Items of the `Sigo` menu that are not Commands. They sit right below "About Sigo". */

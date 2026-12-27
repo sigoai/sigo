@@ -30,7 +30,7 @@ use crate::shortcuts::{
     ShortcutsController,
 };
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::updater::{TestInstallBehavior, UpdaterError, UpdaterStore, WindowBounds};
+use crate::updater::{UpdateState, UpdaterError, UpdaterStore, WindowBounds};
 use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
 use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
@@ -1359,37 +1359,37 @@ async fn dispatch_method(
             ),
         },
         "test.motion.setReduced" => handle_set_reduced_motion(id, &params, store),
-        "updater.snapshot" => match updater.snapshot() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
+        "updater.snapshot" => RpcResponse::ok(id, json!(updater.snapshot())),
         "updater.check" => handle_updater_check(id, &params, updater, tracker),
-        "updater.download" => handle_updater_download(id, updater, tracker),
-        "updater.install" => handle_updater_install(id, &params, updater),
-        "updater.dismiss" => handle_updater_dismiss(id, &params, updater),
+        "updater.update" => {
+            let store = updater.clone();
+            drop(tracker.spawn(async move { store.download_newest().await }));
+            RpcResponse::ok(id, json!(updater.snapshot()))
+        }
+        "updater.install" => {
+            let silent = params.get("silent").and_then(Value::as_bool);
+            let result = updater.install_and_restart(silent.unwrap_or(false)).await;
+            rpc_updater_result(id, updater, result)
+        }
+        "updater.markAnnounced" => {
+            let result = updater.mark_announced();
+            rpc_updater_result(id, updater, result)
+        }
         "updater.setAutoCheck" => handle_updater_set_auto_check(id, &params, updater),
-        "updater.clearComplete" => match updater.clear_update_complete() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.openReleaseNotes" => match updater.open_release_notes() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
-        "updater.openDownloadUrl" => match updater.open_download_url() {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_updater_error(id, &err),
-        },
+        "updater.openReleaseNotes" => {
+            let result = updater.open_release_notes();
+            rpc_updater_result(id, updater, result)
+        }
+        "updater.openDownloadPage" => {
+            let result = updater.open_download_page();
+            rpc_updater_result(id, updater, result)
+        }
         "updater.recordWindowContext" => handle_updater_record_context(id, &params, updater),
         "updater.restoredHandoff" => match updater.restored_handoff() {
             Ok(handoff) => RpcResponse::ok(id, json!({ "handoff": handoff })),
             Err(err) => rpc_updater_error(id, &err),
         },
         "updater.setInstallBehavior" => handle_updater_set_install_behavior(id, &params, updater),
-        "updater.installAttempts" => match updater.test_install_attempts() {
-            Ok(attempts) => RpcResponse::ok(id, json!({ "attempts": attempts })),
-            Err(err) => rpc_updater_error(id, &err),
-        },
         "shortcuts.snapshot" => RpcResponse::ok(id, json!(shortcuts.snapshot())),
         "shortcuts.savePreferences" => {
             let raw = match params.get("preferencesJson").and_then(Value::as_str) {
@@ -2539,22 +2539,12 @@ async fn handle_tray_click(
     let Some(item_id) = params.get("id").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: id", None);
     };
-    if item_id == "desktop-update-action"
-        && let Ok(snap) = updater.snapshot()
-    {
-        match snap.state.as_str() {
-            "available" | "minimumVersionRequired" => {
-                let _ = updater.open_download_url();
-            }
-            "readyToRestart" => {
-                let _ = updater.install_and_restart(false);
-            }
-            _ => {
-                let updater_clone = updater.clone();
-                drop(tracker.spawn(async move {
-                    let _ = updater_clone.run_check(true).await;
-                }));
-            }
+    if item_id == "desktop-update-action" {
+        if matches!(updater.snapshot().state, UpdateState::Ready { .. }) {
+            let _ = updater.install_and_restart(false).await;
+        } else {
+            let store = updater.clone();
+            drop(tracker.spawn(async move { store.download_newest().await }));
         }
     }
     if TrayCommand::parse(item_id).is_some() {
@@ -2579,6 +2569,17 @@ async fn handle_tray_click(
     }
 }
 
+fn rpc_updater_result(
+    id: Value,
+    updater: &UpdaterStore,
+    result: Result<(), UpdaterError>,
+) -> RpcResponse {
+    match result {
+        Ok(()) => RpcResponse::ok(id, json!(updater.snapshot())),
+        Err(err) => rpc_updater_error(id, &err),
+    }
+}
+
 fn handle_updater_check(
     id: Value,
     params: &Value,
@@ -2589,65 +2590,17 @@ fn handle_updater_check(
         .get("manual")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    let updater_clone = updater.clone();
-    drop(tracker.spawn(async move {
-        let _ = updater_clone.run_check(manual).await;
-    }));
-    match updater.snapshot() {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
-}
-
-fn handle_updater_download(
-    id: Value,
-    updater: &UpdaterStore,
-    tracker: &tokio_util::task::TaskTracker,
-) -> RpcResponse {
-    let updater_clone = updater.clone();
-    drop(tracker.spawn(async move {
-        let _ = updater_clone.run_download().await;
-    }));
-    match updater.snapshot() {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
-}
-
-fn handle_updater_install(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
-    let silent = params
-        .get("silent")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    match updater.install_and_restart(silent) {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
-}
-
-fn handle_updater_dismiss(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
-    let result = if let Some(version_value) = params.get("version") {
-        let Some(version) = version_value.as_str() else {
-            return rpc_updater_error(id, &UpdaterError::InvalidVersion);
-        };
-        updater.dismiss_version(version)
-    } else {
-        updater.dismiss_update_prompt()
-    };
-    match result {
-        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-        Err(err) => rpc_updater_error(id, &err),
-    }
+    let store = updater.clone();
+    drop(tracker.spawn(async move { store.check(manual).await }));
+    RpcResponse::ok(id, json!(updater.snapshot()))
 }
 
 fn handle_updater_set_auto_check(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
     let Some(enabled) = params.get("enabled").and_then(Value::as_bool) else {
         return rpc_updater_error(id, &UpdaterError::InvalidSetting);
     };
-    match updater.set_auto_check_preference(enabled) {
-        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-        Err(err) => rpc_updater_error(id, &err),
-    }
+    let result = updater.set_auto_check_preference(enabled);
+    rpc_updater_result(id, updater, result)
 }
 
 fn handle_updater_record_context(id: Value, params: &Value, updater: &UpdaterStore) -> RpcResponse {
@@ -2680,15 +2633,13 @@ fn handle_updater_set_install_behavior(
     let Some(mode) = params.get("mode").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: mode", None);
     };
-    let behavior = match mode {
-        "succeedAndQuit" => TestInstallBehavior::SucceedAndQuit,
-        "fail" => TestInstallBehavior::Fail,
+    let fails = match mode {
+        "succeedAndQuit" => false,
+        "fail" => true,
         _ => return RpcResponse::err(id, -32602, "mode must be succeedAndQuit or fail", None),
     };
-    match updater.set_test_install_behavior(behavior) {
-        Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
-        Err(err) => rpc_updater_error(id, &err),
-    }
+    updater.set_test_install_fails(fails);
+    RpcResponse::ok(id, json!({ "ok": true }))
 }
 
 fn rpc_shortcut_error(id: Value, err: &ShortcutError) -> RpcResponse {
@@ -2706,10 +2657,11 @@ fn rpc_shortcut_error(id: Value, err: &ShortcutError) -> RpcResponse {
 fn rpc_updater_error(id: Value, err: &UpdaterError) -> RpcResponse {
     let (code, kind) = match err {
         UpdaterError::InvalidSetting => (-32602, "invalid_setting"),
-        UpdaterError::InvalidVersion => (-32602, "invalid_version"),
         UpdaterError::InvalidUrl => (-32602, "invalid_url"),
         UpdaterError::NotReady => (-32006, "update_not_ready"),
-        UpdaterError::OperationFailed(_) => (-32007, "update_failed"),
+        UpdaterError::PageNotOpened | UpdaterError::NotSaved | UpdaterError::InstallFailed => {
+            (-32007, "update_failed")
+        }
         UpdaterError::StatePoisoned => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))

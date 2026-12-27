@@ -55,7 +55,6 @@ function recordingHandlers(events: string[]): TrayMenuHandlers {
     onOpenWindow: () => events.push("open-window"),
     onNewAgent: () => events.push("new-agent"),
     onSignIn: () => events.push("sign-in"),
-    onOpenUpdates: () => events.push("open-updates"),
     onClickItem: (itemId) => events.push(`click:${itemId}`),
     onUpdateAction: (action) => events.push(`update:${action}`),
     onQuit: () => events.push("quit"),
@@ -163,7 +162,7 @@ test("menu actions dispatch from the displayed projection while the menu updates
   const downloadItem = displayedDownload.find((item) => item.label?.startsWith("Download Update"));
   expect(downloadItem?.onSelect).toBeDefined();
   downloadItem?.onSelect?.();
-  expect(events).toEqual(["open-updates", "update:update-download"]);
+  expect(events).toEqual(["update:update-download"]);
 
   // Displayed menu updates while tracking; each menu keeps its displayed action.
   expect(present(updateProjection("update-install"))).toBe(true);
@@ -176,11 +175,8 @@ test("menu actions dispatch from the displayed projection while the menu updates
   restartItem?.onSelect?.();
   downloadItem?.onSelect?.();
   expect(events).toEqual([
-    "open-updates",
     "update:update-download",
-    "open-updates",
     "update:update-install",
-    "open-updates",
     "update:update-download",
   ]);
 

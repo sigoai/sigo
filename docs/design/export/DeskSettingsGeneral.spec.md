@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:afdb976422b2394b`
+- Source hash: `sha256:a2146bad10eedfb0`
 - Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | default / advanced / updateReady / notificationsOff / attention / degraded / removeConfirm / neverAsks | "default" |
+| `view` | enum | default / advanced / updateReady / updateCurrent / updateChecking / updateDownloading / updateFailed / notificationsOff / attention / degraded / removeConfirm / neverAsks | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=default / updateReady / attention / degraded / removeConfirm | desktop | partial | 1 |
+| view=default / updateReady / updateCurrent / updateChecking / updateDownloading / updateFailed / attention / degraded / removeConfirm | desktop | partial | 1 |
 | view=advanced / notificationsOff / neverAsks | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
@@ -33,6 +33,14 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | view=default | light | `DeskSettingsGeneral/view-default.light.png` |
 | view=updateReady | dark | `DeskSettingsGeneral/view-updateReady.dark.png` |
 | view=updateReady | light | `DeskSettingsGeneral/view-updateReady.light.png` |
+| view=updateCurrent | dark | `DeskSettingsGeneral/view-updateCurrent.dark.png` |
+| view=updateCurrent | light | `DeskSettingsGeneral/view-updateCurrent.light.png` |
+| view=updateChecking | dark | `DeskSettingsGeneral/view-updateChecking.dark.png` |
+| view=updateChecking | light | `DeskSettingsGeneral/view-updateChecking.light.png` |
+| view=updateDownloading | dark | `DeskSettingsGeneral/view-updateDownloading.dark.png` |
+| view=updateDownloading | light | `DeskSettingsGeneral/view-updateDownloading.light.png` |
+| view=updateFailed | dark | `DeskSettingsGeneral/view-updateFailed.dark.png` |
+| view=updateFailed | light | `DeskSettingsGeneral/view-updateFailed.light.png` |
 | view=attention | dark | `DeskSettingsGeneral/view-attention.dark.png` |
 | view=attention | light | `DeskSettingsGeneral/view-attention.light.png` |
 | view=degraded | dark | `DeskSettingsGeneral/view-degraded.dark.png` |
@@ -89,9 +97,23 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{upToDate}}`
         - “Sigo 0.2.0”
         - button type=“button” “Check for updates”
+      - if `{{updateCurrent}}`
+        - “Sigo 0.2.0”
+        - “Up to date”
+        - button type=“button” “Check for updates”
+      - if `{{updateChecking}}`
+        - “Sigo 0.2.0”
+        - “Checking for updates…”
+      - if `{{updateDownloading}}`
+        - “Sigo 0.2.0”
+        - “Downloading 0.3.0, 40%”
+      - if `{{updateFailed}}`
+        - “Sigo 0.2.0”
+        - “Could not download the update. Check your connection.”
+        - button type=“button” “Try again”
       - if `{{updateReady}}`
         - “Sigo 0.3.0 is ready”
-        - “Your terminals keep running.”
+        - “Your terminals keep running”
         - button type=“button” “Release notes”
         - button type=“button” “Restart”
       - button aria-expanded=“{{advancedOpen}}” type=“button”
@@ -140,8 +162,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ask before closing an agent at work”
 - “Sigo 0.2.0”
 - “Check for updates”
+- “Up to date”
+- “Checking for updates…”
+- “Downloading 0.3.0, 40%”
+- “Could not download the update. Check your connection.”
+- “Try again”
 - “Sigo 0.3.0 is ready”
-- “Your terminals keep running.”
+- “Your terminals keep running”
 - “Release notes”
 - “Restart”
 - “Advanced”

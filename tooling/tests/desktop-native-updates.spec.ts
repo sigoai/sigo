@@ -19,6 +19,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { messageText } from "./desktop-native-ui.ts";
 import {
   startNativeUpdateFeedServer,
   type NativeUpdateFeedServer,
@@ -39,7 +40,15 @@ function resolveSigoBin(): string | undefined {
   }
 }
 
-/** One line per install, naming how Sigo comes back. It outlives the app, unlike its counter. */
+const NOTES_URL = "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0";
+
+const offered = (version: string) => ({
+  state: { kind: "available", version, selfInstall: false },
+});
+const READY = { state: { kind: "ready", version: "0.2.0" } };
+const CHECK_FAILED = { state: { kind: "failed", step: "check" } };
+
+/** One line per install, naming how Sigo comes back. It outlives the app. */
 function recordedInstalls(dataDir: string): string[] {
   const log = join(dataDir, "test-installs.log");
   return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
@@ -104,7 +113,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     };
   }
 
-  test("DP-121: update prompt dismissal persists with 0600 across restart, reappears for newer version, and syncs tray item", async () => {
+  test("DP-121: a version is announced once, which persists with 0600 across restart, reappears for newer version, and syncs tray item", async () => {
     test.setTimeout(90_000);
     root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-dp121-"));
     const dataDir = join(root, "app-data");
@@ -115,8 +124,8 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "upToDate",
-        toastVisible: false,
+        state: { kind: "upToDate", confirmed: true },
+        announce: false,
       });
     expect((await session.client.traySnapshot()).labels).toEqual([
       "Open Sigo",
@@ -124,15 +133,13 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       "Quit Sigo",
     ]);
 
-    // Publish 0.2.0 and check: tray inserts Download Update right after Open Sigo and toast appears.
+    // Publish 0.2.0 and check: tray inserts Download Update right after Open Sigo and the version is news.
     feed.state.version = "0.2.0";
     await session.client.updaterCheck(true);
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "available",
-        availableVersion: "0.2.0",
-        toastVisible: true,
+        ...offered("0.2.0"),
         menuLabel: "Download Update (v0.2.0)...",
       });
     await expect
@@ -145,10 +152,9 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     ]);
 
-    // Dismissing persists 0600 preferences in app data dir (not SIGO_STATE_DIR).
-    const afterDismiss = await session.client.updaterDismiss();
-    expect(afterDismiss.toastVisible).toBe(false);
-    expect(afterDismiss.dismissedVersion).toBe("0.2.0");
+    // Having been told persists 0600 preferences in app data dir (not SIGO_STATE_DIR).
+    expect(await messageText(session.client)).toContain("Sigo 0.2.0 is available");
+    await expect.poll(async () => (await session!.client.updaterSnapshot()).announce).toBe(false);
 
     const prefsPath = join(dataDir, "update-preferences.json");
     expect(existsSync(prefsPath)).toBe(true);
@@ -158,17 +164,15 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       dismissedVersion: "0.2.0",
     });
 
-    // Restarting with the same app data keeps toast suppressed for 0.2.0 while tray keeps action.
+    // Restarting with the same app data says nothing more about 0.2.0 while the tray keeps its action.
     await session.close();
     session = await launchNativeDesktop(root, { env: updateEnv(dataDir, feed) });
     await session.client.updaterCheck(false);
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "available",
-        availableVersion: "0.2.0",
-        toastVisible: false,
-        dismissedVersion: "0.2.0",
+        ...offered("0.2.0"),
+        announce: false,
       });
     expect((await session.client.traySnapshot()).labels).toEqual([
       "Open Sigo",
@@ -177,16 +181,15 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       "Quit Sigo",
     ]);
 
-    // Bumping to 0.3.0 re-shows toast and updates tray label.
+    // Bumping to 0.3.0 is news again and updates tray label.
     feed.state.version = "0.3.0";
     await session.client.updaterCheck(true);
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "available",
-        availableVersion: "0.3.0",
-        toastVisible: true,
+        ...offered("0.3.0"),
       });
+    expect(await messageText(session.client)).toContain("Sigo 0.3.0 is available");
     expect((await session.client.traySnapshot()).labels).toEqual([
       "Open Sigo",
       "Download Update (v0.3.0)",
@@ -195,12 +198,12 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     ]);
   });
 
-  test("DP-122: signed minimum-version gate blocks non-dismissibly without toast duplication and rejects tampered or expired policies", async () => {
+  test("DP-122: a signed minimum version stays required until Sigo updates itself, and tampered or expired policies are rejected", async () => {
     test.setTimeout(90_000);
     root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-dp122-"));
     const dataDir = join(root, "app-data");
     feed = await startNativeUpdateFeedServer({
-      version: "0.2.0",
+      version: "0.1.0",
       mode: "manual",
       minimumVersion: "0.2.0",
     });
@@ -210,46 +213,36 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "minimumVersionRequired",
-        minimumVersion: "0.2.0",
-        bannerRequired: true,
-        toastVisible: false,
+        state: { kind: "upToDate" },
+        requiredVersion: "0.2.0",
         menuLabel: "Update Required (v0.2.0)...",
       });
-
-    // Non-dismissible: dismiss attempt keeps bannerRequired=true.
-    const afterDismiss = await session.client.updaterDismiss();
-    expect(afterDismiss.bannerRequired).toBe(true);
-    expect(afterDismiss.toastVisible).toBe(false);
+    expect((await session.client.updaterMarkAnnounced()).requiredVersion).toBe("0.2.0");
 
     // Release notes & download actions open validated URLs.
     await session.client.updaterOpenReleaseNotes();
-    await session.client.updaterOpenDownloadUrl();
-    expect(await session.client.externalUrls()).toEqual([
-      "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
-      "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
-    ]);
+    await session.client.updaterOpenDownloadPage();
+    expect(await session.client.externalUrls()).toEqual([NOTES_URL, NOTES_URL]);
 
     // Tampered minimum-version signature fails closed.
     feed.state.tamperMinimumVersion = true;
     await session.client.updaterCheck(true);
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "error",
-        errorMessage: "Could not check for updates. Please try again.",
-      });
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(CHECK_FAILED);
 
     // Expired minimum-version policy fails closed.
     feed.state.tamperMinimumVersion = false;
     feed.state.expiredMinimumVersion = true;
     await session.client.updaterCheck(true);
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(CHECK_FAILED);
+
+    // With an archive in the feed, Sigo gets the required version by itself.
+    feed.state.expiredMinimumVersion = false;
+    feed.state.version = "0.2.0";
+    feed.state.mode = "auto";
+    await session.client.updaterCheck(false);
     await expect
       .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "error",
-        errorMessage: "Could not check for updates. Please try again.",
-      });
+      .toMatchObject({ ...READY, requiredVersion: "0.2.0" });
   });
 
   async function verifySilentUpdateFlow(label: "idle" | "window-closed"): Promise<void> {
@@ -259,25 +252,20 @@ test.describe("native NSH desktop updates @desktop-native", () => {
 
     session = await launchNativeDesktop(root, { env: updateEnv(dataDir, feed) });
     await session.client.updaterCheck(false);
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "readyToRestart",
-        availableVersion: "0.2.0",
-        progressPercent: 100,
-      });
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
 
     await session.client.updaterInstall(true);
     await session.close();
     session = undefined;
 
-    // Relaunch on v0.2.0: announces updateComplete exactly once.
+    // Relaunch on v0.2.0: says so exactly once.
     session = await launchNativeDesktop(root, {
       env: updateEnv(dataDir, feed, { SIGO_TEST_APP_VERSION: "0.2.0" }),
     });
-    const updatedSnap = await session.client.updaterSnapshot();
-    expect(updatedSnap.state).toBe("updateComplete");
-    expect(updatedSnap.currentVersion).toBe("0.2.0");
+    expect(await messageText(session.client)).toContain("Sigo is updated to 0.2.0");
+    await expect
+      .poll(() => session!.client.updaterSnapshot())
+      .toMatchObject({ justUpdated: false, currentVersion: "0.2.0" });
     expect((await session.client.updaterRestoredHandoff())?.silent).toBe(true);
 
     await session.client.updaterOpenReleaseNotes();
@@ -290,7 +278,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     session = await launchNativeDesktop(root, {
       env: updateEnv(dataDir, feed, { SIGO_TEST_APP_VERSION: "0.2.0" }),
     });
-    expect((await session.client.updaterSnapshot()).state).toBe("upToDate");
+    expect((await session.client.updaterSnapshot()).justUpdated).toBe(false);
     expect(await session.client.updaterRestoredHandoff()).toBeNull();
   }
 
@@ -317,12 +305,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       windowBounds: { x: 41, y: 53, width: 1000, height: 740 },
     });
     await session.client.updaterCheck(true);
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "readyToRestart",
-        availableVersion: "0.2.0",
-      });
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
 
     await session.client.updaterInstall(false);
     await session.close();
@@ -336,7 +319,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     session = await launchNativeDesktop(root, {
       env: updateEnv(dataDir, feed, { SIGO_TEST_APP_VERSION: "0.2.0" }),
     });
-    expect((await session.client.updaterSnapshot()).state).toBe("updateComplete");
+    expect(await messageText(session.client)).toContain("Sigo is updated to 0.2.0");
     expect(await session.client.updaterRestoredHandoff()).toEqual({
       targetVersion: "0.2.0",
       releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
@@ -364,55 +347,37 @@ test.describe("native NSH desktop updates @desktop-native", () => {
       expect(req.headers.cookie).toBeUndefined();
       expect(Object.keys(req.headers).some((k) => k.startsWith("x-sigo-"))).toBe(false);
     }
-    expect((await session.client.updaterSnapshot()).errorMessage).toBe("");
+    expect((await session.client.updaterSnapshot()).state.kind).not.toBe("failed");
 
-    // Manual failure shows redacted message without leaking internal server body.
+    // A manual check shows that it failed, without what the server said.
     await session.client.updaterCheck(true);
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "error",
-        errorMessage: "Could not check for updates. Please try again.",
-      });
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(CHECK_FAILED);
 
     // Tampered manifest signature fails closed.
     feed.state.mode = "tamperedManifest";
     await session.client.updaterCheck(true);
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "error",
-        errorMessage: "Could not check for updates. Please try again.",
-      });
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(CHECK_FAILED);
 
     // Manifest attempting `.nshpkg` OTA package is rejected (ADR-0087 section 7).
     feed.state.mode = "otaPackage";
     await session.client.updaterCheck(true);
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "error",
-        errorMessage: "Could not check for updates. Please try again.",
-      });
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(CHECK_FAILED);
 
-    // Paused feed (no platform asset) transitions to paused without offering an update.
+    // Paused feed (no platform asset) offers no update.
     feed.state.mode = "paused";
     await session.client.updaterCheck(true);
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "paused",
-        availableVersion: "",
-        toastVisible: false,
+        state: { kind: "upToDate", confirmed: true },
+        announce: false,
       });
 
     // Invalid inputs return stable generic errors.
     await expect(session.client.call("updater.setAutoCheck", { enabled: "yes" })).rejects.toThrow(
       "Invalid update setting.",
     );
-    await expect(session.client.updaterDismiss("not-a-semver")).rejects.toBeInstanceOf(
-      AutomationRpcError,
-    );
+    await expect(session.client.updaterInstall()).rejects.toBeInstanceOf(AutomationRpcError);
 
     // Preference persists to app data dir with 0600, never inside SIGO_STATE_DIR.
     await session.client.updaterSetAutoCheck(false);
@@ -421,7 +386,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect(statSync(join(dataDir, "update-preferences.json")).mode & 0o777).toBe(0o600);
   });
 
-  test("DP-127 & DP-128: honors autoCheck=false across restart, streams download progress, suppresses connection notices on restart, and recovers on failed install", async () => {
+  test("DP-127 & DP-128: honors autoCheck=false across restart, downloads when asked, and recovers from a failed install", async () => {
     test.setTimeout(90_000);
     root = mkdtempSync(join(tmpdir(), "sigo-nsh-upd-dp127-"));
     const dataDir = join(root, "app-data");
@@ -444,36 +409,31 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await expect
       .poll(() => session!.client.updaterSnapshot())
       .toMatchObject({
-        state: "available",
-        availableVersion: "0.2.0",
+        state: { kind: "available", version: "0.2.0", selfInstall: true },
       });
 
-    // Explicit download transitions through downloading -> readyToRestart.
-    await session.client.updaterDownload();
-    await expect
-      .poll(() => session!.client.updaterSnapshot())
-      .toMatchObject({
-        state: "readyToRestart",
-        availableVersion: "0.2.0",
-        progressPercent: 100,
-      });
+    // Explicit download ends in a version that is ready.
+    await session.client.updaterUpdate();
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
 
-    // Simulate failed install (DP-128): restores flags and surfaces redacted error cleanly.
+    // A failed install (DP-128) leaves this version running and is not tried again unasked.
     await session.client.updaterSetInstallBehavior("fail");
     await expect(session.client.updaterInstall(false)).rejects.toThrow(
       "Could not install the update. Please try again.",
     );
-    const afterFailure = await session.client.updaterSnapshot();
-    expect(afterFailure.state).toBe("readyToRestart");
-    expect(afterFailure.restarting).toBe(false);
-    expect(afterFailure.suppressConnectionNotices).toBe(false);
-    expect(afterFailure.errorMessage).toBe("Could not install the update. Please try again.");
+    expect((await session.client.updaterSnapshot()).state).toEqual({
+      kind: "failed",
+      step: "install",
+    });
+    expect(existsSync(join(dataDir, "update-handoff.json"))).toBe(false);
+    expect(recordedInstalls(dataDir)).toEqual([]);
 
-    // Retry with working install: suppresses connection notices and exits cleanly.
+    // Trying again gets the update back, and this time it installs.
     await session.client.updaterSetInstallBehavior("succeedAndQuit");
-    const restarting = await session.client.updaterInstall(false);
-    expect(restarting.restarting).toBe(true);
-    expect(restarting.suppressConnectionNotices).toBe(true);
+    await session.client.updaterUpdate();
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
+    expect((await session.client.updaterInstall(false)).state.kind).toBe("restarting");
+    expect(recordedInstalls(dataDir)).toEqual(["Front"]);
   });
 
   test("DP-129: SIGO_DISABLE_AUTO_UPDATE=1 disables update checks and makes zero network requests", async () => {
@@ -492,7 +452,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await session.client.updaterCheck(true);
     await new Promise((resolveWait) => setTimeout(resolveWait, 300));
     expect(feed.requests).toHaveLength(0);
-    expect((await session.client.updaterSnapshot()).state).toBe("upToDate");
+    expect((await session.client.updaterSnapshot()).state.kind).toBe("upToDate");
   });
 
   /** Launches with an update that the scheduled startup check finds and downloads by itself. */
@@ -503,7 +463,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     });
     await expect
       .poll(() => session!.client.updaterSnapshot(), { timeout: 15_000 })
-      .toMatchObject({ state: "readyToRestart", availableVersion: "0.2.0" });
+      .toMatchObject(READY);
     return session;
   }
 
@@ -604,9 +564,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
 
     await session.client.updaterCheck(true);
-    await expect
-      .poll(async () => (await session!.client.updaterSnapshot()).state)
-      .toBe("readyToRestart");
+    await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
     await session.client.updaterInstall(false);
     await session.close();
     expect(handoffReceipt(dataDir)).toMatchObject({ route, activeTab: tab, silent: false });

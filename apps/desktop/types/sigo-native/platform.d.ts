@@ -50,26 +50,30 @@ export interface SigoAccountModule {
   revokePersonalAccessToken(id: string): Promise<string>;
 }
 
+/** Where this copy of Sigo stands with its next version, one state at a time. */
+export type UpdateState =
+  | { readonly kind: "upToDate"; readonly confirmed: boolean }
+  | { readonly kind: "checking" }
+  | { readonly kind: "available"; readonly version: string; readonly selfInstall: boolean }
+  | { readonly kind: "downloading"; readonly version: string; readonly percent: number }
+  | { readonly kind: "preparing"; readonly version: string }
+  | { readonly kind: "ready"; readonly version: string }
+  | { readonly kind: "restarting"; readonly version: string }
+  | { readonly kind: "failed"; readonly step: "check" | "download" | "install" };
+
 export interface UpdaterSnapshot {
-  readonly state: string;
+  readonly state: UpdateState;
   readonly currentVersion: string;
-  readonly availableVersion: string;
-  readonly minimumVersion: string;
-  readonly releaseNotes: string;
-  readonly releaseNotesUrl: string;
-  readonly downloadUrl: string;
-  readonly progressPercent: number;
-  readonly errorMessage: string;
+  /** The lowest version that may still run, while this one is older. */
+  readonly requiredVersion?: string | null;
+  /** This launch follows an update that nobody was told about yet. */
+  readonly justUpdated: boolean;
+  /** The user has not been told about the version in `state` yet. */
+  readonly announce: boolean;
   readonly autoCheck: boolean;
-  readonly dismissedVersion: string;
-  readonly toastVisible: boolean;
-  readonly bannerRequired: boolean;
-  readonly restarting: boolean;
-  readonly suppressConnectionNotices: boolean;
+  readonly disabled: boolean;
   readonly menuLabel: string;
   readonly menuEnabled: boolean;
-  readonly disabled: boolean;
-  readonly revision: number;
 }
 
 /** A window's outer frame in whole points, in screen coordinates. */
@@ -90,17 +94,19 @@ export interface UpdateHandoffReceipt {
   readonly silent: boolean;
 }
 
+/** Calls that return nothing at once throw when they fail. */
 export interface SigoUpdaterModule {
   snapshot(): Promise<Accessor<UpdaterSnapshot>>;
-  checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
-  checkAndDownload(): Promise<UpdaterSnapshot>;
-  downloadUpdate(): Promise<UpdaterSnapshot>;
-  installAndRestart(): Promise<UpdaterSnapshot>;
-  dismissUpdatePrompt(): Promise<UpdaterSnapshot>;
-  setAutoCheckPreference(enabled: boolean): Promise<UpdaterSnapshot>;
-  openReleaseNotes(): Promise<UpdaterSnapshot>;
-  openDownloadUrl(): Promise<UpdaterSnapshot>;
-  clearUpdateComplete(): Promise<UpdaterSnapshot>;
+  checkForUpdates(): void;
+  /** Downloads the newest version, or opens its page when Sigo cannot replace itself. */
+  updateNow(): void;
+  /** Settles only when the update could not be installed, or right before Sigo quits. */
+  installAndRestart(): Promise<void>;
+  markAnnounced(): void;
+  clearJustUpdated(): void;
+  setAutoCheckPreference(enabled: boolean): void;
+  openReleaseNotes(): void;
+  openDownloadPage(): void;
   /** Reports what the next update restart brings back. */
   recordWindowContext(route: string, activeTab: string, windowBounds: WindowBounds): void;
   /** The context of the update restart that led to this launch, or null. */

@@ -14,7 +14,6 @@ import {
   SigoScratch,
   SigoShortcuts,
   SigoShell,
-  SigoUpdater,
   SigoWebSurface,
   type TerminalCommandQueue,
   type UpdaterSnapshot,
@@ -26,16 +25,14 @@ import { isLivePreviewWindow } from "../live-preview/index.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
 import { reuse } from "../shell/reuse.ts";
 import { createSettled } from "../shell/settled.ts";
+import { runUpdateAction } from "../updater/update-actions.ts";
+import type { UpdateAction } from "../updater/update-words.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
 } from "../workbench/scratch/scratch-sheet-model.ts";
-import {
-  buildApplicationMenuTree,
-  updateMenuItem,
-  type UpdateMenuActions,
-} from "./application-menu.ts";
+import { buildApplicationMenuTree, updateMenuItem } from "./application-menu.ts";
 import { runComponentCommand } from "./command-handlers.ts";
 import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
 import { createInstallCommand } from "./install-command.ts";
@@ -280,16 +277,11 @@ function zoomPage(action: DesktopPageZoom): void {
   if (id !== SETTINGS_WINDOW_ID && !isLivePreviewWindow(id)) SigoWebSurface.zoomPage(action);
 }
 
-const updateMenuActions: UpdateMenuActions = {
-  check: () => {
-    // The answer shows in Settings, as it does for the menu bar item.
-    openSettings("general");
-    void SigoUpdater.checkForUpdates(true);
-  },
-  download: () => void SigoUpdater.downloadUpdate(),
-  openDownloadPage: () => void SigoUpdater.openDownloadUrl(),
-  installAndRestart: () => void SigoUpdater.installAndRestart(),
-};
+function runFromMenu(action: UpdateAction): void {
+  // How a check or a download goes shows in Settings, as it does for the menu bar item.
+  if (action === "check" || action === "update") openSettings("general");
+  void runUpdateAction(action);
+}
 
 /** Longer than a switch takes, and shorter than the way to the menu bar. */
 const MENU_SETTLE_MS = 100;
@@ -408,7 +400,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
           { enabled: webContentVisible(), onZoom: zoomPage },
           {
             ...(props.updater && {
-              updateItem: updateMenuItem(props.updater(), updateMenuActions),
+              updateItem: updateMenuItem(props.updater(), runFromMenu),
             }),
             ...installItem,
           },
