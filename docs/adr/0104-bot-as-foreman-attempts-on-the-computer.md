@@ -37,6 +37,7 @@ A Bot is not a device and never takes control. It sends through the Host daemon'
 ### Reporting
 
 - An agent reports through the `sigo` command, with a token it was given with its requirements: done, or gave up, and a summary. One mechanism serves Bot terminals and Lent terminals, because it needs nothing injected at launch. MCP injection was rejected for that reason.
+- A later message to the agent brings a new token. The one before it works until Sigo knows that the message arrived: one that waits for the owner's unsent text must not take away the only command the agent has.
 - The token is the whole proof of who reports. Code running as the same OS user is outside the threat model ([ADR-0063](./0063-sigo-cli.md)).
 - A report is a claim, never a verdict. It and "the agent went quiet" both only wake the Bot.
 - **Sigo lets the report command through in code.** Running it raises a permission request in the agent, and a summary that says "login" would hit a guardrail. Before guardrails are matched, Sigo recognizes exactly this Attempt's report command with its token and nothing chained after it, and allows it once. This is not a delegated answer, uses no model, and does not reach the owner at `Ask me everything`.

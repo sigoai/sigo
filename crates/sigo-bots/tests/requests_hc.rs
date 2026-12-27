@@ -44,6 +44,8 @@ struct Desk {
     glimpses: Mutex<VecDeque<AgentPhase>>,
     /// Why no message can be typed, as long as it is so.
     field: Mutex<Option<RefusalCode>>,
+    /// Whether the next message arrives without Sigo hearing so.
+    arrives_unseen: Mutex<bool>,
     /// Where Sigo dies in the next call that types.
     dies: Mutex<Option<Dies>>,
     /// The answer ends the agent and its terminal.
@@ -68,6 +70,7 @@ impl Desk {
             refusals: Mutex::default(),
             glimpses: Mutex::default(),
             field: Mutex::default(),
+            arrives_unseen: Mutex::default(),
             dies: Mutex::default(),
             exits_on_answer: Mutex::default(),
             reads_slowly: watch::Sender::default(),
@@ -208,6 +211,9 @@ impl AttemptTerminalsPort for Desk {
             }
             self.may_die(Dies::BeforeTyping).await;
             self.sent.lock().unwrap().push(text);
+            if std::mem::take(&mut *self.arrives_unseen.lock().unwrap()) {
+                return Err(TerminalCallError::Unknown);
+            }
             self.may_die(Dies::AfterTyping).await;
             Ok(())
         })
@@ -1230,6 +1236,16 @@ impl Office {
         .await
     }
 
+    async fn report(&self, token: &str) -> Result<(), String> {
+        let request = ReportAttemptRequest {
+            token: token.to_owned(),
+            outcome: AttemptReportOutcome::Done.into(),
+            summary: "Fixed it".to_owned(),
+        };
+        let reported = self.client.report_attempt(&request, options()).await;
+        reported.map(|_| ()).map_err(|error| format!("{error:?}"))
+    }
+
     fn sent(&self) -> Vec<String> {
         self.desk.sent.lock().unwrap().clone()
     }
@@ -1460,6 +1476,63 @@ fn an_agent_is_told_once_although_sigo_dies_while_it_types() {
             office.stop().await;
         },
     );
+}
+
+#[test]
+fn the_report_command_of_an_agent_works_until_it_has_a_new_one() {
+    isolated(
+        the_report_command_of_an_agent_works_until_it_has_a_new_one,
+        async |bench| {
+            let (office, agent) = Office::at_work_with(&bench, hasty()).await;
+            let first = agent.report_token().await;
+            *office.desk.field.lock().unwrap() = Some(RefusalCode::Draft);
+            office.desk.phase(idle(true));
+            eventually("the message to wait", async || {
+                office.task().await.attempts[0].message_waits
+            })
+            .await;
+            bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+            office.report(&first).await.unwrap();
+            office.until_attempt(TaskAttemptState::Delivered).await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_new_report_command_replaces_the_one_before_it() {
+    isolated(
+        a_new_report_command_replaces_the_one_before_it,
+        async |bench| {
+            let (office, agent) = Office::at_work_with(&bench, hasty()).await;
+            let first = agent.report_token().await;
+            office.desk.phase(idle(false));
+            let sent = eventually("the message", async || office.sent().pop()).await;
+            office.desk.phase(working());
+            settle().await;
+            let refused = office.report(&first).await.unwrap_err();
+            assert!(refused.contains("attempt_report_unknown"), "{refused}");
+            bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+            office.report(&test_bench::token_in(&sent)).await.unwrap();
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_report_command_that_arrived_unseen_works() {
+    isolated(a_report_command_that_arrived_unseen_works, async |bench| {
+        let (office, _agent) = Office::at_work_with(&bench, hasty()).await;
+        *office.desk.arrives_unseen.lock().unwrap() = true;
+        office.desk.phase(idle(false));
+        let sent = eventually("the message", async || office.sent().pop()).await;
+        office.desk.phase(working());
+        settle().await;
+        bench.brain_replies(&Reply::when("its agent reported it done").say("Good."));
+        office.report(&test_bench::token_in(&sent)).await.unwrap();
+        assert_eq!(office.sent().len(), 1, "it was told twice");
+        office.stop().await;
+    });
 }
 
 #[test]
