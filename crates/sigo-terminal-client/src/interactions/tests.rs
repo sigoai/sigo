@@ -113,11 +113,11 @@ fn only_secure_entry_of_sigo_itself_protects_typing() {
     for own in [
         SecureInputSnapshot {
             manual_enabled: true,
-            ..elsewhere.clone()
+            ..elsewhere
         },
         SecureInputSnapshot {
             password_prompt_active: true,
-            ..elsewhere.clone()
+            ..elsewhere
         },
         SecureInputSnapshot {
             state: SecureInputState::Held,

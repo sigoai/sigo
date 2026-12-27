@@ -1,8 +1,10 @@
 //! Connect the sidebar owner to the Desktop runtime and NSH snapshot.
 
-pub use crate::bindings::sidebar_chrome::snapshot::{ComputerFoldVm, SidebarChromeSnapshot};
+pub use crate::bindings::sidebar_chrome::snapshot::{
+    ComputerFoldVm, MachineFoldVm, SidebarChromeSnapshot,
+};
 use crate::{ShellRuntime, shortcuts::resolve_data_dir};
-pub use sigo_shell_client::ComputerFold;
+pub use sigo_shell_client::Fold;
 
 #[derive(Clone)]
 pub struct SidebarChromeController(sigo_shell_client::SidebarChromeController);

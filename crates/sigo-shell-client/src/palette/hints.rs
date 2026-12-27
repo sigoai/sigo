@@ -1,6 +1,6 @@
 use super::{
     InboxTarget, PaletteIndexSlice, PaletteQueryRequest, PaletteResultRow, PaletteScope,
-    PaletteScopeChip,
+    PaletteScopeChip, SEARCH_ALL,
 };
 
 pub(super) fn build_chips(
@@ -125,6 +125,7 @@ pub(super) fn compute_hints(
                         }
                         left.push(String::from("⌘K Actions"));
                     }
+                    SEARCH_ALL => left.push(String::from("↵ Search")),
                     _ => {
                         left.push(String::from("↵ Open"));
                         left.push(String::from("⌘K Actions"));

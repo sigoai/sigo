@@ -1,17 +1,21 @@
 import type {
   ComputerFoldVm,
   ComputerGroupSliceVm,
+  MachineFoldVm,
   RemoteMachineGroupSliceVm,
   SidebarSpaceSliceVm,
+  SidebarSpacesSliceVm,
 } from "sigo-native";
 
 import { spaceRefKey } from "../shell/space-ref.ts";
 import { menuLabel } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
+import { isListed } from "./sidebar-filter.ts";
 import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
 import {
   computerIcon,
   computerKey,
+  machineKey,
   PLAIN_ROW,
   type SidebarRow,
   spaceKey,
@@ -26,13 +30,15 @@ import {
   resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
 
+/** What the lists of the sidebar read of the Spaces: all but the Space in front. */
+export type SidebarListing = Omit<SidebarSpacesSliceVm, "activeSpaceId">;
+
 export interface SidebarPlacesInput {
-  readonly computers: readonly ComputerGroupSliceVm[];
-  /** The computer in use, which is open by itself. */
-  readonly activeEnvironmentId: string;
+  readonly spaces: SidebarListing;
   readonly agents: readonly SidebarAgent[];
   /** The computers that a person opened or folded. */
   readonly computerFolds: readonly ComputerFoldVm[];
+  readonly machineFolds: readonly MachineFoldVm[];
   readonly icons: SpaceIcons;
   /** Remote machines that are being reached again, by row key. */
   readonly reconnecting: ReadonlySet<string>;
@@ -44,11 +50,12 @@ export interface SidebarPlacesInput {
 
 /**
  * Every Space under its computer or its Remote machine, a worktree under its checkout
- * (`DeskShell.dc.html`, rule M3). The computer in use is open and the others wait folded. The only
- * computer has no row until it has a Space or something to say (decision 0186).
+ * (`DeskShell.dc.html`, rule M3), on the computers that are listed. The computer and the machine
+ * in use are open and the others wait folded. The only computer has no row until it has a Space or
+ * something to say (decision 0186).
  */
 export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[] {
-  const [only, ...others] = input.computers;
+  const [only, ...others] = input.spaces.computers;
   if (
     input.noSpace &&
     only &&
@@ -59,34 +66,58 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
     return [];
   }
   let spaceIndex = 0;
-  return input.computers.flatMap((computer) => {
+  return input.spaces.computers.flatMap((computer) => {
     const first = spaceIndex;
     const groups = groupSpaces(computer.spaces);
     // The icon of a Space comes from its place among all of them, folded ones too.
     spaceIndex += groups.length;
+    if (!isListed(input.spaces, computer.environmentId)) return [];
     const head = computerRow(computer, input);
     if (head.expanded !== true) return [head];
     const listed = groups.map(({ space, members }, i) => ({
-      machine: computer.remoteMachines.find(
-        ({ name }) => space.isRemoteMachine && name === space.machineName,
-      ),
+      machine: machineIn(computer.remoteMachines, space),
+      members,
       rows: members.map((member) =>
         spaceRow(computer, member, member === space ? first + i : null, input),
       ),
     }));
+    const on = (machine?: RemoteMachineGroupSliceVm) =>
+      listed.filter((group) => group.machine === machine);
     const spacesOn = (machine?: RemoteMachineGroupSliceVm) =>
-      listed.filter((group) => group.machine === machine).flatMap((group) => group.rows);
+      on(machine).flatMap((group) => group.rows);
     const rows = [
       head,
       ...spacesOn(),
-      ...computer.remoteMachines.flatMap((machine) => [
-        machineRow(machine, computer, input),
-        ...spacesOn(machine),
-      ]),
+      ...computer.remoteMachines.flatMap((machine) => {
+        const members = on(machine).flatMap((group) => group.members);
+        const row = machineRow(machine, computer, members, input);
+        return row.expanded === true ? [row, ...spacesOn(machine)] : [row];
+      }),
     ];
     const end = rows.pop() ?? head;
     return [...rows, { ...end, last: true }];
   });
+}
+
+/** The Remote machine that a Space, by row key, stands under. */
+export function machineOf(
+  { computers }: SidebarSpacesSliceVm,
+  key: string,
+): RemoteMachineGroupSliceVm | undefined {
+  for (const { spaces, remoteMachines } of computers) {
+    const space = spaces.find((one) => spaceKey(one) === key);
+    if (space) return machineIn(remoteMachines, space);
+  }
+  return undefined;
+}
+
+function machineIn(
+  machines: readonly RemoteMachineGroupSliceVm[],
+  space: SidebarSpaceSliceVm,
+): RemoteMachineGroupSliceVm | undefined {
+  return space.isRemoteMachine
+    ? machines.find(({ name }) => name === space.machineName)
+    : undefined;
 }
 
 function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput): SidebarRow {
@@ -101,9 +132,12 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
   const off = status.offlineVisual;
   // Out of reach it still lists the places it had, so a person sees what is there.
   const holds = !off || computer.spaces.length + computer.remoteMachines.length > 0;
-  const inUse = environmentId === input.activeEnvironmentId;
+  const { activeEnvironmentId, shownEnvironmentId } = input.spaces;
+  const inUse = environmentId === activeEnvironmentId;
+  // The only one that is listed is what the person asked to see, also while it is away.
+  const alone = environmentId === shownEnvironmentId;
   const chosen = input.computerFolds.find((fold) => fold.environmentId === environmentId);
-  const open = holds && (chosen?.open ?? (inUse && !off));
+  const open = holds && (chosen?.open ?? (alone || (inUse && !off)));
   const addUnavailable = newSpaceUnavailableReason(computer);
   const here = input.agents.filter(
     ({ target: { target } }) =>
@@ -169,11 +203,26 @@ const newSpaceOn = (computer: ComputerGroupSliceVm) =>
 function machineRow(
   machine: RemoteMachineGroupSliceVm,
   computer: ComputerGroupSliceVm,
-  { reconnecting }: SidebarPlacesInput,
+  members: readonly SidebarSpaceSliceVm[],
+  { reconnecting, machineFolds, spaces, agents }: SidebarPlacesInput,
 ): SidebarRow {
   const notice = resolveRemoteMachineNotice(machine);
-  const key = `machine:${machine.environmentId}:${machine.id}`;
+  const key = machineKey(machine);
   const online = machine.online && computer.online;
+  const inUse = members.some(
+    ({ environmentId, coreId }) =>
+      environmentId === spaces.activeEnvironmentId && coreId === spaces.activeCoreId,
+  );
+  const chosen = machineFolds.find(
+    ({ environmentId, machineId }) =>
+      environmentId === machine.environmentId && machineId === machine.id,
+  );
+  const holds = members.length > 0;
+  const open = holds && (chosen?.open ?? (inUse && online));
+  const keys = new Set(members.map((space) => spaceRefKey(space)));
+  const inside = agents.filter(
+    ({ place }) => place.space !== null && keys.has(spaceRefKey(place.space)),
+  );
   return {
     ...PLAIN_ROW,
     key,
@@ -182,6 +231,8 @@ function machineRow(
     name: machine.name,
     icon: "server",
     off: !online,
+    expanded: holds ? open : null,
+    tail: open ? null : tailOf(inside),
     extra: reconnecting.has(key) ? "Connecting…" : (notice?.label ?? ""),
     addLabel: online ? `New Space on ${machine.name}` : "",
   };

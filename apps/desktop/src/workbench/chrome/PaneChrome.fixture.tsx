@@ -22,6 +22,7 @@ import {
   ToastViewport,
 } from "../../ui/index.ts";
 import {
+  advanceFixtureResize,
   makeFixtureFirstSlice,
   makeFixtureLivePane,
   makeFixtureSecondSlice,
@@ -321,23 +322,7 @@ mount(() => (
               testID="btn-p1-resizing"
               size="sm"
               label="Advance Resize"
-              onPress={() => {
-                const current = layoutSnap();
-                const [rect] = current.stagePanes ?? [];
-                if (!rect) return;
-                const resizing = current.paneResize?.paneId === "p1";
-                const tight = resizing && rect.width === 140;
-                layoutSnap.set({
-                  ...current,
-                  stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
-                  paneResize: {
-                    paneId: tight ? "" : "p1",
-                    dividers: [],
-                    stoppedId: 0,
-                    stoppedPaneId: "",
-                  },
-                });
-              }}
+              onPress={() => layoutSnap.set(advanceFixtureResize(layoutSnap()))}
             />
             <Button
               testID="btn-contrast-colors"

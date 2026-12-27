@@ -11,8 +11,8 @@
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166, 0168, 0181 and 0188: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
      Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
-<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 2160px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(5, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="19">
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 2560px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(6, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="20">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -96,6 +96,7 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const I = {
+      filter: 'M4 7h16M7 12h10M10 17h4', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', all: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
       folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z', open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2', plus: 'M5 12h14M12 5v14', pencil: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
       copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
       branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9',
@@ -152,14 +153,14 @@ class Component extends DCLogic {
         cell('Computer', 'This one is This computer; the others have their own names', [
           row('This computer', { icon: I.laptop, computer: true, add: true, on: true }), row('sigo', { space: 0 }), row('edgex-web', { space: 1 })
         ], [92, 72], [
-          item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
+          item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('filter', 'Show all computers'), item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
         ]),
         cell('Another computer', 'No settings row; offline, the footer says since when', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true })
         ], [92, 72], [
-          item('plus', 'New Space', offline), sep, item('laptop', 'Show in My computers', { on: true })
+          item('plus', 'New Space', offline), sep, item('filter', 'Show only vps-tokyo', { on: true }), item('laptop', 'Show in My computers')
         ], 'Offline 12 min'),
-        cell('Remote machine', 'As small as a computer. Offline, a click opens the same menu', [
+        cell('Remote machine', 'As small as a computer, and folds like one', [
           row('This computer', { icon: I.laptop, computer: true, add: true }), row('build-box', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true })
         ], [92, 98], [
           item('again', 'Reconnect', { on: true }), item('plus', 'New Space', offline), sep, item('trash', 'Remove\u2026')
@@ -197,7 +198,7 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('check', 'Mark all as read', { on: true }), sep, item('trash', 'Delete all 9\u2026')
         ]),
-        cell('Bots label', 'The Spaces label has only its +, New Space or computer', [
+        cell('Bots label', 'The Spaces label has no menu, only its two buttons', [
           row('Bots', { head: true, add: true, on: true }), row('Spaces', { head: true, add: true })
         ], [92, 72], [
           item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar')
@@ -215,12 +216,12 @@ class Component extends DCLogic {
         cell('A computer that is too old', 'The footer says where to update; a click on the row tries again too', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Needs an update', on: true })
         ], [92, 72], [
-          item('again', 'Try again', { on: true }), sep, item('plus', 'New Space', { why: 'Needs an update', off: true }), sep, item('laptop', 'Show in My computers')
+          item('again', 'Try again', { on: true }), sep, item('plus', 'New Space', { why: 'Needs an update', off: true }), sep, item('filter', 'Show only vps-tokyo'), item('laptop', 'Show in My computers')
         ], 'Update Sigo on vps-tokyo'),
         cell('A computer newer than this app', 'Update Sigo\u2026 opens General in Settings, and so does a click on the row', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Update Sigo', on: true })
         ], [40, 72], [
-          item('gear', 'Update Sigo\u2026', { on: true }), item('again', 'Try again'), sep, item('plus', 'New Space', { why: 'Update Sigo first', off: true }), sep, item('laptop', 'Show in My computers')
+          item('gear', 'Update Sigo\u2026', { on: true }), item('again', 'Try again'), sep, item('plus', 'New Space', { why: 'Update Sigo first', off: true }), sep, item('filter', 'Show only vps-tokyo'), item('laptop', 'Show in My computers')
         ], 'vps-tokyo has a newer Sigo. Update Sigo on this computer'),
         cell('Closing an agent at work', 'The only question that can be turned off, as Undo follows it', [
           agent('SIGO-13 wrap-up', '12m', { ends: 'working', on: true })
@@ -233,6 +234,11 @@ class Component extends DCLogic {
         ], [92, 72], [
           head('Group by'), item('states', 'State', { checked: true, on: true }), item('dots', 'Space', { checked: false })
         ], '', 'Group by'),
+        cell('Filter by computer', 'The first button of Spaces. It says who waits elsewhere', [
+          row('Spaces', { head: true, choose: 'filter', on: true }), row('This computer', { icon: I.laptop, computer: true, add: true }), row('sigo', { space: 0 })
+        ], [92, 72], [
+          item('all', 'All computers', { checked: false }), sep, item('laptop', 'This computer', { checked: true, on: true }), item('mini', 'Mac mini (2 need you)', { checked: false }), item('server', 'vps-tokyo (offline)', { checked: false })
+        ]),
         cell('Several agents', '\u2318-click adds or drops one, \u21e7-click takes all from the last one', picked, [0, 0], [], '', '', { bar: '3' }),
         cell('Menu of several agents', 'On any of them. On another row it lets go of them first', picked, [120, 104], [
           item('pin', 'Pin', { on: true }), item('check', 'Mark as read'), item('clock', 'Remind in 1 hour'), sep, item('trash', 'Delete 3\u2026', { note: '\u2318\u232b' })

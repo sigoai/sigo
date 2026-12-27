@@ -145,7 +145,9 @@ pub use crate::shortcuts::{
     ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot, TerminalCommandQueue,
     TerminalCommandRequest,
 };
-pub use crate::sidebar_chrome::{ComputerFoldVm, SidebarChromeController, SidebarChromeSnapshot};
+pub use crate::sidebar_chrome::{
+    ComputerFoldVm, MachineFoldVm, SidebarChromeController, SidebarChromeSnapshot,
+};
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, ShellError, ShellIntent,
     ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,

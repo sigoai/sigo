@@ -1,11 +1,11 @@
 use super::{
     Candidate, CoreId, EnvironmentId, HashMap, HashSet, PaletteGroupId, PaletteIndexSlice,
     PaletteItemId, PaletteQueryRequest, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
-    PaletteTargetId, SpaceId, SpaceKey, TerminalId, bot_candidate, bot_conversation_candidate,
-    command_candidate, computer_candidate, inbox_candidate, plain_span, score_candidate,
-    space_candidate, space_key, split_highlight, status_dot_for_agent_state, terminal_candidate,
-    terminal_copy_text, terminal_row_id, tile_initial, tile_tone_for_key, web_result_candidate,
-    workspace_candidate,
+    PaletteTargetId, SEARCH_ALL, SpaceId, SpaceKey, TerminalId, bot_candidate,
+    bot_conversation_candidate, command_candidate, computer_candidate, inbox_candidate, plain_span,
+    score_candidate, space_candidate, space_key, split_highlight, status_dot_for_agent_state,
+    terminal_candidate, terminal_copy_text, terminal_row_id, tile_initial, tile_tone_for_key,
+    web_result_candidate, workspace_candidate,
 };
 
 pub(super) fn project_spaces_scope(
@@ -364,6 +364,9 @@ pub(super) fn project_root_scope(
     for web_item in &index.web_results {
         all_candidates.extend(web_result_candidate(web_item));
     }
+    if let Some(range) = &request.range_environment_id {
+        all_candidates.retain(|cand| in_range(&cand.row, range));
+    }
 
     if trimmed.is_empty() {
         return project_empty_root(
@@ -438,7 +441,53 @@ pub(super) fn project_root_scope(
         }
     }
 
+    if request.range_environment_id.is_some() {
+        groups.extend(search_all_row().map(|row| PaletteResultGroup {
+            id: PaletteGroupId(String::from("range")),
+            label: String::from("Other computers"),
+            rows: vec![row],
+        }));
+    }
     groups
+}
+
+/// What belongs to the account has no Environment, and a Computer is how a person gets to another.
+fn in_range(row: &PaletteResultRow, range: &EnvironmentId) -> bool {
+    row.item_kind == "computer" || row.environment_id.as_ref().is_none_or(|id| id == range)
+}
+
+/// Repeats the search on every Computer. It is the last row, one `ArrowUp` from the first.
+fn search_all_row() -> Option<PaletteResultRow> {
+    let title = String::from("Search all computers");
+    Some(PaletteResultRow {
+        id: SEARCH_ALL.parse().ok()?,
+        item_kind: String::from(SEARCH_ALL),
+        kind_label: String::new(),
+        lead: PaletteRowLead {
+            kind: String::from("icon"),
+            value: String::from("search"),
+            tone: 1,
+        },
+        title: plain_span(&title),
+        full_title: title,
+        meta_match: None,
+        meta: String::new(),
+        open_count_label: None,
+        status_dot: None,
+        kbd: None,
+        disabled: false,
+        current: false,
+        enterable: false,
+        target_id: PaletteTargetId::of(&SEARCH_ALL)?,
+        target_route: String::new(),
+        inbox_target: None,
+        pane_id: None,
+        copy_text: None,
+        environment_id: None,
+        core_id: None,
+        space_id: None,
+        space_name: None,
+    })
 }
 
 fn project_empty_root(

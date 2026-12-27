@@ -116,6 +116,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   activeEnvironmentId: "local",
   activeCoreId: "core-fixture",
   activeSpaceId: inSpace ? "space-1" : "",
+  shownEnvironmentId: null,
   computers: [
     {
       environmentId: "local",

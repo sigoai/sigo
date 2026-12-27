@@ -166,6 +166,9 @@ export const sidebarChromeSchema = z.object({
   sidebarCollapsed: z.boolean(),
   filesRailOpen: z.boolean(),
   computerFolds: z.array(z.object({ environmentId: z.string(), open: z.boolean() })),
+  machineFolds: z.array(
+    z.object({ environmentId: z.string(), machineId: z.string(), open: z.boolean() }),
+  ),
 });
 export type SidebarChromeSnapshot = z.infer<typeof sidebarChromeSchema>;
 

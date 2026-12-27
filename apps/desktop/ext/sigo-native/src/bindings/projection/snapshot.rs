@@ -123,6 +123,8 @@ pub struct SidebarSpacesSliceVm {
     pub active_environment_id: OptionalJsId<EnvironmentId>,
     pub active_core_id: OptionalJsId<CoreId>,
     pub active_space_id: OptionalJsId<SpaceId>,
+    /// The only Computer that the sidebar lists. `None` lists every one.
+    pub shown_environment_id: Option<JsId<EnvironmentId>>,
     pub computers: Vec<ComputerGroupSliceVm>,
 }
 

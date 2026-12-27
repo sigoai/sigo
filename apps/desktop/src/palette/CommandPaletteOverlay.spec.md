@@ -11,11 +11,12 @@ Native 680px Command palette (`⌘K`) and bottom-right 300px Actions overlay bui
 ## Structure
 
 - Full-window scrim (`fill-scrim`, `testID="command-palette-backdrop"`) holding a centered `top-[120px]` modal panel (`w-[680px] max-w-[92%]`, `surface-popover`, `radius-panel`, `line-hair`).
-- 60px search bar (`PaletteHeader`): 20px vector search icon, dynamic Scope pills (`radius-capsule`, `fill-selected`, `Backspace` on empty query pops one layer), and search `Input`.
+- 60px search bar (`PaletteHeader`): 20px vector search icon, dynamic Scope pills (`radius-capsule`, `fill-selected`, `Backspace` on empty query pops one layer), search `Input`, and which computers are searched (`PaletteRangeButton`, [decision 0212](../../../../docs/design/decisions/0212-the-sidebar-lists-one-computer.md)).
+- A search starts as the filter of the sidebar. The button, or the last row `Search all computers`, widens this one search and keeps what was typed. A Scope searches every computer and has no button.
 - Virtualized results list (`PaletteResultsList`): NSH `<List>` (`estimatedItemSize={40}`) rendering section headers and 40px `PaletteRow` rows (22x22 letter tile / vector icon / 8px label dot, matched-character `accent` highlights, open-task count, 6px status dot, right-aligned kind label, 20px shortcut capsule) plus centered `No results found` empty state.
 - A Command that cannot run now stays listed: title in `fg-disabled`, and what it needs (the condition of `SHORTCUT_COMMAND_COPY`) in place of its target. It is never the first selection and `Enter` does nothing on it. Commands the app does not implement are not listed.
 - 300px Actions overlay (`PaletteActionsOverlay`): anchored bottom-right (`right-3 bottom-[50px]`, `w-[300px]`, `surface-popover`, `radius-card`) with item header, 28px action rows with the 14px muted icon, the order and the lines of the menus (M11), and 40px `Search actions` input. A row lists only what it can do now: `palette-row-actions.ts` has one handler for each action, and `Enter` is the only key shown because it is the only one that works there.
-- Choosing a Computer unfolds its row in the sidebar, brings it into view and gives it the keyboard. A Computer that cannot be reached is tried again.
+- Choosing a Computer lists it in the sidebar when the filter hides it, unfolds its row, brings it into view and gives it the keyboard. A Computer that cannot be reached is tried again.
 - A Bot conversation is a row of its own, found by its latest message or by the name of its Bot, and opens the page of the Bot. A Project opens its page in the Workspace.
 - `PaletteVisitRecorder` is the only writer of Recent. It watches the Space, terminal, page and Settings page in front, so every way to go somewhere counts; the palette itself records nothing.
 - 38px footer (`PaletteFooter`): dynamic left and right keyboard hints.
@@ -32,13 +33,15 @@ Inspected NSH v0.10.1 `Command` (`apps/desktop/types/nsh/base.d.ts`). Although `
 
 ## States
 
-- `view`: empty / results / actions / inside / spaces / spaces-switching / pane-name / pane-commands / labels-mixed / labels-similar / labels-empty
+- `view`: empty / results / actions / inside / spaces / spaces-switching / pane-name / pane-commands / labels-mixed / labels-similar / labels-empty / only-elsewhere
+- `range`: this / all
 
 ## Props mapping
 
 | Board              | Code                                                                                                     | Notes                                                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `view`             | Rust `query_palette` scope + query + `actionsOpen` + `quickSwitchPhase` (`fixtureProjection` in fixture) | Covers all 12 views of `DeskPalette.dc.html`.                                                                                 |
+| `view`             | Rust `query_palette` scope + query + `actionsOpen` + `quickSwitchPhase` (`fixtureProjection` in fixture) | Covers all views of `DeskPalette.dc.html`.                                                                                    |
+| `range`            | `paletteRange` (`palette-range.ts`), sent as `rangeEnvironmentId`                                        | Starts as `shownEnvironmentId` of the sidebar, for one opening.                                                               |
 | `explainerResults` | `SigoProjection.paletteIndex().webResults` populated via `SigoWebSurface.requestPaletteSearch`           | Appends `Tasks` / `Projects` / `Documents` / `Explainers` sections when Web SPA is ready; omitted while offline or unmounted. |
 
 ## Tokens

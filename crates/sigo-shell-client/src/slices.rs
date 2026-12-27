@@ -286,6 +286,18 @@ pub struct ComputerGroupSlice {
     pub remote_machines: Vec<RemoteMachineGroupSlice>,
 }
 
+/// Which Computers the sidebar lists, as the person chose it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerFilter {
+    /// The Computer that this app runs on, whatever its Environment ID becomes.
+    #[default]
+    This,
+    All,
+    /// One other Computer.
+    Computer(EnvironmentId),
+}
+
 /// Sidebar Spaces slice grouped by Computer and Remote machine with linked-worktree nesting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -297,6 +309,8 @@ pub struct SidebarSpacesSlice {
     pub active_core_id: Option<CoreId>,
     #[serde(default, with = "optional_id")]
     pub active_space_id: Option<SpaceId>,
+    /// The only Computer that the sidebar lists. `None` lists every one.
+    pub shown_environment_id: Option<EnvironmentId>,
     pub computers: Vec<ComputerGroupSlice>,
 }
 

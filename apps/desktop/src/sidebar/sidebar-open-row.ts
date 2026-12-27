@@ -63,8 +63,10 @@ export function createRowOpener(options: RowOpenerOptions) {
         openAgent(row, target.agent);
         return;
       case "machine":
-        // Nothing to go to while it cannot be reached, so a click says what can be done.
-        if (target.machine.online) {
+        // It folds like a computer. Without a Space there is nothing to fold, and nothing to go to
+        // while it cannot be reached, so a click then says what can be done.
+        if (row.expanded !== null) onFold(row, !row.expanded);
+        else if (target.machine.online) {
           actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
         } else onMenu(row);
         return;

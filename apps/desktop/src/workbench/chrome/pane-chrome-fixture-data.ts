@@ -1,5 +1,5 @@
 import { Storage } from "nsh";
-import type { PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, PaneChromeSliceVm, PaneSummarySnapshot } from "sigo-native";
 
 import { NO_PANE_SPACE } from "./pane-space.ts";
 import type { PaneSurroundings } from "./PaneTitleRow.tsx";
@@ -204,4 +204,17 @@ export function makeFixtureSecondSlice(): PaneChromeSliceVm {
     focused: false,
     location: { isRemoteMachine: true, machineName: "vps-tokyo" },
   });
+}
+
+/** The next step of a resize of the first pane: it starts, then the pane is narrow, then it ends. */
+export function advanceFixtureResize(layout: LayoutShellSnapshot): LayoutShellSnapshot {
+  const [rect] = layout.stagePanes ?? [];
+  if (!rect) return layout;
+  const resizing = layout.paneResize?.paneId === "p1";
+  const tight = resizing && rect.width === 140;
+  return {
+    ...layout,
+    stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
+    paneResize: { paneId: tight ? "" : "p1", dividers: [], stoppedId: 0, stoppedPaneId: "" },
+  };
 }

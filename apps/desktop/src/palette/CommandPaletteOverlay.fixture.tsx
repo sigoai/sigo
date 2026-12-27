@@ -75,6 +75,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   activeEnvironmentId: "local",
   activeCoreId: "core-fixture",
   activeSpaceId: "sp-sigo",
+  shownEnvironmentId: null,
   computers: [
     {
       environmentId: "local",

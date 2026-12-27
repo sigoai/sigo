@@ -65,9 +65,9 @@ pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
     local_task_route, parse_last_seen_at_ms,
 };
-pub use sidebar_chrome::{ComputerFold, SidebarChrome, SidebarChromeController};
+pub use sidebar_chrome::{Fold, SidebarChrome, SidebarChromeController};
 pub use slices::{
-    BotAvatarSlice, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
+    BotAvatarSlice, ComputerFilter, ComputerGroupSlice, Density, ExplainerOperationApprovalSlice,
     InboxAgentRequestSlice, InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice,
     InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
     InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,

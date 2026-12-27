@@ -26,6 +26,7 @@ import {
 } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { canFilterComputers, computerFilterMenu, hiddenNeeds } from "./sidebar-filter.ts";
 import { buildPlaceRows, type SidebarPlacesInput } from "./sidebar-places.ts";
 import {
   isInFront,
@@ -137,12 +138,11 @@ function places(
   inbox: SidebarInboxSliceVm,
   over: Partial<SidebarPlacesInput> = {},
 ) {
-  const { computers, activeEnvironmentId } = spaces;
   return buildPlaceRows({
-    computers,
-    activeEnvironmentId,
-    agents: collectAgents({ computers, inbox, bots: undefined }),
+    spaces,
+    agents: collectAgents({ computers: spaces.computers, inbox, bots: undefined }),
     computerFolds: [],
+    machineFolds: [],
     icons: {},
     reconnecting: new Set(),
     verificationCodes: new Map(),
@@ -316,8 +316,11 @@ function onMachine(machine: { online: boolean; hasSpace: boolean }): SidebarSpac
 }
 
 test("sidebar places: a Remote machine has a row, and its Spaces under it", () => {
+  const machineFolds = [{ environmentId: "local", machineId: "gpu", open: true }];
   const drawn = (machine: { online: boolean; hasSpace: boolean }) =>
-    places(onMachine(machine), inboxOf([])).map((row) => `${says(row)}${row.off ? " (off)" : ""}`);
+    places(onMachine(machine), inboxOf([]), { machineFolds }).map(
+      (row) => `${says(row)}${row.off ? " (off)" : ""}`,
+    );
   expect(drawn({ online: true, hasSpace: true })).toEqual([
     "This computer",
     "  sigo",
@@ -334,8 +337,75 @@ test("sidebar places: a Remote machine has a row, and its Spaces under it", () =
   expect(drawn({ online: true, hasSpace: false }).length).toBe(3);
 });
 
+test("sidebar places: only the Remote machine in use is open, until the person opens or folds it", () => {
+  const spaces = onMachine({ online: true, hasSpace: true });
+  const expanded = (slice: SidebarSpacesSliceVm, open?: boolean) =>
+    places(slice, inboxOf([]), {
+      machineFolds: open === undefined ? [] : [{ environmentId: "local", machineId: "gpu", open }],
+    }).find((row) => row.key === "machine:local:gpu")?.expanded;
+  const inUse = { ...spaces, activeCoreId: "gpu" };
+  expect([expanded(spaces), expanded(inUse)]).toEqual([false, true]);
+  expect([expanded(spaces, true), expanded(inUse, false)]).toEqual([true, false]);
+  expect(expanded(onMachine({ online: true, hasSpace: false }), true)).toBe(null);
+});
+
+test("sidebar places: a folded Remote machine shows who waits in it", () => {
+  const spaces = onMachine({ online: true, hasSpace: true });
+  const [computer] = spaces.computers;
+  const [training, sigo] = computer?.spaces ?? [];
+  if (!computer || !training || !sigo) throw new Error("The fixture has two Spaces");
+  const busy = { ...training, terminals: [terminal("t9", { coreId: "gpu" })] };
+  const withAgent = { ...spaces, computers: [{ ...computer, spaces: [busy, sigo] }] };
+  const rows = places(withAgent, inboxOf([entry("t9", "Needs you", { coreId: "gpu" })]));
+  expect(rows.find((row) => row.key === "machine:local:gpu")?.tail).toEqual({
+    needs: 1,
+    working: 0,
+  });
+});
+
+test("sidebar filter: lists one computer, also while it is away, and icons do not change", () => {
+  const all = places(makeSpaces(), inboxOf([]), {
+    computerFolds: [{ environmentId: "tokyo", open: true }],
+  });
+  const only = places({ ...makeSpaces(), shownEnvironmentId: "tokyo" }, inboxOf([]));
+  expect(only.map((row) => row.name)).toEqual(["vps-tokyo", "api"]);
+  expect(only.at(-1)?.space?.icon).toEqual(all.at(-1)?.space?.icon);
+  const away = { ...makeSpaces({}, { online: false }), shownEnvironmentId: "tokyo" };
+  expect(places(away, inboxOf([])).map((row) => row.name)).toEqual(["vps-tokyo", "api"]);
+});
+
+test("sidebar filter: its menu says who waits on the computers that are not listed", () => {
+  const spaces = {
+    ...makeSpaces({ "space-1": [terminal("t1")], "space-4": [terminal("t4")] }),
+    signedIn: true,
+    shownEnvironmentId: "local",
+  };
+  const inbox = inboxOf([
+    entry("t1", "Needs you"),
+    entry("t4", "Needs you", { environmentId: "tokyo" }),
+  ]);
+  const agents = collectAgents({ computers: spaces.computers, inbox, bots: undefined });
+  const calls: string[] = [];
+  const menu = computerFilterMenu(spaces, agents, {
+    showComputer: (id) => calls.push(id),
+    showAllComputers: () => calls.push("all"),
+  });
+  const items = menu.flatMap((item) => (item && !("type" in item) ? [item] : []));
+  expect(items.map(({ label, checked }) => [label, checked])).toEqual([
+    ["All computers", false],
+    ["This computer", true],
+    ["vps-tokyo (1 needs you)", false],
+  ]);
+  for (const item of items) item.onSelect?.();
+  expect(calls).toEqual(["all", "local", "tokyo"]);
+  // Listed, they are in the list itself.
+  expect(hiddenNeeds({ ...spaces, shownEnvironmentId: null }, agents)).toEqual([]);
+  expect(canFilterComputers({ ...spaces, signedIn: false })).toBe(false);
+});
+
 test("sidebar places: the same Space on two cores is two rows, and one of them is selected", () => {
-  const rows = places(onMachine({ online: true, hasSpace: true }), inboxOf([]));
+  const spaces = { ...onMachine({ online: true, hasSpace: true }), activeCoreId: "gpu" };
+  const rows = places(spaces, inboxOf([]));
   const front = { ...NOWHERE, space: "space:local:gpu:space-1" };
   expect(rows.filter((row) => isInFront(row, front)).map((row) => row.key)).toEqual([front.space]);
   expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
@@ -567,6 +637,6 @@ test("sidebar agents: what cannot be reached is idle, and a Bot that rests is le
     ["Idle", 1, null],
   ]);
   expect(countNeedsYou(inbox)).toBe(0);
-  expect(buildBotRows(bots).some((row) => row.extra === "Offline")).toBe(true);
-  expect(buildBotRows(bots).every((row) => row.state === null)).toBe(true);
+  expect(buildBotRows(bots, makeSpaces()).some((row) => row.extra === "Offline")).toBe(true);
+  expect(buildBotRows(bots, makeSpaces()).every((row) => row.state === null)).toBe(true);
 });

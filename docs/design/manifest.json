@@ -895,7 +895,20 @@
     {
       "board": "DeskShell",
       "state": {
-        "machines": "none|online|offline|empty",
+        "computers": "this|other|all",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/SidebarSpacesHead.tsx#SidebarSpacesHead"
+      },
+      "fixture": "desktop-native:apps/desktop/src/sidebar/DeskSidebar.filter.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "machines": "none|online|opened|offline|empty",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -2570,7 +2583,8 @@
     {
       "board": "DeskPalette",
       "state": {
-        "view": "empty|results|spaces|spaces-switching|actions|inside"
+        "view": "empty|results|spaces|spaces-switching|actions|inside|only-elsewhere",
+        "range": "this|all"
       },
       "platform": "desktop",
       "target": {
@@ -2652,6 +2666,13 @@
           "what": "Below Recent and Needs you the empty palette lists everything else that can be done now",
           "reason": "A browser cannot offer a menu bar, so the palette is where its Commands and their keys are found",
           "ticket": "SIGO-1284"
+        },
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "The search field has no choice of computers, and no row searches the others",
+          "reason": "The browser runs on none of the computers and its sidebar has no filter, so a search covers all of them (decision 0212)."
         }
       ]
     },

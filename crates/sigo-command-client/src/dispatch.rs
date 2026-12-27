@@ -8,11 +8,13 @@ use crate::{
 use crate::{ShortcutKeyEvent, ShortcutsSnapshot, ordered_spaces, step_selection};
 use sigo_terminal_client::KeyMods;
 use sigo_types::BoxFuture;
-use sigo_types::id::{PaletteItemId, PaneId, SpaceId, TabId, TerminalId};
+use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, PaneId, SpaceId, TabId, TerminalId};
 
 /// Current navigation choices, sampled once per command at the Desktop boundary.
 #[derive(Default)]
 pub struct Layout {
+    /// The Computer and core in front. The other IDs mean something only on it.
+    pub target: Option<(EnvironmentId, CoreId)>,
     pub active: Option<SpaceId>,
     pub focused: Option<PaneId>,
     pub spaces: Vec<SpaceId>,
@@ -273,7 +275,9 @@ impl Controller {
             }
             "new-space" => {
                 let mut next = port.dispatch(Action::NewSpace).await?;
-                if let Some(created) = next.spaces.iter().find(|id| !layout.spaces.contains(id))
+                // One on another target is in front already.
+                if next.target == layout.target
+                    && let Some(created) = next.spaces.iter().find(|id| !layout.spaces.contains(id))
                     && next.active.as_ref() != Some(created)
                 {
                     next = port.dispatch(Action::SelectSpace(created.clone())).await?;

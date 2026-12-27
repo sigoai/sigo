@@ -118,6 +118,7 @@ function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForIt
     favorites: loadPaletteFavorites(""),
     webResults,
     currentIds: [],
+    rangeEnvironmentId: null,
     signedIn: true,
   });
   return request.recentIds;

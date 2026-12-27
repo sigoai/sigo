@@ -1399,6 +1399,13 @@ export type LoginItemIssue = "none" | "needsApproval" | "turnOnFailed" | "turnOf
 
 export type LoginItemPolicyVm = "autoFollow" | "manualOverride";
 
+/** The fold a person chose for one Remote machine. */
+export interface MachineFoldVm {
+  environmentId: string;
+  machineId: string;
+  open: boolean;
+}
+
 export type MachineStatus = "disconnected" | "online" | "ready" | "live" | "connected" | "connecting" | "reconnecting" | "unreachable" | "offline" | "unknown" | "identity_mismatch";
 
 export interface MenuDecorationVm {
@@ -1682,7 +1689,7 @@ export interface PaletteIndexSliceVm {
   webResults: (PaletteWebResultItemVm)[];
 }
 
-export type PaletteKind = "space" | "tab" | "terminal" | "computer" | "inbox" | "bot" | "bot-conversation" | "workspace" | "task" | "project" | "document" | "explainer" | "label" | "command" | "settings-page";
+export type PaletteKind = "space" | "tab" | "terminal" | "computer" | "inbox" | "bot" | "bot-conversation" | "workspace" | "task" | "project" | "document" | "explainer" | "label" | "command" | "settings-page" | "search-all";
 
 export interface PaletteLead {
   kind: PaletteLeadKind;
@@ -1715,6 +1722,7 @@ export interface PaletteQuery {
   activeSpaceId?: string | null;
   activeEnvironmentId?: string | null;
   activeCoreId?: string | null;
+  rangeEnvironmentId?: string | null;
   quickSwitchPhase: QuickSwitchPhase;
   actionsOpen: boolean;
   selectedId?: string | null;
@@ -2384,12 +2392,14 @@ export interface SidebarBotsSliceVm {
   explainer: SidebarExplainerVm;
 }
 
-/** Read-only view model of `SidebarChrome`. Hidden Bots are in the sidebar Bots slice. */
+/** Read-only view model of `SidebarChrome`. Hidden Bots are in the sidebar Bots slice, and the filter is `shown_environment_id` of the Spaces slice. */
 export interface SidebarChromeSnapshot {
   sidebarCollapsed: boolean;
   filesRailOpen: boolean;
   /** Only the Computers the person opened or folded. */
   computerFolds: (ComputerFoldVm)[];
+  /** Only the Remote machines the person opened or folded. */
+  machineFolds: (MachineFoldVm)[];
 }
 
 export interface SidebarExplainerVm {
@@ -2435,6 +2445,8 @@ export interface SidebarSpacesSliceVm {
   activeEnvironmentId: string;
   activeCoreId: string;
   activeSpaceId: string;
+  /** The only Computer that the sidebar lists. `None` lists every one. */
+  shownEnvironmentId?: string | null;
   computers: (ComputerGroupSliceVm)[];
 }
 
@@ -3379,6 +3391,12 @@ export interface SigoSidebarChromeModule {
   toggleSidebar(): Promise<void>;
   /** Opens or folds one Computer, in place of what the sidebar would do by itself. */
   setComputerOpen(environmentId: string, open: boolean): Promise<void>;
+  /** Opens or folds one Remote machine of a Computer. */
+  setMachineOpen(environmentId: string, machineId: string, open: boolean): Promise<void>;
+  /** Lists one Computer in the sidebar, until the person goes to a Space of another. */
+  showComputer(environmentId: string): Promise<void>;
+  /** Lists every Computer in the sidebar. */
+  showAllComputers(): Promise<void>;
   /** Leaves a Bot out of the sidebar; its Computer does not learn of it. */
   hideBot(botId: string): Promise<void>;
   /** Lists every hidden Bot again. */

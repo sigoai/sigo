@@ -49,10 +49,10 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerGroupSlice, Density, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
-    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
-    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    ComputerFilter, ComputerGroupSlice, Density, PaletteBotItem, PaletteComputerItem,
+    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
+    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     ThemePreference, WindowChromeSlice,
 };
@@ -244,6 +244,7 @@ struct ProjectionState {
     pane_runtime: BTreeMap<PaneId, PaneRuntimeInput>,
     coalescer: MetadataCoalescer,
     hidden_bot_ids: BTreeSet<BotId>,
+    computer_filter: ComputerFilter,
     workspaces: Vec<SidebarWorkspaceItemSlice>,
     explainer_available: bool,
     explainer_count: u32,
@@ -273,6 +274,7 @@ impl Default for ProjectionState {
             pane_runtime: BTreeMap::new(),
             coalescer: MetadataCoalescer::new(),
             hidden_bot_ids: BTreeSet::new(),
+            computer_filter: ComputerFilter::default(),
             workspaces: Vec::new(),
             explainer_available: false,
             explainer_count: 0,
