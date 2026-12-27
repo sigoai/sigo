@@ -9,6 +9,7 @@ import { botMaterialsEntries } from "./entries/bot-materials.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { computerServiceEntries } from "./entries/computer-service.tsx";
+import { connectorCardEntries } from "./entries/connector-card.tsx";
 import { connectorDialogEntries } from "./entries/connector-dialog.tsx";
 import { connectorsPageEntries } from "./entries/connectors-page.tsx";
 import { connectorEntries } from "./entries/connectors.tsx";
@@ -51,6 +52,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...patternEntries,
   ...reviewCardEntries,
   ...agentRequestEntries,
+  ...connectorCardEntries,
   ...statusPickerEntries,
   ...subTaskEntries,
   ...taskListViewEntries,
