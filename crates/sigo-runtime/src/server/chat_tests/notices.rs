@@ -106,8 +106,8 @@ async fn a_paired_owner_receives_one_plain_question_without_a_link_or_phone() {
 
 fn reply(update: i64, sender: i64, to: i64, text: &str) -> Value {
     let mut reply = message(update, sender, text);
-    reply["message"]["reply_to_message"] =
-        json!({"message_id": to, "chat": {"id": sender, "type":"private"}});
+    reply["message"]["reply_to_message"] = json!({"message_id": to, "chat": {"id": sender, "type":"private"},
+            "from":{"id":123_456_789,"is_bot":true},"text":"Question: Which color?"});
     reply
 }
 
@@ -120,6 +120,122 @@ async fn card(runtime: &Runtime, bot: &str, id: &Value) -> Value {
         .map(|raw| serde_json::from_str::<Value>(raw).unwrap())
         .find(|card| card["id"] == *id)
         .unwrap()
+}
+
+#[tokio::test]
+async fn refused_private_and_decision_replies_wait_and_removal_cancels_retry() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
+    let (bot, account, _) = pair(&runtime, &telegram).await;
+    telegram.limit_next_send(1).await;
+    let started = tokio::time::Instant::now();
+    telegram.push(message(701, 8, "Private")).await;
+    telegram.wait_for_ack().await;
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    assert_eq!(
+        telegram.sent().await,
+        [json!({"chat_id":8,"text":"This Bot is private."})]
+    );
+    open(
+        &runtime,
+        &bot,
+        "guardrail",
+        json!({"title":"Merge", "detail":"Allow?"}),
+    )
+    .await;
+    wait_for_replies(&telegram, 2).await;
+    telegram.limit_next_send(1).await;
+    let started = tokio::time::Instant::now();
+    telegram.push(reply(702, 9, 2, "yes")).await;
+    telegram.wait_for_ack().await;
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    assert_eq!(
+        telegram.sent().await[2]["text"],
+        "Open Sigo to review this decision."
+    );
+    telegram.limit_next_send(60).await;
+    telegram.push(message(703, 7, "Private")).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while telegram.attempts().await.len() < 6 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        runtime.chats().remove_chat_account(
+            &RemoveChatAccountRequest {
+                account_id: account.id,
+            },
+            RpcCallOptions::default(),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    wait_idle(&runtime).await;
+    assert_eq!(telegram.sent().await.len(), 3);
+    runtime.stop().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_duplicate_notice_and_a_forged_author_cannot_create_turns_or_answers() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(
+        dir.clone(),
+        &telegram,
+        Arc::clone(&clock),
+        Some(Arc::clone(&model)),
+    );
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    let reached = telegram.stop_at(Boundary::NoticeSent).await;
+    let question = open(
+        &runtime,
+        &bot,
+        "question",
+        json!({"title":"Color", "prompt":"Which color?", "allowFreeText":true, "options":[]}),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(5), reached)
+        .await
+        .unwrap()
+        .unwrap();
+    runtime.stop().await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    wait_for_replies(&telegram, 2).await;
+    telegram.push(reply(701, 9, 1, "Old copy")).await;
+    let mut forged = reply(702, 9, 2, "Wrong author");
+    forged["message"]["reply_to_message"]["from"]["id"] = json!(555);
+    telegram.push(forged).await;
+    telegram.wait_for_ack().await;
+    assert_eq!(
+        card(&runtime, &bot, &question["id"]).await["status"],
+        "pending"
+    );
+    assert!(
+        !runtime
+            .bot(&bot)
+            .await
+            .items
+            .iter()
+            .any(|i| i.kind == "user_message")
+    );
+    telegram.push(reply(703, 9, 2, "Blue")).await;
+    telegram.wait_for_ack().await;
+    assert_eq!(
+        card(&runtime, &bot, &question["id"]).await["answer"]["text"],
+        "Blue"
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]

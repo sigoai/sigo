@@ -176,6 +176,27 @@ impl TurnStore {
         }).await
     }
 
+    /// A CLI can have side effects of its own. Once disabled or consumed, the retry
+    /// stays disabled even if a later step uses HTTP.
+    pub(crate) async fn record_model_step(
+        &self,
+        turn: &TurnId,
+        http: bool,
+    ) -> Result<(), StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .write_async(move |db| {
+                db.execute(
+                    "UPDATE bot_turns SET model_retry = ?2
+                 WHERE id = ?1 AND status = 'running'
+                   AND (model_retry IS NULL OR (model_retry = 1 AND ?2 = 0))",
+                    params![turn.as_str(), http],
+                )?;
+                Ok(())
+            })
+            .await
+    }
+
     pub(crate) async fn has_unfinished_turns(&self, bot: &BotId) -> Result<bool, StoreError> {
         let bot = bot.clone();
         self.sqlite.read_async(move |conn| {

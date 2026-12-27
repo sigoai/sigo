@@ -36,6 +36,11 @@ fn bot_id(raw: &str) -> Result<BotId, Trailer> {
         .map_err(|_| DomainError::from(Error::Missing).into())
 }
 
+fn account_id(raw: &str) -> Result<uuid::Uuid, Trailer> {
+    raw.parse()
+        .map_err(|_| DomainError::from(Error::Missing).into())
+}
+
 impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
     async fn list_chat_accounts(
         &self,
@@ -76,7 +81,7 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
     ) -> Result<GetPairingLinkResponse, Trailer> {
         let _lease = self.context.host.acquire_lease();
         let link = self
-            .link(request.account_id)
+            .link(account_id(&request.account_id)?)
             .await
             .map_err(DomainError::from)?;
         Ok(GetPairingLinkResponse {
@@ -91,7 +96,7 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
         request: UseHereRequest,
     ) -> Result<UseHereResponse, Trailer> {
         let _lease = self.context.host.acquire_lease();
-        self.use_here(request.account_id)
+        self.use_here(account_id(&request.account_id)?)
             .await
             .map_err(DomainError::from)?;
         Ok(UseHereResponse {})
@@ -103,7 +108,7 @@ impl<A: RpcAuthorizer> ChatAppsService<A> for ChatApps {
         request: RemoveChatAccountRequest,
     ) -> Result<RemoveChatAccountResponse, Trailer> {
         let _lease = self.context.host.acquire_lease();
-        self.remove(request.account_id)
+        self.remove(account_id(&request.account_id)?)
             .await
             .map_err(DomainError::from)?;
         Ok(RemoveChatAccountResponse {})

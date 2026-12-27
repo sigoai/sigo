@@ -62,7 +62,7 @@ impl Host for Ports {
         &'a self,
         bot: &'a BotId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, Result<Option<Option<String>>, DomainError>> {
+    ) -> BoxFuture<'a, Result<Option<String>, DomainError>> {
         Box::pin(async move {
             let messages = self
                 .bots
@@ -174,6 +174,7 @@ pub(super) async fn open(
         Arc::new(ports),
         sigo_chat_apps::Lifecycle {
             notices,
+            accounts_changed: lifecycle.accounts_changed.subscribe(),
             tracker: lifecycle.tracker.clone(),
             stop: lifecycle.runtime_token.clone(),
         },
@@ -181,7 +182,7 @@ pub(super) async fn open(
     .await
 }
 
-pub(super) struct Migration;
+pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
 
 impl sigo_bots::MigrationPort for Migration {
     fn export(
@@ -207,5 +208,17 @@ impl sigo_bots::MigrationPort for Migration {
             .transpose()
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
         sigo_chat_apps::migration::import(conn, bot, account.as_ref())
+    }
+
+    fn remove(
+        &self,
+        conn: &rusqlite::Connection,
+        bot: &BotId,
+    ) -> Result<(), sigo_store::StoreError> {
+        sigo_chat_apps::migration::import(conn, bot, None)
+    }
+
+    fn committed(&self) {
+        self.0.send_replace(());
     }
 }

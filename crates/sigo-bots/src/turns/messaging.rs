@@ -33,10 +33,6 @@ impl TurnEngine {
         let Some(bot) = self.core.bot_store.get_bot(&bot_id).await? else {
             return Err(TurnCommandError::BotNotFound);
         };
-        if bot.status == "paused" || bot.status == "quota_exhausted" {
-            return Err(TurnCommandError::BotPaused(bot.name));
-        }
-
         let conversation =
             outside.map_or_else(|| ConversationId::owner(&bot_id), |(id, _)| id.clone());
         // Idempotent replay before model-readiness check.
@@ -52,6 +48,10 @@ impl TurnEngine {
                 user_item: outcome.user_item,
                 steered: outcome.steered,
             });
+        }
+
+        if bot.status == "paused" || bot.status == "quota_exhausted" {
+            return Err(TurnCommandError::BotPaused(bot.name));
         }
 
         self.require_ready_model(&bot_id, &bot).await?;

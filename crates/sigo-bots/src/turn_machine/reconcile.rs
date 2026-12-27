@@ -11,6 +11,32 @@ use crate::turns::store::{JUDGE_TURN_KIND, WAKE_TURN_KIND, runs_again};
 use crate::turns::taint::compute_intent_hash;
 use sigo_types::time::UnixMs;
 
+impl BotDurableState {
+    /// A committed tool call, decision, or model output makes replay ambiguous.
+    pub(crate) fn can_retry_model(&self, id: &sigo_types::id::TurnId) -> bool {
+        self.turn(id).is_some_and(|turn| {
+            turn.progress.status == TurnStatus::Running
+                && turn.origin.kind == "user"
+                && turn.progress.model_retry == Some(true)
+                && self.items.iter().any(|item| {
+                    item.turn_id.as_ref() == Some(id)
+                        && item.kind == "user_message"
+                        && item.payload.pointer("/source/kind").and_then(Value::as_str)
+                            == Some("chat_account")
+                })
+                && !self.tool_calls.iter().any(|call| &call.turn_id == id)
+                && !self
+                    .items
+                    .iter()
+                    .any(|item| item.turn_id.as_ref() == Some(id) && item.kind != "user_message")
+                && self
+                    .turn_messages
+                    .iter()
+                    .all(|message| &message.turn_id != id || message.role == "user")
+        })
+    }
+}
+
 pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<TurnEffect> {
     let now_ms = now.0;
     let mut effects = Vec::new();
@@ -82,15 +108,23 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
         // Outside turns can only read or propose. Replay the same turn with its committed
         // results and proposals intact. An in-flight call remains uncertain across the restart.
         let outside = state.conversation_id != sigo_types::id::ConversationId::owner(&state.bot_id);
-        let status = if outside {
+        let retry = !outside && state.can_retry_model(&turn_id);
+        let status = if outside || retry {
             TurnStatus::Queued
         } else {
             TurnStatus::Interrupted
         };
-        let interrupted = turn.progress.advance(status, now_ms);
+        let mut interrupted = turn.progress.advance(status, now_ms);
+        if retry {
+            interrupted.model_retry = Some(false);
+        }
 
         // The Request goes to the owner, and the wake-up gets another turn.
-        if outside || turn.origin.kind == JUDGE_TURN_KIND || runs_again(&turn.origin.operation_id) {
+        if outside
+            || retry
+            || turn.origin.kind == JUDGE_TURN_KIND
+            || runs_again(&turn.origin.operation_id)
+        {
             let effect = TurnEffect::InterruptTurn {
                 turn: interrupted,
                 uncertain_tool_calls,

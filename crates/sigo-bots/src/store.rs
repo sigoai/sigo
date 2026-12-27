@@ -525,9 +525,22 @@ impl BotStore {
     }
 
     pub async fn delete_bot(&self, bot_id: &BotId) -> Result<bool, StoreError> {
+        self.delete_with_extensions(bot_id, None).await
+    }
+
+    pub(crate) async fn delete_with_extensions(
+        &self,
+        bot_id: &BotId,
+        extensions: Option<std::sync::Arc<dyn crate::MigrationPort>>,
+    ) -> Result<bool, StoreError> {
         let bot_id = bot_id.to_owned();
         self.sqlite
-            .write_async(move |conn| delete_bot_in(conn, &bot_id))
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let deleted = delete_bot_in(&tx, &bot_id, extensions.as_deref())?;
+                tx.commit()?;
+                Ok(deleted)
+            })
             .await
     }
 
@@ -619,7 +632,14 @@ impl BotsStore {
 }
 
 /// Deletes a Bot and, through foreign keys, everything `bot_` that belongs to it.
-pub(crate) fn delete_bot_in(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
+pub(crate) fn delete_bot_in(
+    conn: &Connection,
+    bot_id: &BotId,
+    extensions: Option<&dyn crate::MigrationPort>,
+) -> Result<bool, StoreError> {
+    if let Some(port) = extensions {
+        port.remove(conn, bot_id)?;
+    }
     let deleted = conn.execute(
         "DELETE FROM bot_bots WHERE id = ?1",
         params![bot_id.as_str()],

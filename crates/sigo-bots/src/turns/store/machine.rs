@@ -24,7 +24,7 @@ fn json_string<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|err| StoreError::Io(std::io::Error::other(err)))
 }
 
-fn turn_state_from_record(record: TurnRecord) -> TurnState {
+fn turn_state_from_record(record: TurnRecord, model_retry: Option<bool>) -> TurnState {
     TurnState {
         origin: Arc::new(TurnOrigin {
             operation_id: record.operation_id,
@@ -40,6 +40,7 @@ fn turn_state_from_record(record: TurnRecord) -> TurnState {
             taint_source: record.taint_source,
             finished_at: record.finished_at,
             steering_count: record.steering_count,
+            model_retry,
             parked_card_id: record.parked_card_id,
             parked_call_id: record.parked_call_id,
             updated_at: record.updated_at,
@@ -264,13 +265,15 @@ pub(crate) fn load_conversation_state_conn(
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id
+                parked_call_id, prompt_text, updated_at, conversation_id, model_retry
          FROM bot_turns WHERE conversation_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
-    let rows = stmt.query_map(params![conversation_id.as_str()], map_turn_row)?;
+    let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
+        Ok(turn_state_from_record(map_turn_row(row)?, row.get(15)?))
+    })?;
     let mut turns = Vec::new();
     for row in rows {
-        turns.push(turn_state_from_record(row?));
+        turns.push(row?);
     }
 
     let mut stmt = conn.prepare(
@@ -416,7 +419,8 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
              steering_count = MAX(steering_count, ?5),
              parked_card_id = ?6,
              parked_call_id = ?7,
-             updated_at = ?8
+             updated_at = ?8,
+             model_retry = ?10
          WHERE id = ?9",
         params![
             turn.status.as_str(),
@@ -428,6 +432,7 @@ fn update_turn_row_tx(conn: &Connection, turn: &TurnProgress) -> Result<(), Stor
             turn.parked_call_id.as_ref().map(ToolCallId::as_str),
             turn.updated_at,
             turn.id.as_str(),
+            turn.model_retry,
         ],
     )?;
     Ok(())

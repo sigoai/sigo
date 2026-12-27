@@ -616,6 +616,14 @@ impl TurnEngine {
                 return;
             }
 
+            if self
+                .interrupted_inference(&initial_turn, &target, &step_outcome)
+                .await
+            {
+                self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                return;
+            }
+
             // Sigo ends. A turn that no message started stays as after a crash, and the next start runs
             // it again.
             if !rejected_tool
@@ -753,6 +761,25 @@ impl TurnEngine {
         }
     }
 
+    /// Only Runtime shutdown may leave a running owner turn for reconciliation.
+    async fn interrupted_inference(
+        &self,
+        turn: &TurnRecord,
+        target: &ResolvedBrainTarget,
+        outcome: &ProviderStepOutcome,
+    ) -> bool {
+        self.active_turns_token.is_cancelled()
+            && matches!(outcome, ProviderStepOutcome::Aborted { .. })
+            && matches!(target, ResolvedBrainTarget::HttpApi { .. })
+            && turn.kind == "user"
+            && self
+                .core
+                .turn_store
+                .load_conversation_state(&turn.conversation_id)
+                .await
+                .is_ok_and(|state| state.is_some_and(|state| state.can_retry_model(&turn.id)))
+    }
+
     /// Tells Model access what the provider said about the quota or the key.
     async fn report_model_failure(
         &self,
@@ -866,6 +893,19 @@ impl TurnEngine {
             () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new() },
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
         };
+        if turn.kind == "user"
+            && conversation == &sigo_types::id::ConversationId::owner(bot_id)
+            && let Err(error) = self
+                .core
+                .turn_store
+                .record_model_step(
+                    turn_id,
+                    matches!(target, ResolvedBrainTarget::HttpApi { .. }),
+                )
+                .await
+        {
+            return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
+        }
         let system_prompt = &request.system_prompt;
         let messages = request.messages.clone();
         // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.

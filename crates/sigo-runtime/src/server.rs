@@ -55,6 +55,7 @@ pub struct RuntimeLifecycle {
     pub snapshot_publisher_token: CancellationToken,
     pub tracker: TaskTracker,
     owner_messages: watch::Sender<Option<OwnerMessages>>,
+    accounts_changed: watch::Sender<()>,
     #[cfg(test)]
     telegram: Option<sigo_chat_apps::Telegram>,
     #[cfg(test)]
@@ -93,6 +94,7 @@ impl RuntimeLifecycle {
             runtime_token,
             tracker: TaskTracker::new(),
             owner_messages: watch::channel(None).0,
+            accounts_changed: watch::channel(()).0,
             #[cfg(test)]
             telegram: None,
             #[cfg(test)]
@@ -391,7 +393,11 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 tracker: lifecycle.tracker.clone(),
                 stop: lifecycle.attempts_token.clone(),
             }));
-            bots_config.migration = Some(Arc::new(chat_apps::Migration));
+            if database.chat_apps.ready().is_some() {
+                bots_config.migration = Some(Arc::new(chat_apps::Migration(
+                    lifecycle.accounts_changed.clone(),
+                )));
+            }
             if let Some(state) = model_access_state.ready() {
                 bots_config = bots_config
                     .with_model_access(Arc::new(ModelAccessAdapter::new(Arc::clone(state))));

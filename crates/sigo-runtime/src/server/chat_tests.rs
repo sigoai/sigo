@@ -238,6 +238,132 @@ fn message(update: i64, sender: i64, text: &str) -> Value {
 }
 
 #[tokio::test]
+async fn only_pairing_commands_are_suppressed_after_pairing() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    let (bot, _, start) = pair(&runtime, &telegram).await;
+    telegram.push(message(701, 9, &start)).await;
+    telegram.push(message(702, 9, "/start working")).await;
+    let mut forwarded = message(703, 9, "/start forwarded");
+    forwarded["message"]["forward_origin"] = json!({"type":"user"});
+    telegram.push(forwarded).await;
+    let mut reply = message(704, 9, "/start reply");
+    reply["message"]["reply_to_message"] = json!({"message_id":50, "from":{"id":123_456_789,"is_bot":true},
+        "chat":{"id":9,"type":"private"},"text":"Hello"});
+    telegram.push(reply).await;
+    telegram.wait_for_ack().await;
+    let items = runtime.bot(&bot).await.items;
+    assert_eq!(
+        items
+            .iter()
+            .filter(|i| i.kind == "user_message")
+            .map(|i| i.text.as_str())
+            .collect::<Vec<_>>(),
+        ["/start working", "Forwarded message", "/start reply"]
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_bad_update_or_missing_model_cannot_block_later_messages() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram
+        .push(json!({"update_id":"broken","message":{}}))
+        .await;
+    telegram.push(message(701, 9, "Not ready")).await;
+    telegram.push(message(702, 8, "Private")).await;
+    tokio::time::timeout(Duration::from_secs(1), telegram.wait_for_ack())
+        .await
+        .unwrap();
+    assert_eq!(
+        telegram.sent().await,
+        [
+            json!({"chat_id":9,"text":"This Bot needs a model. Check Models in Sigo and send your message again."}),
+            json!({"chat_id":8,"text":"This Bot is private."}),
+        ]
+    );
+    runtime.stop().await;
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    telegram.push(message(701, 9, "Not ready")).await;
+    telegram.push(message(703, 9, "Ready")).await;
+    wait_for_replies(&telegram, 3).await;
+    let items = runtime.bot(&bot).await.items;
+    assert_eq!(
+        items
+            .iter()
+            .filter(|i| i.kind == "user_message")
+            .map(|i| i.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Ready"]
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn paused_messages_are_consumed_and_never_execute_after_resume() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    let update = |action: &str| {
+        let client = BotsServiceClient::new(runtime.rpc.clone());
+        let request = sigo_protocol::bots::v1::UpdateBotRequest {
+            bot_id: bot.clone(),
+            action: action.into(),
+            name: String::new(),
+        };
+        async move {
+            client
+                .update_bot(&request, RpcCallOptions::default())
+                .await
+                .unwrap();
+        }
+    };
+    update("pause").await;
+    telegram.push(message(701, 9, "Old command")).await;
+    telegram.push(message(702, 9, "Another old command")).await;
+    telegram.wait_for_ack().await;
+    assert_eq!(
+        telegram.sent().await,
+        [json!({"chat_id":9,"text":"This Bot is paused."})]
+    );
+    clock.advance(Duration::from_secs(3600));
+    telegram.push(message(703, 9, "Still paused")).await;
+    telegram.wait_for_ack().await;
+    assert_eq!(telegram.sent().await.len(), 2);
+    update("resume").await;
+    telegram.push(message(701, 9, "Old command")).await;
+    telegram.push(message(704, 9, "New command")).await;
+    wait_for_replies(&telegram, 3).await;
+    let items = runtime.bot(&bot).await.items;
+    assert_eq!(
+        items
+            .iter()
+            .filter(|i| i.kind == "user_message")
+            .map(|i| i.text.as_str())
+            .collect::<Vec<_>>(),
+        ["New command"]
+    );
+    runtime.stop().await;
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn only_a_fresh_private_start_can_pair_and_removing_stops_the_lease() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
@@ -468,9 +594,23 @@ async fn brain(request: Option<Value>) -> (Arc<dyn ModelAccessPort>, tokio::task
 }
 
 async fn scripted_brain(
-    mut request: Option<Value>,
+    request: Option<Value>,
     delay: Duration,
 ) -> (Arc<dyn ModelAccessPort>, tokio::task::JoinHandle<()>) {
+    let (model, task, _) = observing_brain(request, delay).await;
+    (model, task)
+}
+
+async fn observing_brain(
+    mut request: Option<Value>,
+    delay: Duration,
+) -> (
+    Arc<dyn ModelAccessPort>,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::oneshot::Receiver<()>,
+) {
+    let (signal, requested) = tokio::sync::oneshot::channel();
+    let mut signal = Some(signal);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
@@ -490,7 +630,12 @@ async fn scripted_brain(
                     break;
                 }
             }
-            tokio::time::sleep(delay).await;
+            if request.is_none() {
+                if let Some(signal) = signal.take() {
+                    let _ = signal.send(());
+                }
+                tokio::time::sleep(delay).await;
+            }
             let answer = request.take().unwrap_or_else(|| json!({"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Hello from Ada."}}]})).to_string();
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -506,6 +651,7 @@ async fn scripted_brain(
             base_url,
         }),
         task,
+        requested,
     )
 }
 
@@ -674,6 +820,212 @@ async fn restart_resumes_only_unconfirmed_parts_at_each_delivery_boundary() {
         brain_task.abort();
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[tokio::test]
+async fn restart_during_model_request_resumes_the_same_telegram_turn_once() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    let reached = telegram.stop_at(Boundary::BotCommitted).await;
+    telegram.push(message(701, 9, "Answer after restart")).await;
+    tokio::time::timeout(Duration::from_secs(5), reached)
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), requested)
+        .await
+        .unwrap()
+        .unwrap();
+    let turn = runtime
+        .bot(&bot)
+        .await
+        .items
+        .iter()
+        .find(|i| i.kind == "user_message")
+        .unwrap()
+        .turn_id
+        .clone();
+    runtime.stop().await;
+    task.abort();
+
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 1).await;
+    let items = runtime.bot(&bot).await.items;
+    assert_eq!(items.iter().filter(|i| i.kind == "user_message").count(), 1);
+    assert!(
+        items
+            .iter()
+            .any(|i| i.turn_id == turn && i.parts.iter().any(|p| p.text == "Hello from Ada."))
+    );
+    runtime.stop().await;
+    assert_eq!(
+        telegram.sent().await,
+        [json!({"chat_id":9,"text":"Hello from Ada."})]
+    );
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn restart_after_a_tool_or_a_second_interruption_never_replays_the_turn() {
+    for with_tool in [true, false] {
+        let telegram = FakeTelegram::start().await;
+        let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+        let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+        let first = with_tool.then(|| json!({"choices":[{"message":{"content":null,"tool_calls":[
+            {"id":"call_0","type":"function","function":{"name":"bot_update_memory","arguments":"{\"entry\":\"Remember this\"}"}}
+        ]}}]}));
+        let (model, task, requested) = observing_brain(first, Duration::from_secs(30)).await;
+        let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
+        let (bot, _, _) = pair(&runtime, &telegram).await;
+        telegram.push(message(701, 9, "Answer once")).await;
+        tokio::time::timeout(Duration::from_secs(5), requested)
+            .await
+            .unwrap()
+            .unwrap();
+        telegram.wait_for_ack().await;
+        runtime.stop().await;
+        task.abort();
+
+        if !with_tool {
+            let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+            let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
+            tokio::time::timeout(Duration::from_secs(5), requested)
+                .await
+                .unwrap()
+                .unwrap();
+            runtime.stop().await;
+            task.abort();
+        }
+        let (model, task, mut requested) = observing_brain(None, Duration::ZERO).await;
+        let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+        wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
+        assert_eq!(
+            runtime
+                .bot(&bot)
+                .await
+                .items
+                .iter()
+                .filter(|i| i.kind == "user_message")
+                .count(),
+            1
+        );
+        runtime.stop().await;
+        assert!(matches!(
+            requested.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ));
+        task.abort();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_stopped_telegram_turn_stays_stopped_after_restart() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    telegram.push(message(701, 9, "Please stop")).await;
+    tokio::time::timeout(Duration::from_secs(5), requested)
+        .await
+        .unwrap()
+        .unwrap();
+    let turn_id = runtime
+        .bot(&bot)
+        .await
+        .items
+        .iter()
+        .find(|i| i.kind == "user_message")
+        .unwrap()
+        .turn_id
+        .clone();
+    BotsServiceClient::new(runtime.rpc.clone())
+        .stop_bot_turn(
+            &sigo_protocol::bots::v1::StopBotTurnRequest {
+                bot_id: bot.clone(),
+                conversation_id: bot.clone(),
+                turn_id,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    runtime.stop().await;
+    task.abort();
+
+    let (model, task, mut requested) = observing_brain(None, Duration::ZERO).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
+    telegram.wait_for_ack().await;
+    runtime.stop().await;
+    assert!(matches!(
+        requested.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
+    assert_eq!(telegram.sent().await, Vec::<Value>::new());
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let (model, task, requested) = observing_brain(None, Duration::from_secs(30)).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), Some(model));
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    let started = BotsServiceClient::new(runtime.rpc.clone())
+        .send_bot_message(
+            &SendBotMessageRequest {
+                conversation_id: bot.clone(),
+                bot_id: bot.clone(),
+                text: "First message".into(),
+                operation_id: "op-device".into(),
+                untrusted_source: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), requested)
+        .await
+        .unwrap()
+        .unwrap();
+    telegram.push(message(701, 9, "Add a greeting")).await;
+    telegram.wait_for_ack().await;
+    runtime.stop().await;
+    task.abort();
+
+    let (model, task) = brain(None).await;
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
+    wait_for_replies(&telegram, 1).await;
+    let items = runtime.bot(&bot).await.items;
+    let users = items
+        .iter()
+        .filter(|i| i.kind == "user_message")
+        .collect::<Vec<_>>();
+    assert_eq!(users.len(), 2);
+    assert!(users.iter().all(|i| i.turn_id == started.turn_id));
+    assert!(items.iter().any(
+        |i| i.turn_id == started.turn_id && i.parts.iter().any(|p| p.text == "Hello from Ada.")
+    ));
+    runtime.stop().await;
+    assert_eq!(
+        telegram.sent().await,
+        [json!({"chat_id":9,"text":"Hello from Ada."})]
+    );
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test]
@@ -924,6 +1276,149 @@ async fn a_path_from_telegram_requires_a_trusted_device() {
     runtime.stop().await;
     brain_task.abort();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn an_expired_link_releases_the_lease_even_during_a_stalled_poll() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
+    let bot = runtime.create_bot().await;
+    let account = runtime.submit(&bot, TOKEN).await.unwrap();
+    telegram.stall_poll().await;
+    runtime.pair_link(&account.id).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while telegram.polls().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    clock.advance(Duration::from_secs(600));
+    wait_idle(&runtime).await;
+    runtime.stop().await;
+    assert!(
+        !sigo_protocol::runtime_state::read_runtime_state(&dir)
+            .unwrap()
+            .unwrap()
+            .demand
+            .unwrap()
+            .wake_now
+    );
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
+    assert_eq!(
+        runtime.account(&bot).await.status(),
+        ChatAccountStatus::NotPaired
+    );
+    assert!(internal_idle(&runtime).await);
+    runtime.stop().await;
+    assert_eq!(telegram.polls().await.len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn deleting_a_bot_releases_its_account_and_lease() {
+    let telegram = FakeTelegram::start().await;
+    let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    BotsServiceClient::new(runtime.rpc.clone())
+        .delete_bot(
+            &sigo_protocol::bots::v1::DeleteBotRequest {
+                bot_id: bot.clone(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let accounts = runtime
+        .chats()
+        .list_chat_accounts(
+            &ListChatAccountsRequest { bot_id: bot },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap()
+        .accounts;
+    assert_eq!(accounts, Vec::<ChatAccount>::new());
+    wait_idle(&runtime).await;
+    let replacement = runtime.create_bot().await;
+    assert_eq!(
+        runtime.submit(&replacement, TOKEN).await.unwrap().status(),
+        ChatAccountStatus::NotPaired
+    );
+    telegram.push(message(701, 9, "Deleted Bot")).await;
+    runtime.stop().await;
+    assert_eq!(telegram.sent().await, Vec::<Value>::new());
+    assert!(
+        !sigo_protocol::runtime_state::read_runtime_state(&dir)
+            .unwrap()
+            .unwrap()
+            .demand
+            .unwrap()
+            .wake_now
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+async fn wait_idle(runtime: &Runtime) {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !internal_idle(runtime).await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("Runtime still holds the chat lease");
+}
+
+#[tokio::test]
+async fn replacing_a_connected_account_with_an_import_revokes_its_token() {
+    let telegram = FakeTelegram::start().await;
+    let source = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let destination = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(source.clone(), &telegram, Arc::clone(&clock), None);
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    let bundle = runtime.check_migration(&bot).await;
+    runtime.stop().await;
+    let runtime = Runtime::start_on(
+        destination.clone(),
+        &telegram,
+        clock,
+        None,
+        "env-destination",
+    );
+    let client = sigo_protocol::bots::v1::BotSnapshotsServiceClient::new(runtime.rpc.clone());
+    client
+        .import_migration(&bundle, RpcCallOptions::default())
+        .await
+        .unwrap();
+    runtime.submit(&bot, TOKEN).await.unwrap();
+    wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
+    client
+        .import_migration(&bundle, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime.account(&bot).await.status(),
+        ChatAccountStatus::TokenNeeded
+    );
+    telegram.push(message(701, 8, "Private")).await;
+    wait_idle(&runtime).await;
+    assert_eq!(telegram.sent().await, Vec::<Value>::new());
+    runtime.stop().await;
+    assert!(
+        !sigo_protocol::runtime_state::read_runtime_state(&destination)
+            .unwrap()
+            .unwrap()
+            .demand
+            .unwrap()
+            .wake_now
+    );
+    std::fs::remove_dir_all(source).unwrap();
+    std::fs::remove_dir_all(destination).unwrap();
 }
 
 #[tokio::test]

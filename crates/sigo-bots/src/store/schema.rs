@@ -442,6 +442,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "outside_task_proposals",
         sql: include_str!("outside_task_proposals.sql"),
     },
+    Migration {
+        version: 21,
+        name: "owner_model_retry",
+        sql: include_str!("model_retry.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

@@ -464,11 +464,19 @@ impl BotsServiceState {
 
     pub(crate) async fn delete(&self, bot_id: &BotId) -> Result<(), AttemptsError> {
         let deleted = match &self.local_tasks {
-            Ok(work) => work.delete_bot(bot_id).await?,
-            Err(_) => self.core.bot_store.delete_bot(bot_id).await?,
+            Ok(work) => work.delete_bot(bot_id, self.migration.clone()).await?,
+            Err(_) => {
+                self.core
+                    .bot_store
+                    .delete_with_extensions(bot_id, self.migration.clone())
+                    .await?
+            }
         };
         if !deleted {
             return Err(AttemptsError::Task(BotError::NotFound.into_domain_error()));
+        }
+        if let Some(port) = &self.migration {
+            port.committed();
         }
         let _ = self.core.files.delete_bot_files(bot_id).await;
         if let Some(skills) = self.skills.as_ref() {

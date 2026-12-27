@@ -54,6 +54,20 @@ pub(crate) struct Update {
     pub message: Option<Value>,
 }
 
+fn transport(error: &reqwest::Error) -> Error {
+    // Never retain the request URL or the response body.
+    let cause = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connection"
+    } else if error.is_body() {
+        "body"
+    } else {
+        "request"
+    };
+    Error::Transport(cause)
+}
+
 impl Telegram {
     pub fn new() -> Result<Self> {
         let http = reqwest::Client::builder()
@@ -73,7 +87,7 @@ impl Telegram {
                 .with_no_client_auth(),
             )
             .build()
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|error| transport(&error))?;
         Ok(Self {
             http,
             origin: "https://api.telegram.org".to_owned(),
@@ -103,16 +117,16 @@ impl Telegram {
             .json(&body)
             .send()
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|error| transport(&error))?;
         let status = response.status().as_u16();
         match status {
             200 | 429 => {}
             401 | 404 => return Err(Error::Rejected),
             409 => return Err(Error::Conflict),
-            _ => return Err(Error::Unavailable),
+            _ => return Err(Error::Http(status)),
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unavailable)? {
+        while let Some(chunk) = response.chunk().await.map_err(|error| transport(&error))? {
             if bytes.len().saturating_add(chunk.len()) > 8 * 1024 * 1024 {
                 return Err(Error::Unavailable);
             }
@@ -231,6 +245,11 @@ impl Telegram {
                 .ok_or(Error::Storage)?
                 .insert("offset".to_owned(), json!(offset));
         }
-        self.call(token, "getUpdates", body).await
+        let updates: Vec<Value> = self.call(token, "getUpdates", body).await?;
+        Ok(updates
+            .into_iter()
+            .filter_map(|raw| serde_json::from_value::<Update>(raw).ok())
+            .filter(|update| update.update_id > 0 && update.update_id < i64::MAX)
+            .collect())
     }
 }

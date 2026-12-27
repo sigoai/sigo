@@ -199,6 +199,8 @@ pub trait MigrationPort: Send + Sync {
     fn export(&self, conn: &Connection, bot: &BotId) -> Result<Option<Value>, StoreError>;
     fn import(&self, conn: &Connection, bot: &BotId, data: Option<Value>)
     -> Result<(), StoreError>;
+    fn remove(&self, conn: &Connection, bot: &BotId) -> Result<(), StoreError>;
+    fn committed(&self);
 }
 
 /// Immutable dependencies and configuration for the Bots domain aggregate.

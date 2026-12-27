@@ -801,6 +801,9 @@ pub(super) async fn import_bot_migration(
         })
         .await?;
 
+    if let Some(port) = &bots.migration {
+        port.committed();
+    }
     bots.turns.auto_assign_ready_coding_plan(&bot_id).await;
     bots.core.emit_bots_updated().await;
     if let Some(routines) = bots.routines.as_ref() {

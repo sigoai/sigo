@@ -265,13 +265,13 @@ impl OwnerMessages {
         }
     }
 
-    /// A missed finish notification can be recovered from the committed transcript. The outer
-    /// option means the turn has settled. The inner one is the text, if it produced any.
+    /// A settled turn with no assistant message has an empty reply. Only pending turns
+    /// return None, so the caller can retire a delivery without sending an empty message.
     pub async fn settled_reply(
         &self,
         bot: &BotId,
         turn: &TurnId,
-    ) -> Result<Option<Option<String>>, DomainError> {
+    ) -> Result<Option<String>, DomainError> {
         let (bot, turn) = (bot.clone(), turn.clone());
         self.0
             .turn_store()
@@ -280,7 +280,7 @@ impl OwnerMessages {
                 use rusqlite::OptionalExtension;
                 Ok(db
                     .query_row(
-                        "SELECT json_extract(i.payload_json, '$.parts[0].text')
+                        "SELECT COALESCE(json_extract(i.payload_json, '$.parts[0].text'), '')
                    FROM bot_turns t LEFT JOIN bot_conversation_items i
                      ON i.turn_id = t.id AND i.kind = 'assistant_message'
                   WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id = t.bot_id

@@ -85,12 +85,15 @@ pub trait Host: Send + Sync {
         &'a self,
         bot: &'a BotId,
         turn: &'a TurnId,
-    ) -> BoxFuture<'a, std::result::Result<Option<Option<String>>, DomainError>>;
+    ) -> BoxFuture<'a, std::result::Result<Option<String>, DomainError>>;
 }
 
 #[derive(Debug)]
 pub enum Error {
     Storage,
+    Bot(ErrorKind),
+    Transport(&'static str),
+    Http(u16),
     Unavailable,
     RateLimited(Duration),
     Rejected,
@@ -103,8 +106,12 @@ pub enum Error {
 type Result<T> = std::result::Result<T, Error>;
 
 impl From<sigo_store::StoreError> for Error {
-    fn from(_: sigo_store::StoreError) -> Self {
-        Self::Storage
+    fn from(error: sigo_store::StoreError) -> Self {
+        if error.is_sqlite_busy() {
+            Self::Unavailable
+        } else {
+            Self::Storage
+        }
     }
 }
 
@@ -115,6 +122,23 @@ impl From<Error> for DomainError {
                 ErrorKind::Internal,
                 "Check the computer's chat account storage.",
             ),
+            Error::Bot(kind) => (kind, "Check the Bot on this computer."),
+            Error::Transport(cause) => {
+                return Self::new(
+                    ErrorKind::Unavailable,
+                    "",
+                    "Telegram is unavailable. Try again.",
+                )
+                .with_detail("transport", cause);
+            }
+            Error::Http(status) => {
+                return Self::new(
+                    ErrorKind::Unavailable,
+                    "",
+                    "Telegram is unavailable. Try again.",
+                )
+                .with_detail("http_status", status.to_string());
+            }
             Error::Unavailable | Error::RateLimited(_) => (
                 ErrorKind::Unavailable,
                 "Telegram is unavailable. Try again.",
@@ -146,6 +170,7 @@ impl From<Error> for DomainError {
 
 pub struct Lifecycle {
     pub notices: watch::Receiver<Vec<DecisionNotice>>,
+    pub accounts_changed: watch::Receiver<()>,
     pub tracker: TaskTracker,
     pub stop: CancellationToken,
 }
@@ -161,6 +186,7 @@ struct Context {
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
     notices: watch::Receiver<Vec<DecisionNotice>>,
+    accounts_changed: watch::Receiver<()>,
     tracker: TaskTracker,
     stop: CancellationToken,
 }
@@ -188,6 +214,7 @@ impl ChatApps {
             clock,
             host,
             notices: lifecycle.notices,
+            accounts_changed: lifecycle.accounts_changed,
             tracker: lifecycle.tracker,
             stop: lifecycle.stop,
         });
@@ -224,7 +251,8 @@ impl ChatApps {
         Ok(account)
     }
 
-    async fn use_here(&self, id: String) -> Result<()> {
+    async fn use_here(&self, id: uuid::Uuid) -> Result<()> {
+        let id = id.to_string();
         let mut workers = self.workers.lock().await;
         let connection = self.context.store.webhook(id.clone()).await?;
         if !self.context.host.bot_exists(&connection.bot).await {
@@ -249,7 +277,8 @@ impl ChatApps {
         Ok(())
     }
 
-    async fn link(&self, id: String) -> Result<PairingLink> {
+    async fn link(&self, id: uuid::Uuid) -> Result<PairingLink> {
+        let id = id.to_string();
         let mut workers = self.workers.lock().await;
         let (link, connection) = self
             .context
@@ -262,7 +291,8 @@ impl ChatApps {
         Ok(link)
     }
 
-    async fn remove(&self, id: String) -> Result<()> {
+    async fn remove(&self, id: uuid::Uuid) -> Result<()> {
+        let id = id.to_string();
         let mut workers = self.workers.lock().await;
         Self::stop_worker(&mut workers, &id).await?;
         self.context.store.remove(id).await?;
@@ -293,6 +323,8 @@ impl Context {
         let sender = self.deliver(&connection, &wake);
         let polls = self.poll(&connection, &wake);
         let result = tokio::select! {
+            biased;
+            result = self.watch_account(&connection) => result,
             result = sender => result,
             result = polls => result,
         };
@@ -300,6 +332,30 @@ impl Context {
             let _ = self.set_state(&connection, "rejected").await;
         }
         self.host.changed();
+    }
+
+    async fn watch_account(&self, connection: &Connection) -> Result<()> {
+        let mut changed = self.accounts_changed.clone();
+        loop {
+            let deadline = self.store.current(connection).await?;
+            tokio::select! {
+                result = changed.changed() => if result.is_err() { return Ok(()); },
+                () = self.wait_for_expiry(deadline) => {
+                    if self.store.expire_pairing(connection, self.clock.now().0).await? {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    async fn wait_for_expiry(&self, deadline: Option<i64>) {
+        let Some(deadline) = deadline else {
+            return std::future::pending().await;
+        };
+        while self.clock.now().0 < deadline {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
     }
 
     async fn clear_webhook(&self, connection: &Connection) -> Result<()> {
@@ -310,7 +366,7 @@ impl Context {
     }
 
     async fn set_state(&self, connection: &Connection, state: &'static str) -> Result<()> {
-        self.store.state(connection.id.clone(), state).await?;
+        self.store.state(connection, state).await?;
         self.host.changed();
         Ok(())
     }
@@ -348,14 +404,6 @@ impl Context {
                 self.set_state(connection, next_state).await?;
                 state = next_state;
             }
-            if (offset.is_none() || !delay.is_zero())
-                && self
-                    .store
-                    .expired(connection.id.clone(), self.clock.now().0)
-                    .await?
-            {
-                return Ok(());
-            }
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
                 retry = (retry * 2).min(Duration::from_secs(60));
@@ -369,11 +417,13 @@ impl Context {
         offset: Option<i64>,
         wake: &Notify,
     ) -> Result<Option<i64>> {
+        self.store.current(connection).await?;
         let updates = self.telegram.poll(&connection.token, offset).await?;
         // Only this batch's last update determines the next acknowledgement. A week
         // without updates can reset Telegram's sequence, so no high-water mark is stored.
         let next = updates.last().and_then(|u| u.update_id.checked_add(1));
         for update in updates {
+            self.store.current(connection).await?;
             let now = self.clock.now().0;
             let Some(message) = update
                 .message
@@ -394,26 +444,11 @@ impl Context {
                 continue;
             };
             if message.sender != owner {
-                if self
-                    .store
-                    .allow_notice(connection.id.clone(), message.sender, now)
-                    .await?
-                {
-                    let _ = self
-                        .telegram
-                        .send(
-                            &connection.token,
-                            messages::Outbound {
-                                recipient: message.sender,
-                                text: "This Bot is private.",
-                                entities: &[],
-                            },
-                        )
-                        .await;
-                }
+                self.private_notice(connection, message.sender, now, "This Bot is private.")
+                    .await?;
                 continue;
             }
-            if message.text.starts_with("/start ")
+            if message.pairing_hash().is_some()
                 || self
                     .store
                     .seen(connection.id.clone(), update.update_id)
@@ -432,11 +467,35 @@ impl Context {
             let operation = format!("telegram:{}:{}", connection.id, update.update_id)
                 .parse()
                 .map_err(|_| Error::Storage)?;
-            let turn = self
+            let turn = match self
                 .host
                 .send(&connection.bot, operation, &message.text, message.forwarded)
                 .await
-                .map_err(|_| Error::Unavailable)?;
+            {
+                Ok(turn) => turn,
+                Err(error) if error.code == sigo_types::error::codes::BOT_PAUSED => {
+                    self.store
+                        .handled(connection.id.clone(), update.update_id)
+                        .await?;
+                    self.private_notice(connection, owner, now, "This Bot is paused.")
+                        .await?;
+                    continue;
+                }
+                Err(error) if error.code == sigo_types::error::codes::MODEL_NOT_READY => {
+                    self.store
+                        .handled(connection.id.clone(), update.update_id)
+                        .await?;
+                    self.private_notice(
+                        connection,
+                        owner,
+                        now,
+                        "This Bot needs a model. Check Models in Sigo and send your message again.",
+                    )
+                    .await?;
+                    continue;
+                }
+                Err(error) => return Err(Error::Bot(error.kind)),
+            };
             #[cfg(feature = "test-support")]
             self.telegram
                 .checkpoints
@@ -449,6 +508,49 @@ impl Context {
         }
         Ok(next)
     }
+    async fn send(&self, connection: &Connection, message: messages::Outbound<'_>) -> Result<i64> {
+        let mut send_after = connection.send_after.lock().await;
+        loop {
+            tokio::time::sleep_until(*send_after).await;
+            self.store.current(connection).await?;
+            match self.telegram.send(&connection.token, message).await {
+                Err(Error::RateLimited(delay)) => *send_after = tokio::time::Instant::now() + delay,
+                result => return result,
+            }
+        }
+    }
+
+    async fn private_notice(
+        &self,
+        connection: &Connection,
+        recipient: i64,
+        now: i64,
+        text: &str,
+    ) -> Result<()> {
+        if !self
+            .store
+            .allow_notice(connection.id.clone(), recipient, now)
+            .await?
+        {
+            return Ok(());
+        }
+        match self
+            .send(
+                connection,
+                messages::Outbound {
+                    recipient,
+                    text,
+                    entities: &[],
+                },
+            )
+            .await
+        {
+            Err(error @ (Error::Rejected | Error::Missing)) => Err(error),
+            // A private refusal is best effort, with one reservation per hour.
+            _ => Ok(()),
+        }
+    }
+
     async fn deliver(&self, connection: &Connection, wake: &Notify) -> Result<()> {
         let mut next_typing = tokio::time::Instant::now();
         let mut notices = self.notices.clone();
@@ -469,7 +571,6 @@ impl Context {
                     check_notices = true;
                     let delay = match error {
                         Error::Rejected => return Err(Error::Rejected),
-                        Error::RateLimited(delay) => delay,
                         _ => Duration::from_millis(500),
                     };
                     tokio::time::sleep(delay).await;
@@ -489,7 +590,6 @@ impl Context {
                         }
                     }
                 }
-                Err(Error::RateLimited(delay)) => tokio::time::sleep(delay).await,
                 Err(Error::Rejected) => return Err(Error::Rejected),
                 Ok(true) | Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
             }
@@ -519,7 +619,7 @@ impl Context {
                         waiting = true;
                         continue;
                     };
-                    reply.unwrap_or_default()
+                    reply
                 };
                 let parts = format::render(&text);
                 #[cfg(feature = "test-support")]
@@ -540,16 +640,15 @@ impl Context {
                 .await?
                 .ok_or(Error::Missing)?;
             for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
-                self.telegram
-                    .send(
-                        &connection.token,
-                        messages::Outbound {
-                            recipient,
-                            text: &part.text,
-                            entities: &part.entities,
-                        },
-                    )
-                    .await?;
+                self.send(
+                    connection,
+                    messages::Outbound {
+                        recipient,
+                        text: &part.text,
+                        entities: &part.entities,
+                    },
+                )
+                .await?;
                 #[cfg(feature = "test-support")]
                 self.telegram.checkpoints.pause(Boundary::Sent(index)).await;
                 self.store
@@ -573,6 +672,7 @@ impl Context {
                 .owner(connection.id.clone())
                 .await?
                 .ok_or(Error::Missing)?;
+            self.store.current(connection).await?;
             *next_typing = tokio::time::Instant::now() + Duration::from_secs(4);
             // A failed indicator must never hold up a completed reply.
             if let Ok(Err(Error::RateLimited(delay))) = tokio::time::timeout(

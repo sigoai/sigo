@@ -31,6 +31,22 @@ pub(crate) struct Connection {
     pub id: String,
     pub bot: BotId,
     pub token: SecretString,
+    pub telegram_id: i64,
+    sealed: String,
+    pub send_after: tokio::sync::Mutex<tokio::time::Instant>,
+}
+
+impl Connection {
+    fn new(id: String, bot: BotId, token: SecretString, telegram_id: i64, sealed: String) -> Self {
+        Self {
+            id,
+            bot,
+            token,
+            telegram_id,
+            sealed,
+            send_after: tokio::sync::Mutex::new(tokio::time::Instant::now()),
+        }
+    }
 }
 
 impl Store {
@@ -55,17 +71,34 @@ impl Store {
 
     pub(crate) async fn connections(&self, now: i64) -> Result<Vec<Connection>> {
         let rows = self.sqlite.read_async(move |db| {
-            let mut query = db.prepare("SELECT id, bot_id, token_envelope FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
-            Ok(query.query_map([now], |row| Ok((row.get::<_, String>(0)?, sigo_store::row_id(row, 1)?, row.get::<_, String>(2)?)))?
+            let mut query = db.prepare("SELECT id, bot_id, token_envelope, telegram_id FROM chatapp_accounts WHERE token_envelope IS NOT NULL AND connection_state NOT IN ('rejected', 'webhook') AND (owner_id IS NOT NULL OR pairing_expires_ms > ?1)")?;
+            Ok(query.query_map([now], |row| Ok((row.get::<_, String>(0)?, sigo_store::row_id(row, 1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
         }).await?;
         rows.into_iter()
-            .map(|(id, bot, sealed)| {
+            .map(|(id, bot, sealed, telegram_id)| {
                 let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
                     .map_err(|_| Error::Storage)?;
-                Ok(Connection { id, bot, token })
+                Ok(Connection::new(id, bot, token, telegram_id, sealed))
             })
             .collect()
+    }
+
+    pub(crate) async fn current(&self, connection: &Connection) -> Result<Option<i64>> {
+        let id = connection.id.clone();
+        let bot = connection.bot.clone();
+        let sealed = connection.sealed.clone();
+        let telegram_id = connection.telegram_id;
+        self.sqlite
+            .read_async(move |db| {
+                Ok(db.query_row(
+                "SELECT pairing_expires_ms FROM chatapp_accounts WHERE id = ?1 AND bot_id = ?2
+                   AND token_envelope = ?3 AND telegram_id = ?4",
+                params![id, bot.as_str(), sealed, telegram_id], |row| row.get(0),
+            ).optional()?)
+            })
+            .await?
+            .ok_or(Error::Missing)
     }
 
     pub(crate) async fn list(&self, bot: BotId) -> Result<Vec<Account>> {
@@ -102,6 +135,7 @@ impl Store {
             envelope::seal_envelope(token.expose_secret(), &self.key, &self.aad(&id, &bot))
                 .map_err(|_| Error::Storage)?;
         let row_id = id.clone();
+        let row_sealed = sealed.clone();
         let row_bot = bot.clone();
         let (paired, name, username) = self.sqlite.write_async(move |db| Ok(db.query_row(
             "INSERT INTO chatapp_accounts (id, bot_id, telegram_id, name, username, token_envelope)
@@ -110,7 +144,7 @@ impl Store {
                  username = excluded.username, connection_state = 'connecting', pairing_hash = NULL, pairing_expires_ms = NULL
              WHERE id = excluded.id AND bot_id = excluded.bot_id AND telegram_id = excluded.telegram_id
              RETURNING owner_id IS NOT NULL, name, username",
-            params![row_id, row_bot.as_str(), identity.id, identity.first_name, identity.username, sealed],
+            params![row_id, row_bot.as_str(), identity.id, identity.first_name, identity.username, row_sealed],
             |row| Ok((row.get::<_, bool>(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?)).await?.ok_or(Error::Duplicate)?;
         let status = if paired {
@@ -127,21 +161,21 @@ impl Store {
                 paired,
                 status,
             },
-            Connection { id, bot, token },
+            Connection::new(id, bot, token, identity.id, sealed),
         ))
     }
 
     pub(crate) async fn webhook(&self, id: String) -> Result<Connection> {
         let account = id.clone();
-        let (bot, sealed): (BotId, String) = self
+        let (bot, sealed, telegram_id): (BotId, String, i64) = self
             .sqlite
             .read_async(move |db| {
                 Ok(db
                     .query_row(
-                        "SELECT bot_id, token_envelope FROM chatapp_accounts
+                        "SELECT bot_id, token_envelope, telegram_id FROM chatapp_accounts
              WHERE id = ?1 AND connection_state = 'webhook' AND token_envelope IS NOT NULL",
                         [account],
-                        |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?)),
+                        |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?, row.get(2)?)),
                     )
                     .optional()?)
             })
@@ -149,13 +183,15 @@ impl Store {
             .ok_or(Error::Missing)?;
         let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
             .map_err(|_| Error::Storage)?;
-        Ok(Connection { id, bot, token })
+        Ok(Connection::new(id, bot, token, telegram_id, sealed))
     }
 
-    pub(crate) async fn state(&self, id: String, state: &'static str) -> Result<()> {
+    pub(crate) async fn state(&self, connection: &Connection, state: &'static str) -> Result<()> {
+        let id = connection.id.clone();
+        let sealed = connection.sealed.clone();
         self.sqlite.write_async(move |db| Ok(db.execute(
-            "UPDATE chatapp_accounts SET connection_state = ?2 WHERE id = ?1 AND token_envelope IS NOT NULL",
-            params![id, state]
+            "UPDATE chatapp_accounts SET connection_state = ?2 WHERE id = ?1 AND token_envelope = ?3",
+            params![id, state, sealed]
         )?)).await?;
         Ok(())
     }
@@ -169,9 +205,9 @@ impl Store {
         let hash = Sha256::digest(value.as_bytes()).to_vec();
         let expires_at_ms = now.saturating_add(600_000);
         let account = id.clone();
-        let (username, bot, sealed): (String, BotId, String) = self.sqlite.write_async(move |db| Ok(db.query_row(
-            "UPDATE chatapp_accounts SET pairing_hash = ?1, pairing_expires_ms = ?2 WHERE id = ?3 AND owner_id IS NULL AND token_envelope IS NOT NULL AND connection_state != 'rejected' RETURNING username, bot_id, token_envelope",
-            params![hash, expires_at_ms, account], |row| Ok((row.get(0)?, sigo_store::row_id(row,1)?, row.get(2)?)),
+        let (username, bot, sealed, telegram_id): (String, BotId, String, i64) = self.sqlite.write_async(move |db| Ok(db.query_row(
+            "UPDATE chatapp_accounts SET pairing_hash = ?1, pairing_expires_ms = ?2 WHERE id = ?3 AND owner_id IS NULL AND token_envelope IS NOT NULL AND connection_state != 'rejected' RETURNING username, bot_id, token_envelope, telegram_id",
+            params![hash, expires_at_ms, account], |row| Ok((row.get(0)?, sigo_store::row_id(row,1)?, row.get(2)?, row.get(3)?)),
         ).optional()?)).await?.ok_or(Error::Missing)?;
         let token = envelope::open_envelope(&sealed, &self.key, &self.aad(&id, &bot))
             .map_err(|_| Error::Storage)?;
@@ -180,7 +216,7 @@ impl Store {
                 url: format!("https://t.me/{username}?start={value}"),
                 expires_at_ms,
             },
-            Connection { id, bot, token },
+            Connection::new(id, bot, token, telegram_id, sealed),
         ))
     }
 
@@ -209,9 +245,22 @@ impl Store {
 
     pub(crate) async fn seen(&self, id: String, update: i64) -> Result<bool> {
         Ok(self.sqlite.read_async(move |db| Ok(db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM chatapp_updates WHERE account_id = ?1 AND update_id = ?2)",
+            "SELECT EXISTS (SELECT 1 FROM chatapp_updates WHERE account_id = ?1 AND update_id = ?2)
+                 OR EXISTS (SELECT 1 FROM chatapp_notice_replies WHERE account_id = ?1 AND update_id = ?2)",
             params![id, update], |row| row.get(0)
         )?)).await?)
+    }
+
+    pub(crate) async fn handled(&self, id: String, update: i64) -> Result<()> {
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "INSERT INTO chatapp_notice_replies (account_id, update_id) VALUES (?1, ?2)",
+                    params![id, update],
+                )?)
+            })
+            .await?;
+        Ok(())
     }
 
     pub(crate) async fn accepted(&self, id: String, update: i64, turn: TurnId) -> Result<()> {
@@ -313,6 +362,21 @@ impl Store {
             "SELECT token_envelope IS NULL OR (owner_id IS NULL AND (pairing_expires_ms IS NULL OR pairing_expires_ms <= ?2)) FROM chatapp_accounts WHERE id = ?1",
             params![id, now], |row| row.get(0)
         )?)).await?)
+    }
+
+    pub(crate) async fn expire_pairing(&self, connection: &Connection, now: i64) -> Result<bool> {
+        let id = connection.id.clone();
+        let sealed = connection.sealed.clone();
+        Ok(self
+            .sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_accounts SET pairing_hash = NULL, pairing_expires_ms = NULL
+             WHERE id = ?1 AND token_envelope = ?2 AND pairing_expires_ms <= ?3",
+                    params![id, sealed, now],
+                )? == 1)
+            })
+            .await?)
     }
 
     pub(crate) async fn owner(&self, id: String) -> Result<Option<i64>> {

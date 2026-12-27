@@ -97,7 +97,8 @@ impl TurnStore {
     /// this method only loads each conversation's durable state and applies the resulting atomic effects
     /// in one SQLite transaction:
     /// 1. Expires overdue `pending` DecisionCards (and fails their parked turns).
-    /// 2. Interrupts active owner turns and requeues active Outside turns, marks every
+    /// 2. Requeues active Outside turns and eligible owner HTTP turns with chat input once.
+    ///    Interrupts other active owner turns, marks every
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
     ///    `Error` DecisionCard for interrupted owner messages naming any uncertain external actions.
     /// 3. Stops work left behind in ended Outside conversations.

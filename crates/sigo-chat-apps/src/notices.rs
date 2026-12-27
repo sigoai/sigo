@@ -34,9 +34,10 @@ impl Context {
         update: i64,
         message: &crate::messages::Inbound,
     ) -> Result<bool> {
-        let Some(quoted) = message.reply_to else {
+        let Some(quote) = &message.reply_to else {
             return Ok(false);
         };
+        let quoted = quote.message_id;
         let account = connection.id.clone();
         let owner = message.sender;
         let target = self
@@ -45,62 +46,61 @@ impl Context {
             .read_async(move |db| {
                 Ok(db
                     .query_row(
-                        "SELECT source, card_id, version, EXISTS (
-                    SELECT 1 FROM chatapp_notice_replies WHERE account_id = ?1 AND update_id = ?4
-                ) FROM chatapp_decision_notices
+                        "SELECT source, card_id, version FROM chatapp_decision_notices
                 WHERE account_id = ?1 AND owner_id = ?2 AND message_id = ?3",
-                        params![account, owner, quoted, update],
+                        params![account, owner, quoted],
                         |row| {
                             Ok((
                                 row.get::<_, String>(0)?,
                                 sigo_store::row_id::<DecisionCardId>(row, 1)?,
                                 row.get::<_, u32>(2)?,
-                                row.get::<_, bool>(3)?,
                             ))
                         },
                     )
                     .optional()?)
             })
             .await?;
-        let Some((source, card, version, seen)) = target else {
-            return Ok(false);
+        let verified = quote.authored_by(connection.telegram_id);
+        // Telegram can deliver a notice before its message ID is committed. An older copy
+        // must never become a command, and its text alone cannot authorize an answer.
+        if target.is_none() {
+            let possible_notice = quote.text.as_deref().is_none_or(|text| {
+                ["Question: ", "Guardrail: ", "Review: ", "Error: "]
+                    .iter()
+                    .any(|prefix| text.starts_with(prefix))
+            });
+            if !verified || !possible_notice {
+                return Ok(false);
+            }
+        }
+        let answered = if let Some((source, card, version)) = &target {
+            verified
+                && source == NoticeSource::Decision.key()
+                && !message.forwarded
+                && self
+                    .host
+                    .answer(&connection.bot, card, *version, &message.text)
+                    .await?
+        } else {
+            false
         };
-        if seen {
-            return Ok(true);
-        }
-        let answered = source == NoticeSource::Decision.key()
-            && !message.forwarded
-            && self
-                .host
-                .answer(&connection.bot, &card, version, &message.text)
-                .await?;
-        if !answered {
-            let text = self
-                .host
-                .decision_link(&connection.bot, &card)
-                .await
-                .unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
-            self.telegram
-                .send(
-                    &connection.token,
-                    Outbound {
-                        recipient: owner,
-                        text: &text,
-                        entities: &[],
-                    },
-                )
-                .await?;
-        }
-        let account = connection.id.clone();
-        self.store
-            .sqlite
-            .write_async(move |db| {
-                Ok(db.execute(
-                    "INSERT INTO chatapp_notice_replies (account_id, update_id) VALUES (?1, ?2)",
-                    params![account, update],
-                )?)
-            })
+        if !answered && verified {
+            let link = match target {
+                Some((_, card, _)) => self.host.decision_link(&connection.bot, &card).await,
+                None => None,
+            };
+            let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
+            self.send(
+                connection,
+                Outbound {
+                    recipient: owner,
+                    text: &text,
+                    entities: &[],
+                },
+            )
             .await?;
+        }
+        self.store.handled(connection.id.clone(), update).await?;
         Ok(true)
     }
 
@@ -139,9 +139,8 @@ impl Context {
                 continue;
             }
             let message_id = self
-                .telegram
                 .send(
-                    &connection.token,
+                    connection,
                     Outbound {
                         recipient: owner,
                         text: &text,
@@ -149,6 +148,11 @@ impl Context {
                     },
                 )
                 .await?;
+            #[cfg(feature = "test-support")]
+            self.telegram
+                .checkpoints
+                .pause(crate::Boundary::NoticeSent)
+                .await;
             let account = connection.id.clone();
             self.store.sqlite.write_async(move |db| {
                 Ok(db.execute(

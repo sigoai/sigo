@@ -10,6 +10,7 @@ use tokio::sync::{Mutex, Notify, oneshot};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Boundary {
     BotCommitted,
+    NoticeSent,
     BeforeEnqueue,
     Enqueued,
     Sent(usize),
@@ -50,6 +51,7 @@ struct State {
     sent: Vec<Value>,
     typing: Vec<Value>,
     fail_sends: bool,
+    stalled: bool,
     rotated: bool,
     conflict: Conflict,
     polls: Vec<tokio::time::Instant>,
@@ -151,6 +153,10 @@ impl FakeTelegram {
         self.api.arrived.notify_waiters();
     }
 
+    pub async fn stall_poll(&self) {
+        self.api.state.lock().await.stalled = true;
+    }
+
     pub async fn fail_sends(&self, fail: bool) {
         self.api.state.lock().await.fail_sends = fail;
     }
@@ -220,6 +226,11 @@ impl Api {
                 let arrived = self.arrived.notified();
                 let mut state = self.state.lock().await;
                 state.polls.push(tokio::time::Instant::now());
+                if state.stalled {
+                    drop(state);
+                    std::future::pending::<()>().await;
+                    return;
+                }
                 if state.conflict != Conflict::None {
                     let body = json!({"ok": false, "error_code": 409, "description": "Conflict"})
                         .to_string();
@@ -234,7 +245,7 @@ impl Api {
                 if let Some(offset) = input["offset"].as_i64() {
                     state
                         .updates
-                        .retain(|u| u["update_id"].as_i64().unwrap() >= offset);
+                        .retain(|u| u["update_id"].as_i64().is_some_and(|id| id >= offset));
                 }
                 if state.updates.is_empty() {
                     drop(state);
