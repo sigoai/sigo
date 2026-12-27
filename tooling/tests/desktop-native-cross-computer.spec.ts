@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { multiChunkPng } from "./clipboard-image-fixture.ts";
 import { readProbe } from "./core-fixture.ts";
@@ -406,8 +407,27 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     const localRow = `sidebar-row-space:${environmentId}:${here.coreId}:sp-alpha`;
 
     const computerRow = `computer:${remoteEnvId}`;
-    await openMenuFrom(client, `sidebar-row-${computerRow}`, "right");
-    await chooseMenuItem(client, "New Space");
+    const visible = async () =>
+      z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
+    const filterBy = async (name: string) => {
+      const names = await openMenuFrom(client, "sidebar-computer-filter");
+      const chosen = names.find((row) => row.startsWith(name));
+      expect(chosen, names.join(", ")).toBeDefined();
+      await chooseMenuItem(client, chosen!);
+      return names;
+    };
+
+    // The sidebar starts with this computer. Another one takes its place, and nothing in front moves.
+    await expectViewVisible(client, "sidebar-computer-filter");
+    await expectViewVisible(client, localRow);
+    expect(await visible()).not.toContain(`sidebar-row-${computerRow}`);
+    await filterBy("vps-tokyo");
+    await expectViewVisible(client, `sidebar-row-${computerRow}`);
+    await expect.poll(visible).not.toContain(localRow);
+    expect(await front()).toEqual(here);
+
+    // A new Space goes to the computer that is listed, as with Cmd+N.
+    await client.layoutDispatchIntent({ type: "createSpace" });
     await expect.poll(() => spaceIds(fixture!.remote.socket), { timeout: 20_000 }).toHaveLength(2);
     const created = (await spaceIds(fixture.remote.socket)).find((id) => id !== "sp-beta")!;
     await expect.poll(async () => (await front()).activeSpaceId).toBe(created);
@@ -415,8 +435,26 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     expect(there.coreId).not.toBe(here.coreId);
     expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
 
-    // Both computers keep their Spaces in the sidebar, and a click goes to either one.
+    // The filter follows the Space someone goes to.
     const remoteRow = `sidebar-row-space:${remoteEnvId}:${there.coreId}:sp-beta`;
+    const selectSpace = (environment: string, coreId: string, spaceId: string) =>
+      client.layoutDispatchIntent({
+        type: "selectSpace",
+        target: { environmentId: environment, coreId },
+        spaceId,
+      });
+    await selectSpace(environmentId, here.coreId, "sp-alpha");
+    await expectViewVisible(client, localRow);
+    await expect.poll(visible).not.toContain(remoteRow);
+    await selectSpace(remoteEnvId, there.coreId, created);
+    await expectViewVisible(client, remoteRow);
+    await expect.poll(visible).not.toContain(localRow);
+
+    // With all of them, both computers keep their Spaces in the sidebar, and a click goes to either.
+    // The agent of this computer waits, which the menu says while it is not listed.
+    await client.windowScreenshot({ path: test.info().outputPath("filtered.png") });
+    expect(await filterBy("All computers")).toContain("This computer (1 needs you)");
+    await client.windowScreenshot({ path: test.info().outputPath("all.png") });
     await clickView(client, `sidebar-row-computer:${environmentId}`);
     await expectViewVisible(client, localRow);
     await clickView(client, remoteRow);
@@ -425,7 +463,8 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     await expect.poll(front).toEqual(here);
     expect(await spaceIds(fixture.local.socket)).toEqual(["sp-alpha"]);
 
-    // `New Space` left the other computer unfolded, also now that it is not in front.
+    // What someone opened stays open, also when it is not in front.
+    await clickView(client, `sidebar-row-${computerRow}`);
     await expectViewVisible(client, remoteRow);
     // It goes away: its Spaces stay, and opening one says what to do.
     await fixture.stopRemoteDaemon();

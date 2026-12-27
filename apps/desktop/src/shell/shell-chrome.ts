@@ -10,6 +10,7 @@ export const DEFAULT_SIDEBAR_CHROME: SidebarChromeSnapshot = {
   sidebarCollapsed: false,
   filesRailOpen: false,
   computerFolds: [],
+  machineFolds: [],
 };
 
 export interface ShellChromeActions {

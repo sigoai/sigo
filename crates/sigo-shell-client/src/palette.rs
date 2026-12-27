@@ -28,6 +28,9 @@ use crate::slices::{
     PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem,
 };
 
+/// Kind and ID of the row that repeats a search on every Computer.
+const SEARCH_ALL: &str = "search-all";
+
 mod model;
 pub use model::{
     PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,
@@ -427,6 +430,61 @@ mod tests {
         );
         assert_eq!(res.groups[2].rows[0].full_title, "berth");
         assert_eq!(res.hints_right, vec!["esc Close"]);
+    }
+
+    fn in_range_of(environment_id: &str, query: &str, scope: &[PaletteScope]) -> Vec<String> {
+        let request = PaletteQueryRequest {
+            query: String::from(query),
+            scope_stack: scope.to_vec(),
+            range_environment_id: Some(environment_id.parse().unwrap()),
+            commands: sample_commands(),
+            ..Default::default()
+        };
+        query_palette(&sample_index(), &request)
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .map(|row| row.id.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_range_lists_one_computer_and_offers_the_others_last() {
+        let everywhere = query_palette(
+            &sample_index(),
+            &PaletteQueryRequest {
+                query: String::from("a"),
+                ..Default::default()
+            },
+        );
+        let mac: EnvironmentId = "env-mac".parse().unwrap();
+        assert!(
+            everywhere.groups[0]
+                .rows
+                .iter()
+                .any(|row| row.environment_id.as_ref() == Some(&mac)
+                    && row.item_kind != "computer")
+        );
+
+        let ids = in_range_of("env-mini", "a", &[]);
+        assert_eq!(ids.last().map(String::as_str), Some(SEARCH_ALL));
+        assert!(!ids.iter().any(|id| id.contains(":env-mac:")), "{ids:?}");
+        // How a person gets to another Computer.
+        assert!(in_range_of("env-mini", "MacBook", &[]).contains(&"computer:env-mac".into()));
+    }
+
+    #[test]
+    fn a_range_with_no_match_leaves_the_row_that_searches_everywhere() {
+        assert_eq!(in_range_of("env-mini", "zzzz", &[]), [SEARCH_ALL]);
+        // Nothing is searched yet, so there is nothing to repeat.
+        assert!(!in_range_of("env-mini", "", &[]).contains(&SEARCH_ALL.into()));
+    }
+
+    #[test]
+    fn a_scope_searches_every_computer() {
+        let ids = in_range_of("env-mini", "", &[PaletteScope::Spaces]);
+        assert!(ids.iter().any(|id| id.contains(":env-mac:")), "{ids:?}");
+        assert!(!ids.contains(&SEARCH_ALL.into()));
     }
 
     fn empty_root(recent: &[&str], current: &[&str]) -> PaletteQueryResult {

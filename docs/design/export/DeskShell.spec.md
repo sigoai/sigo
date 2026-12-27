@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:51319037e46bbc1c`
+- Source hash: `sha256:bfe5b6ff32bf44a7`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -32,7 +32,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix | "populated" |
 | `inboxUnavailable` | boolean | true / false | false |
-| `machines` | enum | none / online / offline / empty | "none" |
+| `computers` | enum | this / other / all | "this" |
+| `machines` | enum | none / online / opened / offline / empty | "none" |
 | `computerUpdate` | enum | none / computer / app | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
@@ -72,7 +73,8 @@ Manifest records (`docs/design/manifest.json`):
 | bots=unavailable / needsFix, platform=desktop | desktop | partial | 0 |
 | inboxUnavailable=true / false, platform=desktop | desktop | partial | 0 |
 | bots=unavailable / needsFix, platform=web | web | partial | 0 |
-| machines=none / online / offline / empty, platform=desktop | desktop | partial | 0 |
+| computers=this / other / all, platform=desktop | desktop | partial | 0 |
+| machines=none / online / opened / offline / empty, platform=desktop | desktop | partial | 0 |
 | computerUpdate=none / computer / app, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
@@ -146,10 +148,18 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=web, bots=unavailable | light | `DeskShell/platform-web__bots-unavailable.light.png` |
 | platform=web, bots=needsFix | dark | `DeskShell/platform-web__bots-needsFix.dark.png` |
 | platform=web, bots=needsFix | light | `DeskShell/platform-web__bots-needsFix.light.png` |
+| platform=desktop, computers=this | dark | `DeskShell/platform-desktop__computers-this.dark.png` |
+| platform=desktop, computers=this | light | `DeskShell/platform-desktop__computers-this.light.png` |
+| platform=desktop, computers=other | dark | `DeskShell/platform-desktop__computers-other.dark.png` |
+| platform=desktop, computers=other | light | `DeskShell/platform-desktop__computers-other.light.png` |
+| platform=desktop, computers=all | dark | `DeskShell/platform-desktop__computers-all.dark.png` |
+| platform=desktop, computers=all | light | `DeskShell/platform-desktop__computers-all.light.png` |
 | platform=desktop, machines=none | dark | `DeskShell/platform-desktop__machines-none.dark.png` |
 | platform=desktop, machines=none | light | `DeskShell/platform-desktop__machines-none.light.png` |
 | platform=desktop, machines=online | dark | `DeskShell/platform-desktop__machines-online.dark.png` |
 | platform=desktop, machines=online | light | `DeskShell/platform-desktop__machines-online.light.png` |
+| platform=desktop, machines=opened | dark | `DeskShell/platform-desktop__machines-opened.dark.png` |
+| platform=desktop, machines=opened | light | `DeskShell/platform-desktop__machines-opened.light.png` |
 | platform=desktop, machines=offline | dark | `DeskShell/platform-desktop__machines-offline.dark.png` |
 | platform=desktop, machines=offline | light | `DeskShell/platform-desktop__machines-offline.light.png` |
 | platform=desktop, machines=empty | dark | `DeskShell/platform-desktop__machines-empty.dark.png` |
@@ -245,6 +255,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “{{g.title}}”
                 - “{{g.total}}”
                 - if `{{g.note}}` “{{g.note}}”
+              - if `{{g.filter}}`
+                - button aria-label=“{{g.filter}}” type=“button” title=“{{g.filter}}”
+                  - svg
+                  - if `{{g.filterDot}}`
+                    - span role=“img” aria-label=“{{g.filterDot}}”
               - if `{{g.addLabel}}`
                 - a aria-label=“{{g.addLabel}}” title=“{{g.addLabel}}”
                   - svg
@@ -593,6 +608,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spaces”
 - “The folders you work in.”
 - “New Space or computer”
+- “All computers”
+- “on other computers”
 - “Inbox unavailable”
 - “Agents”
 - “Whoever works in your Spaces.”

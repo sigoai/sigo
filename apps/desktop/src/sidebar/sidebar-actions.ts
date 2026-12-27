@@ -74,6 +74,11 @@ export interface SidebarActions extends LendActions {
   readonly selectPage: (tabId: string) => void;
   /** Opens or folds a Computer, until the person changes it again. */
   readonly setComputerOpen: (environmentId: string, open: boolean) => void;
+  /** Opens or folds a Remote machine, until the person changes it again. */
+  readonly setMachineOpen: (environmentId: string, machineId: string, open: boolean) => void;
+  /** Lists one Computer, until the person goes to a Space of another. */
+  readonly showComputer: (environmentId: string) => void;
+  readonly showAllComputers: () => void;
   readonly hideBot: (botId: string) => void;
   readonly showHiddenBots: () => void;
   /** Rejects with what to do when the Bot is still there. */
@@ -191,6 +196,10 @@ export const nativeSidebarActions: SidebarActions = {
       toastFailure("Could not open this page. Try again."),
     ),
   setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
+  setMachineOpen: (environmentId, machineId, open) =>
+    SigoSidebarChrome.setMachineOpen(environmentId, machineId, open),
+  showComputer: (environmentId) => SigoSidebarChrome.showComputer(environmentId),
+  showAllComputers: () => SigoSidebarChrome.showAllComputers(),
   hideBot: (botId) => SigoSidebarChrome.hideBot(botId),
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   deleteBot: (environmentId, botId) => SigoInbox.deleteBot(environmentId, botId),

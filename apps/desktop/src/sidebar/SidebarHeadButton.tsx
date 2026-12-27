@@ -1,4 +1,6 @@
-import { IconButton, type IconName, Tooltip } from "../ui/index.ts";
+import { View } from "nsh";
+
+import { AttentionDot, IconButton, type IconName, Tooltip } from "../ui/index.ts";
 
 /** The line over a list of the sidebar: its name, then one button. */
 export const SIDEBAR_HEAD = "h-[26px] shrink-0 pl-[9px] pr-1 flex-row items-center";
@@ -8,18 +10,32 @@ export function SidebarHeadButton(props: {
   readonly testID: string;
   readonly icon: IconName;
   readonly label: string;
+  /** What the red dot on the button says; empty without one. */
+  readonly dot?: string;
   readonly onPress: () => void;
 }) {
+  const says = () => [props.label, props.dot].filter(Boolean).join(", ");
   return (
-    <IconButton
-      testID={props.testID}
-      icon={props.icon}
-      size="sm"
-      iconSize="sm"
-      tone="subtle"
-      accessibilityLabel={props.label}
-      tooltip={<Tooltip>{() => props.label}</Tooltip>}
-      onPress={props.onPress}
-    />
+    <View class="relative shrink-0">
+      <IconButton
+        testID={props.testID}
+        icon={props.icon}
+        size="sm"
+        iconSize="sm"
+        tone="subtle"
+        accessibilityLabel={says()}
+        tooltip={<Tooltip>{says}</Tooltip>}
+        onPress={props.onPress}
+      />
+      {() =>
+        props.dot ? (
+          <AttentionDot
+            testID={`${props.testID}-dot`}
+            accessibilityLabel={props.dot}
+            class="absolute top-0.5 right-0.5"
+          />
+        ) : null
+      }
+    </View>
   );
 }

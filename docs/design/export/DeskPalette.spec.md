@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:72999eef67346aca`
+- Source hash: `sha256:1d3564d88acb2b28`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,35 +16,52 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / results / actions / inside / spaces / spaces-switching / pane-name / pane-commands / labels-mixed / labels-similar / labels-empty | "empty" |
+| `view` | enum | empty / results / actions / inside / spaces / spaces-switching / pane-name / pane-commands / labels-mixed / labels-similar / labels-empty / only-elsewhere | "empty" |
+| `range` | enum | this / all | "this" |
 | `explainerResults` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
+| view=empty / results / spaces / spaces-switching / actions / inside / only-elsewhere, range=this / all | desktop | partial | 1 |
 | view=pane-name | desktop | partial | 0 |
 | view=pane-commands | desktop | partial | 0 |
 | view=labels-mixed / labels-similar / labels-empty | desktop | partial | 0 |
-| view=empty / results | web | partial | 2 |
+| view=empty / results | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| view=empty | dark | `DeskPalette/view-empty.dark.png` |
-| view=empty | light | `DeskPalette/view-empty.light.png` |
-| view=results | dark | `DeskPalette/view-results.dark.png` |
-| view=results | light | `DeskPalette/view-results.light.png` |
-| view=spaces | dark | `DeskPalette/view-spaces.dark.png` |
-| view=spaces | light | `DeskPalette/view-spaces.light.png` |
-| view=spaces-switching | dark | `DeskPalette/view-spaces-switching.dark.png` |
-| view=spaces-switching | light | `DeskPalette/view-spaces-switching.light.png` |
-| view=actions | dark | `DeskPalette/view-actions.dark.png` |
-| view=actions | light | `DeskPalette/view-actions.light.png` |
-| view=inside | dark | `DeskPalette/view-inside.dark.png` |
-| view=inside | light | `DeskPalette/view-inside.light.png` |
+| view=empty, range=this | dark | `DeskPalette/view-empty__range-this.dark.png` |
+| view=empty, range=this | light | `DeskPalette/view-empty__range-this.light.png` |
+| view=empty, range=all | dark | `DeskPalette/view-empty__range-all.dark.png` |
+| view=empty, range=all | light | `DeskPalette/view-empty__range-all.light.png` |
+| view=results, range=this | dark | `DeskPalette/view-results__range-this.dark.png` |
+| view=results, range=this | light | `DeskPalette/view-results__range-this.light.png` |
+| view=results, range=all | dark | `DeskPalette/view-results__range-all.dark.png` |
+| view=results, range=all | light | `DeskPalette/view-results__range-all.light.png` |
+| view=spaces, range=this | dark | `DeskPalette/view-spaces__range-this.dark.png` |
+| view=spaces, range=this | light | `DeskPalette/view-spaces__range-this.light.png` |
+| view=spaces, range=all | dark | `DeskPalette/view-spaces__range-all.dark.png` |
+| view=spaces, range=all | light | `DeskPalette/view-spaces__range-all.light.png` |
+| view=spaces-switching, range=this | dark | `DeskPalette/view-spaces-switching__range-this.dark.png` |
+| view=spaces-switching, range=this | light | `DeskPalette/view-spaces-switching__range-this.light.png` |
+| view=spaces-switching, range=all | dark | `DeskPalette/view-spaces-switching__range-all.dark.png` |
+| view=spaces-switching, range=all | light | `DeskPalette/view-spaces-switching__range-all.light.png` |
+| view=actions, range=this | dark | `DeskPalette/view-actions__range-this.dark.png` |
+| view=actions, range=this | light | `DeskPalette/view-actions__range-this.light.png` |
+| view=actions, range=all | dark | `DeskPalette/view-actions__range-all.dark.png` |
+| view=actions, range=all | light | `DeskPalette/view-actions__range-all.light.png` |
+| view=inside, range=this | dark | `DeskPalette/view-inside__range-this.dark.png` |
+| view=inside, range=this | light | `DeskPalette/view-inside__range-this.light.png` |
+| view=inside, range=all | dark | `DeskPalette/view-inside__range-all.dark.png` |
+| view=inside, range=all | light | `DeskPalette/view-inside__range-all.light.png` |
+| view=only-elsewhere, range=this | dark | `DeskPalette/view-only-elsewhere__range-this.dark.png` |
+| view=only-elsewhere, range=this | light | `DeskPalette/view-only-elsewhere__range-this.light.png` |
+| view=only-elsewhere, range=all | dark | `DeskPalette/view-only-elsewhere__range-all.dark.png` |
+| view=only-elsewhere, range=all | light | `DeskPalette/view-only-elsewhere__range-all.light.png` |
 | view=pane-name | dark | `DeskPalette/view-pane-name.dark.png` |
 | view=pane-name | light | `DeskPalette/view-pane-name.light.png` |
 | view=pane-commands | dark | `DeskPalette/view-pane-commands.dark.png` |
@@ -55,6 +72,10 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 | view=labels-similar | light | `DeskPalette/view-labels-similar.light.png` |
 | view=labels-empty | dark | `DeskPalette/view-labels-empty.dark.png` |
 | view=labels-empty | light | `DeskPalette/view-labels-empty.light.png` |
+| view=empty | dark | `DeskPalette/view-empty.dark.png` |
+| view=empty | light | `DeskPalette/view-empty.light.png` |
+| view=results | dark | `DeskPalette/view-results.dark.png` |
+| view=results | light | `DeskPalette/view-results.light.png` |
 
 ## Shared components
 
@@ -76,6 +97,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{chip}}`
     - button aria-label=“Search everything” type=“button” “{{chip}}”
   - input role=“combobox” aria-label=“Search” aria-expanded=“true” type=“text” placeholder=“{{placeholder}}”
+  - if `{{rangeName}}`
+    - button aria-label=“Search in: {{rangeName}}” type=“button”
+      - “{{rangeName}}”
+      - svg
   - div role=“listbox” aria-label=“Results”
     - each `{{groups}}` as `g`
       - if `{{g.label}}` “{{g.label}}”
@@ -120,6 +145,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Search”
 - “Search everything”
+- “Search in: {{rangeName}}”
 - “Results”
 - “Needs you”
 - “Actions for sigo”
@@ -150,6 +176,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4”
 - “Stripe v2”
 - “M8 4a4 4 0 0 1 0 8z”
+- “Other computers”
+- “m21 21-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
+- “Search all computers”
 - “Needs you”
 - “SIGO-13 wrap-up”
 - “Iris”
@@ -209,6 +238,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How a terminal reaches your phone”
 - “Only one device controls the terminal at a time”
 - “CRIT-9 Let support control a refund”
+- “This computer”
+- “All computers”
 - “Spaces”
 - “Search in sigo”
 - “Search actions”
@@ -223,6 +254,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘P Next”
 - “Let go of ⌘ to open”
 - “⏎ Do it”
+- “⏎ Search”
 - “⏎ Open”
 - “⇥ Look inside”
 - “⌘K Actions”

@@ -338,6 +338,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 <DeskSidebar
                   spaces={props.sidebarSpaces}
                   computerFolds={() => chrome().computerFolds}
+                  machineFolds={() => chrome().machineFolds}
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}

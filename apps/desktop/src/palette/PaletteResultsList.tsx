@@ -4,7 +4,9 @@ import { Input } from "nsh/base";
 import { Icon, List } from "../ui/index.ts";
 import { useListSearchKeys } from "./list-search-keys.ts";
 import type { QuickSwitchPhase } from "./palette-model.ts";
+import type { PaletteRange } from "./palette-range.ts";
 import type { PaletteListEntry, PaletteResultRowVm, PaletteScopeChipVm } from "./palette-types.ts";
+import { PaletteRangeButton } from "./PaletteRangeButton.tsx";
 import { PaletteRow } from "./PaletteRow.tsx";
 
 export interface PaletteHeaderProps {
@@ -13,6 +15,9 @@ export interface PaletteHeaderProps {
   readonly placeholder: Accessor<string>;
   /** `false` while Actions is open, which has its own field. The keyboard comes back after it. */
   readonly hasKeyboard: Accessor<boolean>;
+  /** Which computers are searched; `null` when there is nothing to choose. */
+  readonly range: Accessor<PaletteRange | null>;
+  readonly onEverywhere: (everywhere: boolean) => void;
   readonly onPopScope: () => void;
   readonly onQueryChange: (value: string) => void;
   readonly onMoveSelection: (delta: number) => void;
@@ -80,6 +85,8 @@ export function PaletteHeader(props: PaletteHeaderProps) {
           }}
         />
       </View>
+
+      <PaletteRangeButton range={props.range} onEverywhere={props.onEverywhere} />
     </View>
   );
 }

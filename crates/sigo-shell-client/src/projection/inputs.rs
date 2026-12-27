@@ -1,9 +1,10 @@
 use super::{
-    ActiveScene, BTreeSet, BotId, BotSummaryInfo, ComputerMetadataInput, ComputerOfflineState,
-    ComputerRecord, CoreId, CoreLayout, Density, EnvironmentDirectoryInfo, EnvironmentId,
-    EnvironmentStreamEvent, Feature, FeatureProblem, LayoutSceneView, LocalTaskInboxEntryInfo,
-    PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme, SidebarWorkspaceItemSlice,
-    SpaceId, TabId, TargetLayout, ThemePreference, WorkbenchProjection, ensure_computer_record,
+    ActiveScene, BTreeSet, BotId, BotSummaryInfo, ComputerFilter, ComputerMetadataInput,
+    ComputerOfflineState, ComputerRecord, CoreId, CoreLayout, Density, EnvironmentDirectoryInfo,
+    EnvironmentId, EnvironmentStreamEvent, Feature, FeatureProblem, LayoutSceneView,
+    LocalTaskInboxEntryInfo, PaletteWebResultItem, PaneId, PaneRuntimeInput, ResolvedTheme,
+    SidebarWorkspaceItemSlice, SpaceId, TabId, TargetLayout, ThemePreference, WorkbenchProjection,
+    ensure_computer_record,
 };
 use super::{derive::ordered_computer_ids, spaces::machine_online};
 
@@ -81,6 +82,33 @@ impl WorkbenchProjection {
             state.hidden_bot_ids = bot_ids;
         }
         self.recompute_all();
+    }
+
+    /// Chooses the Computers that the sidebar lists. Nothing leaves the other slices.
+    pub fn set_computer_filter(&self, filter: ComputerFilter) {
+        {
+            let mut state = self.lock_state();
+            if state.computer_filter == filter {
+                return;
+            }
+            state.computer_filter = filter;
+        }
+        self.recompute_all();
+    }
+
+    /// The filter that lists `environment_id` alone.
+    #[must_use]
+    pub fn filter_for(&self, environment_id: &EnvironmentId) -> ComputerFilter {
+        let is_self = self
+            .lock_state()
+            .computers
+            .get(environment_id)
+            .is_some_and(|record| record.meta.is_self);
+        if is_self {
+            ComputerFilter::This
+        } else {
+            ComputerFilter::Computer(environment_id.clone())
+        }
     }
 
     /// Replaces the Workspaces summary list sourced from `sigo-service-client`.

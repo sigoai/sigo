@@ -26,16 +26,16 @@
 // the user clicking "Authorize" on GitHub. All other requests and WebSockets are forwarded to the Worker verbatim.
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer, request as httpRequest } from "node:http";
-import { connect, createServer as createTcpServer } from "node:net";
+import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fakeGitHub, GITHUB_AUTHORIZE_URL } from "../../apps/server/test/fake-github.ts";
+import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { CookieJar, startService } from "../../apps/server/test/service.ts";
 import { addDeviceLink } from "../../contexts/access/src/contract.ts";
 import { issueAddDeviceCode } from "../../contexts/environment/src/client/owner-access.ts";
 import { loginEnvironment } from "../../contexts/environment/src/infrastructure/account-login.ts";
+import { freePort, startGitHubFront } from "./github-front.ts";
 import { runHostDaemon, runLogin, trustNewDevices } from "./host-daemon-fixture.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
@@ -45,15 +45,6 @@ function required(name: string) {
   const value = process.env[name];
   if (!value) throw new Error(`Missing ${name}.`);
   return value;
-}
-
-async function freePort() {
-  const server = createTcpServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  if (!address || typeof address === "string") throw new Error("No free port.");
-  return address.port;
 }
 
 const coreSocket = required("HC_SOCKET");
@@ -122,53 +113,9 @@ const web = createServer((incoming, outgoing) => {
 });
 await new Promise<void>((resolve) => web.listen(webPort, "127.0.0.1", resolve));
 
-/** Rewrite redirects to GitHub's authorize page into callbacks carrying an authorization code. */
-function rewriteLocation(location: string | undefined) {
-  if (!location?.startsWith(GITHUB_AUTHORIZE_URL)) return location;
-  const authorize = new URL(location);
-  const callback = new URL(authorize.searchParams.get("redirect_uri") ?? "");
-  callback.searchParams.set("code", github.authorize());
-  callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
-  return callback.href;
-}
-
 let stopHostDaemon: () => Promise<unknown> = async () => undefined;
 
-const proxy = createServer((incoming, outgoing) => {
-  const forward = httpRequest(
-    {
-      host: "127.0.0.1",
-      port: internal,
-      method: incoming.method,
-      path: incoming.url,
-      headers: incoming.headers,
-    },
-    (response) => {
-      const headers = { ...response.headers };
-      const location = rewriteLocation(response.headers.location);
-      if (location) headers.location = location;
-      outgoing.writeHead(response.statusCode ?? 502, headers);
-      response.pipe(outgoing);
-    },
-  );
-  forward.on("error", () => outgoing.destroy());
-  incoming.pipe(forward);
-});
-// Forward WebSocket upgrades (Host daemon ingress, mobile tunnel) as raw bytes.
-proxy.on("upgrade", (incoming, socket, head) => {
-  const upstream = connect(internal, "127.0.0.1", () => {
-    let raw = `${incoming.method} ${incoming.url} HTTP/1.1\r\n`;
-    for (let index = 0; index < incoming.rawHeaders.length; index += 2)
-      raw += `${incoming.rawHeaders[index]}: ${incoming.rawHeaders[index + 1]}\r\n`;
-    upstream.write(raw + "\r\n");
-    upstream.write(head);
-    upstream.pipe(socket);
-    socket.pipe(upstream);
-  });
-  upstream.on("error", () => socket.destroy());
-  socket.on("error", () => upstream.destroy());
-});
-await new Promise<void>((resolve) => proxy.listen(port, "127.0.0.1", resolve));
+const proxy = await startGitHubFront({ port, target: internal, github });
 
 /** Run mobile sign-in once as the fake GitHub user (same expo flow as the App) and return the Account Bearer. */
 async function signInAsGitHubUser() {
