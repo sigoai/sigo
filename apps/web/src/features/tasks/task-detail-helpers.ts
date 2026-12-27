@@ -125,14 +125,19 @@ export function buildTaskShareUrl(
   workspaceId: string,
   identifier: string,
   options?: {
+    /** Leads to this comment of the Task. */
+    readonly commentId?: string | undefined;
     readonly serviceOrigin?: string | undefined;
     readonly webOrigin?: string | undefined;
   },
 ): string {
-  return buildWorkspaceResourceShareUrl(
+  const commentId = options?.commentId;
+  return workspaceShareUrl(
     currentHref,
-    workspaceId,
-    { kind: "task", id: identifier },
+    {
+      ...workspaceBrowserSearch(workspaceId, { kind: "task", id: identifier }),
+      ...(commentId && { taskComment: commentId }),
+    },
     options,
   );
 }
@@ -192,6 +197,7 @@ function workspaceShareUrl(
     "workspaceSettings",
     "tab",
     "task",
+    "taskComment",
     "taskView",
     "taskLabel",
     "taskStatus",

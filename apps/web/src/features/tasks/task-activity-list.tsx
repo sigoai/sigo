@@ -6,7 +6,12 @@ import { useState, type ReactNode } from "react";
 import { ActivityEventRow } from "./task-activity-event-row.tsx";
 import { taskActivityItems, type TaskActivityItem } from "./task-activity-items.ts";
 import type { TaskActivityRoster } from "./task-activity-people.tsx";
-import { TaskCommentThread, type TaskCommentReader } from "./task-comment-thread.tsx";
+import {
+  TaskCommentThread,
+  type PointedComment,
+  type TaskCommentReader,
+} from "./task-comment-thread.tsx";
+import { useDrawnLines } from "./use-drawn-lines.ts";
 import type { TaskActivityEvents } from "./use-task-activity-events.ts";
 
 /** The first event of every Task. The Task itself says it, so it is there before the others. */
@@ -50,6 +55,36 @@ function HistoryProblem({ history }: { readonly history: TaskActivityEvents }) {
   );
 }
 
+/** How many lines an item draws: one for each comment and each event that is not folded. */
+function linesOf(item: TaskActivityItem, isUnfolded: boolean): number {
+  if (item.kind === "collapsed") return isUnfolded ? item.events.length : 1;
+  return item.event.kind === "thread" ? item.event.thread.comments.length : 1;
+}
+
+/** The place of a comment among the lines of an item, or -1. */
+function lineOfComment(item: TaskActivityItem, id: string | undefined): number {
+  if (id === undefined || item.kind === "collapsed" || item.event.kind !== "thread") return -1;
+  return item.event.thread.comments.findIndex((comment) => comment.id === id);
+}
+
+/** Where each item starts, how many lines there are, and the line of the comment that is pointed at. */
+function countLines(
+  items: readonly TaskActivityItem[],
+  unfolded: ReadonlySet<string>,
+  pointedId: string | undefined,
+) {
+  const starts: number[] = [];
+  let count = 0;
+  let first = 0;
+  for (const item of items) {
+    starts.push(count);
+    const line = lineOfComment(item, pointedId);
+    if (line >= 0) first = count + line;
+    count += linesOf(item, item.kind === "collapsed" && unfolded.has(item.events[0]?.id ?? ""));
+  }
+  return { starts, count, first };
+}
+
 /** Events and threads of a Task in the order of their time, with runs of events folded. */
 export function TaskActivityList({
   task,
@@ -57,6 +92,8 @@ export function TaskActivityList({
   threads,
   statuses,
   reader,
+  pointed,
+  settled,
   onReply,
 }: {
   readonly task: TaskRow;
@@ -64,18 +101,24 @@ export function TaskActivityList({
   readonly threads: readonly TaskDiscussionThread[];
   readonly statuses: readonly TaskStatusRow[];
   readonly reader: TaskCommentReader;
+  readonly pointed: PointedComment | undefined;
+  /** All comments of the Task are in `threads`. */
+  readonly settled: boolean;
   readonly onReply: (threadId: string, markdown: string) => void;
 }) {
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
   const statusNames = new Map(statuses.map(({ id, name }) => [id, name]));
   const { roster, now } = reader;
   const items = taskActivityItems(history.events ?? [], threads);
+  const { starts, count, first } = countLines(items, unfolded, pointed?.id);
+  const drawn = useDrawnLines(count, first, settled);
 
-  function row(item: TaskActivityItem): ReactNode {
+  function row(item: TaskActivityItem, start: number): ReactNode {
     if (item.kind === "collapsed") {
       // A run grows at its end, so its first event names it.
       const foldKey = item.events[0]?.id ?? "";
-      if (unfolded.has(foldKey)) return item.events.map((event) => row({ kind: "event", event }));
+      if (unfolded.has(foldKey))
+        return item.events.map((event) => row({ kind: "event", event }, start));
       return (
         <li key={`fold:${foldKey}`} data-slot="task-activity-collapsed">
           <button
@@ -92,10 +135,23 @@ export function TaskActivityList({
       );
     }
     const entry = item.event;
-    if (entry.kind === "thread")
+    if (entry.kind === "thread") {
+      const { thread } = entry;
+      const from = drawn.from - start;
+      const to = drawn.to - start;
       return (
-        <TaskCommentThread key={entry.id} thread={entry.thread} reader={reader} onReply={onReply} />
+        <TaskCommentThread
+          key={entry.id}
+          thread={thread}
+          drawn={
+            from > 0 || to < thread.comments.length ? { from: Math.max(from, 0), to } : undefined
+          }
+          pointed={pointed}
+          reader={reader}
+          onReply={onReply}
+        />
       );
+    }
     return (
       <ActivityEventRow
         key={entry.id}
@@ -120,7 +176,12 @@ export function TaskActivityList({
           />
         ))}
       <HistoryProblem history={history} />
-      {items.map(row)}
+      {items.map((item, index) => {
+        const start = starts[index] ?? 0;
+        return start < drawn.to && (starts[index + 1] ?? count) > drawn.from
+          ? row(item, start)
+          : null;
+      })}
     </ol>
   );
 }

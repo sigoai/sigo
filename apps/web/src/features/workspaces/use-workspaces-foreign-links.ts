@@ -1,13 +1,13 @@
 import { resolveTaskByIdentifier } from "@sigo/tasks/client";
 import { parseTaskIdentifier } from "@sigo/tasks/contract";
 import { resolveProjectByWorkspaceKey } from "@sigo/workspaces/client";
-import { workspaceKeySchema, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
+import { workspaceKeySchema } from "@sigo/workspaces/contract";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { projectLink, taskLink } from "./workspaces-links.ts";
+import { projectLink, taskLink, type LinkedWorkspaceResource } from "./workspaces-links.ts";
 
 /** Resolve stale Workspace ID + linked Task/Project references to their canonical routes. */
 export function useWorkspacesForeignLinks({
@@ -17,7 +17,7 @@ export function useWorkspacesForeignLinks({
   service,
 }: {
   readonly requested: string;
-  readonly resource: WorkspaceBrowserResource | undefined;
+  readonly resource: LinkedWorkspaceResource | undefined;
   readonly isForeignLink: boolean;
   readonly service: URL | undefined;
 }) {
@@ -48,7 +48,7 @@ export function useWorkspacesForeignLinks({
         if (cancelled) return;
         if (resolved) {
           void navigate({
-            ...taskLink(resolved.workspaceId, resolved.identifier),
+            ...taskLink(resolved.workspaceId, resolved.identifier, resource.commentId),
             replace: true,
           });
           return;

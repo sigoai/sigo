@@ -177,6 +177,22 @@ describe("task-detail-helpers", () => {
     );
   });
 
+  it("links to one comment, and drops the comment of the address it starts from", () => {
+    const from = "https://sigo.sh/?workspaces=ws-pay&task=PAY-9&taskComment=old";
+    expect(buildTaskShareUrl(from, "ws-pay", "PAY-41", { commentId: "c-7" })).toBe(
+      "https://sigo.sh/?workspaces=ws-pay&task=PAY-41&taskComment=c-7",
+    );
+    expect(buildTaskShareUrl(from, "ws-pay", "PAY-41")).toBe(
+      "https://sigo.sh/?workspaces=ws-pay&task=PAY-41",
+    );
+    expect(
+      buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
+        commentId: "c-7",
+        serviceOrigin: "https://api.sigo.sh",
+      }),
+    ).toBe("https://sigo.sh/?workspaces=ws-pay&task=PAY-41&taskComment=c-7");
+  });
+
   it("parses markdown paragraphs, checklists, headings, lists, blockquotes, code blocks, and safe inline links", () => {
     const markdown = [
       "## Summary",

@@ -1,6 +1,11 @@
-import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
+import type {
+  WorkspaceSyncPartition,
+  WorkspaceSyncSession,
+  WorkspaceSyncStoredRows,
+} from "@sigo/workspaces/client";
 
 import { groupTaskCommentThreads, type TaskCommentThreadView } from "../contract/task-comments.ts";
+import { TASKS_COLLECTION } from "../contract/tasks.ts";
 import {
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
@@ -17,6 +22,8 @@ export interface TaskDiscussion {
   getState(): readonly TaskDiscussionThread[];
   getInitialState(): readonly TaskDiscussionThread[];
   subscribe(listener: () => void): () => void;
+  /** Resolves once nothing that was said before is missing. Asks for it before other comments. */
+  load(): Promise<void>;
 }
 
 const NOTHING_SAID: readonly TaskDiscussionThread[] = [];
@@ -32,6 +39,28 @@ function sameThread(a: TaskDiscussionThread, b: TaskDiscussionThread): boolean {
     sameItems(a.comments, b.comments) &&
     sameItems(a.unsentIds, b.unsentIds)
   );
+}
+
+function partitionOfTask(taskId: string): WorkspaceSyncPartition {
+  return {
+    partition: taskId,
+    collections: [taskCommentThreadsCollectionDescriptor, taskCommentsCollectionDescriptor],
+  };
+}
+
+/**
+ * The comments to have on this device before a session shows its first page, when that page is a Task.
+ * `taskKey` is the identifier or the id of the Task, as an address holds it.
+ */
+export function discussionOfLinkedTask(
+  stored: WorkspaceSyncStoredRows,
+  taskKey: string,
+): WorkspaceSyncPartition | undefined {
+  const identifier = taskKey.toUpperCase();
+  const task = stored[TASKS_COLLECTION]?.find(
+    (row) => row["identifier"] === identifier || row["id"] === taskKey,
+  );
+  return typeof task?.["id"] === "string" ? partitionOfTask(task["id"]) : undefined;
 }
 
 /**
@@ -82,6 +111,7 @@ export function createTaskDiscussion(
   }
 
   return {
+    load: () => session.loadPartition(partitionOfTask(taskId)),
     getState,
     getInitialState: getState,
     subscribe(listener) {

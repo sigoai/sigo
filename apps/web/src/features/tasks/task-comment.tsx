@@ -14,6 +14,8 @@ export function TaskCommentArticle({
   waits,
   now,
   actions,
+  lit,
+  whole,
 }: {
   readonly comment: TaskComment;
   readonly author: { readonly name: string; readonly former: boolean };
@@ -22,6 +24,10 @@ export function TaskCommentArticle({
   readonly waits: boolean;
   readonly now: number;
   readonly actions: TaskCommentActions;
+  /** The page has just led here. */
+  readonly lit: boolean;
+  /** A link leads here, so the text is not cut. */
+  readonly whole: boolean;
 }) {
   const { body, via, createdAt } = comment;
   const time = (
@@ -35,7 +41,12 @@ export function TaskCommentArticle({
 
   if (body === null)
     return (
-      <div className="mt-2 flex items-center gap-2.5 py-1.5 text-body leading-5 text-fg-subtle">
+      <div
+        data-slot="task-comment-deleted"
+        data-comment-id={comment.id}
+        data-lit={lit || undefined}
+        className="mt-2 flex items-center gap-2.5 rounded-row py-1.5 text-body leading-5 text-fg-subtle outline-none"
+      >
         <span
           aria-hidden="true"
           className="size-4.5 flex-none rounded-capsule ring-1 ring-line-control ring-inset"
@@ -49,9 +60,10 @@ export function TaskCommentArticle({
     <article
       data-slot="task-comment"
       data-comment-id={comment.id}
+      data-lit={lit || undefined}
       aria-label={`Comment by ${author.name}`}
       className={cn(
-        "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 hover:bg-fill-selected has-[[data-slot=task-comment-more]:focus-visible]:bg-fill-selected has-[[data-slot=task-comment-more][data-state=open]]:bg-fill-selected",
+        "group/comment relative -mr-2.5 flex items-start gap-2.5 rounded-row px-2.5 py-1.5 outline-none hover:bg-fill-selected has-[[data-slot=task-comment-more]:focus-visible]:bg-fill-selected has-[[data-slot=task-comment-more][data-state=open]]:bg-fill-selected",
         isReply ? "ml-4.5" : "mt-2 -ml-2.5",
       )}
     >
@@ -72,7 +84,7 @@ export function TaskCommentArticle({
           <TaskCommentMenu author={author.name} actions={actions} />
           {time}
         </div>
-        <CommentBody markdown={body} />
+        <CommentBody markdown={body} whole={whole} />
       </div>
     </article>
   );

@@ -61,14 +61,23 @@ function parseComment(raw: Record<string, unknown>): TaskComment {
   return raw;
 }
 
+// A snapshot has the comments of one Task beside each other, so that a device can read them back from
+// few records.
 export function readTaskCommentThreads(tx: SqliteExecutor): TaskCommentThread[] {
   return tx
-    .all(`SELECT ${THREAD_COLUMNS} FROM task_comment_threads`)
+    .all(`SELECT ${THREAD_COLUMNS} FROM task_comment_threads ORDER BY task_id`)
     .map((raw) => storedThreadSchema.parse(raw));
 }
 
 export function readTaskComments(tx: SqliteExecutor): TaskComment[] {
-  return tx.all(`SELECT ${COMMENT_COLUMNS} FROM task_comments`).map(parseComment);
+  return tx
+    .all(
+      `SELECT ${COMMENT_COLUMNS}
+       FROM (SELECT id AS opening_id, task_id FROM task_comment_threads)
+       CROSS JOIN task_comments ON thread_id = opening_id
+       ORDER BY task_id`,
+    )
+    .map(parseComment);
 }
 
 /** The threads of one Task with their comments, oldest first. */

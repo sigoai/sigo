@@ -240,7 +240,9 @@ test("copies the text of a comment from its menu with the keyboard alone", async
   expect(getComputedStyle(button).opacity).toBe("1");
   await userEvent.keyboard("{Enter}");
   expect(menuItems()).toContain("Copy text");
-  await userEvent.keyboard("copy t{Enter}");
+  await userEvent.keyboard("copy t");
+  await waitFor(() => expect(screen.getByRole("menuitem", { name: "Copy text" })).toHaveFocus());
+  await userEvent.keyboard("{Enter}");
 
   expect(writeText).toHaveBeenCalledExactlyOnceWith("Only Safari 17 is affected.");
   await waitFor(() => expect(button).toHaveFocus());

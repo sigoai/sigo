@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
+import type { PointedComment } from "../../features/tasks/task-comment-thread.tsx";
 import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
@@ -101,13 +102,25 @@ function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
   ];
 }
 const TALK = talk();
+const LONG = [
+  ...TALK.slice(0, 1),
+  thread([
+    said(
+      "Noor",
+      "I went through the reports of November by hand. What they have in common:\n\n- The address form is open when the button is pressed\n- The card was saved before, or belongs to a company\n- The keyboard of the iPad is on the screen\n- Waiting for two seconds and pressing again helps\n- Private windows make no difference\n- It happens with and without a content blocker\n- Nobody saw it on an iPhone\n- One report is from a Mac with a trackpad",
+      DAY,
+    ),
+  ]),
+];
 const ACTIONS: TaskCommentActionsFor = () => [[{ label: "Copy text", onSelect: noop }]];
 const WAITING = talk([`${ME}-${12 * MINUTE}`]);
 
 function Activity({
   threads = TALK,
   offline = false,
+  pointed,
 }: {
+  readonly pointed?: PointedComment;
   readonly threads?: readonly TaskDiscussionThread[];
   readonly offline?: boolean;
 }) {
@@ -127,6 +140,8 @@ function Activity({
           actionsFor: ACTIONS,
         }}
         loading={false}
+        settled
+        pointed={pointed}
         onPost={noop}
       />
     </div>
@@ -161,7 +176,7 @@ function Written({
       data.setData("text/plain", text);
       field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
     }
-    if (reply) box.current?.querySelector<HTMLButtonElement>("li button")?.click();
+    if (reply) box.current?.querySelector<HTMLButtonElement>("li > button")?.click();
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
   }, [text, reply]);
@@ -183,6 +198,22 @@ export const taskActivityEntries = {
           <Activity threads={WAITING} offline />
         </GalleryState>
       </>
+    ),
+  },
+  "task-activity-linked": {
+    covers: [],
+    render: () => (
+      <GalleryState title="Opened from a link to one comment" code="state=linked">
+        <Activity pointed={{ id: `Leen-${DAY}`, lit: true, whole: true }} />
+      </GalleryState>
+    ),
+  },
+  "task-activity-long": {
+    covers: [],
+    render: () => (
+      <GalleryState title="A comment that is cut, by someone who left" code="state=long">
+        <Activity threads={LONG} />
+      </GalleryState>
     ),
   },
   "task-activity-writing": {

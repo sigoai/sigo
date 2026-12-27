@@ -6,7 +6,9 @@ import {
   TASK_STATUSES_COLLECTION,
   TASK_COMMENTS_COLLECTION,
   TASK_COMMENT_THREADS_COLLECTION,
+  TASK_COMPLETIONS_COLLECTION,
   TASK_LABELS_COLLECTION,
+  TASK_LABEL_GROUPS_COLLECTION,
   TASK_VIEWS_COLLECTION,
   type TaskComment,
   type TaskLabelRow,
@@ -185,7 +187,9 @@ export async function createSeededSession(options: {
         collections: {
           [TASK_STATUSES_COLLECTION]: options.statuses ?? DEFAULT_TASK_STATUSES,
           [TASKS_COLLECTION]: options.tasks,
+          [TASK_COMPLETIONS_COLLECTION]: [],
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
+          [TASK_LABEL_GROUPS_COLLECTION]: [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
           [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
             .filter(({ id, threadId }) => id === threadId)

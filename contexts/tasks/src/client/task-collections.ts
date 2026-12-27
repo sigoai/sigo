@@ -201,6 +201,7 @@ export const taskCommentThreadsCollectionDescriptor: WorkspaceSyncCollectionDesc
     name: TASK_COMMENT_THREADS_COLLECTION,
     schema: taskCommentThreadSchema,
     getKey: (thread) => thread.id,
+    partitionOf: (thread) => thread.taskId,
   });
 
 export const taskCommentsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskComment> =
@@ -209,6 +210,10 @@ export const taskCommentsCollectionDescriptor: WorkspaceSyncCollectionDescriptor
     schema: taskCommentSchema,
     getKey: (comment) => comment.id,
     fastParse: (raw) => (isTaskComment(raw) ? raw : undefined),
+    partitionOf: ({ threadId }, read) => {
+      const taskId = read(TASK_COMMENT_THREADS_COLLECTION, threadId)?.["taskId"];
+      return typeof taskId === "string" ? taskId : undefined;
+    },
   });
 
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */

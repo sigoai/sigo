@@ -1,0 +1,78 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import type { TaskComment, TaskEvent } from "@sigo/tasks/contract";
+import type { WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { onTestFinished, vi } from "vitest";
+
+import { TaskDetailView } from "../src/features/tasks/task-detail-view.tsx";
+import {
+  MEMBERS,
+  NOW,
+  WORKSPACE,
+  createSeededSession,
+  makeTask,
+} from "../src/features/tasks/task-list-test-fixture.tsx";
+import { WorkspaceTasksSyncProvider } from "../src/features/tasks/workspace-tasks-sync-context.tsx";
+
+export const TASK = makeTask({ id: "t-1", title: "Fix Safari pay click", createdBy: "acc-mei" });
+
+export interface TaskPageProps {
+  readonly height?: number;
+  readonly width?: number;
+  readonly role?: WorkspaceRole;
+  readonly offline?: boolean;
+  readonly members?: readonly WorkspaceMember[];
+  readonly history?: readonly TaskEvent[];
+  /** The comment that a link leads to. */
+  readonly linked?: string;
+  /** Draws as a page does, over several frames. Otherwise all of it is there at once. */
+  readonly unhurried?: boolean;
+}
+
+function drawAsPage(page: ReactNode) {
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  root.render(page);
+  onTestFinished(() => root.unmount());
+  return { rerender: (next: ReactNode) => root.render(next) };
+}
+
+/** Opens the page of `TASK` with these comments. */
+export async function openTask(comments: readonly TaskComment[], initial: TaskPageProps = {}) {
+  const session = await createSeededSession({
+    tasks: [TASK],
+    comments,
+    ...(initial.role && { role: initial.role }),
+  });
+  onTestFinished(() => session.session.close());
+  const client = createTestQueryClient();
+  const page = (props: TaskPageProps) => (
+    <QueryClientProvider client={client}>
+      <WorkspaceTasksSyncProvider
+        workspace={{ ...WORKSPACE, role: props.role ?? "owner" }}
+        members={props.members ?? MEMBERS}
+        currentAccountId="acc-zio"
+        sessionOverride={session.session}
+        initialOffline={props.offline ?? false}
+      >
+        <div style={{ display: "flex", height: props.height ?? 700, width: props.width ?? 1100 }}>
+          <TaskDetailView
+            task={TASK}
+            linkedCommentId={props.linked}
+            onOpenTask={vi.fn()}
+            onCloseTask={vi.fn()}
+            now={NOW}
+            eventsOverride={props.history ?? []}
+          />
+        </div>
+      </WorkspaceTasksSyncProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = initial.unhurried ? drawAsPage(page(initial)) : render(page(initial));
+  return {
+    ...session,
+    show: (props: TaskPageProps) => rerender(page({ ...initial, ...props })),
+  };
+}

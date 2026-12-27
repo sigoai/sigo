@@ -26,6 +26,9 @@ const seedTasksInputSchema = z.object({
   labels: z.boolean().optional(),
   extraLabels: z.number().int().min(0).max(498).optional(),
   comments: z.number().int().min(0).max(100_000).optional(),
+  /** Comments on one Task, besides `comments`: `discussionTask` names it. */
+  discussionTask: z.number().int().min(1).optional(),
+  discussion: z.number().int().min(0).max(5_000).optional(),
 });
 
 const STATUS_CYCLE = [
@@ -64,12 +67,13 @@ function bulkCommentBody(index: number): string {
   return body;
 }
 
-/** Threads of one to four comments spread over all Tasks, 2.5 comments each on average. */
+/** Threads of one to four comments, 2.5 comments each on average. */
 function seedBulkComments(
   sql: DurableObjectStorage["sql"],
   input: {
+    readonly prefix: string;
     readonly comments: number;
-    readonly tasks: number;
+    readonly taskOf: (thread: number) => number;
     readonly authorIds: readonly string[];
     readonly now: number;
   },
@@ -78,7 +82,7 @@ function seedBulkComments(
   let repliesLeft = 0;
   let threads = 0;
   for (let index = 1; index <= input.comments; index += 1) {
-    const id = `01940000-0000-7000-8000-${String(index).padStart(12, "0")}`;
+    const id = `${input.prefix}-0000-7000-8000-${String(index).padStart(12, "0")}`;
     if (repliesLeft === 0) {
       threadId = id;
       repliesLeft = threads % 4;
@@ -86,7 +90,7 @@ function seedBulkComments(
       sql.exec(
         "INSERT INTO task_comment_threads (id, task_id) VALUES (?, ?)",
         id,
-        bulkTaskId((threads % input.tasks) + 1),
+        bulkTaskId(input.taskOf(threads)),
       );
     } else {
       repliesLeft -= 1;
@@ -114,6 +118,8 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     readonly labels?: boolean | undefined;
     readonly extraLabels?: number | undefined;
     readonly comments?: number | undefined;
+    readonly discussion?: number | undefined;
+    readonly discussionTask?: number | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -233,10 +239,19 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
         }
       }
 
+      const authorIds = input.ownerAccountIds;
       seedBulkComments(sql, {
+        prefix: "01940000",
         comments: input.comments ?? 0,
-        tasks: input.count,
-        authorIds: input.ownerAccountIds,
+        taskOf: (thread) => (thread % input.count) + 1,
+        authorIds,
+        now,
+      });
+      seedBulkComments(sql, {
+        prefix: "01950000",
+        comments: input.discussion ?? 0,
+        taskOf: () => input.discussionTask ?? 1,
+        authorIds,
         now,
       });
 

@@ -1,8 +1,8 @@
 import { clearWorkspaceCollabStorage } from "@sigo/collab/client";
-import { DOCUMENT_SYNC_COLLECTIONS, documentsCollectionDescriptor } from "@sigo/documents/client";
+import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
+import { discussionOfLinkedTask } from "@sigo/tasks/client";
 import {
   ARCHIVE_TASK_LABEL_MUTATION,
   RESTORE_TASK_LABEL_MUTATION,
@@ -26,7 +26,7 @@ import {
   taskParentRecoveryNotice,
   restoreTaskResultSchema,
 } from "@sigo/tasks/contract";
-import { WORKSPACE_CONTENT_SYNC_COLLECTIONS } from "@sigo/workspaces/client";
+import type { WorkspaceSyncStoredRows } from "@sigo/workspaces/client";
 import type { Workspace, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   openWorkspaceSyncSession,
@@ -48,7 +48,6 @@ import {
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import { logSyncProtocolError } from "../environment/sync-protocol-log.ts";
-import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
   clearWorkspaceTaskDrafts,
@@ -60,6 +59,7 @@ import {
   isTaskStatusMoveMutationType,
   taskStatusMoveReplayNotice,
 } from "./task-status-move-notice.ts";
+import { WORKSPACE_SYNC_COLLECTIONS } from "./workspace-sync-collections.ts";
 import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
@@ -70,12 +70,12 @@ import {
   type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
 
-const workspaceSyncCollections = [
-  ...TASK_SYNC_COLLECTIONS,
-  ...DOCUMENT_SYNC_COLLECTIONS,
-  ...WORKSPACE_CONTENT_SYNC_COLLECTIONS,
-  explainerShareCollection,
-];
+const NO_SESSION = {
+  workspaceId: null,
+  session: null,
+  ...readSessionSyncFields(null),
+  replicaPhase: "hydrating",
+} as const;
 
 interface UseWorkspaceSyncStateOptions {
   readonly workspace: Workspace | undefined;
@@ -83,6 +83,7 @@ interface UseWorkspaceSyncStateOptions {
   readonly serviceOrigin: string;
   readonly accountId: string | undefined;
   readonly desktopHost?: DesktopHost | undefined;
+  readonly openTaskKey: string | undefined;
   readonly initialFirstLoad: boolean | undefined;
   readonly initialProgress: WorkspaceSyncProgress | null | undefined;
   readonly initialToast: TaskToastNotice | null | undefined;
@@ -97,6 +98,7 @@ export function useWorkspaceSyncState({
   serviceOrigin,
   accountId,
   desktopHost,
+  openTaskKey,
   initialFirstLoad,
   initialProgress,
   initialToast,
@@ -255,6 +257,11 @@ export function useWorkspaceSyncState({
     });
   });
 
+  // The page may show a Task from the start, and then with what was said about it.
+  const discussionOnFirstPage = useEffectEvent((stored: WorkspaceSyncStoredRows) =>
+    openTaskKey === undefined ? undefined : discussionOfLinkedTask(stored, openTaskKey),
+  );
+
   const workspaceId = workspace?.id ?? null;
 
   useEffect(() => {
@@ -266,10 +273,7 @@ export function useWorkspaceSyncState({
 
     if (!workspaceId) {
       store.setState({
-        workspaceId: null,
-        session: null,
-        ...readSessionSyncFields(null),
-        replicaPhase: "hydrating",
+        ...NO_SESSION,
         loadProgress: null,
         toastNotice: null,
       });
@@ -305,10 +309,7 @@ export function useWorkspaceSyncState({
 
     if (!serviceOrigin || !accountId) {
       store.setState({
-        workspaceId: null,
-        session: null,
-        ...readSessionSyncFields(null),
-        replicaPhase: "hydrating",
+        ...NO_SESSION,
         loadProgress: null,
         toastNotice: null,
       });
@@ -325,7 +326,8 @@ export function useWorkspaceSyncState({
       serviceOrigin,
       accountId,
       getToken: createSyncTokenProvider(new URL(serviceOrigin), desktopHost),
-      collections: workspaceSyncCollections,
+      collections: WORKSPACE_SYNC_COLLECTIONS,
+      startAt: discussionOnFirstPage,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },
@@ -342,10 +344,7 @@ export function useWorkspaceSyncState({
       cancelled = true;
       nextSession.close();
       store.setState({
-        workspaceId: null,
-        session: null,
-        ...readSessionSyncFields(null),
-        replicaPhase: "hydrating",
+        ...NO_SESSION,
       });
     });
 

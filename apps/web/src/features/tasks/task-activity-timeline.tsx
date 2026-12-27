@@ -1,9 +1,14 @@
 import { postTaskCommentOptimistically } from "@sigo/tasks/client";
 import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion } from "@sigo/tasks/headless";
+import { useRef } from "react";
 
+import { NewCommentsButton } from "./new-comments-button.tsx";
 import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
+import { FloatOverTaskPage } from "./task-page-scroll.tsx";
+import { useNewComments } from "./use-new-comments.ts";
+import { usePointedComment } from "./use-pointed-comment.ts";
 import { useTaskActivityEvents } from "./use-task-activity-events.ts";
 import { useTaskCommentActions } from "./use-task-comment-actions.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -20,6 +25,8 @@ export interface TaskActivityTimelineProps {
   readonly now: number;
   /** Optional static events for tests and Gallery fixtures. */
   readonly eventsOverride?: readonly TaskEvent[] | undefined;
+  /** The comment that a link leads to. */
+  readonly linkedCommentId?: string | undefined;
 }
 
 /** Give it the Task as `key`: what is being written belongs to one Task. */
@@ -29,12 +36,25 @@ export function TaskActivityTimeline({
   statuses,
   now,
   eventsOverride,
+  linkedCommentId,
 }: TaskActivityTimelineProps) {
-  const { session, members, currentAccountId, isOffline, syncStatus } = useWorkspaceTasksSession();
-  const threads = useTaskDiscussion(session, task.id);
+  const { session, members, currentAccountId, isOffline, syncStatus, showInfoToast } =
+    useWorkspaceTasksSession();
+  const root = useRef<HTMLElement>(null);
+  const { threads, known } = useTaskDiscussion(session, task.id);
+  const { pointed, point } = usePointedComment({
+    root,
+    linkedId: linkedCommentId,
+    threads,
+    known,
+    isSynced: syncStatus === "synced",
+    isOffline,
+    notify: showInfoToast,
+  });
+  const news = useNewComments({ root, threads, known, accountId: currentAccountId });
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
   const roster = taskActivityRoster(members);
-  const actionsFor = useTaskCommentActions();
+  const actionsFor = useTaskCommentActions(task);
   // Guests write here too, so this is not `canMutate`.
   const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
 
@@ -52,14 +72,22 @@ export function TaskActivityTimeline({
   }
 
   return (
-    <TaskActivityView
-      task={task}
-      history={history}
-      threads={threads}
-      statuses={statuses}
-      reader={{ accountId: currentAccountId, roster, isOffline, canPost, now, actionsFor }}
-      loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
-      onPost={post}
-    />
+    <>
+      <TaskActivityView
+        ref={root}
+        settled={known}
+        pointed={pointed}
+        task={task}
+        history={history}
+        threads={threads}
+        statuses={statuses}
+        reader={{ accountId: currentAccountId, roster, isOffline, canPost, now, actionsFor }}
+        loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
+        onPost={post}
+      />
+      <FloatOverTaskPage>
+        <NewCommentsButton news={news} onShow={point} />
+      </FloatOverTaskPage>
+    </>
   );
 }

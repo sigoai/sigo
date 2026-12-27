@@ -34,6 +34,7 @@ import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { TaskPageScroll } from "./task-page-scroll.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { resolvedTaskStatusChange } from "./task-status-resolution.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
@@ -49,6 +50,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskDetailView({
   task,
+  linkedCommentId,
   onCloseTask,
   onOpenTask,
   onOpenProject,
@@ -324,11 +326,7 @@ export function TaskDetailView({
             onClose: () => updateHistoryOpen(false),
           })}
 
-        <section
-          aria-label="Task"
-          data-slot="task-detail-scroll"
-          className="flex min-w-0 flex-1 justify-center overflow-y-auto px-10 pt-2 pb-16"
-        >
+        <TaskPageScroll hasNotice={toastNotice !== null}>
           <div className="flex w-full max-w-170 flex-none flex-col gap-5">
             <div>
               <TaskDetailTitle
@@ -406,10 +404,10 @@ export function TaskDetailView({
               statuses={statuses}
               now={now}
               eventsOverride={eventsOverride}
+              linkedCommentId={linkedCommentId}
             />
           </div>
-        </section>
-
+        </TaskPageScroll>
         {/* Right-hand Properties column or SIGO-655 Description history panel on wide viewports */}
         {!isNarrow &&
           (historyOpen && renderHistoryPanel ? (

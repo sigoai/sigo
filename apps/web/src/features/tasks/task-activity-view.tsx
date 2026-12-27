@@ -1,10 +1,11 @@
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import { startTransition, useEffect, useState, type Ref } from "react";
 
 import { KeepReadingPlace } from "./keep-reading-place.tsx";
 import { TaskActivityList } from "./task-activity-list.tsx";
 import { TaskCommentField } from "./task-comment-field.tsx";
-import type { TaskCommentReader } from "./task-comment-thread.tsx";
+import type { PointedComment, TaskCommentReader } from "./task-comment-thread.tsx";
 import type { TaskActivityEvents } from "./use-task-activity-events.ts";
 
 const HELD_IN_PLACE = ["[data-slot='task-comment']", "li"];
@@ -17,6 +18,9 @@ export function TaskActivityView({
   statuses,
   reader,
   loading,
+  settled,
+  pointed,
+  ref,
   onPost,
 }: {
   readonly task: TaskRow;
@@ -26,11 +30,25 @@ export function TaskActivityView({
   readonly reader: TaskCommentReader;
   /** More may have been said than this device knows yet. */
   readonly loading: boolean;
+  /** All comments of the Task are in `threads`. */
+  readonly settled: boolean;
+  readonly pointed?: PointedComment | undefined;
+  readonly ref?: Ref<HTMLElement> | undefined;
   /** Replies to `threadId`, or starts a thread. */
   readonly onPost: (markdown: string, threadId?: string) => void;
 }) {
+  // A page that opens at one of its comments does not show the field at its end. An editor takes long
+  // to make, so the comment goes first.
+  const [fieldDrawn, setFieldDrawn] = useState(pointed === undefined);
+  useEffect(() => startTransition(() => setFieldDrawn(true)), []);
+
   return (
-    <section aria-label="Activity" data-slot="task-activity" className="text-body leading-5">
+    <section
+      ref={ref}
+      aria-label="Activity"
+      data-slot="task-activity"
+      className="text-body leading-5"
+    >
       <div className="flex h-7 items-center gap-2">
         <h2 className="m-0 text-body leading-5 font-semibold text-fg">Activity</h2>
         {/* Stands beside the title, so that nothing moves when it goes. Most often it is not seen. */}
@@ -47,15 +65,21 @@ export function TaskActivityView({
           threads={threads}
           statuses={statuses}
           reader={reader}
+          settled={settled}
+          pointed={pointed}
           onReply={(threadId, markdown) => onPost(markdown, threadId)}
         />
         <div className="mt-3">
-          <TaskCommentField
-            label="Add a comment"
-            submitLabel="Comment"
-            canPost={reader.canPost}
-            onPost={(markdown) => onPost(markdown)}
-          />
+          {fieldDrawn ? (
+            <TaskCommentField
+              label="Add a comment"
+              submitLabel="Comment"
+              canPost={reader.canPost}
+              onPost={(markdown) => onPost(markdown)}
+            />
+          ) : (
+            <div className="h-9" />
+          )}
         </div>
       </KeepReadingPlace>
     </section>

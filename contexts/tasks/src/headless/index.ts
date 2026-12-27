@@ -4,13 +4,14 @@ import {
   type UseWorkspaceSyncCollectionResult,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   createTaskDiscussion,
   taskStatusesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
+  type TaskDiscussion,
   type TaskDiscussionThread,
 } from "../client.ts";
 import {
@@ -89,9 +90,24 @@ export function useWorkspaceTaskStatuses(
 export function useTaskDiscussion(
   session: WorkspaceSyncSession,
   taskId: string,
-): readonly TaskDiscussionThread[] {
+): {
+  readonly threads: readonly TaskDiscussionThread[];
+  /** Nothing that was said before is missing. Until then, comments that come in are not new. */
+  readonly known: boolean;
+} {
   const discussion = useMemo(() => createTaskDiscussion(session, taskId), [session, taskId]);
-  return useStore(discussion, (threads) => threads);
+  const [knownDiscussion, setKnownDiscussion] = useState<TaskDiscussion>();
+  useEffect(() => {
+    let current = true;
+    void discussion.load().then(() => {
+      if (current) setKnownDiscussion(discussion);
+    });
+    return () => {
+      current = false;
+    };
+  }, [discussion]);
+  const threads = useStore(discussion, (state) => state);
+  return { threads, known: knownDiscussion === discussion };
 }
 
 /** Live-updating saved Views this account may see, shared ones first, each in their set order. */

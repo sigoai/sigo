@@ -22,6 +22,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
   const {
     workspaceSettings: _workspaceSettings,
     task: _task,
+    taskComment: _taskComment,
     taskLabel: _taskLabel,
     taskStatus: _taskStatus,
     taskView: _taskView,
@@ -48,6 +49,8 @@ export const workspaceBrowserSearchSchema = z.object({
   workspaces: workspaceSearchId,
   workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: workspaceSearchId,
+  /** The comment of the open Task to go to. */
+  taskComment: workspaceSearchId,
   taskLabel: z.string().min(1).max(64).optional().catch(undefined),
   taskStatus: z.string().min(1).max(64).optional().catch(undefined),
   taskView: z.string().min(1).max(64).optional().catch(undefined),
@@ -58,12 +61,20 @@ export const workspaceBrowserSearchSchema = z.object({
   design: workspaceSearchId,
 });
 
+/** What an address shows of a Workspace. */
+export type LinkedWorkspaceResource = WorkspaceBrowserResource & {
+  /** The comment to go to, of a Task. */
+  readonly commentId?: string | undefined;
+};
+
 export function linkedWorkspaceResource(
   search: z.infer<typeof workspaceBrowserSearchSchema>,
-): WorkspaceBrowserResource | undefined {
+): LinkedWorkspaceResource | undefined {
   const entry = (["task", "document", "project", "design"] as const).find((kind) => search[kind]);
   const id = entry && search[entry];
-  return entry && id ? { kind: entry, id } : undefined;
+  if (!entry || !id) return undefined;
+  const commentId = entry === "task" ? search.taskComment : undefined;
+  return { kind: entry, id, ...(commentId && { commentId }) };
 }
 
 /** Opens the Workspaces view on the current page, optionally on one Workspace; switching Workspaces closes Workspace settings. */
@@ -144,13 +155,17 @@ export function closeWorkspaceSettingsLink() {
   } as const;
 }
 
-/** Opens one Task inside the given Workspace while keeping the workbench mounted underneath. */
-export function taskLink(workspaceId: string, taskKey: string) {
+/**
+ * Opens one Task inside the given Workspace while keeping the workbench mounted underneath, at one of its
+ * comments if `commentId` names it.
+ */
+export function taskLink(workspaceId: string, taskKey: string, commentId?: string) {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
       ...withoutWorkspaceContent(previous),
       ...workspaceBrowserSearch(workspaceId, { kind: "task", id: taskKey }),
+      ...(commentId && { taskComment: commentId }),
       ...(previous.workspaces === workspaceId &&
         typeof previous.taskLabel === "string" && {
           taskLabel: previous.taskLabel,
@@ -246,7 +261,7 @@ export function closeTaskLink() {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => {
-      const { task: _task, ...rest } = previous;
+      const { task: _task, taskComment: _taskComment, ...rest } = previous;
       return rest;
     },
   } as const;

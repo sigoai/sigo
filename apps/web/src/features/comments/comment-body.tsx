@@ -7,6 +7,7 @@ import {
   type ComponentPropsWithoutRef,
   type FocusEvent,
   type ReactNode,
+  type UIEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -62,33 +63,51 @@ const COMPONENTS: Partial<Components> = {
   table: Table,
 };
 
+/** As many as `max-height` in comments.css leaves. */
+const FOLDED_LINES = 8;
+
 /** Whether the text is longer than the eight lines it is cut to. Known before the first paint, so nothing jumps. */
 function useIsLong() {
-  const frame = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   useLayoutEffect(() => {
-    const outer = frame.current;
     const inner = content.current;
-    if (!outer || !inner) return;
+    if (!inner) return;
     const measure = () => {
-      const limit = Number.parseFloat(getComputedStyle(outer).maxHeight);
-      // Expanded, there is no limit to compare with: it stays long until it is folded again.
-      if (Number.isFinite(limit)) setLong(inner.offsetHeight > Math.ceil(limit));
+      const lineHeight = Number.parseFloat(getComputedStyle(inner).lineHeight);
+      setLong(inner.offsetHeight > Math.ceil(FOLDED_LINES * lineHeight));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
-  return { frame, content, long };
+  return { content, long };
+}
+
+function scrollParent(element: Element): Element | null {
+  const parent = element.parentElement;
+  if (!parent || /auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
+  return scrollParent(parent);
 }
 
 /** The Markdown text of a comment, read only (TaskActivity board, decision 0215). */
-export function CommentBody({ markdown }: { readonly markdown: string }) {
-  const { frame, content, long } = useIsLong();
+export function CommentBody({
+  markdown,
+  whole = false,
+}: {
+  readonly markdown: string;
+  /** Someone was led to this comment, so it is not cut. */
+  readonly whole?: boolean;
+}) {
+  const { content, long } = useIsLong();
   const toggle = useRef<HTMLButtonElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(whole);
+  const [wasWhole, setWasWhole] = useState(whole);
+  if (whole !== wasWhole) {
+    setWasWhole(whole);
+    if (whole) setExpanded(true);
+  }
 
   function onToggle() {
     flushSync(() => setExpanded(!expanded));
@@ -103,12 +122,23 @@ export function CommentBody({ markdown }: { readonly markdown: string }) {
     if (long && end > event.currentTarget.clientHeight) setExpanded(true);
   }
 
+  function onScroll(event: UIEvent<HTMLDivElement>) {
+    // Nobody can scroll the cut text by hand. The page search of the browser and a selection do, to show
+    // what is in the part that is cut off.
+    const text = event.currentTarget;
+    const hidden = text.scrollTop;
+    if (hidden === 0) return;
+    flushSync(() => setExpanded(true));
+    text.scrollTop = 0;
+    scrollParent(text)?.scrollBy(0, hidden);
+  }
+
   return (
     <div data-slot="comment-body">
       <div
-        ref={frame}
         data-folded={expanded ? undefined : long ? "cut" : "fits"}
         onFocus={onFocus}
+        onScroll={onScroll}
         className="sigo-collab-editor sigo-comment-text sigo-comment-body"
       >
         <div ref={content} className="sigo-rich-text">

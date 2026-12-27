@@ -7,6 +7,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import {
   TASK_SYNC_COLLECTIONS,
   createTaskDiscussion,
+  discussionOfLinkedTask,
   postTaskCommentOptimistically,
   taskCommentThreadsCollectionDescriptor,
   taskCommentsCollectionDescriptor,
@@ -93,6 +94,19 @@ it("reads the threads of one Task, and draws again only what changed", async () 
   ]);
   expect(after[0]).toBe(before[0]);
   expect(createTaskDiscussion(session, "quiet").getState()).toEqual([]);
+});
+
+it("names the comments that belong to a page from the address of its Task", () => {
+  const stored = {
+    tasks: [
+      { id: "id-1", identifier: "PAY-1" },
+      { id: "id-2", identifier: "PAY-2" },
+    ],
+  };
+  expect(discussionOfLinkedTask(stored, "pay-2")?.partition).toBe("id-2");
+  expect(discussionOfLinkedTask(stored, "id-1")?.partition).toBe("id-1");
+  expect(discussionOfLinkedTask(stored, "PAY-3")).toBeUndefined();
+  expect(discussionOfLinkedTask({}, "PAY-1")).toBeUndefined();
 });
 
 it("shows a new thread and a reply at once, last, and as not sent yet", async () => {

@@ -294,6 +294,8 @@ export function updateCollabPendingCounts(
 }
 
 export interface WorkspaceTasksSyncProviderProps {
+  /** The Task that the page shows, as the address names it. */
+  readonly openTaskKey?: string | undefined;
   readonly viewLink?: import("./use-task-view.ts").TaskViewLink | undefined;
   readonly onManageLabels?: (() => void) | undefined;
   readonly workspace: Workspace | undefined;

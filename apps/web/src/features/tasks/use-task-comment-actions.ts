@@ -1,8 +1,9 @@
 import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import type { TaskComment } from "@sigo/tasks/contract";
+import { formatTaskIdentifier, type TaskComment, type TaskRow } from "@sigo/tasks/contract";
 
+import { pageHrefOr } from "../account/page-location.ts";
 import type { TaskCommentActions } from "./task-comment-menu.tsx";
-import { copyTextToClipboard } from "./task-detail-helpers.ts";
+import { buildTaskShareUrl, copyTextToClipboard } from "./task-detail-helpers.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 /** What the reader may do with one comment of a thread. A deleted comment has no menu. */
@@ -12,8 +13,8 @@ export type TaskCommentActionsFor = (
 ) => TaskCommentActions;
 
 /** The menu of every comment of a Task, in the order of the TaskActivity board. */
-export function useTaskCommentActions(): TaskCommentActionsFor {
-  const { showInfoToast } = useWorkspaceTasksSession();
+export function useTaskCommentActions(task: TaskRow): TaskCommentActionsFor {
+  const { showInfoToast, workspace, workspaceKey, serviceOrigin } = useWorkspaceTasksSession();
 
   async function copyText(body: string) {
     // The browser may refuse the clipboard, for example without focus.
@@ -21,8 +22,27 @@ export function useTaskCommentActions(): TaskCommentActionsFor {
     showInfoToast(copied ? "Text copied" : "Could not copy the text");
   }
 
-  return ({ body }) => {
+  async function copyLink(commentId: string, number: number) {
+    const url = buildTaskShareUrl(
+      pageHrefOr("https://sigo.sh/"),
+      workspace.id,
+      formatTaskIdentifier(workspaceKey, number),
+      { commentId, serviceOrigin },
+    );
+    const copied = await copyTextToClipboard(url).catch(() => false);
+    showInfoToast(copied ? "Copied link to the comment" : "Could not copy the link");
+  }
+
+  return ({ id, body }, { unsentIds }) => {
     if (body === null) return [];
-    return [[{ label: "Copy text", onSelect: () => void copyText(body) }]];
+    const { number } = task;
+    // Nobody else could open the link of a comment that only this device has.
+    const hasLink = number !== null && !unsentIds.includes(id);
+    return [
+      [
+        ...(hasLink ? [{ label: "Copy link", onSelect: () => void copyLink(id, number) }] : []),
+        { label: "Copy text", onSelect: () => void copyText(body) },
+      ],
+    ];
   };
 }

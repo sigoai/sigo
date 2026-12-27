@@ -15,6 +15,7 @@ export {
 } from "./client/task-comment-mutations.ts";
 export {
   createTaskDiscussion,
+  discussionOfLinkedTask,
   type TaskDiscussion,
   type TaskDiscussionThread,
 } from "./client/task-discussion.ts";

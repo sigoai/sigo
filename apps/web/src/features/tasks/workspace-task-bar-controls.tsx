@@ -119,6 +119,8 @@ function matchLocalTask(
 
 export interface WorkspaceTasksCardContentProps {
   readonly selectedTaskKey?: string | undefined;
+  /** The comment of the selected Task that a link leads to. */
+  readonly linkedCommentId?: string | undefined;
   readonly onOpenTask: (taskKey: string) => void;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
@@ -133,6 +135,7 @@ export function WorkspaceTasksCardContent(props: WorkspaceTasksCardContentProps)
 
 function WorkspaceTasksCardLoaded({
   selectedTaskKey,
+  linkedCommentId,
   onOpenTask,
   onCloseTask,
   onOpenProject,
@@ -296,6 +299,7 @@ function WorkspaceTasksCardLoaded({
         selectedTask ? (
           <TaskDetailCollabShell
             task={selectedTask}
+            linkedCommentId={linkedCommentId}
             onOpenTask={onOpenTask}
             onCloseTask={onCloseTask}
             onOpenProject={onOpenProject}

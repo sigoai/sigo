@@ -1,10 +1,10 @@
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
-import type { WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 
 import {
   linkedWorkspaceResource,
   workspaceBrowserSearchSchema,
   type WorkspaceSettingsPage,
+  type LinkedWorkspaceResource,
 } from "../workspaces/workspaces-links.ts";
 
 /** Maximum mounted Web surface tabs retained simultaneously in the DOM (ADR-0087 §5). */
@@ -161,7 +161,7 @@ export type ParsedDesktopWebRoute =
       readonly kind: "workspaces";
       readonly requested: string;
       readonly settings: WorkspaceSettingsPage | undefined;
-      readonly resource: WorkspaceBrowserResource | undefined;
+      readonly resource: LinkedWorkspaceResource | undefined;
       readonly tab: "projects" | "documents" | "explainers" | undefined;
       readonly sharedExplainer: string | undefined;
       readonly taskLabel: string | undefined;

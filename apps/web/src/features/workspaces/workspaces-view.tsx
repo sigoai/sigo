@@ -2,7 +2,6 @@ import {
   WORKSPACE_ERROR_CODES,
   type AccessRequestTarget,
   type WorkspaceRole,
-  type WorkspaceBrowserResource,
 } from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
@@ -27,8 +26,6 @@ import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import {
-  readCachedWorkspaces,
-  writeCachedWorkspaces,
   WorkspaceNewTaskButton,
   WorkspaceOfflineStatus,
   WorkspaceTabsPill,
@@ -39,6 +36,7 @@ import {
   WorkspaceNewProjectButton,
   WorkspaceProjectContent,
 } from "./projects/workspace-project-content.tsx";
+import { useKnownWorkspaces } from "./use-known-workspaces.ts";
 import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
@@ -63,6 +61,7 @@ import {
   workspacesLink,
   workspaceTabLink,
   type WorkspaceSettingsPage,
+  type LinkedWorkspaceResource,
 } from "./workspaces-links.ts";
 import {
   applyWorkspaceRoleOverride,
@@ -79,7 +78,7 @@ import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 interface WorkspacesViewProps {
   readonly requested: string;
   readonly settings: WorkspaceSettingsPage | undefined;
-  readonly resource?: WorkspaceBrowserResource | undefined;
+  readonly resource?: LinkedWorkspaceResource | undefined;
   readonly tab?: "projects" | "documents" | "explainers" | undefined;
   readonly sharedExplainer?: string | undefined;
   readonly taskLabel?: string | undefined;
@@ -118,15 +117,7 @@ function SignedInWorkspacesView({
   const [tracked, setTracked] = useState<
     { readonly id: string; readonly name: string } | undefined
   >(undefined);
-  const cachedList = readCachedWorkspaces(api.origin);
-  const list = workspaces.data ?? cachedList ?? [];
-  const hasCachedList = !workspaces.isSuccess && cachedList !== undefined && cachedList.length > 0;
-
-  useEffect(() => {
-    if (workspaces.isSuccess && workspaces.data) {
-      writeCachedWorkspaces(api.origin, workspaces.data);
-    }
-  }, [api.origin, workspaces.isSuccess, workspaces.data]);
+  const { list, hasCachedList } = useKnownWorkspaces(api, workspaces);
 
   const currentId = shownWorkspaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
@@ -367,11 +358,15 @@ function SignedInWorkspacesView({
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
+            linkedCommentId={resource?.commentId}
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
             onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
             onCloseTask={() => void navigate(closeTaskLink())}
             onCanonicalizeTask={(workspaceId, taskKey) =>
-              void navigate({ ...taskLink(workspaceId, taskKey), replace: true })
+              void navigate({
+                ...taskLink(workspaceId, taskKey, resource?.commentId),
+                replace: true,
+              })
             }
           />
         )}
@@ -408,6 +403,7 @@ function SignedInWorkspacesView({
       members={members}
       taskCreationEnabled={activeTab === "Tasks"}
       viewLink={viewLink}
+      openTaskKey={resource?.kind === "task" ? resource.id : undefined}
       api={api}
       queryClient={queryClient}
       onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
