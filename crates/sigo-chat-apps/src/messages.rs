@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 pub(crate) struct Outbound<'a> {
     pub recipient: i64,
     pub text: &'a str,
+    pub entities: &'a [crate::format::Entity],
 }
 
 /// Telegram accounts in this version receive plain text in private chats only.

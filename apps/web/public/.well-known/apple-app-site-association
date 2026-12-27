@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["724DYNL74A.sh.sigo.app"],
+        "components": [{ "/": "/computers/*/bots/*", "?": { "decision": "?*" } }]
+      }
+    ]
+  }
+}

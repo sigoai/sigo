@@ -3,6 +3,10 @@
 #[cfg(feature = "test-support")]
 pub mod test_support;
 
+#[cfg(feature = "test-support")]
+use test_support::Boundary;
+
+mod format;
 mod messages;
 mod rpc;
 mod store;
@@ -62,6 +66,7 @@ pub trait Host: Send + Sync {
 pub enum Error {
     Storage,
     Unavailable,
+    RateLimited(Duration),
     Rejected,
     Privacy,
     Duplicate,
@@ -83,7 +88,7 @@ impl From<Error> for DomainError {
                 ErrorKind::Internal,
                 "Check the computer's chat account storage.",
             ),
-            Error::Unavailable => (
+            Error::Unavailable | Error::RateLimited(_) => (
                 ErrorKind::Unavailable,
                 "Telegram is unavailable. Try again.",
             ),
@@ -246,6 +251,7 @@ impl Context {
                         return;
                     }
                 }
+                Err(Error::RateLimited(delay)) => tokio::time::sleep(delay).await,
                 Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
             }
         }
@@ -293,6 +299,7 @@ impl Context {
                             messages::Outbound {
                                 recipient: message.sender,
                                 text: "This Bot is private.",
+                                entities: &[],
                             },
                         )
                         .await;
@@ -317,6 +324,11 @@ impl Context {
                 .send(&connection.bot, operation, &message.text, message.forwarded)
                 .await
                 .map_err(|_| Error::Unavailable)?;
+            #[cfg(feature = "test-support")]
+            self.telegram
+                .checkpoints
+                .pause(Boundary::BotCommitted)
+                .await;
             self.store
                 .accepted(connection.id.clone(), update.update_id, turn)
                 .await?;
@@ -325,52 +337,106 @@ impl Context {
         Ok(next)
     }
     async fn deliver(&self, connection: &Connection, wake: &Notify) {
+        let mut next_typing = tokio::time::Instant::now();
         loop {
-            match self.flush(connection).await {
-                Ok(false) => wake.notified().await,
+            match self.flush(connection, &mut next_typing).await {
+                Ok(false) => {
+                    next_typing = tokio::time::Instant::now();
+                    wake.notified().await;
+                }
+                Err(Error::RateLimited(delay)) => tokio::time::sleep(delay).await,
                 Ok(true) | Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
             }
         }
     }
 
-    async fn flush(&self, connection: &Connection) -> Result<bool> {
+    async fn flush(
+        &self,
+        connection: &Connection,
+        next_typing: &mut tokio::time::Instant,
+    ) -> Result<bool> {
         let mut waiting = false;
-        for (turn, reply) in self.store.pending(connection.id.clone()).await? {
-            let text = if let Some(text) = reply {
-                text
+        for pending in self.store.pending(connection.id.clone()).await? {
+            let turn = pending.turn;
+            let parts = if let Some(parts) = pending.parts {
+                parts
             } else {
-                let Some(reply) = self
-                    .host
-                    .settled_reply(&connection.bot, &turn)
-                    .await
-                    .map_err(|_| Error::Storage)?
-                else {
-                    waiting = true;
-                    continue;
+                let text = if let Some(text) = pending.reply {
+                    text
+                } else {
+                    let Some(reply) = self
+                        .host
+                        .settled_reply(&connection.bot, &turn)
+                        .await
+                        .map_err(|_| Error::Storage)?
+                    else {
+                        waiting = true;
+                        continue;
+                    };
+                    reply.unwrap_or_default()
                 };
-                let text = reply.unwrap_or_default();
+                let parts = format::render(&text);
+                #[cfg(feature = "test-support")]
+                self.telegram
+                    .checkpoints
+                    .pause(Boundary::BeforeEnqueue)
+                    .await;
                 self.store
-                    .save_reply(connection.id.clone(), turn.clone(), text.clone())
+                    .enqueue(connection.id.clone(), turn.clone(), &parts)
                     .await?;
-                text
+                #[cfg(feature = "test-support")]
+                self.telegram.checkpoints.pause(Boundary::Enqueued).await;
+                parts
             };
-            if !text.is_empty() {
-                let recipient = self
-                    .store
-                    .owner(connection.id.clone())
-                    .await?
-                    .ok_or(Error::Missing)?;
+            let recipient = self
+                .store
+                .owner(connection.id.clone())
+                .await?
+                .ok_or(Error::Missing)?;
+            for (index, part) in parts.iter().enumerate().skip(pending.next_part) {
                 self.telegram
                     .send(
                         &connection.token,
                         messages::Outbound {
                             recipient,
-                            text: &text,
+                            text: &part.text,
+                            entities: &part.entities,
                         },
                     )
                     .await?;
+                #[cfg(feature = "test-support")]
+                self.telegram.checkpoints.pause(Boundary::Sent(index)).await;
+                self.store
+                    .confirm(
+                        connection.id.clone(),
+                        turn.clone(),
+                        index,
+                        index + 1 == parts.len(),
+                    )
+                    .await?;
+                #[cfg(feature = "test-support")]
+                self.telegram
+                    .checkpoints
+                    .pause(Boundary::Confirmed(index))
+                    .await;
             }
-            self.store.sent(connection.id.clone(), turn).await?;
+        }
+        if waiting && tokio::time::Instant::now() >= *next_typing {
+            let recipient = self
+                .store
+                .owner(connection.id.clone())
+                .await?
+                .ok_or(Error::Missing)?;
+            *next_typing = tokio::time::Instant::now() + Duration::from_secs(4);
+            // A failed indicator must never hold up a completed reply.
+            if let Ok(Err(Error::RateLimited(delay))) = tokio::time::timeout(
+                Duration::from_secs(1),
+                self.telegram.typing(&connection.token, recipient),
+            )
+            .await
+            {
+                *next_typing = tokio::time::Instant::now() + delay;
+            }
         }
         Ok(waiting)
     }
@@ -397,10 +463,17 @@ pub async fn presence(
 pub fn schema_plan() -> SchemaPlan {
     SchemaPlan {
         namespace: "chat-apps",
-        migrations: &[Migration {
-            version: 1,
-            name: "telegram_direct_chat",
-            sql: include_str!("schema.sql"),
-        }],
+        migrations: &[
+            Migration {
+                version: 1,
+                name: "telegram_direct_chat",
+                sql: include_str!("schema.sql"),
+            },
+            Migration {
+                version: 2,
+                name: "telegram_reply_parts",
+                sql: include_str!("outbox.sql"),
+            },
+        ],
     }
 }

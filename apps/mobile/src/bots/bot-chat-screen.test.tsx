@@ -713,6 +713,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
         stopping: false,
         quotaExhausted: false,
         readOnlySource,
+        localTasks: noLocalTasks(),
         sendMessage,
       };
       act(() =>
@@ -723,6 +724,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
                 service={new URL("https://relay.example")}
                 environmentId="env-mac"
                 environmentName="MacBook"
+                decision="task:t1:r2"
                 online={online}
                 botId="iris"
                 active
@@ -740,11 +742,21 @@ describe("BotChatScreen (IOSBotChat)", () => {
 
     render(false, "snapshot");
     expect(shown("bot-chat-offline-strip")).toBe(true);
+    expect(
+      root.container.queryAll(
+        (node) => node.props.children === "Computer offline. Reconnect to check this decision.",
+      ),
+    ).toHaveLength(1);
     expect(shown("bot-chat-connecting")).toBe(false);
 
     render(true, "snapshot");
     expect(shown("bot-chat-offline-strip")).toBe(false);
     expect(byTestId(root, "bot-chat-connecting").props.children).toBe("Connecting to MacBook…");
+    expect(
+      root.container.queryAll(
+        (node) => node.props.children === "Computer offline. Reconnect to check this decision.",
+      ),
+    ).toHaveLength(0);
 
     render(true, "live");
     expect(shown("bot-chat-offline-strip")).toBe(false);

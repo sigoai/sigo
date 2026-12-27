@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::{Account, PairingLink};
+use crate::{Account, PairingLink, format::Part};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{OptionalExtension, params};
@@ -18,6 +18,13 @@ pub(crate) struct Store {
     pub sqlite: SqliteStore,
     key: SecretKey32,
     environment: String,
+}
+
+pub(crate) struct Pending {
+    pub turn: TurnId,
+    pub reply: Option<String>,
+    pub parts: Option<Vec<Part>>,
+    pub next_part: usize,
 }
 
 pub(crate) struct Connection {
@@ -167,30 +174,75 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) async fn pending(&self, id: String) -> Result<Vec<(TurnId, Option<String>)>> {
-        Ok(self.sqlite.read_async(move |db| {
-            let mut query = db.prepare("SELECT turn_id, reply FROM chatapp_replies WHERE account_id = ?1 AND sent = 0 ORDER BY rowid")?;
-            Ok(query.query_map([id], |row| Ok((sigo_store::row_id(row, 0)?, row.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?)
-        }).await?)
+    pub(crate) async fn pending(&self, id: String) -> Result<Vec<Pending>> {
+        let rows = self.sqlite.read_async(move |db| {
+            let mut query = db.prepare("SELECT turn_id, reply, parts, next_part FROM chatapp_replies WHERE account_id = ?1 AND sent = 0 ORDER BY rowid")?;
+            Ok(query.query_map([id], |row| Ok((
+                sigo_store::row_id(row, 0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+            )))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        }).await?;
+        rows.into_iter()
+            .map(|(turn, reply, parts, next_part)| {
+                let parts = parts
+                    .map(|json| serde_json::from_str(&json))
+                    .transpose()
+                    .map_err(|_| Error::Storage)?;
+                let next_part = usize::try_from(next_part).map_err(|_| Error::Storage)?;
+                Ok(Pending {
+                    turn,
+                    reply,
+                    parts,
+                    next_part,
+                })
+            })
+            .collect()
     }
 
-    pub(crate) async fn save_reply(&self, id: String, turn: TurnId, reply: String) -> Result<()> {
-        self.sqlite
+    pub(crate) async fn enqueue(&self, id: String, turn: TurnId, parts: &[Part]) -> Result<()> {
+        let payload = serde_json::to_string(parts).map_err(|_| Error::Storage)?;
+        let empty = parts.is_empty();
+        let saved = self
+            .sqlite
             .write_async(move |db| {
                 Ok(db.execute(
-                    "UPDATE chatapp_replies SET reply = ?3 WHERE account_id = ?1 AND turn_id = ?2",
-                    params![id, turn.as_str(), reply],
+                    "UPDATE chatapp_replies SET parts = ?3, reply = NULL, sent = ?4
+             WHERE account_id = ?1 AND turn_id = ?2 AND sent = 0 AND parts IS NULL",
+                    params![id, turn.as_str(), (!empty).then_some(payload), empty],
                 )?)
             })
             .await?;
+        if saved != 1 {
+            return Err(Error::Storage);
+        }
         Ok(())
     }
 
-    pub(crate) async fn sent(&self, id: String, turn: TurnId) -> Result<()> {
-        self.sqlite.write_async(move |db| Ok(db.execute(
-            "UPDATE chatapp_replies SET sent = 1, reply = NULL WHERE account_id = ?1 AND turn_id = ?2",
-            params![id, turn.as_str()]
-        )?)).await?;
+    pub(crate) async fn confirm(
+        &self,
+        id: String,
+        turn: TurnId,
+        index: usize,
+        last: bool,
+    ) -> Result<()> {
+        let index = i64::try_from(index).map_err(|_| Error::Storage)?;
+        let saved = self
+            .sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE chatapp_replies SET
+                next_part = CASE WHEN ?4 THEN 0 ELSE next_part + 1 END,
+                parts = CASE WHEN ?4 THEN NULL ELSE parts END, sent = ?4
+             WHERE account_id = ?1 AND turn_id = ?2 AND sent = 0 AND next_part = ?3",
+                    params![id, turn.as_str(), index, last],
+                )?)
+            })
+            .await?;
+        if saved != 1 {
+            return Err(Error::Storage);
+        }
         Ok(())
     }
 

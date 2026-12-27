@@ -56,7 +56,7 @@ pub struct RuntimeLifecycle {
     pub tracker: TaskTracker,
     owner_messages: watch::Sender<Option<OwnerMessages>>,
     #[cfg(test)]
-    telegram: Option<std::net::SocketAddr>,
+    telegram: Option<sigo_chat_apps::Telegram>,
     #[cfg(test)]
     clock: Option<Arc<sigo_types::time::FakeClock>>,
     #[cfg(test)]

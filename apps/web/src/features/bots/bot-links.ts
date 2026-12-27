@@ -1,4 +1,4 @@
-import { botIdSchema, conversationIdSchema } from "@sigo/bots/contract";
+import { botIdSchema, conversationIdSchema, decisionIdSchema } from "@sigo/bots/contract";
 import { z } from "zod";
 
 import { BOT_CONNECTORS_REQUESTS } from "./bot-home-view.ts";
@@ -10,6 +10,7 @@ export const botParamsSchema = z.object({
 });
 /** `?connectors=` opens the settings of the Bot there; the page takes it out of the address. */
 export const botSearchSchema = z.object({
+  decision: decisionIdSchema.optional().catch(undefined),
   outside: conversationIdSchema.optional().catch(undefined),
   connectors: z.enum(BOT_CONNECTORS_REQUESTS).optional().catch(undefined),
 });

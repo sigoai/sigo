@@ -15,12 +15,14 @@ import { LocalTaskCard, LocalTaskChangesDialog } from "./local-task-card.tsx";
 /** What the Local Tasks of a Bot ask their owner, below the conversation. A settled one is one line. */
 export function BotLocalTaskCards({
   botName,
+  linkedTask,
   tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
   onOpenPreview,
   onOpenOutside,
 }: {
   readonly botName: string;
+  readonly linkedTask?: string | undefined;
   readonly tasks: Pick<
     BotLocalTasks,
     "answer" | "cards" | "failed" | "hasTerminal" | "retry" | "target" | "waits"
@@ -60,7 +62,12 @@ export function BotLocalTaskCards({
         const preview = card.kind === "review" ? card.preview : undefined;
         return (
           // Bot home leads here by the Task.
-          <div key={card.key} data-task-id={card.task.id}>
+          <div
+            key={card.key}
+            data-task-id={card.task.id}
+            data-linked-decision={linkedTask === card.key ? "" : undefined}
+            className={linkedTask === card.key ? "rounded-panel ring-2 ring-accent" : undefined}
+          >
             <LocalTaskCard
               card={card}
               onOpenOutside={onOpenOutside}

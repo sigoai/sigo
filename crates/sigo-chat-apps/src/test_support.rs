@@ -5,13 +5,46 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, oneshot};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Boundary {
+    BotCommitted,
+    BeforeEnqueue,
+    Enqueued,
+    Sent(usize),
+    Confirmed(usize),
+}
+
+type Pause = (Boundary, oneshot::Sender<()>);
+
+#[derive(Clone, Default)]
+pub(crate) struct Checkpoints(Arc<Mutex<Option<Pause>>>);
+
+impl Checkpoints {
+    pub(crate) async fn pause(&self, boundary: Boundary) {
+        let mut armed = self.0.lock().await;
+        if armed
+            .as_ref()
+            .is_some_and(|(target, _)| *target == boundary)
+            && let Some((_, signal)) = armed.take()
+        {
+            drop(armed);
+            let _ = signal.send(());
+            std::future::pending::<()>().await;
+        }
+    }
+}
 
 #[derive(Default)]
 struct State {
     updates: Vec<Value>,
     sent: Vec<Value>,
+    typing: Vec<Value>,
     fail_sends: bool,
+    disconnect_at: Option<usize>,
+    attempts: Vec<Value>,
+    retry_after: Option<u32>,
 }
 
 #[derive(Default)]
@@ -21,7 +54,8 @@ struct Api {
 }
 
 pub struct FakeTelegram {
-    pub address: std::net::SocketAddr,
+    address: std::net::SocketAddr,
+    checkpoints: Checkpoints,
     api: Arc<Api>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -39,7 +73,24 @@ impl FakeTelegram {
                 tokio::spawn(Arc::clone(&server).serve(socket));
             }
         });
-        Self { address, api, task }
+        Self {
+            address,
+            api,
+            task,
+            checkpoints: Checkpoints::default(),
+        }
+    }
+
+    pub fn client(&self) -> crate::Telegram {
+        let mut telegram = crate::Telegram::loopback(self.address).unwrap();
+        telegram.checkpoints = self.checkpoints.clone();
+        telegram
+    }
+
+    pub async fn stop_at(&self, boundary: Boundary) -> oneshot::Receiver<()> {
+        let (signal, reached) = oneshot::channel();
+        *self.checkpoints.0.lock().await = Some((boundary, signal));
+        reached
     }
 
     pub async fn push(&self, update: Value) {
@@ -47,8 +98,24 @@ impl FakeTelegram {
         self.api.arrived.notify_waiters();
     }
 
+    pub async fn typing(&self) -> Vec<Value> {
+        self.api.state.lock().await.typing.clone()
+    }
+
     pub async fn sent(&self) -> Vec<Value> {
         self.api.state.lock().await.sent.clone()
+    }
+
+    pub async fn disconnect_at(&self, attempt: usize) {
+        self.api.state.lock().await.disconnect_at = Some(attempt);
+    }
+
+    pub async fn limit_next_send(&self, seconds: u32) {
+        self.api.state.lock().await.retry_after = Some(seconds);
+    }
+
+    pub async fn attempts(&self) -> Vec<Value> {
+        self.api.state.lock().await.attempts.clone()
     }
 
     pub async fn fail_sends(&self, fail: bool) {
@@ -111,9 +178,24 @@ impl Api {
                 }
                 json!(state.updates)
             }
+            Some("sendChatAction") => {
+                self.state.lock().await.typing.push(input);
+                json!(true)
+            }
             Some("sendMessage") => {
                 let mut state = self.state.lock().await;
-                if state.fail_sends {
+                state.attempts.push(input.clone());
+                if state.fail_sends || state.disconnect_at == Some(state.attempts.len()) {
+                    return;
+                }
+                if let Some(seconds) = state.retry_after.take() {
+                    let body = json!({"ok": false, "error_code": 429, "parameters": {"retry_after": seconds}}).to_string();
+                    let response = format!(
+                        "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    drop(state);
+                    let _ = reader.into_inner().write_all(response.as_bytes()).await;
                     return;
                 }
                 state.sent.push(input);

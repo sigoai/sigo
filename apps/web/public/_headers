@@ -9,6 +9,12 @@
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
 
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
+/.well-known/assetlinks.json
+  Content-Type: application/json
+
 # Release probe (written by the Vite build): never cached so the release workflow reads the live commit.
 /version.json
   Cache-Control: no-store

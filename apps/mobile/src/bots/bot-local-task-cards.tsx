@@ -6,7 +6,7 @@ import {
   type LocalTaskCard as LocalTaskCardModel,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
-import { useImperativeHandle, useState, type Ref } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Text, View } from "react-native";
 
 import { Button } from "../ui/index.ts";
@@ -22,6 +22,7 @@ export interface LocalTaskCardsHandle {
 export function BotLocalTaskCards({
   ref,
   botName,
+  linkedTask,
   tasks: { answer, cards, failed, hasTerminal, retry, target, waits },
   onOpenTerminal,
   onOpenPreview,
@@ -30,6 +31,7 @@ export function BotLocalTaskCards({
 }: {
   readonly ref?: Ref<LocalTaskCardsHandle> | undefined;
   readonly botName: string;
+  readonly linkedTask?: string | undefined;
   readonly tasks: BotLocalTasks;
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
   readonly onOpenOutside?: ((id: string) => void) | undefined;
@@ -40,6 +42,16 @@ export function BotLocalTaskCards({
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [height, setHeight] = useState(0);
   const [tops, setTops] = useState<ReadonlyMap<string, number>>(new Map());
+
+  const linkedTop = linkedTask ? tops.get(linkedTask) : undefined;
+  const shown = useRef<string | undefined>(undefined);
+  const reveal = useEffectEvent((distance: number) => onShowCard(distance));
+  useEffect(() => {
+    if (!linkedTask) shown.current = undefined;
+    if (!linkedTask || linkedTop === undefined || !height || shown.current === linkedTask) return;
+    shown.current = linkedTask;
+    reveal(height - linkedTop);
+  }, [linkedTask, linkedTop, height]);
 
   useImperativeHandle(ref, () => ({
     showTask(taskId) {
@@ -88,6 +100,7 @@ export function BotLocalTaskCards({
       {cards.map((card) => (
         <View
           key={card.key}
+          className={linkedTask === card.key ? "rounded-panel border-2 border-accent" : ""}
           testID={`bot-local-task-${card.key}`}
           onLayout={({ nativeEvent: { layout } }) =>
             setTops((known) =>
