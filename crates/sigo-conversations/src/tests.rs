@@ -93,6 +93,8 @@ struct State {
     exits_after: Option<u32>,
     /// The core gives no whole screen.
     unpainted: bool,
+    /// `Enter` is lost, and the dialog is drawn again.
+    loses_enter: bool,
     /// What the next looks show instead, while the agent draws itself again.
     redraws: Vec<String>,
 }
@@ -130,6 +132,7 @@ impl Claude {
                 unnamed: false,
                 exits_after: None,
                 unpainted: false,
+                loses_enter: false,
                 redraws: Vec::new(),
             }),
             told: Mutex::default(),
@@ -350,6 +353,10 @@ impl State {
     fn key(&mut self, key: &str) {
         self.pressed.push(key.to_owned());
         if self.frozen.is_some() {
+            return;
+        }
+        if self.loses_enter && key == "enter" {
+            self.redraws = vec![String::new(); 3];
             return;
         }
         let step = |at: usize, count: usize| match key {
@@ -1157,6 +1164,21 @@ async fn a_permission_is_allowed_or_refused_with_a_reason() {
         view.answer(&request, &[(options, text)]).await.unwrap();
         assert_eq!(claude.state().got, [got]);
     }
+}
+
+/// The dialog has taken an answer when something else is there, and not when nothing is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dialog_that_is_only_drawn_again_was_not_answered() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    let request = view.request().await;
+    claude.state().loses_enter = true;
+    let answered = view.answer(&request, &[(&["1"], "")]).await;
+    assert_eq!(answered, Err(ChatRefusalCode::NotConfirmed));
+    assert_eq!(claude.state().got, [""; 0]);
 }
 
 /// The dialog is on the screen before core knows that the agent waits.

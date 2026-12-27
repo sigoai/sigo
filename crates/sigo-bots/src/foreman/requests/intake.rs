@@ -23,9 +23,12 @@ use crate::turns::TurnEngine;
 
 /// How long a terminal must show the same before Sigo acts on it. A screen is drawn in steps, and a
 /// question is found in the transcript a moment after it shows.
-const SETTLED: Duration = Duration::from_millis(500);
+pub(super) const SETTLED: Duration = Duration::from_millis(500);
 /// The same for what often stands there only until the agent has drawn the rest.
 const SCREEN_SETTLED: Duration = Duration::from_secs(2);
+/// How long after a change of the Task a dialog that still stands there is compared with what is stored.
+/// The terminal may show an answered one for a moment longer.
+const COMPARED_AFTER: Duration = Duration::from_secs(3);
 const STORE_AGAIN: Duration = Duration::from_secs(30);
 
 /// Stores the Requests that the terminals of running Attempts show.
@@ -110,6 +113,8 @@ pub(super) fn is_same_request(asked: &Asked, other: &Asked) -> bool {
 pub(crate) struct Sight {
     shown: Shown,
     due: Option<Instant>,
+    /// It was taken in before, and `due` is for another comparison.
+    is_known: bool,
 }
 
 impl Sight {
@@ -117,6 +122,7 @@ impl Sight {
         Self {
             shown: Shown::Unknown,
             due: None,
+            is_known: false,
         }
     }
 
@@ -125,6 +131,15 @@ impl Sight {
         if !now.is_same(&self.shown) {
             self.due = Some(Instant::now() + now.settles_in());
             self.shown = now;
+            self.is_known = false;
+        }
+    }
+
+    /// Something was stored about the Task. A Request can have ended while its dialog stays, and then
+    /// nobody would be asked.
+    pub(crate) fn compare_again(&mut self) {
+        if self.is_known && matches!(self.shown, Shown::Request { .. }) {
+            self.due = Some(Instant::now() + COMPARED_AFTER);
         }
     }
 
@@ -138,7 +153,10 @@ impl RequestIntake {
     /// Takes in what the terminal has shown long enough.
     pub(crate) async fn settle(&self, it: &RunningAttempt, sight: &mut Sight) {
         sight.due = match self.take_in(it, &sight.shown).await {
-            Ok(()) => None,
+            Ok(()) => {
+                sight.is_known = true;
+                None
+            }
             Err(error) => {
                 tracing::warn!(attempt = it.attempt.as_str(), %error, "A Request cannot be stored");
                 Some(Instant::now() + STORE_AGAIN)

@@ -176,6 +176,7 @@ impl TerminalWatcher {
             look_every,
         } = self.patience;
         let mut sight = Sight::new();
+        let mut stored = self.attempts.watch_stored();
         let mut seen: Option<AgentStatus> = None;
         let mut quiet_at: Option<Instant> = None;
         let mut still_at: Option<Instant> = None;
@@ -211,6 +212,7 @@ impl TerminalWatcher {
                     }
                     clock_runs = self.needs_clock(it, seen.as_ref()).await;
                 }
+                Ok(()) = stored.changed() => sight.compare_again(),
                 () = until(sight.due()) => {
                     self.requests.settle(it, &mut sight).await;
                 }

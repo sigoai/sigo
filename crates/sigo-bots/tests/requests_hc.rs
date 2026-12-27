@@ -40,6 +40,8 @@ struct Desk {
     sent: Mutex<Vec<String>>,
     /// What the next calls that type end with, instead of success.
     refusals: Mutex<VecDeque<TerminalCallError>>,
+    /// What the next looks see instead of the status, while the agent draws itself again.
+    glimpses: Mutex<VecDeque<AgentPhase>>,
     /// Why no message can be typed, as long as it is so.
     field: Mutex<Option<RefusalCode>>,
     /// Where Sigo dies in the next call that types.
@@ -62,6 +64,7 @@ impl Desk {
             answers: Mutex::default(),
             sent: Mutex::default(),
             refusals: Mutex::default(),
+            glimpses: Mutex::default(),
             field: Mutex::default(),
             dies: Mutex::default(),
             reads_slowly: watch::Sender::default(),
@@ -162,8 +165,9 @@ impl AttemptTerminalsPort for Desk {
     }
 
     fn look(&self, _: BotsTerminal) -> BoxFuture<'_, Result<AgentStatus, TerminalCallError>> {
-        let status = self.status.borrow().clone();
-        Box::pin(async { Ok(status) })
+        let glimpse = self.glimpses.lock().unwrap().pop_front();
+        let seen = glimpse.map_or_else(|| self.status.borrow().clone(), status);
+        Box::pin(async { Ok(seen) })
     }
 
     fn record(
@@ -790,6 +794,80 @@ fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
             office.answer(&shown, &[1]).await;
             eventually("the answer", async || (office.typed() == 3).then_some(())).await;
             assert_eq!(office.desk.typed()[2].1, option(2));
+            eventually("the agent at work", async || {
+                (office.task().await.state() == LocalTaskState::Working).then_some(())
+            })
+            .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// A screen that is drawn again shows no dialog for a moment. That is no answer.
+#[test]
+fn an_answer_goes_to_a_dialog_that_is_only_drawn_again() {
+    isolated(
+        an_answer_goes_to_a_dialog_that_is_only_drawn_again,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
+            office.desk.glimpses.lock().unwrap().push_back(idle(false));
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            office.request(AgentRequestState::Answered).await;
+            assert_eq!(office.desk.typed_once().await.1, option(1));
+            office.stop().await;
+        },
+    );
+}
+
+/// The Bot decided, but the dialog is still open: somebody has to answer it.
+#[test]
+fn an_answer_that_did_not_arrive_leaves_the_request_open() {
+    isolated(
+        an_answer_that_did_not_arrive_leaves_the_request_open,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
+            office.desk.refuses(RefusalCode::Stale);
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(office.task().await.state(), LocalTaskState::NeedsYou);
+            office.answer(&shown, &[1]).await;
+            eventually("the agent at work", async || {
+                (office.task().await.state() == LocalTaskState::Working).then_some(())
+            })
+            .await;
+            assert_eq!(office.typed(), 2);
+            // Nobody is asked again for a dialog that is gone.
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            assert_eq!(office.task().await.state(), LocalTaskState::Working);
+            office.stop().await;
+        },
+    );
+}
+
+/// Whatever Sigo noted about it, a dialog that stands there is a Request.
+#[test]
+fn a_dialog_that_stays_open_after_its_request_ended_is_asked_again() {
+    isolated(
+        a_dialog_that_stays_open_after_its_request_ended_is_asked_again,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            bench.brain_replies(&judges("Which color", json!({ "option": 1 })));
+            // Long enough for Sigo to believe that nothing is asked any more.
+            let glimpses = [idle(false), idle(false), idle(false)];
+            office.desk.glimpses.lock().unwrap().extend(glimpses);
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            let shown = office.request(AgentRequestState::WaitsForOwner).await;
+            assert_eq!(shown.about, "");
+            assert_eq!(office.typed(), 0);
+            office.answer(&shown, &[1]).await;
             eventually("the agent at work", async || {
                 (office.task().await.state() == LocalTaskState::Working).then_some(())
             })

@@ -85,6 +85,8 @@ pub(crate) struct Reply {
 const LOOK_EVERY: Duration = Duration::from_millis(15);
 /// How long an agent may take to draw what a key did.
 const DRAWS_WITHIN: Duration = Duration::from_millis(1500);
+/// How long nothing Sigo knows has to be there before a list counts as gone.
+const STAYS_AWAY_FOR: Duration = Duration::from_millis(300);
 /// Longer than core watches for a turn after it typed something.
 const RUNS_WITHIN: Duration = Duration::from_secs(8);
 /// How the row for own words begins while nothing is typed there: `Type something else`.
@@ -285,14 +287,25 @@ impl Seat<'_> {
         .await
     }
 
-    /// Waits until the list is answered: it is gone, or shows something else.
+    /// Waits until the list is answered: something else is there, or it stays away. A screen that is drawn again shows
+    /// nothing for a moment.
     async fn answered(&self, is_it: impl Fn(&List) -> bool) -> Result<bool, Miss> {
+        let mut away_since = None;
         let gone = self
             .until(DRAWS_WITHIN, |_, look| match look {
-                Look::List(list) if is_it(list) => None,
+                Look::List(list) if is_it(list) => {
+                    away_since = None;
+                    None
+                }
+                Look::Unknown { .. } => {
+                    let since = *away_since.get_or_insert_with(Instant::now);
+                    (since.elapsed() >= STAYS_AWAY_FOR).then_some(())
+                }
                 _ => Some(()),
             })
-            .await?;
+            .await
+            // The key was pressed, so not to see more does not mean that nothing happened.
+            .map_err(|_| Miss::Input(InputFailure::Unknown))?;
         Ok(gone.is_some())
     }
 
