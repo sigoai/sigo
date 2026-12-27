@@ -1,6 +1,7 @@
 import { describe, expect, it, test } from "vitest";
 
 import {
+  eagerDiffPaths,
   failedQuestionView,
   followUpTask,
   leftoverView,
@@ -8,7 +9,9 @@ import {
   reviewDiffView,
   reviewView,
   type CapturedChanges,
+  type ChangedFile,
   type ChecklistCheck,
+  type DeliveryChange,
   type DeliveryChanges,
   type LocalTask,
   type TaskAttempt,
@@ -309,6 +312,7 @@ describe("the diff of a Review", () => {
         ["c.ts", { state: "read", change: { noPatch: "gone" } }],
         ["d.ts", { state: "failed" }],
       ]),
+      new Set(),
     );
     if (view.state !== "ready") throw new Error("not ready");
     expect(view.fileCount).toBe(9);
@@ -321,7 +325,104 @@ describe("the diff of a Review", () => {
       { path: "d.ts", kind: "failed", reading: false },
       { path: "logo.png", kind: "picture" },
       { path: "app.bin", kind: "binary" },
-      { path: "new.ts", kind: "unread", reason: "Renamed from old.ts. No lines were changed." },
+      {
+        path: "new.ts",
+        fact: "Renamed from old.ts",
+        kind: "unread",
+        reason: "No lines were changed.",
+      },
     ]);
+  });
+
+  describe("states what happened to a file", () => {
+    const one = (
+      file: Partial<ChangedFile>,
+      change?: DeliveryChange,
+      whole?: readonly string[],
+    ) => {
+      const changed: ChangedFile = {
+        path: "src/a.ts",
+        kind: "modified",
+        lines: { added: 1, removed: 0 },
+        ...file,
+      };
+      const view = reviewDiffView(
+        { files: [changed], totalFiles: 1, addedLines: 0, removedLines: 0, leftOut: [] },
+        new Map(change ? [[changed.path, { state: "read", change }]] : []),
+        new Set(whole),
+      );
+      if (view.state !== "ready") throw new Error("not ready");
+      return view.files[0];
+    };
+    const none = { added: 0, removed: 0 };
+    const renamed = { kind: "renamed", previousPath: "lib/old.ts" } as const;
+
+    test("also while its lines are shown", () => {
+      const change = { patch: "@@ -0,0 +1 @@\n+x\n" };
+      expect(one(renamed, change)).toMatchObject({
+        kind: "lines",
+        fact: "Renamed from lib/old.ts",
+      });
+      expect(one({ kind: "added" }, change)).toMatchObject({ kind: "lines", fact: "New file" });
+      expect(one({ kind: "deleted" }, change)).toMatchObject({ kind: "lines", fact: "Deleted" });
+      expect(one({}, change)).not.toHaveProperty("fact");
+    });
+
+    test("when it was empty", () => {
+      expect(one({ kind: "added", lines: none })).toMatchObject({
+        fact: "New file",
+        reason: "It is empty.",
+      });
+      expect(one({ kind: "deleted", lines: none })).toMatchObject({
+        fact: "Deleted",
+        reason: "It was empty.",
+      });
+    });
+
+    test("when it became a program", () => {
+      const modes = (from: string, to: string) => ({ patch: `old mode ${from}\nnew mode ${to}\n` });
+      const about = { kind: "unread", reason: "No lines were changed." };
+      expect(one({ lines: none })).toMatchObject({ ...about, fact: "Permissions changed" });
+      expect(one({ lines: none }, modes("100644", "100755"))).toMatchObject({
+        ...about,
+        fact: "Can be run as a program now",
+      });
+      expect(one({ lines: none }, modes("100755", "100644"))).toMatchObject({
+        fact: "Can no longer be run as a program",
+      });
+      expect(one({ ...renamed, lines: none }, modes("100644", "100755"))).toMatchObject({
+        fact: "Renamed from lib/old.ts \u00b7 Can be run as a program now",
+      });
+      // The same words in the lines of a file say nothing about the file.
+      const quoted = { patch: "@@ -0,0 +1,2 @@\n+a\n+b\nnew file mode 100755\n" };
+      expect(one({ kind: "added" }, quoted)).toMatchObject({ fact: "New file" });
+      const script = { patch: "new file mode 100755\n@@ -0,0 +1 @@\n+x\n" };
+      expect(one({ kind: "added" }, script)).toMatchObject({
+        fact: "New file \u00b7 Can be run as a program",
+      });
+    });
+
+    test("is read for a file without changed lines", () => {
+      expect(eagerDiffPaths({ files: [{ path: "a.sh", kind: "modified", lines: none }] })).toEqual(
+        new Set(["a.sh"]),
+      );
+    });
+
+    test("how many lines are missing, until the person asks for them", () => {
+      const lines = Array.from({ length: 4100 }, (_, at) => `${at < 4050 ? "+" : " "}${at}`);
+      const change = { patch: `@@ -1,50 +1,4100 @@\n${lines.join("\n")}\n` };
+      const file = { lines: { added: 4050, removed: 0 } };
+      expect(one(file, change)).toMatchObject({ kind: "lines", cutLines: 100 });
+      const whole = one(file, change, ["src/a.ts"]);
+      expect(whole).toMatchObject({ kind: "lines", cutLines: 0 });
+      expect(whole.kind === "lines" && whole.hunks[0]?.lines.length).toBe(4100);
+    });
+
+    test("where to see a change that the computer does not send", () => {
+      expect(one({}, { noPatch: "too_long" })).toMatchObject({
+        reason:
+          "This change is too long to show here. To see it, open src/a.ts where the agent worked.",
+      });
+    });
   });
 });

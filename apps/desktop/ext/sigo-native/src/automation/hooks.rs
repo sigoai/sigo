@@ -7,7 +7,7 @@ use crate::daemon_supervisor::ComputerController;
 use crate::layout::LayoutController;
 use crate::menu_bar::TrayCommand;
 use crate::state::{ShellError, ShellIntent, ShellStore};
-use crate::updater::UpdaterStore;
+use crate::updater::{UpdateState, UpdaterStore};
 use crate::web_surface::WebSurfaceController;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -239,24 +239,18 @@ async fn handle_tray_click(
             None,
         );
     };
-    if item_id == "desktop-update-action"
-        && let Ok(snap) = updater.snapshot()
-    {
-        match snap.state.as_str() {
-            "available" | "minimumVersionRequired" => {
-                let _ = updater.open_download_url().await;
-            }
-            "readyToRestart" => {
-                let _ = updater.install_and_restart(false).await;
-            }
-            _ => {
-                let _ = updater.start_check(true).await;
-            }
-        }
+    if item_id == "desktop-update-action" {
+        let _ = if matches!(updater.snapshot().state, UpdateState::Ready { .. }) {
+            updater.install_and_restart(false).await
+        } else {
+            updater.update_now().await
+        };
     }
     if TrayCommand::parse(item.as_ref()).is_some() {
         return match computer.click_tray_item(&item).await {
-            Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem { id: item.into() }) {
+            Ok(tray) => match store.dispatch(ShellIntent::TriggerTrayItem {
+                id: item.as_ref().to_owned(),
+            }) {
                 Ok(snapshot) => RpcResponse::ok(
                     id,
                     json!({ "ok": true, "snapshot": snapshot, "tray": tray }),
@@ -266,7 +260,9 @@ async fn handle_tray_click(
             Err(err) => rpc_shell_error(id, &err),
         };
     }
-    match store.dispatch(ShellIntent::TriggerTrayItem { id: item.into() }) {
+    match store.dispatch(ShellIntent::TriggerTrayItem {
+        id: item.as_ref().to_owned(),
+    }) {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, &err),
     }

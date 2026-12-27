@@ -1,5 +1,5 @@
 import type { Accessor, JSX } from "nsh";
-import { View } from "nsh";
+import { computed, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
@@ -36,7 +36,6 @@ import type { ShellSignals } from "./shell/shell-signals.ts";
 import type { RightPanelInFront } from "./shortcuts/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
 import { QuestionDialog } from "./ui/index.ts";
-import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { stageKind, WebSurfaceView } from "./web-surface/index.ts";
 import { askBeforeClosing } from "./workbench/chrome/close-question.ts";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
@@ -203,6 +202,8 @@ export interface DeskOverlayRootProps {
 
 export function DeskOverlayRoot(props: DeskOverlayRootProps) {
   if (props.layout) askBeforeClosing(props.layout);
+  // A slice is a new object each time, so reading it below would build the overlay again.
+  const overWorkbench = computed(() => stageKind(props.webSurface?.()) === "workbench");
   return (
     <View
       testID="desk-overlay-root"
@@ -224,12 +225,11 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
         {...(props.overlays ? { slots: props.overlays } : {})}
         {...(props.stageBounds ? { stageBounds: props.stageBounds } : {})}
+        {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
       />
 
       {() =>
-        !props.overlays?.peek &&
-        props.filePeek &&
-        stageKind(props.webSurface?.()) === "workbench" ? (
+        !props.overlays?.peek && props.filePeek && overWorkbench() ? (
           <FilePeekOverlay
             peek={props.filePeek}
             rail={props.filesRail}
@@ -260,9 +260,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         />
       ) : null}
 
-      {props.updaterSnapshot ? (
-        <UpdatePrompts snapshot={props.updaterSnapshot} theme={props.resolvedTheme} />
-      ) : null}
       <LendDialogHost
         inbox={() => props.sidebarInbox?.()}
         isThisComputer={(id) =>

@@ -60,6 +60,11 @@ export interface TaskAttempt {
   readonly endedAt?: number;
   /** Set when the state is `waiting_for_limit`. */
   readonly limitResetsAt?: number;
+  /**
+   * Set while words for the agent wait for its message field: the owner has unsent text there, or Sigo
+   * cannot read it. It goes away by itself.
+   */
+  readonly messageWaits?: "unsent_text" | "field_not_readable";
 }
 
 export interface TaskDeliveryRevision {
@@ -173,6 +178,10 @@ export interface LocalTask {
    * absent once the folder is gone.
    */
   readonly resultDirectory?: string;
+  /** The branch Sigo made for the accepted result. The owner may have renamed or deleted it since. */
+  readonly resultBranch?: string;
+  /** Why the accepted result could not be put on a branch, and where it is instead. */
+  readonly resultBranchProblem?: string;
   /** The terminal of its agent cannot be reached now, so what the agent does is not known. */
   readonly coreUnreachable?: boolean;
   /** What waits for an answer, and every answer of the Bot, oldest first. */

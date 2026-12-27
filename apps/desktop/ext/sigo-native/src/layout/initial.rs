@@ -64,6 +64,7 @@ impl Default for LayoutShellSnapshot {
             tabs: Vec::new(),
             panes: Vec::new(),
             stage_panes: Vec::new(),
+            kept_panes: Vec::new(),
             stage_dividers: Vec::new(),
             stage_gap: sigo_layout_client::PANE_GAP,
             pane_resize: PaneResizeVm::default(),

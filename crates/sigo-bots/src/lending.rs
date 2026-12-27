@@ -70,10 +70,7 @@ impl BotsServiceState {
         let Ok(work) = self.local_tasks() else {
             return Ok(Vec::new());
         };
-        let held = work
-            .attempts
-            .snapshot(|attempts, conn| attempts.held_loans(conn))
-            .await?;
+        let held = work.attempts.snapshot(Attempts::held_loans).await?;
         let mut loans = Vec::with_capacity(held.len());
         for HeldLoan {
             loan,
@@ -149,6 +146,7 @@ impl LocalTaskWork {
                     directory: lend.seen.directory.into(),
                     lent_on: lend.lent_on,
                     drafted: !needs_draft,
+                    conversation: lend.seen.conversation,
                 },
                 now_ms,
             )?;

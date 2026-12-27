@@ -19,7 +19,7 @@ use sigo_protocol::runtime::v1::read_attempt_record_response::Result as RecordRe
 use sigo_rpc::generated::Message as _;
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_types::BoxFuture;
-use sigo_types::id::{ChatRequestId, ChatSendId, IdError, TerminalRef};
+use sigo_types::id::{ChatRequestId, ChatSendId, CliSessionId, IdError, TerminalRef};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -270,6 +270,9 @@ fn named(terminal: BotsTerminal) -> wire::AttemptTerminal {
         bot_name: terminal.bot_name,
         attempt_id,
         lent: lent_terminal,
+        conversation_id: terminal
+            .conversation
+            .map_or_else(String::new, CliSessionId::into_inner),
     }
 }
 
@@ -469,8 +472,14 @@ fn agent_terminal(listed: wire::AgentTerminal) -> Option<AgentTerminal> {
 }
 
 fn facts(found: wire::ExamineTerminalResponse) -> TerminalFacts {
+    let conversation: Option<CliSessionId> = found.conversation_id.parse().ok();
+    // Without its conversation nothing could tell the lent agent from the next one there.
+    let unnamed = conversation
+        .is_none()
+        .then_some(LendObstacle::ConversationUnknown);
     TerminalFacts {
-        obstacle: found.reason.map(|_| obstacle(found.reason())),
+        obstacle: found.reason.map(|_| obstacle(found.reason())).or(unnamed),
+        conversation,
         permission_mode: match found.permission_mode() {
             AgentPermissionMode::Asks => PermissionMode::Asks,
             AgentPermissionMode::MayActWithoutAsking => PermissionMode::MayActWithoutAsking,
@@ -535,6 +544,9 @@ mod tests {
             ..request
         }));
         assert_eq!(nameless.phase, AgentPhase::Unknown);
+        // Nothing is typed for an agent of which nothing is known.
+        let silent = agent_status(chat::ChatStatus::default());
+        assert_eq!(silent.phase, AgentPhase::Unknown);
 
         let answer = question_answer(RequestAnswer {
             question: "color".parse().unwrap(),
@@ -542,6 +554,20 @@ mod tests {
             text: String::new(),
         });
         assert_eq!(answer.option_ids, ["1", "3"]);
+    }
+
+    #[test]
+    fn an_agent_without_a_known_conversation_cannot_be_lent() {
+        let facts = |conversation: &str| {
+            facts(wire::ExamineTerminalResponse {
+                conversation_id: conversation.to_owned(),
+                ..wire::ExamineTerminalResponse::default()
+            })
+        };
+        assert_eq!(facts("").obstacle, Some(LendObstacle::ConversationUnknown));
+        let known = facts("c1");
+        assert_eq!(known.obstacle, None);
+        assert_eq!(known.conversation, Some("c1".parse().unwrap()));
     }
 
     #[test]
@@ -561,6 +587,9 @@ mod tests {
             ..chat::ChatPanel::default()
         };
         assert_eq!(agent_panel(panel(false)).unwrap().lines, ["hunter2"]);
-        assert!(agent_panel(panel(true)).unwrap().lines.is_empty());
+        assert_eq!(
+            agent_panel(panel(true)).unwrap().lines,
+            Vec::<String>::new()
+        );
     }
 }

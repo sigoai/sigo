@@ -69,6 +69,15 @@ impl SecureInputSnapshot {
             SecureInputState::Held | SecureInputState::HeldByAnotherApp
         )
     }
+
+    /// Whether what is typed in Sigo now may be a secret, so it must not wait in memory.
+    ///
+    /// `os_reported_enabled` does not count: macOS reports it for the whole login session, so any
+    /// other program that holds Secure Keyboard Entry would make Sigo drop ordinary typing.
+    #[must_use]
+    pub const fn protects_typing(&self) -> bool {
+        self.manual_enabled || self.password_prompt_active || self.os_active()
+    }
 }
 
 #[derive(Clone, Default, PartialEq)]

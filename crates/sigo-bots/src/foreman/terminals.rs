@@ -4,7 +4,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use sigo_types::BoxFuture;
-use sigo_types::id::{BotId, ChatRequestId, ChatSendId, TerminalRef};
+use sigo_types::id::{BotId, ChatRequestId, ChatSendId, CliSessionId, TerminalRef};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
@@ -47,14 +47,23 @@ pub struct BotsTerminal {
     /// Shown as the one who answered.
     pub bot_name: String,
     pub terminal: AttemptTerminal,
+    /// The conversation that was lent with a Lent terminal. The Host daemon reads and types in no
+    /// other, and calls a Lent terminal without one gone.
+    pub conversation: Option<CliSessionId>,
 }
 
 impl BotsTerminal {
-    pub(crate) fn new(bot: &BotId, bot_name: &str, terminal: &AttemptTerminal) -> Self {
+    pub(crate) fn new(
+        bot: &BotId,
+        bot_name: &str,
+        terminal: &AttemptTerminal,
+        conversation: Option<CliSessionId>,
+    ) -> Self {
         Self {
             bot_id: bot.clone(),
             bot_name: bot_name.to_owned(),
             terminal: terminal.clone(),
+            conversation,
         }
     }
 
@@ -112,8 +121,8 @@ pub(crate) async fn describe_agents(
     let running = running_attempts(work, bot).await.unwrap_or_default();
     let mut text = String::new();
     let look = async {
-        for (attempt, terminal) in running {
-            let terminal = BotsTerminal::new(bot, bot_name, &terminal);
+        for (attempt, terminal, conversation) in running {
+            let terminal = BotsTerminal::new(bot, bot_name, &terminal, conversation);
             let doing = match terminals.look(terminal).await {
                 Ok(status) => describe(&status),
                 Err(error) => error.to_string(),
@@ -132,7 +141,7 @@ pub(crate) async fn describe_agents(
 async fn running_attempts(
     work: &LocalTaskWork,
     bot: &BotId,
-) -> Result<Vec<(String, AttemptTerminal)>, AttemptsError> {
+) -> Result<Vec<(String, AttemptTerminal, Option<CliSessionId>)>, AttemptsError> {
     let bot = bot.clone();
     work.attempts
         .snapshot(move |attempts, conn| {
@@ -145,7 +154,12 @@ async fn running_attempts(
                 if let Some(attempt) = state.unfinished_attempt()
                     && attempt.has_agent()
                 {
-                    running.push((attempt.id.as_str().to_owned(), attempt.terminal.clone()));
+                    let conversation = Attempts::lent_conversation(conn, &task, &attempt.terminal)?;
+                    running.push((
+                        attempt.id.as_str().to_owned(),
+                        attempt.terminal.clone(),
+                        conversation,
+                    ));
                 }
             }
             Ok(running)

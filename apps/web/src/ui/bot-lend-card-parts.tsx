@@ -1,3 +1,5 @@
+import type { TaskWordsView } from "@sigo/bots/contract";
+import { Circle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { Button } from "./button.tsx";
@@ -75,3 +77,26 @@ export function Quiet({ className, ...props }: ComponentProps<"button">) {
 export const Footer = ({ children }: { children: ReactNode }) => (
   <footer className="flex flex-wrap items-center gap-2 pt-4">{children}</footer>
 );
+
+/** The words of a Task, as they are read. `TaskFields` edits the same ones. */
+export function TaskWords({ view: { about, checks, title } }: { readonly view: TaskWordsView }) {
+  return (
+    <>
+      <Title className="mt-2.5">{title}</Title>
+      {about && <About>{about}</About>}
+      {checks.length > 0 && (
+        <>
+          <h4 className={cn("m-0 mt-4 mb-0.5 font-medium text-fg-muted", SMALL)}>Done when</h4>
+          <ul className="m-0 list-none p-0">
+            {[...new Set(checks)].map((check) => (
+              <li key={check} className="flex items-start gap-2.5 py-1 text-body-lg leading-5.25">
+                <Circle aria-hidden="true" className="mt-0.5 size-4 flex-none text-fg-subtle" />
+                <span className="min-w-0 flex-1 wrap-anywhere">{check}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}

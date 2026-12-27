@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_tasks::RequirementsVersion;
-use sigo_types::id::{BotId, TaskId};
+use sigo_types::id::{BotId, CliSessionId, TaskId};
 
 use super::rows::{Rows, json, word};
 use super::{Attempts, AttemptsError};
@@ -99,6 +99,9 @@ pub(crate) struct Loan {
     pub lent_on: String,
     pub lent_at_ms: i64,
     pub drafted: bool,
+    /// The conversation of the agent that was lent. A loan from before Sigo kept it has none, and
+    /// nothing is typed for it.
+    pub conversation: Option<CliSessionId>,
     pub agent: AgentIs,
     pub given: Option<(RequirementsVersion, i64)>,
     pub ended_at_ms: Option<i64>,
@@ -126,6 +129,7 @@ pub(crate) struct NewLoan {
     pub directory: PathBuf,
     pub lent_on: String,
     pub drafted: bool,
+    pub conversation: Option<CliSessionId>,
 }
 
 /// A loan as `Agents` shows it.
@@ -140,7 +144,7 @@ pub(crate) struct HeldLoan {
 
 const LOANS: &str = "SELECT loan.task_id, work.bot_id, loan.terminal, loan.title, loan.directory,
         loan.lent_on, loan.lent_at, loan.drafted, loan.agent, loan.given_version, loan.given_at,
-        loan.ended_at
+        loan.ended_at, loan.conversation_id
      FROM bot_terminal_loans loan JOIN bot_task_work work USING (task_id)";
 
 struct LoanRow {
@@ -156,6 +160,7 @@ struct LoanRow {
     given_version: Option<u32>,
     given_at: Option<i64>,
     ended_at: Option<i64>,
+    conversation: Option<String>,
 }
 
 impl LoanRow {
@@ -173,6 +178,7 @@ impl LoanRow {
             given_version: row.get(9)?,
             given_at: row.get(10)?,
             ended_at: row.get(11)?,
+            conversation: row.get(12)?,
         })
     }
 
@@ -202,6 +208,7 @@ impl LoanRow {
                 .given_version
                 .map(|version| (RequirementsVersion(version), self.given_at.unwrap_or(0))),
             ended_at_ms: self.ended_at,
+            conversation: self.conversation.and_then(|id| id.parse().ok()),
             task,
         })
     }
@@ -221,11 +228,12 @@ impl Attempts {
     ) -> Result<(), AttemptsError> {
         conn.execute(
             "INSERT INTO bot_terminal_loans (task_id, terminal, title, directory, lent_on, lent_at,
-                drafted, agent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'busy')
+                drafted, conversation_id, agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'busy')
              ON CONFLICT (task_id, terminal) DO UPDATE SET title = excluded.title,
                 directory = excluded.directory, lent_on = excluded.lent_on,
-                lent_at = excluded.lent_at, drafted = excluded.drafted, agent = 'busy',
+                lent_at = excluded.lent_at, drafted = excluded.drafted,
+                conversation_id = excluded.conversation_id, agent = 'busy',
                 given_version = NULL, given_at = NULL, ended_at = NULL
              WHERE ended_at IS NOT NULL",
             params![
@@ -235,7 +243,8 @@ impl Attempts {
                 loan.directory.to_string_lossy(),
                 loan.lent_on,
                 now_ms,
-                loan.drafted
+                loan.drafted,
+                loan.conversation.as_ref().map(CliSessionId::as_str)
             ],
         )
         .map_err(|error| -> AttemptsError {
@@ -281,6 +290,22 @@ impl Attempts {
         .optional()?
         .map(LoanRow::parse)
         .transpose()
+    }
+
+    /// The conversation that was lent with `terminal` for `task`. Always `None` for a Bot terminal.
+    pub(crate) fn lent_conversation(
+        conn: &Connection,
+        task: &TaskId,
+        terminal: &AttemptTerminal,
+    ) -> Result<Option<CliSessionId>, AttemptsError> {
+        let id: Option<Option<String>> = conn
+            .query_row(
+                "SELECT conversation_id FROM bot_terminal_loans WHERE task_id = ?1 AND terminal = ?2",
+                [task.as_str(), json(terminal)?.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(id.flatten().and_then(|id| id.parse().ok()))
     }
 
     /// Every loan that has not ended, oldest first.
@@ -472,6 +497,20 @@ impl Attempts {
         Ok(loan
             .filter(|loan| !loan.directory.as_os_str().is_empty())
             .map(|loan| (loan.directory, first.id.clone())))
+    }
+
+    /// What agents were asked to change before the loan that `attempt` works in began. This agent did
+    /// not hear it, or only while it was lent before.
+    pub(crate) fn feedback_before_loan(
+        conn: &Connection,
+        work: &TaskWork,
+        attempt: &AttemptId,
+    ) -> Result<Vec<String>, AttemptsError> {
+        let Some(first) = began_loan(work, attempt) else {
+            return Ok(Vec::new());
+        };
+        let earlier = work.attempts.iter().take_while(|it| it.id != first.id);
+        Self::feedback_of(conn, earlier)
     }
 
     /// The directory whose state still has to be captured for the start of `attempt`.

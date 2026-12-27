@@ -1,21 +1,21 @@
 //! When background updates check and install (ADR-0051, `DP-123`, `DP-124`, `DP-126`).
 //!
-//! [`run`] owns the timing only. What a check or an install does belongs to `UpdaterStore`, behind
+//! [`run`] owns the timing only. What a check or an install does belongs to the updater, behind
 //! [`UpdateWork`].
 
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use sigo_environment_client::CorePowerEvent;
+use sigo_environment_client::{CorePowerEvent, PowerEventStream};
 use tokio::time::{Instant, sleep, sleep_until};
-
-use sigo_environment_client::PowerEventStream;
 
 /// Delay of the first check, which keeps it out of the cold start. A check after waking waits as
 /// long, because the network is not back yet when macOS reports the wake.
 pub(crate) const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(12);
 /// Time between two scheduled checks.
 const CHECK_INTERVAL: Duration = Duration::from_hours(4);
+/// First wait after a check or download that failed. It doubles up to [`CHECK_INTERVAL`].
+const RETRY_AFTER: Duration = Duration::from_mins(15);
 /// Waking checks again only when the last completed check is at least this old.
 const WAKE_CHECK_MIN_AGE: Duration = Duration::from_hours(1);
 /// How often a ready update looks for a moment when nobody uses Sigo.
@@ -57,8 +57,8 @@ pub(crate) trait UpdateWork: Send + Sync {
     fn now(&self) -> SystemTime;
     /// When the update feed last answered.
     fn last_check(&self) -> Option<SystemTime>;
-    /// Runs one silent check, including the download it leads to.
-    fn check(&self) -> impl Future<Output = ()> + Send;
+    /// Runs one silent check, including the download it leads to. False when one of them failed.
+    fn check(&self) -> impl Future<Output = bool> + Send;
     /// Resolves once an update may install without being asked for.
     fn ready(&self) -> impl Future<Output = ()> + Send;
     /// Installs the ready update.
@@ -73,12 +73,20 @@ pub(crate) async fn run(
     startup_delay: Duration,
 ) {
     let mut next_check = Instant::now() + startup_delay;
+    let mut retry_after = RETRY_AFTER;
     let mut power_open = true;
     loop {
         tokio::select! {
             () = sleep_until(next_check) => {
-                work.check().await;
-                next_check = Instant::now() + CHECK_INTERVAL;
+                let wait = if work.check().await {
+                    retry_after = RETRY_AFTER;
+                    CHECK_INTERVAL
+                } else {
+                    let wait = retry_after;
+                    retry_after = (retry_after * 2).min(CHECK_INTERVAL);
+                    wait
+                };
+                next_check = Instant::now() + wait;
             }
             event = power.next(), if power_open => match event {
                 Some(CorePowerEvent::Resume) if wake_check_is_due(work) => {
@@ -129,6 +137,7 @@ mod tests {
         checks: AtomicUsize,
         last_check: std::sync::Mutex<Option<SystemTime>>,
         ready: AtomicBool,
+        offline: AtomicBool,
         installs: std::sync::Mutex<Vec<Unattended>>,
     }
 
@@ -141,9 +150,13 @@ mod tests {
         fn last_check(&self) -> Option<SystemTime> {
             *self.last_check.lock().unwrap()
         }
-        async fn check(&self) {
+        fn check(&self) -> impl Future<Output = bool> + Send {
             self.checks.fetch_add(1, Ordering::Relaxed);
-            *self.last_check.lock().unwrap() = Some(self.now());
+            let answered = !self.offline.load(Ordering::Relaxed);
+            if answered {
+                *self.last_check.lock().unwrap() = Some(self.now());
+            }
+            std::future::ready(answered)
         }
         async fn ready(&self) {
             if !self.ready.load(Ordering::Relaxed) {
@@ -174,6 +187,7 @@ mod tests {
                     checks: AtomicUsize::new(0),
                     last_check: std::sync::Mutex::new(None),
                     ready: AtomicBool::new(ready),
+                    offline: AtomicBool::new(false),
                     installs: std::sync::Mutex::new(Vec::new()),
                 }),
                 power: PowerEvents::new(),
@@ -234,6 +248,29 @@ mod tests {
         assert_eq!(harness.checks(), 2);
         sleep(HOUR * 4).await;
         assert_eq!(harness.checks(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_check_repeats_sooner_and_then_less_and_less_often() {
+        let harness = Harness::start(false).await;
+        harness.work.offline.store(true, Ordering::Relaxed);
+        sleep(Duration::from_secs(13)).await;
+        assert_eq!(harness.checks(), 1);
+        sleep(Duration::from_mins(15)).await;
+        assert_eq!(harness.checks(), 2);
+        sleep(Duration::from_mins(15)).await;
+        assert_eq!(harness.checks(), 2);
+        sleep(Duration::from_mins(15)).await;
+        assert_eq!(harness.checks(), 3);
+
+        // One that works brings the usual pace back.
+        harness.work.offline.store(false, Ordering::Relaxed);
+        sleep(HOUR).await;
+        assert_eq!(harness.checks(), 4);
+        sleep(HOUR * 3).await;
+        assert_eq!(harness.checks(), 4);
+        sleep(HOUR).await;
+        assert_eq!(harness.checks(), 5);
     }
 
     #[tokio::test(start_paused = true)]

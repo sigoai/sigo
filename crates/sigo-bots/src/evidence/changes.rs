@@ -111,6 +111,10 @@ impl CapturedChanges {
         if file.lines.is_none() {
             return Err(NoPatch::NotText);
         }
+        // A result from before Local Tasks names no commits. Its changes were stored as text.
+        if self.base.is_empty() || self.end.commit.is_empty() {
+            return Err(NoPatch::Gone);
+        }
         // The runner takes a path as it is, also with a `*` in it.
         let mut args = vec!["diff", "-M", &self.base, &self.end.commit, "--", path];
         args.extend(file.previous_path.as_deref());
@@ -251,7 +255,7 @@ async fn read(
 ) -> Result<Vec<u8>, GitRunOutcome> {
     let (_keep_open, mut cancel) = watch::channel(false);
     let outcome = run_scoped_readonly_git(
-        GitReadScope::CommittedData,
+        GitReadScope::RepositoryFolder,
         args,
         repository,
         None,

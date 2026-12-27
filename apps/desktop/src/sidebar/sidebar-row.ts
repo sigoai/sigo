@@ -28,14 +28,17 @@ export interface SidebarTail {
   readonly working: number;
 }
 
-/** What is in front in the work area. */
-export interface SidebarCurrent {
-  /** The Space and its tabs are in view, not a page over them. */
-  readonly work: boolean;
+/**
+ * What is in front, by row. It is not part of the rows: a click changes it and none of them, so
+ * only the row that was in front and the one that is now draw again.
+ */
+export interface SidebarFront {
+  /** Row key of the agent in front, or empty. */
+  readonly agent: string;
+  /** Row key of the Space whose tabs are in view, or empty while a page is over them. */
+  readonly space: string;
   /** Route of the page over the work area, or empty. */
   readonly route: string;
-  /** Terminal in front: a Peek first, then the focused pane. */
-  readonly terminal: TerminalTargetVm | null;
 }
 
 /** What a person opened and folded. It wins over what is open by itself. */
@@ -82,7 +85,6 @@ export interface SidebarRow {
   /** The dots of a Space, and whether they move. */
   readonly space: { readonly icon: SpaceIcon; readonly working: boolean } | null;
   readonly program: string;
-  readonly selected: boolean;
   readonly unread: boolean;
   /** Cannot be reached or not running: name and icon go quiet. */
   readonly off: boolean;
@@ -112,7 +114,6 @@ export const PLAIN_ROW = {
   lender: null,
   space: null,
   program: "",
-  selected: false,
   unread: false,
   off: false,
   quiet: false,
@@ -138,6 +139,29 @@ export function agentIdentity({ target, request }: SidebarAgentTarget): string {
 
 export function agentKey(agent: SidebarAgentTarget): string {
   return `agent:${agentIdentity(agent)}`;
+}
+
+/** Row key of the agent that runs in a terminal. */
+export function terminalAgentKey(terminal: TerminalTargetVm): string {
+  return `agent:${inboxTargetKey({ kind: "terminal", ...terminal })}`;
+}
+
+export function isInFront({ key, target }: SidebarRow, front: SidebarFront): boolean {
+  switch (target.kind) {
+    case "agent":
+      return key === front.agent;
+    case "space":
+      return key === front.space;
+    case "bot":
+      return front.route !== "" && front.route === target.bot.route;
+    default:
+      return false;
+  }
+}
+
+/** The Space in front has its tabs above, which say what works and waits in it (rule M4). */
+export function withoutState(row: SidebarRow): SidebarRow {
+  return { ...row, state: null, space: row.space && { ...row.space, working: false } };
 }
 
 /** Row and fold key of a computer. */

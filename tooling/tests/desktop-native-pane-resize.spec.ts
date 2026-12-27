@@ -256,7 +256,10 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
         throughApplication: true,
         ...key,
       });
-    for (const key of letters("resize pane")) {
+    // `paletteOpen` is true a moment before the field is there. A key for another place is not sent.
+    const [first, ...rest] = letters("resize pane");
+    await expect.poll(() => type(first!)).toEqual({ firstResponderPaneId: "textInput" });
+    for (const key of rest) {
       expect(await type(key)).toEqual({ firstResponderPaneId: "textInput" });
     }
     await expect

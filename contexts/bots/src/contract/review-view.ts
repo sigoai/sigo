@@ -84,6 +84,8 @@ export interface ComputerOfflineView {
   readonly computer: TaskComputerView;
   /** How old what is shown is, such as `4 minutes`. */
   readonly readAgo: string;
+  /** An answer was on its way when the computer went offline. */
+  readonly notSent?: boolean;
 }
 
 export type ReviewAnswer =
@@ -125,8 +127,14 @@ export interface ReviewView {
   /** Empty when the agent left none; the card is complete without them. */
   readonly pictures: readonly ReviewPictureView[];
   readonly review: ReviewStateView;
-  /** The folder that holds exactly the accepted result, when no branch has it. */
-  readonly resultFolder?: string;
+  /** Where the accepted result is, when only Sigo can tell. */
+  readonly resultPlace?: ResultPlace;
+}
+
+export interface ResultPlace {
+  readonly text: string;
+  /** What the owner needs to go there. */
+  readonly copy?: { readonly what: "branch" | "path"; readonly value: string };
 }
 
 export const VERDICT_LABEL: Readonly<Record<ChecklistItemView["verdict"], string>> = {
@@ -141,7 +149,7 @@ export function verdictBasis(item: ChecklistItemView): string {
   if (item.reason) return item.reason;
   return item.inPreview
     ? "No check covers this. Try it in the preview."
-    : "No check covers this. Try it yourself, or ask for proof.";
+    : "No check covers this. Try it yourself, or request changes.";
 }
 
 /** A list of up to this many items is shown whole. */
@@ -244,18 +252,16 @@ export function noDiffText(changes: Exclude<ReviewChangesView, { kind: "files" }
     : NO_DIFF[changes.kind];
 }
 
-export function resultFolderText(folder: string): string {
-  return `The result is in ${folder}`;
-}
+export const COPY_RESULT_PLACE = { branch: "Copy name", path: "Copy path" } as const;
 
 /** The block of a card whose computer cannot be reached. `answer` is what waits, such as `accept it`. */
 export function offlineNotice(
-  { computer, readAgo }: ComputerOfflineView,
+  { computer, notSent, readAgo }: ComputerOfflineView,
   answer: string,
 ): { readonly title: string; readonly text: string } {
   return {
     title: "Computer offline",
-    text: `${computerSubject(computer)} keeps this Task. You can ${answer} when the computer is back. What you see is from ${readAgo} ago.`,
+    text: `${notSent ? "Your answer was not sent. " : ""}${computerSubject(computer)} keeps this Task. You can ${answer} when the computer is back. What you see is from ${readAgo} ago.`,
   };
 }
 
@@ -306,13 +312,17 @@ export interface ReviewDiffHunk {
 }
 
 /** One file of the revision. What cannot be shown says so in its place. */
-export type ReviewFileView = { readonly path: string } & (
+export type ReviewFileView = {
+  readonly path: string;
+  /** What happened to it besides its lines, such as `Renamed from old.ts`. */
+  readonly fact?: string;
+} & (
   | {
       readonly kind: "lines";
       readonly added: number;
       readonly removed: number;
       readonly hunks: readonly ReviewDiffHunk[];
-      /** Changed lines left out at the end; 0 when all are here. */
+      /** Lines left out at the end until the person asks for them; 0 when all are here. */
       readonly cutLines: number;
     }
   /**
@@ -343,6 +353,10 @@ const NO_LINES: Readonly<Record<Exclude<ReviewFileView["kind"], "lines" | "unrea
 export function noLinesText(file: Exclude<ReviewFileView, { kind: "lines" }>): string {
   return file.kind === "unread" ? file.reason : NO_LINES[file.kind];
 }
+
+/** What stands after the lines of a file that is not shown to its end. */
+export const cutLinesText = (count: number): string =>
+  `${count} more ${count === 1 ? "line" : "lines"}`;
 
 export type ReviewDiffView =
   | { readonly state: "loading" }

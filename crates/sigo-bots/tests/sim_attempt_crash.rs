@@ -710,6 +710,7 @@ fn sim_attempt_crash_hits_every_effect_at_both_boundaries() {
         "SendReply",
         "SendGuardrailDecision",
         "SendCorrection",
+        "KeepResult",
         "StopTerminal",
         "ReturnTerminal",
         "WakeBot",

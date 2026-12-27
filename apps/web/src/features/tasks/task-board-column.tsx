@@ -20,7 +20,7 @@ import { TaskLabelDot } from "./task-label-chip.tsx";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
 
 /**
- * Every open column has one width, whatever it groups by (design decision 0213).
+ * Every open column has one width, whatever it groups by (design decision 0214).
  * 21.333333rem at the 15px app root equals the designed 320px without a raw px literal.
  */
 export const BOARD_COLUMN_WIDTH_CLASS = "w-[21.333333rem] flex-none";

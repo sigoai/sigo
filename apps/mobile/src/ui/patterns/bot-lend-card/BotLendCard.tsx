@@ -1,44 +1,16 @@
 // What a Bot shows in its conversation about terminals that it looks after (board BotLendCard, decision 0209).
 // None of it asks for something, so only `Save` is a filled button.
 import type { LendTaskView, LentTerminal, ProposalView } from "@sigo/bots/contract";
-import { useState, type ReactNode } from "react";
+import type { SaveTaskWords } from "@sigo/bots/headless";
+import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { AgentMark } from "../../primitives/agent-mark/AgentMark.tsx";
 import { Button } from "../../primitives/button/Button.tsx";
-import { Icon } from "../../primitives/icon/Icon.tsx";
 import { WorkingText } from "../../primitives/working-text/WorkingText.tsx";
 import { CardOffline } from "./CardOffline.tsx";
-import { LendTaskFields, type SaveLendTask } from "./LendTaskFields.tsx";
-
-function Surface({
-  label,
-  testID,
-  children,
-}: {
-  readonly label: string;
-  readonly testID: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <View
-      testID={testID}
-      accessibilityLabel={label}
-      className="rounded-3xl bg-surface-card px-[18px] pb-[18px] pt-4"
-    >
-      {children}
-    </View>
-  );
-}
-
-function Title({ children }: { readonly children: string }) {
-  return (
-    <Text accessibilityRole="header" className="text-title-lg font-semibold text-fg">
-      {children}
-    </Text>
-  );
-}
+import { Surface, TaskWords, Title } from "./lendCardParts.tsx";
+import { TaskFields } from "./TaskFields.tsx";
 
 /** Terminals that a Bot offers to look after. Nothing is lent until the person presses `Lend`. */
 export function LendProposalCard({
@@ -128,7 +100,7 @@ export function LendProposalCard({
 
 export interface LendTaskCardProps {
   readonly view: LendTaskView;
-  readonly onSave: SaveLendTask;
+  readonly onSave: SaveTaskWords;
   readonly onTakeBack: () => void;
   readonly onOpenTerminal: () => void;
   readonly onLendAgain: () => void;
@@ -144,7 +116,6 @@ export function LendTaskCard({
   onLendAgain,
   onCancelTask,
 }: LendTaskCardProps) {
-  const colors = useThemeColors();
   const [editing, setEditing] = useState(false);
   const off = view.offline !== undefined;
   const action = (label: string, testID: string, onPress: () => void) => (
@@ -164,7 +135,7 @@ export function LendTaskCard({
         <Text className="text-label text-fg-muted">{view.time}</Text>
       </View>
       {editing ? (
-        <LendTaskFields view={view} onSave={onSave} onDone={() => setEditing(false)} />
+        <TaskFields view={view} onSave={onSave} onDone={() => setEditing(false)} />
       ) : (
         <>
           {view.phase === "reading" ? (
@@ -172,30 +143,7 @@ export function LendTaskCard({
               <WorkingText>Reading the conversation</WorkingText>
             </View>
           ) : (
-            <View className="mt-3">
-              <Title>{view.title}</Title>
-              {view.about !== "" && (
-                <Text className="mt-1.5 text-title text-fg-muted">{view.about}</Text>
-              )}
-              {view.checks.length > 0 && (
-                <>
-                  <Text className="mb-1 mt-4 text-label font-medium text-fg-muted">Done when</Text>
-                  {[...new Set(view.checks)].map((check) => (
-                    <View key={check} className="flex-row items-start gap-3 py-1.5">
-                      <View className="mt-[3px]">
-                        <Icon
-                          accessible={false}
-                          name="ellipse-outline"
-                          size={16}
-                          color={colors.fgSubtle}
-                        />
-                      </View>
-                      <Text className="min-w-0 flex-1 text-title text-fg">{check}</Text>
-                    </View>
-                  ))}
-                </>
-              )}
-            </View>
+            <TaskWords view={view} />
           )}
           {view.says !== undefined && (
             <Text accessibilityLiveRegion="polite" className="mt-3.5 text-body text-fg-muted">
@@ -204,7 +152,7 @@ export function LendTaskCard({
           )}
           {view.offline !== undefined && <CardOffline text={view.offline} />}
           <View className="gap-2 pt-4">
-            {view.phase === "taken_back" ? (
+            {view.phase === "ended" ? (
               <>
                 {action("Lend again…", "bot-lend-again", onLendAgain)}
                 {action("Cancel Task…", "bot-lend-cancel-task", onCancelTask)}

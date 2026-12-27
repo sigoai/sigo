@@ -184,7 +184,10 @@ it("an accepted result on no branch says where it is, and copies the path", asyn
   const folder = "/Users/ada/.sigo-host/worktrees/login";
   const { container } = render(
     <ReviewCard
-      review={{ ...review({ state: "accepted", when: "2m" }), resultFolder: folder }}
+      review={{
+        ...review({ state: "accepted", when: "2m" }),
+        resultPlace: { text: `The result is in ${folder}`, copy: { what: "path", value: folder } },
+      }}
       botName="Iris"
       place={{ kind: "chat" }}
       onAnswer={vi.fn()}
@@ -239,6 +242,38 @@ it("deletes the changes left after Accept only after a second press", () => {
   expect(onAnswer).not.toHaveBeenCalled();
   press(container, "Discard changes");
   expect(onAnswer).toHaveBeenCalledWith({ kind: "discard" });
+});
+
+it("says what happened to a file, and shows the lines that it left out", () => {
+  const onShowFile = vi.fn();
+  const { container } = render(
+    <ReviewChanges
+      revision={1}
+      diff={{
+        state: "ready",
+        added: 1,
+        removed: 0,
+        fileCount: 1,
+        files: [
+          {
+            path: "src/pay.tsx",
+            fact: "Renamed from src/old.tsx",
+            kind: "lines",
+            added: 1,
+            removed: 0,
+            cutLines: 45,
+            hunks: [],
+          },
+        ],
+      }}
+      onRetry={vi.fn()}
+      onShowFile={onShowFile}
+    />,
+  );
+  expect(textOf(container)).toContain("Renamed from src/old.tsx");
+  expect(textOf(container)).toContain("45 more lines");
+  press(container, "Show it");
+  expect(onShowFile).toHaveBeenCalledExactlyOnceWith("src/pay.tsx");
 });
 
 it("shows the lines of the diff, reads a long file on request, and retries a failed read", () => {

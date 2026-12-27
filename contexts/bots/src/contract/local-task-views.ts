@@ -35,6 +35,7 @@ import type {
   ComputerOfflineView,
   LeftoverAnswer,
   LeftoverChangesView,
+  ResultPlace,
   ReviewAnswer,
   ReviewChangesView,
   ReviewStateView,
@@ -72,25 +73,41 @@ function longAgo(from: number, now: number): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-function offlineView(context: LocalTaskViewContext): ComputerOfflineView | undefined {
+function offlineView(
+  context: LocalTaskViewContext,
+  delivery: AnswerDelivery<unknown>,
+): ComputerOfflineView | undefined {
   return context.offlineSince === undefined
     ? undefined
     : {
         state: "offline",
         computer: context.computer,
         readAgo: longAgo(context.offlineSince, context.now),
+        ...(delivery.state === "not_sent" && { notSent: true }),
       };
 }
 
 const elsewhere = (screen: CardOnScreen<unknown>) =>
   screen.wasOpen && screen.answeredHere === undefined ? { elsewhere: true } : {};
 
-/** The accepted result is in a folder of the computer, which only this line tells. */
-export function holdsResult(
+/** Where the accepted result is, when it is on a branch Sigo made or on none. Only this line tells. */
+export function resultPlace(
   task: LocalTask,
   { number }: TaskDeliveryRevision,
-): task is LocalTask & { readonly resultDirectory: string } {
-  return task.resultDirectory !== undefined && task.acceptedRevision === number;
+): ResultPlace | undefined {
+  if (task.acceptedRevision !== number) return undefined;
+  const { resultBranch: branch, resultDirectory: folder, resultBranchProblem: problem } = task;
+  if (branch !== undefined) {
+    return { text: `The result is on branch ${branch}`, copy: { what: "branch", value: branch } };
+  }
+  if (folder !== undefined) {
+    const place = `The result is in ${folder}`;
+    return {
+      text: problem === undefined ? place : `${place}. ${problem}`,
+      copy: { what: "path", value: folder },
+    };
+  }
+  return problem === undefined ? undefined : { text: problem };
 }
 
 export function reviewView(
@@ -101,6 +118,7 @@ export function reviewView(
 ): ReviewView {
   const attempt = task.attempts.find(({ id }) => id === revision.attemptId);
   const evidence = attempt?.evidence;
+  const place = resultPlace(task, revision);
   return {
     taskTitle: task.title,
     revision: revision.number,
@@ -113,7 +131,7 @@ export function reviewView(
         : { kind: "not_captured" },
     pictures: [],
     review: reviewState(task, revision, context, screen),
-    ...(holdsResult(task, revision) && { resultFolder: task.resultDirectory }),
+    ...(place && { resultPlace: place }),
   };
 }
 
@@ -188,7 +206,7 @@ function reviewState(
   const ago = (at: number) => formatBotRelativeTime(at, context.now);
   switch (revision.review) {
     case "open":
-      return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+      return offlineView(context, screen.delivery) ?? { state: "open", delivery: screen.delivery };
     case "accepted":
     case "changes_requested":
       return {
@@ -260,7 +278,7 @@ function failureState(
   screen: CardOnScreen<FailureAnswer["kind"]>,
 ): FailureStateView {
   if (isOpenFailure(task, attempt.id))
-    return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+    return offlineView(context, screen.delivery) ?? { state: "open", delivery: screen.delivery };
   if (task.state === "canceled" && screen.answeredHere !== "cancel_task")
     return { state: "no_longer_needed" };
   const next = task.attempts[task.attempts.findIndex(({ id }) => id === attempt.id) + 1];
@@ -308,7 +326,7 @@ export function agentRequestView(
 
   function requestState(): AgentRequestStateView {
     if (isOpenRequest(task, request.id))
-      return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+      return offlineView(context, screen.delivery) ?? { state: "open", delivery: screen.delivery };
     const ago = (at: number) => formatBotRelativeTime(at, context.now);
     if (screen.replied) {
       const { reply, at } = screen.replied;
@@ -377,7 +395,7 @@ export function leftoverView(
     fileCount: changes?.totalFiles ?? 0,
     missing: leftoverMissing(changes, discardToken === undefined ? reason : undefined),
     canDiscard: discardToken !== undefined,
-    state: offlineView(context) ?? { state: "open", delivery },
+    state: offlineView(context, delivery) ?? { state: "open", delivery },
   };
 }
 

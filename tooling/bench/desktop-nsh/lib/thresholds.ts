@@ -27,6 +27,8 @@ export const ADR0087_THRESHOLDS = {
   coldStartupBudgetMs: 4_000,
   warmStartupBudgetMs: 2_000,
   oneFrameStall120HzMs: 16.67,
+  /** ADR-0111. An empty AppKit window takes 11 ms by the same measure, and 29 ms at worst. */
+  switchP95Ms: 50,
   gate7BackendCoreCpuSaturationPct: 300.0,
   gate7ClientPresentBudgetMs: 8.3,
 } as const;
@@ -294,9 +296,12 @@ export function evaluateGate8(
   return { verdict: reasons.length === 0 ? "pass" : "fail", reasons };
 }
 
-/** Gate 9: no >1-frame QuickJS stalls on divider drag / tab switch; 12-agent steady CPU time < Electron. */
+/** Gate 9: no >1-frame QuickJS stalls on divider drag; a click shows its content at once; 12-agent steady CPU time < Electron. */
 export function evaluateGate9(
-  params: Pick<Gate9Result, "shellStall" | "nshSteady" | "electronSteady" | "quiet">,
+  params: Pick<
+    Gate9Result,
+    "shellStall" | "switchCheck" | "nshSteady" | "electronSteady" | "quiet"
+  >,
 ): GateEvaluation {
   const reasons: string[] = [];
   appendQuietViolations(params.quiet, reasons);
@@ -304,7 +309,15 @@ export function evaluateGate9(
   if (params.shellStall) {
     if (params.shellStall.stallsOverOneFrame > 0) {
       reasons.push(
-        `Shell stall check observed ${params.shellStall.stallsOverOneFrame} stalls exceeding one frame (max divider gap ${params.shellStall.dividerDragFrameGapMaxMs.toFixed(2)} ms, max tab switch ${params.shellStall.tabSwitchLatencyMaxMs.toFixed(2)} ms).`,
+        `Shell stall check observed ${params.shellStall.stallsOverOneFrame} stalls exceeding one frame (max divider gap ${params.shellStall.dividerDragFrameGapMaxMs.toFixed(2)} ms).`,
+      );
+    }
+  }
+  for (const { name, missed, p95Ms } of params.switchCheck?.switches ?? []) {
+    if (missed > 0) reasons.push(`${missed} ${name} clicks never showed their content.`);
+    if (p95Ms > ADR0087_THRESHOLDS.switchP95Ms) {
+      reasons.push(
+        `A ${name} click showed its content after p95 ${p95Ms.toFixed(1)} ms (limit ${ADR0087_THRESHOLDS.switchP95Ms} ms).`,
       );
     }
   }

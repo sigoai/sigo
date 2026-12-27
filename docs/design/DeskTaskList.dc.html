@@ -418,7 +418,7 @@ class Component extends DCLogic {
 
     // Kanban
     const BOARD = ['backlog', 'planned', 'next', 'progress', 'review', 'changes', 'staging'], byNum = (n) => tasks.find((t) => t.n === n);
-    // One width for every column (decision 0213). The dragging states are scrolled to where the card goes
+    // One width for every column (decision 0214). The dragging states are scrolled to where the card goes
     const COLUMN = 320, STEP = COLUMN + 8, SCROLL = { 'board-scrolled': 1208, 'drag-manual': 2 * STEP, 'drag-sorted': STEP, 'keyboard-lift': 2 * STEP, 'keyboard-moved': 2 * STEP, 'move-menu': STEP }[state] ?? 0;
     const column = (name, cards, o) => ({ name, head: true, s: null, dot: '', icon: '', who: null, note: '', fix: '', add: !guest, count: cards.length, cards, noteStyle: 'margin: 0; min-height: 30px; flex: none; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; padding: 4px 8px; font-size: 12px; line-height: 16px; text-align: center; color: ' + (o.denied || o.fix ? 'var(--fg-muted);' : 'var(--fg); font-weight: 500;'), ...o,
       style: 'width: ' + COLUMN + 'px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; border-radius: var(--radius-card); background: ' + (o.denied ? 'transparent; opacity: .6' : o.over ? 'var(--fill-strong)' : 'var(--fill-faint)') + ';' + (o.extra ?? '') });

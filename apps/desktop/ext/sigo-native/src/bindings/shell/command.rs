@@ -213,7 +213,9 @@ impl TryFrom<ShellCommand> for ShellIntent {
             ShellCommand::SetReducedMotion { enabled } => Self::SetReducedMotion { enabled },
             ShellCommand::OpenExternal { url } => Self::OpenExternal { url },
             ShellCommand::OpenLink { url } => Self::OpenLink { url },
-            ShellCommand::TriggerTrayItem { id } => Self::TriggerTrayItem { id },
+            ShellCommand::TriggerTrayItem { id } => Self::TriggerTrayItem {
+                id: id.into_inner().as_ref().to_owned(),
+            },
             ShellCommand::ConnectLocal { state_dir } => Self::ConnectLocal { state_dir },
             ShellCommand::MountPane {
                 pane_id,

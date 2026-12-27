@@ -6,6 +6,7 @@ import type {
   ReviewDiffLine,
   ReviewDiffView,
   ReviewStateView,
+  ResultPlace,
   ReviewView,
 } from "@sigo/bots/contract";
 
@@ -78,11 +79,11 @@ export const PICTURES: ReviewView["pictures"] = [
 ];
 
 export const IDLE: ReviewStateView = { state: "open", delivery: { state: "idle" } };
-export const REVIEW_OFFLINE: ReviewStateView = {
+export const REVIEW_OFFLINE = {
   state: "offline",
   computer: { kind: "cloud" },
   readAgo: "4 minutes",
-};
+} satisfies ReviewStateView;
 export const NO_REPLY = "The Cloud computer did not reply.";
 
 const CHANGES = {
@@ -158,6 +159,7 @@ export const DIFF: ReviewDiffView = {
     },
     {
       path: "apps/checkout/src/use-pay-click.ts",
+      fact: "New file",
       kind: "lines",
       added: 48,
       removed: 0,
@@ -179,6 +181,7 @@ export const DIFF: ReviewDiffView = {
     },
     {
       path: "apps/checkout/tests/pay-safari.spec.ts",
+      fact: "New file",
       kind: "lines",
       added: 57,
       removed: 0,
@@ -198,8 +201,17 @@ export const DIFF: ReviewDiffView = {
       ],
     },
     { path: "pnpm-lock.yaml", kind: "long", added: 6, removed: 26, reading: false },
-    { path: "apps/checkout/src/pay-icon.png", kind: "picture" },
-    { path: "apps/checkout/src/pay-icon-dark.png", kind: "picture" },
+    {
+      path: "apps/checkout/tests/run-safari.sh",
+      fact: "Can be run as a program now",
+      kind: "unread",
+      reason: "No lines were changed.",
+    },
+    {
+      path: "apps/checkout/src/pay-icon.png",
+      fact: "Renamed from apps/checkout/src/icon.png",
+      kind: "picture",
+    },
   ],
 };
 
@@ -284,4 +296,13 @@ export function failure(
 export const LENT_CHANGES: ReviewView["changes"] = {
   ...CHANGES,
   note: "Counted from when you lent the terminal. Your own edits since then may be among them.",
+};
+
+export const RESULT_ON_BRANCH: ResultPlace = {
+  text: "The result is on branch sigo/fix-safari-pay-click",
+  copy: { what: "branch", value: "sigo/fix-safari-pay-click" },
+};
+export const RESULT_IN_FOLDER: ResultPlace = {
+  text: "The result is in /Users/ada/.sigo-host/worktrees/shop-pay-click. Sigo could not put the result on a branch. Git took too long.",
+  copy: { what: "path", value: "/Users/ada/.sigo-host/worktrees/shop-pay-click" },
 };

@@ -382,4 +382,10 @@ fn an_upgrade_rehearsal_reports_drift_without_failing() {
         )
         .unwrap();
     assert_eq!(unchanged, 2);
+
+    // Local Tasks are opened for the Bots as well, and their drift is still told once.
+    state.drift("tasks");
+    let drifts = sigo_runtime::rehearse_bots_store(&path).unwrap();
+    let namespaces: Vec<_> = drifts.iter().map(|it| it.namespace.as_str()).collect();
+    assert_eq!(namespaces, ["bots", "tasks", "skills"]);
 }

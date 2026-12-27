@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::chat::{ChatChanged, ChatFull, ChatRow, ChatStatus};
+use crate::chat::{
+    ChatChanged, ChatFull, ChatRow, ChatStatus, ChatUnavailable, ChatUnavailableReason, StatusPhase,
+};
+use crate::session::ANOTHER_CONVERSATION;
 use sigo_types::id::{ChatRowId, CliSessionId};
 
 #[derive(Debug, PartialEq)]
@@ -26,6 +29,25 @@ pub(crate) struct Snapshot {
     pub rows: Arc<Vec<ChatRow>>,
     pub older: bool,
     pub status: ChatStatus,
+}
+
+impl Snapshot {
+    /// The status for a Bot. With `only`, another conversation in the terminal is no agent of its own.
+    pub(crate) fn status_in(&self, only: Option<&CliSessionId>) -> ChatStatus {
+        let is_other = only.is_some() && self.conversation.as_ref() != only;
+        // What cannot be read at all proves nothing about who is there.
+        if !is_other || matches!(self.status.phase, StatusPhase::Unavailable(_)) {
+            return self.status.clone();
+        }
+        ChatStatus {
+            phase: StatusPhase::Unavailable(ChatUnavailable {
+                reason: ChatUnavailableReason::NoAgent,
+                text: ANOTHER_CONVERSATION.to_owned(),
+                panel: None,
+            }),
+            ..ChatStatus::default()
+        }
+    }
 }
 
 /// What a client has. Updates that a slow connection cannot take become one.

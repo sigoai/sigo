@@ -265,7 +265,7 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
         ),
         spec(
             "bot_restart_task",
-            "Start a new agent after the last Attempt failed: it gave up, did not start, or its terminal is gone. You can do this once; after another failure the owner decides. It works in the same place as before unless you give another.",
+            "Start a new agent after the last Attempt failed: it gave up, did not start, or its terminal is gone. You can do this once; after another failure the owner decides. It goes on with the work that is there, in the same place as before unless you give another. bot_read_tasks says whether that work was still there.",
             json!({
                 "taskId": text("The Task."),
                 "repository": text(REPOSITORY),

@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:de9c71a27d5a9c7e`
+- Source hash: `sha256:0abd4ddd34570393`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -17,15 +17,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `state` | enum | candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | "candidates" |
+| `state` | enum | candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | "candidates" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | desktop | partial | 13 |
-| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | web | partial | 13 |
-| platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline | ios | partial | 2 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | desktop | partial | 14 |
+| platform=desk, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | web | partial | 14 |
+| platform=ios, state=candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline / handed / asks / nobody / handedOffline | ios | partial | 2 |
 | platform=android, state=candidates | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export/BotLendCard/`, 2×, not committed):
@@ -58,8 +58,18 @@ State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export
 | platform=desk, state=editConflict | light | `BotLendCard/platform-desk__state-editConflict.light.png` |
 | platform=desk, state=takenBack | dark | `BotLendCard/platform-desk__state-takenBack.dark.png` |
 | platform=desk, state=takenBack | light | `BotLendCard/platform-desk__state-takenBack.light.png` |
+| platform=desk, state=lost | dark | `BotLendCard/platform-desk__state-lost.dark.png` |
+| platform=desk, state=lost | light | `BotLendCard/platform-desk__state-lost.light.png` |
 | platform=desk, state=taskOffline | dark | `BotLendCard/platform-desk__state-taskOffline.dark.png` |
 | platform=desk, state=taskOffline | light | `BotLendCard/platform-desk__state-taskOffline.light.png` |
+| platform=desk, state=handed | dark | `BotLendCard/platform-desk__state-handed.dark.png` |
+| platform=desk, state=handed | light | `BotLendCard/platform-desk__state-handed.light.png` |
+| platform=desk, state=asks | dark | `BotLendCard/platform-desk__state-asks.dark.png` |
+| platform=desk, state=asks | light | `BotLendCard/platform-desk__state-asks.light.png` |
+| platform=desk, state=nobody | dark | `BotLendCard/platform-desk__state-nobody.dark.png` |
+| platform=desk, state=nobody | light | `BotLendCard/platform-desk__state-nobody.light.png` |
+| platform=desk, state=handedOffline | dark | `BotLendCard/platform-desk__state-handedOffline.dark.png` |
+| platform=desk, state=handedOffline | light | `BotLendCard/platform-desk__state-handedOffline.light.png` |
 | platform=ios, state=candidates | dark | `BotLendCard/platform-ios__state-candidates.dark.png` |
 | platform=ios, state=candidates | light | `BotLendCard/platform-ios__state-candidates.light.png` |
 | platform=ios, state=candidateGone | dark | `BotLendCard/platform-ios__state-candidateGone.dark.png` |
@@ -86,8 +96,18 @@ State screenshots (run `pnpm design:render BotLendCard` into `docs/design/export
 | platform=ios, state=editConflict | light | `BotLendCard/platform-ios__state-editConflict.light.png` |
 | platform=ios, state=takenBack | dark | `BotLendCard/platform-ios__state-takenBack.dark.png` |
 | platform=ios, state=takenBack | light | `BotLendCard/platform-ios__state-takenBack.light.png` |
+| platform=ios, state=lost | dark | `BotLendCard/platform-ios__state-lost.dark.png` |
+| platform=ios, state=lost | light | `BotLendCard/platform-ios__state-lost.light.png` |
 | platform=ios, state=taskOffline | dark | `BotLendCard/platform-ios__state-taskOffline.dark.png` |
 | platform=ios, state=taskOffline | light | `BotLendCard/platform-ios__state-taskOffline.light.png` |
+| platform=ios, state=handed | dark | `BotLendCard/platform-ios__state-handed.dark.png` |
+| platform=ios, state=handed | light | `BotLendCard/platform-ios__state-handed.light.png` |
+| platform=ios, state=asks | dark | `BotLendCard/platform-ios__state-asks.dark.png` |
+| platform=ios, state=asks | light | `BotLendCard/platform-ios__state-asks.light.png` |
+| platform=ios, state=nobody | dark | `BotLendCard/platform-ios__state-nobody.dark.png` |
+| platform=ios, state=nobody | light | `BotLendCard/platform-ios__state-nobody.light.png` |
+| platform=ios, state=handedOffline | dark | `BotLendCard/platform-ios__state-handedOffline.dark.png` |
+| platform=ios, state=handedOffline | light | `BotLendCard/platform-ios__state-handedOffline.light.png` |
 | platform=android, state=candidates | dark | `BotLendCard/platform-android__state-candidates.dark.png` |
 | platform=android, state=candidates | light | `BotLendCard/platform-android__state-candidates.light.png` |
 
@@ -129,6 +149,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - header
       - “{{task.what}}”
       - “{{task.time}}”
+      - if `{{task.close}}`
+        - button aria-label=“Close” type=“button”
+          - svg
     - if `{{task.reading}}`
       - p role=“status” “{{task.reading}}”
     - if `{{task.shown}}`
@@ -174,6 +197,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Lend {{r.name}}”
 - “Lend”
+- “Close”
 - “Done when”
 - “Task”
 - “What to do”
@@ -197,6 +221,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “sigo · Done”
 - “Not lent. This terminal has ended.”
 - “Metrics API cannot be lent here. It is on vps-tokyo, and PR acceptance looks after terminals on MacBook Pro only.”
+- “Working”
+- “Needs you”
+- “Nobody working”
 - “Task for SIGO-13 wrap-up”
 - “Reading the conversation”
 - “Finish the mobile sub-tickets of SIGO-13”
@@ -209,21 +236,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your text is in the message field of the terminal. The agent gets this Task after you send or clear it.”
 - “The agent got this 2 minutes ago.”
 - “You took the terminal back. Its agent goes on, and nobody works on this Task now.”
+- “The agent at work does not get what you change here. It counts from the next time that an agent starts on this Task.”
+- “Nobody works on this Task now. Tell PR acceptance what to do next, or cancel it.”
+- “The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.”
 - “New terminal…”
 - “Take back”
 - “Save mine”
 - “Save”
 - “Show the other”
 - “Cancel”
-- “Lend again…”
-- “Cancel Task…”
+- “Tell PR acceptance what to do…”
 - “Edit”
+- “Cancel Task…”
+- “Lend again…”
 - “None of these”
+- “Show in chat”
 - “Open terminal”
 - “Lent SIGO-13 wrap-up”
 - “Lent”
 - “on iPhone · 2m”
 - “You can lend a terminal when MacBook Pro is back.”
+- “You can change or cancel this when MacBook Pro is back.”
 - “You can change this or take the terminal back when MacBook Pro is back.”
 - “This Task was changed on iPhone meanwhile. Your text is still here.”
 - “px 0”

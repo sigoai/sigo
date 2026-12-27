@@ -1,11 +1,11 @@
 ---
-id: 0213
+id: 0214
 title: "Kanban columns are 320 px wide, and a card keeps its facts on one line"
 group: Workspaces (decided 2026-12-06)
 date: 2026-12-27
 ---
 
-# 0213 Kanban columns are 320 px wide, and a card keeps its facts on one line
+# 0214 Kanban columns are 320 px wide, and a card keeps its facts on one line
 
 > 2026-12-27, asked for by the owner, with the Linear board as the reference. Board: [DeskTaskList](../DeskTaskList.dc.html) (`board`, `board-scrolled`, `swimlanes`, `label-board`, and the dragging states).
 

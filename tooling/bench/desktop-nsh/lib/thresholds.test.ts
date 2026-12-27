@@ -301,9 +301,6 @@ describe("ADR-0087 gate threshold evaluators", () => {
       shellStall: {
         dividerDragFrameGapP95Ms: 9.2,
         dividerDragFrameGapMaxMs: 12.1,
-        tabSwitchLatencyP50Ms: 3.1,
-        tabSwitchLatencyP95Ms: 6.4,
-        tabSwitchLatencyMaxMs: 9.8,
         stallsOverOneFrame: 0,
         quiet: QUIET_OK,
       },
@@ -332,6 +329,20 @@ describe("ADR-0087 gate threshold evaluators", () => {
       quiet: QUIET_OK,
     });
     expect(g9Pass.verdict).toBe("pass");
+
+    const switched = (p95Ms: number, missed: number) =>
+      evaluateGate9({
+        switchCheck: {
+          switches: [
+            { name: "tab", clicks: 20, missed, p50Ms: 12, p95Ms, maxMs: 90, firstMs: [30, 31] },
+          ],
+          quiet: QUIET_OK,
+        },
+        quiet: QUIET_OK,
+      }).reasons.filter((reason) => reason.includes("tab click"));
+    expect(switched(15, 0)).toEqual([]);
+    expect(switched(80, 0)).toHaveLength(1);
+    expect(switched(15, 2)).toHaveLength(1);
 
     const g9Fail = evaluateGate9({
       nshSteady: {

@@ -1,4 +1,5 @@
 import { type LocalTaskHome, type LocalTaskHomeRow } from "@sigo/bots/contract";
+import { Ellipsis } from "lucide-react";
 import { useState } from "react";
 
 import { StatusDot } from "../../ui/index.ts";
@@ -16,13 +17,16 @@ function TaskRow({
   task,
   group,
   onOpen,
+  onDetails,
 }: {
   readonly task: LocalTaskHomeRow;
   readonly group: TaskGroup;
   /** Undefined when there is nothing more to see of it. */
   readonly onOpen: (() => void) | undefined;
+  /** Set when a press shows something else than the words of the Task. */
+  readonly onDetails: (() => void) | undefined;
 }) {
-  return (
+  const row = (
     <button
       type="button"
       data-slot="bot-home-task-row"
@@ -37,6 +41,20 @@ function TaskRow({
       {group === "working" && <StatusDot status="active" spin />}
     </button>
   );
+  if (!onDetails) return row;
+  return (
+    <div className="flex items-center">
+      <div className="min-w-0 flex-1">{row}</div>
+      <button
+        type="button"
+        aria-label={`Details of ${task.title}`}
+        onClick={onDetails}
+        className="grid size-7 flex-none cursor-pointer place-items-center rounded-row border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+      >
+        <Ellipsis aria-hidden="true" className="size-4" />
+      </button>
+    </div>
+  );
 }
 
 /** Tasks (DeskBotMaterials `view=tasks|tasksEmpty`): what needs you, what goes on, what waits and what is done. */
@@ -45,6 +63,7 @@ export function BotHomeTasksTab({
   home,
   unread,
   openTask,
+  openDetails,
   onWrite,
 }: {
   readonly botName: string;
@@ -53,6 +72,8 @@ export function BotHomeTasksTab({
   readonly unread?: { readonly text: string; readonly onRetry?: () => void } | undefined;
   /** What a press on a Task does, when there is something to see. */
   readonly openTask: (taskId: string) => (() => void) | undefined;
+  /** Shows the words of an open Task, which can be changed there. */
+  readonly openDetails: (taskId: string) => void;
   /** Gives the keyboard to the message field. */
   readonly onWrite: () => void;
 }) {
@@ -100,7 +121,17 @@ export function BotHomeTasksTab({
       {shown.map(({ group, label, items, more }) => (
         <BotSettingsSection key={group} label={label}>
           {items.map((task) => (
-            <TaskRow key={task.id} task={task} group={group} onOpen={openTask(task.id)} />
+            <TaskRow
+              key={task.id}
+              task={task}
+              group={group}
+              onOpen={
+                group === "working" || group === "nobodyWorking"
+                  ? () => openDetails(task.id)
+                  : openTask(task.id)
+              }
+              onDetails={group === "needsYou" ? () => openDetails(task.id) : undefined}
+            />
           ))}
           {more > 0 && (
             <ShowAllRow count={more} slot="bot-home-done-toggle" onShow={() => setAllDone(true)} />

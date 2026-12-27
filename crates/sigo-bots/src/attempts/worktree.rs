@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, io};
 
-use sigo_git::{GitRunOutcome, run_readonly_git_full, run_worktree_git};
+use sigo_git::{GitRunOutcome, restore_worktree, run_readonly_git_full, run_worktree_git};
 use thiserror::Error;
 use tokio::sync::watch;
 
@@ -73,7 +73,7 @@ pub(crate) enum DirectoryError {
     Git { repository: PathBuf, said: String },
 }
 
-/// Prepares `directory` for `attempt`.
+/// Prepares `directory` for `attempt`, as it is without the work of an earlier agent.
 pub(super) async fn prepare(
     state_dir: &Path,
     attempt: &AttemptId,
@@ -82,9 +82,28 @@ pub(super) async fn prepare(
     match directory {
         WorkDirectory::Named(path) => usable(path),
         WorkDirectory::NewWorktree { repository } => {
-            add_worktree(state_dir, attempt, &usable(repository)?).await
+            add_worktree(state_dir, attempt, &usable(repository)?, None).await
         }
     }
+}
+
+/// Makes a Worktree of `repository` for `attempt` that holds the snapshot `commit`, taken when
+/// `head` was checked out.
+pub(super) async fn restore(
+    state_dir: &Path,
+    attempt: &AttemptId,
+    repository: &Path,
+    commit: &str,
+    head: &str,
+) -> Result<PathBuf, DirectoryError> {
+    let saved = Some((commit, head));
+    add_worktree(state_dir, attempt, &usable(repository)?, saved).await
+}
+
+/// Where the repository of `directory` keeps its objects. All of its Worktrees share it.
+pub(super) async fn common_dir(directory: &Path) -> Option<PathBuf> {
+    let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    read_line(directory, &args).await.map(Into::into)
 }
 
 /// Says what is wrong with a directory before an Attempt is spent on it. [`prepare`] checks again.
@@ -117,6 +136,7 @@ async fn add_worktree(
     state_dir: &Path,
     attempt: &AttemptId,
     repository: &Path,
+    saved: Option<(&str, &str)>,
 ) -> Result<PathBuf, DirectoryError> {
     let root = rev_parse(repository, "--show-toplevel")
         .await
@@ -134,13 +154,12 @@ async fn add_worktree(
     let Some(path) = worktree.to_str() else {
         return Err(DirectoryError::NotUtf8(worktree));
     };
-    let outcome = run_worktree_git(
-        &["add", "--detach", path, "HEAD"],
-        &root,
-        None,
-        GIT_ADD_TIMEOUT,
-    )
-    .await;
+    let outcome = if let Some((commit, head)) = saved {
+        restore_worktree(&root, path, commit, head, GIT_ADD_TIMEOUT).await
+    } else {
+        let args = ["add", "--detach", path, "HEAD"];
+        run_worktree_git(&args, &root, None, GIT_ADD_TIMEOUT).await
+    };
     let said = match outcome {
         GitRunOutcome::Success { .. } => return Ok(worktree),
         GitRunOutcome::Failed { stderr, .. } => git_words(&stderr),
@@ -182,12 +201,15 @@ fn new_folder(state_dir: &Path, attempt: &AttemptId) -> io::Result<PathBuf> {
 }
 
 async fn rev_parse(cwd: &Path, what: &str) -> Option<String> {
-    let (_keep_open, mut cancel) = watch::channel(false);
-    let args: &[&str] = if what.starts_with('-') {
-        &["rev-parse", what]
+    if what.starts_with('-') {
+        read_line(cwd, &["rev-parse", what]).await
     } else {
-        &["rev-parse", "--verify", what]
-    };
+        read_line(cwd, &["rev-parse", "--verify", what]).await
+    }
+}
+
+async fn read_line(cwd: &Path, args: &[&str]) -> Option<String> {
+    let (_keep_open, mut cancel) = watch::channel(false);
     match run_readonly_git_full(
         args,
         cwd,

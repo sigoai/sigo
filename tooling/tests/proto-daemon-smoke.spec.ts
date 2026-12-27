@@ -72,11 +72,12 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
       expect(diagnostics.core?.state).not.toBe(CoreHealthState.REACHABLE);
 
       // A newer client gets a structured `update_daemon` trailer. The released ones, which speak protocol 1
-      // and 2 with terminal records revisions 8 and 9, get `update_client` before they can open a records stream.
+      // to 3, get `update_client` before they can open a records stream.
       for (const { version, code } of [
         { version: 999, code: DOMAIN_CODES.UPDATE_DAEMON },
         { version: 1, code: DOMAIN_CODES.UPDATE_CLIENT },
         { version: 2, code: DOMAIN_CODES.UPDATE_CLIENT },
+        { version: 3, code: DOMAIN_CODES.UPDATE_CLIENT },
       ]) {
         let rejected: unknown;
         try {

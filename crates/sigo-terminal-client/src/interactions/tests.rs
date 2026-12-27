@@ -98,3 +98,32 @@ fn secure_keyboard_entry_balances_enable_and_disable_on_focus_loss_and_shutdown(
     ctrl.shutdown();
     assert!(!ctrl.secure_input_snapshot().os_active());
 }
+
+#[test]
+fn only_secure_entry_of_sigo_itself_protects_typing() {
+    let elsewhere = SecureInputSnapshot {
+        manual_enabled: false,
+        password_prompt_active: false,
+        state: SecureInputState::HeldByAnotherApp,
+        enable_count: 0,
+        disable_count: 0,
+    };
+    assert!(!elsewhere.protects_typing());
+
+    for own in [
+        SecureInputSnapshot {
+            manual_enabled: true,
+            ..elsewhere
+        },
+        SecureInputSnapshot {
+            password_prompt_active: true,
+            ..elsewhere
+        },
+        SecureInputSnapshot {
+            state: SecureInputState::Held,
+            ..elsewhere
+        },
+    ] {
+        assert!(own.protects_typing());
+    }
+}

@@ -18,10 +18,6 @@ export function usePaneViewMode(
   return computed(() => {
     const modes = live()?.();
     if (!chatAvailable() || !modes) return "terminal";
-    return (
-      modes.paneModes[paneId] ??
-      modes.terminalPrefs[terminalId()] ??
-      "terminal"
-    );
+    return modes.paneModes[paneId] ?? modes.terminalPrefs[terminalId()] ?? "terminal";
   });
 }

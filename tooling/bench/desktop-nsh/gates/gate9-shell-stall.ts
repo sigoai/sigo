@@ -1,4 +1,4 @@
-// Gate 9a: QuickJS / shell stall check during continuous sigo.divider drags and rapid tab switching.
+// Gate 9a: QuickJS / shell stall check during continuous sigo.divider drags.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -48,7 +48,6 @@ export async function runShellStallCheck(
     const script = join(BENCH_ROOT, "helpers/steady-agent.py");
     const t0 = await stack.spawnCommand("g9-stall-0", ["python3", script, "0", "45", "4.0"]);
     const t1 = await stack.spawnCommand("g9-stall-1", ["python3", script, "1", "45", "4.0"]);
-    const t2 = await stack.spawnCommand("g9-stall-2", ["python3", script, "2", "45", "4.0"]);
 
     await stack.seedLayout([
       {
@@ -67,11 +66,6 @@ export async function runShellStallCheck(
                 { id: "pane-1", type: "block", content: { terminal: t1 } },
               ],
             },
-          },
-          {
-            id: "tab-1",
-            name: "Single",
-            root: { id: "pane-2", type: "block", content: { terminal: t2 } },
           },
         ],
       },
@@ -136,33 +130,18 @@ export async function runShellStallCheck(
       });
 
       const manifest = readCaptureManifest(framesDir);
-      const tabLatenciesMs: number[] = [];
-      if (app.client) {
-        for (let i = 0; i < 20; i += 1) {
-          const targetTab = i % 2 === 0 ? "tab-1" : "tab-0";
-          const start = performance.now();
-          await app.client.layoutDispatchIntent({ type: "selectTab", tabId: targetTab });
-          tabLatenciesMs.push(performance.now() - start);
-        }
-      }
       const quiet = await quietSampler.stop();
 
       const gaps = manifest.frame_gaps_ms;
       const dividerGapP95 = Math.round(percentileRank(gaps, 0.95) * 100) / 100;
       const dividerGapMax = Math.round(percentileRank(gaps, 1.0) * 100) / 100;
-      const tabP50 = Math.round(percentileRank(tabLatenciesMs, 0.5) * 100) / 100;
-      const tabP95 = Math.round(percentileRank(tabLatenciesMs, 0.95) * 100) / 100;
-      const tabMax = Math.round(percentileRank(tabLatenciesMs, 1.0) * 100) / 100;
-      const stallsOverOneFrame =
-        gaps.filter((g) => g > ADR0087_THRESHOLDS.oneFrameStall120HzMs).length +
-        tabLatenciesMs.filter((t) => t > ADR0087_THRESHOLDS.oneFrameStall120HzMs).length;
+      const stallsOverOneFrame = gaps.filter(
+        (gap) => gap > ADR0087_THRESHOLDS.oneFrameStall120HzMs,
+      ).length;
 
       return {
         dividerDragFrameGapP95Ms: dividerGapP95,
         dividerDragFrameGapMaxMs: dividerGapMax,
-        tabSwitchLatencyP50Ms: tabP50,
-        tabSwitchLatencyP95Ms: tabP95,
-        tabSwitchLatencyMaxMs: tabMax,
         stallsOverOneFrame,
         quiet,
       };

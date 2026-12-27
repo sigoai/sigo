@@ -370,8 +370,6 @@ impl State {
             let bindings_changed = self.snapshot.registered_bindings != payload.registered_bindings
                 || self.snapshot.terminal_pass_chords != payload.terminal_pass_chords;
             let menu_changed = self.snapshot.menu_items.len() != payload.menu_items.len()
-                || self.snapshot.menu_target_space_id != payload.target_space_id
-                || self.snapshot.menu_target_pane_id != payload.target_pane_id
                 || self
                     .snapshot
                     .menu_items
@@ -392,12 +390,6 @@ impl State {
             }
             if menu_changed || self.snapshot.menu_generation == 0 {
                 self.snapshot.menu_generation = self.snapshot.menu_generation.saturating_add(1);
-                self.snapshot
-                    .menu_target_space_id
-                    .clone_from(&payload.target_space_id);
-                self.snapshot
-                    .menu_target_pane_id
-                    .clone_from(&payload.target_pane_id);
                 let next_gen = self.snapshot.menu_generation;
                 let scratch_available = self.scratch_enabled || self.snapshot.dialogs.scratch_open;
                 let scratch_open = self.snapshot.dialogs.scratch_open;
@@ -406,7 +398,6 @@ impl State {
                     .into_iter()
                     .map(|mut item| {
                         item.generation = next_gen;
-                        item.target_space_id.clone_from(&payload.target_space_id);
                         if item.id.as_ref() == "toggle-scratch" {
                             let enabled = item.enabled && scratch_available;
                             let status_dot = item.status_dot && !scratch_open && scratch_available;

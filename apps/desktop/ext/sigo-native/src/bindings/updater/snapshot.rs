@@ -1,61 +1,77 @@
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 
-/// Acyclic, read-only updater view-model snapshot exposed as an NSH reactive signal.
+/// Where this copy of Sigo stands with its next version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[prop(tag = "kind")]
+pub enum UpdateState {
+    /// No newer version is known.
+    UpToDate {
+        /// The feed said so in this run.
+        confirmed: bool,
+    },
+    Checking,
+    Available {
+        version: String,
+        /// Sigo can replace itself. Otherwise the user gets the download page.
+        self_install: bool,
+    },
+    Downloading {
+        version: String,
+        percent: u32,
+    },
+    /// The new app is unpacked and its signature checked, so that a restart only renames.
+    Preparing {
+        version: String,
+    },
+    Ready {
+        version: String,
+    },
+    Restarting {
+        version: String,
+    },
+    Failed {
+        step: UpdateStep,
+    },
+}
+
+/// The step of an update that did not work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 #[serde(rename_all = "camelCase")]
+pub enum UpdateStep {
+    Check,
+    Download,
+    Install,
+}
+
+/// The updater as the UI sees it. It changes only when something shown does.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts that the UI reads one by one"
+)]
 pub struct UpdaterSnapshot {
-    /// Lifecycle state: `upToDate` | `checking` | `available` | `downloading` | `readyToRestart`
-    /// | `updateComplete` | `minimumVersionRequired` | `paused` | `error`.
-    pub state: UpdaterStateKind,
-    /// Running Desktop semantic version.
+    pub state: UpdateState,
     pub current_version: String,
-    /// Available or ready candidate version, or empty when none.
-    pub available_version: String,
-    /// Enforced minimum version when blocked, or empty when none.
-    pub minimum_version: String,
-    /// Release notes summary text, or empty.
-    pub release_notes: String,
-    /// Validated release notes URL, or empty.
-    pub release_notes_url: String,
-    /// Validated download URL for manual/required updates, or empty.
-    pub download_url: String,
-    /// Download completion percentage (`0..=100`).
-    pub progress_percent: u32,
-    /// Redacted user-facing error message, or empty.
-    pub error_message: String,
-    /// Whether verified updates check and download automatically in the background.
+    /// The lowest version that may still run, while this one is older.
+    pub required_version: Option<String>,
+    /// This launch follows an update that nobody was told about yet.
+    pub just_updated: bool,
+    /// The user has not been told about the version in `state` yet.
+    pub announce: bool,
+    /// Whether updates download by themselves.
     pub auto_check: bool,
-    /// Most recently dismissed candidate version, or empty.
-    pub dismissed_version: String,
-    #[serde(flatten)]
-    pub notices: UpdateNoticesSnapshot,
-    #[serde(flatten)]
-    pub restart: UpdateRestartSnapshot,
-    /// Synchronized label for the Sigo application menu and menu-bar tray update action.
-    pub menu_label: String,
-    /// Whether the menu/tray update action is currently clickable.
-    pub menu_enabled: bool,
-    /// Whether automatic updates are disabled by `SIGO_DISABLE_AUTO_UPDATE=1`.
+    /// `SIGO_DISABLE_AUTO_UPDATE=1` turned updates off.
     pub disabled: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateNoticesSnapshot {
-    /// Whether the non-blocking update toast should be shown.
-    pub toast_visible: bool,
-    /// Whether the non-dismissible minimum-version required banner must be shown.
-    pub banner_required: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateRestartSnapshot {
-    /// Whether the app is actively restarting to apply an update.
-    pub restarting: bool,
-    /// Whether transient daemon/core connection notices should be suppressed during update exit.
-    pub suppress_connection_notices: bool,
+    /// The item in the Sigo menu.
+    pub menu_label: String,
+    pub menu_enabled: bool,
 }
 
 /// Window bounds persisted across an update relaunch (DP-125).
@@ -87,24 +103,42 @@ pub struct UpdateHandoffReceipt {
     pub silent: bool,
 }
 
-/// Discriminated updater lifecycle state name serialized into `UpdaterSnapshot.state`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-#[serde(rename_all = "camelCase")]
-pub enum UpdaterStateKind {
-    UpToDate,
-    Checking,
-    Available,
-    Downloading,
-    ReadyToRestart,
-    UpdateComplete,
-    MinimumVersionRequired,
-    Paused,
-    Error,
+impl Default for UpdateState {
+    fn default() -> Self {
+        Self::UpToDate { confirmed: false }
+    }
 }
 
-impl Default for UpdaterSnapshot {
-    fn default() -> Self {
-        sigo_desktop_updater::UpdaterSnapshot::default().into()
+impl From<sigo_desktop_updater::UpdateState> for UpdateState {
+    fn from(value: sigo_desktop_updater::UpdateState) -> Self {
+        use sigo_desktop_updater::UpdateState as State;
+        match value {
+            State::UpToDate { confirmed } => Self::UpToDate { confirmed },
+            State::Checking => Self::Checking,
+            State::Available {
+                version,
+                self_install,
+            } => Self::Available {
+                version,
+                self_install,
+            },
+            State::Downloading { version, percent } => Self::Downloading { version, percent },
+            State::Preparing { version } => Self::Preparing { version },
+            State::Ready { version } => Self::Ready { version },
+            State::Restarting { version } => Self::Restarting { version },
+            State::Failed { step } => Self::Failed { step: step.into() },
+        }
+    }
+}
+
+impl From<sigo_desktop_updater::UpdateStep> for UpdateStep {
+    fn from(value: sigo_desktop_updater::UpdateStep) -> Self {
+        use sigo_desktop_updater::UpdateStep as Step;
+        match value {
+            Step::Check => Self::Check,
+            Step::Download => Self::Download,
+            Step::Install => Self::Install,
+        }
     }
 }
 
@@ -113,26 +147,13 @@ impl From<sigo_desktop_updater::UpdaterSnapshot> for UpdaterSnapshot {
         Self {
             state: value.state.into(),
             current_version: value.current_version,
-            available_version: value.available_version,
-            minimum_version: value.minimum_version,
-            release_notes: value.release_notes,
-            release_notes_url: value.release_notes_url,
-            download_url: value.download_url,
-            progress_percent: value.progress_percent,
-            error_message: value.error_message,
+            required_version: value.required_version,
+            just_updated: value.just_updated,
+            announce: value.announce,
             auto_check: value.auto_check,
-            dismissed_version: value.dismissed_version,
-            notices: UpdateNoticesSnapshot {
-                toast_visible: value.toast_visible,
-                banner_required: value.banner_required,
-            },
-            restart: UpdateRestartSnapshot {
-                restarting: value.restarting,
-                suppress_connection_notices: value.suppress_connection_notices,
-            },
+            disabled: value.disabled,
             menu_label: value.menu_label,
             menu_enabled: value.menu_enabled,
-            disabled: value.disabled,
         }
     }
 }
@@ -167,23 +188,6 @@ impl From<WindowBounds> for sigo_desktop_updater::WindowBounds {
             y: bounds.y,
             width: bounds.width,
             height: bounds.height,
-        }
-    }
-}
-
-impl From<sigo_desktop_updater::UpdaterStateKind> for UpdaterStateKind {
-    fn from(value: sigo_desktop_updater::UpdaterStateKind) -> Self {
-        use sigo_desktop_updater::UpdaterStateKind as State;
-        match value {
-            State::UpToDate => Self::UpToDate,
-            State::Checking => Self::Checking,
-            State::Available => Self::Available,
-            State::Downloading => Self::Downloading,
-            State::ReadyToRestart => Self::ReadyToRestart,
-            State::UpdateComplete => Self::UpdateComplete,
-            State::MinimumVersionRequired => Self::MinimumVersionRequired,
-            State::Paused => Self::Paused,
-            State::Error => Self::Error,
         }
     }
 }

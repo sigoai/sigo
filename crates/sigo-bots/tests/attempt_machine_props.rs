@@ -477,6 +477,13 @@ impl Ledger {
                         );
                     }
                 }
+                Effect::KeepResult { attempt } => {
+                    let attempt = after.attempt(attempt).expect("kept an unknown result");
+                    assert!(
+                        matches!(attempt.terminal, AttemptTerminal::Bot(_)),
+                        "touched the owner's own directory"
+                    );
+                }
                 Effect::StartTerminal { .. } | Effect::WakeBot(_) | Effect::AskOwner(_) => {}
             }
         }

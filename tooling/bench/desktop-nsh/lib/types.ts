@@ -239,19 +239,37 @@ export type SteadyCpuMeasurement = z.infer<typeof steadyCpuMeasurementSchema>;
 export const shellStallCheckSchema = z.object({
   dividerDragFrameGapP95Ms: z.number(),
   dividerDragFrameGapMaxMs: z.number(),
-  tabSwitchLatencyP50Ms: z.number(),
-  tabSwitchLatencyP95Ms: z.number(),
-  tabSwitchLatencyMaxMs: z.number(),
   stallsOverOneFrame: z.number().int().nonnegative(),
   quiet: quietMetadataSchema,
 });
 export type ShellStallCheck = z.infer<typeof shellStallCheckSchema>;
+
+export const switchLatencySchema = z.object({
+  name: z.enum(["tab", "space", "agent"]),
+  clicks: z.number().int().nonnegative(),
+  /** Clicks after which the content never changed. */
+  missed: z.number().int().nonnegative(),
+  /** From the mouse button going down to the content being on screen. */
+  p50Ms: z.number(),
+  p95Ms: z.number(),
+  maxMs: z.number(),
+  /** The clicks that opened each of the two places for the first time. */
+  firstMs: z.array(z.number()),
+});
+export type SwitchLatency = z.infer<typeof switchLatencySchema>;
+
+export const switchCheckSchema = z.object({
+  switches: z.array(switchLatencySchema).min(1),
+  quiet: quietMetadataSchema,
+});
+export type SwitchCheck = z.infer<typeof switchCheckSchema>;
 
 export const gate9ResultSchema = z.object({
   gate: z.literal("gate9"),
   verdict: verdictSchema,
   reasons: z.array(z.string()),
   shellStall: shellStallCheckSchema.optional(),
+  switchCheck: switchCheckSchema.optional(),
   nshSteady: steadyCpuMeasurementSchema.optional(),
   electronSteady: steadyCpuMeasurementSchema.optional(),
   unfocusedCapDiagnostic: steadyCpuMeasurementSchema.optional(),
