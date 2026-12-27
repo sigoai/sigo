@@ -229,6 +229,8 @@ fn a_new_account_closes_only_the_previews_of_other_computers() {
     let fixture = Fixture::new();
     fixture.open("here", "attempt-1");
     fixture.open("there", "attempt-2");
+    // Both must be open first: one window is also what the first open alone looks like.
+    fixture.wait_for(|windows| windows.len() == 2);
     fixture.controller.close_remote(|id| id.as_str() == "here");
     fixture.wait_for(|windows| windows.len() == 1);
     let computers: Vec<_> = fixture.windows().into_iter().map(|w| w.computer).collect();
