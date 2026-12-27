@@ -62,7 +62,7 @@ export function waitingAgents(inbox: SidebarInboxSliceVm | undefined): readonly 
 }
 
 /** The route of a Local Task's card. Matches `local_task_route` in `sigo-shell-client`. */
-function cardRoute(target: Extract<InboxTargetVm, { kind: "localTask" }>): string {
+function cardRoute(target: Exclude<InboxTargetVm, { kind: "terminal" }>): string {
   const [bot, env, task] = [target.botId, target.environmentId, target.taskId].map((id) =>
     encodeURIComponent(id),
   );
