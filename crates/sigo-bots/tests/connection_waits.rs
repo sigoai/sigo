@@ -381,11 +381,22 @@ impl Fixture {
         std::fs::read_to_string(self.root.join("runs")).unwrap_or_default()
     }
 
-    async fn one_run_starts(&self) {
+    /// Waits until one of the two turns goes on. Returns it, and the one that still waits for its turn.
+    /// They began in the same moment of the test clock, so either may be first.
+    async fn one_run_starts(&self, turns: [TurnId; 2]) -> (TurnId, TurnId) {
         eventually("a run after a wait", async || {
             (self.runs() == "start\n").then_some(())
         })
         .await;
+        let [a, b] = turns;
+        let (runs, waits) = if self.turn_status(&a).await == "running" {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        assert_eq!(self.turn_status(&runs).await, "running");
+        assert_eq!(self.turn_status(&waits).await, "parked_decision");
+        (runs, waits)
     }
 
     fn open_gate(&self) {
@@ -408,12 +419,10 @@ async fn turns_of_two_cards_that_settle_together_run_one_after_the_other() {
     fixture.connectors.connect_notion();
     fixture.linear_becomes(Linear::Works).await;
 
-    fixture.one_run_starts().await;
+    let (first, second) = fixture.one_run_starts([first, second]).await;
     for card in fixture.cards("connector").await {
         assert_eq!(card["status"], "answered");
     }
-    assert_eq!(fixture.turn_status(&first).await, "running");
-    assert_eq!(fixture.turn_status(&second).await, "parked_decision");
     // Its work is not lost if the Runtime ends now.
     assert!(fixture.state.has_pending_durable_work().await.unwrap());
 
@@ -428,7 +437,7 @@ async fn a_turn_that_is_not_its_turn_yet_can_be_stopped() {
     let (fixture, first, second) = two_waits().await;
     fixture.connectors.connect_notion();
     fixture.linear_becomes(Linear::Works).await;
-    fixture.one_run_starts().await;
+    let (first, second) = fixture.one_run_starts([first, second]).await;
     let stopped = fixture
         .state
         .turns
