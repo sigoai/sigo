@@ -51,6 +51,8 @@ export {
   localTasksQueryOptions,
   useLocalTaskCards,
   useReviewDiff,
+  type AnswerOutcome,
+  type GivenAnswer,
   type LocalTaskCards,
   type LocalTaskReach,
   type ReviewDiff,

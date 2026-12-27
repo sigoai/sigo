@@ -160,7 +160,7 @@ function LendTaskCard({
           {view.says && <Effect role="status">{view.says}</Effect>}
           {view.offline && <Offline text={view.offline} />}
           <Footer>
-            {view.phase === "taken_back" ? (
+            {view.phase === "ended" ? (
               <>
                 <Action disabled={off} onClick={onLendAgain}>
                   Lend again…

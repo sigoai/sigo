@@ -38,7 +38,7 @@ test("each part of the loan has its own buttons", () => {
   expect(names()).toEqual(["Take back", "Open terminal"]);
   update({ phase: "written" });
   expect(names()).toEqual(["Edit", "Take back", "Open terminal"]);
-  update({ phase: "taken_back" });
+  update({ phase: "ended" });
   expect(names()).toEqual(["Lend again…", "Cancel Task…", "Open terminal"]);
 });
 

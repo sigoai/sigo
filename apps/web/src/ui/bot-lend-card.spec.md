@@ -22,7 +22,7 @@ What a Bot shows in its conversation about terminals it looks after: the ones it
 ## States
 
 - `platform`: desk / ios / android
-- `state`: candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / taskOffline
+- `state`: candidates / candidateGone / candidatesNone / candidatesOffline / lent / lentElsewhere / reading / draft / draftWaits / given / edit / editConflict / takenBack / lost / taskOffline
 
 ## Props mapping
 

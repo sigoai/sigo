@@ -166,6 +166,30 @@ describe("the Task of a Lent terminal", () => {
     expect(lendTaskView(task(change), context)?.says).toContain(says);
   });
 
+  test("says how the loan ended", () => {
+    const work = (id: string, rest: Partial<TaskAttempt>): TaskAttempt => ({
+      id,
+      state: "canceled",
+      origin: "lent",
+      lentTerminal: terminal,
+      requirementsVersion: 1,
+      createdAt: NOW,
+      ...rest,
+    });
+    const gone = work("a1", { state: "lost", failure: "terminal_gone" });
+    const ended = (attempts: readonly TaskAttempt[]) =>
+      lendTaskView(task({ inUse: false }, { attempts }), context);
+    expect(ended([gone])).toMatchObject({
+      phase: "ended",
+      says: "The agent in this terminal has ended, so nobody works on this Task now. Lend it a terminal again, or cancel it.",
+    });
+    // Lent again after that, and taken back.
+    expect(ended([gone, work("a2", {})])?.says).toContain("You took the terminal back.");
+    // A terminal of the Bot that is gone says nothing about the loan.
+    const { lentTerminal: _lent, ...own } = work("a2", { state: "lost", failure: "terminal_gone" });
+    expect(ended([work("a1", {}), own])?.says).toContain("You took the terminal back.");
+  });
+
   test("is over with its Task, and other Tasks have none", () => {
     expect(lendTaskView(task({}, { state: "done" }), context)).toBeUndefined();
     const { lent: _lent, ...plain } = task();

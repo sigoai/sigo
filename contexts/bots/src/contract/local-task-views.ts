@@ -73,13 +73,17 @@ function longAgo(from: number, now: number): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-function offlineView(context: LocalTaskViewContext): ComputerOfflineView | undefined {
+function offlineView(
+  context: LocalTaskViewContext,
+  delivery: AnswerDelivery<unknown>,
+): ComputerOfflineView | undefined {
   return context.offlineSince === undefined
     ? undefined
     : {
         state: "offline",
         computer: context.computer,
         readAgo: longAgo(context.offlineSince, context.now),
+        ...(delivery.state === "not_sent" && { notSent: true }),
       };
 }
 
@@ -202,7 +206,7 @@ function reviewState(
   const ago = (at: number) => formatBotRelativeTime(at, context.now);
   switch (revision.review) {
     case "open":
-      return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+      return offlineView(context, screen.delivery) ?? { state: "open", delivery: screen.delivery };
     case "accepted":
     case "changes_requested":
       return {
@@ -274,7 +278,7 @@ function failureState(
   screen: CardOnScreen<FailureAnswer["kind"]>,
 ): FailureStateView {
   if (isOpenFailure(task, attempt.id))
-    return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+    return offlineView(context, screen.delivery) ?? { state: "open", delivery: screen.delivery };
   if (task.state === "canceled" && screen.answeredHere !== "cancel_task")
     return { state: "no_longer_needed" };
   const next = task.attempts[task.attempts.findIndex(({ id }) => id === attempt.id) + 1];
@@ -322,7 +326,7 @@ export function agentRequestView(
 
   function requestState(): AgentRequestStateView {
     if (isOpenRequest(task, request.id))
-      return offlineView(context) ?? { state: "open", delivery: screen.delivery };
+      return offlineView(context, screen.delivery) ?? { state: "open", delivery: screen.delivery };
     const ago = (at: number) => formatBotRelativeTime(at, context.now);
     if (screen.replied) {
       const { reply, at } = screen.replied;
@@ -391,7 +395,7 @@ export function leftoverView(
     fileCount: changes?.totalFiles ?? 0,
     missing: leftoverMissing(changes, discardToken === undefined ? reason : undefined),
     canDiscard: discardToken !== undefined,
-    state: offlineView(context) ?? { state: "open", delivery },
+    state: offlineView(context, delivery) ?? { state: "open", delivery },
   };
 }
 

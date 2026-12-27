@@ -20,10 +20,11 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CannotLendReason, CheckLendableRequest, CheckLendableResponse,
-    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, LendProposal,
-    LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
-    ListLocalTasksResponse, LocalTask, LocalTaskState, ReportAttemptRequest,
-    RequirementsGiving as Giving, SendBotMessageRequest, TakeBackTerminalRequest, TaskAttemptState,
+    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest,
+    LendProposal, LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
+    ListLocalTasksResponse, LocalTask, LocalTaskInboxEntry, LocalTaskState, LocalTaskWait,
+    ReportAttemptRequest, RequirementsGiving as Giving, SendBotMessageRequest,
+    TakeBackTerminalRequest, TaskAttemptState,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::BoxFuture;
@@ -490,6 +491,20 @@ impl Office {
         sent.unwrap();
     }
 
+    /// What the owner is asked under `Needs you`, besides the terminals themselves.
+    async fn waiting(&self) -> Vec<LocalTaskWait> {
+        let inbox = self
+            .client
+            .get_bot_inbox(&GetBotInboxRequest::default(), options())
+            .await;
+        let tasks = inbox.unwrap().local_tasks.unwrap_or_default();
+        tasks
+            .entries
+            .iter()
+            .map(LocalTaskInboxEntry::waits_for)
+            .collect()
+    }
+
     async fn stop(&self) {
         self.state.shutdown();
         self.state.close().await;
@@ -739,6 +754,9 @@ fn without_a_ready_model_the_task_keeps_plain_words() {
             })
             .await;
             assert!(office.state.terminal_loans().await.unwrap()[0].asks_person);
+            // The row of the terminal shows it, so the Task is not a second one.
+            assert_eq!(office.waiting().await, []);
+
             office.stop().await;
         },
     );
@@ -1138,6 +1156,47 @@ fn a_report_from_a_lent_terminal_counts_although_it_ends_meanwhile() {
             office
                 .until_attempt(&lent.id, TaskAttemptState::Delivered)
                 .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// The row of a Lent terminal does not show the result, so the Task itself stays under `Needs you`.
+#[test]
+fn a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox() {
+    isolated(
+        a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox,
+        async |bench| {
+            let office = Office::open(&bench).await;
+            office.desk.works();
+            bench.brain_replies(&drafts());
+            let lent = office.lend(&office.click("click")).await.unwrap();
+            office.giving(&lent.id, Giving::WaitsForAgent).await;
+            assert_eq!(office.waiting().await, []);
+            office.desk.waits(false);
+            office.giving(&lent.id, Giving::Given).await;
+            let presents = json!({
+                "taskId": { "copy": r"on Task (\S+) has ended" },
+                "attemptId": { "copy": r"Attempt (\S+) on Task \S+ has ended" },
+            });
+            bench.brain_replies(
+                &Reply::when("its agent reported it done")
+                    .call("bot_present_result", presents)
+                    .say("Have a look."),
+            );
+            let request = ReportAttemptRequest {
+                token: token_in(&office.desk.sent()[0]),
+                outcome: AttemptReportOutcome::Done.into(),
+                summary: "Added it".to_owned(),
+            };
+            let reported = office.client.report_attempt(&request, options()).await;
+            reported.unwrap();
+            eventually("the Review", async || {
+                let revisions = office.task(&lent.id).await.revisions;
+                (!revisions.is_empty()).then_some(())
+            })
+            .await;
+            assert_eq!(office.waiting().await, [LocalTaskWait::Review]);
             office.stop().await;
         },
     );
