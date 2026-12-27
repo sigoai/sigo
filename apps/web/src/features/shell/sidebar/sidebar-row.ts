@@ -5,7 +5,7 @@ import { cn } from "../../../ui/index.ts";
 const ROW =
   "flex min-w-0 items-center rounded-row pr-2.5 no-underline! outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected";
 
-export const computerRowClass = cn(ROW, "h-6.5 flex-1 gap-2.25 pl-2.25 text-caption");
+export const computerRowClass = cn(ROW, "h-6.5 flex-1 gap-2.25 pl-2.25 text-label");
 export const spaceRowClass = cn(ROW, "h-7.5 gap-2.25 pl-2.25 text-body");
 export const nestedRowClass = cn(ROW, "h-7 gap-2 pl-8.5 text-body");
 export const rowNoteClass = "max-w-28 flex-none truncate text-label text-fg-subtle";

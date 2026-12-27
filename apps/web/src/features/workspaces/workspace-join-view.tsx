@@ -69,7 +69,7 @@ export function WorkspaceJoinView({
           <Link
             to="/"
             aria-label={`Signed in as ${viewer.email}`}
-            className="flex items-center gap-2 text-body-sm font-normal text-fg-muted no-underline hover:text-fg"
+            className="flex items-center gap-2 text-label font-normal text-fg-muted no-underline hover:text-fg"
           >
             <span
               aria-hidden="true"
@@ -161,7 +161,7 @@ export function WorkspaceJoinView({
           {state.kind === "otherAccount" && (
             <div role="status" className={OTHER_ACCOUNT_NOTICE_CLASS}>
               <NoticeIcon tone="active" />
-              <p className="m-0 text-body-sm text-fg">
+              <p className="m-0 text-label leading-4.5 text-fg">
                 This invitation was sent to {state.invitedEmail}. You&apos;re signed in as{" "}
                 {state.viewer.email}.
               </p>
@@ -171,7 +171,7 @@ export function WorkspaceJoinView({
           {state.kind === "upgrade" && (
             <div role="status" className={UPGRADE_NOTICE_CLASS}>
               <NoticeIcon tone="accent" />
-              <p className="m-0 text-body-sm text-fg">
+              <p className="m-0 text-label leading-4.5 text-fg">
                 {state.joinedWorkspaceName
                   ? `You're already a member of ${state.joinedWorkspaceName}. On Free, you can join one other Workspace as a Member.`
                   : "On Free, you can join one other Workspace as a Member."}
@@ -212,7 +212,7 @@ export function WorkspaceJoinView({
                 })}
               </div>
               {state.source === "invitation" && (
-                <p className="m-0 text-body-sm text-fg-subtle">
+                <p className="m-0 text-label leading-4.5 text-fg-subtle">
                   Invitation for {state.invitedEmail}
                 </p>
               )}
@@ -347,7 +347,7 @@ export function WorkspaceJoinView({
           )}
 
           {showDisclosure && (
-            <p className="m-0 self-stretch border-t border-line-hair pt-4 text-body-sm text-fg-subtle">
+            <p className="m-0 self-stretch border-t border-line-hair pt-4 text-label leading-4.5 text-fg-subtle">
               You&apos;ll see every Task, Document, Design, and published evidence here, including
               what already exists.
             </p>
@@ -355,7 +355,7 @@ export function WorkspaceJoinView({
         </section>
       </main>
 
-      <footer className="flex justify-center gap-1.5 p-5 text-body-sm text-fg-subtle">
+      <footer className="flex justify-center gap-1.5 p-5 text-label text-fg-subtle">
         Server · {isOfficial(service) ? "Official" : service.host}
       </footer>
     </div>

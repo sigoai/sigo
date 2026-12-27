@@ -35,7 +35,7 @@ const tabsListVariants = cva(
       },
       size: {
         // sm: compact segmented control
-        sm: "[&_[data-slot=tabs-trigger]]:px-2 [&_[data-slot=tabs-trigger]]:py-0.5 [&_[data-slot=tabs-trigger]]:text-caption",
+        sm: "[&_[data-slot=tabs-trigger]]:px-2 [&_[data-slot=tabs-trigger]]:py-0.5 [&_[data-slot=tabs-trigger]]:text-label",
         md: "",
         lg: "",
       },

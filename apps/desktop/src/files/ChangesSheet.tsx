@@ -60,7 +60,7 @@ export function ChangesList(props: ChangesListProps) {
     >
       <View class="h-[56px] shrink-0 px-[18px] flex-row items-center gap-2">
         <Text class="text-(--text-body) font-semibold text-fg select-none">Changes</Text>
-        <Text class="flex-1 text-(--text-body-sm) text-fg-subtle truncate select-none">
+        <Text class="flex-1 text-(--text-label) text-fg-subtle truncate select-none">
           {`${props.rail().changesFileCount} ${props.rail().changesFileCount === 1 ? "file" : "files"}`}
         </Text>
         <ChangeCounts added={props.rail().changesAdded} removed={props.rail().changesRemoved} />
@@ -227,7 +227,7 @@ function FileHead(props: { readonly entry: FilesChangeEntrySliceVm }) {
       class="h-[52px] mt-3 px-5 flex-row items-center gap-2.5 border-t border-line-hair"
     >
       <Text
-        class={`shrink-0 text-(--text-body-sm) font-semibold select-none ${props.entry.status === "D" ? "text-fg-muted line-through" : "text-fg"}`}
+        class={`shrink-0 text-(--text-label) font-semibold select-none ${props.entry.status === "D" ? "text-fg-muted line-through" : "text-fg"}`}
       >
         {props.entry.name}
       </Text>

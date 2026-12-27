@@ -129,7 +129,7 @@ function ComputerList({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   if (!computers)
     return onRetry ? (
-      <div role="alert" className="flex items-center gap-2 px-2 py-1 text-caption text-fg-subtle">
+      <div role="alert" className="flex items-center gap-2 px-2 py-1 text-label text-fg-subtle">
         <span className="min-w-0 flex-1">Could not load your computers</span>
         <Button type="button" variant="secondary" size="small" onClick={onRetry}>
           Try again
@@ -137,7 +137,7 @@ function ComputerList({
       </div>
     ) : null;
   if (computers.length === 0)
-    return <p className="m-0 px-2 py-1 text-caption text-fg-subtle">No computers linked yet</p>;
+    return <p className="m-0 px-2 py-1 text-label text-fg-subtle">No computers linked yet</p>;
   return (
     <div className="flex flex-col gap-1">
       {computers

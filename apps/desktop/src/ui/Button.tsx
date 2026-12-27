@@ -283,7 +283,7 @@ export function ExternalLink(props: ExternalLinkProps) {
       {...(props.testID !== undefined && { testID: props.testID })}
       {...(props.onPress !== undefined && { onPress: props.onPress })}
     >
-      <Text class="text-accent text-(--text-body-sm) underline select-none">{props.label}</Text>
+      <Text class="text-accent text-(--text-label) underline select-none">{props.label}</Text>
       {props.trailingIcon !== undefined ? (
         <Icon name={props.trailingIcon} size="xs" tone="accent" />
       ) : null}

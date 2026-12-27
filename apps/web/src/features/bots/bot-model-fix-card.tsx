@@ -81,7 +81,7 @@ export function BotModelFixCard({
         </span>
       </div>
       {copy.command !== undefined && (
-        <div className="ml-11 flex h-8 items-center gap-2 rounded-inner bg-surface-terminal pr-1 pl-3 font-mono text-caption text-fg-terminal">
+        <div className="ml-11 flex h-8 items-center gap-2 rounded-inner bg-surface-terminal pr-1 pl-3 font-mono text-label text-fg-terminal">
           <span className="min-w-0 flex-1 truncate">{copy.command}</span>
           <button
             type="button"
@@ -97,7 +97,7 @@ export function BotModelFixCard({
       )}
       <div className="flex items-center justify-end gap-2">
         {copy.note !== undefined && (
-          <span className="flex-1 pl-11 text-caption text-fg-subtle">{copy.note}</span>
+          <span className="flex-1 pl-11 text-label text-fg-subtle">{copy.note}</span>
         )}
         {copy.actions.map((action) =>
           action.href !== undefined ? (

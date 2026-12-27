@@ -30,12 +30,12 @@ export function FixturePane(props: {
       <View class="h-[36px] shrink-0 flex-row items-center gap-2 px-3 border-b border-line-hair">
         <Icon name="terminal" size="sm" tone="muted" />
         <Text class="text-(--text-body) font-semibold text-fg select-none">{props.title}</Text>
-        <Text class="text-(--text-body-sm) text-fg-muted select-none truncate">{props.meta}</Text>
+        <Text class="text-(--text-label) text-fg-muted select-none truncate">{props.meta}</Text>
       </View>
       <View class="flex-1 min-h-0 flex-col gap-1 px-4 py-3 overflow-hidden">
         <Each of={props.lines} key={(line) => `${props.title}:${line}`}>
           {(line) => (
-            <Text class="text-(--text-body-sm) font-mono text-fg-muted select-none truncate">
+            <Text class="text-(--text-label) font-mono text-fg-muted select-none truncate">
               {line()}
             </Text>
           )}

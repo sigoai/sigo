@@ -62,7 +62,7 @@ body{margin:0}
     <p class="lead">Size and weight carry the order of things, never color alone. Regular reads, medium names, semibold is the one title.</p>
     <div class="two">
       <div class="stage" style="gap: 14px">
-        <sc-for list="{{deskType}}" as="t" hint-placeholder-count="7"><div style="display: flex; align-items: baseline; gap: 24px"><span class="token" style="width: 64px; flex: none; color: var(--fg-subtle)">{{t.size}}</span><span style="{{t.style}}">{{t.text}}</span></div></sc-for>
+        <sc-for list="{{deskType}}" as="t" hint-placeholder-count="10"><div style="display: flex; align-items: baseline; gap: 24px"><span class="token" style="width: 64px; flex: none; color: var(--fg-subtle)">{{t.size}}</span><span style="{{t.style}}">{{t.text}}</span></div></sc-for>
       </div>
       <div class="{{phone}} phone" style="gap: 12px">
         <sc-for list="{{phoneType}}" as="t" hint-placeholder-count="6"><div style="display: flex; align-items: baseline; gap: 16px"><span class="token" style="width: 46px; flex: none; color: var(--fg-muted)">{{t.size}}</span><span style="{{t.style}}">{{t.text}}</span></div></sc-for>
@@ -162,9 +162,9 @@ class Component extends DCLogic {
         ['line', 'The edge of a card', 'var(--line)'], ['fg-diff-added', 'Lines added', 'var(--fg-diff-added)'], ['fg-diff-removed', 'Lines removed', 'var(--fg-diff-removed)']
       ].map(([name, use, value]) => ({ name, use, swatch: swatch(value) })),
       deskType: [
-        type(24, 32, 600, '3 things need you', ' letter-spacing: -.01em;'), type(18, 26, 600, 'Add an index to the orders table?'), type(17, 24, 600, 'New terminal'),
-        type(15, 24, 400, 'All four sub-tickets are done, and check passes.'), type(13, 20, 500, 'SIGO-13 wrap-up'), type(13, 20, 400, 'sigo on MacBook Pro', ' color: var(--fg-muted);'),
-        type(12, 16, 400, '12 minutes ago', ' color: var(--fg-subtle);'), type(12, 18, 400, 'pnpm test --run', ' font-family: var(--font-mono);')
+        type(24, 32, 600, '3 things need you', ' letter-spacing: -.01em;'), type(22, 28, 600, 'Appearance'), type(18, 24, 600, 'No Tasks yet'), type(17, 24, 600, 'New terminal'),
+        type(15, 24, 400, 'All four sub-tickets are done, and check passes.'), type(14, 20, 400, 'A Task in the list'), type(13, 18, 500, 'A card title, a menu row, body text'),
+        type(12, 16, 400, 'SIGO-13, a label, 12 minutes ago', ' color: var(--fg-muted);'), type(11, 16, 400, '25', ' color: var(--fg-subtle); font-variant-numeric: tabular-nums;'), type(12, 18, 400, 'pnpm test --run', ' font-family: var(--font-mono);')
       ],
       phoneType: [
         type(34, 41, 700, '3 need you'), type(20, 26, 600, 'Add an index?'), type(17, 22, 600, 'SIGO-13 wrap-up'), type(17, 25, 400, 'All four are done.'), type(15, 20, 400, 'Reading src/routes', ' color: var(--fg-muted);'), type(13, 18, 400, '12m', ' color: var(--fg-muted);')

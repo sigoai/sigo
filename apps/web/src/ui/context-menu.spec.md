@@ -12,7 +12,7 @@ The menu that opens at the pointer on right-click (or Shift+F10 and the context-
 - Panel (`ContextMenuContent`): popover surface, 1px `line-overlay` border, `elevation-overlay`, `radius-card`, 4px inside, 200–280px wide.
 - Row (`ContextMenuItem`): 28px, 8px either side, 8px gaps, `radius-inner`; 13/18 regular text in the popover text colour; a 14px icon in a 16px slot in `fg-muted`; an optional note on the right (`ContextMenuShortcut`) in 12px `fg-subtle`, at least 24px after the label. A row whose content has a second line (a choice's description) grows past 28px.
 - Checkbox and radio items (`ContextMenuCheckboxItem`, `ContextMenuRadioItem`) put their indicator in the leading 16px slot; a sub-menu trigger ends in a 12px `fg-subtle` chevron and keeps its fill while the sub-menu is open.
-- Group label (`ContextMenuLabel`): 11/16, weight 500, `fg-subtle`.
+- Group label (`ContextMenuLabel`): 12/16, weight 500, `fg-subtle` (decision 0215).
 - Footer (`ContextMenuFooter`, `DropdownMenuFooter`): a fact under a separator in 12/16 `fg-subtle` that wraps and can't be focused (the Space row's branch and behind count).
 - Separator (`ContextMenuSeparator`): 1px `line-overlay-divider`, edge to edge.
 

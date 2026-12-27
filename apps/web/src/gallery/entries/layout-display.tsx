@@ -305,11 +305,11 @@ function ResizableGallery() {
     <GalleryState title="Two-panel horizontal split">
       <div className="h-32 w-96 rounded-card border border-line">
         <ResizablePanelGroup orientation="horizontal">
-          <ResizablePanel defaultSize={40} className="p-3 text-body-sm">
+          <ResizablePanel defaultSize={40} className="p-3 text-label">
             Left
           </ResizablePanel>
           <ResizableHandle withHandle />
-          <ResizablePanel defaultSize={60} className="p-3 text-body-sm">
+          <ResizablePanel defaultSize={60} className="p-3 text-label">
             Right
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -322,7 +322,7 @@ function ScrollAreaGallery() {
   return (
     <GalleryState title="Vertical scroll area">
       <ScrollArea className="h-32 w-64 rounded-card border border-line p-3">
-        <div className="flex flex-col gap-1 text-body-sm">
+        <div className="flex flex-col gap-1 text-label">
           {Array.from({ length: 12 }, (_, i) => (
             <div key={i}>Row {i + 1}</div>
           ))}

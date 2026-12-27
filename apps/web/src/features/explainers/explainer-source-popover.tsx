@@ -48,7 +48,7 @@ function SourceFileRow({ file, onSelect }: { file: ExplainerSourceChange; onSele
         type="button"
         onClick={onSelect}
         aria-label={`View differences for ${file.path}`}
-        className="flex w-full items-baseline justify-between gap-3 rounded-row px-1 py-1 text-start text-body-sm hover:bg-fill-regular"
+        className="flex w-full items-baseline justify-between gap-3 rounded-row px-1 py-1 text-start text-label hover:bg-fill-regular"
       >
         <span className="min-w-0 font-mono break-all">
           {file.path}
@@ -103,18 +103,22 @@ function SourceFileDiff({
   }, []);
   if (failure)
     return (
-      <p role="status" className="text-body-sm text-fg-muted">
+      <p role="status" className="text-label leading-4.5 text-fg-muted">
         {failure}
       </p>
     );
   if (!diff)
     return (
-      <p role="status" className="text-body-sm text-fg-muted">
+      <p role="status" className="text-label leading-4.5 text-fg-muted">
         Reading the differences…
       </p>
     );
   if (!diff.meta.binary && !diff.meta.oversized && !diff.hunks.length)
-    return <p className="text-body-sm text-fg-muted">No text lines changed in this comparison.</p>;
+    return (
+      <p className="text-label leading-4.5 text-fg-muted">
+        No text lines changed in this comparison.
+      </p>
+    );
   return (
     <div className="ring-hairline flex max-h-[40vh] flex-col overflow-hidden rounded-inner ring-line-hair">
       <FileDiffView
@@ -221,15 +225,15 @@ export function ExplainerSourcePopover({
         ) : !hasSources ? (
           <>
             <h2 className="text-body font-semibold">No source files listed</h2>
-            <p className="mt-1 text-body-sm text-fg-muted">
+            <p className="mt-1 text-label leading-4.5 text-fg-muted">
               The agent did not say which files this page relies on, so Sigo cannot tell when they
               change.
             </p>
-            <p className="mt-1 text-body-sm text-fg-muted">
+            <p className="mt-1 text-label leading-4.5 text-fg-muted">
               Published {comparisonDate.format(version.publishedAt)}.
             </p>
             {isChecked && (
-              <p className="mt-1 text-body-sm font-medium text-fg">
+              <p className="mt-1 text-label leading-4.5 font-medium text-fg">
                 Checked on {explainerShortDate(checkedAt)}.
               </p>
             )}
@@ -255,22 +259,24 @@ export function ExplainerSourcePopover({
               )}
             </h2>
             {comparison && (
-              <p className="mt-1 text-body-sm text-fg-muted">
+              <p className="mt-1 text-label leading-4.5 text-fg-muted">
                 Since commit {comparison.baselineCommit.slice(0, 7)}. Compared with the locally
                 known {comparison.branch} branch on {comparisonDate.format(comparison.comparedAt)}.
               </p>
             )}
             {isChecked && (
-              <p className="mt-1 text-body-sm font-medium text-fg">
+              <p className="mt-1 text-label leading-4.5 font-medium text-fg">
                 Checked on {explainerShortDate(checkedAt)}.
               </p>
             )}
             {pending && (
-              <p role="status" className="mt-1 text-body-sm text-fg-muted">
+              <p role="status" className="mt-1 text-label leading-4.5 text-fg-muted">
                 Comparing source files
               </p>
             )}
-            {issue && !pending && <p className="mt-1 text-body-sm text-fg-muted">{issue}</p>}
+            {issue && !pending && (
+              <p className="mt-1 text-label leading-4.5 text-fg-muted">{issue}</p>
+            )}
             {comparison && comparison.changes.length > 0 && (
               <>
                 <ul

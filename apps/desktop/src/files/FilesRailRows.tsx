@@ -93,7 +93,7 @@ export function FilesTreeRow(props: FilesTreeRowProps) {
       )}
       <CutText
         text={props.item.name}
-        class={`flex-1 text-(--text-body-sm) truncate select-none ${nameClass(props.item)}`}
+        class={`flex-1 text-(--text-label) truncate select-none ${nameClass(props.item)}`}
         hovered={hovered()}
         onCut={(cut) => nameCut.set(cut)}
       />
@@ -163,7 +163,7 @@ export function FilesChangeRow(props: FilesChangeRowProps) {
         <View class="flex-row items-center gap-1.5">
           <CutText
             text={props.item.name}
-            class={`shrink min-w-0 text-(--text-body-sm) truncate select-none ${props.selected ? "font-medium" : ""} ${changeClass(props.item.status) ?? "text-fg"}`}
+            class={`shrink min-w-0 text-(--text-label) truncate select-none ${props.selected ? "font-medium" : ""} ${changeClass(props.item.status) ?? "text-fg"}`}
             style={{ textOverflow: "ellipsis-middle" }}
             hovered={hovered()}
             onCut={(cut) => nameCut.set(cut)}

@@ -41,7 +41,7 @@ body{margin:0}
         <sc-for list="{{sections}}" as="g" hint-placeholder-count="5">
           <div role="group" aria-label="{{g.label}}">
             <sc-if value="{{g.hasTitle}}" hint-placeholder-val="{{ true }}">
-              <div style="display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span></div>
+              <div style="display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 2px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span></div>
             </sc-if>
             <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
               <div id="{{r.id}}" role="option" aria-checked="{{r.checked}}" aria-describedby="{{r.describedBy}}" aria-label="{{r.aria}}" title="{{r.about}}" style="{{r.style}}">

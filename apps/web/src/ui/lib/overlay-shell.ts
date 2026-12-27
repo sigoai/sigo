@@ -93,6 +93,6 @@ export const OVERLAY_SEPARATOR_CLASS = "bg-line -mx-1 my-1 h-px";
 export const OVERLAY_FOOTER_CLASS =
   "px-2 pt-1 pb-1.5 text-label text-fg-subtle [overflow-wrap:anywhere]";
 
-/** Group label inside overlays: 11/16 weight 500 `fg-subtle`, 6px above and 2px below, aligned with row text. */
+/** Group label inside overlays: 12/16 weight 500 `fg-subtle`, 6px above and 2px below, aligned with row text. */
 export const OVERLAY_LABEL_CLASS =
-  "px-2 pt-1.5 pb-0.5 text-caption font-medium text-fg-subtle data-[inset]:pl-8";
+  "px-2 pt-1.5 pb-0.5 text-label font-medium text-fg-subtle data-[inset]:pl-8";

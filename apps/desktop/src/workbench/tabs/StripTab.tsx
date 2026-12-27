@@ -67,7 +67,7 @@ function RenameField(props: {
         autoFocus
         selectTextOnFocus
         submitBehavior="submit"
-        class="h-[22px] min-w-0 flex-1 px-[3px] text-(--text-body-sm) font-medium text-fg bg-surface-ground rounded-(--radius-inner) corner-squircle border border-line-well-focus"
+        class="h-[22px] min-w-0 flex-1 px-[3px] text-(--text-label) font-medium text-fg bg-surface-ground rounded-(--radius-inner) corner-squircle border border-line-well-focus"
         onChange={({ value }: { value: string }) => draft.set(value)}
         onSubmit={() => props.onSave(draft())}
         onBlur={() => props.onSave(draft())}
@@ -162,7 +162,7 @@ export function StripTab(props: StripTabProps) {
         />
         <CutText
           text={props.tab().title}
-          class={`min-w-0 flex-1 truncate text-(--text-body-sm) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
+          class={`min-w-0 flex-1 truncate text-(--text-label) font-medium ${nameColor()} ${props.renaming() ? "opacity-0" : ""}`}
           hovered={hovered()}
           onCut={(cut) => nameCut.set(cut)}
         />

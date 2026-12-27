@@ -112,8 +112,8 @@ export interface TabProps {
 }
 
 const TAB_SIZE_CLASSES: Readonly<Record<TabSize, string>> = {
-  sm: "h-[26px] px-2 text-(--text-body-sm) rounded-(--radius-inner)",
-  md: "h-[32px] px-2.5 text-(--text-body-sm) rounded-(--radius-row)",
+  sm: "h-[26px] px-2 text-(--text-label) rounded-(--radius-inner)",
+  md: "h-[32px] px-2.5 text-(--text-label) rounded-(--radius-row)",
 };
 
 /**

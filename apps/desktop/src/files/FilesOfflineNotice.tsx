@@ -17,10 +17,10 @@ export function FilesOfflineNotice(props: FilesOfflineNoticeProps) {
         accessibilityLabel={props.slice().offlineTitle}
         class="shrink-0 pl-3 pr-2 pt-3 pb-2 flex-col gap-0.5"
       >
-        <Text class="text-(--text-body-sm) font-semibold text-fg select-none">
+        <Text class="text-(--text-label) font-semibold text-fg select-none">
           {() => props.slice().offlineTitle}
         </Text>
-        <Text class="text-(--text-body-sm) text-fg-muted select-none">
+        <Text class="text-(--text-label) text-fg-muted select-none">
           {() => props.slice().offlineDetail}
         </Text>
         <If when={props.refusedFile()}>
@@ -28,7 +28,7 @@ export function FilesOfflineNotice(props: FilesOfflineNoticeProps) {
             <Text
               testID="files-offline-refused"
               role="alert"
-              class="text-(--text-body-sm) text-fg select-none"
+              class="text-(--text-label) text-fg select-none"
             >
               {() => `Cannot open ${name()} while offline.`}
             </Text>

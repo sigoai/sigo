@@ -7,32 +7,33 @@ export interface TypeStep {
   readonly usage: string;
 }
 
-/** Web type ramp: named by role, px steps with line-height per step, body base 13 (Desk / Web boards). */
+/**
+ * Web type ramp of the interface: one token for each size, named by role (decision 0215). `body` (13px) is the base.
+ * Desktop takes the same steps in px (`desktop.ts`).
+ */
 export const WEB_TYPE_RAMP = {
   caption: {
     size: 11,
     lineHeight: 16,
-    usage: "Column headers, dense table rows, footnotes, tags.",
+    usage:
+      "Counts, badges, key caps and initials only. Never a sentence, a name or a time; nothing is smaller.",
   },
   label: {
     size: 12,
     lineHeight: 16,
-    usage: "Field labels, chips, meta lines.",
-  },
-  "body-sm": {
-    size: 12,
-    lineHeight: 18,
-    usage: "Sidebar rows, tabs, secondary descriptions (the most common desk text size).",
+    usage:
+      "Identifiers, labels, dates, buttons, tabs, descriptions and other secondary text. Text that wraps takes an 18px line (`leading-4.5`).",
   },
   body: {
     size: 13,
     lineHeight: 18,
-    usage: "Default UI text: list rows, table rows, navigation, buttons.",
+    usage:
+      "Default UI text, also of an element that names no size: card titles, menus, table rows, navigation, large buttons.",
   },
   "body-lg": {
     size: 14,
     lineHeight: 20,
-    usage: "Form and dialog body copy, paragraphs.",
+    usage: "List row titles, form and dialog body copy, paragraphs.",
   },
   "body-xl": {
     size: 15,
@@ -107,7 +108,7 @@ export const WEB_PROSE_RAMP = {
     lineHeight: 40,
     usage: "Document title.",
   },
-} as const satisfies Readonly<Record<string, TypeStep>>;
+} as const;
 
 /**
  * Web font weights: values of the Tailwind `font-normal` / `font-semibold` utilities, for text drawn outside CSS

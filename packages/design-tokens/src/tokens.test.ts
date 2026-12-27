@@ -394,11 +394,9 @@ test("字号阶梯单调、行高不小于字号", () => {
     for (const step of steps) assert.ok(step.lineHeight >= step.size, step.usage);
   }
   assert.deepEqual(Object.keys(MOBILE_TYPE_RAMP.ios), Object.keys(MOBILE_TYPE_RAMP.android));
-  assert.deepEqual(WEB_TYPE_RAMP["body-sm"], {
-    size: 12,
-    lineHeight: 18,
-    usage: WEB_TYPE_RAMP["body-sm"].usage,
-  });
+  // One token for each size (decision 0215): a role is chosen by size, not between two names for 12px.
+  const webSizes = Object.values(WEB_TYPE_RAMP).map(({ size }) => size);
+  assert.equal(new Set(webSizes).size, webSizes.length);
   assert.equal(WEB_TYPE_RAMP.headline.size, 22);
   assert.equal(MOBILE_TYPE_RAMP.ios.body.size, 15);
   assert.equal(MOBILE_TYPE_RAMP.android.body.size, 14);
@@ -443,7 +441,7 @@ test("theme.css 生成关键 bridge、等宽字体与密度作用域", () => {
     "--radius-capsule: 9999px;",
     "--spacing-row: 2.25rem;",
     "--text-body: 0.8125rem;",
-    "--text-body-sm: 0.75rem;",
+    "--text-label: 0.75rem;",
     '--font-mono: "JetBrains Mono"',
     '[data-density="compact"] {\n  --spacing-row: 2rem;',
     "--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);",

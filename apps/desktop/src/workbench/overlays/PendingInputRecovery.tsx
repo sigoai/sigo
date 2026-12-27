@@ -45,7 +45,7 @@ export function PendingInputRecovery(props: PendingInputRecoveryProps) {
           >
             <Icon name="alert-triangle" size="md" tone="attention" />
             <View class="flex-col gap-0.5">
-              <Text role="status" class="text-(--text-body-sm) text-fg-on-popover font-medium">
+              <Text role="status" class="text-(--text-label) text-fg-on-popover font-medium">
                 {() =>
                   ids().length > 1
                     ? `Terminal input was not sent (${ids().length} items)`

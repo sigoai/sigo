@@ -253,7 +253,7 @@ function DataTableGrid<T>({
         data-density={density}
         className={cn(
           "w-full border-collapse text-left",
-          dense ? "text-caption" : "text-body",
+          dense ? "text-label" : "text-body",
           INSET[inset],
           (stickyHeader || virtualized) &&
             "[&_thead_tr]:sticky [&_thead_tr]:top-0 [&_thead_tr]:z-2",
@@ -273,7 +273,7 @@ function DataTableGrid<T>({
                   scope={Tag === "th" ? "col" : undefined}
                   {...headerProps}
                   className={cn(
-                    "px-2 text-caption font-normal whitespace-nowrap text-fg-muted",
+                    "px-2 text-label font-normal whitespace-nowrap text-fg-muted",
                     col.numeric && "text-right",
                     col.className,
                     headerProps?.className,

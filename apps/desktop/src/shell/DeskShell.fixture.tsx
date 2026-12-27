@@ -119,7 +119,7 @@ function MockWorkbenchStage(props: { readonly hidden: () => boolean }) {
       <Text testID="mock-workbench-mount-count" class="text-(--text-body) text-fg">
         {`Workbench mounts: ${count}`}
       </Text>
-      <Text class="text-(--text-body-sm) text-fg-muted">
+      <Text class="text-(--text-label) text-fg-muted">
         {() => (props.hidden() ? "Stage hidden" : "Stage active")}
       </Text>
     </View>

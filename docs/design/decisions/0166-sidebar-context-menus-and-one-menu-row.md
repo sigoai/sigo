@@ -30,7 +30,7 @@ date: 2026-12-20
 - **Hover and keyboard cursor**: `fill-strong` behind the row; the text keeps its weight and colour.
 - **Selected**: a check (after the label in selects, in the leading slot for checkbox and radio menu items); the text keeps its weight and colour.
 - **Can't be used**: the row stays, in `fg-disabled`, and its note says why. Rows are not hidden for a passing state, so the menu keeps its shape.
-- **Group label**: 11/16, weight 500, `fg-subtle`, 6px above and 2px below.
+- **Group label**: 12/16 (was 11/16 before [0215](./0215-one-text-scale-at-its-true-size.md)), weight 500, `fg-subtle`, 6px above and 2px below.
 - **Footer**: a fact about the object, not an action, under a separator: 12/16 `fg-subtle`, wraps, can't be clicked or focused.
 - **Separator**: 1px `line-overlay-divider`, running edge to edge (`margin: 4px -4px`).
 - **Danger**: `danger` text and icon, last, after a separator, only for actions that can't be undone; a label that asks for confirmation ends in "…". Mute, hide, collapse, and a delete that can be restored (Tasks, Explainers, Documents, Labels, Statuses) are not danger rows; removing a person from a Workspace and ending a terminal are.

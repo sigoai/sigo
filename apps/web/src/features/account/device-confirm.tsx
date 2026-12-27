@@ -120,7 +120,7 @@ function Confirmation({
           Not me, deny
         </Button>
       </div>
-      <p className="m-0 text-body-sm text-fg-muted">
+      <p className="m-0 text-label leading-4.5 text-fg-muted">
         If the code doesn't match your terminal, or you didn't just run this command, choose deny.
       </p>
     </div>

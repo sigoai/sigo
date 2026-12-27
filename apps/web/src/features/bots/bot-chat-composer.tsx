@@ -124,13 +124,13 @@ export function BotChatComposer({
               <X aria-hidden="true" className="size-3.5" />
             </button>
           </div>
-          <span className="text-caption text-fg-muted">
+          <span className="text-label text-fg-muted">
             Shown once only and never echoed in chat. Copy it now before dismissing.
           </span>
           <div className="flex items-center gap-2">
             <code
               data-slot="chat-one-time-webhook-url-value"
-              className="min-w-0 flex-1 rounded-inner bg-surface-card px-2.5 py-1.5 font-mono text-caption break-all text-fg ring-1 ring-line-hair"
+              className="min-w-0 flex-1 rounded-inner bg-surface-card px-2.5 py-1.5 font-mono text-label break-all text-fg ring-1 ring-line-hair"
             >
               {claimedWebhookUrl.url}
             </code>
@@ -255,7 +255,7 @@ export function BotChatComposer({
                   >
                     <span className="font-mono">/{skill.slug}</span>
                     {skill.tainted && (
-                      <span className="text-caption text-status-attention">Untrusted</span>
+                      <span className="text-label text-status-attention">Untrusted</span>
                     )}
                   </DropdownMenuItem>
                 ))}

@@ -117,7 +117,7 @@ export function WorkspaceSwitcher({
                     {only && (
                       <Lock aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
                     )}
-                    <span className="flex-none font-mono text-caption text-fg-subtle">
+                    <span className="flex-none font-mono text-label text-fg-subtle">
                       {workspace.key}
                     </span>
                   </DropdownMenuRadioItem>
@@ -186,7 +186,7 @@ function RecentlyDeleted({
               <span className="truncate text-fg-muted">{workspace.name}</span>
               <span
                 className={cn(
-                  "text-caption",
+                  "text-label",
                   left.urgent ? "text-status-attention" : "text-fg-subtle",
                 )}
               >

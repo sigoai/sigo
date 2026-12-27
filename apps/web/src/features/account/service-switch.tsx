@@ -109,7 +109,7 @@ export function ServiceFooter({ service }: { service: URL }) {
   const [editing, setEditing] = useState(false);
   const official = isOfficial(service);
   return (
-    <footer className="flex flex-col items-center gap-3 p-5 text-body-sm text-fg-muted">
+    <footer className="flex flex-col items-center gap-3 p-5 text-label text-fg-muted">
       <span className="flex flex-wrap items-center justify-center gap-1.5">
         Server · {official ? "Official" : service.host}
         {!editing && (

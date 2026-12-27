@@ -46,7 +46,7 @@ export function TaskUndoToast({
         >
           {notice.message}
         </div>
-        {notice.detail && <div className="text-caption text-fg-muted">{notice.detail}</div>}
+        {notice.detail && <div className="text-label text-fg-muted">{notice.detail}</div>}
       </div>
       {notice.action && (
         <button type="button" onClick={notice.action.onSelect} className={toastButtonClassName}>

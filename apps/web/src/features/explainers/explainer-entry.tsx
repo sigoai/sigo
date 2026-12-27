@@ -19,7 +19,7 @@ export function ExplainerEntry({ sidebar = false }: { sidebar?: boolean }) {
       {...explainerLink()}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center gap-2 rounded-row px-2 py-1.5 text-body-sm font-semibold text-fg-muted no-underline hover:bg-fill-hover hover:text-fg",
+        "flex items-center gap-2 rounded-row px-2 py-1.5 text-label font-semibold text-fg-muted no-underline hover:bg-fill-hover hover:text-fg",
         // In the sidebar it is a 30px row whose icon fills the 18px mark slot on the sidebar's left edge (decision 0149).
         sidebar && "mx-2.5 mb-2 h-7.5 py-0 text-body",
         active && "bg-fill-hover text-fg",

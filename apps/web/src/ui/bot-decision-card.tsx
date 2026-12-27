@@ -91,7 +91,7 @@ export function BotDecisionCard({
         data-state={visualState}
         aria-label={`${kindLabel} ${card.payload.title}`}
         className={cn(
-          "box-border flex w-full max-w-160 items-center gap-2 rounded-card px-3 py-2 text-body-sm text-fg-muted ring-1 ring-line-hair",
+          "box-border flex w-full max-w-160 items-center gap-2 rounded-card px-3 py-2 text-label leading-4.5 text-fg-muted ring-1 ring-line-hair",
           className,
         )}
       >
@@ -108,7 +108,7 @@ export function BotDecisionCard({
             : [card.payload.title, card.staleReason].filter(Boolean).join(" · ")}
         </span>
         {timeLabel && (
-          <span className="ml-auto flex-none text-caption text-fg-subtle">{timeLabel}</span>
+          <span className="ml-auto flex-none text-label text-fg-subtle">{timeLabel}</span>
         )}
       </section>
     );
