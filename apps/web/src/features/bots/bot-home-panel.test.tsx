@@ -1,4 +1,4 @@
-import type { BotConversationRead } from "@sigo/bots/client";
+import { createBotConversationStore, type BotConversationRead } from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotDocument,
@@ -31,6 +31,7 @@ import { toast, Toaster } from "../../ui/index.ts";
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import { BotLiveActivity } from "./bot-activity-row.tsx";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotHomePanel as ControlledPanel } from "./bot-home-panel.tsx";
 import { firstBotHomeView } from "./bot-home-view.ts";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
@@ -805,4 +806,45 @@ describe("BotHomePanel Materials import (SIGO-644)", () => {
     });
     expect(await screen.findByText("Could not save MEMORY.md. Please try again.")).toBeVisible();
   });
+});
+
+test("a chat label is isolated below its message and device messages have no label", () => {
+  const message = {
+    kind: "user_message" as const,
+    botId: sampleBot.id,
+    turnId: "t1",
+    createdAt: 1000,
+    text: "Hello",
+  };
+  const label = "\u05d0\u05d1 (Chat)";
+  render(
+    <BotChatTimeline
+      timelineRef={{ current: null }}
+      items={[
+        { ...message, seq: 1, id: "m1", source: { kind: "trusted_device" } },
+        { ...message, seq: 2, id: "m2", source: { kind: "chat_account", label } },
+      ]}
+      bot={sampleBot}
+      cardsById={new Map()}
+      now={2000}
+      activeTurn={null}
+      taskCards={null}
+      conversation={createBotConversationStore(sampleBot.id)}
+      environmentId={sampleBot.environmentId}
+      hasEarlierMessages={false}
+      loadingEarlier={false}
+      isFirstMessage={false}
+      firstMessageDisabled={false}
+      answerPending={false}
+      onLoadEarlier={vi.fn()}
+      onSendStarter={vi.fn()}
+      onViewGuardrails={vi.fn()}
+      onAnswer={vi.fn()}
+      onOpenBotSettings={vi.fn()}
+      onStartReply={vi.fn()}
+      onReply={vi.fn()}
+    />,
+  );
+  expect(screen.getByText(label).tagName).toBe("BDI");
+  expect(screen.getByText("via")).toBeVisible();
 });

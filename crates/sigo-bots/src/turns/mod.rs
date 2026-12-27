@@ -19,6 +19,8 @@ mod execution;
 mod http_tools;
 mod lifecycle;
 mod messaging;
+mod owner_messages;
+pub use owner_messages::{FinishedTurn, MessageSource, OwnerMessages, QuestionAccess};
 pub(crate) mod provider;
 mod quiet_turns;
 mod rpc;
@@ -257,6 +259,7 @@ pub struct TurnEngine {
     pub(crate) core: Arc<BotCore>,
     ports: TurnEnginePorts,
     supervisor: TurnSupervisor,
+    finished: broadcast::Sender<FinishedTurn>,
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
     /// Held while turns of a Bot go on after a wait for a connection.
@@ -274,6 +277,7 @@ impl TurnEngine {
             core,
             ports,
             supervisor,
+            finished: broadcast::channel(512).0,
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
             going_on: Arc::default(),

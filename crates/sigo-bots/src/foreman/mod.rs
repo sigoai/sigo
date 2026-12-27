@@ -30,7 +30,7 @@ pub(crate) use self::requests::{AnswerSender, Asked, AskedKind, Record, Records,
 pub(crate) use self::result::read_result;
 pub(crate) use self::terminals::describe_agents;
 pub use self::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
-pub(crate) use self::tools::{PLACE_QUESTION, run_tool, tool_specs};
+pub(crate) use self::tools::{ForemanError, PLACE_QUESTION, run_tool, tool_specs};
 pub(crate) use self::wake::BotWaker;
 pub use self::watcher::Patience;
 pub(crate) use self::watcher::TerminalWatcher;

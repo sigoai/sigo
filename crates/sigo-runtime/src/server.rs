@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_bots::{
-    BotSnapshotPublisher, BotsOpenError, BotsServiceState, Config as BotsConfig,
+    BotSnapshotPublisher, BotsOpenError, BotsServiceState, Config as BotsConfig, OwnerMessages,
     SnapshotPublisherConfig,
 };
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
@@ -51,6 +51,7 @@ pub struct RuntimeLifecycle {
     pub attempts_token: CancellationToken,
     pub snapshot_publisher_token: CancellationToken,
     pub tracker: TaskTracker,
+    owner_messages: watch::Sender<Option<OwnerMessages>>,
 }
 
 impl Default for RuntimeLifecycle {
@@ -60,6 +61,11 @@ impl Default for RuntimeLifecycle {
 }
 
 impl RuntimeLifecycle {
+    /// In-process callers get a port only while Bots is available in this Runtime.
+    pub fn owner_messages(&self) -> watch::Receiver<Option<OwnerMessages>> {
+        self.owner_messages.subscribe()
+    }
+
     pub fn new() -> Self {
         let runtime_token = CancellationToken::new();
         Self {
@@ -68,6 +74,7 @@ impl RuntimeLifecycle {
             snapshot_publisher_token: runtime_token.child_token(),
             runtime_token,
             tracker: TaskTracker::new(),
+            owner_messages: watch::channel(None).0,
         }
     }
 }
@@ -320,6 +327,11 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         publish_readiness_on_change(&lifecycle, &bots.state, model_access);
     }
 
+    lifecycle.owner_messages.send_replace(
+        bots_services
+            .ready()
+            .map(|bots| bots.state.turns.owner_messages()),
+    );
     let bot_events_notify = Arc::new(Notify::new());
     let state_publisher = RuntimeStatePublisher::new(
         config.state_dir.clone(),
@@ -435,6 +447,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         session.close("runtime drained");
     }
 
+    lifecycle.owner_messages.send_replace(None);
     lifecycle.runtime_token.cancel();
     if let Some(bots) = bots_services.ready() {
         let _ = tokio::time::timeout(

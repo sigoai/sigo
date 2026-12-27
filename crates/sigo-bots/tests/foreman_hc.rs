@@ -136,7 +136,7 @@ impl Office {
     async fn read(&self) -> GetBotResponse {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 3,
+            protocol_version: 4,
         };
         self.client.get_bot(&request, options()).await.unwrap()
     }

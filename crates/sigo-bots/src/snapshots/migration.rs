@@ -40,8 +40,8 @@ use sigo_routines::{
 /// Version 2 leaves the webhook secrets behind and says what the model context holds (SIGO-1265,
 /// SIGO-1230). Version 3 carries Local Tasks with their Attempts in place of the work from before
 /// ADR-0103. Version 4 has no own-write switch in a connector grant and names the kinds of a
-/// connection anew (SIGO-1354).
-const BUNDLE_VERSION: u32 = 4;
+/// connection anew (SIGO-1354). Version 5 records message and answer sources (SIGO-1388).
+const BUNDLE_VERSION: u32 = 5;
 const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]
@@ -473,7 +473,7 @@ pub(super) async fn import_bot_migration(
     );
     let decrypted = decrypt_e2e_json(req.key.expose_secret(), &aad, &req.ciphertext)
         .map_err(MigrationError::Decryption)?;
-    let bundle: BotMigrationBundle =
+    let mut bundle: BotMigrationBundle =
         serde_json::from_value(decrypted).map_err(MigrationError::InvalidBundle)?;
     let bundle_bot_id = bundle.core.bot.get("id").and_then(Value::as_str);
     if !(1..=BUNDLE_VERSION).contains(&bundle.version)
@@ -481,6 +481,49 @@ pub(super) async fn import_bot_migration(
         || (bundle.version >= WITH_LOCAL_TASKS) != bundle.core.work.is_some()
     {
         return Err(MigrationError::BundleMismatch);
+    }
+
+    // Older bundles did not carry the provenance of individual messages. When the context
+    // is tainted, the source turn messages are unavailable, so fail closed on directory grants.
+    if bundle.version < 5 {
+        let tainted = bundle
+            .core
+            .context
+            .as_ref()
+            .is_none_or(|context| context.tainted);
+        for item in &mut bundle.core.items {
+            if item["kind"] == "user_message" && item.get("source").is_none() {
+                let source = if tainted
+                    || item["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(crate::turns::taint::UNTRUSTED_NOTICE))
+                {
+                    crate::MessageSource::Untrusted {
+                        label: "External content".to_owned(),
+                    }
+                } else {
+                    crate::MessageSource::TrustedDevice
+                };
+                item["source"] = serde_json::json!(source);
+            }
+        }
+        for card in &mut bundle.core.decision_cards {
+            if card["kind"] != "question" {
+                continue;
+            }
+            let access = if card["payload"]["taskId"].is_null() {
+                crate::QuestionAccess::Typing
+            } else {
+                crate::QuestionAccess::TrustedDevice
+            };
+            card["payload"]["answerableOn"] = serde_json::json!(access);
+            if let Some(answer) = card["answer"].as_object_mut() {
+                answer.insert(
+                    "source".to_owned(),
+                    serde_json::json!(crate::MessageSource::TrustedDevice),
+                );
+            }
+        }
     }
 
     // Pre-generate fresh destination X25519 key pairs outside the SQLite transaction.

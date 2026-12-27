@@ -567,6 +567,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           ...createdItems,
           {
             kind: "user_message",
+            source: { kind: "chat_account", label: "\u05d0\u05d1 (Chat)" },
             id: "u-1",
             botId: "nova",
             seq: 3,
@@ -600,6 +601,11 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(
       root.container.queryAll((n) => n.props.testID === "bot-first-message-guardrails"),
     ).toHaveLength(0);
+    expect(
+      root.container
+        .queryAll((n) => n.props.className === "self-end pr-4 text-label text-fg-muted")[0]
+        ?.children.join(""),
+    ).toContain("\u2068\u05d0\u05d1 (Chat)\u2069");
     expect(freshNotice()).toHaveLength(0);
     act(() => root.unmount());
   });

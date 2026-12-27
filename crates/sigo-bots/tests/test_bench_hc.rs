@@ -188,7 +188,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
     let failure = eventually("the end of the turn", async || {
         let request = GetBotRequest {
             bot_id: bot_id.clone(),
-            protocol_version: 3,
+            protocol_version: 4,
         };
         let read = bots.get_bot(&request, RpcCallOptions::default());
         let read = read.await.unwrap();
@@ -323,7 +323,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         .get_bot(
                             &GetBotRequest {
                                 bot_id: bot_id.clone(),
-                                protocol_version: 3,
+                                protocol_version: 4,
                             },
                             RpcCallOptions::default(),
                         )
@@ -387,7 +387,7 @@ fn the_brain_replies_as_scripted() {
         let get = async || {
             let request = GetBotRequest {
                 bot_id: bot_id.clone(),
-                protocol_version: 3,
+                protocol_version: 4,
             };
             let got = bots.get_bot(&request, RpcCallOptions::default());
             got.await.unwrap()

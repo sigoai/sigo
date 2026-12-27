@@ -328,3 +328,5 @@ export {
   reviewDiffView,
   type FilePatch,
 } from "./contract/review-diff.ts";
+
+export type { MessageSource } from "./contract/message-source.ts";

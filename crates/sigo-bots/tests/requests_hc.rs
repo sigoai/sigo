@@ -479,7 +479,7 @@ impl Office {
     async fn has_no_card(&self) {
         let request = GetBotRequest {
             bot_id: self.bot.clone(),
-            protocol_version: 3,
+            protocol_version: 4,
         };
         let read = self.client.get_bot(&request, options()).await.unwrap();
         assert!(read.decision_cards_json.is_empty(), "{read:?}");

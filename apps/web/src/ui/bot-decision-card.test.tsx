@@ -147,6 +147,7 @@ describe("BotDecisionCard", () => {
       status: "pending",
       version: 1,
       payload: {
+        answerableOn: "typing",
         title: "Safari pay button",
         prompt: "Fix Safari only or both?",
         options: [

@@ -7,6 +7,7 @@ import {
   type BotReplyPart,
 } from "./bot-summary-schemas.ts";
 import { botDocumentKindSchema, botIdSchema, type BotDocumentKind } from "./core-schemas.ts";
+import { messageSourceSchema, type MessageSource } from "./message-source.ts";
 
 /** Normalized item in a Bot's single continuous BotConversation (persisted in `bot_conversation_items`). */
 export type BotConversationItem =
@@ -17,6 +18,8 @@ export type BotConversationItem =
       readonly seq: number;
       readonly turnId: string;
       readonly text: string;
+      readonly source: MessageSource;
+      readonly quote?: string | undefined;
       readonly steered?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
       readonly replyToTitle?: string | undefined;
@@ -71,6 +74,8 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
       text: z.string(),
+      source: messageSourceSchema,
+      quote: z.string().optional(),
       steered: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
       replyToTitle: z.string().max(200).optional(),

@@ -256,6 +256,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         items: [
           {
             kind: "user_message",
+            source: { kind: "trusted_device" as const },
             id: "msg-arch-1",
             botId: cloudBotId,
             turnId: "turn-arch-1",
@@ -299,6 +300,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         items: [
           {
             kind: "user_message",
+            source: { kind: "trusted_device" as const },
             id: "msg-hot-2",
             botId: cloudBotId,
             turnId: "turn-cloud-1",

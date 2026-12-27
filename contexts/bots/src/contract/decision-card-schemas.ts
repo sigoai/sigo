@@ -229,6 +229,10 @@ export function formatDecisionResolvedLine(
                   )
                   .join("; ")
               : "";
+      if (answer?.source.kind === "chat_account") {
+        const via = `Replied via \u2068${answer.source.label}\u2069`;
+        return { text: reply ? `${via}: ${reply}` : via, elsewhere: true };
+      }
       if (elsewhere && actor) {
         return { text: reply ? `Replied on ${actor}: ${reply}` : `Replied on ${actor}`, elsewhere };
       }

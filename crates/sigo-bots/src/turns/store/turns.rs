@@ -194,8 +194,12 @@ impl TurnStore {
                     "kind": "user_message",
                     "turnId": input.turn_id,
                     "text": input.display_text,
+                    "source": input.source,
                 });
                 if let Some(obj) = payload.as_object_mut() {
+                    if let Some(quote) = input.quote {
+                        obj.insert("quote".to_owned(), Value::String(quote));
+                    }
                     if steered {
                         obj.insert("steered".to_owned(), Value::Bool(true));
                     }

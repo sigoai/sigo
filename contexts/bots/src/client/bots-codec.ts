@@ -139,6 +139,7 @@ export function decodeBotConversationItem(proto: ProtoBotConversationItem): BotC
   if (proto.kind === "user_message") {
     return {
       kind: "user_message",
+      source: { kind: "untrusted", label: "External content" },
       id: proto.id,
       botId: proto.botId,
       seq: proto.seq,

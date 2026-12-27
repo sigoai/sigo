@@ -203,8 +203,12 @@ pub(crate) fn create_or_dedupe_card_tx(
 
     let id = DecisionCardId::try_from(format!("card_{}", short_hex_12()))
         .map_err(std::io::Error::other)?;
+    let mut payload = payload.clone();
+    if kind == "question" && payload.get("answerableOn").is_none() {
+        payload["answerableOn"] = serde_json::json!(crate::QuestionAccess::Typing);
+    }
     let payload_json =
-        serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+        serde_json::to_string(&payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     conn.execute(
         "INSERT INTO bot_decision_cards (
             id, scope_id, kind, intent_hash, status, version, payload_json,

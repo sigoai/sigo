@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { messageSourceSchema, type MessageSource } from "./message-source.ts";
+
 // ---- DecisionCard Wire Shapes ----
 
 export const BOT_DECISION_KINDS = [
@@ -36,6 +38,7 @@ export interface QuestionDecisionPayload {
   readonly prompt: string;
   /** Empty when there is nothing to pick, and only a typed reply is offered. */
   readonly options: readonly QuestionDecisionOption[];
+  readonly answerableOn: "typing" | "trusted_device";
   readonly allowFreeText?: boolean | undefined;
   /** Only on answered cards from before Attempts: several questions that got one answer (`picks`). */
   readonly questions?:
@@ -47,6 +50,7 @@ export const questionDecisionPayloadSchema: z.ZodType<QuestionDecisionPayload> =
   title: z.string().min(1).max(200),
   prompt: z.string().min(1).max(2000),
   options: z.array(questionDecisionOptionSchema).max(10),
+  answerableOn: z.enum(["typing", "trusted_device"]),
   allowFreeText: z.boolean().optional(),
   questions: z
     .array(z.object({ options: z.array(questionDecisionOptionSchema).max(10) }))
@@ -74,17 +78,21 @@ export const questionDecisionAnswerSchema: z.ZodType<QuestionDecisionAnswer> = z
 );
 
 /** What a settled question card holds. `picks` has the option keys of each question in order. */
-export type SettledQuestionAnswer =
+export type SettledQuestionAnswer = (
   | QuestionDecisionAnswer
-  | { readonly kind: "picks"; readonly picks: readonly (readonly string[])[] };
+  | { readonly kind: "picks"; readonly picks: readonly (readonly string[])[] }
+) & { readonly source: MessageSource };
 
-export const settledQuestionAnswerSchema: z.ZodType<SettledQuestionAnswer> = z.union([
-  questionDecisionAnswerSchema,
-  z.object({
-    kind: z.literal("picks"),
-    picks: z.array(z.array(z.string().min(1).max(8)).max(10)).max(8),
-  }),
-]);
+export const settledQuestionAnswerSchema: z.ZodType<SettledQuestionAnswer> = z.intersection(
+  z.union([
+    questionDecisionAnswerSchema,
+    z.object({
+      kind: z.literal("picks"),
+      picks: z.array(z.array(z.string().min(1).max(8)).max(10)).max(8),
+    }),
+  ]),
+  z.object({ source: messageSourceSchema }),
+);
 
 /** One value that approving uses, whole; hidden characters stand as code points. */
 export interface ApprovalField {

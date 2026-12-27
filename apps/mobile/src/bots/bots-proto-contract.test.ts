@@ -148,6 +148,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
             createdAt: now,
             payloadJson: JSON.stringify({
               kind: "user_message",
+              source: { kind: "trusted_device" as const },
               id: "item-u1",
               botId: req.botId,
               seq: 2,

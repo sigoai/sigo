@@ -208,6 +208,8 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
             turn_id: turn_id.parse().unwrap(),
             operation_id: format!("op_{turn_id}").parse().unwrap(),
             display_text: "Look at this".to_owned(),
+            source: crate::MessageSource::TrustedDevice,
+            quote: None,
             prompt_text: "Look at this".to_owned(),
             steered_turn_id: None,
             tainted,

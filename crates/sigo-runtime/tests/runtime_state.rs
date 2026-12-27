@@ -65,12 +65,15 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
     let bots = BotsServiceClient::new(rpc.clone());
     let routines = RoutinesServiceClient::new(rpc);
 
+    // The local owner-message port belongs to this Runtime and is available alongside the RPCs.
+    let mut messages = lifecycle.owner_messages();
     // Initial empty state has no runtime-state.pb file.
     let mut updates = internal
         .watch_runtime_state(&WatchRuntimeStateRequest {}, RpcCallOptions::default())
         .await
         .unwrap();
     let initial = updates.recv().await.unwrap().expect("initial state update");
+    assert!(messages.borrow_and_update().is_some());
     // A full update includes explicit false flags and empty lists, even on a fresh Computer.
     assert_eq!(
         initial.encode_to_vec(),
