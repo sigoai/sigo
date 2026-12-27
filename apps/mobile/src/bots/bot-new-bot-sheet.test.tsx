@@ -202,6 +202,10 @@ const mockConvState = vi.hoisted(() => ({
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
 }));
+vi.mock("./connectors/connectors-sheet.tsx", () => ({ ConnectorsRow: () => null }));
+vi.mock("./connectors/use-connector-cards.tsx", () => ({
+  useConnectorCards: () => ({ render: () => null, sheet: null }),
+}));
 vi.mock("./bot-model-section.tsx", async () => {
   const { createElement } = await import("react");
   return {

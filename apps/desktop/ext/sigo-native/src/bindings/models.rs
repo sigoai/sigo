@@ -1,14 +1,14 @@
 pub(crate) mod snapshot;
 
-use super::run;
+use super::environment_call;
 use crate::ShellError;
 use crate::binding_id::{JsId, OptionalJsId};
 use nsh_core::prelude::module;
 use sigo_environment_client::{
     ConnectCustomEndpointSpec, ConnectModelCredentialSpec, DiscoverCustomModelsSpec,
-    EnvironmentClient, EnvironmentClientError, ReplaceModelCredentialSpec, UpdateModelSlotsSpec,
+    ReplaceModelCredentialSpec, UpdateModelSlotsSpec,
 };
-use sigo_types::id::{BotId, CredentialId, EnvironmentId, ModelId};
+use sigo_types::id::{BotId, CredentialId, ModelId};
 use sigo_types::secret::SecretString;
 use snapshot::{
     ConnectModelCredentialVm, DetectCliAgentsVm, DisconnectModelCredentialVm,
@@ -30,7 +30,7 @@ impl SigoModels {
         computer: String,
         bot_id: OptionalJsId<BotId>,
     ) -> Result<ModelAccessOverviewVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client.get_model_access_overview(bot_id.as_ref()).await
         })
         .await
@@ -38,7 +38,7 @@ impl SigoModels {
 
     /// Reads the CLI agents installed on the selected Computer.
     pub async fn detect_cli_agents(computer: String) -> Result<DetectCliAgentsVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client.detect_cli_agents().await
         })
         .await
@@ -51,7 +51,7 @@ impl SigoModels {
         brain: Option<ModelSlotTargetVm>,
         routine_cheap: Option<ModelSlotTargetVm>,
     ) -> Result<UpdateModelSlotsVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .update_model_slots(&UpdateModelSlotsSpec {
                     bot_id: bot_id.into_inner(),
@@ -73,7 +73,7 @@ impl SigoModels {
     ) -> Result<ConnectModelCredentialVm, ShellError> {
         let api_key = optional_secret(&api_key)
             .ok_or_else(|| ShellError::InvalidIntent("API key is required".into()))?;
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .connect_model_credential(&ConnectModelCredentialSpec {
                     provider: provider.trim().to_owned(),
@@ -96,7 +96,7 @@ impl SigoModels {
         bot_id: OptionalJsId<BotId>,
     ) -> Result<ConnectModelCredentialVm, ShellError> {
         let api_key = optional_secret(&api_key);
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .connect_custom_endpoint(&ConnectCustomEndpointSpec {
                     base_url: base_url.trim().to_owned(),
@@ -119,7 +119,7 @@ impl SigoModels {
     ) -> Result<ReplaceModelCredentialVm, ShellError> {
         let api_key = optional_secret(&api_key)
             .ok_or_else(|| ShellError::InvalidIntent("New API key is required".into()))?;
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .replace_model_credential(&ReplaceModelCredentialSpec {
                     credential_id: credential_id.into_inner(),
@@ -136,7 +136,7 @@ impl SigoModels {
         computer: String,
         credential_id: JsId<CredentialId>,
     ) -> Result<RecheckModelCredentialVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .recheck_model_credential(credential_id.as_ref())
                 .await
@@ -150,7 +150,7 @@ impl SigoModels {
         credential_id: JsId<CredentialId>,
         replacement: Option<ModelSlotTargetVm>,
     ) -> Result<DisconnectModelCredentialVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .disconnect_model_credential(
                     credential_id.as_ref(),
@@ -166,7 +166,7 @@ impl SigoModels {
         computer: String,
         credential_id: JsId<CredentialId>,
     ) -> Result<ModelCredentialBalanceVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .get_model_credential_balance(credential_id.as_ref())
                 .await
@@ -182,7 +182,7 @@ impl SigoModels {
         api_key: String,
     ) -> Result<DiscoverCustomModelsVm, ShellError> {
         let api_key = optional_secret(&api_key);
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client
                 .discover_custom_models(&DiscoverCustomModelsSpec {
                     base_url: base_url.trim().to_owned(),
@@ -196,7 +196,7 @@ impl SigoModels {
 
     /// Reads the selected Computer's current model quota.
     pub async fn get_quota(computer: String) -> Result<ModelQuotaVm, ShellError> {
-        model_call(
+        environment_call(
             &computer,
             |client| async move { client.get_model_quota().await },
         )
@@ -208,45 +208,11 @@ impl SigoModels {
         computer: String,
         coding_plan: String,
     ) -> Result<StartCodingPlanSignInVm, ShellError> {
-        model_call(&computer, |client| async move {
+        environment_call(&computer, |client| async move {
             client.start_coding_plan_sign_in(coding_plan.trim()).await
         })
         .await
     }
-}
-
-fn model_environment(value: &str) -> Result<Option<EnvironmentId>, ShellError> {
-    match value.trim() {
-        "" | "local" => Ok(None),
-        value => value.parse().map(Some).map_err(|_| {
-            ShellError::InvalidIntent(
-                "Invalid computer. Refresh My computers and try again.".to_owned(),
-            )
-        }),
-    }
-}
-
-async fn model_call<T, V, F>(
-    computer: &str,
-    call: impl FnOnce(EnvironmentClient) -> F + Send + 'static,
-) -> Result<V, ShellError>
-where
-    T: Send + 'static,
-    V: From<T>,
-    F: Future<Output = Result<T, EnvironmentClientError>> + Send + 'static,
-{
-    let environment = model_environment(computer)?;
-    let response = run(|active| async move {
-        let (client, _) = active
-            .computers
-            .resolve_environment_client(environment.as_ref())
-            .await?;
-        call(client)
-            .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))
-    })
-    .await??;
-    Ok(response.into())
 }
 
 fn optional_secret(raw: &str) -> Option<SecretString> {

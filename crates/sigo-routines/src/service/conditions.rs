@@ -1,8 +1,7 @@
 use super::{
-    ConditionCheck, ConditionReading, ConditionSource, ConditionSourceError, ConditionTrigger,
-    DEFAULT_CONDITION_POLL_INTERVAL_MS, MIN_ROUTINE_INTERVAL_MS, REPOSITORY_CONDITION_TIMEOUT,
-    RoutineError, RoutineSummary, RoutineTrigger, RoutinesServiceState, evaluate_condition_step,
-    read_local_repository_condition,
+    ConditionCheck, ConditionSource, DEFAULT_CONDITION_POLL_INTERVAL_MS, MIN_ROUTINE_INTERVAL_MS,
+    REPOSITORY_CONDITION_TIMEOUT, RoutineError, RoutineSummary, RoutineTrigger,
+    RoutinesServiceState, evaluate_condition_step, read_local_repository_condition,
 };
 use sigo_types::id::{BotId, RoutineId};
 use sigo_types::patch::Patch;
@@ -26,6 +25,11 @@ impl RoutinesServiceState {
             let RoutineTrigger::Condition(cond) = &routine.trigger else {
                 continue;
             };
+            let ConditionSource::Repository { repo_path, metric } = &cond.source else {
+                self.store.turn_off_without_source(id, now_ms).await?;
+                self.notify_changed();
+                continue;
+            };
             let poll_ms = if cond.poll_interval_ms >= MIN_ROUTINE_INTERVAL_MS {
                 cond.poll_interval_ms
             } else {
@@ -35,35 +39,13 @@ impl RoutinesServiceState {
 
             let previous = self.store.get_condition_state(id).await?;
 
-            let reading_res = self.read_condition_for_routine(cond, now_ms).await;
-            let reading = match reading_res {
-                Ok(r) => r,
-                Err(err) => {
-                    let mut failed_state = previous.clone();
-                    failed_state.last_checked_at = Some(now_ms);
-                    failed_state.consecutive_errors =
-                        failed_state.consecutive_errors.saturating_add(1);
-                    failed_state.last_error = Some(err.to_string().chars().take(1000).collect());
-
-                    self.store
-                        .save_condition_state(id, failed_state, now_ms)
-                        .await?;
-                    self.store
-                        .set_next_run_at(id, Some(next_check_at), now_ms)
-                        .await?;
-
-                    checked.push(ConditionCheck {
-                        routine_id: routine.id.clone(),
-                        state: previous.state,
-                        fired: false,
-                        rearmed: false,
-                        value: previous.last_value,
-                        fingerprint: previous.last_fingerprint,
-                        error: Some(err.to_string()),
-                    });
-                    continue;
-                }
-            };
+            let reading = read_local_repository_condition(
+                repo_path,
+                metric,
+                REPOSITORY_CONDITION_TIMEOUT,
+                now_ms,
+            )
+            .await;
 
             let evaluation = evaluate_condition_step(cond, &previous, &reading, now_ms);
             let next_state = evaluation.next_state.clone();
@@ -166,23 +148,5 @@ impl RoutinesServiceState {
             }
         }
         Ok(active)
-    }
-
-    async fn read_condition_for_routine(
-        &self,
-        cond: &ConditionTrigger,
-        now_ms: i64,
-    ) -> Result<ConditionReading, ConditionSourceError> {
-        if let ConditionSource::Repository { repo_path, metric } = &cond.source {
-            Ok(read_local_repository_condition(
-                repo_path,
-                metric,
-                REPOSITORY_CONDITION_TIMEOUT,
-                now_ms,
-            )
-            .await)
-        } else {
-            Err(ConditionSourceError::ConnectorUnavailable)
-        }
     }
 }

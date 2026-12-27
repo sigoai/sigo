@@ -1,67 +1,42 @@
-//! First-party connection OAuth, token, grant, and disconnect handlers.
+//! Connection list, pasted tokens, and grant handlers.
 
-use crate::catalog::ConnectorManifest;
-use crate::store::{StoredConnection, StoredGrant};
-use sigo_types::id::{BotId, ConnectionId, EnvironmentId, OAuthClientId};
-use url::Url;
+use std::sync::Arc;
 
+use sigo_types::id::{BotId, ConnectionId, ConnectorId, EnvironmentId};
+
+use super::sign_in::sign_in_failed;
 use super::{
-    ConnectorsError, ConnectorsServiceState, OAUTH_STATE_TTL_MS, SecretString, SetGrantInput,
-    StoredConnectionSecret, StoredOAuthState, UpsertConnectionInput, assert_allowed_connector_url,
-    first_party_manifests, generate_oauth_state, generate_pkce_pair, get_connector_manifest,
-    invalid_request, is_valid_grant_level,
+    CatalogEntry, Connected, ConnectionKind, ConnectorsError, ConnectorsServiceState,
+    ExternalAccount, GrantLevel, McpListing, SecretString, SetGrantInput, SignInGrant,
+    SignInRequest, SignedInConnection, StoredConnection, StoredConnectionSecret, StoredGrant,
+    Value, check_level_of_kind, invalid_request, json,
 };
-
-pub(crate) struct StartOAuth {
-    pub manifest: ConnectorManifest,
-    pub bot_id: Option<BotId>,
-    pub return_to: Url,
-    pub grant_level: Option<String>,
-    pub own_write_auto: bool,
-    pub client_id: OAuthClientId,
-    pub scopes: Vec<String>,
-    pub relay_origin: Option<String>,
-    pub authorize_base: String,
-    pub token_url: String,
-    pub api_base_url: String,
-}
+use crate::catalog::AccountTool;
+use crate::config::AddedServerPlan;
+use crate::http::McpToolResult;
 
 pub(crate) struct ConnectToken {
-    pub manifest: ConnectorManifest,
+    pub request: SignInRequest,
     pub token: SecretString,
-    pub bot_id: Option<BotId>,
-    pub grant_level: Option<String>,
-    pub own_write_auto: bool,
-    pub api_base_url_override: Option<String>,
-    pub display_name: Option<String>,
 }
 
 pub(crate) struct GrantChange {
     pub bot_id: BotId,
     pub connection_id: ConnectionId,
-    pub level: String,
-    pub own_write_auto: Option<bool>,
+    pub level: GrantLevel,
 }
 
 pub(crate) struct ConnectorList {
     pub environment_id: EnvironmentId,
-    pub catalog: Vec<ConnectorManifest>,
+    pub catalog: Arc<[CatalogEntry]>,
     pub connections: Vec<StoredConnection>,
     pub grants: Vec<StoredGrant>,
+    /// The plan of the owner, when it sets a limit, and how many servers the owner added.
+    pub added_servers: Option<(AddedServerPlan, u32)>,
 }
 
-pub(crate) struct OAuthStart {
-    pub state: String,
-    pub authorize_url: String,
-    pub redirect_uri: String,
-    pub expires_at: i64,
-}
-
-pub(crate) struct Connected {
-    pub connection: StoredConnection,
-    pub grant: Option<StoredGrant>,
-    pub updated_existing: bool,
-}
+/// Longest account name kept from a service.
+const MAX_ACCOUNT_CHARS: usize = 200;
 
 impl ConnectorsServiceState {
     pub(crate) async fn list_connectors(
@@ -76,289 +51,208 @@ impl ConnectorsServiceState {
             .await;
         let connections = self.store.list_connections().await?;
         let grants = self.store.list_grants(bot_id.as_ref()).await?;
+        let added_servers = match self.plan.added_servers().await {
+            Some(plan) => Some((plan, self.store.count_added_servers().await?)),
+            None => None,
+        };
         Ok(ConnectorList {
             environment_id: self.store.environment_id().clone(),
-            catalog: first_party_manifests(),
+            catalog: Arc::clone(&self.catalog),
             connections,
             grants,
+            added_servers,
         })
     }
 
-    pub(crate) async fn start_oauth(&self, req: StartOAuth) -> Result<OAuthStart, ConnectorsError> {
-        let StartOAuth {
-            manifest,
-            bot_id,
-            return_to: return_to_url,
-            client_id,
-            authorize_base,
-            token_url,
-            api_base_url,
-            ..
-        } = req;
-        let redirect_uri = if let Some(ref relay_origin) = req.relay_origin {
-            let base = relay_origin.trim_end_matches('/');
-            let encoded_return: String =
-                url::form_urlencoded::byte_serialize(return_to_url.as_str().as_bytes()).collect();
-            format!("{base}/oauth/callback?return_to={encoded_return}")
-        } else {
-            return_to_url.to_string()
-        };
-
-        let pkce = generate_pkce_pair()?;
-        let state = generate_oauth_state()?;
-        let scopes = if req.scopes.is_empty() {
-            manifest.default_scopes.clone()
-        } else {
-            req.scopes.clone()
-        };
-        let now_ms = self.clock.now().0;
-        let expires_at = now_ms + OAUTH_STATE_TTL_MS;
-
-        self.store
-            .save_oauth_state(StoredOAuthState {
-                state: state.clone(),
-                connector_id: manifest.id,
-                bot_id,
-                code_verifier: pkce.code_verifier,
-                redirect_uri: redirect_uri.clone(),
-                return_to: return_to_url.to_string(),
-                api_base_url,
-                oauth_token_url: token_url,
-                client_id: client_id.clone(),
-                scopes: scopes.clone(),
-                grant_level: req.grant_level,
-                own_write_auto: req.own_write_auto,
-                expires_at,
-                created_at: now_ms,
-            })
-            .await?;
-
-        let mut authorize_url =
-            Url::parse(&authorize_base).map_err(|source| ConnectorsError::InvalidUrl {
-                message: "Invalid authorize URL.",
-                source,
-            })?;
-        {
-            let mut qp = authorize_url.query_pairs_mut();
-            qp.append_pair("response_type", "code");
-            qp.append_pair("client_id", client_id.as_str());
-            qp.append_pair("redirect_uri", &redirect_uri);
-            qp.append_pair("scope", &scopes.join(" "));
-            qp.append_pair("state", &state);
-            qp.append_pair("code_challenge", &pkce.code_challenge);
-            qp.append_pair("code_challenge_method", "S256");
-        }
-
-        Ok(OAuthStart {
-            state,
-            authorize_url: authorize_url.to_string(),
-            redirect_uri,
-            expires_at,
-        })
-    }
-
-    pub(crate) async fn complete_oauth(
+    pub(super) fn require_catalog_entry(
         &self,
-        state: String,
-        code: String,
-    ) -> Result<Connected, ConnectorsError> {
-        if state.len() < 16 || code.is_empty() {
-            return Err(invalid_request("Invalid OAuth state or code."));
-        }
-        let now_ms = self.clock.now().0;
-
-        let oauth_state = self.store.consume_oauth_state(&state, now_ms).await?;
-
-        let Some(oauth_state) = oauth_state else {
-            return Err(ConnectorsError::InvalidOAuthState);
-        };
-        let Some(manifest) = get_connector_manifest(&oauth_state.connector_id) else {
-            return Err(invalid_request(format!(
-                "Unknown connector \"{}\".",
-                oauth_state.connector_id
-            )));
-        };
-
-        let (secret, exchanged_scopes) = self
-            .http
-            .exchange_oauth_code(
-                &oauth_state.oauth_token_url,
-                &code,
-                oauth_state.code_verifier.expose_secret(),
-                &oauth_state.redirect_uri,
-                &oauth_state.client_id,
-                self.clock.now().0,
-            )
-            .await?;
-
-        let access_token = secret
-            .access_token
-            .as_ref()
-            .map(SecretString::expose_secret)
-            .ok_or(ConnectorsError::MissingAccessToken)?;
-
-        let identity = self
-            .http
-            .probe_external_account(
-                &oauth_state.connector_id,
-                &oauth_state.api_base_url,
-                access_token,
-            )
-            .await?;
-
-        let scopes = exchanged_scopes.unwrap_or(oauth_state.scopes);
-        let completed_at = self.clock.now().0;
-        let display_name = format!("{} ({})", manifest.name, identity.external_account_label);
-        let grant_spec = oauth_state.bot_id.map(|bot_id| {
-            (
-                bot_id,
-                oauth_state
-                    .grant_level
-                    .unwrap_or_else(|| "write".to_owned()),
-                oauth_state.own_write_auto,
-            )
-        });
-        let upsert_in = UpsertConnectionInput {
-            connector_id: oauth_state.connector_id,
-            kind: "first_party".to_owned(),
-            display_name,
-            external_account_id: identity.external_account_id,
-            external_account_label: identity.external_account_label,
-            api_base_url: oauth_state.api_base_url,
-            scopes,
-            status: "active".to_owned(),
-            last_error: None,
-            mcp_server_url: None,
-            secret: Some(secret),
-            now_ms: completed_at,
-        };
-
-        let (connection, grant, updated_existing) = self
-            .store
-            .upsert_connection_with_optional_grant(upsert_in, grant_spec)
-            .await?;
-
-        self.notify_changed();
-        Ok(Connected {
-            connection,
-            grant,
-            updated_existing,
-        })
+        connector_id: &ConnectorId,
+    ) -> Result<&CatalogEntry, ConnectorsError> {
+        self.catalog_entry(connector_id.as_str())
+            .ok_or_else(|| invalid_request(format!("Unknown connector \"{connector_id}\".")))
     }
 
     pub(crate) async fn connect_with_token(
         &self,
         req: ConnectToken,
     ) -> Result<Connected, ConnectorsError> {
-        let ConnectToken {
-            manifest,
-            token,
-            bot_id,
-            ..
-        } = req;
-        let connector_id = manifest.id;
-        let api_base_url = req
-            .api_base_url_override
-            .as_deref()
-            .unwrap_or(&manifest.default_api_base_url)
-            .to_owned();
-        assert_allowed_connector_url(&api_base_url)?;
+        let ConnectToken { request, token } = req;
+        let entry = self.require_catalog_entry(&request.connector_id)?;
+        if !entry.accepts_token() {
+            return Err(invalid_request(format!(
+                "{} does not take an API token.",
+                entry.name
+            )));
+        }
+        if !(1..=4096).contains(&token.expose_secret().len()) {
+            return Err(invalid_request("Token must be 1..=4096 characters."));
+        }
+        let secret = StoredConnectionSecret {
+            access_token: Some(token),
+            token_type: Some("Bearer".to_owned()),
+            ..Default::default()
+        };
+        self.save_sign_in(entry, request, secret, Vec::new()).await
+    }
 
-        let identity = self
-            .http
-            .probe_external_account(&connector_id, &api_base_url, token.expose_secret())
-            .await?;
+    /// Proves a new credential of a catalog service and saves the connection that it makes or
+    /// repairs. Nothing is saved when the service does not take it.
+    pub(super) async fn save_sign_in(
+        &self,
+        entry: &CatalogEntry,
+        request: SignInRequest,
+        secret: StoredConnectionSecret,
+        scopes: Vec<String>,
+    ) -> Result<Connected, ConnectorsError> {
+        // Listing the tools is what proves that the server takes the token.
+        let token = secret
+            .token()
+            .map(SecretString::expose_secret)
+            .unwrap_or_default();
+        let listing = self.http.list_tools(&entry.server_url, Some(token)).await?;
+        let account = self.read_account(entry, token, &listing).await?;
+        if let Some(ref connection_id) = request.reconnect {
+            self.require_same_account(entry, connection_id, account.as_ref())
+                .await?;
+        }
 
-        let display_name = req
-            .display_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map_or_else(
-                || format!("{} ({})", manifest.name, identity.external_account_label),
-                str::to_owned,
-            );
-        let scopes = identity.scopes.unwrap_or(manifest.default_scopes);
-        let grant_spec = bot_id.map(|bot_id| {
-            (
-                bot_id,
-                req.grant_level.unwrap_or_else(|| "write".to_owned()),
-                req.own_write_auto,
-            )
-        });
-        let upsert_in = UpsertConnectionInput {
-            connector_id,
-            kind: "first_party".to_owned(),
-            display_name,
-            external_account_id: identity.external_account_id,
-            external_account_label: identity.external_account_label,
-            api_base_url,
+        let input = SignedInConnection {
+            reconnect: request.reconnect,
+            connector_id: entry.id.clone(),
+            kind: ConnectionKind::Catalog,
+            display_name: account.as_ref().map_or_else(
+                || entry.name.to_owned(),
+                |account| format!("{} ({})", entry.name, account.label),
+            ),
+            account,
+            server_url: None,
             scopes,
-            status: "active".to_owned(),
-            last_error: None,
-            mcp_server_url: None,
-            secret: Some(StoredConnectionSecret {
-                access_token: Some(token),
-                token_type: Some("Bearer".to_owned()),
-                ..Default::default()
-            }),
+            secret: Some(secret),
             now_ms: self.clock.now().0,
         };
-
-        let (connection, grant, updated_existing) = self
+        let grant = request.bot_id.map(|bot_id| SignInGrant {
+            bot_id,
+            level: request.grant_level,
+            default_level: GrantLevel::Write,
+        });
+        let saved = self
             .store
-            .upsert_connection_with_optional_grant(upsert_in, grant_spec)
+            .save_catalog_connection(input, listing.tools, grant)
             .await?;
-
         self.notify_changed();
-        Ok(Connected {
-            connection,
-            grant,
-            updated_existing,
+        Ok(saved)
+    }
+
+    /// Asks the server whose account the token is. `None` for a server that has no way to say: the
+    /// connection then has no account name. One that has a way and does not say it now is not signed
+    /// in to, because nobody would notice that the account is another one.
+    async fn read_account(
+        &self,
+        entry: &CatalogEntry,
+        token: &str,
+        listing: &McpListing,
+    ) -> Result<Option<ExternalAccount>, ConnectorsError> {
+        let Some(account) = entry
+            .account
+            .filter(|account| listing.tools.iter().any(|tool| tool.name == account.tool))
+        else {
+            return Ok(None);
+        };
+        let answer = self
+            .http
+            .call_tool(
+                &entry.server_url,
+                Some(token),
+                Some(&listing.session),
+                account.tool,
+                &json!({}),
+            )
+            .await
+            .ok();
+        let said = answer.and_then(|answer| account_in(entry, account, &answer));
+        said.map(Some).ok_or_else(|| {
+            sign_in_failed(format!(
+                "{} did not say whose account this is. Nothing was changed. Try again.",
+                entry.name
+            ))
         })
     }
 
-    pub(crate) async fn disconnect(
+    pub(super) async fn require_connection_of(
         &self,
-        connection_id: ConnectionId,
+        entry: &CatalogEntry,
+        connection_id: &ConnectionId,
     ) -> Result<StoredConnection, ConnectorsError> {
-        let updated = self
-            .store
-            .disconnect_connection(&connection_id, self.clock.now().0)
-            .await?;
-        let Some(connection) = updated else {
-            return Err(ConnectorsError::ConnectionNotFound(connection_id));
-        };
-        self.notify_changed();
-        Ok(connection)
+        self.store
+            .get_connection(connection_id)
+            .await?
+            .filter(|connection| connection.connector_id == entry.id)
+            .ok_or_else(|| ConnectorsError::ConnectionNotFound(connection_id.clone()))
+    }
+
+    /// Signing in again keeps every Bot's grant, so it must not swap the account under them.
+    async fn require_same_account(
+        &self,
+        entry: &CatalogEntry,
+        connection_id: &ConnectionId,
+        account: Option<&ExternalAccount>,
+    ) -> Result<(), ConnectorsError> {
+        let connection = self.require_connection_of(entry, connection_id).await?;
+        match account {
+            Some(account)
+                if connection
+                    .external_account_id
+                    .as_ref()
+                    .is_some_and(|known| *known != account.id) =>
+            {
+                Err(ConnectorsError::AccountMismatch {
+                    signed_in: account.label.clone(),
+                    expected: connection.external_account_label,
+                })
+            }
+            _ => Ok(()),
+        }
     }
 
     pub(crate) async fn set_grant(&self, req: GrantChange) -> Result<StoredGrant, ConnectorsError> {
-        let GrantChange {
-            bot_id,
-            connection_id,
-            level,
-            own_write_auto,
-        } = req;
-        if !is_valid_grant_level(&level) {
-            return Err(invalid_request("Invalid grant request."));
-        }
-        if self.store.get_connection(&connection_id).await?.is_none() {
-            return Err(ConnectorsError::ConnectionNotFound(connection_id));
-        }
-        let previous = self.store.get_grant(&bot_id, &connection_id).await?;
-        let own_write_auto =
-            own_write_auto.unwrap_or_else(|| previous.is_none_or(|g| g.own_write_auto));
+        let connection = self.require_connection(&req.connection_id).await?;
+        check_level_of_kind(&connection.kind, req.level)?;
         let grant = self
             .store
             .set_grant(SetGrantInput {
-                bot_id,
-                connection_id,
-                level,
-                own_write_auto,
+                bot_id: req.bot_id,
+                connection_id: req.connection_id,
+                level: req.level,
                 now_ms: self.clock.now().0,
             })
             .await?;
+        self.notify_changed();
         Ok(grant)
     }
+}
+
+/// The account in the answer of the tool that says it. A field of the catalog may be a path, as
+/// `user.id`. Vercel sends `structuredContent: null` beside the text that holds the answer.
+fn account_in(
+    entry: &CatalogEntry,
+    account: AccountTool,
+    answer: &McpToolResult,
+) -> Option<ExternalAccount> {
+    let fields = match answer.data.get("structuredContent") {
+        Some(structured) if !structured.is_null() => structured.clone(),
+        _ => serde_json::from_str(&answer.text).ok()?,
+    };
+    let text = |path: &str| match path.split('.').try_fold(&fields, |at, key| at.get(key))? {
+        Value::String(text) if !text.is_empty() => {
+            Some(text.chars().take(MAX_ACCOUNT_CHARS).collect::<String>())
+        }
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    };
+    Some(ExternalAccount {
+        id: format!("{}:{}", entry.id, text(account.id_field)?)
+            .parse()
+            .ok()?,
+        label: text(account.label_field)?,
+    })
 }

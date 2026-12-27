@@ -39,8 +39,9 @@ use sigo_routines::{
 
 /// Version 2 leaves the webhook secrets behind and says what the model context holds (SIGO-1265,
 /// SIGO-1230). Version 3 carries Local Tasks with their Attempts in place of the work from before
-/// ADR-0103.
-const BUNDLE_VERSION: u32 = 3;
+/// ADR-0103. Version 4 has no own-write switch in a connector grant and names the kinds of a
+/// connection anew (SIGO-1354).
+const BUNDLE_VERSION: u32 = 4;
 const WITH_LOCAL_TASKS: u32 = 3;
 
 #[derive(Debug, Error)]

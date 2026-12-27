@@ -1,6 +1,7 @@
 import { WebCors, type AccountService, type AccountServiceConfig } from "@sigo/accounts/server";
 import {
   buildOAuthCallbackRedirect,
+  oauthClientMetadata,
   encodeBase64,
   MAX_WEBHOOK_HEADERS_BYTES,
   MAX_WEBHOOK_PAYLOAD_BYTES,
@@ -78,8 +79,8 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
 
 /**
  * Stateless, zero-persistence `/oauth/callback` bounce endpoint (ADR-0030):
- * forwards third-party OAuth `code`/`state`/`error` in the URL fragment to an allowlisted
- * client origin without touching D1, DO, R2, cookies, or exchanging OAuth tokens on the server.
+ * forwards third-party OAuth `code`/`state`/`error`/`iss` in the URL fragment to the allowlisted
+ * app that `state` names, without touching D1, DO, R2, cookies, or exchanging OAuth tokens on the server.
  */
 export function handleOAuthCallback(request: Request, webOrigin: string | undefined): Response {
   if (request.method !== "GET") return new Response(null, { status: 405 });
@@ -98,6 +99,18 @@ export function handleOAuthCallback(request: Request, webOrigin: string | undefi
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
     },
+  });
+}
+
+/** Public, static client ID metadata document of this Service (ADR-0110). */
+export function handleOAuthClientMetadata(
+  request: Request,
+  serviceOrigin: string,
+  webOrigin: string | undefined,
+): Response {
+  if (request.method !== "GET") return new Response(null, { status: 405 });
+  return Response.json(oauthClientMetadata({ serviceOrigin, webOrigin }), {
+    headers: { "Cache-Control": "public, max-age=3600" },
   });
 }
 

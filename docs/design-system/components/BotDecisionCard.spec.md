@@ -22,15 +22,19 @@ What a Bot asks for, in its conversation on the desk and on the phone: a questio
 
 `platform` changes type sizes, corner radius, target height and the direction of the buttons.
 
+- `reconnect`, `connect`, `turnOn` (decision 0218, no code yet): a connector the Bot needs. The head has the mark and name of the service instead of a kind. `Reconnect` and `Connect` open the sign-in in the browser; `Turn on` needs none. `Not now` lets the Bot go on without the service.
+
 ## States
 
 - `platform`: desk / ios / android
-- `kind`: question / guardrail / setting / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
-- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / offline / resolved / resolvedElsewhere / stale
+- `kind`: question / guardrail / setting / reconnect / connect / turnOn / agentQuestion / agentSeveral / agentPermission / agentGuardrail / agentTerminal / agentAnswers
+- `state`: open / longOptions / longText / outsideText / note / confirm / notSent / signingIn / notSignedIn / offline / resolved / resolvedElsewhere / stale
 - `cause`: none / worktree / gaveUp / lost / model / interrupted
 - `focused`: true / false
 
 `cause` belongs to a question and makes it a failure: `worktree`, `gaveUp` and `lost` are about a Task, `model` and `interrupted` about an answer of the Bot. `confirm` and `offline` belong to the first three. `longOptions` belongs to a question without a cause, `longText` to a guardrail.
+
+`signingIn` and `notSignedIn` exist only for `reconnect` and `connect`: the sign-in is open in the browser, or it ended without one.
 
 ## Props mapping
 

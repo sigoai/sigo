@@ -1,50 +1,52 @@
 import type {
+  AddMcpServerResponse as ProtoAddMcpServerResponse,
   ApproveMcpDriftResponse as ProtoApproveMcpDriftResponse,
   CompleteConnectorOAuthResponse as ProtoCompleteConnectorOAuthResponse,
   ConnectConnectorTokenResponse as ProtoConnectConnectorTokenResponse,
   ConnectionGrant as ProtoConnectionGrant,
   ConnectionView as ProtoConnectionView,
-  ConnectorManifest as ProtoConnectorManifest,
+  ConnectorCatalogEntry as ProtoConnectorCatalogEntry,
   DisconnectConnectorResponse as ProtoDisconnectConnectorResponse,
   ExecuteConnectorToolResponse as ProtoExecuteConnectorToolResponse,
-  InspectMcpServerResponse as ProtoInspectMcpServerResponse,
   ListConnectorsResponse as ProtoListConnectorsResponse,
   McpFrozenManifest as ProtoMcpFrozenManifest,
   McpManifestDiff as ProtoMcpManifestDiff,
+  PollConnectorDeviceSignInResponse as ProtoPollConnectorDeviceSignInResponse,
   RefreshMcpServerResponse as ProtoRefreshMcpServerResponse,
-  RemoveMcpServerResponse as ProtoRemoveMcpServerResponse,
-  SaveMcpServerResponse as ProtoSaveMcpServerResponse,
   SetConnectionGrantResponse as ProtoSetConnectionGrantResponse,
+  StartConnectorDeviceSignInResponse as ProtoStartConnectorDeviceSignInResponse,
   StartConnectorOAuthResponse as ProtoStartConnectorOAuthResponse,
 } from "@sigo/daemon-protocol";
 import { z } from "zod";
 
 import {
+  addedServerLimitSchema,
   connectionGrantSchema,
   connectionViewSchema,
-  connectorManifestSchema,
+  connectorCatalogEntrySchema,
+  disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
-  inspectMcpServerResponseSchema,
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
-  removeMcpServerResponseSchema,
+  pollConnectorDeviceSignInResponseSchema,
+  startConnectorDeviceSignInResponseSchema,
   startConnectorOAuthResponseSchema,
+  type AddMcpServerResponse,
   type ApproveMcpDriftResponse,
   type CompleteConnectorOAuthResponse,
   type ConnectConnectorTokenResponse,
   type ConnectionGrant,
   type ConnectionView,
-  type ConnectorManifest,
+  type ConnectorCatalogEntry,
   type DisconnectConnectorResponse,
   type ExecuteConnectorToolResponse,
-  type InspectMcpServerResponse,
   type ListConnectorsResponse,
   type McpFrozenManifest,
   type McpManifestDiff,
+  type PollConnectorDeviceSignInResponse,
   type RefreshMcpServerResponse,
-  type RemoveMcpServerResponse,
-  type SaveMcpServerResponse,
   type SetConnectionGrantResponse,
+  type StartConnectorDeviceSignInResponse,
   type StartConnectorOAuthResponse,
 } from "../contract.ts";
 
@@ -62,27 +64,17 @@ function parseOptionalJson(raw: string | undefined): unknown {
   return JSON.parse(raw) as unknown;
 }
 
-export function decodeProtoConnectorManifest(proto: ProtoConnectorManifest): ConnectorManifest {
-  return connectorManifestSchema.parse({
+export function decodeProtoCatalogEntry(proto: ProtoConnectorCatalogEntry): ConnectorCatalogEntry {
+  return connectorCatalogEntrySchema.parse({
     id: proto.id,
     name: proto.name,
-    shortCode: proto.shortCode,
-    summary: proto.summary,
-    kind: proto.kind,
-    supportsOAuth: proto.supportsOauth,
-    supportsToken: proto.supportsToken,
-    defaultApiBaseUrl: proto.defaultApiBaseUrl,
-    oauthAuthorizeUrl: proto.oauthAuthorizeUrl,
-    oauthTokenUrl: proto.oauthTokenUrl,
-    defaultScopes: [...proto.defaultScopes],
-    tools: proto.tools.map((tool) => ({
-      name: tool.name,
-      title: tool.title,
-      description: tool.description,
-      effect: tool.effect,
-      providerAction: tool.providerAction,
-      inputSchema: parseJsonObject(tool.inputSchemaJson),
-    })),
+    description: proto.description,
+    category: proto.category,
+    mark: proto.mark,
+    serverUrl: proto.serverUrl,
+    signIn: proto.signIn,
+    ownWriteTools: proto.ownWriteTools,
+    ...(proto.accessUrl !== undefined && { accessUrl: proto.accessUrl }),
   });
 }
 
@@ -142,13 +134,12 @@ export function decodeProtoConnectionView(proto: ProtoConnectionView): Connectio
     displayName: proto.displayName,
     externalAccountId: proto.externalAccountId,
     externalAccountLabel: proto.externalAccountLabel,
-    apiBaseUrl: proto.apiBaseUrl,
     scopes: [...proto.scopes],
     status: proto.status,
     ...(proto.lastError !== undefined && { lastError: proto.lastError }),
-    ...(proto.hasAuthorizedAt && { authorizedAt: proto.authorizedAt }),
+    ...(proto.authorizedAt !== undefined && { authorizedAt: proto.authorizedAt }),
     updatedAt: proto.updatedAt,
-    ...(proto.mcpServerUrl !== undefined && { mcpServerUrl: proto.mcpServerUrl }),
+    ...(proto.serverUrl !== undefined && { serverUrl: proto.serverUrl }),
     ...(proto.mcpManifest !== undefined && {
       mcpManifest: decodeProtoMcpManifest(proto.mcpManifest),
     }),
@@ -160,7 +151,6 @@ export function decodeProtoConnectionGrant(proto: ProtoConnectionGrant): Connect
     botId: proto.botId,
     connectionId: proto.connectionId,
     level: proto.level,
-    ownWriteAuto: proto.ownWriteAuto,
     updatedAt: proto.updatedAt,
   });
 }
@@ -170,9 +160,12 @@ export function decodeProtoListConnectorsResponse(
 ): ListConnectorsResponse {
   return {
     environmentId: proto.environmentId,
-    catalog: proto.catalog.map(decodeProtoConnectorManifest),
+    catalog: proto.catalog.map(decodeProtoCatalogEntry),
     connections: proto.connections.map(decodeProtoConnectionView),
     grants: proto.grants.map(decodeProtoConnectionGrant),
+    ...(proto.addedServerLimit !== undefined && {
+      addedServerLimit: addedServerLimitSchema.parse(proto.addedServerLimit),
+    }),
   };
 }
 
@@ -194,7 +187,40 @@ export function decodeProtoCompleteOAuthResponse(
   return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
-    updatedExisting: proto.updatedExisting,
+  };
+}
+
+export function decodeProtoStartDeviceSignInResponse(
+  proto: ProtoStartConnectorDeviceSignInResponse,
+): StartConnectorDeviceSignInResponse {
+  return startConnectorDeviceSignInResponseSchema.parse({
+    signInId: proto.signInId,
+    userCode: proto.userCode,
+    verificationUrl: proto.verificationUrl,
+    expiresAt: proto.expiresAt,
+    retryAfterMs: proto.retryAfterMs,
+  });
+}
+
+export function decodeProtoPollDeviceSignInResponse(
+  proto: ProtoPollConnectorDeviceSignInResponse,
+): PollConnectorDeviceSignInResponse {
+  const { outcome } = proto;
+  if (outcome.case === "waiting") {
+    return pollConnectorDeviceSignInResponseSchema.parse({
+      status: "waiting",
+      retryAfterMs: outcome.value.retryAfterMs,
+    });
+  }
+  if (!outcome.value?.connection) {
+    throw new Error("PollConnectorDeviceSignInResponse omitted its outcome.");
+  }
+  const { connection, grant, chooseAccessRetryAfterMs } = outcome.value;
+  return {
+    status: "done",
+    connection: decodeProtoConnectionView(connection),
+    ...(grant !== undefined && { grant: decodeProtoConnectionGrant(grant) }),
+    ...(chooseAccessRetryAfterMs !== undefined && { chooseAccessRetryAfterMs }),
   };
 }
 
@@ -205,17 +231,20 @@ export function decodeProtoConnectTokenResponse(
   return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
-    updatedExisting: proto.updatedExisting,
   };
 }
 
 export function decodeProtoDisconnectResponse(
   proto: ProtoDisconnectConnectorResponse,
 ): DisconnectConnectorResponse {
-  if (!proto.connection) throw new Error("DisconnectConnectorResponse omitted connection.");
-  return {
-    connection: decodeProtoConnectionView(proto.connection),
-  };
+  return disconnectConnectorResponseSchema.parse({
+    connectionId: proto.connectionId,
+    endedGrants: proto.endedGrants.map(decodeProtoConnectionGrant),
+    manualRevocation: proto.manualRevocation && {
+      message: proto.manualRevocation.message,
+      url: proto.manualRevocation.url,
+    },
+  });
 }
 
 export function decodeProtoSetGrantResponse(
@@ -227,34 +256,16 @@ export function decodeProtoSetGrantResponse(
   };
 }
 
-export function decodeProtoInspectMcpResponse(
-  proto: ProtoInspectMcpServerResponse,
-): InspectMcpServerResponse {
-  return inspectMcpServerResponseSchema.parse({
-    serverUrl: proto.serverUrl,
-    serverName: proto.serverName,
-    manifestHash: proto.manifestHash,
-    tools: proto.tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      wrappedDescription: tool.wrappedDescription,
-      inputSchema: parseJsonObject(tool.inputSchemaJson),
-      schemaHash: tool.schemaHash,
-      effect: tool.effect,
-    })),
-  });
-}
-
-export function decodeProtoSaveMcpResponse(
-  proto: ProtoSaveMcpServerResponse,
-): SaveMcpServerResponse {
-  if (!proto.connection || !proto.manifest) {
-    throw new Error("SaveMcpServerResponse omitted connection or manifest.");
+export function decodeProtoAddMcpResponse(proto: ProtoAddMcpServerResponse): AddMcpServerResponse {
+  if (proto.outcome.case === "signIn") {
+    return { outcome: "sign_in", signIn: decodeProtoStartOAuthResponse(proto.outcome.value) };
   }
+  const added = proto.outcome.value;
+  if (!added?.connection) throw new Error("AddMcpServerResponse omitted its outcome.");
   return {
-    connection: decodeProtoConnectionView(proto.connection),
-    manifest: decodeProtoMcpManifest(proto.manifest),
-    ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
+    outcome: "added",
+    connection: decodeProtoConnectionView(added.connection),
+    ...(added.grant !== undefined && { grant: decodeProtoConnectionGrant(added.grant) }),
   };
 }
 
@@ -281,15 +292,6 @@ export function decodeProtoApproveMcpDriftResponse(
     connection: decodeProtoConnectionView(proto.connection),
     manifest: decodeProtoMcpManifest(proto.manifest),
   };
-}
-
-export function decodeProtoRemoveMcpResponse(
-  proto: ProtoRemoveMcpServerResponse,
-): RemoveMcpServerResponse {
-  return removeMcpServerResponseSchema.parse({
-    removed: proto.removed,
-    connectionId: proto.connectionId,
-  });
 }
 
 export function decodeProtoExecuteToolResponse(

@@ -126,89 +126,41 @@ export function ConditionFields({
   readonly form: RoutineFormState;
   readonly set: SetForm;
 }) {
-  const repository = form.conditionSourceKind === "repository";
   return (
     <>
-      <FieldGroup label="Watch">
-        <select
-          aria-label="Source"
-          value={form.conditionSourceKind}
-          onChange={(event) =>
-            set({ conditionSourceKind: event.target.value as "repository" | "connector" })
-          }
-          data-slot="routine-condition-source-select"
-          className={BOT_SETTINGS_INPUT_CLASS}
-        >
-          <option value="repository">Repository</option>
-          <option value="connector">Connected service</option>
-        </select>
-        {repository ? (
-          <input
-            type="text"
-            aria-label="Repository path"
-            value={form.repoPath}
-            onChange={(event) => set({ repoPath: event.target.value })}
-            data-slot="routine-repo-path-input"
-            className={MONO_INPUT_CLASS}
-          />
-        ) : (
-          <>
-            <input
-              type="text"
-              aria-label="Connection ID"
-              value={form.connectionId}
-              onChange={(event) => set({ connectionId: event.target.value })}
-              placeholder="Connection ID"
-              data-slot="routine-connection-id-input"
-              className={MONO_INPUT_CLASS}
-            />
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                aria-label="View-only connector tool"
-                value={form.connectorToolName}
-                onChange={(event) => set({ connectorToolName: event.target.value })}
-                placeholder="github_list_issues"
-                className={cn(MONO_INPUT_CLASS, "flex-1")}
-              />
-              <input
-                type="text"
-                aria-label="Metric name"
-                value={form.connectorMetric}
-                onChange={(event) => set({ connectorMetric: event.target.value })}
-                placeholder="open_issues"
-                className={cn(BOT_SETTINGS_INPUT_CLASS, "w-28 flex-none")}
-              />
-            </div>
-          </>
-        )}
-      </FieldGroup>
+      <Field label="Repository">
+        <input
+          type="text"
+          value={form.repoPath}
+          onChange={(event) => set({ repoPath: event.target.value })}
+          data-slot="routine-repo-path-input"
+          className={MONO_INPUT_CLASS}
+        />
+      </Field>
       <FieldGroup
         label="Run when"
         help="Checked without calling a model. Creating or waking it only records a baseline."
       >
         <div className="flex gap-1.5">
-          {repository && (
-            <select
-              aria-label="Repository metric"
-              value={form.repoMetric}
-              onChange={(event) =>
-                set({ repoMetric: event.target.value as RepositoryConditionMetric })
-              }
-              className={cn(BOT_SETTINGS_INPUT_CLASS, "flex-1")}
-            >
-              <option value="behind_count">Behind count</option>
-              <option value="dirty_files">Dirty files</option>
-              <option value="branch_changed">Branch changed</option>
-              <option value="ci_failed">CI failed</option>
-              <option value="open_prs">Open PRs</option>
-            </select>
-          )}
+          <select
+            aria-label="Repository metric"
+            value={form.repoMetric}
+            onChange={(event) =>
+              set({ repoMetric: event.target.value as RepositoryConditionMetric })
+            }
+            className={cn(BOT_SETTINGS_INPUT_CLASS, "flex-1")}
+          >
+            <option value="behind_count">Behind count</option>
+            <option value="dirty_files">Dirty files</option>
+            <option value="branch_changed">Branch changed</option>
+            <option value="ci_failed">CI failed</option>
+            <option value="open_prs">Open PRs</option>
+          </select>
           <select
             aria-label="Condition operator"
             value={form.operator}
             onChange={(event) => set({ operator: event.target.value as ConditionOperator })}
-            className={cn(BOT_SETTINGS_INPUT_CLASS, repository ? "w-auto flex-none" : "flex-1")}
+            className={cn(BOT_SETTINGS_INPUT_CLASS, "w-auto flex-none")}
           >
             <option value="gte">&gt;=</option>
             <option value="gt">&gt;</option>

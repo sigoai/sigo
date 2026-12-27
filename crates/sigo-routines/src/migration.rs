@@ -5,7 +5,7 @@ use sigo_types::id::{BotId, EnvironmentId, RoutineId, WebhookRouteId};
 
 use std::collections::HashMap;
 
-use crate::ScheduleTrigger;
+use crate::{ConditionSource, ScheduleTrigger};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,6 +17,7 @@ use thiserror::Error;
 use crate::condition::create_uninitialized_condition_state;
 use crate::schedule::{compute_next_schedule_at, initial_condition_wake};
 use crate::service::RoutinesServiceState;
+use crate::store::CONDITION_SOURCE_REMOVED_REASON;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +138,15 @@ fn imported_wake(
     Ok((wake.0, wake.1.filter(|_| entry.enabled).map(|time| time.0)))
 }
 
+/// Whether an imported condition names no repository that it can watch.
+fn lacks_condition_source(trigger: &Value) -> bool {
+    let source = trigger.get("source").cloned().unwrap_or_default();
+    !matches!(
+        serde_json::from_value(source),
+        Ok(ConditionSource::Repository { repo_path, .. }) if !repo_path.is_empty()
+    )
+}
+
 impl RoutinesServiceState {
     /// Imports one Bot's routines and webhook endpoints inside the caller's atomic transaction.
     pub fn import_migration_routines_tx(
@@ -170,8 +180,21 @@ impl RoutinesServiceState {
 
             let (trigger_kind, next_run_at) = imported_wake(entry, UnixMs(timestamp))
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+            let lacks_source =
+                trigger_kind == "condition" && lacks_condition_source(&entry.trigger);
+            let enabled = entry.enabled && !lacks_source;
+            let next_run_at = next_run_at.filter(|_| enabled);
 
             let mut stored_trigger = entry.trigger.clone();
+            // The previous release has to read the row after a rolled-back update, and it knows no
+            // missing source.
+            if lacks_source && let Some(obj) = stored_trigger.as_object_mut() {
+                let blank = ConditionSource::Repository {
+                    repo_path: String::new(),
+                    metric: String::new(),
+                };
+                obj.insert("source".to_owned(), serde_json::json!(blank));
+            }
             if trigger_kind == "webhook"
                 && let Some(obj) = stored_trigger.as_object_mut()
             {
@@ -184,11 +207,12 @@ impl RoutinesServiceState {
                 "INSERT INTO routine_routines (
                 id, environment_id, bot_id, name, instructions,
                 trigger_kind, trigger_json, model_slot, enabled, cooldown_ms,
-                last_notified_at, last_fired_at, next_run_at, version, created_at, updated_at
+                last_notified_at, last_fired_at, next_run_at, version, created_at, updated_at,
+                disabled_reason
              ) VALUES (
                 ?1, ?2, ?3, ?4, ?5,
                 ?6, ?7, ?8, ?9, ?10,
-                NULL, NULL, ?11, 1, ?12, ?12
+                NULL, NULL, ?11, 1, ?12, ?12, ?13
              )",
                 params![
                     entry.id.as_str(),
@@ -199,10 +223,11 @@ impl RoutinesServiceState {
                     trigger_kind,
                     trigger_json,
                     entry.model_slot,
-                    i32::from(entry.enabled),
+                    i32::from(enabled),
                     entry.cooldown_ms,
                     next_run_at,
                     timestamp,
+                    lacks_source.then_some(CONDITION_SOURCE_REMOVED_REASON),
                 ],
             )?;
 

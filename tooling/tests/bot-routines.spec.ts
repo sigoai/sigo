@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 
@@ -89,6 +90,38 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
         page.locator('[data-slot="bot-user-message"]', { hasText: rawToken }),
       ).toHaveCount(0);
 
+      // An older release left a Routine that watches a service.
+      const database = new DatabaseSync(join(root, "state", "bots.sqlite"));
+      database
+        .prepare(
+          `INSERT INTO routine_routines (
+             id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
+             model_slot, enabled, cooldown_ms, next_run_at, version, created_at, updated_at
+           ) SELECT 'rtn_service1', environment_id, bot_id, 'Linear watch', 'Look at new issues.',
+             'condition', ?, model_slot, 1, 0, 1, 1, created_at + 1, updated_at
+           FROM routine_routines WHERE bot_id = ? LIMIT 1`,
+        )
+        .run(
+          JSON.stringify({
+            kind: "condition",
+            source: {
+              sourceKind: "connector",
+              connectionId: "conn_linear1",
+              toolName: "linear_list_issues",
+              args: {},
+              metric: "count",
+            },
+            operator: "gte",
+            threshold: 5,
+            pollIntervalMs: 60_000,
+          }),
+          bot.id,
+        );
+      database.close();
+      expect(
+        (await owner("/api/routines/check-conditions", { routineId: "rtn_service1" })).status,
+      ).toBe(200);
+
       // 5. Open Bot Home -> Bot Settings -> Triggers and automations.
       await page.locator('[data-slot="bot-home-toggle"]').click();
       await page.getByRole("tab", { name: "Settings" }).click();
@@ -159,6 +192,22 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
       await page.locator('[data-slot="routine-delete-button"]').click();
       await page.locator('[data-slot="routine-delete-confirm"]').click();
       await expect(conditionRow).toHaveCount(0);
+
+      // 10. The Routine that watched a service is off, says why, and runs again once it has another
+      //     trigger (ADR-0110).
+      const serviceRow = section.locator('[data-routine-id="rtn_service1"]');
+      await expect(serviceRow).toContainText(
+        "A condition can only watch a repository, not a service. Edit this routine and choose Schedule or Webhook, then turn it on.",
+      );
+      const serviceSwitch = serviceRow.locator('[data-slot="routine-toggle-switch"]');
+      await expect(serviceSwitch).toBeDisabled();
+      await serviceRow.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath("turned-off-routine.png") });
+      await serviceRow.locator('[data-slot="routine-open-button"]').click();
+      await section.locator('[data-slot="routine-save-button"]').click();
+      await expect(serviceRow).toContainText("Weekdays at 09:00");
+      await serviceSwitch.click();
+      await expect(serviceRow).toHaveAttribute("data-enabled", "true");
 
       const finalRes = await owner("/api/routines", { botId: bot.id });
       const finalData = (await finalRes.json()) as {

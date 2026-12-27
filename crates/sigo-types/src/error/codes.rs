@@ -71,6 +71,7 @@ pub const MODEL_NOT_READY: &str = "model_not_ready";
 pub const NOT_DIRECTORY: &str = "not_directory";
 pub const NOT_FILE: &str = "not_file";
 pub const NOT_FOUND: &str = "not_found";
+pub const NOT_MCP_SERVER: &str = "not_mcp_server";
 pub const NOT_STOPPED: &str = "not_stopped";
 pub const OFFICIAL_SKILL_READ_ONLY: &str = "official_skill_read_only";
 pub const OUTCOME_UNKNOWN: &str = "outcome_unknown";
@@ -96,6 +97,7 @@ pub const ROOT_NOT_FOUND: &str = "root_not_found";
 pub const ROUTINE_NOT_FOUND: &str = "routine_not_found";
 pub const RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
 pub const SENSITIVE_PREFETCH_DENIED: &str = "sensitive_prefetch_denied";
+pub const SERVER_UNREACHABLE: &str = "server_unreachable";
 pub const SERVICE_BLOCKED: &str = "service_blocked";
 pub const SERVICE_CONFLICT: &str = "service_conflict";
 pub const SERVICE_FORBIDDEN: &str = "service_forbidden";
@@ -107,6 +109,7 @@ pub const SERVICE_UNAUTHORIZED: &str = "service_unauthorized";
 pub const SERVICE_UNAVAILABLE: &str = "service_unavailable";
 pub const SESSION_ENDED: &str = "session_ended";
 pub const SESSION_REQUIRED: &str = "session_required";
+pub const SIGN_IN_FAILED: &str = "sign_in_failed";
 pub const SIGN_IN_REQUIRED: &str = "sign_in_required";
 pub const SKILL_NOT_FOUND: &str = "skill_not_found";
 pub const SLUG_CONFLICT: &str = "slug_conflict";
@@ -124,6 +127,7 @@ pub const TASK_NOT_FOUND: &str = "task_not_found";
 pub const TERMINAL_NOT_FOUND: &str = "terminal_not_found";
 pub const TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
 pub const TIMEOUT: &str = "timeout";
+pub const TOKEN_REQUIRED: &str = "token_required";
 pub const UNAUTHENTICATED: &str = "unauthenticated";
 pub const UNAVAILABLE: &str = "unavailable";
 pub const UNCONFIRMED: &str = "unconfirmed";
@@ -222,6 +226,7 @@ pub const ALL: &[&str] = &[
     NOT_DIRECTORY,
     NOT_FILE,
     NOT_FOUND,
+    NOT_MCP_SERVER,
     NOT_STOPPED,
     OFFICIAL_SKILL_READ_ONLY,
     OUTCOME_UNKNOWN,
@@ -247,6 +252,7 @@ pub const ALL: &[&str] = &[
     ROUTINE_NOT_FOUND,
     RUNTIME_UNAVAILABLE,
     SENSITIVE_PREFETCH_DENIED,
+    SERVER_UNREACHABLE,
     SERVICE_BLOCKED,
     SERVICE_CONFLICT,
     SERVICE_FORBIDDEN,
@@ -258,6 +264,7 @@ pub const ALL: &[&str] = &[
     SERVICE_UNAVAILABLE,
     SESSION_ENDED,
     SESSION_REQUIRED,
+    SIGN_IN_FAILED,
     SIGN_IN_REQUIRED,
     SKILL_NOT_FOUND,
     SLUG_CONFLICT,
@@ -275,6 +282,7 @@ pub const ALL: &[&str] = &[
     TERMINAL_NOT_FOUND,
     TERMINAL_UNAVAILABLE,
     TIMEOUT,
+    TOKEN_REQUIRED,
     UNAUTHENTICATED,
     UNAVAILABLE,
     UNCONFIRMED,

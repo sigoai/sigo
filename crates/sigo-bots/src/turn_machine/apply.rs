@@ -110,6 +110,17 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             }
             recompute_counts(state);
         }
+        TurnEffect::EndConnectionWait { card, .. } => {
+            upsert_card(state, card.clone());
+            recompute_counts(state);
+        }
+        TurnEffect::GoOn { turn, answered } => {
+            update_turn(state, turn);
+            if let Some((call, message)) = answered {
+                upsert_tool_call(state, call.clone());
+                state.turn_messages.push(message.clone());
+            }
+        }
         TurnEffect::SetTurnStatus { turn } => {
             update_turn(state, turn);
         }

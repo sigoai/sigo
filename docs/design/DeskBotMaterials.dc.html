@@ -21,7 +21,7 @@ body{margin:0}
 <aside aria-label="{{label}}" style="{{s.card}}">
   <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px">
     <sc-if value="{{tabs}}" hint-placeholder-val="{{ true }}">
-      <div role="tablist" aria-label="Iris" style="display: flex; gap: 2px"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.on}}" style="{{t.style}}">{{t.name}}</button></sc-for></div>
+      <div role="tablist" aria-label="{{who}}" style="display: flex; gap: 2px"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button type="button" role="tab" aria-selected="{{t.on}}" style="{{t.style}}">{{t.name}}</button></sc-for></div>
     </sc-if>
     <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
       <button type="button" class="bh-row" aria-label="{{page.back}}" style="{{s.icon}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
@@ -38,6 +38,36 @@ body{margin:0}
       <section aria-label="{{g.name}}">
         <div style="min-height: 28px; display: flex; align-items: center; padding: 0 8px"><h3 style="{{s.heading}}">{{g.name}}</h3><sc-if value="{{g.action}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" style="{{s.text}}">{{g.action}}</button></sc-if></div>
         <sc-if value="{{g.about}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 0 8px 4px; color: var(--fg-muted); text-wrap: pretty">{{g.about}}</p></sc-if>
+        <!-- Connectors (decision 0218): one row for each connection. What it is allowed to do is always at the right of the name; the state is under the name, and the button that fixes it is on the same line -->
+        <sc-if value="{{g.note}}" hint-placeholder-val="{{ false }}"><div role="status" style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 8px"><span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 600">{{g.note.title}}</span><span style="display: block; color: var(--fg-muted); text-wrap: pretty">{{g.note.body}}</span></span><button type="button" style="{{s.button}}">Try again</button></div></sc-if>
+        <sc-if value="{{g.bars}}" hint-placeholder-val="{{ false }}"><div aria-busy="true" aria-label="Loading connectors"><sc-for list="{{g.bars}}" as="b" hint-placeholder-count="3"><div aria-hidden="true" style="height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 8px"><span style="width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-faint)"></span><span style="{{b}}"></span></div></sc-for></div></sc-if>
+        <sc-for list="{{g.links}}" as="c" hint-placeholder-count="3">
+          <sc-if value="{{c.fold}}" hint-placeholder-val="{{ false }}"><button type="button" class="bh-row" aria-expanded="{{c.fold.open}}" style="{{s.fold}}"><span style="flex: 1">Off</span><span>{{c.fold.count}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{c.fold.turn}}"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
+          <sc-if value="{{c.of}}" hint-placeholder-val="{{ true }}">
+          <div role="group" aria-label="{{c.label}}" style="{{c.rowStyle}}">
+            <span style="padding-top: 2px"><dc-import name="ConnectorMark" theme="{{theme}}" of="{{c.of}}" quiet="{{c.quiet}}" size="16" hint-size="16px,16px"></dc-import></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+              <span style="display: flex; align-items: center; gap: 10px">
+                <span style="{{c.nameStyle}}">{{c.name}}</span>
+                <sc-if value="{{c.level}}" hint-placeholder-val="{{ true }}"><button type="button" class="bh-row" aria-haspopup="menu" aria-expanded="{{c.menuOpen}}" aria-label="{{c.levelLabel}}" disabled="{{c.locked}}" style="{{c.levelStyle}}">{{c.level}}<sc-if value="{{c.opens}}" hint-placeholder-val="{{ true }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 10 4-4 4 4M8 14l4 4 4-4"></path></svg></sc-if></button></sc-if>
+              </span>
+              <span style="display: flex; align-items: center; gap: 10px">
+                <span style="flex: 1; min-width: 0; display: flex; font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis" title="{{c.account}}">{{c.account}}</span><span style="flex: none; white-space: pre"> · </span><span style="{{c.stateStyle}}">{{c.state}}</span></span>
+                <sc-if value="{{c.button}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{c.button}} {{c.name}}" style="{{s.button}}">{{c.button}}</button></sc-if>
+              </span>
+              <sc-if value="{{c.why}}" hint-placeholder-val="{{ false }}"><span style="margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--fg-muted); text-wrap: pretty">{{c.why}}</span></sc-if>
+            </span>
+            <sc-if value="{{c.turnOn}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Turn on {{c.name}}, {{c.account}}" style="{{s.button}} align-self: center">Turn on</button></sc-if>
+            <sc-if value="{{c.menu}}" hint-placeholder-val="{{ false }}">
+              <div role="menu" aria-label="What Iris may do with {{c.name}}" style="{{s.menu}}">
+                <sc-for list="{{c.menu}}" as="m" hint-placeholder-count="4">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.on}}" class="bh-row" style="{{m.style}}"><span style="width: 14px; flex: none; padding-top: 3px"><sc-if value="{{m.on}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: block"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span><span style="flex: 1; min-width: 0">{{m.name}}<sc-if value="{{m.sub}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 12px; line-height: 16px; color: var(--fg-muted); text-wrap: pretty">{{m.sub}}</span></sc-if></span></button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+          </sc-if>
+        </sc-for>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
           <div class="bh-row" style="{{r.style}}">
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
@@ -115,22 +145,57 @@ body{margin:0}
 </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","settingsLevel","settingsLimits","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["tasks","tasksEmpty","list","listNew","settings","settingsFix","settingsLevel","settingsLimits","connectorsEmpty","connectorsMenu","connectorsOff","connectorsBroken","connectorsOffline","connectorsLoading","connectorsSlow","connectorsTurnedOff","connectorsReplaced","connectorsAdded","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"tasks"},"bare":{"editor":null},"$preview":{"width":348,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // tasks, list (Materials) and settings are the three pages; tasksEmpty and listNew are a Bot that has just been made; settingsFix: its model cannot answer.
+    // connectorsEmpty to connectorsAdded: the settings page with its Connectors section in another state. The last three are the moment after a change: turned off, another account took the place of one, just connected
     // rules, memory, skill (your own), skillOfficial (from Sigo), skillUntrusted (added from a file, not used yet), import and importError open from Materials
     // A press on a Task that needs you shows its card in the conversation, and Details its words with Edit and Cancel Task…; any other open Task opens its words at once (BotLendCard state=handed|asks|nobody)
     const view = this.props.view ?? 'tasks';
     const bare = !!this.props.bare;
-    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') && view !== 'settingsLimits' ? 'Settings' : '';
+    const tab = view.startsWith('tasks') ? 'Tasks' : view.startsWith('list') ? 'Materials' : view.startsWith('settings') && view !== 'settingsLimits' || view.startsWith('connectors') ? 'Settings' : '';
     const one = 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const track = (on) => ({ on: String(on), track: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-' + (on ? 'on' : 'off') + ');', thumb: 'position: absolute; top: 2px; left: ' + (on ? 18 : 2) + 'px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);' });
     const row = (name, o = {}) => ({ name, sub: o.sub ?? '', diff: o.diff ?? null, value: o.value ?? '', menu: !!o.menu, opens: !!o.opens, needs: !!o.needs, runs: !!o.runs, button: o.button ?? '', toggle: o.toggle === undefined ? null : track(o.toggle),
       style: 'min-height: ' + (o.sub ? 48 : 38) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-radius: var(--radius-row);',
       nameStyle: one + (o.needs ? ' font-weight: 500;' : ''), subStyle: one + ' font-size: 12px; line-height: 16px; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';' });
-    const section = (name, rows, o = {}) => ({ name, rows, action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '' });
+    const section = (name, rows, o = {}) => ({ name, rows, action: o.action ?? '', about: o.about ?? '', empty: o.empty ?? '', links: o.links ?? [], note: o.note ?? null, bars: o.bars ?? null });
+
+    // One connection of the Bot's computer. state: '' is Connected. off: this Bot does not use it. Broken ones say so in words and have the one button that fixes them
+    const connector = view.startsWith('connectors') ? view.slice(10) : '';
+    // Connections are kept on an ordinary computer, never on a Cloud computer, so every page that lists them is a Bot on MacBook Pro, or on Mac mini when it is offline
+    const away = connector === 'Offline';
+    const who = away ? 'Sentry on-call' : 'Iris';
+    const link = (of, name, account, level, o = {}) => {
+      const state = away ? 'Computer offline' : level === 'Off' ? 'Off' : o.state ?? 'Connected';
+      const color = state === 'Sign-in expired' ? 'var(--danger)' : state === 'Changed' ? 'var(--fg)' : 'inherit';
+      const off = level === 'Off', button = o.undo ? 'Undo' : away || off ? '' : { 'Sign-in expired': 'Reconnect', Changed: 'Review' }[state] ?? '';
+      const check = (name, sub) => ({ name, sub, role: 'menuitemradio', on: name === level });
+      const act = (name, sub) => ({ name, sub, role: 'menuitem', on: false });
+      return { of, fold: null, turnOn: off && !o.undo, rowStyle: 'position: relative; display: flex; gap: 10px; padding: 6px 8px; border-radius: var(--radius-row);' + (o.fresh ? ' background: var(--fill-selected);' : ''), name, account, state, why: state === 'Changed' ? 'Its tools changed. Iris can’t use it until you review them.' : o.why ?? '', button, quiet: String(away || off),
+        label: name + ', ' + account + ', ' + state + (off ? '' : ', ' + level), nameStyle: 'flex: 1; min-width: 0; ' + one + (away || off ? ' color: var(--fg-muted);' : ''),
+        level: off ? '' : level, levelLabel: 'What Iris may do with ' + name + ': ' + level, locked: away, opens: !away, menuOpen: String(!!o.open),
+        levelStyle: 'height: 20px; flex: none; display: flex; align-items: center; gap: 4px; margin: 0 ' + (away ? 0 : -4) + 'px 0 0; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle); font: inherit; white-space: nowrap;',
+        stateStyle: 'flex: none; color: ' + color + ';',
+        menu: o.open ? [check('Read and write', 'Also makes changes. Asks you before it sends or deletes.'), check('Read only', 'Looks things up. Can’t change anything.'), { ...act('Use another account…', ''), line: true }, ...(of === 'github' ? [act('Choose repositories…', '')] : []), act('Turn off', 'Only for Iris. The sign-in stays on MacBook Pro.')].map((m) => ({ ...m, style: 'width: 100%; display: flex; gap: 8px; margin: ' + (m.line ? '9px' : '0') + ' 0 0; padding: 5px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: inherit; font: inherit; text-align: left;' + (m.line ? ' box-shadow: 0 -5px 0 -4px var(--line);' : '') })) : null };
+    };
+    const broken = connector === 'Broken', narrowed = connector === 'Replaced';
+    const mine = away ? [link('sentry', 'Sentry', 'acme-app', 'Read and write'), link('linear', 'Linear', 'Payments', 'Read only')]
+      : [link('github', 'GitHub', narrowed ? 'zio-314, only acme-app' : 'zio-314', 'Read and write', narrowed ? { undo: true, why: 'It takes the place of zio-314, which is off now.' } : {}),
+        // A change shows where it was made, with Undo, until the page is left; only then does the row go to the folded ones
+        connector === 'TurnedOff' ? link('linear', 'Linear', 'Payments', 'Off', { undo: true, why: 'Only for Iris. The sign-in stays on MacBook Pro.' }) : link('linear', 'Linear', 'Payments', 'Read and write', { open: connector === 'Menu', state: broken ? 'Sign-in expired' : undefined }),
+        link('sentry', 'Sentry', 'acme-app', 'Read only'), link('url', 'Acme wiki', 'wiki.acme.example', 'Read and write', { state: broken ? 'Changed' : undefined }),
+        ...(connector === 'Added' ? [link('notion', 'Notion', 'Payments wiki', 'Read and write', { fresh: true })] : [])];
+    const others = [link('github', 'GitHub', narrowed ? 'zio-314' : 'zio-314, only acme-app', 'Off'), ...(connector === 'Added' ? [] : [link('notion', 'Notion', 'Payments wiki', 'Off')])];
+    const wait = connector === 'Loading' || connector === 'Slow', none = connector === 'Empty', offOpen = connector === 'Off';
+    // What the computer is signed in to and this Bot does not use is one folded row, so turning it on does not need Add
+    const rest = away || wait || none ? [] : [{ of: '', fold: { open: String(offOpen), count: others.length, turn: 'flex: none; transform: rotate(' + (offOpen ? 90 : 0) + 'deg);' } }, ...(offOpen ? others : [])];
+    const connectors = section('Connectors', [], { action: away || wait ? '' : 'Add…', links: wait || none ? [] : [...mine, ...rest],
+      empty: none ? 'With a connector, Iris can read and change things in services like GitHub and Linear.' : '',
+      note: away ? { title: 'Mac mini is offline', body: 'Wake it or turn it on. Then its connectors can be changed.' } : connector === 'Slow' ? { title: 'Still waiting for MacBook Pro', body: 'The sign-ins are kept there, so Sigo has to ask it.' } : null,
+      bars: wait ? ['38%', '30%', '44%'].map((w) => 'width: ' + w + '; height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);') : null });
 
     const fix = view === 'settingsFix', isNew = view === 'listNew';
     const pages = {
@@ -146,12 +211,12 @@ class Component extends DCLogic {
         section('Skills', [...(isNew ? [] : [row('Team lint', { sub: 'Added 2m ago, not used yet', button: 'Review' })]), row('Issue to pull request', { sub: 'Turn a Linear issue into a pull request', toggle: true }), row('Sentry fix', { sub: 'Fix an error and open a pull request', toggle: true }), row('Pull request check', { sub: 'Compare a pull request with its issue', toggle: false }), ...(isNew ? [] : [row('Release notes', { sub: 'Draft them from what was merged', toggle: true })])], { action: 'Add…' })
       ],
       settings: [
-        section('Model', [fix ? row('DeepSeek', { sub: 'Key rejected. Iris can’t answer.', bad: true, button: 'Replace key' }) : row('Answers with', { value: 'DeepSeek', menu: true }), row('Model', { value: 'DeepSeek Chat', menu: true })]),
+        section('Model', [fix ? row('DeepSeek', { sub: 'Key rejected. Iris can’t answer.', bad: true, button: 'Replace key' }) : row('Answers with', { value: away ? 'OpenRouter' : 'DeepSeek', menu: true }), row('Model', { value: away ? 'Claude Sonnet 5.5' : 'DeepSeek Chat', menu: true })]),
         section('Working alone', [ // the sentence of ADR-0104 stands where the level is chosen
-          row('When an agent asks', { value: 'Answer for me', menu: true }), row('What Sigo guarantees', { opens: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: 'Iris remembers it', button: 'Start fresh…' })], { about: 'Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' }),
+          row('When an agent asks', { value: 'Answer for me', menu: true }), row('What Sigo guarantees', { opens: true }), row('Always asks you first', { value: '4 things', opens: true }), row('This conversation', { sub: who + ' remembers it', button: 'Start fresh…' })], { about: who + ' answers your agents for you. The agent keeps your access; Sigo does not sandbox it.' }),
         section('Starts by itself', [row('Check Sentry for new errors', { sub: 'Weekdays at 9:00', toggle: true }), row('Notify me about these', { toggle: true })], { action: 'Add…' }),
-        section('Connected', [row('GitHub', { value: 'zio-314', opens: true }), row('Linear', { value: 'Payments', opens: true }), row('Sentry', { value: 'acme-app', opens: true }), row('Slack', { button: 'Connect' })], { action: 'Add…' }),
-        section('Computer', [row('Works on', { sub: '36 minutes left today', value: 'Cloud computer', menu: true })])
+connectors,
+        section('Computer', [row('Works on', away ? { value: 'Mac mini', menu: true } : { value: 'MacBook Pro', menu: true })])
       ]
     };
     const docs = {
@@ -181,9 +246,9 @@ class Component extends DCLogic {
     };
     const titles = { settingsLimits: 'What Sigo guarantees', rules: 'Rules', memory: 'Memory', skill: 'Release notes', skillOfficial: 'Issue to pull request', skillUntrusted: 'Team lint', import: 'Add a skill', importError: 'Add a skill' };
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: 'Iris: ' + (tab || titles[view]),
+      who, theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', label: who + ': ' + (tab || titles[view]),
       tabs: tab ? ['Tasks', 'Materials', 'Settings'].map((name) => ({ name, on: String(name === tab), style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (name === tab ? 'var(--fill-selected); color: var(--fg)' : 'transparent; color: var(--fg-muted)') + '; font: inherit; font-weight: 500;' })) : null,
-      page: tab ? null : { title: titles[view], back: view === 'settingsLimits' ? 'Back to Settings' : 'Back to Materials' }, more: tab ? 'More for Iris' : view.startsWith('import') || view === 'settingsLimits' ? '' : 'More for ' + titles[view],
+      page: tab ? null : { title: titles[view], back: view === 'settingsLimits' ? 'Back to Settings' : 'Back to Materials' }, more: tab ? 'More for ' + who : view.startsWith('import') || view === 'settingsLimits' ? '' : 'More for ' + titles[view],
       empty: view === 'tasksEmpty', sections: tab && view !== 'tasksEmpty' ? pages[tab.toLowerCase()] : null,
       doc: docs[view] ?? null, skill: skills[view] ? { warning: false, buttons: null, ...skills[view] } : null,
       levels: view === 'settingsLevel' ? [['Answer for me', 'Iris answers what it can judge and brings you the rest.', true], ['Ask me everything', 'Every question of an agent comes to you.', false]].map(([name, about, on]) => ({ name, about, on: String(on), tick: 'flex: none; margin-top: 3px;' + (on ? '' : ' visibility: hidden;') })) : null,
@@ -200,6 +265,8 @@ class Component extends DCLogic {
         heading: 'flex: 1; margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
         label: 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
         text: 'height: 28px; margin-right: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit;',
+        menu: 'position: absolute; z-index: 3; top: 30px; right: 4px; width: 272px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);',
+        fold: 'width: 100%; min-height: 38px; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit; text-align: left;',
         value: 'flex: none; color: var(--fg-subtle);', glyph: 'flex: none; margin-left: -4px; color: var(--fg-subtle);',
         button: 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; line-height: 18px; font-weight: 500;'
       }

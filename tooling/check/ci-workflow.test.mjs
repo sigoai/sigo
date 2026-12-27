@@ -111,6 +111,18 @@ test("the full tier and a separate schedule share the macOS checks (ADR-0041)", 
   assert.match(scheduled, /label: ci-macos\n/);
 });
 
+test("the connector probe runs weekly without secrets, and nothing waits for it (ADR-0110)", () => {
+  const probe = source("connector-probe.yml");
+  assert.match(probe, /^ {4}- cron: "\d+ \d+ \* \* \d"$/m);
+  assert.match(probe, /^ {2}workflow_dispatch:$/m);
+  assert.doesNotMatch(probe, /secrets|^ {2}(?:push|pull_request|workflow_call):/m);
+  assert.match(probe, /label: ci-connectors\n/);
+  assert.match(probe, /details: \$\{\{ needs\.probe\.outputs\.failures \}\}/);
+  for (const name of ["ci.yml", "release.yml", "promote-official-service.yml"]) {
+    assert.doesNotMatch(source(name), /connector-probe/);
+  }
+});
+
 test("a push builds its release beside the checks but deploys only after ci-ok", () => {
   const build = workflow.match(/^ {2}release-build:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
   assert.match(build, /^ {4}needs: plan$/m);

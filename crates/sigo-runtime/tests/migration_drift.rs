@@ -12,7 +12,7 @@ use sigo_protocol::bots::v1::{
     ExportMigrationRequest, GetBotInboxRequest, GetSnapshotKeyRequest, ListBotsRequest,
     ListLocalTasksRequest, StreamBotsRequest,
 };
-use sigo_protocol::connectors::v1::{ConnectorsServiceClient, ListConnectorsRequest};
+use sigo_protocol::connectors::v2::{ConnectorsServiceClient, ListConnectorsRequest};
 use sigo_protocol::model_access::v1::{GetOverviewRequest, ModelAccessServiceClient};
 use sigo_protocol::routines::v1::{
     CreateRoutineRequest, ListRoutinesRequest, RoutineTriggerInput, RoutinesServiceClient,

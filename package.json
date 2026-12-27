@@ -32,6 +32,8 @@
     "brand:generate": "pnpm --filter @sigo/brand build && node tooling/brand/src/generate.ts",
     "design:generate": "node tooling/design/src/cli.ts generate",
     "design:check": "node tooling/design/src/cli.ts check",
+    "connectors:generate": "node tooling/check/connector-catalog.mjs --write",
+    "connectors:check": "node tooling/check/connector-catalog.mjs --check",
     "email:generate": "pnpm --filter @sigo/email-templates... build && node tooling/email-templates/dist/generate.js",
     "email:check": "pnpm --filter @sigo/email-templates... build && node tooling/email-templates/dist/generate.js --check",
     "design:render": "node tooling/design/src/cli.ts render",

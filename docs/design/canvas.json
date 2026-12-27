@@ -1136,6 +1136,44 @@
       "x": 72640,
       "y": 0
     },
+    "IOSConnectors.dc.html": {
+      "x": 6580,
+      "y": 2464,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Connectors"
+    },
+    "ConnectorMark.dc.html": {
+      "x": 16840,
+      "y": -3500,
+      "w": 48,
+      "h": 48,
+      "title": "Component · ConnectorMark services a Bot can use"
+    },
+    "DeskBotConnectors.dc.html": {
+      "x": 75680,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Bot settings · Connectors",
+      "expand": "fill"
+    },
+    "DeskAddConnector.dc.html": {
+      "x": 77200,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Add a connector",
+      "expand": "fill"
+    },
+    "DeskConnectors.dc.html": {
+      "x": 78720,
+      "y": 0,
+      "w": 1440,
+      "h": 1120,
+      "title": "Desktop · Connectors settings",
+      "expand": "fill"
+    },
     "TaskActivity.dc.html": {
       "x": 20160,
       "y": -3600,
@@ -1301,6 +1339,7 @@
     "DeskPlanUsage.dc.html",
     "IOSBotsList.dc.html",
     "IOSBotChat.dc.html",
+    "IOSConnectors.dc.html",
     "DeskTaskDetail.dc.html",
     "DeskTaskList.dc.html",
     "DeskNewTask.dc.html",
@@ -1362,6 +1401,10 @@
     "IOSLend.dc.html",
     "ReviewCard.dc.html",
     "DeskNeedsYou.dc.html",
+    "ConnectorMark.dc.html",
+    "DeskBotConnectors.dc.html",
+    "DeskAddConnector.dc.html",
+    "DeskConnectors.dc.html",
     "TaskActivity.dc.html"
   ],
   "pages": [],

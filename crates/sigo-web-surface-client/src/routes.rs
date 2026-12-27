@@ -24,25 +24,38 @@ pub fn settings_section_for_route(route: &str) -> Option<String> {
     }) {
         return None;
     }
-    let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
-    match section.as_ref() {
+    settings_section_of(route)
+}
+
+/// The Settings page that a route names, whatever else is in it.
+pub(crate) fn settings_section_of(route: &str) -> Option<String> {
+    let section = query_of_route(route, "settings")?;
+    match section.as_str() {
         // Settings knows which page holds an old section now, so those names pass through.
-        "general" | "appearance" | "keyboard" | "models" | "account" | "plan" | "devices"
-        | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer" | "updates"
-        | "notifications" => Some(section.into_owned()),
+        "general" | "appearance" | "keyboard" | "models" | "connectors" | "account" | "plan"
+        | "devices" | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer"
+        | "updates" | "notifications" => Some(section),
         _ => None,
     }
 }
 
-pub(crate) fn bot_of_route(route: &str) -> Option<String> {
+/// The first `name` in the query of a route.
+fn query_of_route(route: &str, name: &str) -> Option<String> {
     let url = url::Url::parse(&format!("https://desktop.local{route}")).ok()?;
-    let (_, bot) = url.query_pairs().find(|(key, _)| key == "bot")?;
-    Some(bot.into_owned())
+    let (_, value) = url.query_pairs().find(|(key, _)| key == name)?;
+    Some(value.into_owned())
 }
 
-/// Whether the page draws a dialog over the whole window: New Bot, or the card of a Local Task.
+pub(crate) fn bot_of_route(route: &str) -> Option<String> {
+    query_of_route(route, "bot")
+}
+
+/// Whether the page draws a dialog over the whole window: New Bot, the card of a Local Task, and
+/// signing in to a connector again or reviewing it (`/?connector=<id>&env=<environmentId>`, opened
+/// by Settings).
 pub(crate) fn is_dialog_route(route: &str) -> bool {
     bot_of_route(route).is_some_and(|bot| bot == "new" || route.contains("&task="))
+        || query_of_route(route, "connector").is_some()
 }
 
 pub(crate) fn title_for_route(route: &str) -> String {
@@ -88,6 +101,7 @@ mod tests {
             "devices",
             "add-phone",
             "models",
+            "connectors",
             "tokens",
             "notifications",
         ] {
@@ -105,5 +119,11 @@ mod tests {
             settings_section_for_route("/?settings=models&bot=b-1&env=e-1"),
             None
         );
+    }
+
+    #[test]
+    fn a_connector_route_is_a_dialog() {
+        assert!(is_dialog_route("/?env=e-1&connector=conn-1"));
+        assert!(!is_dialog_route("/?bot=b-1&connectors=show"));
     }
 }

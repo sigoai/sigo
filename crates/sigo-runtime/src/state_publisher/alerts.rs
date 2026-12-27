@@ -69,7 +69,9 @@ pub(super) struct TaskAsk {
 
 fn parse_push_category(kind: &str) -> Option<&'static str> {
     match kind {
-        "guardrail" => Some("guardrail"),
+        // The phone needs no category for it: like a guardrail it is urgent, and it cannot be answered
+        // from the lock screen.
+        "guardrail" | "connector" => Some("guardrail"),
         "delivery" => Some("delivery"),
         "error" => Some("error"),
         "question" => Some("question"),
@@ -141,6 +143,15 @@ fn format_card_tail(category: &str, payload: &Value) -> Vec<String> {
     }
 }
 
+/// The title of a card about a connection says it all. What comes next is the same for each.
+fn connector_alert_text(payload: &Value) -> (String, Vec<String>) {
+    let title = payload.get("title").and_then(Value::as_str);
+    (
+        title.unwrap_or("A connector needs you").to_owned(),
+        vec!["The Bot waits, and goes on by itself after that.".to_owned()],
+    )
+}
+
 fn extract_question_options(category: &str, payload: &Value) -> Vec<(String, String)> {
     if category != "question" {
         return Vec::new();
@@ -176,6 +187,13 @@ pub(super) fn build_alerts(
         };
         let payload = &card.payload;
         let task_number = card.task_number.map(u64::from);
+        let connector = (card.kind == "connector").then(|| connector_alert_text(payload));
+        let (message, tail) = connector.unwrap_or_else(|| {
+            (
+                format_card_subtitle(category, payload, task_number),
+                format_card_tail(category, payload),
+            )
+        });
         alerts.push(Alert {
             category,
             environment_id: environment_id.clone(),
@@ -185,8 +203,8 @@ pub(super) fn build_alerts(
             card_version: u64::from(card.version.max(1)),
             task_id: card.task_id.clone(),
             task_number,
-            message: format_card_subtitle(category, payload, task_number),
-            tail: format_card_tail(category, payload),
+            message,
+            tail,
             options: extract_question_options(category, payload),
             created_at: u64::try_from(card.created_at).unwrap_or(0),
             resolved: bot.notifications_muted || card.status != "pending",
@@ -320,7 +338,11 @@ pub(super) fn build_live_activity(
             let task_number = card.task_number.map(u64::from);
             latest_since = Some(ts);
             front_title = Some(bot.name.clone());
-            front_message = Some(format_card_subtitle(category, &card.payload, task_number));
+            front_message = Some(if card.kind == "connector" {
+                connector_alert_text(&card.payload).0
+            } else {
+                format_card_subtitle(category, &card.payload, task_number)
+            });
         }
     }
 

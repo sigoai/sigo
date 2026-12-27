@@ -18,7 +18,7 @@ body{margin:0}
 </helmet>
 <!-- Chat with a Bot. The decision cards are BotDecisionCard and ReviewCard, the same on every platform; Home shows the same card, and a notification opens this page with the card in front, so there is no second full-screen card (decision 0208).
      The bar and the message box are those of IOSChat. Dictation is the keyboard's own: it writes into the box, where it is read before it is sent -->
-<main class="{{themeClass}}" aria-label="Chat with Iris" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
+<main class="{{themeClass}}" aria-label="Chat with {{who.name}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: {{font}}; font-size: {{body}}px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: {{top}}px 0 0; display: flex; flex-direction: column">
   <div style="{{stream}}">
   <sc-if value="{{thread}}" hint-placeholder-val="{{ true }}">
@@ -49,7 +49,7 @@ body{margin:0}
       </sc-if>
       <div style="{{s.field}}">
         <button type="button" aria-label="Add a picture" style="{{s.target}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
-        <span role="textbox" aria-label="Message Iris" style="flex: 1; min-width: 0; {{draftStyle}}">{{draft}}</span>
+        <span role="textbox" aria-label="Message {{who.name}}" style="flex: 1; min-width: 0; {{draftStyle}}">{{draft}}</span>
         <button type="button" aria-label="Send" aria-disabled="{{cannotSend}}" style="{{s.target}}"><span style="{{send}}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span></button>
       </div>
     </div>
@@ -61,8 +61,8 @@ body{margin:0}
   <header aria-label="Navigation bar" style="{{s.bar}}">
     <a href="IOSInbox.dc.html" aria-label="Back" style="{{s.round}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="2"><path d="M10 3L5 8l5 5"></path></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11.500 5.500 5 12l6.500 6.500"></path></svg></sc-if></a>
     <div style="{{s.who}}">
-      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="iris" size="24" hint-size="24px,24px"></dc-import>
-      <span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">Iris</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span>
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{who.mark}}" size="24" hint-size="24px,24px"></dc-import>
+      <span style="min-width: 0; display: flex; flex-direction: column"><h1 style="{{s.name}}">{{who.name}}</h1><span role="status" style="font-size: 13px; line-height: 17px; color: var(--fg-muted)">{{place}}</span></span>
     </div>
     <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{menu}}" style="{{s.round}} visibility: {{more}}"><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg></sc-if><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.500" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="12" cy="18.500" r="1.7"></circle></svg></sc-if></button>
   </header>
@@ -108,7 +108,7 @@ body{margin:0}
   </sc-if>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","taskDetails","model","modelProblem","answers","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone"],"default":"guardrail"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["guardrail","note","notSent","question","review","reviewEnd","reviewNote","reviewOffline","superseded","leftover","waits","failure","answered","answeredElsewhere","working","typing","modelError","interrupted","noModel","signIn","limitReached","keyRejected","first","loading","loadingSlow","connecting","offline","failed","update","gone","menu","tasks","taskDetails","model","modelProblem","answers","fresh","freshStarting","freshAnswering","freshDeciding","freshOffline","freshOutdated","freshUnconfirmed","freshDone","reconnect","reconnectWaiting","reconnectNotSignedIn","reconnected","turnOn","turnedOn","connect"],"default":"guardrail"},"bot":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -120,6 +120,10 @@ class Component extends DCLogic {
     // review: its card is longer than the screen and opens at its top, reviewEnd is the same card scrolled to its buttons. reviewNote: Request changes was pressed. superseded: r1 is a line and r2 is the card. leftover: r1 is accepted, and the Worktree holds more. answers: whom the Bot asks, and what Sigo guarantees. update: Iris runs on a newer Sigo than this phone. offline: the phone has no connection.
     // loading: the bar and the message box are there at once, the bones only after 300 ms. loadingSlow: after 8 s. connecting: the saved chat, until the computer answers; a draft can be written, not sent
     const state = this.props.state ?? 'guardrail';
+    // bot: whose chat it is when another board shows this one behind a sheet; the chat itself is Iris's
+    // A service is signed in to on an ordinary computer, so where one is asked for or listed Iris works on MacBook Pro
+    const local = this.props.bot === 'iris' || ['menu', 'signIn', 'reconnect', 'reconnectWaiting', 'reconnectNotSignedIn', 'reconnected', 'turnOn', 'turnedOn', 'connect'].includes(this.props.state);
+    const who = { sentry: { mark: 'sentry', name: 'Sentry on-call', place: 'Mac mini' }, nova: { mark: 'acceptance', name: 'Nova', place: 'MacBook Pro' } }[this.props.bot] ?? { mark: 'iris', name: 'Iris', place: local ? 'MacBook Pro' : 'Cloud computer' };
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: ' + tap + 'px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + ';';
     const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
@@ -160,6 +164,13 @@ class Component extends DCLogic {
       ...Object.fromEntries(['fresh', 'freshStarting', 'freshOffline', 'freshOutdated', 'freshUnconfirmed', 'freshDone'].map((name) => [name, [...slow, card('guardrail', 'resolved')]])),
       freshAnswering: [...slow, card('guardrail', 'resolved'), working('Adding the index')], freshDeciding: [...slow, card('guardrail', 'outsideText')]
     };
+    // A service stops the Bot once: one card, and it goes on by itself when the card is settled. connect: nobody has signed in to it on the computer, which a phone cannot do
+    const expired = [mine('Close the Linear issues that shipped in 0.2.0.'), iris('Seven issues shipped. I could not close them: Linear signed me out.')], wiki = [mine('Does the refund flow match the page “Refund rules” in Notion?')];
+    Object.assign(threads, {
+      reconnect: [...expired, card('reconnect')], reconnectWaiting: [...expired, card('reconnect', 'signingIn')], reconnectNotSignedIn: [...expired, card('reconnect', 'notSignedIn')], reconnected: [...expired, card('reconnect', 'resolved'), working('Closing 7 issues in Linear')],
+      turnOn: [...wiki, card('turnOn')], turnedOn: [...wiki, card('turnOn', 'resolved'), working('Reading Refund rules in Notion')], connect: [...wiki, card('connect')]
+    });
+    if (this.props.bot === 'sentry') threads[state] = [mine('Any new errors since the release?'), iris('Two, both from the same timeout in the payment window. I wrote them down in PAY-39.')];
     const fixes = {
       noModel: ['Iris has nothing to think with yet', 'Use a plan you already pay for, or paste a key.', ['Choose a model']],
       signIn: ['Codex signed you out', 'Iris goes on as soon as you sign in again.', ['Sign in', 'Use another model']],
@@ -198,15 +209,15 @@ class Component extends DCLogic {
     const end = state !== 'review' && state !== 'superseded';
     const bar = (w, h, own) => 'display: block; width: ' + w + '%; height: ' + h + 'px; border-radius: ' + (own ? 22 : 999) + 'px; background: var(--fill-regular);' + (own ? ' align-self: flex-end;' : '');
     return {
-      theme, platform, ios, android: !ios, font, radius, strong, heavy, body, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
+      theme, platform, ios, android: !ios, font, radius, strong, heavy, body, who, top: ios ? 118 : under ? 100 : 108, foot: ios ? 30 : 28, sheetTop: ios ? '34px 34px 0 0' : '28px 28px 0 0', ask: ios ? '20px; line-height: 26px' : '22px; line-height: 28px', themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), filled, second, message, composer, messageBottom: state === 'first' || state === 'loadingSlow' ? '120px' : '34px',
       said: state === 'freshDone' ? 'Iris starts fresh with your next message.' : '',
-      place: state === 'offline' || state === 'freshOffline' ? 'No connection' : 'Cloud computer', more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
+      place: state === 'offline' || state === 'freshOffline' ? 'No connection' : who.place, more: ['gone', 'update', 'failed'].includes(state) ? 'hidden' : 'visible',
       thread: (threads[state] ?? []).length ? threads[state].map((m) => ({ mine: '', iris: '', card: '', state: '', cause: '', review: '', checks: '', when: '2m', revision: 1, working: '', ...m })) : null,
       stream: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; justify-content: ' + (end ? 'flex-end' : 'flex-start') + ';',
       connecting: state === 'connecting' ? 'Connecting to Cloud computer…' : '',
       loading: state === 'loading', bars: [bar(62, 64, true), bar(90, 12), bar(78, 12), bar(46, 12), bar(54, 44, true), bar(86, 12), bar(64, 12)],
       fix: fixes ? { title: fixes[0], text: fixes[1], buttons: fixes[2].map((text, i) => ({ text, style: i ? second : filled })) } : null,
-      draft: typing ? 'Leave out the test changes' : state === 'offline' ? 'Kept until you are back' : 'Message Iris', draftStyle: 'padding: 0 4px; color: var(' + (typing ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
+      draft: typing ? 'Leave out the test changes' : state === 'offline' ? 'Kept until you are back' : 'Message ' + who.name, draftStyle: 'padding: 0 4px; color: var(' + (typing ? '--fg' : '--fg-muted') + ');', cannotSend: String(!typing),
       send: 'width: ' + (ios ? 36 : 40) + 'px; height: ' + (ios ? 36 : 40) + 'px; display: grid; place-items: center; border-radius: 999px; ' + (typing ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-strong); color: var(--fg-disabled);'),
       s: {
         edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; pointer-events: none; ' + (ios ? 'height: 124px; background: linear-gradient(var(--surface-grouped) 80%, transparent);' : 'height: 100px; background: var(' + (under ? '--surface-card' : '--surface-grouped') + ');'),
@@ -223,6 +234,7 @@ class Component extends DCLogic {
       menuItems: [
         { name: 'Tasks', value: '2 open', icon: 'M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010' },
         { name: 'Model', value: 'DeepSeek', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z' },
+        { name: 'Connectors', value: '3', icon: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' },
         { name: 'Answers', value: 'For me', icon: 'M4 5h16v11H9l-5 4z' },
         { name: 'Open terminal', value: '', icon: 'm5 7 5 5-5 5M12.500 18H19' },
         { name: 'Start fresh…', value: '', icon: 'M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500' },

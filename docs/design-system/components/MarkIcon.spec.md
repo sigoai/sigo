@@ -18,7 +18,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 ## States
 
 - `platform`: desk / ios / android
-- `who`: claude / codex / agy / shell / iris / sentry / acceptance / person
+- `who`: claude / codex / agy / shell / iris / sentry / acceptance / nova / person
 - `quiet`: true / false
 
 `quiet` is an agent that is not chosen, or a Bot that is offline or paused: no color, half as strong.

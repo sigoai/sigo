@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:1264ec8c9260a218`
+- Source hash: `sha256:00b26eaecf79bb2c`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,9 +17,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / waits / question / failure / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
+| `state` | enum | guardrail / review / reviewOffline / superseded / leftover / waits / question / failure / reconnect / connect / turnOn / working / modelError / interrupted / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted | "guardrail" |
 | `panel` | enum | closed / tasks / materials / settings | "closed" |
 | `width` | enum | wide / narrow | "wide" |
+| `home` | data | — | — |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -41,6 +42,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=closed, state=notLoaded / updateNeeded / deleted | web | implemented | 0 |
 | platform=desktop, fresh=confirm / deciding / outdated | desktop | implemented | 1 |
 | platform=desktop, fresh=starting / answering / offline / unconfirmed / done | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=reconnect / connect / turnOn | desktop | not-started | 0 |
+| platform=web, panel=closed, state=reconnect / connect / turnOn | web | not-started | 0 |
 | platform=desktop, panel=closed, state=review / reviewOffline / superseded / leftover / failure, width=wide | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=waits, width=wide | desktop | partial | 0 |
 | platform=web, panel=closed, state=waits, width=wide | web | partial | 0 |
@@ -142,6 +145,18 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, fresh=unconfirmed | light | `DeskBotChat/platform-desktop__fresh-unconfirmed.light.png` |
 | platform=desktop, fresh=done | dark | `DeskBotChat/platform-desktop__fresh-done.dark.png` |
 | platform=desktop, fresh=done | light | `DeskBotChat/platform-desktop__fresh-done.light.png` |
+| platform=desktop, state=reconnect, panel=closed | dark | `DeskBotChat/platform-desktop__state-reconnect__panel-closed.dark.png` |
+| platform=desktop, state=reconnect, panel=closed | light | `DeskBotChat/platform-desktop__state-reconnect__panel-closed.light.png` |
+| platform=desktop, state=connect, panel=closed | dark | `DeskBotChat/platform-desktop__state-connect__panel-closed.dark.png` |
+| platform=desktop, state=connect, panel=closed | light | `DeskBotChat/platform-desktop__state-connect__panel-closed.light.png` |
+| platform=desktop, state=turnOn, panel=closed | dark | `DeskBotChat/platform-desktop__state-turnOn__panel-closed.dark.png` |
+| platform=desktop, state=turnOn, panel=closed | light | `DeskBotChat/platform-desktop__state-turnOn__panel-closed.light.png` |
+| platform=web, state=reconnect, panel=closed | dark | `DeskBotChat/platform-web__state-reconnect__panel-closed.dark.png` |
+| platform=web, state=reconnect, panel=closed | light | `DeskBotChat/platform-web__state-reconnect__panel-closed.light.png` |
+| platform=web, state=connect, panel=closed | dark | `DeskBotChat/platform-web__state-connect__panel-closed.dark.png` |
+| platform=web, state=connect, panel=closed | light | `DeskBotChat/platform-web__state-connect__panel-closed.light.png` |
+| platform=web, state=turnOn, panel=closed | dark | `DeskBotChat/platform-web__state-turnOn__panel-closed.dark.png` |
+| platform=web, state=turnOn, panel=closed | light | `DeskBotChat/platform-web__state-turnOn__panel-closed.light.png` |
 | platform=desktop, state=review, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-review__panel-closed__width-wide.dark.png` |
 | platform=desktop, state=review, panel=closed, width=wide | light | `DeskBotChat/platform-desktop__state-review__panel-closed__width-wide.light.png` |
 | platform=desktop, state=reviewOffline, panel=closed, width=wide | dark | `DeskBotChat/platform-desktop__state-reviewOffline__panel-closed__width-wide.dark.png` |
@@ -270,6 +285,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sentry on-call”
 - “Mac mini · offline”
 - “Iris”
+- “MacBook Pro”
 - “Cloud computer”
 - “Today, 8:58”
 - “People can’t pay in Safari. Can you look?”
@@ -281,6 +297,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Done. I had it checked again, with VoiceOver this time.”
 - “Update Vite to 7.2, please.”
 - “I started an agent on it in its own Worktree.”
+- “What is still open in Linear for Payments v2?”
+- “I am looking it up.”
+- “Compare the checkout page with our spec: notion.so/payments/checkout-spec”
+- “I can’t open that page yet.”
 - “Let two coupons work together”
 - “Queued · Starts when another agent is finished”
 - “Release notes for 0.2.0”

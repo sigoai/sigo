@@ -51,6 +51,7 @@ function setup(state: Partial<FreshStart> = {}) {
         createElement(BotHomeSettings, {
           bot,
           modelSettings: null,
+          connectors: null,
           freshStart: { ...ready, ...next },
           onFreshStarted,
           onUpdateAutonomy: async () => undefined,

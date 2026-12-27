@@ -60,6 +60,9 @@ fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<()
     }
     config
         .out_dir(out_dir)
+        // A connection with its reviewed tools, beside the short answer that opens a page.
+        .boxed(".sigo.connectors.v2.AddMcpServerResponse.outcome.added")
+        .boxed(".sigo.connectors.v2.PollConnectorDeviceSignInResponse.outcome.done")
         // `sigo-rpc` is the only compiler of `rpc.proto` (ADR-0081).
         .extern_path(".sigo.rpc.v1", "::sigo_rpc::wire")
         .service_generator(Box::new(services))

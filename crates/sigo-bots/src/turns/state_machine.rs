@@ -1,20 +1,21 @@
+use super::connector_calls::ConnectorCall;
+use super::http_tools::{name_calls, reason_not_to_run};
 use super::{
     Arc, AsyncMutex, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CompactionMirrorRecord, ConnectorOutcome, DecisionCardView, FinishedCliSession,
-    InsertQuietTurnInput, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
-    ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
-    QuietTurnOutcome, RETRY_OPERATION_PREFIX, ResolvedBrainTarget, ResumedParkedTurn, StoreError,
-    ToolCallFlow, ToolEffect, ToolExecutionResult, ToolIdempotencyRecord, ToolRunError,
-    TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value, WAKE_TURN_KIND,
-    canonical_json, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    compute_tool_args_hash, estimate_tokens, invoke_brain_provider, io, is_session_resume_failure,
-    mpsc, short_hex_12, tool_effect_for_name, tools, wait_at_barrier,
+    CompactionMirrorRecord, DecisionCardView, FinishedCliSession, InsertQuietTurnInput,
+    JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, QuietTurnOutcome,
+    RETRY_OPERATION_PREFIX, ResolvedBrainTarget, StoreError, ToolCallFlow, ToolIdempotencyRecord,
+    ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord, UnixMs, Value,
+    WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash, estimate_tokens,
+    invoke_brain_provider, io, is_session_resume_failure, mpsc, short_hex_12, tool_effect_for_name,
+    wait_at_barrier,
 };
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot, TurnStatus,
     step as machine_step,
 };
-use sigo_types::id::{BotId, CliSessionId, ConnectionId, ConversationItemId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, CliSessionId, ConversationItemId, ToolCallId, TurnId};
 
 pub(super) fn new_turn_id() -> Result<TurnId, StoreError> {
     let id = format!("turn_{}", short_hex_12()).parse();
@@ -177,10 +178,16 @@ impl TurnEngine {
             .await;
     }
 
-    pub(super) async fn resume_parked_turn_async(&self, resumed: ResumedParkedTurn) {
+    /// Goes on with a turn that a card had parked. `waiting` is the call that may run now; `None` when
+    /// it has its result already.
+    pub(super) async fn resume_parked_turn_async(
+        &self,
+        turn: TurnRecord,
+        waiting: Option<ToolIdempotencyRecord>,
+    ) {
         let _lease = self.core.activity.acquire_lease();
-        let bot_id = resumed.turn.bot_id.clone();
-        let turn_id = resumed.turn.id.clone();
+        let bot_id = turn.bot_id.clone();
+        let turn_id = turn.id.clone();
 
         // The card is answerable as soon as it opens, while the CLI that asked is still finishing.
         self.supervisor.wait_for_run_end(&bot_id, &turn_id).await;
@@ -204,20 +211,23 @@ impl TurnEngine {
             .flatten()
             .map(|i| i.id);
 
-        if resumed.approved
-            && let Err(err) = self
-                .run_approved_tool_call(&bot_id, &turn_id, &resumed.tool_call)
-                .await
-        {
-            self.finish_tool_run_error(
-                &bot_id,
-                &turn_id,
-                resumed.turn.started_at,
-                retry_item_id.as_ref(),
-                &err,
-            )
-            .await;
-            return;
+        if let Some(call) = waiting {
+            match self.run_waiting_call(&bot_id, &turn_id, &call).await {
+                Ok(ToolCallFlow::Continue) => {}
+                // It needs the owner once more, for example to approve what was only connected.
+                Ok(ToolCallFlow::Parked) => return,
+                Err(err) => {
+                    self.finish_tool_run_error(
+                        &bot_id,
+                        &turn_id,
+                        turn.started_at,
+                        retry_item_id.as_ref(),
+                        &err,
+                    )
+                    .await;
+                    return;
+                }
+            }
         }
 
         // Reload turn so `tainted` reflects durable DB state (NEVER cleared by approval!).
@@ -228,18 +238,18 @@ impl TurnEngine {
             .await
             .ok()
             .flatten()
-            .unwrap_or(resumed.turn);
+            .unwrap_or(turn);
 
         Box::pin(self.execute_turn_async(refreshed_turn, retry_item_id, None)).await;
     }
 
-    /// Runs the one tool call its Decision card approved.
-    async fn run_approved_tool_call(
+    /// Runs the one tool call that waited for a card: the owner approved it, or connected its service.
+    async fn run_waiting_call(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         call: &ToolIdempotencyRecord,
-    ) -> Result<(), ToolRunError> {
+    ) -> Result<ToolCallFlow, ToolRunError> {
         let not_run = |reason: TurnContextError| ToolRunError::NotRun {
             tool: call.tool_name.clone(),
             reason,
@@ -247,6 +257,9 @@ impl TurnEngine {
         let args: Value = serde_json::from_str(&call.args_json)
             .map_err(|err| not_run(StoreError::Io(io::Error::other(err)).into()))?;
         let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
+        let approved_rule = snapshot
+            .approved_rule(turn_id, &call.pi_tool_call_id)
+            .map(str::to_owned);
         // A connector action runs on the Connection its card showed. Remote MCP servers choose
         // their own tool names, so the card, not the name, tells a connector action from a
         // built-in tool.
@@ -264,25 +277,48 @@ impl TurnEngine {
                 call_id: call.pi_tool_call_id.clone(),
                 tool_name: call.tool_name.clone(),
                 effect: call.effect_class,
-                args,
-                approved_for_call: true,
+                args: args.clone(),
+                approved_for_call: approved_rule.is_some(),
                 expires_at: None,
             },
             UnixMs(self.core.now_ms()),
         )
         .map_err(|err| not_run(err.into()))?;
-        self.run_recorded_tool(next, &effects, connection_id.as_ref())
+        let Some(connection_id) = connection_id else {
+            self.run_recorded_tool(next, &effects).await?;
+            return Ok(ToolCallFlow::Continue);
+        };
+        let mut execution = None;
+        for effect in &effects {
+            self.core
+                .turn_store
+                .apply_turn_effect(effect)
+                .await
+                .map_err(|err| not_run(err.into()))?;
+            if let TurnEffect::ExecuteTool { tainted, .. } = effect {
+                execution = Some(*tainted);
+            }
+        }
+        // A call that has its result, or an unknown one, does not run again.
+        let Some(tainted) = execution else {
+            return Ok(ToolCallFlow::Continue);
+        };
+        let call = ConnectorCall {
+            call_id: call.pi_tool_call_id.clone(),
+            connection_id,
+            tool_name: call.tool_name.clone(),
+            args,
+        };
+        self.run_recorded_connector_call(bot_id, turn_id, &call, tainted, approved_rule.as_deref())
             .await
     }
 
     /// Applies the effects of a tool call the state machine let through: saves the write-ahead
     /// record, runs the tool, then saves its result. Nothing runs unless the record was saved.
-    /// `connection_id` is set for an approved connector action.
     async fn run_recorded_tool(
         &self,
         next: TurnSnapshot,
         effects: &[TurnEffect],
-        connection_id: Option<&ConnectionId>,
     ) -> Result<(), ToolRunError> {
         let execution = effects.iter().find_map(|effect| match effect {
             TurnEffect::ExecuteTool {
@@ -291,12 +327,9 @@ impl TurnEngine {
                 call_id,
                 tool_name,
                 args,
-                args_json,
                 tainted,
                 ..
-            } => Some((
-                bot_id, turn_id, call_id, tool_name, args, args_json, *tainted,
-            )),
+            } => Some((bot_id, turn_id, call_id, tool_name, args, *tainted)),
             _ => None,
         });
         let tool = execution.map_or("The tool", |(_, _, _, tool_name, ..)| tool_name.as_str());
@@ -310,44 +343,16 @@ impl TurnEngine {
                     reason: reason.into(),
                 })?;
         }
-        let Some((bot_id, turn_id, call_id, tool_name, args, args_json, tainted)) = execution
-        else {
+        let Some((bot_id, turn_id, call_id, tool_name, args, tainted)) = execution else {
             return Ok(());
         };
 
         // Deterministic SIGKILL crash-injection boundary #1: after WAL intent, BEFORE side effect!
         wait_at_barrier("before_tool_exec").await;
 
-        let executed = match connection_id {
-            None => {
-                self.execute_registered_tool(bot_id, turn_id, call_id, tool_name, args, tainted)
-                    .await
-            }
-            Some(connection_id) => match self
-                .run_connector_action(
-                    bot_id,
-                    turn_id,
-                    connection_id,
-                    tool_name,
-                    args_json,
-                    tainted,
-                    true,
-                )
-                .await
-            {
-                ConnectorOutcome::Finished(executed) => executed,
-                ConnectorOutcome::NeedsApproval(response) => tools::ExecutedToolOutcome {
-                    result: ToolExecutionResult {
-                        text: format!("{}: {}", response.code, response.message),
-                        is_error: true,
-                        details: None,
-                    },
-                    memory_receipt: None,
-                    documents_updated: false,
-                    tainted_output: false,
-                },
-            },
-        };
+        let executed = self
+            .execute_registered_tool(bot_id, turn_id, call_id, tool_name, args, tainted)
+            .await;
 
         // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
         wait_at_barrier("after_tool_exec_before_commit").await;
@@ -526,20 +531,6 @@ impl TurnEngine {
                     }
                 };
 
-            let (tools, mcp_routing) = match self.build_mcp_toolset_for_bot(&bot_id).await {
-                Ok(toolset) => toolset,
-                Err(err) => {
-                    self.finish_failed(
-                        &bot_id,
-                        &turn_id,
-                        started_at,
-                        retry_item_id.as_ref(),
-                        local_failure("model_error", err.to_string()),
-                    )
-                    .await;
-                    return;
-                }
-            };
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
@@ -547,7 +538,6 @@ impl TurnEngine {
                         engine: self.clone(),
                         bot_id: bot_id.clone(),
                         turn_id: turn_id.clone(),
-                        routing: mcp_routing,
                         parked: Arc::clone(&run_parked),
                     }))
                 } else {
@@ -561,7 +551,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools,
+                        tools: self.turn_tools(),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
@@ -679,17 +669,28 @@ impl TurnEngine {
                     .await;
 
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
+                    let stopped_by_user = || *cancel_rx.borrow() && !turn_token.is_cancelled();
+                    let mut parked = false;
                     for call in tool_calls {
+                        if stopped_by_user() {
+                            break;
+                        }
+                        if let Some(reason) = reason_not_to_run(&call, parked) {
+                            // The turn goes on without this record; the model only knows less.
+                            if let Err(error) = self
+                                .answer_model_call(&bot_id, &turn_id, &call, reason, true)
+                                .await
+                            {
+                                tracing::warn!(%error, "A call that did not run was not recorded");
+                            }
+                            continue;
+                        }
                         match self
-                            .handle_tool_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
+                            .run_model_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
                             .await
                         {
                             Ok(ToolCallFlow::Continue) => {}
-                            Ok(ToolCallFlow::Parked) => {
-                                // Parked on human DecisionCard: clear live streaming state & drop lease!
-                                self.release_active_turn_for_park(&bot_id, &turn_id).await;
-                                return;
-                            }
+                            Ok(ToolCallFlow::Parked) => parked = true,
                             Err(err) => {
                                 self.finish_tool_run_error(
                                     &bot_id,
@@ -702,6 +703,17 @@ impl TurnEngine {
                                 return;
                             }
                         }
+                    }
+                    if stopped_by_user() {
+                        let text = self.supervisor.reply_text(&bot_id).unwrap_or(final_reply);
+                        self.finish_aborted(&bot_id, &turn_id, started_at, &text)
+                            .await;
+                        return;
+                    }
+                    if parked {
+                        // Parked on human DecisionCard: clear live streaming state & drop lease!
+                        self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                        return;
                     }
                 }
             }
@@ -820,7 +832,12 @@ impl TurnEngine {
                 }
                 _ => (false, None, messages.clone()),
             },
-            ResolvedBrainTarget::HttpApi { .. } => (false, None, messages.clone()),
+            ResolvedBrainTarget::HttpApi { .. } => {
+                let store = &self.core.turn_store;
+                let calls = store.list_tool_calls_for_turn(bot_id, turn_id).await;
+                let named = name_calls(messages.clone(), &calls.unwrap_or_default());
+                (false, None, named)
+            }
         };
 
         request.mode_delta = mode_delta;
@@ -911,34 +928,10 @@ impl TurnEngine {
         };
 
         let Some(effect) = tool_effect_for_name(&call.name) else {
-            let blocked = ToolExecutionResult {
-                text: format!("Tool '{}' is not allowed on Bot brain path.", call.name),
-                is_error: true,
-                details: None,
-            };
-            let args_json = canonical_json(&call.arguments);
-            let args_hash = compute_tool_args_hash(bot_id, &call.name, &call.arguments);
-            store
-                .record_tool_in_flight(
-                    bot_id,
-                    &call.id,
-                    turn_id,
-                    &call.name,
-                    ToolEffect::Read,
-                    &args_json,
-                    &args_hash,
-                    false,
-                    now_ms,
-                )
-                .await
-                .map_err(|err| not_run(err.into()))?;
-            store
-                .record_tool_committed(
-                    bot_id, &call.id, turn_id, &call.name, &blocked, false, now_ms,
-                )
-                .await
-                .map_err(|err| not_run(err.into()))?;
-            return Ok(ToolCallFlow::Continue);
+            let reason = format!("Tool '{}' is not allowed on Bot brain path.", call.name);
+            return self
+                .answer_model_call(bot_id, turn_id, &call, reason, true)
+                .await;
         };
 
         let snapshot = self.durable_state_for_bot(bot_id).await.map_err(not_run)?;
@@ -984,7 +977,7 @@ impl TurnEngine {
             return Ok(ToolCallFlow::Parked);
         }
 
-        self.run_recorded_tool(next, &effects, None).await?;
+        self.run_recorded_tool(next, &effects).await?;
         Ok(ToolCallFlow::Continue)
     }
 }

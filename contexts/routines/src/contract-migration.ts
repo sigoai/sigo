@@ -165,10 +165,7 @@ export function formatTriggerSummary(trigger: RoutineTrigger | RoutineTriggerInp
               : trigger.operator === "increased"
                 ? "+="
                 : "changed";
-    const sourceLabel =
-      trigger.source.sourceKind === "repository"
-        ? `repo ${trigger.source.metric}`
-        : `${trigger.source.toolName} (${trigger.source.metric})`;
+    const sourceLabel = `repo ${trigger.source.metric}`;
     if (trigger.operator === "changed") {
       return `${sourceLabel} changes`;
     }

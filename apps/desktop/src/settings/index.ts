@@ -11,6 +11,8 @@ export { AddPhonePage } from "./AddPhonePage.tsx";
 export type { AddPhonePageProps } from "./AddPhonePage.tsx";
 export { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
 export type { AddProviderInlinePanelProps } from "./AddProviderInlinePanel.tsx";
+export { ConnectorsSettingsPage } from "./ConnectorsSettingsPage.tsx";
+export type { ConnectorsSettingsPageProps } from "./ConnectorsSettingsPage.tsx";
 export { DeskSettingsNav } from "./DeskSettingsNav.tsx";
 export type { DeskSettingsNavProps } from "./DeskSettingsNav.tsx";
 export { AppearanceSettingsPage } from "./AppearanceSettingsPage.tsx";
