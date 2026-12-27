@@ -544,6 +544,9 @@ mod tests {
             ..request
         }));
         assert_eq!(nameless.phase, AgentPhase::Unknown);
+        // Nothing is typed for an agent of which nothing is known.
+        let silent = agent_status(chat::ChatStatus::default());
+        assert_eq!(silent.phase, AgentPhase::Unknown);
 
         let answer = question_answer(RequestAnswer {
             question: "color".parse().unwrap(),
