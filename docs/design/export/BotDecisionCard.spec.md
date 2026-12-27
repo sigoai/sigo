@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:5f357b52afbc386b`
+- Source hash: `sha256:a757083516b15c85`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -397,6 +397,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{card.what}}”
       - “{{card.time}}”
       - if `{{closes}}`
+        - button aria-label=“Details of this Task” type=“button”
+          - svg
         - button aria-label=“Close” type=“button”
           - svg
     - if `{{card.step}}`
@@ -471,6 +473,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris”
 - “Guardrail”
 - “Failed”
+- “Details of this Task”
 - “Close”
 - “{{card.step}}. Back to question 1”
 - “Show full text”

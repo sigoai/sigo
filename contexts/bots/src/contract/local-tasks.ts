@@ -60,6 +60,11 @@ export interface TaskAttempt {
   readonly endedAt?: number;
   /** Set when the state is `waiting_for_limit`. */
   readonly limitResetsAt?: number;
+  /**
+   * Set while words for the agent wait for its message field: the owner has unsent text there, or Sigo
+   * cannot read it. It goes away by itself.
+   */
+  readonly messageWaits?: "unsent_text" | "field_not_readable";
 }
 
 export interface TaskDeliveryRevision {
