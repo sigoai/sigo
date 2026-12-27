@@ -17,10 +17,10 @@ description: Run Sigo Workspaces in a browser with `pnpm dev:workspace` - a loca
 | Ports | The first free from 5183 (Web) and 8798 (Service) | Any free port                           |
 | Count | One per worktree                                  | Any number, also beside the default one |
 
-Switch to `--isolated` as soon as a result goes into a report. It uses whatever `dist` holds and refuses only when a build is missing, so always build first; Turbo skips what did not change:
+Switch to `--isolated` as soon as a result goes into a report. It refuses a `dist` that was not built from the checkout, so build first; Turbo skips what did not change:
 
 ```sh
-pnpm exec turbo run build --filter=@sigo/web --filter=@sigo/server --filter=@sigo/relay-worker
+VITE_SIGO_TEST_HOOKS=1 pnpm exec turbo run build --filter=@sigo/web --filter=@sigo/server --filter=@sigo/relay-worker
 ```
 
 ## Choose the data

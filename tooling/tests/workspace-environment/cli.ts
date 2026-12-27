@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { repositoryRoot } from "../../dev/src/workspace-sources.ts";
+import { requireCurrentArtifacts } from "../../harness/artifacts.ts";
 import {
   parseWorkspaceArguments,
   WORKSPACE_USAGE,
@@ -68,7 +69,8 @@ function reportServiceUpdate(update: ServiceUpdate) {
   else console.log(`[dev] ${update.file} changed; Service restarted in ${update.milliseconds} ms.`);
 }
 
-function startIsolated(options: WorkspaceArguments) {
+async function startIsolated(options: WorkspaceArguments) {
+  await requireCurrentArtifacts(["web", "workers"]);
   const root = mkdtempSync(join(tmpdir(), "sigo-workspace-"));
   process.once("exit", () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   return startWorkspaceEnvironment({

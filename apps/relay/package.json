@@ -7,7 +7,7 @@
     "./relay": "./src/relay.ts"
   },
   "scripts": {
-    "build": "wrangler deploy --env '' --dry-run --outdir dist",
+    "build": "rm -f .turbo/build-hash && wrangler deploy --env '' --dry-run --outdir dist && mkdir -p .turbo && printf %s \"$TURBO_HASH\" > .turbo/build-hash",
     "types:check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run"
   },

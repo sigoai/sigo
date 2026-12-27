@@ -2,9 +2,11 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
+    // The stamp says which sources `dist` was built from (tooling/harness/artifacts.ts). It stays out of what ships.
     "build": {
       "dependsOn": ["^build", "@sigo/terminal-engine#build:wasm"],
-      "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"]
+      "inputs": ["$TURBO_EXTENDS$", "!test/**", ".env", ".env.*"],
+      "outputs": ["$TURBO_EXTENDS$", ".turbo/build-hash"]
     },
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "@sigo/terminal-engine#build:wasm"]

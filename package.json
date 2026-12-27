@@ -75,7 +75,7 @@
     "start": "cargo run --locked -p sigo --",
     "db:check": "pnpm --filter @sigo/server db:check",
     "build:wasm": "turbo run build:wasm",
-    "build:cli": "cargo build --release --locked -p sigo",
+    "build:cli": "node tooling/harness/build-cli.ts",
     "build:e2e": "pnpm build:test && pnpm build:cli"
   },
   "devDependencies": {

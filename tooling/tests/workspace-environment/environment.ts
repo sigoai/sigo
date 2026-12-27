@@ -7,6 +7,7 @@ import { startService, type TestService } from "../../../apps/server/test/servic
 import { ensureProtoGenerated } from "../../dev/src/host-daemon-supervisor.ts";
 import { startViteDev } from "../../dev/src/vite-dev.ts";
 import { repositoryRoot } from "../../dev/src/workspace-sources.ts";
+import { BUILD_COMMAND } from "../../harness/artifacts.ts";
 import { startAccountWebHost } from "../account-fixture.ts";
 import { freePort, startGitHubFront } from "../github-front.ts";
 import {
@@ -20,9 +21,6 @@ import { WorkerBundles } from "./worker-bundles.ts";
 // Everything that Workspaces, Tasks, Projects, Documents, and Explainers need: a local Service, a GitHub sign-in that
 // always approves, and the Web app. No Desktop, Host daemon, core, or Rust build. Signals, locks, and output belong to
 // the caller (`cli.ts`).
-
-const BUILD_COMMAND =
-  "pnpm exec turbo run build --filter=@sigo/web --filter=@sigo/server --filter=@sigo/relay-worker";
 
 /** An edit to Worker sources or migrations and what became of it. */
 export type ServiceUpdate =

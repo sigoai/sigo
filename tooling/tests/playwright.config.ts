@@ -59,6 +59,7 @@ export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.ts",
   testIgnore: "gallery.spec.ts",
+  globalSetup: "./global-setup.ts",
   // Run all tests with reduced motion: suppress CSS and motion animations so assertions do not wait on animations (ADR-0010).
   use: {
     reducedMotion: "reduce",
