@@ -21,6 +21,7 @@ import { patternEntries } from "./entries/patterns.tsx";
 import { reviewCardEntries } from "./entries/review-card.tsx";
 import { statusPickerEntries } from "./entries/status-picker.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
+import { taskActivityEntries } from "./entries/task-activity.tsx";
 import { taskListViewEntries } from "./entries/task-list-views.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
 import type { GalleryEntry } from "./entry.ts";
@@ -49,6 +50,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...agentRequestEntries,
   ...statusPickerEntries,
   ...subTaskEntries,
+  ...taskActivityEntries,
   ...taskListViewEntries,
   ...workspaceShareEntries,
 };

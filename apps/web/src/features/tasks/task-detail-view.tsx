@@ -64,7 +64,6 @@ export function TaskDetailView({
     workspace,
     serviceOrigin,
     session,
-    sessionSeq,
     members,
     currentAccountId,
     getAuthToken,
@@ -73,7 +72,6 @@ export function TaskDetailView({
     queueNewTaskCollabSync,
     canMutate,
     workspaceKey,
-    isOffline,
     toastNotice,
     newTaskOpen,
     openNewTask,
@@ -328,6 +326,7 @@ export function TaskDetailView({
 
         <section
           aria-label="Task"
+          data-slot="task-detail-scroll"
           className="flex min-w-0 flex-1 justify-center overflow-y-auto px-10 pt-2 pb-16"
         >
           <div className="flex w-full max-w-170 flex-none flex-col gap-5">
@@ -397,17 +396,11 @@ export function TaskDetailView({
               getToken={getAuthToken}
             />
 
-            {/* Activity system timeline */}
             <TaskActivityTimeline
-              serviceOrigin={serviceOrigin}
-              workspaceId={workspace.id}
-              taskId={task.id}
-              taskUpdatedAt={task.updatedAt}
-              session={session}
-              sessionSeq={sessionSeq}
+              key={`activity:${task.id}`}
+              task={task}
+              subTaskIds={(childrenByParent.get(task.id) ?? []).map(({ id }) => id).join(" ")}
               statuses={statuses}
-              members={members}
-              isOffline={isOffline}
               now={now}
               eventsOverride={eventsOverride}
             />

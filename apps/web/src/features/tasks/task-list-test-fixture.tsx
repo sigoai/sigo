@@ -1,10 +1,14 @@
 import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
+  POST_TASK_COMMENT_MUTATION,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
+  TASK_COMMENTS_COLLECTION,
+  TASK_COMMENT_THREADS_COLLECTION,
   TASK_LABELS_COLLECTION,
   TASK_VIEWS_COLLECTION,
+  type TaskComment,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
@@ -26,7 +30,7 @@ import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
 
 export const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
 
-const WORKSPACE: Workspace = {
+export const WORKSPACE: Workspace = {
   id: "ws-pay",
   name: "Payments",
   key: "PAY",
@@ -40,7 +44,7 @@ const WORKSPACE: Workspace = {
   updatedAt: NOW - 86_400_000,
 };
 
-const MEMBERS: readonly WorkspaceMember[] = [
+export const MEMBERS: readonly WorkspaceMember[] = [
   {
     accountId: "acc-zio",
     name: "Zio",
@@ -134,8 +138,26 @@ export function makeTask(
   };
 }
 
+/** A comment by Mei that opens a thread. Give it a `threadId` to make it a reply. */
+export function makeComment(
+  overrides: Partial<TaskComment> & { readonly id: string; readonly body: string },
+): TaskComment {
+  return {
+    threadId: overrides.id,
+    authorId: "acc-mei",
+    authorName: "Mei",
+    via: null,
+    createdAt: NOW - 3_600_000,
+    editedAt: null,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
 export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
+  /** Said about the first Task. */
+  readonly comments?: readonly TaskComment[];
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
@@ -165,6 +187,10 @@ export async function createSeededSession(options: {
           [TASKS_COLLECTION]: options.tasks,
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
+          [TASK_COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
+            .filter(({ id, threadId }) => id === threadId)
+            .map(({ id }) => ({ id, taskId: options.tasks[0]?.id, resolution: null })),
+          [TASK_COMMENTS_COLLECTION]: options.comments ?? [],
         },
       }),
       saveSnapshot: async () => undefined,
@@ -173,8 +199,8 @@ export async function createSeededSession(options: {
     },
     outbox: {
       enqueue: async (input) => {
-        // A View change stays pending, which keeps showing it as the person made it.
-        if (input.type.startsWith("taskViews.")) return new Promise(() => undefined);
+        // A View change or a comment stays pending, which keeps showing it as the person made it.
+        if (input.type.startsWith("taskViews.") || input.type === POST_TASK_COMMENT_MUTATION) return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"
             ? (input.payload as Record<string, unknown>)

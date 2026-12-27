@@ -1,0 +1,200 @@
+import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import {
+  DEFAULT_TASK_STATUSES,
+  type TaskComment,
+  type TaskEvent,
+  type TaskRow,
+} from "@sigo/tasks/contract";
+import { useEffect, useRef, type ReactNode } from "react";
+
+import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
+import type { GalleryGroup } from "../entry.ts";
+import { GalleryState } from "../gallery-frame.tsx";
+
+// The Activity of a Task (TaskActivity board, decision 0215), at the 680px of the board and with its words.
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const NOW = Date.UTC(2027, 0, 25, 12);
+const ME = "zio-314";
+const ROSTER = new Map(["Mei", "Leen", ME].map((name) => [name, name]));
+
+function noop() {}
+
+const TASK: TaskRow = {
+  id: "41",
+  number: 41,
+  identifier: "PAY-41",
+  title: "Fix Safari pay click",
+  statusId: "status_in_review",
+  priority: "high",
+  ownerId: ME,
+  dueDate: null,
+  descriptionMarkdown: "",
+  descriptionSource: "client",
+  projectId: null,
+  parentTaskId: null,
+  subTaskOrderKey: null,
+  manualOrderKey: "aV",
+  labelIds: [],
+  createdBy: "Mei",
+  createdAt: NOW - 37 * DAY,
+  updatedAt: NOW,
+  deletedAt: null,
+  deletedBy: null,
+};
+
+const CREATED: TaskEvent = {
+  id: "created",
+  taskId: TASK.id,
+  kind: "created",
+  actorAccountId: "Mei",
+  actorName: "Mei",
+  fromValue: null,
+  toValue: null,
+  note: null,
+  createdAt: TASK.createdAt,
+};
+
+function said(author: string, body: string, ago: number, via: string | null = null): TaskComment {
+  return {
+    id: `${author}-${ago}`,
+    threadId: "",
+    body,
+    authorId: author,
+    authorName: author,
+    via,
+    createdAt: NOW - ago,
+    editedAt: null,
+    deletedAt: null,
+  };
+}
+
+function thread(first: TaskComment, ...replies: TaskComment[]): TaskDiscussionThread {
+  const comments = [first, ...replies].map((comment) => ({ ...comment, threadId: first.id }));
+  return { id: first.id, taskId: TASK.id, resolution: null, comments, unsentIds: [] };
+}
+
+const MINE = said(
+  ME,
+  "Good. I will ship it with the refund flow in [PAY-39](sigo://task/39).",
+  12 * MINUTE,
+);
+const TALK = [
+  thread(
+    said("Mei", "Only Safari 17 is affected. Keep Chrome and Firefox unchanged.", 2 * DAY),
+    said("Leen", "Confirmed on 17.2 as well. 17.1 is fine.", DAY),
+  ),
+  thread(
+    said(
+      "Leen",
+      "The WebKit trace shows why: the click is lost while the address form closes. `pointerup` arrives every time.",
+      40 * MINUTE,
+      "Codex",
+    ),
+    MINE,
+  ),
+];
+const WAITING = TALK.map((item) =>
+  item.comments.some(({ id }) => id === MINE.id) ? { ...item, unsentIds: [MINE.id] } : item,
+);
+
+function Activity({
+  threads = TALK,
+  offline = false,
+}: {
+  readonly threads?: readonly TaskDiscussionThread[];
+  readonly offline?: boolean;
+}) {
+  return (
+    <div className="w-170">
+      <TaskActivityView
+        task={TASK}
+        history={{ events: [CREATED], retry: noop }}
+        threads={threads}
+        statuses={DEFAULT_TASK_STATUSES}
+        reader={{ accountId: ME, roster: ROSTER, isOffline: offline, canPost: true, now: NOW }}
+        loading={false}
+        onPost={noop}
+      />
+    </div>
+  );
+}
+
+/** A field gets its focus and its text the way a person gives them. */
+function Written({
+  text,
+  reply = false,
+  children,
+}: {
+  readonly text: string;
+  readonly reply?: boolean;
+  readonly children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const deadline = performance.now() + 5_000;
+    function write() {
+      const place = box.current;
+      const field = place?.querySelector<HTMLElement>("[role=textbox]");
+      const ready = field && (!reply || (field.closest("li") && field.contains(document.activeElement)));
+      if (!ready) {
+        if (performance.now() < deadline) frame = requestAnimationFrame(write);
+        return;
+      }
+      field.focus();
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    }
+    if (reply) box.current?.querySelector<HTMLButtonElement>("li button")?.click();
+    frame = requestAnimationFrame(write);
+    return () => cancelAnimationFrame(frame);
+  }, [text, reply]);
+  return <div ref={box}>{children}</div>;
+}
+
+export const taskActivityEntries = {
+  "task-activity": {
+    covers: [],
+    render: () => (
+      <>
+        <GalleryState title="A discussion" code="state=open">
+          <Activity />
+        </GalleryState>
+        <GalleryState title="Nothing was said" code="state=empty">
+          <Activity threads={[]} />
+        </GalleryState>
+        <GalleryState title="A reply that waits for the connection" code="state=offline">
+          <Activity threads={WAITING} offline />
+        </GalleryState>
+      </>
+    ),
+  },
+  "task-activity-writing": {
+    covers: [],
+    render: () => (
+      <GalleryState title="A comment being written" code="state=writing">
+        <Written
+          text={
+            "VoiceOver reads the label but not the price yet. Two things to check:\n\n- iPhone, with the address form open\n- iPad, with a keyboard"
+          }
+        >
+          <Activity />
+        </Written>
+      </GalleryState>
+    ),
+  },
+  "task-activity-replying": {
+    covers: [],
+    render: () => (
+      <GalleryState title="A reply being written" code="state=replying">
+        <Written reply text="I can test it on an iPad this afternoon.">
+          <Activity />
+        </Written>
+      </GalleryState>
+    ),
+  },
+} satisfies GalleryGroup;

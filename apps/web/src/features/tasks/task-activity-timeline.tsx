@@ -1,169 +1,63 @@
-import { listTaskEvents } from "@sigo/tasks/client";
-import {
-  collapseTaskTimeline,
-  mergeTaskLabelActivity,
-  type TaskEvent,
-  type TaskStatusRow,
-} from "@sigo/tasks/contract";
-import type { WorkspaceMember } from "@sigo/workspaces/contract";
-import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronsUpDown } from "lucide-react";
-import { useState } from "react";
+import { postTaskCommentOptimistically } from "@sigo/tasks/client";
+import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import { useTaskDiscussion } from "@sigo/tasks/headless";
 
-import { ActivityEventRow } from "./task-activity-event-row.tsx";
+import { taskActivityRoster } from "./task-activity-people.tsx";
+import { TaskActivityView } from "./task-activity-view.tsx";
+import { useTaskActivityEvents } from "./use-task-activity-events.ts";
+import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
-// Task Activity system timeline matching DeskTaskDetail (Decision 0066, 0072, 0124; SIGO-654):
-// fetches & caches on demand via `listTaskEvents`, renders all system event kinds including
-// `owner_cleared` and `marked accepted without review`, collapses runs of > 3 consecutive
-// system lines into "Show N earlier events", and labels departed members `Former member`.
+// The Activity of a Task (TaskActivity board; decisions 0072 and 0215, ADR-0112): what happened and what
+// was said, oldest first. Comments are in the replica, so they are there in the first frame. System
+// events come from the Service a moment later and never move a comment that is being read.
 
 export interface TaskActivityTimelineProps {
-  readonly serviceOrigin: string;
-  readonly workspaceId: string;
-  readonly taskId: string;
-  readonly taskUpdatedAt: number;
-  readonly session: WorkspaceSyncSession;
-  readonly sessionSeq: number;
+  readonly task: TaskRow;
+  /** Ids of its direct sub-tasks: adding one is an event of this Task. */
+  readonly subTaskIds: string;
   readonly statuses: readonly TaskStatusRow[];
-  readonly members: readonly WorkspaceMember[];
-  readonly isOffline: boolean;
   readonly now: number;
   /** Optional static events for tests and Gallery fixtures. */
   readonly eventsOverride?: readonly TaskEvent[] | undefined;
 }
 
+/** Give it the Task as `key`: what is being written belongs to one Task. */
 export function TaskActivityTimeline({
-  serviceOrigin,
-  workspaceId,
-  taskId,
-  taskUpdatedAt,
-  session,
-  sessionSeq,
+  task,
+  subTaskIds,
   statuses,
-  members,
-  isOffline,
   now,
   eventsOverride,
 }: TaskActivityTimelineProps) {
-  const [expandedFoldKeys, setExpandedFoldKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const { session, members, currentAccountId, isOffline, syncStatus } = useWorkspaceTasksSession();
+  const threads = useTaskDiscussion(session, task.id);
+  const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
+  const roster = taskActivityRoster(members);
+  // Guests write here too, so this is not `canMutate`.
+  const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
 
-  const eventsQuery = useQuery({
-    queryKey: [
-      "service",
-      serviceOrigin,
-      "workspaces",
-      workspaceId,
-      "tasks",
-      taskId,
-      "events",
-      taskUpdatedAt,
-      sessionSeq,
-    ],
-    queryFn: () => listTaskEvents(session, taskId),
-    enabled: eventsOverride === undefined && !isOffline,
-    placeholderData: (previous) => previous,
-    retry: false,
-  });
-
-  const events = eventsOverride ?? eventsQuery.data ?? [];
-  const statusNames = new Map<string, string>();
-  for (const status of statuses) {
-    statusNames.set(status.id, status.name);
-  }
-  const memberNames = new Map<string, string>();
-  const activeMemberIds = new Set<string>();
-  for (const member of members) {
-    memberNames.set(member.accountId, member.name);
-    activeMemberIds.add(member.accountId);
-  }
-  const hasRoster = members.length > 0;
-
-  const collapsed = collapseTaskTimeline(mergeTaskLabelActivity(events), {
-    isCollapsible: (event) => event.via === undefined && event.kind !== "labels_changed",
-  });
-
-  function expandFold(foldKey: string) {
-    setExpandedFoldKeys((previous) => {
-      const next = new Set(previous);
-      next.add(foldKey);
-      return next;
+  function post(body: string, threadId?: string) {
+    if (currentAccountId === null) return;
+    const { confirmed } = postTaskCommentOptimistically(session, {
+      taskId: task.id,
+      threadId,
+      body,
+      authorId: currentAccountId,
+      authorName: roster.get(currentAccountId) ?? null,
     });
+    // A refusal is reported through `onMutationRejected`.
+    void confirmed.catch(() => undefined);
   }
 
   return (
-    <section
-      aria-label="Activity"
-      data-slot="task-activity"
-      className="flex flex-col gap-3 border-t border-line-hair pt-3.5"
-    >
-      <div className="flex items-center gap-2.5">
-        <h2 className="m-0 text-body-lg font-semibold text-fg">Activity</h2>
-      </div>
-
-      {events.length === 0 && isOffline ? (
-        <p className="m-0 text-body text-fg-subtle">Activity will load once you are back online.</p>
-      ) : events.length === 0 && eventsQuery.isError ? (
-        <div className="flex items-center gap-2 text-body text-fg-subtle">
-          <span>Could not load activity.</span>
-          <button
-            type="button"
-            onClick={() => void eventsQuery.refetch()}
-            className="cursor-pointer rounded-capsule border-0 bg-fill-regular px-2.5 py-0.5 text-label font-medium text-fg hover:bg-fill-hover"
-          >
-            Retry
-          </button>
-        </div>
-      ) : (
-        <ol className="m-0 flex list-none flex-col gap-3 p-0">
-          {collapsed.map((item) => {
-            if (item.kind === "event") {
-              return (
-                <ActivityEventRow
-                  key={item.event.id}
-                  event={item.event}
-                  statusNames={statusNames}
-                  memberNames={memberNames}
-                  activeMemberIds={activeMemberIds}
-                  hasRoster={hasRoster}
-                  now={now}
-                />
-              );
-            }
-            const foldKey = item.events.map((ev) => ev.id).join(",");
-            if (expandedFoldKeys.has(foldKey)) {
-              return item.events.map((ev) => (
-                <ActivityEventRow
-                  key={ev.id}
-                  event={ev}
-                  statusNames={statusNames}
-                  memberNames={memberNames}
-                  activeMemberIds={activeMemberIds}
-                  hasRoster={hasRoster}
-                  now={now}
-                />
-              ));
-            }
-            return (
-              <li key={foldKey} data-slot="task-activity-collapsed" className="flex items-center">
-                <button
-                  type="button"
-                  onClick={() => expandFold(foldKey)}
-                  className="inline-flex cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-0 py-0.5 text-left text-body leading-5 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="grid size-5 flex-none place-items-center text-fg-subtle"
-                  >
-                    <ChevronsUpDown className="size-3" strokeWidth={1.6} />
-                  </span>
-                  <span className="font-medium text-fg-muted">{item.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </section>
+    <TaskActivityView
+      task={task}
+      history={history}
+      threads={threads}
+      statuses={statuses}
+      reader={{ accountId: currentAccountId, roster, isOffline, canPost, now }}
+      loading={threads.length === 0 && syncStatus === "connecting" && !isOffline}
+      onPost={post}
+    />
   );
 }

@@ -3,12 +3,14 @@ import {
   type UseWorkspaceSyncCollectionResult,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 import {
+  createTaskDiscussion,
   taskStatusesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
+  type TaskDiscussionThread,
 } from "../client.ts";
 import {
   DEFAULT_TASK_STATUSES,
@@ -77,6 +79,18 @@ export function useWorkspaceTaskStatuses(
     items: result.items.length > 0 ? result.items : DEFAULT_TASK_STATUSES,
     isReady: result.isReady,
   };
+}
+
+/**
+ * The comment threads of one Task, oldest first. Comments of other Tasks do not change the result, and
+ * a thread that did not change stays the same object.
+ */
+export function useTaskDiscussion(
+  session: WorkspaceSyncSession,
+  taskId: string,
+): readonly TaskDiscussionThread[] {
+  const discussion = useMemo(() => createTaskDiscussion(session, taskId), [session, taskId]);
+  return useSyncExternalStore(discussion.subscribe, discussion.getState, discussion.getState);
 }
 
 /** Live-updating saved Views this account may see, shared ones first, each in their set order. */

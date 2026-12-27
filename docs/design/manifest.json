@@ -7352,7 +7352,21 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "state": "comments|comment-writing",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments-unread|comment-arrived|deleted-comment",
         "platform": "desktop",
         "width": "wide"
       },
@@ -7365,7 +7379,21 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "state": "comments|comment-writing",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-comments.spec.ts#shows and writes the discussion of a Task as the boards draw it",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments-unread|comment-arrived|deleted-comment",
         "platform": "web",
         "width": "wide"
       },
@@ -9638,7 +9666,43 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+        "state": "open|empty|offline"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity",
+      "status": "partial"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "writing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-writing",
+      "status": "partial"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "replying"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-replying",
+      "status": "partial"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
       },
       "platform": "desktop",
       "target": {
@@ -9649,7 +9713,43 @@
     {
       "board": "TaskActivity",
       "state": {
-        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+        "state": "open|empty|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity",
+      "status": "partial"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "writing"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-writing",
+      "status": "partial"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "replying"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-view.tsx#TaskActivityView"
+      },
+      "fixture": "gallery:task-activity-replying",
+      "status": "partial"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "mentioning|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
       },
       "platform": "web",
       "target": {

@@ -10,6 +10,15 @@ export {
   taskViewsCollectionDescriptor,
 } from "./client/task-collections.ts";
 export {
+  postTaskCommentOptimistically,
+  type PostTaskCommentOptimisticallyInput,
+} from "./client/task-comment-mutations.ts";
+export {
+  createTaskDiscussion,
+  type TaskDiscussion,
+  type TaskDiscussionThread,
+} from "./client/task-discussion.ts";
+export {
   createTaskViewOptimistically,
   deleteTaskViewOptimistically,
   restoreTaskViewOptimistically,

@@ -57,6 +57,16 @@ function whenIdle(): Promise<void> {
   });
 }
 
+/**
+ * Lets the page draw and answer between two parts of the work. A browser calls back about 20 times a
+ * second when it is idle, so waiting for that would make 100 parts last for seconds.
+ */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 /** Loads the collections that the first view did not wait for, while the session already syncs. */
 async function hydrateDeferred(
   runtime: SyncSessionRuntime,
@@ -70,7 +80,7 @@ async function hydrateDeferred(
   try {
     await whenIdle();
     for await (const { collection, items } of storage.read()) {
-      await whenIdle();
+      await nextTask();
       if (runtime.closed || runtime.revoked) return;
       const problem = reloads.get(collection)?.add(items);
       invalid ??= problem;

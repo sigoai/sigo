@@ -197,7 +197,8 @@ function ActiveWorkspaceTasksSyncProvider({
       browserOnline);
 
   const memberSelf = members.find((member) => member.you);
-  const currentAccountId = explicitAccountId ?? memberSelf?.accountId ?? null;
+  // Offline the members are not known, but the account is.
+  const currentAccountId = explicitAccountId ?? memberSelf?.accountId ?? accountId ?? null;
 
   const {
     createTask,

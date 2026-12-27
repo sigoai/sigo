@@ -72,6 +72,7 @@ export function createTypedFacade<T extends Record<string, unknown>>(
       return readTypedItem(value);
     },
     has: (id) => state.effectiveRows.has(id),
+    isConfirmed: (id) => state.syncedRows.has(id),
     list: readValidatedList,
     getState: readValidatedList,
     getInitialState: readValidatedList,
