@@ -48,11 +48,17 @@ export class WorkerBundles {
     });
   }
 
-  async #bundle(worker: (typeof WORKERS)[number]) {
+  /** Builds the API Worker that can write thousands of Tasks at once (`bulkTasksHost` of `startService`). */
+  async buildBulkTasks(): Promise<void> {
+    await this.#bundle("server", "test-bulk-tasks", "test/workers/bulk-tasks-host.ts");
+  }
+
+  async #bundle(worker: (typeof WORKERS)[number], directory = "", ...entry: string[]) {
     const cwd = join(this.#root, "apps", worker);
+    const out = join(this.#out, worker, directory);
     await run(
       join(cwd, "node_modules/.bin/wrangler"),
-      ["deploy", "--env", "", "--dry-run", "--outdir", join(this.#out, worker)],
+      ["deploy", "--env", "", "--dry-run", "--outdir", out, ...entry],
       {
         cwd,
         env: {

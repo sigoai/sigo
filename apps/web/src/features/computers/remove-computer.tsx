@@ -140,7 +140,7 @@ export function RemoveComputerDialog({ removal }: { removal: ComputerRemoval }) 
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
-          <p role="alert" className="m-0 flex gap-2 text-body-sm text-danger">
+          <p role="alert" className="m-0 flex gap-2 text-label leading-4.5 text-danger">
             {ERROR_ICON}
             <span>{errorText(error, target.name)}</span>
           </p>

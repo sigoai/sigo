@@ -24,10 +24,9 @@ const VARIANT_CLASS = {
 } satisfies Record<Exclude<ButtonVariant, "accent"> | "float", string>;
 
 const SIZE_CLASS = {
-  small: "h-6.5 gap-1 px-2.5 py-1 text-label leading-[18px] [&_svg:not([class*='size-'])]:size-4",
-  regular:
-    "h-8.5 gap-1 px-3.5 py-1.5 text-label leading-[18px] [&_svg:not([class*='size-'])]:size-4",
-  large: "h-10 gap-2 px-4.5 text-body leading-[22px] [&_svg:not([class*='size-'])]:size-5",
+  small: "h-6.5 gap-1 px-2.5 py-1 text-label leading-4.5 [&_svg:not([class*='size-'])]:size-4",
+  regular: "h-8.5 gap-1 px-3.5 py-1.5 text-label leading-4.5 [&_svg:not([class*='size-'])]:size-4",
+  large: "h-10 gap-2 px-4.5 text-body leading-5.5 [&_svg:not([class*='size-'])]:size-5",
 } satisfies Record<ButtonSize, string>;
 
 const ICON_ONLY_CLASS = {

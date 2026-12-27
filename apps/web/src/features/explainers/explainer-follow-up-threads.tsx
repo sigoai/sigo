@@ -49,9 +49,9 @@ export function FollowUpThreads({
 }) {
   return (
     <>
-      <p className="my-2 text-body-sm text-fg-muted">Only you can see these.</p>
+      <p className="my-2 text-label leading-4.5 text-fg-muted">Only you can see these.</p>
       {failed && (
-        <p role="status" className="text-body-sm text-fg-muted">
+        <p role="status" className="text-label leading-4.5 text-fg-muted">
           {errorMessage || "Couldn't load or update follow-ups. Try again."}
         </p>
       )}
@@ -138,7 +138,7 @@ function FollowUpThreadCard({
       aria-label={`Thread on ${item.anchor.quote}`}
     >
       {item.kind === "code-check" ? (
-        <div className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+        <div className="flex items-center gap-1.5 text-label text-fg-muted">
           <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />
           <span>Code check · v{item.version}</span>
           {item.checkedAt !== undefined && (
@@ -148,7 +148,7 @@ function FollowUpThreadCard({
           )}
         </div>
       ) : (
-        <blockquote className="m-0 flex items-start gap-1.5 text-body-sm wrap-anywhere text-fg-muted">
+        <blockquote className="m-0 flex items-start gap-1.5 text-label leading-4.5 wrap-anywhere text-fg-muted">
           <Quote aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
           <span>
             {lost ? (
@@ -163,7 +163,7 @@ function FollowUpThreadCard({
         </blockquote>
       )}
       {item.commentQuotes && item.commentQuotes.length > 0 && (
-        <div className="grid gap-1 rounded-inner bg-surface-card p-2 text-body-sm text-fg-muted">
+        <div className="grid gap-1 rounded-inner bg-surface-card p-2 text-label text-fg-muted">
           {item.commentQuotes.map((quote) => (
             <div key={quote.threadId} className="wrap-anywhere">
               <span className="font-medium text-fg">{quote.authorName}:</span>{" "}
@@ -190,7 +190,7 @@ function FollowUpThreadCard({
       <p className="m-0 text-body font-medium">You</p>
       <p className="m-0 text-body wrap-anywhere whitespace-pre-wrap">{item.question}</p>
       {item.status === "waiting" ? (
-        <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-fg-muted">
+        <div className="flex flex-wrap items-center gap-1.5 text-label text-fg-muted">
           <Clock className="size-3.5" aria-hidden="true" />
           <span>
             Waiting for {computerName}
@@ -237,7 +237,7 @@ function FollowUpThreadCard({
               return posted ? (
                 <span
                   key={quote.threadId}
-                  className="inline-flex items-center gap-1 text-body-sm text-fg-muted"
+                  className="inline-flex items-center gap-1 text-label text-fg-muted"
                 >
                   <Check aria-hidden="true" className="size-3.5" />
                   Posted to {quote.authorName}&apos;s comment

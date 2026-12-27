@@ -37,7 +37,7 @@
       <div role="menu" aria-label="{{c.menuLabel}}" aria-hidden="{{c.picker}}" style="{{c.menuStyle}}">
         <sc-for list="{{c.items}}" as="m" hint-placeholder-count="4">
           <sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
-          <sc-if value="{{m.head}}" hint-placeholder-val="{{ false }}"><div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{m.head}}</div></sc-if>
+          <sc-if value="{{m.head}}" hint-placeholder-val="{{ false }}"><div style="padding: 6px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{m.head}}</div></sc-if>
           <sc-if value="{{m.label}}" hint-placeholder-val="{{ true }}">
             <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-disabled="{{m.off}}" style="{{m.style}}">
               <!-- A native menu has its tick before the icon, and then every row of the menu starts after it -->
@@ -57,7 +57,7 @@
         <!-- Drawn by Sigo, anchored to the row (decision 0156): a native menu cannot show the marks side by side. A click changes the row at once and leaves the popover open -->
         <div role="dialog" aria-label="Icon of sigo" style="position: absolute; z-index: 2; left: 40px; top: 90px; box-sizing: border-box; width: 248px; padding: 10px 12px 12px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
           <sc-for list="{{picker}}" as="g" hint-placeholder-count="2">
-            <div style="padding: 2px 0 4px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{g.label}}</div>
+            <div style="padding: 2px 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{g.label}}</div>
             <div role="radiogroup" aria-label="{{g.label}}" style="display: flex; margin-bottom: {{g.below}}">
               <sc-for list="{{g.options}}" as="p" hint-placeholder-count="4"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="{{p.dots}}" style="fill: {{p.color}}"></path></svg></button></sc-for>
             </div>

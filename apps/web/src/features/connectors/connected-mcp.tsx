@@ -150,7 +150,7 @@ export function ConnectedMcpServers({
             aria-label="Remote MCP server URL"
             placeholder="https://mcp.example.com"
             data-slot="mcp-url-input"
-            className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 font-mono text-caption text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 font-mono text-label text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
           />
           <input
             type="password"
@@ -159,7 +159,7 @@ export function ConnectedMcpServers({
             aria-label="Remote MCP bearer token (optional)"
             placeholder="Optional Bearer token"
             data-slot="mcp-token-input"
-            className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-caption text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-label text-fg ring-1 ring-line-well outline-none ring-inset focus-visible:ring-2 focus-visible:ring-line-focus"
           />
           <div className="flex justify-end gap-1.5">
             <Button
@@ -185,9 +185,9 @@ export function ConnectedMcpServers({
                 value={mcpNameDraft}
                 onChange={(event) => setMcpNameDraft(event.target.value)}
                 aria-label="MCP server name"
-                className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-body-sm font-medium text-fg ring-1 ring-line-hair"
+                className="h-7.5 rounded-row border-0 bg-fill-faint px-2.5 text-label font-medium text-fg ring-1 ring-line-hair"
               />
-              <span className="text-caption text-fg-subtle">
+              <span className="text-label text-fg-subtle">
                 {mcpPreview.tools.length} tools discovered (treated as untrusted content):
               </span>
               <McpManifestReview
@@ -255,7 +255,7 @@ export function ConnectedMcpServers({
                   data-slot="mcp-drift-banner"
                   className="flex flex-col gap-1.5 rounded-inner bg-status-attention-dim p-2 ring-1 ring-status-attention-ring"
                 >
-                  <div className="flex items-center gap-1.5 text-caption font-semibold text-status-attention">
+                  <div className="flex items-center gap-1.5 text-label font-semibold text-status-attention">
                     <AlertTriangle aria-hidden="true" className="size-3.5 flex-none" />
                     <span>
                       Schema drift detected ({row.driftedCount} tool
@@ -264,7 +264,7 @@ export function ConnectedMcpServers({
                   </div>
                   {liveManifestHash === undefined ? (
                     <>
-                      <span className="text-caption text-fg-muted">
+                      <span className="text-label text-fg-muted">
                         Check the server again to see what changed.
                       </span>
                       <Button

@@ -29,7 +29,7 @@ export function ViewSwitch<View extends string>({
               aria-selected={selected}
               onClick={() => onView(value)}
               className={cn(
-                "relative h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2.5 text-caption leading-5.5 transition-colors focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+                "relative h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2.5 text-label leading-5.5 transition-colors focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
                 selected ? "font-semibold text-fg" : "text-fg-muted hover:text-fg",
               )}
             >

@@ -1,0 +1,75 @@
+---
+status: accepted
+---
+
+# Task Comments Are Threads in the Workspace Replica, and Updates Belong to One Person
+
+Date: 2026-12-27. The owner left the decisions to the principles of [ADR-0091](./0091-engineering-principles.md), under the brief "ultimate user experience, no historical burden, no technical debt, large changes are fine, sound architecture, no over-engineering". Builds on [ADR-0059](./0059-local-first-workspace-sync.md), [ADR-0069](./0069-documents-architecture.md) and [ADR-0090](./0090-versioned-workspace-sync-contract.md). What people see is in [Design Decision 0215](../design/decisions/0215-task-comments.md).
+
+Task comments exist in half. `WorkspaceStore` keeps a flat `task_comments` table, the `sigo` CLI writes to it, and every snapshot carries it, but no app reads it: a comment written from a terminal cannot be seen in Web or Desktop. There is no reply, edit, delete or resolve. The glossary lets a Guest comment, while the store refuses every mutation from a Guest. Nobody is told that someone wrote to them.
+
+## Decision
+
+### A thread is an entity (P2)
+
+- `TaskCommentThread` owns `taskId` and its resolution. `TaskComment` belongs to one thread. The first comment of a thread opens it; the others are replies. There is one level, so a reply to a reply and a half-resolved thread cannot be stored.
+- The resolution is one value: open, or resolved by a person at a time, optionally with one comment of the same thread as its conclusion.
+- A comment keeps its author's Account id and name at the time of writing, so a `Former member` stays readable, and an optional `via`, the coding agent that wrote it for that person.
+- Posting is one mutation with two shapes: start a thread on a Task, or reply to a thread. A reply reopens a resolved thread in the same transaction.
+- The existing comments become threads of one comment each. `tasks.comment` is removed.
+
+### Comments are part of the replica (P1)
+
+- Threads, comments and reactions are synced collections with client-generated ids and optimistic writes through the existing outbox. Opening a Task never waits for its comments, and writing works offline.
+- They are streamed after the Tasks in a snapshot, and the Task list is ready before they arrive.
+- The body is Markdown, at most 65,536 characters. It is not a Yjs document: a comment has one author, and the last save wins.
+- A write that is refused for good gives its text back to the draft it came from. It is never dropped with the optimistic row, and there is no state for a failed comment.
+
+### Deleting hides at once and forgets later
+
+- A delete stamps the comment and sends no body. A deleted comment stays as a placeholder only while its thread has other live comments; otherwise the thread leaves every replica.
+- The person who deleted it may restore it. The store keeps the body for the 30 days a deleted Task has, then removes it.
+- The body is also removed from the retained change log and the recorded mutation results when the comment is deleted, so a client that catches up never receives it.
+- A reply that was written offline to a thread deleted meanwhile brings the thread back with its placeholder. Nobody loses text to someone else's delete.
+
+### Each mutation names the lowest role that may send it (P2, P5)
+
+- `WorkspaceContentModule.mutations` declares a role for each mutation, `member` when it says nothing. The kernel checks it in the one place where it now refuses every Guest.
+- A Guest may post, react, resolve, subscribe, and edit or delete their own comments. An Owner may also delete anyone's comment, and nobody may edit another person's.
+- Guests may upload attachments, because a comment may carry one. An upload that no body refers to is swept as today.
+
+### Attachments of a comment are counted (P4)
+
+- The weekly sweep reads known tables only and would delete the images of a comment after 30 days. The comment transaction writes its references through `syncEntityAttachmentRefs`, for posting, editing, deleting and restoring.
+- Attachments accept any file up to 25 MB. Everything except the image types of today is served as a download with `nosniff`, never inline.
+
+### Updates belong to one person, and the store decides them
+
+- `task_subscriptions` says who follows a Task and is visible to members. The creator, the Task owner, everyone who comments and everyone mentioned are subscribed. An explicit `Unsubscribe` wins over every automatic reason; a mention still arrives, once.
+- `task_updates` holds one row per person and Task: the oldest unread comment, the count, whether a mention waits, and when it was read. It is written in the transaction of the comment or status change that causes it.
+- **The sync kernel learns an audience.** A change goes to everyone, as now, or to one Account. Broadcast, catch-up and snapshot all apply it. `task_updates` is private to its person and must not reach another member's replica.
+- **Other Workspaces are a summary.** Only the open Workspace has a session, so after commit the store writes one row per person and Workspace to D1: how many mentions wait, how many Tasks have updates, and the oldest waiting mention. The existing account Inbox endpoint returns it. A failed write is retried by the store's alarm; D1 is never the authority.
+- A person's own writes do not notify them, except when `via` is set. An agent that finishes work and mentions the person it works for is the most useful notice of all.
+
+### No shared comment domain yet (P3)
+
+Tasks, Documents and Explainers share the composer, the comment body and the author line. They do not share tables or mutations: a Document thread is anchored in a Yjs body and an Explainer thread in a version. If the Document comments of ADR-0069 repeat the thread rules unchanged, that is the third use and the time to extract them.
+
+### Contract
+
+The threads change the shape of `task_comments`, so the sync contract is raised to version 3 in the first stage, and the Service, Web, Desktop and the CLI go out together (ADR-0090). Later stages only add collections and mutations.
+
+## Considered options
+
+- **A `parentId` on a flat comment.** Fewer tables, but depth, a resolved reply and a cycle all become states that code must refuse. Multica nests this way and then flattens the result for display.
+- **Comments fetched when a Task opens.** Smaller replicas, but every Task would open with a wait, and an offline reader would see none. Every description is synced already, and comments are of the same order.
+- **A Yjs body for comments.** It would allow writing together, which nobody asked of a comment, at the price of a room for each.
+- **Unread state only on the device.** No server work, but a phone or a second computer would show everything as new again.
+- **Notifications as rows in D1.** It would add a cross-database write to every comment and a second authority beside `WorkspaceStore`.
+- **`@Bot` starts work.** Rejected for now. Workspace Tasks cannot be delegated to a Bot yet, and a mention would become a second way to hand out work. When delegation ships, `@Bot` calls it.
+
+## Consequences
+
+- `via` is reported by the client. It says how a comment was written and never grants or removes a right.
+- A Workspace with 10,000 Tasks and 50,000 comments of 500 bytes adds about 25 MB to a first replica (an estimate). The first stage measures it against the budgets in Design Decision 0124 before it ships.
+- Mobile has no Task page. It gets comments with that page, and push notifications for mentions are decided there.

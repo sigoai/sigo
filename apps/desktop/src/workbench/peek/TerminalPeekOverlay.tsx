@@ -287,7 +287,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   onBlur={() => pinPreviewActive.set(false)}
                   onPress={() => dispatch({ type: "pinPeek", direction: "right" })}
                 >
-                  <Text class="text-(--text-body-sm) font-medium text-fg">Open as pane</Text>
+                  <Text class="text-(--text-label) font-medium text-fg">Open as pane</Text>
                   <Text class="text-(--text-caption) text-fg-subtle">Cmd+Enter</Text>
                 </View>
 

@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:d955d2753198e54b`
+- Source hash: `sha256:7115b82e2a473850`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 360

@@ -1,5 +1,5 @@
 /**
- * Web layout tokens (px). Emit `--<name>` on `:root` and Tailwind spacing bridges
+ * Web layout tokens, in px at the default font size; web output converts them to rem. Emit Tailwind spacing bridges
  * (`p-panel-p`, `px-page-x`, `h-page-header-h`, `min-h-row` ...). Not consumed by mobile.
  */
 export const WEB_LAYOUT = {

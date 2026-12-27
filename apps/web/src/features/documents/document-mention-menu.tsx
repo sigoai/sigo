@@ -88,7 +88,7 @@ export function DocumentMentionMenu({
         if (groupItems.length === 0) return null;
         return (
           <div key={group} role="group" aria-label={group}>
-            <div className="px-2 pt-1.5 pb-0.5 text-caption font-semibold text-fg-subtle">
+            <div className="px-2 pt-1.5 pb-0.5 text-label font-semibold text-fg-subtle">
               {group}
             </div>
             {groupItems.map((item) => {

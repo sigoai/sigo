@@ -137,10 +137,35 @@ export function buildTaskShareUrl(
   );
 }
 
+/** A link that opens one View of the Workspace's Task list. */
+export function buildTaskViewShareUrl(
+  currentHref: string,
+  workspaceId: string,
+  viewId: string,
+  options?: { readonly serviceOrigin?: string | undefined },
+): string {
+  return workspaceShareUrl(
+    currentHref,
+    { ...workspaceBrowserSearch(workspaceId), taskView: viewId },
+    options,
+  );
+}
+
 export function buildWorkspaceResourceShareUrl(
   currentHref: string,
   workspaceId: string,
   resource: WorkspaceBrowserResource,
+  options?: {
+    readonly serviceOrigin?: string | undefined;
+    readonly webOrigin?: string | undefined;
+  },
+): string {
+  return workspaceShareUrl(currentHref, workspaceBrowserSearch(workspaceId, resource), options);
+}
+
+function workspaceShareUrl(
+  currentHref: string,
+  search: Record<string, string>,
   options?: {
     readonly serviceOrigin?: string | undefined;
     readonly webOrigin?: string | undefined;
@@ -163,10 +188,20 @@ export function buildWorkspaceResourceShareUrl(
     }
   }
 
-  for (const key of ["workspaceSettings", "tab", "task", "document", "project", "design"]) {
+  for (const key of [
+    "workspaceSettings",
+    "tab",
+    "task",
+    "taskView",
+    "taskLabel",
+    "taskStatus",
+    "document",
+    "project",
+    "design",
+  ]) {
     url.searchParams.delete(key);
   }
-  for (const [key, value] of Object.entries(workspaceBrowserSearch(workspaceId, resource))) {
+  for (const [key, value] of Object.entries(search)) {
     url.searchParams.set(key, value);
   }
   return url.href;

@@ -206,12 +206,12 @@ export function TriggersAndAutomationsSection({
               <X aria-hidden="true" className="size-3.5" />
             </button>
           </div>
-          <span className="text-caption text-fg-muted">
+          <span className="text-label text-fg-muted">
             Shown once only. Sigo stores only a hash of this token — copy it now before dismissing.
           </span>
           <code
             data-slot="routine-one-time-url-value"
-            className="rounded-inner bg-surface-card px-2.5 py-1.5 font-mono text-caption break-all text-fg ring-1 ring-line-hair"
+            className="rounded-inner bg-surface-card px-2.5 py-1.5 font-mono text-label break-all text-fg ring-1 ring-line-hair"
           >
             {oneTimeUrl.url}
           </code>

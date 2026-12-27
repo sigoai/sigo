@@ -109,7 +109,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       const tasksUrl = new URL(listUrl);
       tasksUrl.searchParams.delete("tab");
       await taskPage.goto(tasksUrl.href);
-      const filters = taskPage.getByRole("toolbar", { name: "Filters" });
+      const filters = taskPage.locator('[data-slot="task-list-toolbar"]');
       await filters.getByRole("button", { name: "Display" }).click();
       await taskPage.getByRole("menuitemradio", { name: "Project", exact: true }).click();
       const taskRow = taskPage.locator('[data-slot="task-row"]');

@@ -23,7 +23,31 @@ const changeRecordSchema: z.ZodObject<{
   createdAt: z.number().int(),
 });
 export type SyncChangeRecord = z.infer<typeof changeRecordSchema>;
-export type SyncChangeInput = Pick<SyncChangeRecord, "collection" | "op" | "entityId" | "payload">;
+
+/**
+ * The one account that may read a change; absent for everyone in the scope. The change log is one
+ * sequence, so other accounts still receive the change's `seq` (see `syncChangeFor`).
+ */
+interface SyncChangeAudience {
+  readonly audienceAccountId?: string | undefined;
+}
+export type SyncChangeInput = Pick<SyncChangeRecord, "collection" | "op" | "entityId" | "payload"> &
+  SyncChangeAudience;
+/** A change as the store keeps it. It reaches a client only through `syncChangeFor`. */
+export type SyncStoredChange = SyncChangeRecord & SyncChangeAudience;
+
+/**
+ * The change as `accountId` may see it. Everyone outside the audience gets a deletion with the same
+ * `seq`: their sequence has no gap, and a row that was theirs to read before leaves their replica.
+ */
+export function syncChangeFor(
+  change: SyncStoredChange,
+  accountId: string | undefined,
+): SyncChangeRecord {
+  const { audienceAccountId, ...record } = change;
+  if (audienceAccountId === undefined || audienceAccountId === accountId) return record;
+  return { ...record, op: "delete", payload: null, actorAccountId: null };
+}
 
 export interface SyncSnapshotCollection {
   readonly collection: string;
@@ -47,6 +71,9 @@ export interface SyncMutationResult {
   readonly deduplicated: boolean;
 }
 
+const storedChangeSchema = changeRecordSchema.extend({
+  audienceAccountId: z.string().min(1).optional(),
+});
 const changeRowSchema = z.object({
   seq: z.number().int().positive(),
   collection: z.string(),
@@ -54,6 +81,7 @@ const changeRowSchema = z.object({
   entity_id: z.string(),
   payload: z.string().nullable(),
   actor_account_id: z.string().nullable(),
+  audience_account_id: z.string().nullable(),
   created_at: z.number().int(),
 });
 const mutationRowSchema = z.object({
@@ -61,7 +89,7 @@ const mutationRowSchema = z.object({
   result_json: z.string(),
   changes_json: z.string(),
 });
-const changeRecordListSchema = z.array(changeRecordSchema);
+const storedChangeListSchema = z.array(storedChangeSchema);
 const minSeqRowSchema = z.object({ min_seq: z.number().int().nullable() });
 const metaValueRowSchema = z.object({ value: z.string() });
 
@@ -78,7 +106,7 @@ export function appendChange(
   change: SyncChangeInput,
   actorAccountId: string | null,
   now: number,
-): SyncChangeRecord {
+): SyncStoredChange {
   const seq = readSeq(tx, tables.meta) + 1;
   tx.run(
     `INSERT INTO ${tables.meta} (key, value) VALUES ('seq', ?)
@@ -87,14 +115,15 @@ export function appendChange(
   );
   const payload = change.payload ?? null;
   tx.run(
-    `INSERT INTO ${tables.changes} (seq, collection, op, entity_id, payload, actor_account_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ${tables.changes} (seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     seq,
     change.collection,
     change.op,
     change.entityId,
     payload === null ? null : JSON.stringify(payload),
     actorAccountId,
+    change.audienceAccountId ?? null,
     now,
   );
   return {
@@ -105,6 +134,7 @@ export function appendChange(
     payload,
     actorAccountId,
     createdAt: now,
+    audienceAccountId: change.audienceAccountId,
   };
 }
 
@@ -114,7 +144,7 @@ export function replayChanges(
   sinceSeq: number,
   currentSeq: number,
   retentionCutoff: number,
-): SyncChangeRecord[] | null {
+): SyncStoredChange[] | null {
   if (sinceSeq <= 0 || sinceSeq > currentSeq) return null;
   if (sinceSeq === currentSeq) return [];
   const minSeqRow = tx.get(
@@ -126,7 +156,7 @@ export function replayChanges(
 
   return tx
     .all(
-      `SELECT seq, collection, op, entity_id, payload, actor_account_id, created_at
+      `SELECT seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, created_at
      FROM ${table} WHERE seq > ? AND created_at > ? ORDER BY seq ASC`,
       sinceSeq,
       retentionCutoff,
@@ -141,6 +171,7 @@ export function replayChanges(
         payload: row.payload !== null ? (JSON.parse(row.payload) as unknown) : null,
         actorAccountId: row.actor_account_id,
         createdAt: row.created_at,
+        audienceAccountId: row.audience_account_id ?? undefined,
       };
     });
 }
@@ -149,14 +180,14 @@ export function readRecordedMutation(
   tx: SqliteExecutor,
   table: string,
   mutationId: string,
-): SyncMutationResult | null {
+): (Omit<SyncMutationResult, "changes"> & { readonly changes: SyncStoredChange[] }) | null {
   const raw = tx.get(
     `SELECT seq, result_json, changes_json FROM ${table} WHERE mutation_id = ?`,
     mutationId,
   );
   if (!raw) return null;
   const row = mutationRowSchema.parse(raw);
-  const changes = changeRecordListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
+  const changes = storedChangeListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
   return {
     mutationId,
     seq: row.seq,

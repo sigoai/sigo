@@ -782,6 +782,315 @@
       ],
       "type": "object"
     },
+    "task_views": {
+      "properties": {
+        "createdAt": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "createdBy": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "definition": {
+          "properties": {
+            "filters": {
+              "properties": {
+                "categories": {
+                  "items": {
+                    "enum": [
+                      "backlog",
+                      "unstarted",
+                      "started",
+                      "completed",
+                      "canceled"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                "dueDate": {
+                  "enum": [
+                    "overdue",
+                    "due_soon",
+                    "has_due_date",
+                    "no_due_date"
+                  ],
+                  "type": "string"
+                },
+                "labels": {
+                  "properties": {
+                    "all": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "properties": {
+                              "groupId": {
+                                "maxLength": 64,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "groupId"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 551,
+                      "type": "array"
+                    },
+                    "any": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "properties": {
+                              "groupId": {
+                                "maxLength": 64,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "groupId"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 551,
+                      "type": "array"
+                    },
+                    "none": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "properties": {
+                              "groupId": {
+                                "maxLength": 64,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "groupId"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 551,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "any",
+                    "all",
+                    "none"
+                  ],
+                  "type": "object"
+                },
+                "ownerIds": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "priorities": {
+                  "items": {
+                    "enum": [
+                      "urgent",
+                      "high",
+                      "medium",
+                      "low",
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                "projectIds": {
+                  "items": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "statusIds": {
+                  "items": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "grouping": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "status",
+                    "priority",
+                    "owner",
+                    "project",
+                    "label"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "pattern": "^label-group:[\\s\\S]{1,64}$",
+                  "type": "string"
+                }
+              ]
+            },
+            "layout": {
+              "enum": [
+                "list",
+                "kanban"
+              ],
+              "type": "string"
+            },
+            "ordering": {
+              "enum": [
+                "manual",
+                "priority",
+                "dueDate",
+                "updated",
+                "created"
+              ],
+              "type": "string"
+            },
+            "showCompleted": {
+              "type": "boolean"
+            },
+            "showEmptyColumns": {
+              "type": "boolean"
+            },
+            "subTasks": {
+              "enum": [
+                "nested",
+                "flat",
+                "hidden"
+              ],
+              "type": "string"
+            },
+            "swimlanes": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "status",
+                    "priority",
+                    "owner",
+                    "project",
+                    "label"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "filters",
+            "layout",
+            "grouping",
+            "swimlanes",
+            "ordering",
+            "subTasks",
+            "showCompleted",
+            "showEmptyColumns"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sortKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "updatedAt": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "updatedBy": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "visibility": {
+          "enum": [
+            "private",
+            "workspace"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visibility",
+        "definition",
+        "sortKey",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
     "tasks": {
       "properties": {
         "createdAt": {
@@ -6848,6 +7157,670 @@
           "statuses"
         ],
         "type": "object"
+      }
+    },
+    "taskViews.create": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "properties": {
+              "filters": {
+                "properties": {
+                  "categories": {
+                    "items": {
+                      "enum": [
+                        "backlog",
+                        "unstarted",
+                        "started",
+                        "completed",
+                        "canceled"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "dueDate": {
+                    "enum": [
+                      "overdue",
+                      "due_soon",
+                      "has_due_date",
+                      "no_due_date"
+                    ],
+                    "type": "string"
+                  },
+                  "labels": {
+                    "properties": {
+                      "all": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "properties": {
+                                "groupId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "groupId"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 551,
+                        "type": "array"
+                      },
+                      "any": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "properties": {
+                                "groupId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "groupId"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 551,
+                        "type": "array"
+                      },
+                      "none": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "properties": {
+                                "groupId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "groupId"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 551,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "any",
+                      "all",
+                      "none"
+                    ],
+                    "type": "object"
+                  },
+                  "ownerIds": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
+                  "priorities": {
+                    "items": {
+                      "enum": [
+                        "urgent",
+                        "high",
+                        "medium",
+                        "low",
+                        "none"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "projectIds": {
+                    "items": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
+                  "statusIds": {
+                    "items": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "grouping": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "status",
+                      "priority",
+                      "owner",
+                      "project",
+                      "label"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "pattern": "^label-group:[\\s\\S]{1,64}$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "layout": {
+                "enum": [
+                  "list",
+                  "kanban"
+                ],
+                "type": "string"
+              },
+              "ordering": {
+                "enum": [
+                  "manual",
+                  "priority",
+                  "dueDate",
+                  "updated",
+                  "created"
+                ],
+                "type": "string"
+              },
+              "showCompleted": {
+                "type": "boolean"
+              },
+              "showEmptyColumns": {
+                "type": "boolean"
+              },
+              "subTasks": {
+                "enum": [
+                  "nested",
+                  "flat",
+                  "hidden"
+                ],
+                "type": "string"
+              },
+              "swimlanes": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "status",
+                      "priority",
+                      "owner",
+                      "project",
+                      "label"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "filters",
+              "layout",
+              "grouping",
+              "swimlanes",
+              "ordering",
+              "subTasks",
+              "showCompleted",
+              "showEmptyColumns"
+            ],
+            "type": "object"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sortKey": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "workspace"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "visibility",
+          "definition",
+          "sortKey"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    "taskViews.delete": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    "taskViews.restore": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
+    "taskViews.update": {
+      "attribution": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "properties": {
+              "filters": {
+                "properties": {
+                  "categories": {
+                    "items": {
+                      "enum": [
+                        "backlog",
+                        "unstarted",
+                        "started",
+                        "completed",
+                        "canceled"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "dueDate": {
+                    "enum": [
+                      "overdue",
+                      "due_soon",
+                      "has_due_date",
+                      "no_due_date"
+                    ],
+                    "type": "string"
+                  },
+                  "labels": {
+                    "properties": {
+                      "all": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "properties": {
+                                "groupId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "groupId"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 551,
+                        "type": "array"
+                      },
+                      "any": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "properties": {
+                                "groupId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "groupId"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 551,
+                        "type": "array"
+                      },
+                      "none": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "properties": {
+                                "groupId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "groupId"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "maxItems": 551,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "any",
+                      "all",
+                      "none"
+                    ],
+                    "type": "object"
+                  },
+                  "ownerIds": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
+                  "priorities": {
+                    "items": {
+                      "enum": [
+                        "urgent",
+                        "high",
+                        "medium",
+                        "low",
+                        "none"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 5,
+                    "type": "array"
+                  },
+                  "projectIds": {
+                    "items": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  },
+                  "statusIds": {
+                    "items": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "grouping": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "status",
+                      "priority",
+                      "owner",
+                      "project",
+                      "label"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "pattern": "^label-group:[\\s\\S]{1,64}$",
+                    "type": "string"
+                  }
+                ]
+              },
+              "layout": {
+                "enum": [
+                  "list",
+                  "kanban"
+                ],
+                "type": "string"
+              },
+              "ordering": {
+                "enum": [
+                  "manual",
+                  "priority",
+                  "dueDate",
+                  "updated",
+                  "created"
+                ],
+                "type": "string"
+              },
+              "showCompleted": {
+                "type": "boolean"
+              },
+              "showEmptyColumns": {
+                "type": "boolean"
+              },
+              "subTasks": {
+                "enum": [
+                  "nested",
+                  "flat",
+                  "hidden"
+                ],
+                "type": "string"
+              },
+              "swimlanes": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "status",
+                      "priority",
+                      "owner",
+                      "project",
+                      "label"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "filters",
+              "layout",
+              "grouping",
+              "swimlanes",
+              "ordering",
+              "subTasks",
+              "showCompleted",
+              "showEmptyColumns"
+            ],
+            "type": "object"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sortKey": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "workspace"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "type": "null"
       }
     },
     "tasks.boardMove": {

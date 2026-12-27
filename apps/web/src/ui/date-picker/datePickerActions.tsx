@@ -33,7 +33,7 @@ export function DatePickerShortcuts({ shortcuts, onSelect, isMobile }: DatePicke
   }
 
   return (
-    <div className="flex w-[139px] shrink-0 flex-col gap-1 border-r border-line px-4 py-3">
+    <div className="flex w-34.75 shrink-0 flex-col gap-1 border-r border-line px-4 py-3">
       {shortcuts.map((item) => (
         <Button
           key={item.label}
@@ -104,7 +104,7 @@ interface DatePickerTimeFieldProps {
 export function DatePickerTimeField({ value, onChange, label = "Time" }: DatePickerTimeFieldProps) {
   const inputId = React.useId();
   return (
-    <div className="flex w-[280px] items-center gap-4 border-t border-line pt-3">
+    <div className="flex w-70 items-center gap-4 border-t border-line pt-3">
       <label htmlFor={inputId} className="shrink-0 text-body font-normal text-fg-muted">
         {label}
       </label>

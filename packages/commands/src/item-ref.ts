@@ -6,6 +6,7 @@ export const ITEM_KINDS = [
   "bot-conversation",
   "task",
   "label",
+  "task-view",
   "project",
   "workspace",
   "document",
@@ -39,6 +40,7 @@ export type ItemRef =
   | { readonly kind: "bot-conversation"; readonly environmentId: string; readonly botId: string }
   | { readonly kind: "task"; readonly workspaceId: string; readonly taskId: string }
   | { readonly kind: "label"; readonly workspaceId: string; readonly labelId: string }
+  | { readonly kind: "task-view"; readonly workspaceId: string; readonly viewId: string }
   | { readonly kind: "project"; readonly workspaceId: string; readonly projectId: string }
   | { readonly kind: "workspace"; readonly workspaceId: string }
   | { readonly kind: "document"; readonly workspaceId: string; readonly documentId: string }
@@ -62,6 +64,8 @@ function refIds(ref: ItemRef): readonly string[] {
       return [ref.workspaceId, ref.taskId];
     case "label":
       return [ref.workspaceId, ref.labelId];
+    case "task-view":
+      return [ref.workspaceId, ref.viewId];
     case "project":
       return [ref.workspaceId, ref.projectId];
     case "workspace":

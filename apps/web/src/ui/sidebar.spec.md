@@ -12,7 +12,7 @@ Navigation sidebar primitive suite: `SidebarProvider` manages open/collapsed sta
 - `SidebarHeader` / `SidebarContent` / `SidebarFooter`: header, scrollable body, footer.
 - `SidebarGroup` + `SidebarGroupLabel`: section group and heading.
 - `SidebarMenuButton`: menu row with `radius-row` (10), `fill-hover` on hover, and neutral `fill-selected` when `isActive` (no accent fill).
-- `SidebarMenuLines`: two-line text block inside `size="two-line"` rows—line 1 has name (`body`, semibold, truncated) + right time (`caption`, `fg-subtle`); line 2 has preview (`label`, `fg-muted`, truncated) + right badge.
+- `SidebarMenuLines`: two-line text block inside `size="two-line"` rows—line 1 has name (`body`, semibold, truncated) + right time (`label`, `fg-subtle`); line 2 has preview (`label`, `fg-muted`, truncated) + right badge.
 - Other primitives (`SidebarMenuBadge`, `SidebarMenuSub*`, `SidebarRail`, `SidebarTrigger`) follow standard sidebar composition.
 
 ## Variants

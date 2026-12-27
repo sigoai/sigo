@@ -135,7 +135,7 @@ function SheetDescription({
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"
-      className={cn("pr-8 text-body-lg leading-[22px] text-fg-muted", className)}
+      className={cn("pr-8 text-body-lg leading-5.5 text-fg-muted", className)}
       {...props}
     />
   );

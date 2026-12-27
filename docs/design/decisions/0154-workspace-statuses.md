@@ -7,6 +7,8 @@ date: 2026-12-18
 
 # 0154 Workspace statuses: edit them in place, delete one into another with Undo, choose where Sigo moves Tasks, and see every status in the list
 
+> **Revised 2026-12-27 by [0214](./0214-wider-kanban-columns.md)**: open Kanban columns are 320 px wide instead of 200 px.
+
 > 2026-12-18, decided by the agent on delegation from the owner under the brief "best user experience, no legacy constraints, large changes are fine, follow best practice"; revised the same day while drawing the boards (see "Revised while drawing"). Builds on [ADR-0088](../../adr/0088-task-statuses-with-roles-and-merge-on-delete.md). Revises [0071](./0071-workspace-statuses-linear-categories.md), [0073](./0073-task-list-and-board-views.md), [0074](./0074-workspace-settings-dialog.md), [0124](./0124-tasks-first-release.md), and [0145](./0145-sub-tasks.md).
 
 ## Background

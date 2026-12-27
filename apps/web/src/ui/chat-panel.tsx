@@ -69,7 +69,7 @@ export function ChatPanel({
         tabIndex={0}
         {...thinScrollPointer}
         className={cn(
-          "thin-scroll overflow-auto px-4.5 pt-4 pb-3 font-mono text-body-sm text-fg-terminal focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset",
+          "thin-scroll overflow-auto px-4.5 pt-4 pb-3 font-mono text-label text-fg-terminal focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset",
           // Reversed, the end of the screen stays in sight while lines are added, and scrolling back works.
           whole ? "flex min-h-0 flex-1 flex-col-reverse" : "max-h-67.5",
         )}

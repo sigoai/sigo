@@ -13,6 +13,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
@@ -466,10 +467,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await search.press("Enter");
 
     await expect(page).toHaveURL(/[?&]taskLabel=checkout/);
-    await expect(page.getByRole("radio", { name: "All tasks" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await expect(taskViewTab(page, "All tasks")).toHaveAttribute("aria-current", "page");
     const filter = page.getByRole("button", { name: "Labels any of Checkout" });
     await expect(filter).toBeVisible();
     await expect(page.getByText("Safari checkout fixes", { exact: true })).toBeVisible();

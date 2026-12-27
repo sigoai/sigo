@@ -167,11 +167,11 @@ export function ExplainerCodeCheckAction({
         </Button>
       </div>
       {note && (
-        <p role="status" className="m-0 text-body-sm text-fg-muted">
+        <p role="status" className="m-0 text-label leading-4.5 text-fg-muted">
           {note}
         </p>
       )}
-      <p className="m-0 text-body-sm text-fg-subtle">
+      <p className="m-0 text-label leading-4.5 text-fg-subtle">
         {agentName} reads the code and publishes a new version if the page no longer holds.
       </p>
     </div>

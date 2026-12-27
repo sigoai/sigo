@@ -162,7 +162,7 @@ export function ComputerPicker({
   return (
     <select
       aria-label="Answering computer"
-      className="min-w-0 flex-1 rounded-inner bg-surface-popover text-body-sm text-fg-on-popover"
+      className="min-w-0 flex-1 rounded-inner bg-surface-popover text-label text-fg-on-popover"
       value={selected}
       onChange={(event) => onSelect(event.currentTarget.value)}
     >
@@ -269,7 +269,7 @@ export function FollowUpComposer({
       )}
     >
       {commentQuotes && commentQuotes.length > 0 && (
-        <div className="grid min-w-0 gap-1.5 rounded-card bg-fill-faint p-2 text-body-sm">
+        <div className="grid min-w-0 gap-1.5 rounded-card bg-fill-faint p-2 text-label leading-4.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium text-fg">
               Quoted {commentQuotes.length === 1 ? "comment" : `${commentQuotes.length} comments`}{" "}
@@ -335,7 +335,7 @@ export function FollowUpComposer({
         className="w-full resize-none border-0 bg-transparent px-1 text-body-lg outline-none"
       />
       {note && (
-        <p role="status" className="m-0 px-1 text-body-sm text-fg-muted">
+        <p role="status" className="m-0 px-1 text-label leading-4.5 text-fg-muted">
           {note}
         </p>
       )}
@@ -348,7 +348,7 @@ export function FollowUpComposer({
           originAgent={originAgent}
           expectedResponder={expectedResponder}
         />
-        <span className="shrink-0 text-body-sm text-fg-muted">Only you</span>
+        <span className="shrink-0 text-label text-fg-muted">Only you</span>
         <Button
           type="submit"
           size="small"

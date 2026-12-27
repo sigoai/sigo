@@ -13,7 +13,8 @@ import {
   explainerVersionSchema,
   followUpListSchema,
 } from "../../contexts/explainers/src/contract.ts";
-import { signInAs, startAccountWebHost } from "./account-fixture.ts";
+import { signInAs } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { coreRpc } from "./core-fixture.ts";
 import { approvePublicationConsent } from "./explainer-original-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";

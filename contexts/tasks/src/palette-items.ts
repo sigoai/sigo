@@ -1,6 +1,8 @@
 import type { PaletteItem } from "@sigo/commands";
 
 import type { TaskRow } from "./contract.ts";
+import type { TaskViewRow } from "./contract/task-views.ts";
+import { BUILT_IN_TASK_VIEWS } from "./domain/task-view.ts";
 import type { TaskSearchHit } from "./task-search.ts";
 
 // Task Palette items (ADR-0065): pure projection of a Workspace's local Task replica. Tasks match by identifier and
@@ -8,6 +10,9 @@ import type { TaskSearchHit } from "./task-search.ts";
 
 /** Primary Command of a Task Palette item: open the Task detail. */
 export const OPEN_TASK_COMMAND = "open-task";
+
+/** Primary Command of a View Palette item: open the Task list on it. */
+export const OPEN_TASK_VIEW_COMMAND = "open-task-view";
 
 export interface TaskPaletteSnapshot {
   readonly workspaceId: string;
@@ -45,6 +50,26 @@ export function taskPaletteItems(snapshot: TaskPaletteSnapshot): PaletteItem[] {
     });
   }
   return items;
+}
+
+/** The Views of one Workspace: the built-in ones, without `My tasks` for a Guest, then the saved ones. */
+export function taskViewPaletteItems(snapshot: {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly views: readonly TaskViewRow[];
+  readonly canOwnTasks: boolean;
+}): PaletteItem[] {
+  const { workspaceId, workspaceName, views, canOwnTasks } = snapshot;
+  return [...BUILT_IN_TASK_VIEWS.filter(({ id }) => id !== "mine" || canOwnTasks), ...views].map(
+    ({ id, name }) => ({
+      ref: { kind: "task-view", workspaceId, viewId: id },
+      title: name,
+      subtitle: workspaceName,
+      searchTerms: ["view"],
+      primaryCommand: OPEN_TASK_VIEW_COMMAND,
+      enterable: false,
+    }),
+  );
 }
 
 /**

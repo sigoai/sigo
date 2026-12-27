@@ -5,18 +5,23 @@ import {
 } from "@sigo/workspaces/headless";
 import { useMemo } from "react";
 
-import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "../client.ts";
+import {
+  taskStatusesCollectionDescriptor,
+  taskViewsCollectionDescriptor,
+  tasksCollectionDescriptor,
+} from "../client.ts";
 import {
   DEFAULT_TASK_STATUSES,
+  compareTaskViews,
   queryTasks,
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskListPresentationOptions,
   type TaskListFilters,
   type TaskLabelIndex,
-  type TaskListScope,
   type TaskRow,
   type TaskStatusRow,
+  type TaskViewRow,
 } from "../contract.ts";
 import { buildTaskListRows } from "../domain/task-list-rows.ts";
 
@@ -52,7 +57,6 @@ export {
   type TaskStatusGroup,
   type TaskDueDateFilter,
   type TaskListFilters,
-  type TaskListScope,
   type TaskSearchMatch,
   type TaskStatusReference,
 } from "../contract.ts";
@@ -75,9 +79,18 @@ export function useWorkspaceTaskStatuses(
   };
 }
 
+/** Live-updating saved Views this account may see, shared ones first, each in their set order. */
+export function useWorkspaceTaskViews(
+  session: WorkspaceSyncSession,
+): UseWorkspaceSyncCollectionResult<TaskViewRow> {
+  const { items, isReady } = useWorkspaceSyncCollection(session, taskViewsCollectionDescriptor);
+  // Stable identity keeps the tab row from measuring itself again on every Task change.
+  const sorted = useMemo(() => items.toSorted(compareTaskViews), [items]);
+  return { items: sorted, isReady };
+}
+
 export interface UseFilteredWorkspaceTasksOptions {
   readonly ordering?: QueryTasksOptions["ordering"];
-  readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
@@ -105,7 +118,6 @@ export function useFilteredWorkspaceTasks(
   const { items: tasks, isReady: tasksReady } = useWorkspaceTasks(session);
   const { items: statuses, isReady: statusesReady } = useWorkspaceTaskStatuses(session);
   const {
-    scope,
     ordering,
     currentAccountId,
     filters,
@@ -122,7 +134,6 @@ export function useFilteredWorkspaceTasks(
       queryTasks({
         tasks,
         statuses,
-        scope,
         ordering,
         currentAccountId,
         filters,
@@ -136,7 +147,6 @@ export function useFilteredWorkspaceTasks(
     [
       tasks,
       statuses,
-      scope,
       ordering,
       currentAccountId,
       filters,

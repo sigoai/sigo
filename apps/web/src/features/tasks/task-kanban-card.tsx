@@ -5,7 +5,7 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
-import { Calendar as CalendarIcon } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
 import { useState, type KeyboardEventHandler, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
@@ -83,7 +83,7 @@ export function TaskKanbanCard({
       data-bulk-selected={selection?.checked === true ? "true" : undefined}
       data-drag-ghost={ghost ? "true" : undefined}
       className={cn(
-        "ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
+        "group/card ring-hairline relative flex flex-col gap-1.5 rounded-inner bg-surface-card p-2.5 text-fg ring-line-hair",
         canMutate && "cursor-grab",
         ghost && "opacity-25",
         selection?.checked === true && "ring-1 ring-accent",
@@ -92,9 +92,16 @@ export function TaskKanbanCard({
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <TaskPriorityIcon priority={task.priority} size="sm" />
-        <span className="flex-1 truncate text-label text-fg-subtle tabular-nums">
-          {task.identifier}
+        <span className="flex-none text-label text-fg-subtle tabular-nums">{task.identifier}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1 text-label text-fg-subtle">
+          {parent && (
+            <>
+              <ChevronRight aria-hidden="true" className="size-3 flex-none" />
+              <TaskParentTitle parent={parent} />
+            </>
+          )}
         </span>
+        {moveMenu}
         {canMutate && (
           <TaskStatusPicker
             value={task.statusId}
@@ -111,10 +118,8 @@ export function TaskKanbanCard({
             }
           />
         )}
-        {moveMenu}
         {!hideOwner && <TaskOwnerAvatar name={ownerName} size="sm" />}
       </div>
-      {parent && <TaskParentTitle parent={parent} className="max-w-full text-label" />}
       <a
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
@@ -187,25 +192,18 @@ export function TaskKanbanCard({
       >
         {task.title}
       </a>
-      {labels && (
-        <TaskLabelControls
-          task={task}
-          labels={labels}
-          mode="card"
-          canMutate={canMutate}
-          excludedLabelId={excludedLabelId}
-          open={labelsOpen}
-          onOpenChange={setLabelsOpen}
-        />
-      )}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
-        <SubTaskProgressChip
-          progress={progress}
-          statuses={statuses}
-          appearance="plain"
-          readOnly={!canMutate}
-          className="relative z-10"
-        />
+        {labels && (
+          <TaskLabelControls
+            task={task}
+            labels={labels}
+            mode="card"
+            canMutate={canMutate}
+            excludedLabelId={excludedLabelId}
+            open={labelsOpen}
+            onOpenChange={setLabelsOpen}
+          />
+        )}
         {due && (
           <span
             title="Due date"
@@ -220,6 +218,13 @@ export function TaskKanbanCard({
             {due}
           </span>
         )}
+        <SubTaskProgressChip
+          progress={progress}
+          statuses={statuses}
+          appearance="plain"
+          readOnly={!canMutate}
+          className="relative z-10"
+        />
       </div>
     </article>
   );

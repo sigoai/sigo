@@ -8,9 +8,9 @@ const badgeVariants = cva(
   {
     variants: {
       size: {
-        sm: "gap-0.5 px-2 py-0.5 text-label leading-[18px] [&_svg:not([class*='size-'])]:size-3",
-        md: "gap-1 px-2.5 py-0.5 text-body leading-[22px] [&_svg:not([class*='size-'])]:size-3",
-        lg: "gap-1 px-3 py-[3px] text-body leading-[22px] [&_svg:not([class*='size-'])]:size-3",
+        sm: "gap-0.5 px-2 py-0.5 text-label leading-4.5 [&_svg:not([class*='size-'])]:size-3",
+        md: "gap-1 px-2.5 py-0.5 text-body leading-5.5 [&_svg:not([class*='size-'])]:size-3",
+        lg: "gap-1 px-3 py-0.75 text-body leading-5.5 [&_svg:not([class*='size-'])]:size-3",
       },
     },
     defaultVariants: {

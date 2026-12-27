@@ -7,7 +7,7 @@
     "./assets": "./dist/index.html"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "rm -f .turbo/build-hash && vite build && mkdir -p .turbo && printf %s \"$TURBO_HASH\" > .turbo/build-hash",
     "build:desktop": "vite build --config vite.desktop.config.ts",
     "build:official": "VITE_SIGO_TEST_HOOKS= VITE_SIGO_OFFICIAL_RELEASE=1 vite build --config vite.official.config.ts",
     "test": "vitest run",

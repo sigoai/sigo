@@ -80,7 +80,7 @@ export function ChatLines({
     <div
       role="region"
       aria-label={label}
-      className="rounded-row bg-fill-faint py-2.5 font-mono text-body-sm leading-4.75 text-fg"
+      className="rounded-row bg-fill-faint py-2.5 font-mono text-label leading-4.75 text-fg"
     >
       {lines.map(({ text, number, kind }, index) => {
         const sign = signOf(kind);

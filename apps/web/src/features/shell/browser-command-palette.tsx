@@ -373,7 +373,7 @@ function BrowserCommandPaletteBody({
           </CommandList>
           <div
             data-slot="palette-footer"
-            className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-caption text-fg-subtle"
+            className="flex h-9.5 items-center gap-4 border-t border-line-hair px-5 text-label text-fg-subtle"
           >
             <span>↑↓ Select</span>
             {selectedResult && (

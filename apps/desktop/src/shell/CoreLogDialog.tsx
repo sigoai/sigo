@@ -89,10 +89,10 @@ export function CoreLogDialog(props: {
               >
                 {current.entries.map((entry, index) => (
                   <View testID={`desktop-core-log-entry-${index}`} class="flex-row gap-2.5">
-                    <Text class="shrink-0 font-mono text-(--text-body-sm) leading-[18px] text-fg-muted">
+                    <Text class="shrink-0 font-mono text-(--text-label) leading-[18px] text-fg-muted">
                       {formatCoreLogTime(entry.atMs)}
                     </Text>
-                    <Text class="flex-1 font-mono text-(--text-body-sm) leading-[18px] text-fg">
+                    <Text class="flex-1 font-mono text-(--text-label) leading-[18px] text-fg">
                       {formatCoreLogEntry(entry)}
                     </Text>
                   </View>

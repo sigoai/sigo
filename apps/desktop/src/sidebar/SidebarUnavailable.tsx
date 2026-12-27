@@ -29,7 +29,7 @@ export function SidebarUnavailable(props: SidebarUnavailableProps) {
         class="shrink-0 flex-col pl-[9px] pr-1 pt-0.5 pb-1"
       >
         <View class="min-h-[28px] flex-row items-center gap-2">
-          <Text class="flex-1 min-w-0 text-(--text-body-sm) text-fg-muted select-none truncate">
+          <Text class="flex-1 min-w-0 text-(--text-label) text-fg-muted select-none truncate">
             {`${props.feature} unavailable`}
           </Text>
           <CapsuleButton

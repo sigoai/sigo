@@ -272,10 +272,8 @@ export function FilesRailList(props: FilesRailListProps) {
             accessibilityLabel={why().title}
             class="px-3 py-6 flex-col gap-0.5"
           >
-            <Text class="text-(--text-body-sm) font-semibold text-fg select-none">
-              {why().title}
-            </Text>
-            <Text class="text-(--text-body-sm) text-fg-muted select-none">{why().detail}</Text>
+            <Text class="text-(--text-label) font-semibold text-fg select-none">{why().title}</Text>
+            <Text class="text-(--text-label) text-fg-muted select-none">{why().detail}</Text>
           </View>
         )}
       </If>

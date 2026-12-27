@@ -54,7 +54,7 @@ export function ExplainerPublicLinkRow({
         </span>
         <div className="min-w-0 flex-1">
           <div className="font-medium">Public link</div>
-          <p className="m-0 text-body-sm text-fg-muted">
+          <p className="m-0 text-label leading-4.5 text-fg-muted">
             {link ? "Anyone with the link can read and forward it" : "For people outside Sigo"}
           </p>
         </div>
@@ -74,7 +74,7 @@ export function ExplainerPublicLinkRow({
       {link && url && (
         <>
           <div className="flex min-w-0 items-center gap-1 rounded-inner bg-fill-faint p-1">
-            <span className="min-w-0 flex-1 truncate px-1 text-body-sm text-fg-muted" title={url}>
+            <span className="min-w-0 flex-1 truncate px-1 text-label text-fg-muted" title={url}>
               {url.replace(/^https:\/\//, "")}
             </span>
             <Button type="button" size="small" variant="ghost" onClick={() => void copyLink()}>
@@ -105,7 +105,7 @@ export function ExplainerPublicLinkRow({
             </DropdownMenu>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-body-sm text-fg-muted">
+            <span className="text-label text-fg-muted">
               {latest === link.version
                 ? `Shows v${link.version}, the latest. New versions wait for your review.`
                 : `Shows v${link.version}. v${latest} is newer.`}
@@ -127,7 +127,7 @@ export function ExplainerPublicLinkRow({
           <div className="font-medium">
             {confirm === "off" ? "Turn off the public link?" : "Replace the address?"}
           </div>
-          <p className="m-0 text-body-sm text-fg-muted">
+          <p className="m-0 text-label leading-4.5 text-fg-muted">
             {confirm === "off"
               ? "It stops working for everyone right away. You can turn the same address on again."
               : `The current link stops working right away. The page gets a new address and keeps showing v${link.version}.`}
@@ -159,7 +159,7 @@ export function ExplainerPublicLinkRow({
         </div>
       )}
       {change.isError && (
-        <p role="alert" className="m-0 text-body-sm text-danger">
+        <p role="alert" className="m-0 text-label leading-4.5 text-danger">
           {change.error.message}
         </p>
       )}
@@ -307,7 +307,7 @@ function PublicReview({
             </span>
           </DialogDescription>
           {comparison && showChanges && (
-            <p className="m-0 border-t border-line pt-3 text-body-sm text-fg-muted">
+            <p className="m-0 border-t border-line pt-3 text-label leading-4.5 text-fg-muted">
               {comparison.added} added, {comparison.removed} removed, {comparison.modified} modified
             </p>
           )}
@@ -324,7 +324,7 @@ function PublicReview({
             <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
               <div>
                 <div className="font-medium">Show my name</div>
-                <p className="m-0 text-body-sm text-fg-muted">
+                <p className="m-0 text-label leading-4.5 text-fg-muted">
                   {preview.byline ? `Readers see “By ${preview.byline}”` : "Readers see no author"}
                 </p>
               </div>
@@ -337,12 +337,12 @@ function PublicReview({
             </div>
           )}
           {review.isError && (
-            <p role="alert" className="m-0 text-body-sm text-danger">
+            <p role="alert" className="m-0 text-label leading-4.5 text-danger">
               {review.error.message}
             </p>
           )}
           {change.isError && (
-            <p role="alert" className="m-0 text-body-sm text-danger">
+            <p role="alert" className="m-0 text-label leading-4.5 text-danger">
               {change.error.message}
             </p>
           )}
@@ -357,7 +357,10 @@ function PublicReview({
             </Button>
           )}
           {preview?.blocked && (
-            <p id={blockerDescription} className="mt-auto mb-0 text-body-sm text-fg-muted">
+            <p
+              id={blockerDescription}
+              className="mt-auto mb-0 text-label leading-4.5 text-fg-muted"
+            >
               Remove the credentials to continue.
             </p>
           )}

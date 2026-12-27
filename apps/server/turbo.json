@@ -2,6 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
+    "build": { "outputs": ["$TURBO_EXTENDS$", ".turbo/build-hash"] },
     "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",

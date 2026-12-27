@@ -2,22 +2,25 @@ import { buildCodeLineRows, type CodeLineRow, type TokenizedLine } from "@sigo/c
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { useRem } from "../hooks/use-rem.ts";
 import { useSyntaxHighlight, type SyntaxHighlightClient } from "./syntax-highlight-client.ts";
 
 // Read-only lines of a file or of a diff, as the DiffLines board draws them (decision 0187). Only the
 // lines near the view are in the page. Text shows at once; the Worker's colors arrive after it.
 
-const LINE_HEIGHT = 22;
+/** Heights in rem; `code-view.css` gives the rows the same. */
+export const CODE_LINE_REM = 1.375;
 /** The row that stands for the unchanged lines between two changes. */
-const GAP_HEIGHT = 34;
+const CODE_GAP_REM = 2.125;
 
-const rowHeight = (row: CodeLineRow | undefined) =>
-  row?.kind === "hunk" ? GAP_HEIGHT : LINE_HEIGHT;
+const rowRem = (row: CodeLineRow | undefined) =>
+  row?.kind === "hunk" ? CODE_GAP_REM : CODE_LINE_REM;
 
 const NO_LINES: readonly string[] = [];
 
-export const codeRowsHeight = (rows: readonly CodeLineRow[]): number =>
-  rows.reduce((height, row) => height + rowHeight(row), 0);
+/** The height of lines in rem. */
+export const codeRowsRem = (rows: readonly CodeLineRow[]): number =>
+  rows.reduce((height, row) => height + rowRem(row), 0);
 
 export interface CodeLineViewerProps {
   readonly path: string;
@@ -117,20 +120,21 @@ export function CodeRows({
   /** Where the lines start in the scroll container. */
   readonly top?: number;
 }) {
+  const rem = useRem();
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller,
-    estimateSize: (index) => rowHeight(rows[index]),
+    estimateSize: (index) => rowRem(rows[index]) * rem,
     scrollMargin: top,
     overscan: 24,
   });
-  useLayoutEffect(() => virtualizer.measure(), [virtualizer, rows]);
+  useLayoutEffect(() => virtualizer.measure(), [virtualizer, rows, rem]);
   const columns = rows.reduce((longest, { text }) => Math.max(longest, columnsOf(text)), 0);
   return (
     <div
       className="file-peek-code-canvas"
-      style={{ height: codeRowsHeight(rows), "--code-columns": columns } as CSSProperties}
+      style={{ height: `${codeRowsRem(rows)}rem`, "--code-columns": columns } as CSSProperties}
     >
       {virtualizer.getVirtualItems().map(({ index, key, start }) => {
         const row = rows[index];
@@ -168,6 +172,7 @@ export function CodeLineViewer({
   highlightClient,
   ariaLabel = "File content",
 }: CodeLineViewerProps) {
+  const rem = useRem();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const highlight = useSyntaxHighlight({
     code: text,
@@ -186,9 +191,10 @@ export function CodeLineViewer({
     if (index < 0 || !scroller || shown.current === place) return;
     shown.current = place;
     scroller.scrollTo({
-      top: codeRowsHeight(rows.slice(0, index)) - (scroller.clientHeight - LINE_HEIGHT) / 2,
+      top:
+        codeRowsRem(rows.slice(0, index)) * rem - (scroller.clientHeight - CODE_LINE_REM * rem) / 2,
     });
-  }, [scroller, place, index, rows]);
+  }, [scroller, place, index, rows, rem]);
 
   return (
     <div

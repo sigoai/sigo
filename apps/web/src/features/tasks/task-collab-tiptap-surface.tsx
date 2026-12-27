@@ -376,7 +376,7 @@ export function CollabTiptapSurface({
           <button
             type="button"
             onClick={() => setUploadError(null)}
-            className="cursor-pointer rounded-capsule border-0 bg-transparent px-2 py-0.5 text-caption font-medium text-fg-muted hover:bg-fill-regular hover:text-fg"
+            className="cursor-pointer rounded-capsule border-0 bg-transparent px-2 py-0.5 text-label font-medium text-fg-muted hover:bg-fill-regular hover:text-fg"
           >
             Dismiss
           </button>

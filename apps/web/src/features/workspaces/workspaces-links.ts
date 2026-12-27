@@ -24,6 +24,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     task: _task,
     taskLabel: _taskLabel,
     taskStatus: _taskStatus,
+    taskView: _taskView,
     document: _document,
     design: _design,
     project: _project,
@@ -49,6 +50,7 @@ export const workspaceBrowserSearchSchema = z.object({
   task: workspaceSearchId,
   taskLabel: z.string().min(1).max(64).optional().catch(undefined),
   taskStatus: z.string().min(1).max(64).optional().catch(undefined),
+  taskView: z.string().min(1).max(64).optional().catch(undefined),
   document: workspaceSearchId,
   project: workspaceSearchId,
   sharedExplainer: z.uuid().optional().catch(undefined),
@@ -87,14 +89,15 @@ export function workspaceLabelTasksLink(workspaceId: string, labelId: string) {
   } as const;
 }
 
-export function clearWorkspaceLabelTasksLink() {
+/** Opens one View of the Task list, or without an id the one opened last. */
+export function taskViewLink(workspaceId: string, viewId: string | undefined) {
   return {
     to: ".",
-    search: (previous: Record<string, unknown>) => {
-      const { taskLabel: _taskLabel, ...rest } = previous;
-      return rest;
-    },
-    replace: true,
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      ...(viewId && { taskView: viewId }),
+    }),
   } as const;
 }
 
@@ -107,17 +110,6 @@ export function workspaceStatusTasksLink(workspaceId: string, statusId: string) 
       workspaces: workspaceId,
       taskStatus: statusId,
     }),
-  } as const;
-}
-
-export function clearStatusTasksLink() {
-  return {
-    to: ".",
-    search: (previous: Record<string, unknown>) => {
-      const { taskStatus: _taskStatus, ...rest } = previous;
-      return rest;
-    },
-    replace: true,
   } as const;
 }
 
@@ -166,6 +158,10 @@ export function taskLink(workspaceId: string, taskKey: string) {
       ...(previous.workspaces === workspaceId &&
         typeof previous.taskStatus === "string" && {
           taskStatus: previous.taskStatus,
+        }),
+      ...(previous.workspaces === workspaceId &&
+        typeof previous.taskView === "string" && {
+          taskView: previous.taskView,
         }),
     }),
   } as const;

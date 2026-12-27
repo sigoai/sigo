@@ -185,7 +185,7 @@ export function WorkspaceJoinLoading({ serverLabel }: { readonly serverLabel: st
           <Skeleton className="h-10 w-full rounded-capsule" />
         </section>
       </main>
-      <footer className="flex justify-center gap-1.5 p-5 text-body-sm text-fg-subtle">
+      <footer className="flex justify-center gap-1.5 p-5 text-label text-fg-subtle">
         Server · {serverLabel}
       </footer>
     </div>
@@ -222,7 +222,7 @@ export function WorkspaceJoinPreviewError({
           </Button>
         </section>
       </main>
-      <footer className="flex justify-center gap-1.5 p-5 text-body-sm text-fg-subtle">
+      <footer className="flex justify-center gap-1.5 p-5 text-label text-fg-subtle">
         Server · {serverLabel}
       </footer>
     </div>

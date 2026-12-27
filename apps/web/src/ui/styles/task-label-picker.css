@@ -1,49 +1,35 @@
-/* Fixed board geometry for this popover, independent of the shell's root font size. */
+/* TaskLabelPicker geometry from docs/design/LabelPicker.dc.html. */
 .task-label-picker-panel {
-  width: 320px;
+  width: 20rem;
   border-width: 0;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-/* The board uses the token scale at 16px. Keep those proportions with the shell's 15px root. */
-.task-label-picker-panel .text-label,
-.task-label-picker-panel .task-label-picker-add-starter {
-  font-size: calc(var(--text-label) * 16 / 15);
-}
-
-.task-label-picker-panel .text-body {
-  font-size: calc(var(--text-body) * 16 / 15);
-}
-
-.task-label-picker-panel .text-body-lg {
-  font-size: calc(var(--text-body-lg) * 16 / 15);
-}
-
 .task-label-picker-field {
-  height: 44px;
-  column-gap: 8px;
-  padding-inline: 14px 12px;
+  height: 2.75rem;
+  column-gap: 0.5rem;
+  padding-inline: 0.875rem 0.75rem;
   border-bottom-width: 0;
   box-shadow: inset 0 -0.5px 0 var(--line-overlay-divider);
 }
 
 .task-label-picker-key {
-  width: 20px;
-  height: 20px;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .task-label-picker-list {
-  max-height: 334px;
+  max-height: 20.875rem;
   overflow-y: auto;
 }
 
 .task-label-picker-list-inset {
-  padding: 4px;
+  padding: 0.25rem;
 }
 
 .task-label-picker-list-preview {
-  height: 334px;
+  height: 20.875rem;
 }
 
 .task-label-picker-list::-webkit-scrollbar {
@@ -56,83 +42,83 @@
 }
 
 .task-label-picker-row {
-  min-height: 32px;
-  column-gap: 10px;
-  padding-inline: 10px;
-  line-height: 18px;
+  min-height: 2rem;
+  column-gap: 0.625rem;
+  padding-inline: 0.625rem;
+  line-height: 1.125rem;
 }
 
 .task-label-picker-heading {
-  padding: 10px 10px 4px;
-  line-height: 16px;
+  padding: 0.625rem 0.625rem 0.25rem;
+  line-height: 1rem;
 }
 
 .task-label-picker-mark {
-  width: 16px;
-  height: 16px;
+  width: 1rem;
+  height: 1rem;
   border-width: 1.5px;
 }
 
 .task-label-picker-selection-dot {
-  width: 6px;
-  height: 6px;
+  width: 0.375rem;
+  height: 0.375rem;
 }
 
 .task-label-picker-row [data-slot="task-label-dot"],
 .task-label-picker-starter [data-slot="task-label-dot"] {
-  width: 8px;
-  height: 8px;
+  width: 0.5rem;
+  height: 0.5rem;
 }
 
 .task-label-picker-count {
-  min-width: 22px;
+  min-width: 1.375rem;
 }
 
 .task-label-picker-divider {
   height: 0.5px;
-  margin: 4px 10px;
+  margin: 0.25rem 0.625rem;
 }
 
 .task-label-picker-empty {
-  gap: 12px;
-  padding: 16px 14px;
+  gap: 0.75rem;
+  padding: 1rem 0.875rem;
 }
 
 .task-label-picker-empty-copy {
-  gap: 4px;
-  line-height: 18px;
+  gap: 0.25rem;
+  line-height: 1.125rem;
 }
 
 .task-label-picker-starters,
 .task-label-picker-starter {
-  gap: 6px;
+  gap: 0.375rem;
 }
 
 .task-label-picker-starter {
-  height: 24px;
-  padding-inline: 8px 9px;
+  height: 1.5rem;
+  padding-inline: 0.5rem 0.5625rem;
   box-shadow: inset 0 0 0 0.5px var(--line-control);
 }
 
 .task-label-picker-add-starter {
-  height: 30px;
-  padding-inline: 14px;
+  height: 1.875rem;
+  padding-inline: 0.875rem;
 }
 
 .task-label-picker-description {
-  height: 48px;
-  padding-inline: 14px;
+  height: 3rem;
+  padding-inline: 0.875rem;
   border-top-width: 0;
   box-shadow: inset 0 0.5px 0 var(--line-overlay-divider);
-  line-height: 16px;
+  line-height: 1rem;
 }
 
 .task-label-picker-footer {
-  padding: 4px;
+  padding: 0.25rem;
   border-top-width: 0;
   box-shadow: inset 0 0.5px 0 var(--line-overlay-divider);
 }
 
 .task-label-picker-footer-row {
-  min-height: 30px;
+  min-height: 1.875rem;
 }

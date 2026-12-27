@@ -15,6 +15,7 @@ import {
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import { dragTaskPointer } from "./task-pointer-drag.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 async function createTask(fixture: ProjectAcceptance, input: Omit<CreateTaskInput, "id">) {
   const ack = await fixture.client.mutate({
@@ -146,7 +147,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     await shot("all");
 
     // The Status filter picks any Started status and Next up; closed groups leave the list.
-    await page.getByRole("button", { name: "Status", exact: true }).click();
+    await openTaskFilter(page, "Status");
     const statusFilter = page.getByRole("dialog", { name: "Filter by status" });
     await statusFilter.getByRole("option", { name: /^Any Started status/ }).click();
     await statusFilter.getByRole("option", { name: "Next up, 1 Tasks" }).click();
@@ -156,7 +157,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     await page.getByRole("button", { name: /Clear the Status filter/ }).click();
     await expect(page.getByRole("link", { name: /Safari checkout fixes/ })).toBeVisible();
 
-    // Kanban has one column per live status in settings order, with fixed 200px open columns.
+    // Kanban has one column per live status in settings order, with fixed 320px open columns.
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });
     await expect(board.getByRole("heading")).toHaveText([
@@ -173,7 +174,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     const staging = board.getByRole("region", { name: "Staging", exact: true });
     for (const column of [backlog, inProgress, staging]) {
       const box = await column.boundingBox();
-      expect(box?.width).toBeCloseTo(200, 0);
+      expect(box?.width).toBeCloseTo(320, 0);
     }
     const scroller = board.locator('[data-slot="task-kanban-scroll"]');
     expect(await scroller.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);

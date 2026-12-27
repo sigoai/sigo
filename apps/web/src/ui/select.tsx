@@ -240,7 +240,7 @@ const selectTriggerVariants = cva(
       variant: {
         unstyled: ["rounded-capsule bg-transparent", "hover:bg-fill-strong"],
         bordered: [
-          "rounded-capsule border border-line-input bg-transparent px-3 py-[9px]",
+          "rounded-capsule border border-line-input bg-transparent px-3 py-2.25",
           "hover:bg-surface-card",
         ],
         filled: ["rounded-capsule bg-fill-regular px-3", "hover:bg-fill-strong"],

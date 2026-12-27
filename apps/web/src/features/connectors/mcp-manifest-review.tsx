@@ -134,10 +134,10 @@ export function McpManifestReview({
           data-slot="mcp-preview-tool"
           className="flex flex-col gap-1.5 rounded-inner bg-surface-card-dim px-2 py-1.5"
         >
-          <span className="font-mono text-caption font-medium break-all text-fg">
+          <span className="font-mono text-label font-medium break-all text-fg">
             {revealHiddenCharacters(tool.name)}
           </span>
-          <span className="text-caption text-fg-muted">{tool.note}</span>
+          <span className="text-label text-fg-muted">{tool.note}</span>
           <ApprovalFields fields={review.fields} />
         </div>
       ))}
@@ -150,7 +150,7 @@ export function McpManifestReview({
               root.current?.focus();
             }}
           />
-          <p id={reasonId} className="m-0 text-caption text-fg-muted">
+          <p id={reasonId} className="m-0 text-label text-fg-muted">
             {closed.reason}
           </p>
         </>

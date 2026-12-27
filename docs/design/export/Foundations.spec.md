@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:309597865246508b`
+- Source hash: `sha256:5acc70597d5abd18`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3024
@@ -218,13 +218,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The edge of a card”
 - “Lines added”
 - “Lines removed”
-- “Add an index to the orders table?”
+- “Appearance”
+- “No Tasks yet”
 - “New terminal”
 - “All four sub-tickets are done, and check passes.”
-- “SIGO-13 wrap-up”
-- “sigo on MacBook Pro”
+- “A Task in the list”
+- “A card title, a menu row, body text”
+- “SIGO-13, a label, 12 minutes ago”
 - “pnpm test --run”
 - “Add an index?”
+- “SIGO-13 wrap-up”
 - “All four are done.”
 - “Reading src/routes”
 - “Dialogs, cards that ask”
@@ -255,6 +258,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
 - “Mute (push only)”
 - “Iris”
+- “Add an index to the orders table?”
 - “Sentry on-call”
 - “Tracing checkout error 8F21”
 - “Two wrong shortcuts are fixed”

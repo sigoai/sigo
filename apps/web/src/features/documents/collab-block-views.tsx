@@ -169,7 +169,7 @@ function CodeBlockNodeView(props: NodeViewProps) {
           contentEditable={false}
           className="sigo-collab-code-lang-bar pointer-events-none absolute top-1.5 right-2.5 z-10 opacity-0 transition-opacity group-hover:opacity-100"
         >
-          <span className="font-mono text-caption text-fg-subtle">{language}</span>
+          <span className="font-mono text-label text-fg-subtle">{language}</span>
         </div>
       ) : null}
       <pre className="sigo-collab-code-pre">
@@ -212,7 +212,7 @@ export function DocumentSurfaceAlerts({
           <button
             type="button"
             onClick={onDismissUploadError}
-            className="cursor-pointer rounded-capsule border-0 bg-transparent px-2 py-0.5 text-caption font-medium text-fg-muted hover:bg-fill-regular hover:text-fg"
+            className="cursor-pointer rounded-capsule border-0 bg-transparent px-2 py-0.5 text-label font-medium text-fg-muted hover:bg-fill-regular hover:text-fg"
           >
             Dismiss
           </button>
@@ -234,14 +234,14 @@ export function TableControlsToolbar({ editor, readOnly }: TableControlsToolbarP
   }
 
   const buttonClass =
-    "inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-2 text-caption font-medium text-fg-muted hover:bg-fill-hover hover:text-fg";
+    "inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-2 text-label font-medium text-fg-muted hover:bg-fill-hover hover:text-fg";
 
   return (
     <div
       role="toolbar"
       aria-label="Table controls"
       data-slot="collab-table-controls"
-      className="flex flex-wrap items-center gap-1 self-start rounded-card bg-surface-popover px-1.5 py-1 text-caption text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className="flex flex-wrap items-center gap-1 self-start rounded-card bg-surface-popover px-1.5 py-1 text-label text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
     >
       <button
         type="button"
@@ -284,7 +284,7 @@ export function TableControlsToolbar({ editor, readOnly }: TableControlsToolbarP
         aria-label="Delete table"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => editor.chain().focus().deleteTable().run()}
-        className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-2 text-caption font-medium text-danger hover:bg-fill-hover"
+        className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-2 text-label font-medium text-danger hover:bg-fill-hover"
       >
         <Trash2 aria-hidden="true" className="size-3" />
         Delete table

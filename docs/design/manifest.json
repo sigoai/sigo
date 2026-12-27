@@ -7350,6 +7350,32 @@
       "status": "not-started"
     },
     {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "comments|comment-writing|comments-unread|comment-arrived|deleted-comment",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "DeskTaskList",
       "state": {
         "state": "project-filter",
@@ -8274,6 +8300,116 @@
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "updates|updates-empty",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "updates|updates-empty",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view|view-changed",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-menu|view-new|view-gone|view-label-gone",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-more",
+        "platform": "desktop",
+        "width": "narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view|view-changed",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-menu|view-new|view-gone|view-label-gone",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "view-more",
+        "platform": "web",
+        "width": "narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",
@@ -9497,6 +9633,28 @@
       },
       "platform": "web",
       "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "TaskActivity",
+      "state": {
+        "state": "open|empty|writing|replying|mentioning|offline|refused|hover|menu|reacting|editing|attachments|long|resolved|conclusion|deleted|unread|linked"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-timeline.tsx#TaskActivityTimeline"
+      },
       "status": "not-started"
     },
     {
@@ -12929,6 +13087,26 @@
       "state": {
         "platform": "web",
         "state": "invitation|overQuota|accessRequest|transfer|explainerRequest|update"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "state": "mention",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
+        "state": "mention",
+        "platform": "web"
       },
       "platform": "web",
       "target": {},

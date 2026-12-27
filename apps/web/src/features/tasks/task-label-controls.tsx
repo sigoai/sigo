@@ -31,6 +31,7 @@ import { taskLabelRecentStore } from "./task-draft-storage.ts";
 import { TASK_LABEL_CHIP_CLASS, TaskLabelChip, TaskLabelDot } from "./task-label-chip.tsx";
 import { startTaskLabelEdit, type TaskLabelEdit } from "./task-label-edit.ts";
 import { TaskLabelPicker } from "./task-label-picker.tsx";
+import { LIST_ROW_ROOM } from "./task-list-items.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface WorkspaceTaskLabels {
@@ -158,12 +159,15 @@ export function TaskLabelControls({
     return edit.current;
   }
 
-  const chips = shown.map((label) => (
+  const chips = shown.map((label, index) => (
     <TaskLabelChip
       key={label.id}
       label={label}
       narrow={!isRow && !isCard}
       showTooltip={canMutate}
+      className={
+        isRow ? (index === 0 ? LIST_ROW_ROOM.labels : LIST_ROW_ROOM.secondLabel) : undefined
+      }
       {...(canMutate && { open, onClick: openFrom })}
     />
   ));
@@ -210,7 +214,20 @@ export function TaskLabelControls({
         </span>
       )}
       {isWide ? <span className="flex min-w-0 flex-wrap gap-1.5">{chips}</span> : chips}
-      {extra.length > 0 && <MoreTaskLabels labels={extra} canMutate={canMutate} />}
+      {extra.length > 0 && (
+        <MoreTaskLabels
+          labels={extra}
+          canMutate={canMutate}
+          className={isRow ? LIST_ROW_ROOM.secondLabel : undefined}
+        />
+      )}
+      {isRow && displayLabels.length > 1 && (
+        <MoreTaskLabels
+          labels={displayLabels.slice(1)}
+          canMutate={canMutate}
+          className={LIST_ROW_ROOM.oneLabelOnly}
+        />
+      )}
       {!isWide && changeButton}
     </span>
   );
@@ -289,9 +306,11 @@ function finishTaskLabelEdit(edit: { current: TaskLabelEdit | null }): void {
 function MoreTaskLabels({
   labels,
   canMutate,
+  className,
 }: {
   readonly labels: readonly TaskLabelRow[];
   readonly canMutate: boolean;
+  readonly className?: string | undefined;
 }) {
   const count = "+" + labels.length;
   const description =
@@ -302,7 +321,7 @@ function MoreTaskLabels({
       .join(", ");
   if (!canMutate) {
     return (
-      <span className={cn(TASK_LABEL_CHIP_CLASS, "h-5 flex-none px-1.5 tabular-nums")}>
+      <span className={cn(TASK_LABEL_CHIP_CLASS, "h-5 flex-none px-1.5 tabular-nums", className)}>
         <span aria-hidden="true">{count}</span>
         <span className="sr-only">{description}</span>
       </span>
@@ -316,6 +335,7 @@ function MoreTaskLabels({
           className={cn(
             TASK_LABEL_CHIP_CLASS,
             "h-5 flex-none cursor-default px-1.5 tabular-nums outline-none hover:bg-fill-selected focus-visible:ring-2 focus-visible:ring-line-focus",
+            className,
           )}
         >
           {count}

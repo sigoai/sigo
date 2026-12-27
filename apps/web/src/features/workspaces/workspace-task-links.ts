@@ -1,22 +1,32 @@
 import type { useNavigate } from "@tanstack/react-router";
 
-import { clearStatusTasksLink, clearWorkspaceLabelTasksLink } from "./workspaces-links.ts";
+import type { TaskViewLink } from "../tasks/index.ts";
+import { taskViewLink } from "./workspaces-links.ts";
 
 type Navigate = ReturnType<typeof useNavigate>;
 
-/** Task list link props for the Workspace shown through `?taskLabel=` or `?taskStatus=`. */
-export function taskCardLinks(
+/** What `?taskView=`, `?taskLabel=` or `?taskStatus=` asks the shown Workspace's Task list for. */
+export function workspaceTaskViewLink(
   workspaceId: string | undefined,
   requested: string,
-  taskLabel: string | undefined,
-  taskStatus: string | undefined,
+  search: {
+    readonly taskView?: string | undefined;
+    readonly taskLabel?: string | undefined;
+    readonly taskStatus?: string | undefined;
+  },
   navigate: Navigate,
-) {
-  const matches = workspaceId === requested;
+): TaskViewLink | undefined {
+  if (!workspaceId) return undefined;
+  const { taskView, taskLabel, taskStatus } = workspaceId === requested ? search : {};
   return {
-    linkedLabelId: matches ? taskLabel : undefined,
-    linkedStatusId: matches ? taskStatus : undefined,
-    onClearLinkedLabel: taskLabel ? () => void navigate(clearWorkspaceLabelTasksLink()) : undefined,
-    onClearLinkedStatus: taskStatus ? () => void navigate(clearStatusTasksLink()) : undefined,
+    viewId: taskView,
+    labelId: taskLabel,
+    statusId: taskStatus,
+    open: (viewId) =>
+      navigate({
+        ...taskViewLink(workspaceId, viewId),
+        // An address without a View shows the last one, so going back to it would do nothing.
+        replace: !taskView && !taskLabel && !taskStatus,
+      }),
   };
 }

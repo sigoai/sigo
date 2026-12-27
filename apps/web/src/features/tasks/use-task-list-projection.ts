@@ -1,4 +1,11 @@
-import type { TaskOrdering, TaskListPresentationOptions } from "@sigo/tasks/contract";
+import {
+  isCanonicalTaskStatus,
+  taskStatusFilterIds,
+  type TaskListFilters,
+  type TaskListPresentationOptions,
+  type TaskOrdering,
+  type TaskViewLayout,
+} from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 
 import {
@@ -6,16 +13,16 @@ import {
   useExpandedClosedTaskGroups,
   useTaskBoardColumns,
 } from "./task-board-projection.ts";
-import type { useTaskGrouping } from "./task-display-preferences.ts";
+import type { TaskGroupingPreferences } from "./task-display-preferences.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useTaskLabelSections } from "./task-label-grouping.ts";
-import type { TaskLayout } from "./task-list-toolbar.tsx";
 import type { useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
 
 export function useTaskListProjection({
   filtered,
   preferences,
+  filters,
   ordering,
   presentation,
   layout,
@@ -27,13 +34,13 @@ export function useTaskListProjection({
   onlyClosed,
   isProjectList,
   hasFilters,
-  selectedTaskId,
 }: {
   filtered: ReturnType<typeof useTaskListQuery>;
-  preferences: ReturnType<typeof useTaskGrouping>;
+  preferences: TaskGroupingPreferences;
+  filters: TaskListFilters;
   ordering: TaskOrdering;
   presentation: TaskListPresentationOptions;
-  layout: TaskLayout;
+  layout: TaskViewLayout;
   labels: WorkspaceTaskLabels;
   members: readonly WorkspaceMember[];
   currentAccountId: string | null;
@@ -42,7 +49,6 @@ export function useTaskListProjection({
   onlyClosed: boolean;
   isProjectList: boolean;
   hasFilters: boolean;
-  selectedTaskId: string | null;
 }) {
   const { grouping, swimlanes, labelGroup, groupByLabel, showCompleted, showEmptyColumns } =
     preferences;
@@ -56,10 +62,16 @@ export function useTaskListProjection({
     false,
     ordering,
   );
+  // A status that is filtered out has no column, not an empty one.
+  const shownStatusIds = taskStatusFilterIds(filters, filtered.statuses);
   const columns = useTaskBoardColumns({
     groups: filtered.groups,
     grouping,
-    statuses: filtered.statuses,
+    statuses: shownStatusIds?.length
+      ? filtered.statuses.filter(
+          (status) => !isCanonicalTaskStatus(status) || shownStatusIds.includes(status.id),
+        )
+      : filtered.statuses,
     members,
     currentAccountId,
     projects: projectsById,
@@ -107,7 +119,6 @@ export function useTaskListProjection({
     hasFilters,
     expandedClosed,
     projectsById,
-    selectedTaskId,
     members,
   });
   return { columns, menuColumns, lanes, rows };

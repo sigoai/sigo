@@ -135,7 +135,7 @@ function WorkspaceExplainerReader({
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
               <h1 className="m-0 min-w-0 truncate text-body-lg font-semibold">{page.title}</h1>
               {page.formerMember && (
-                <span className="text-body-sm text-fg-muted">
+                <span className="text-label text-fg-muted">
                   by {page.authorName}, former member
                 </span>
               )}
@@ -163,10 +163,10 @@ function WorkspaceExplainerReader({
             )}
             {!page.formerMember && (
               <>
-                <span className="text-body-sm text-fg-muted">
+                <span className="text-label text-fg-muted">
                   v{page.version} · By {page.authorName}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-capsule bg-fill-regular px-2.5 py-1 text-body-sm text-fg-muted">
+                <span className="inline-flex items-center gap-1.5 rounded-capsule bg-fill-regular px-2.5 py-1 text-label text-fg-muted">
                   <Building2 className="size-3.5" aria-hidden="true" />
                   {workspace.name}
                 </span>
@@ -180,7 +180,7 @@ function WorkspaceExplainerReader({
                 version={page.version}
               />
             ) : typeof changed === "number" ? (
-              <span className="text-body-sm text-fg-muted">{sourceCountLabel(changed)}</span>
+              <span className="text-label text-fg-muted">{sourceCountLabel(changed)}</span>
             ) : null}
             {comments.authorized && (
               <DiscussionButton

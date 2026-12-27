@@ -91,7 +91,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             placeholder="Filter files..."
             value={props.slice().filter.query}
             onChange={(event) => props.onFilterChange(event.value)}
-            class="flex-1 bg-transparent text-(--text-body-sm) text-fg"
+            class="flex-1 bg-transparent text-(--text-label) text-fg"
           />
           {() => {
             const count = matches();
@@ -127,10 +127,10 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
             accessibilityLabel={`Could not load files. ${props.slice().error}`}
             class="px-3 py-6 flex-col items-start gap-0.5"
           >
-            <Text class="text-(--text-body-sm) font-semibold text-fg select-none">
+            <Text class="text-(--text-label) font-semibold text-fg select-none">
               Could not load files
             </Text>
-            <Text class="text-(--text-body-sm) text-fg-muted">{props.slice().error}</Text>
+            <Text class="text-(--text-label) text-fg-muted">{props.slice().error}</Text>
             <View class="flex-row pt-2.5">
               <Button
                 testID="files-error-retry"

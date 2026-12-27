@@ -129,7 +129,7 @@ function DateRangePicker({
       variant="outline"
       size="large"
       className={cn(
-        "w-full justify-start gap-2 border-line-input px-3 py-[9px] text-body font-medium",
+        "w-full justify-start gap-2 border-line-input px-3 py-2.25 text-body font-medium",
         value?.from ? "text-fg" : "text-fg-muted",
         triggerClassName,
       )}

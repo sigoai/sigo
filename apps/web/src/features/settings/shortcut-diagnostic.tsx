@@ -259,7 +259,7 @@ export function ShortcutDiagnostic() {
           </Button>
         </div>
         {result && (
-          <p role="status" className="m-0 text-body-sm">
+          <p role="status" className="m-0 text-label leading-4.5">
             {result}
           </p>
         )}

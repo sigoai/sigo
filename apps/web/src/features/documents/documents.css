@@ -38,8 +38,8 @@
   margin: 0;
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 32px;
-  line-height: 40px;
+  font-size: var(--text-prose-title);
+  line-height: var(--text-prose-title--line-height);
   font-weight: 600;
   letter-spacing: -0.01em;
   word-wrap: break-word;
@@ -59,31 +59,31 @@
 }
 
 .sigo-doc-title-editor .sigo-collab-caret {
-  height: 30px;
-  vertical-align: -5px;
+  height: 1.875rem;
+  vertical-align: -0.3125rem;
 }
 
 .sigo-doc-body-editor.sigo-collab-editor .ProseMirror {
-  font-size: 15px;
-  line-height: 26px;
+  font-size: var(--text-prose);
+  line-height: var(--text-prose--line-height);
   min-height: 240px;
 }
 
 .sigo-doc-body-editor.sigo-collab-editor .ProseMirror h1 {
-  font-size: 24px;
-  line-height: 32px;
+  font-size: var(--text-prose-h1);
+  line-height: var(--text-prose-h1--line-height);
   padding-top: 16px;
 }
 
 .sigo-doc-body-editor.sigo-collab-editor .ProseMirror h2 {
-  font-size: 20px;
-  line-height: 28px;
+  font-size: var(--text-prose-h2);
+  line-height: var(--text-prose-h2--line-height);
   padding-top: 14px;
 }
 
 .sigo-doc-body-editor.sigo-collab-editor .ProseMirror h3 {
-  font-size: 16px;
-  line-height: 24px;
+  font-size: var(--text-prose-h3);
+  line-height: var(--text-prose-h3--line-height);
   padding-top: 10px;
 }
 
@@ -92,8 +92,8 @@
   background: var(--fill-regular);
   box-shadow: none;
   padding: 10px 14px;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--text-prose-code);
+  line-height: var(--text-prose-code--line-height);
 }
 
 .sigo-doc-slash-menu,

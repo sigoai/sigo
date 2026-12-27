@@ -47,7 +47,7 @@ body{margin:0}
     <div style="position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden">
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 0 16px">
         <!-- What has to be done, then what came of it, then what was said -->
-        <div style="width: 100%; max-width: 712px; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 14px 16px 0; box-sizing: border-box">
+        <div style="width: 100%; max-width: 712px; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: {{scroll}}; padding: 14px 16px {{scrollEnd}}; box-sizing: border-box">
           <h1 style="margin: 0; flex: none; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.005em">{{title}}</h1>
           <sc-if value="{{parentPicker}}" hint-placeholder-val="{{ false }}">
           <div style="position: relative; height: 0; z-index: 7"><div role="dialog" aria-label="Sub-task of" style="position: absolute; top: 6px; left: 0; width: 360px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); padding: 0; overflow: hidden">
@@ -96,15 +96,11 @@ body{margin:0}
           </section>
           </sc-if>
 
-          <section aria-label="Activity" style="flex: none; margin-top: 20px">
-            <h2 style="margin: 0; height: 28px; display: flex; align-items: center; font-size: 13px; line-height: 20px; font-weight: 600"><span style="flex: 1">Activity</span><button type="button" class="ws-quiet" aria-pressed="true" title="You hear about this Task. Press to stop" style="height: 28px; margin-right: -9px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px; font-weight: 400">Following</button></h2>
-            <sc-for list="{{activity}}" as="a" hint-placeholder-count="5">
-              <div style="{{a.style}}"><sc-if value="{{a.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{a.who.who}}" letter="{{a.who.letter}}" size="18" hint-size="18px,18px"></dc-import></sc-if><span style="flex: 1; min-width: 0"><span style="{{a.nameStyle}}">{{a.name}}</span> {{a.did}}<sc-if value="{{a.text}}" hint-placeholder-val="{{ false }}"><span style="display: block; color: var(--fg)">{{a.text}}</span></sc-if><sc-if value="{{a.tools}}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; gap: 2px; margin: 2px 0 0 -8px"><button type="button" class="ws-quiet" style="height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); font: inherit; font-size: 12px">Reply</button><button type="button" class="ws-quiet" aria-label="React" title="React" style="width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M6 6.500h.01M10 6.500h.01M5.800 9.500c1.200 1.500 3.200 1.500 4.400 0"></path></svg></button></span></sc-if></span><time style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{a.time}}</time></div>
-            </sc-for>
-            <div style="height: 36px; display: flex; align-items: center; margin-top: 10px; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-well); color: var(--fg-subtle)">Add a comment</div>
-          </section>
+          <div style="flex: none; margin-top: 20px"><dc-import name="TaskActivity" theme="{{theme}}" state="{{talk.state}}" before="{{talk.before}}" between="{{talk.between}}" after="{{talk.after}}" placed="true" hint-size="100%,420px"></dc-import></div>
         </div>
 
+        <!-- What came in while you read further up. It leads there; the page never moves by itself -->
+        <sc-if value="{{arrived}}" hint-placeholder-val="{{ false }}"><div style="position: relative; z-index: 6; height: 0; width: 100%; display: flex; justify-content: center"><button type="button" style="position: absolute; bottom: 4px; height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font: inherit; font-size: 12px; font-weight: 500"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 3v10M4 9l4 4 4-4"></path></svg>{{arrived}}</button></div></sc-if>
         <!-- The next step, always in this one place: hand it off, answer, look at the result, merge, go on. It is the only filled button on the page (rules M5, M7) -->
         <sc-if value="{{next}}" hint-placeholder-val="{{ true }}">
         <section aria-label="Next step" style="{{next.style}}">
@@ -159,6 +155,7 @@ body{margin:0}
     <sc-if value="{{blank}}" hint-placeholder-val="{{ false }}">
       <section aria-label="{{blank.title}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 40px 96px; text-align: center">
         <h1 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{blank.title}}</h1><p style="margin: 6px 0 0; max-width: 400px; color: var(--fg-muted)">{{blank.text}}</p>
+        <sc-if value="{{blank.kept}}" hint-placeholder-val="{{ false }}"><div style="width: 100%; max-width: 440px; box-sizing: border-box; margin-top: 20px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--fill-faint); text-align: left"><div style="display: flex; align-items: center; margin-bottom: 4px"><span style="flex: 1; font-weight: 500">Your comment was not posted</span><button type="button" class="ws-quiet" style="height: 28px; margin-right: -8px; padding: 0 9px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit">Copy text</button></div><p style="margin: 0">{{blank.kept}}</p></div></sc-if>
         <button type="button" style="{{blank.style}}">{{blank.button}}</button>
       </section>
     </sc-if>
@@ -175,7 +172,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["reviewer","planned","hand-off","blocked","running","question","answered","not-sent","failed","offline","request-changes","changes","accepted","closed","teammate","guest","loading","long","offline-changes","menu","status-menu","label-picker","parent-picker","history","slash","convert","co-editing","uploading","deleted","deleted-no-restore","sub-tasks","composer","paste-preview","paste-created","drag-nest","all-done","sub-task-deleted","undo-conflict"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["reviewer","planned","hand-off","blocked","running","question","answered","not-sent","failed","offline","request-changes","changes","accepted","closed","teammate","guest","loading","long","offline-changes","menu","status-menu","label-picker","parent-picker","history","slash","convert","co-editing","uploading","deleted","deleted-no-restore","sub-tasks","composer","paste-preview","paste-created","drag-nest","all-done","sub-task-deleted","undo-conflict","comments","comment-writing","comments-unread","comment-arrived","deleted-comment"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'reviewer';
@@ -185,8 +182,10 @@ class Component extends DCLogic {
     // reviewer = the result waits for you, request-changes = writing them, changes = the Bot makes them, accepted = to be merged, closed = finished, and the next one. blocked is PAY-44. teammate = someone else reviews; guest only reads and comments.
     // The page: loading, long, offline-changes, menu, status-menu, label-picker, parent-picker, history, slash, convert = the checklist becomes sub-tasks, co-editing, uploading, deleted, deleted-no-restore.
     // A Task with sub-tasks (PAY-40): sub-tasks, composer, paste-preview, paste-created, drag-nest, all-done, sub-task-deleted, undo-conflict
+    // Comments (decision 0215, drawn in TaskActivity): comments = scrolled to them, comment-writing, comments-unread = opened at the first new one, comment-arrived = more came in below, deleted-comment = the Task went while you wrote
+    const atComments = ['comments', 'comment-writing', 'comments-unread'].includes(state);
     const PARENT = ['sub-tasks', 'composer', 'paste-preview', 'paste-created', 'drag-nest', 'all-done', 'sub-task-deleted', 'undo-conflict'].includes(state), blocked = state === 'blocked';
-    const phase = PARENT ? 'parent' : ['hand-off', 'parent-picker', 'slash', 'convert', 'uploading', 'co-editing', 'long'].includes(state) ? 'planned' : ['offline-changes', 'menu', 'status-menu', 'label-picker'].includes(state) ? 'reviewer' : ['answered', 'not-sent'].includes(state) ? 'question' : state === 'request-changes' ? 'reviewer' : state;
+    const phase = PARENT ? 'parent' : ['hand-off', 'parent-picker', 'slash', 'convert', 'uploading', 'co-editing', 'long'].includes(state) ? 'planned' : atComments || ['offline-changes', 'menu', 'status-menu', 'label-picker', 'comment-arrived'].includes(state) ? 'reviewer' : ['answered', 'not-sent'].includes(state) ? 'question' : state === 'request-changes' ? 'reviewer' : state;
     // Status circle (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the Workspace sets the color
     const pie = (frac, r) => {
       if (frac <= 0) return '';
@@ -252,6 +251,8 @@ class Component extends DCLogic {
     if (state === 'all-done') step = { title: 'All 4 sub-tasks are done', text: 'Tick what is left above, then accept the Task.', buttons: [btn('Accept', 'filled', '⌘⏎')] };
     if (state === 'sub-task-deleted') step = { ...step, text: 'It is the last one.' };
     if (state === 'paste-created') step = { ...step, text: 'After it, four sub-tasks are left.' };
+    // ⌘⏎ belongs to the field that has the focus (rule A7)
+    if (state === 'comment-writing') step = { ...step, buttons: step.buttons.map((b) => ({ ...b, key: '', keys: '' })) };
     const next = !step ? null : { who: null, place: '', time: '', title: '', text: '', field: '', problem: '', target: null, where: '', quiet: '', end: false, ...step, hasFoot: !!(step.buttons ?? []).length || !!step.target,
       textStyle: 'margin: 2px 0 0; color: var(--fg-muted);' + (step.mono ? ' font-family: var(--font-mono); font-size: 12px;' : ''), fieldText: 'font-size: 14px; line-height: 22px; color: ' + (step.typed ? 'var(--fg);' : 'var(--fg-subtle);'),
       caret: 'display: none;', fieldStyle: 'display: flex; min-height: 24px;' + (step.focus ? ' margin-top: 2px; padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus);' : ''),
@@ -297,16 +298,15 @@ class Component extends DCLogic {
       : state === 'paste-preview' ? { s: S.planned, lines: PASTED.map((text) => ({ text, style: '' })), buttons: [low('Add 3 sub-tasks'), low('Keep as one')], hint: '' } : null;
 
     // What was said and done, oldest first
-    const event = (name, did, time, who) => ({ who: who ?? person(name), name, did, text: '', tools: false, time, nameStyle: 'color: var(--fg-muted);', style: 'display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; color: var(--fg-subtle);' });
-    const comment = (name, text, time, reply) => ({ ...event(name, '', time), text, tools: !!reply, nameStyle: 'font-weight: 500; color: var(--fg);', style: 'display: flex; align-items: flex-start; gap: 10px; padding: 7px 0;' + (reply ? ' margin-left: 28px;' : '') });
-    const activity = PARENT ? [event('Mei', 'created the Task and 5 sub-tasks', 'Dec 19')] : blocked ? [event('Mei', 'created the Task', 'Dec 20'), event('Mei', 'marked it as waiting for PAY-39', '1d')]
-      : [event('Mei', 'created the Task from Issue #88', 'Dec 19'), comment('Mei', 'Only Safari 17 is affected. Keep Chrome and Firefox unchanged.', '2d'), comment('Leen', 'Confirmed on 17.2 as well. 17.1 is fine.', '1d', true),
-        ...(handed ? [event(owner, 'handed it to Iris', '3h')] : []), ...(delivered || phase === 'changes' ? [event(owner, 'answered Iris: Only Safari', '2h'), event('Iris', 'finished', '18m', iris)] : []), ...(phase === 'changes' ? [event('You', 'asked for changes', '2m')] : []), ...(over ? [event('You', 'accepted the result', phase === 'closed' ? '4m' : 'now')] : []), ...(phase === 'closed' ? [event('You', 'merged #10812', 'now')] : [])];
+    const happened = PARENT ? { before: [['Mei', 'created the Task and 5 sub-tasks', 'Dec 19']] } : blocked ? { before: [['Mei', 'created the Task', 'Dec 20'], ['Mei', 'marked it as waiting for PAY-39', '1d']] }
+      : { between: [...(handed ? [[owner, 'handed it to Iris', '3h']] : []), ...(delivered || phase === 'changes' ? [[owner, 'answered Iris: Only Safari', '2h']] : [])],
+        after: [...(delivered || phase === 'changes' ? [['Iris', 'finished', '18m', iris]] : []), ...(phase === 'changes' ? [['You', 'asked for changes', '2m']] : []), ...(over ? [['You', 'accepted the result', phase === 'closed' ? '4m' : 'now']] : []), ...(phase === 'closed' ? [['You', 'merged #10812', 'now']] : [])] };
+    const talk = { state: PARENT || blocked ? 'empty' : { 'comment-writing': 'writing', 'comments-unread': 'unread' }[state] ?? 'open', before: [['Mei', 'created the Task from Issue #88', 'Dec 19']], between: [], after: [], ...happened };
 
     const MENU = [['Hand off…', 'H'], ['Move to', '', true], ['Priority', 'P', true], ['Owner', 'A', true], ['Labels', 'L', true], ['Due date', 'D', true], ['Project', '', true], ['Copy link', '⌘L', false, true], ['Make a copy', ''], ['Earlier versions', ''], ['Delete', '⌘⌫', false, true]];
     const NOTICES = { 'paste-created': ['3 sub-tasks added', '', true], 'sub-task-deleted': ['PAY-45 deleted', '', true], 'undo-conflict': ['Not undone', 'Mei moved PAY-45 after you did.', false] }, notice = NOTICES[state];
     const toastStyle = (bottom) => 'position: absolute; z-index: 8; bottom: ' + bottom + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);';
-    const gone = { deleted: { title: 'PAY-41 was deleted', text: 'Mei deleted Fix Safari pay click on Dec 22. It can be restored until Jan 21.', button: 'Restore' }, 'deleted-no-restore': { title: 'PAY-41 was deleted', text: 'Mei deleted Fix Safari pay click on Dec 22. Mei or Leen can restore it until Jan 21.', button: 'All Tasks' } }[state];
+    const gone = { deleted: { title: 'PAY-41 was deleted', text: 'Mei deleted Fix Safari pay click on Dec 22. It can be restored until Jan 21.', button: 'Restore' }, 'deleted-no-restore': { title: 'PAY-41 was deleted', text: 'Mei deleted Fix Safari pay click on Dec 22. Mei or Leen can restore it until Jan 21.', button: 'All Tasks' }, 'deleted-comment': { title: 'PAY-41 was deleted', text: 'Mei deleted Fix Safari pay click just now. Mei or Leen can restore it until Jan 22.', button: 'All Tasks', kept: 'I will test it on an iPad this afternoon.' } }[state];
     const hasPage = !gone && state !== 'loading';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
@@ -318,14 +318,14 @@ class Component extends DCLogic {
       hasPage, key: TASK.key, title: TASK.title, parentTitle: PARENT || blocked || !hasPage ? '' : 'Safari checkout fixes', offlineChanges: state === 'offline-changes',
       aboutBefore: about.slice(0, cut), aboutAfter: about.slice(cut), caret: state === 'co-editing', convert: state === 'convert', done, subs, composer, uploading: state === 'uploading',
       result: delivered, shots: [{ name: 'Safari', plays: false }, { name: 'Chrome', plays: false }, { name: 'Recording, 42 seconds', plays: true }],
-      activity, next: guest ? null : next, targets, targetsOpen: String(!!targets),
+      talk, scroll: atComments ? 'flex-end' : 'flex-start', scrollEnd: atComments ? '6px' : '0', arrived: state === 'comment-arrived' ? '2 new comments' : '', next: guest ? null : next, targets, targetsOpen: String(!!targets),
       facts: tight || old ? null : all, line: tight && !old ? line : null, statusMenu: state === 'status-menu' && !tight, labelMenu: state === 'label-picker' && !tight,
       versions: old ? [['Added a check for VoiceOver', 'zio-314, 1d', false], ['Edited the first paragraph', 'Leen, Dec 21', true], ['Created from Issue #88', 'Mei, Dec 19', false]].map(([name, by, on]) => ({ name, by, on: String(on), style: 'width: 100%; display: block; padding: 7px 10px; border: 0; border-radius: var(--radius-row); background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg); font: inherit; text-align: left;' })) : null,
       slash: state === 'slash' ? [['Heading', 'M4 3v10M12 3v10M4 8h8'], ['To-do list', 'M3.500 3.500h9v9h-9zM6 8l1.500 1.500L10.500 6.500'], ['List', 'M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01'], ['Code', 'M6 4L2.500 8 6 12M10 4l3.500 4L10 12'], ['Quote', 'M4 3v10M7 5h6M7 8h6M7 11h4'], ['Image', 'M2.500 3.500h11v9h-11zM2.500 11l3-3 2.500 2.500 2-2 3 3']].map(([name, icon], i) => ({ name, icon, style: row + (i ? '' : lit) })) : null,
       parentPicker: state === 'parent-picker' ? [[40, 'progress', 'Safari checkout fixes', true], [39, 'progress', 'Refund flow for partial captures'], [46, 'next', 'Apple Pay on web checkout'], [43, 'staging', 'Move invoices to the new PDF renderer']].map(([n, st, name, on], i) => ({ key: 'PAY-' + n, s: S[st], name, on: !!on, keyColor: i === 1 ? 'var(--fg-muted)' : 'var(--fg-subtle)', style: row + (i === 1 ? lit : '') })) : null,
       menu: state === 'menu' ? MENU.map(([name, key, more, sep], i) => ({ name, key, more: !!more, line: !!sep, keyColor: i ? 'var(--fg-subtle)' : 'var(--fg-muted)', style: row + (i ? '' : lit) })) : null, menuOpen: String(state === 'menu'), dotsStyle: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (state === 'menu' ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted);',
       loading: state === 'loading' ? [[52, 22], [94, 12], [70, 12], [48, 12], [56, 12], [40, 12]].map(([w, h]) => 'width: ' + w + '%; height: ' + h + 'px; border-radius: var(--radius-capsule); background: var(--fill-faint);') : null,
-      blank: gone ? { ...gone, style: btn('').style + ' margin-top: 18px;' } : null, toast: notice ? { text: notice[0], detail: notice[1], undo: notice[2], style: toastStyle(156).replace('right: 0;', 'right: ' + (tight ? 0 : 256) + 'px;') } : null
+      blank: gone ? { kept: '', ...gone, style: btn('').style + ' margin-top: 18px;' } : null, toast: notice ? { text: notice[0], detail: notice[1], undo: notice[2], style: toastStyle(156).replace('right: 0;', 'right: ' + (tight ? 0 : 256) + 'px;') } : null
     };
   }
 }

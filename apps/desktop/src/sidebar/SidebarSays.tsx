@@ -4,7 +4,7 @@ import { type Accessor, Text } from "nsh";
 export function SidebarSays(props: { readonly when: Accessor<boolean>; readonly text: string }) {
   return () =>
     props.when() ? (
-      <Text class="px-[9px] pt-0.5 pb-1 text-(--text-body-sm) text-fg-subtle select-none">
+      <Text class="px-[9px] pt-0.5 pb-1 text-(--text-label) text-fg-subtle select-none">
         {props.text}
       </Text>
     ) : null;

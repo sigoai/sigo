@@ -2,6 +2,7 @@ import {
   queryTasks,
   resolveTaskStatus,
   selectSubTaskProgress,
+  TASK_OWNER_ME,
   type SubTaskDisplayMode,
   type TaskRow,
   type TaskStatusRow,
@@ -156,7 +157,7 @@ function TaskListExample({
   const groups = queryTasks({
     tasks: TASKS,
     statuses: STATUSES,
-    scope: mine ? "mine" : "all",
+    filters: mine ? { ownerIds: [TASK_OWNER_ME] } : {},
     currentAccountId: MEI.accountId,
     list: { subTasks: mode, collapsedTaskIds: collapsed },
   }).groups;
@@ -244,6 +245,7 @@ function TaskListViewsGallery() {
         <div
           className={cn(
             "w-full min-w-0 rounded-panel bg-surface-card p-3",
+            "@container/task-list",
             width === "wide" ? "max-w-210" : "max-w-105",
           )}
         >

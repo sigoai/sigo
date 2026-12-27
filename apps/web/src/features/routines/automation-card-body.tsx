@@ -36,7 +36,7 @@ export function AutomationCardBody({
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-body font-medium text-fg">{info.name}</span>
-          <span className="truncate font-mono text-caption text-fg-subtle">
+          <span className="truncate font-mono text-label text-fg-subtle">
             {info.triggerSummary}
           </span>
         </div>
@@ -45,9 +45,11 @@ export function AutomationCardBody({
         </span>
       </div>
 
-      <p className="m-0 text-body-sm whitespace-pre-wrap text-fg-muted">{info.instructions}</p>
+      <p className="m-0 text-label leading-4.5 whitespace-pre-wrap text-fg-muted">
+        {info.instructions}
+      </p>
 
-      <div className="flex flex-wrap items-center gap-2 text-caption text-fg-subtle">
+      <div className="flex flex-wrap items-center gap-2 text-label text-fg-subtle">
         <span>{formatModelSlotLabel(info.modelSlot)}</span>
         <span>·</span>
         <span>{formatCooldownLabel(info.cooldownMs)}</span>

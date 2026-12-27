@@ -53,14 +53,14 @@ export function ExplainerHistory({
       >
         <h2 className="m-0 px-2.5 pt-2.5 pb-1.5 text-body font-semibold">Versions</h2>
         {error ? (
-          <div className="flex items-center gap-2 p-2.5 text-body-sm text-fg-muted">
+          <div className="flex items-center gap-2 p-2.5 text-label text-fg-muted">
             <span role="status">Could not load version history.</span>
             <Button type="button" size="small" onClick={onRetry}>
               Try again
             </Button>
           </div>
         ) : !history ? (
-          <p role="status" className="m-0 px-2.5 py-3 text-body-sm text-fg-muted">
+          <p role="status" className="m-0 px-2.5 py-3 text-label leading-4.5 text-fg-muted">
             Loading version history
           </p>
         ) : (
@@ -76,11 +76,11 @@ export function ExplainerHistory({
                 )}
                 onClick={() => onSelect(version)}
               >
-                <span className="w-8 flex-none font-mono text-body-sm">v{version}</span>
+                <span className="w-8 flex-none font-mono text-label">v{version}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{reason}</span>
                   <time
-                    className="block text-body-sm text-fg-muted"
+                    className="block text-label text-fg-muted"
                     dateTime={new Date(publishedAt).toISOString()}
                   >
                     {new Date(publishedAt).toLocaleString(undefined, {
@@ -91,14 +91,14 @@ export function ExplainerHistory({
                     })}
                   </time>
                 </span>
-                {version === latest && <span className="text-body-sm text-fg-muted">Latest</span>}
+                {version === latest && <span className="text-label text-fg-muted">Latest</span>}
               </button>
             ))}
           </div>
         )}
         {history && history.hidden > 0 && (
           <div className="mt-1 flex items-center gap-3 border-t border-line-hair p-2.5">
-            <span className="flex-1 text-body-sm text-fg-muted">
+            <span className="flex-1 text-label text-fg-muted">
               {history.hidden} older {history.hidden === 1 ? "version is" : "versions are"} kept.{" "}
               {history.days === 7 ? "Free" : "Pro"} shows the last {history.days} days.
             </span>

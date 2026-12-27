@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import {
+  BOARD_COLUMN_WIDTH_CLASS,
   BoardColumnHeader,
   BoardColumnHeading,
   BoardClosedColumns,
@@ -142,19 +143,13 @@ export function TaskBoardSwimlanes({
                 aria-expanded="false"
                 aria-label={`${column.name}, show column`}
                 onClick={() => onToggleColumn(column.id, true)}
-                className="flex w-[2.4rem] shrink-0 cursor-pointer items-center justify-center rounded-card border-0 bg-fill-faint text-fg-muted hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+                className="flex w-9 shrink-0 cursor-pointer items-center justify-center rounded-card border-0 bg-fill-faint text-fg-muted hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
               >
                 <ChevronRight aria-hidden="true" className="size-4" />
                 <span className="sr-only">{column.name}</span>
               </button>
             ) : (
-              <div
-                key={column.id}
-                className={cn(
-                  "w-[13.333333rem] flex-none",
-                  column.group.dimension.startsWith("label") && "w-59",
-                )}
-              >
+              <div key={column.id} className={BOARD_COLUMN_WIDTH_CLASS}>
                 <BoardColumnHeader
                   column={column}
                   statuses={statuses}
@@ -208,7 +203,7 @@ export function TaskBoardSwimlanes({
                         result={preview(cell)}
                         aria-label={`${header.name}, ${column.name}, show column`}
                         onClick={() => onToggleColumn(column.id, true)}
-                        className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-card border-0 bg-fill-faint py-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+                        className="flex w-9 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-card border-0 bg-fill-faint py-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
                       >
                         <span className="font-medium [writing-mode:vertical-rl]">
                           {column.name}

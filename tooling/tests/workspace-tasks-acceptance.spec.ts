@@ -11,6 +11,7 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { requirePerfLane } from "./perf-lane.ts";
+import { openTaskFilter, taskViewTab } from "./task-toolbar.ts";
 import { inspectWorkspaceStorageInPage } from "./workspace-task-acceptance-storage.ts";
 
 // Workspace Tasks v1 — End-to-end multi-user, offline, permission, collab, and 10,000-Task
@@ -310,7 +311,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await expect(memberPage.getByRole("alertdialog")).toHaveCount(0);
       await expect(memberPage.getByRole("button", { name: "New Task" })).toHaveCount(0);
       await expect(memberPage.getByRole("button", { name: "Invite" })).toHaveCount(0);
-      await expect(memberPage.getByRole("radio", { name: "My tasks" })).toHaveCount(0);
+      await expect(taskViewTab(memberPage, "My tasks")).toHaveCount(0);
       await expect(memberPage.locator('[data-slot="task-row"] button')).toHaveCount(0);
       await expect(memberTaskRow.getByLabel("Priority: Urgent")).toHaveCount(0);
       await expect(memberTaskRow.getByText("Review access", { exact: true })).toHaveCount(0);
@@ -589,7 +590,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
 
       // 3. BUDGET 3: Local filter, group, and search over 10,000 Tasks <= 50 ms!
       // 3a. Filter (Priority -> Urgent)
-      await ownerPage.getByRole("button", { name: "Priority", exact: true }).click();
+      await openTaskFilter(ownerPage, "Priority");
       const urgentItem = ownerPage.getByRole("menuitem", { name: "Urgent" });
       await expect(urgentItem).toBeVisible();
       const filterMs = await ownerPage.evaluate(async () => {
@@ -616,7 +617,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       ).toBeVisible();
       expect.soft(filterMs, "local filter renders within 50 ms").toBeLessThanOrEqual(50);
 
-      await ownerPage.getByRole("button", { name: "Labels", exact: true }).click();
+      await openTaskFilter(ownerPage, "Labels");
       const checkoutOption = ownerPage.getByRole("option", { name: "Checkout, 1000 open Tasks" });
       await expect(checkoutOption).toBeVisible();
       const labelFilterMs = await checkoutOption.evaluate(async (option) => {
@@ -644,10 +645,10 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
 
       // 3b. Scope / Group switch (`My tasks` over 10,000 Tasks)
       const groupSwitchMs = await ownerPage.evaluate(async () => {
-        const radio = [...document.querySelectorAll('[role="radio"]')].find(
+        const radio = [...document.querySelectorAll('nav[aria-label="Views"] button')].find(
           (el) => el.textContent?.trim() === "My tasks",
         ) as HTMLElement | undefined;
-        if (!radio) throw new Error("Missing My tasks radio");
+        if (!radio) throw new Error("Missing My tasks tab");
         const start = performance.now();
         radio.click();
         await new Promise<void>((resolve) =>
@@ -655,7 +656,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         );
         return performance.now() - start;
       });
-      await ownerPage.getByRole("radio", { name: "All tasks" }).click();
+      await taskViewTab(ownerPage, "All tasks").click();
       expect.soft(groupSwitchMs, "local group switch renders within 50 ms").toBeLessThanOrEqual(50);
 
       // Measure the actual Label display switch over the same unfiltered 10,000 Tasks.
@@ -837,7 +838,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           }),
       );
 
-      await ownerPage.getByRole("button", { name: "Labels", exact: true }).click();
+      await openTaskFilter(ownerPage, "Labels");
       const filter = ownerPage.getByRole("dialog", { name: "Filter by label", exact: true });
       const input = filter.getByRole("combobox");
       for (let index = 0; index < 18; index += 1) await input.press("ArrowDown");

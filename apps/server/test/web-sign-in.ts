@@ -9,9 +9,12 @@ import { CookieJar, type TestService } from "./service.ts";
 export async function signInOnWeb(
   service: TestService,
   github: ReturnType<typeof fakeGitHub>,
+  /** Loopback page to sign in from; defaults to the configured Web origin. */
+  loopbackOrigin?: string,
 ): Promise<string> {
   const jar = new CookieJar();
-  const start = await service.fetch("/v1/web/sign-in/github");
+  const query = loopbackOrigin ? `?${new URLSearchParams({ origin: loopbackOrigin })}` : "";
+  const start = await service.fetch(`/v1/web/sign-in/github${query}`);
   assert.equal(start.status, 302);
   jar.store(start);
   const authorize = new URL(start.headers.get("location") ?? "");
@@ -34,7 +37,7 @@ export async function signInOnWeb(
   assert.ok(handoff, "sign-in should hand a one-time token to Web");
   const redeemed = await service.fetch("/api/auth/one-time-token/verify", {
     method: "POST",
-    headers: { Origin: service.webOrigin, "Content-Type": "application/json" },
+    headers: { Origin: loopbackOrigin ?? service.webOrigin, "Content-Type": "application/json" },
     body: JSON.stringify({ token: handoff }),
   });
   assert.equal(redeemed.status, 200);
