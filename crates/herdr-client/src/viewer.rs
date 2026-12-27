@@ -12,6 +12,32 @@ use tokio::task::JoinSet;
 pub const DEFAULT_GRID_POLL_INITIAL: Duration = Duration::from_secs(1);
 pub const DEFAULT_GRID_POLL_MAX: Duration = Duration::from_secs(3);
 
+/// The last thing in a paint, but for its `h` or `l`: a mode that no program in the terminal sets.
+/// The core draws cells and never passes on what a program wrote, so no text can hold it.
+const PAINT_END: &[u8] = b"\x1b[?9001";
+/// How long a core without [`PAINT_END`] is silent after a paint.
+const PAINT_QUIET: Duration = Duration::from_millis(200);
+
+/// Whether `bytes` end with the place of the cursor and nothing drawn after it. The core gives that
+/// place after the last row, and starts the first row by going home (`ESC [ H`).
+fn ends_like_a_paint(bytes: &[u8]) -> bool {
+    let mut rest = bytes;
+    while let Some(start) = rest.iter().rposition(|&byte| byte == 0x1b) {
+        let Some([b'[', params @ .., last]) = rest.get(start + 1..) else {
+            return false;
+        };
+        let is_plain = params.iter().all(|byte| matches!(byte, b'0'..=b'?'));
+        if !is_plain || !(0x40..=0x7e).contains(last) {
+            return false;
+        }
+        if *last == b'H' {
+            return params.contains(&b';');
+        }
+        rest = rest.get(..start).unwrap_or_default();
+    }
+    false
+}
+
 /// Events produced by a `TerminalViewer`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ViewerEvent {
@@ -222,6 +248,40 @@ impl TerminalViewer {
         }
     }
 
+    /// The bytes that draw the whole screen, which is what a new viewer gets first.
+    ///
+    /// The core sends them in several pieces. A part is never returned: this waits for the rest, so
+    /// a caller sets a limit. `None` when the stream ends before.
+    pub async fn first_paint(&mut self) -> Option<Vec<u8>> {
+        let mut paint = Vec::new();
+        loop {
+            let event = if ends_like_a_paint(&paint) {
+                match tokio::time::timeout(PAINT_QUIET, self.next_event()).await {
+                    Ok(event) => event,
+                    // A core that does not write the mark.
+                    Err(_) => return Some(paint),
+                }
+            } else {
+                self.next_event().await
+            };
+            match event?.ok()? {
+                // A paint in the new size replaces the one that has started.
+                ViewerEvent::Resize(_) => paint.clear(),
+                ViewerEvent::Data(piece) => {
+                    let seen = paint.len().saturating_sub(PAINT_END.len());
+                    paint.extend_from_slice(&piece);
+                    let new = paint.get(seen..).unwrap_or_default();
+                    let mark = new.windows(PAINT_END.len()).position(|at| at == PAINT_END);
+                    if let Some(at) = mark {
+                        // What follows is drawn onto it later.
+                        paint.truncate(seen + at);
+                        return Some(paint);
+                    }
+                }
+            }
+        }
+    }
+
     fn process_attach_frame(
         &mut self,
         frame: Option<Result<AttachFrame, CoreError>>,
@@ -295,6 +355,28 @@ async fn poll_terminal_grid_loop(
             _ => {
                 delay = (delay * 2).min(max_interval);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paint_ends_with_the_place_of_the_cursor() {
+        for whole in ["\x1b[Hhi\x1b[2;3H", "\x1b[Hhi\x1b[2;3H\x1b[0m\x1b[?25l"] {
+            assert!(ends_like_a_paint(whole.as_bytes()), "{whole:?}");
+        }
+        for part in [
+            "",
+            "\x1b[2J\x1b[H",
+            "\x1b[Hhi",
+            "\x1b[Hhi\x1b[2;3",
+            "\x1b[Hhi\x1b[0m",
+            "\x1b[Hhi\x1b[2;3Hmore",
+        ] {
+            assert!(!ends_like_a_paint(part.as_bytes()), "{part:?}");
         }
     }
 }

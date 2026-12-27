@@ -45,6 +45,7 @@ export {
   type KeptWorktree,
   type LocalTask,
   type LocalTaskState,
+  type MessageWaitReason,
   type OpenFollowUpTaskRequest,
   type OpenTaskDecision,
   type RequestDeliveryChangesRequest,

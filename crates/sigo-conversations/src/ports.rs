@@ -35,7 +35,8 @@ pub trait TerminalPort: Send + Sync {
     /// None when there is no such terminal.
     fn facts<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<TerminalFacts>>;
 
-    /// The bytes that draw its whole screen, with styles and the cursor.
+    /// The bytes that draw its whole screen, with styles and the cursor. `None` when not all of it can be read: a
+    /// part would look like a screen that asks something else.
     fn paint<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>>;
 
     fn keys<'a>(

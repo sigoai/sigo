@@ -353,6 +353,8 @@ pub(crate) enum Step {
     Idle,
     /// Keeps `Working`, writes nothing and reads nothing until [`FakeAgent::wake`].
     Quiet,
+    /// From now on its screen is full of colors, and it draws all of it again in every new size.
+    FillScreen,
     Exit(i32),
 }
 
@@ -431,6 +433,7 @@ impl Step {
             Self::Stop => json!({ "do": "stop" }),
             Self::Idle => json!({ "do": "stop", "state": "idle" }),
             Self::Quiet => json!({ "do": "quiet" }),
+            Self::FillScreen => json!({ "do": "fill_screen" }),
             Self::Exit(code) => json!({ "do": "exit", "code": code }),
         }
     }
@@ -576,6 +579,32 @@ impl TestBench {
         ]);
         let started: Value = serde_json::from_str(&started).unwrap();
         started["address"].as_str().unwrap().to_owned()
+    }
+
+    /// Puts a terminal of `columns` by `rows` on `address`, as a person does, until it is dropped. The
+    /// program there gets that size.
+    pub(crate) fn attach(&self, address: &str, columns: u16, rows: u16) -> Attached {
+        const IN_A_TERMINAL: &str = r#"
+import fcntl, os, pty, struct, sys, termios
+columns, rows, *command = sys.argv[1:]
+child, terminal = pty.fork()
+if child == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", int(rows), int(columns), 0, 0))
+    os.execv(command[0], command)
+while os.read(terminal, 65536):
+    pass
+"#;
+        let child = Command::new("python3")
+            .args(["-c", IN_A_TERMINAL])
+            .args([columns.to_string(), rows.to_string()])
+            .args([&std::env::var("SIGO_TEST_HC").unwrap(), "attach", address])
+            .env("TERM", "xterm-256color")
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        Attached(child)
     }
 
     /// Stands in for a command that agents run, and records its calls. It ends with `code`.
@@ -728,6 +757,17 @@ impl StubCommand {
             .map(|line| line.split_once('\t').unwrap())
             .map(|(cwd, args)| (PathBuf::from(cwd), args.to_owned()))
             .collect()
+    }
+}
+
+/// What [`TestBench::attach`] started.
+pub(crate) struct Attached(Child);
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        // Its terminal closes with it, which ends `hc attach`.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 

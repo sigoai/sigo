@@ -33,7 +33,7 @@ use crate::words::now_ms;
 /// How often a screen is looked at that can change without a report.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// Some agents open a dialog just after a turn without saying that they wait.
-const SETTLES_WITHIN: Duration = Duration::from_secs(5);
+pub(crate) const SETTLES_WITHIN: Duration = Duration::from_secs(5);
 /// How long a drawing agent may show nothing Sigo knows before an action gives up on it.
 const DRAWN_WITHIN: Duration = Duration::from_millis(600);
 const STOPS_WITHIN: Duration = Duration::from_secs(3);
@@ -97,6 +97,8 @@ pub(crate) struct Session {
     adapter: Option<&'static Adapter>,
     files: Option<Files>,
     screen: Arc<Screen>,
+    /// The last look got no whole screen.
+    missed: bool,
     seen: Option<Seen>,
     nothing: Option<Nothing>,
     request: Option<ChatRequest>,
@@ -189,6 +191,7 @@ impl Session {
             adapter: None,
             files: None,
             screen: Arc::default(),
+            missed: false,
             seen: None,
             nothing: None,
             request: None,
@@ -233,10 +236,14 @@ impl Session {
         {
             facts.state = Some(AgentStatusState::Working);
         }
-        self.facts = facts;
-        if let Some(paint) = host.port.paint(&self.terminal).await {
-            self.screen = Arc::new(Screen::parse(&paint));
+        let paint = host.port.paint(&self.terminal).await;
+        // One miss changes nothing yet: what was seen last belongs together, and `look_again` brings the next look.
+        let missed = std::mem::replace(&mut self.missed, paint.is_none());
+        if paint.is_none() && !missed && self.seen.is_some() {
+            return;
         }
+        self.facts = facts;
+        self.screen = Arc::new(Screen::parse(paint.as_deref().unwrap_or_default()));
         if self.facts.remote_machine {
             return self.show_nothing(
                 ChatUnavailableReason::NotReadable,
@@ -255,6 +262,12 @@ impl Session {
                 "Chat is not available for this agent yet",
             );
         };
+        if self.missed {
+            return self.show_nothing(
+                ChatUnavailableReason::NotReadable,
+                "Sigo cannot read this terminal's whole screen. Open the terminal instead.",
+            );
+        }
         self.adapter = Some(adapter);
         let files = self.files.take();
         let (facts, screen) = (self.facts.clone(), Arc::clone(&self.screen));
@@ -466,6 +479,9 @@ impl Session {
 
     /// When to look again although nothing is reported; none lets the reader sleep.
     pub(crate) fn look_again(&self) -> Option<Duration> {
+        if self.missed {
+            return Some(LOOK_AGAIN);
+        }
         if self.nothing.is_some() {
             return self.panel.as_ref().map(|_| LOOK_AGAIN);
         }
@@ -709,6 +725,7 @@ impl Session {
         by: Typist<'_>,
     ) -> Result<(), ChatRefusal> {
         self.refresh().await;
+        self.sees_a_screen(by)?;
         let (host, terminal, adapter) = self.seat()?;
         self.may_type_here(by)?;
         let seat = seat(&host, &terminal, adapter);
@@ -717,41 +734,16 @@ impl Session {
             return Err(unknown_text());
         }
         let message = adapter.keys.ready_to_send(message);
-        let shown = seat
-            .until(DRAWN_WITHIN, |_, look| {
-                (!matches!(look, Look::Unknown { .. })).then(|| look.clone())
-            })
-            .await?;
-        let field = shown.is_some();
-        match shown {
-            Some(Look::Ready { draft: None, .. }) => {}
-            Some(Look::Ready {
-                draft: Some(draft), ..
-            }) => {
-                if !by.replaces_draft() && self.handed_back.as_ref() != Some(&draft) {
-                    self.waits_for_field = true;
-                    return Err(ChatRefusal {
-                        draft,
-                        ..refuse(
-                            ChatRefusalCode::Draft,
-                            "The terminal has text that was not sent.",
-                        )
-                    });
-                }
-                clear_draft(&seat).await?;
+        let field = match by {
+            Typist::Bot { .. } => {
+                let sees = typist::sees_empty_field(&seat).await;
+                self.waits_for_field =
+                    matches!(&sees, Err(why) if why.code == ChatRefusalCode::Draft);
+                sees?;
+                true
             }
-            None if !self.facts.blocked() => {
-                // No field shows. The agent may have exited meanwhile, and its shell would run the
-                // message.
-                self.refresh().await;
-                let (_, _, now) = self.seat()?;
-                self.may_type_here(by)?;
-                if !std::ptr::eq(now, adapter) || self.facts.blocked() {
-                    return Err(waits());
-                }
-            }
-            _ => return Err(waits()),
-        }
+            Typist::Person { replace_draft } => self.makes_room(&seat, replace_draft).await?,
+        };
         self.handed_back = None;
         let at = now_ms();
         let started = if field && message.starts_with('/') {
@@ -776,6 +768,50 @@ impl Session {
         Ok(())
     }
 
+    /// Has the message field ready for a message of a person. Says whether it shows: a person sees the terminal and may
+    /// send also when Sigo cannot read it.
+    async fn makes_room(
+        &mut self,
+        seat: &Seat<'_>,
+        replace_draft: bool,
+    ) -> Result<bool, ChatRefusal> {
+        let shown = seat
+            .until(DRAWN_WITHIN, |_, look| {
+                (!matches!(look, Look::Unknown { .. })).then(|| look.clone())
+            })
+            .await?;
+        let field = shown.is_some();
+        match shown {
+            Some(Look::Ready { draft: None, .. }) => {}
+            Some(Look::Ready {
+                draft: Some(draft), ..
+            }) => {
+                if !replace_draft && self.handed_back.as_ref() != Some(&draft) {
+                    self.waits_for_field = true;
+                    return Err(ChatRefusal {
+                        draft,
+                        ..refuse(
+                            ChatRefusalCode::Draft,
+                            "The terminal has text that was not sent.",
+                        )
+                    });
+                }
+                clear_draft(seat).await?;
+            }
+            None if !self.facts.blocked() => {
+                // No field shows. The agent may have exited meanwhile, and its shell would run the
+                // message.
+                self.refresh().await;
+                let (_, _, now) = self.seat()?;
+                if !std::ptr::eq(now, seat.adapter) || self.facts.blocked() {
+                    return Err(waits());
+                }
+            }
+            _ => return Err(waits()),
+        }
+        Ok(field)
+    }
+
     /// Without leave to replace a draft it refuses while the row for own words holds some.
     pub(crate) async fn answer(
         &mut self,
@@ -785,6 +821,7 @@ impl Session {
         by: Typist<'_>,
     ) -> Result<Ended, ChatRefusal> {
         self.refresh().await;
+        self.sees_a_screen(by)?;
         let (host, terminal, adapter) = self.seat()?;
         self.may_type_here(by)?;
         let request = self
@@ -807,16 +844,8 @@ impl Session {
         let seat = seat(&host, &terminal, adapter);
         let pressed = match self.seen.as_ref().map(|seen| &seen.phase) {
             Some(Phase::Questions(asked)) => {
-                if !by.replaces_draft()
-                    && let Some(draft) = seat.words_typed(&asked.questions).await?
-                {
-                    return Err(ChatRefusal {
-                        draft,
-                        ..refuse(
-                            ChatRefusalCode::Draft,
-                            "Somebody types an answer in the terminal.",
-                        )
-                    });
+                if !by.replaces_draft() {
+                    typist::sees_no_own_words(&seat, &asked.questions).await?;
                 }
                 seat.answer_questions(&asked.questions, &replies).await
             }

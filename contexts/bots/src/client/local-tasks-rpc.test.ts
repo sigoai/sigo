@@ -7,6 +7,7 @@ import {
   LocalTaskState,
   NoPatchReason,
   TaskAttemptFailure,
+  MessageWaitReason,
   TaskAttemptOrigin,
   TaskAttemptState,
 } from "@sigo/daemon-protocol";
@@ -279,6 +280,7 @@ describe("Local Tasks client", () => {
           failure: TaskAttemptFailure.TERMINAL_GONE,
           lentTerminal: undefined,
           botTerminal: { coreId: "core", terminalId: "bot-term", inUse: false },
+          messageWaits: MessageWaitReason.UNSENT_TEXT,
         },
       ],
       revisions: [
@@ -328,6 +330,7 @@ describe("Local Tasks client", () => {
       origin: "restarted",
       failure: "terminal_gone",
       botTerminal: { coreId: "core", terminalId: "bot-term" },
+      messageWaits: "unsent_text",
     });
     expect(read?.revisions).toMatchObject([
       { review: "superseded", supersededBy: 2 },

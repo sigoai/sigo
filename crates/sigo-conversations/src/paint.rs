@@ -1,6 +1,6 @@
 //! A terminal's screen as the core paints it for a new viewer: text in styles, and the cursor.
 //!
-//! The first frame of `terminal.attach` is one whole paint: from the top left, one row after the
+//! What `terminal.attach` sends first is one whole paint, in as many pieces as it needs: from the top left, one row after the
 //! other with `\r\n` between them, styled with SGR only, then the cursor's place. Anything else in
 //! it is about modes and titles and is skipped.
 
