@@ -6901,8 +6901,8 @@
             "platform": "desktop",
             "width": "narrow"
           },
-          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, Bot delegation/runs/review cards, and Comments.",
-          "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, Bot delegation/review cards, and Comments past v1.",
+          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, and Bot delegation/runs/review cards.",
+          "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, and Bot delegation/review cards past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -7379,8 +7379,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, `Edited`, or `Attach a file` in the Activity.",
-          "reason": "They arrive with later tickets of Design Decision 0215.",
+          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7429,8 +7429,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, `Edited`, or `Attach a file` in the Activity.",
-          "reason": "They arrive with later tickets of Design Decision 0215.",
+          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
           "ticket": "SIGO-1369"
         },
         {
@@ -7488,8 +7488,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, `Edited`, or `Attach a file` in the Activity.",
-          "reason": "They arrive with later tickets of Design Decision 0215.",
+          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
           "ticket": "SIGO-1369"
         }
       ]
@@ -7538,8 +7538,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "No `Following`, reactions, `Edited`, or `Attach a file` in the Activity.",
-          "reason": "They arrive with later tickets of Design Decision 0215.",
+          "what": "No `Following`, reactions, or `Attach a file` in the Activity.",
+          "reason": "They arrive with stages 2 and 3 of Design Decision 0215 (SIGO-1380, SIGO-1381, SIGO-1382).",
           "ticket": "SIGO-1369"
         },
         {
@@ -9854,6 +9854,14 @@
           "what": "No reaction chips under a comment.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
+        },
+        {
+          "state": {
+            "state": "open|offline"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -9884,6 +9892,28 @@
           "what": "The field has no `Attach a file` button and no file that uploads.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
         }
       ]
     },
@@ -9914,6 +9944,21 @@
           "what": "The field has no `Attach a file` button and no file that uploads.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "replying"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "replying"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -9944,6 +9989,21 @@
           "what": "The field has no `Attach a file` button.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -9966,6 +10026,14 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "resolved|conclusion"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -9996,6 +10064,14 @@
           "what": "The tools have no `React` button.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
+        },
+        {
+          "state": {
+            "state": "hover"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10026,6 +10102,14 @@
           "what": "The tools have no `React` button.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10056,6 +10140,21 @@
           "what": "The field has no `Attach a file` button.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -10107,6 +10206,20 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The cut text shows eight lines, one more than the picture.",
+          "reason": "Design Decision 0215 cuts after eight lines. The sample text on the board ends after seven."
         }
       ]
     },
@@ -10129,6 +10242,14 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "linked"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10170,6 +10291,14 @@
           "what": "No reaction chips under a comment.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
+        },
+        {
+          "state": {
+            "state": "open|offline"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10200,6 +10329,28 @@
           "what": "The field has no `Attach a file` button and no file that uploads.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
+        },
+        {
+          "state": {
+            "state": "writing"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
         }
       ]
     },
@@ -10230,6 +10381,21 @@
           "what": "The field has no `Attach a file` button and no file that uploads.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "replying"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "replying"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -10260,6 +10426,21 @@
           "what": "The field has no `Attach a file` button.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "refused"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -10282,6 +10463,14 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "resolved|conclusion"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10312,6 +10501,14 @@
           "what": "The tools have no `React` button.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
+        },
+        {
+          "state": {
+            "state": "hover"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10342,6 +10539,14 @@
           "what": "The tools have no `React` button.",
           "reason": "Reactions arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1380"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
@@ -10372,6 +10577,21 @@
           "what": "The field has no `Attach a file` button.",
           "reason": "Images and files arrive with stage 2 of Design Decision 0215.",
           "ticket": "SIGO-1381"
+        },
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
+        },
+        {
+          "state": {
+            "state": "editing"
+          },
+          "what": "The keys on the button are `fg-muted` and not 60% of the text color.",
+          "reason": "At 60% they had a contrast of 4.33:1 on Linux, below AA."
         }
       ]
     },
@@ -10423,6 +10643,20 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The bullets of a list stand 3px further left and are larger.",
+          "reason": "They are the list markers of the shared rich text, so that a list is one for a screen reader. The board types a bullet character."
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The cut text shows eight lines, one more than the picture.",
+          "reason": "Design Decision 0215 cuts after eight lines. The sample text on the board ends after seven."
         }
       ]
     },
@@ -10445,6 +10679,14 @@
           "what": "The header has no `Following` button.",
           "reason": "Following a Task arrives with stage 3 of Design Decision 0215; until then there is nothing to follow.",
           "ticket": "SIGO-1382"
+        },
+        {
+          "state": {
+            "state": "linked"
+          },
+          "what": "A Task named in the text is the chip of Documents: smaller text and 6px at its sides, not 14px with 4px.",
+          "reason": "One look for a linked Task in every text. Naming a Task with `#`, and how it reads in a comment, arrive with stage 2 of Design Decision 0215.",
+          "ticket": "SIGO-1379"
         }
       ]
     },
