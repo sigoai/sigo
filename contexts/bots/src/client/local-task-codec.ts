@@ -319,6 +319,7 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     ...(proto.coreUnreachable && { coreUnreachable: true }),
     agentRequests: proto.agentRequests.map(decodeRequest),
     ...(proto.lent && { lent: decodeLentWork(proto.lent) }),
+    ...(proto.outsideOrigin && { outsideOrigin: proto.outsideOrigin }),
   };
 }
 
