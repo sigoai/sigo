@@ -372,11 +372,6 @@ mod tests {
         }
     }
 
-    fn demanded(state_dir: &Path) -> bool {
-        let snapshot = read_runtime_state(state_dir).unwrap();
-        snapshot.is_some_and(|it| it.demand.is_some_and(|demand| demand.wake_now))
-    }
-
     #[test]
     fn what_an_agent_asks_its_owner_is_one_alert_until_it_is_decided() {
         let request = |id: &str, state: AgentRequestState| AttemptRequest {
@@ -628,18 +623,23 @@ mod tests {
         let mut published = publisher.subscribe();
         publisher.spawn_loop(&tracker, token.clone());
         published.changed().await.unwrap();
-        // The opening message of the Bot can be on its way.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(!demanded(&state_dir));
+        let initial = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(!initial.demand.unwrap().wake_now);
 
         dispatch(&state, &bot, &"t1".parse().unwrap()).await;
-        let written = tokio::time::timeout(Duration::from_secs(5), async {
-            while !demanded(&state_dir) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+        // A refresh spanning dispatch can see the new demand with the old task list.
+        // The publisher writes the file before notifying subscribers.
+        let running = published.wait_for(|snapshot| {
+            snapshot
+                .as_ref()
+                .is_some_and(|s| s.live_activity.running > 0)
         });
-        written.await.expect("the demand is written");
+        tokio::time::timeout(Duration::from_secs(5), running)
+            .await
+            .expect("the dispatched attempt is published")
+            .unwrap();
         let snapshot = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(snapshot.demand.unwrap().wake_now);
         assert_eq!(snapshot.live_activity.unwrap().running, 1);
 
         token.cancel();
