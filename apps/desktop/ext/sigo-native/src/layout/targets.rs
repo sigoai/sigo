@@ -148,15 +148,20 @@ impl LayoutController {
         )
     }
 
-    /// Creates a Space. One on another target goes in front only after it exists, so a refusal
-    /// leaves the window where it was.
+    /// Creates a Space: on the target it names, else on the Computer that the sidebar lists, where
+    /// a person looks for it, else on the target in front. One on another target goes in front only
+    /// after it exists, so a refusal leaves the window where it was.
     pub(super) async fn create_space(
         &self,
         environment_id: Option<&EnvironmentId>,
         core_id: Option<&CoreId>,
         (name, folder, run): (Option<String>, Option<String>, TerminalLaunch),
     ) -> Result<LayoutShellSnapshot, ShellError> {
-        let elsewhere = match environment_id {
+        let shown = environment_id
+            .is_none()
+            .then(|| self.inner.sidebar.computer_shown_instead())
+            .flatten();
+        let elsewhere = match environment_id.or(shown.as_ref()) {
             None => None,
             Some(environment_id) => {
                 let (handle, catalog) = self.resolve_target(environment_id, core_id).await?;

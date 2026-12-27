@@ -145,6 +145,11 @@ export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
 }
 
+/** Row key of a Remote machine. */
+export function machineKey(machine: Pick<RemoteMachineGroupSliceVm, "environmentId" | "id">) {
+  return `machine:${machine.environmentId}:${machine.id}`;
+}
+
 /** Row key of a Space, and the key its icon is kept under. */
 export function spaceKey(space: SpaceRef): string {
   return `space:${spaceRefKey(space)}`;

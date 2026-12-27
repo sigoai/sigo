@@ -275,6 +275,10 @@ struct DesktopPort<'a> {
 impl DesktopPort<'_> {
     fn targets(&self, snapshot: crate::layout::LayoutShellSnapshot) -> Layout {
         Layout {
+            target: snapshot
+                .environment_id
+                .into_inner()
+                .zip(snapshot.core_id.into_inner()),
             active: snapshot.active_space_id.into_inner(),
             focused: snapshot.focused_pane_id.into_inner(),
             spaces: snapshot

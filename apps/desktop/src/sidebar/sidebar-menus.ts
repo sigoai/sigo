@@ -102,9 +102,14 @@ function updateRows(
 export function computerMenu(
   { computer }: ComputerTarget,
   actions: SidebarActions,
-  options: { readonly serviceOrigin: string; readonly nowMs: number },
+  options: {
+    readonly serviceOrigin: string;
+    readonly nowMs: number;
+    /** This computer is the only one listed; `null` when there is no other. */
+    readonly shownAlone: boolean | null;
+  },
 ): readonly DesktopMenuEntry[] {
-  const { environmentId, isSelf } = computer;
+  const { environmentId, isSelf, name } = computer;
   const update = resolveComputerUpdate(computer);
   return [
     ...(update ? updateRows(update, computer, actions) : []),
@@ -119,6 +124,18 @@ export function computerMenu(
       newSpaceUnavailableReason(computer),
     ),
     { type: "separator" },
+    options.shownAlone === null
+      ? null
+      : {
+          id: "computer-filter",
+          label: options.shownAlone
+            ? "Show all computers"
+            : `Show only ${isSelf ? "this computer" : name}`,
+          icon: "list-filter",
+          onSelect: options.shownAlone
+            ? actions.showAllComputers
+            : () => actions.showComputer(environmentId),
+        },
     options.serviceOrigin
       ? {
           id: "computer-show",
@@ -190,7 +207,7 @@ export function machineMenu(
   ];
 }
 
-/** The `+` of Spaces: a Space on the computer in use, or one more computer. */
+/** The `+` of Spaces: a Space on the computer that is listed or in use, or one more computer. */
 export function createPlaceMenu(
   computer: ComputerGroupSliceVm | undefined,
   actions: SidebarActions,

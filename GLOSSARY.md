@@ -325,6 +325,10 @@ _Avoid_: Continue watching
 A named product operation the user can invoke on its own, registered once and reached the same way from the Command palette, keyboard shortcuts, menus, and buttons. A Command may take a subject, such as the Space it renames ([ADR-0065](./docs/adr/0065-command-registry-and-command-palette.md)). Distinct from an **Agent command**, which a coding agent owns.
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
+**Computer filter**:
+The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+_Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
+
 **Command palette**:
 The single keyboard-first entry point that finds any Palette item and runs Commands on it, the same model on desktop, web, and mobile. User-facing copy names it `Search`.
 _Avoid_: Launcher, Go to, quick open, spotlight
