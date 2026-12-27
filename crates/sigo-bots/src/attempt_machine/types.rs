@@ -635,7 +635,7 @@ pub enum AttemptRefused {
     CannotLend(#[from] CannotLend),
     #[error("The latest result must be reviewed, presented or sent back first.")]
     ResultWaiting,
-    #[error("The last Attempt failed: restart it instead.")]
+    #[error("The last Attempt failed or was stopped: restart it instead.")]
     RestartInstead,
     #[error("The last Attempt did not fail.")]
     NothingFailed,
