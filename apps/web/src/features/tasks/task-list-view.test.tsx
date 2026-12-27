@@ -774,25 +774,22 @@ describe("TaskListView", () => {
   });
 
   it("copies the content of queued changes that an older version made and never synced", async () => {
-    const { session } = await createSeededSession({ tasks: [] });
+    const { session, emitRejection } = await createSeededSession({ tasks: [] });
     sessions.push(session);
     const values = { id: "t-41", title: "Keep this input" };
-    renderList({
-      session: {
-        ...session,
-        listArchivedMutations: async () => [
-          {
-            mutationId: "offline-edit",
-            type: "tasks.create",
-            payload: values,
-            code: "INVALID_MUTATION",
-            reason: "Made with an older version",
-          },
-        ],
-      },
-    });
+    const change = {
+      mutationId: "offline-edit",
+      type: "tasks.create",
+      payload: values,
+      code: "INVALID_MUTATION" as const,
+      reason:
+        "This change was made with an older version of Sigo and was not synced. Make it again if you still need it.",
+    };
+    renderList({ session: { ...session, listArchivedMutations: async () => [change] } });
+    // The outbox reports it like any other refusal, whose notice would cover this one for some seconds.
+    act(() => emitRejection(change));
 
-    const copy = await screen.findByRole("button", { name: "Copy" });
+    const copy = await screen.findByRole("button", { name: "Copy" }, { timeout: 2_000 });
     expect(screen.getByText("A change was not synced")).toBeVisible();
     const writeText = vi.fn(async (_text: string) => undefined);
     vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));

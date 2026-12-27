@@ -10,7 +10,10 @@ import {
   createTaskLabelInputSchema,
   restoreTaskLabelInputSchema,
 } from "@sigo/tasks/contract";
-import type { WorkspaceMutationRejection } from "@sigo/workspaces/client";
+import {
+  isOutdatedWorkspaceChange,
+  type WorkspaceMutationRejection,
+} from "@sigo/workspaces/client";
 
 import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 
@@ -23,9 +26,11 @@ const LABEL_SETTINGS_MUTATIONS: ReadonlySet<string> = new Set([
   UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
 ]);
 
-/** The place where the change was made says that it was refused, so the general notice does not. */
+/** Another place says that the change was refused, and says more, so the general notice does not. */
 export function isShownInPlace(rejection: WorkspaceMutationRejection): boolean {
   const { type, payload } = rejection;
+  // `useOutdatedChangeRecovery` says it, and offers what was in the change.
+  if (isOutdatedWorkspaceChange(rejection)) return true;
   if (TASK_COMMENT_TEXT_MUTATIONS.has(type) || LABEL_SETTINGS_MUTATIONS.has(type)) return true;
   if (type === RESTORE_TASK_LABEL_MUTATION) {
     const restore = restoreTaskLabelInputSchema.safeParse(payload);
