@@ -75,11 +75,11 @@ Until step 4 the chat account answers nobody. Sigo leaves Telegram's privacy mod
 |             | Direct chat (Bot conversation) | Allowed group, `Answer only`                  | Allowed group, `Can read`                     |
 | ----------- | ------------------------------ | --------------------------------------------- | --------------------------------------------- |
 | `MEMORY.md` | Yes                            | No                                            | No                                            |
-| Reads       | Yes                            | No                                            | All of the Bot's reads                        |
+| Reads       | Yes                            | No                                            | The reads ADR-0105 lists                      |
 | Acting      | As in Sigo                     | Only proposing a Task, which the owner starts | Only proposing a Task, which the owner starts |
 
 - **A new group is `Answer only`.** The Bot talks, and what someone asks it to do becomes a proposed Task for the owner ([ADR-0105](./0105-outside-conversations.md)). `Can read` is a choice per group, because a read answered in a group is a disclosure to everyone in it.
-- **`Can read` is all or nothing:** every read tool and every connection granted to the Bot for reading. A group that should see less gets a Bot that can read less.
+- **`Can read` is all or nothing:** the read tools that [ADR-0105](./0105-outside-conversations.md) lists and every connection granted to the Bot for reading. `MEMORY.md` is not among them. A group that should see less gets a Bot that can read less.
 - **In the direct chat, asking for work starts it,** as in Sigo: the Bot drafts the Task and dispatches it.
 
 ### Decisions stay on Trusted devices (P4)
@@ -131,7 +131,7 @@ Each names what to do next (P1).
 ### Contracts (P4)
 
 - **The Environment protocol version goes up,** also for a service that is only added: it is the one answer to compatibility ([ADR-0108](./0108-one-answer-to-compatibility.md)). A Desktop that speaks it is released before the phone app and Web.
-- **The migration bundle gets the version after the one of ADR-0105.** It carries the chat accounts without their tokens.
+- **The migration bundle gets the next version at that time.** It carries the chat accounts without their tokens.
 - **A link to one decision** is `/computers/<environment>/bots/<bot>` on the Web origin, with the id of the decision. It opens the phone app where that is installed. Today the route takes no decision and no phone opens it.
 
 ### First version
@@ -140,7 +140,8 @@ Each names what to do next (P1).
 
 - **Not in it:** attachments, images and voice; streaming; buttons; inviting single people; direct chats with anyone but the owner; reading group history; messages the Bot starts on its own, other than notices to its owner and the lines about a proposed Task.
 - **Then Lark, then Slack.** Orca's Lark integration alone is more than 80 files, most of them cards and attachments.
-- **It is built after SIGO-1320,** whose Task and Attempt model and three kinds of decision it uses.
+- **It is built after SIGO-1320,** whose Task and Attempt model and three kinds of decision it uses. The direct chat comes first: it needs only the first step of ADR-0105. Groups need all of ADR-0105.
+- **Groups need an isolated model** (ADR-0105). Without one the group is told once, in a line written by code, that the Bot cannot answer there, and the owner sees `Change model` at the allowed group.
 
 ## What this gives up
 
