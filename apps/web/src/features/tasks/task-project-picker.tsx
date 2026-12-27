@@ -31,6 +31,40 @@ export function TaskProjectLabel({
   );
 }
 
+/** The Project of a Task as a chip, which opens the Project when the caller can. */
+export function TaskProjectChip({
+  project,
+  onOpen,
+  className,
+}: {
+  readonly project: WorkspaceProject;
+  readonly onOpen?: ((project: WorkspaceProject) => void) | undefined;
+  readonly className?: string | undefined;
+}) {
+  const chip = cn(
+    "inline-flex max-w-36 flex-none items-center gap-1 rounded-capsule bg-fill-faint px-1.5 text-label text-fg-muted",
+    className,
+  );
+  if (!onOpen)
+    return (
+      <span className={chip}>
+        <TaskProjectLabel project={project} />
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(project)}
+      className={cn(
+        chip,
+        "cursor-pointer border-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
+      )}
+    >
+      <TaskProjectLabel project={project} />
+    </button>
+  );
+}
+
 interface TaskProjectOptionsProps {
   readonly projects: readonly WorkspaceProject[];
   readonly projectId: string | null;

@@ -146,6 +146,22 @@ export function flattenProjects(
   return items;
 }
 
+/**
+ * What a row gives up as the list gets narrower, so that its title stays readable (DeskTaskList, `width`): first its
+ * second label, then its labels, its count of sub-tasks and its Project, and last its due date. In rem, so larger
+ * text does it sooner.
+ */
+export const LIST_ROW_ROOM = {
+  secondLabel: "@max-[60rem]/task-list:hidden",
+  oneLabelOnly: "@min-[60rem]/task-list:hidden @max-[48rem]/task-list:hidden",
+  labels: "@max-[48rem]/task-list:hidden",
+  subTasks: "@max-[44rem]/task-list:hidden",
+  project: "@max-[42rem]/task-list:hidden",
+  // Not `hidden`: the picker that `Shift D` opens stands at this place.
+  dueDate:
+    "@max-[30rem]/task-list:invisible @max-[30rem]/task-list:w-0 @max-[30rem]/task-list:overflow-hidden @max-[30rem]/task-list:px-0",
+} as const;
+
 /** Row heights in rem: 36px, and 42px and 38px for the headers. */
 const TASK_ROW_REM = 2.25;
 const HEADER_REM = 2.625;

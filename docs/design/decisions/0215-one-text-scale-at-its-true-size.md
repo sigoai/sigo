@@ -26,6 +26,7 @@ The scale also had two names for 12px, `label` and `body-sm`, and 11px had sprea
 - **The title of an empty page is `title-lg`**, 18/24. The boards had 17px for a page and 20px for a new conversation, which are not on the scale.
 - **Documents have their own steps**, `prose-*`, because a page that is read for minutes needs more air than a row. Code blocks in Documents, Markdown files and replies are all 13/20.
 - **The group heading of a menu is 12/16.** This changes [0166](./0166-sidebar-context-menus-and-one-menu-row.md), which had 11/16.
+- **A Task row gives up facts, not its title**, as the list gets narrower: its second label below 960px, its labels below 768px, its count of sub-tasks below 704px, its Project below 672px, and its due date below 480px. The board already drew most of this for small windows; at the true size it is needed at 1100px too. The widths are in rem, so larger text does it sooner. The Project comes before the due date, because a late Task has to be seen.
 - **The Workspace bar says `New` instead of `New Task` when it is narrow**, as its board already drew it. At the true size the bar no longer fits a window of 760px otherwise.
 
 ## Rationale
