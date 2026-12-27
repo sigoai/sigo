@@ -529,6 +529,11 @@ pub(super) fn expire_card_tx(
     apply_effect_tx(conn, &decide_expire_card_effect(&state, card, now_ms))
 }
 
+fn settle_card_tx(conn: &Connection, card: &DecisionCardState, now: i64) -> Result<(), StoreError> {
+    update_card_tx(conn, card)?;
+    recompute_needs_you_count_tx(conn, &card.bot_id, now)
+}
+
 fn go_on_tx(
     conn: &Connection,
     turn: &TurnProgress,
@@ -652,10 +657,7 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
             }
             recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
         }
-        TurnEffect::EndConnectionWait { card, now } => {
-            update_card_tx(conn, card)?;
-            recompute_needs_you_count_tx(conn, &card.bot_id, *now)?;
-        }
+        TurnEffect::EndConnectionWait { card, now } => settle_card_tx(conn, card, *now)?,
         TurnEffect::GoOn { turn, answered } => go_on_tx(conn, turn, answered.as_ref())?,
         TurnEffect::SetTurnStatus { turn } => {
             update_turn_row_tx(conn, turn)?;
