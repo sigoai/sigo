@@ -22,6 +22,8 @@ import {
   LENT_CHANGES,
   NO_REPLY,
   PICTURES,
+  RESULT_IN_FOLDER,
+  RESULT_ON_BRANCH,
   REVIEW,
   REVIEW_OFFLINE,
 } from "./review-card-fixtures.ts";
@@ -147,15 +149,20 @@ function ReviewCardAnswersGallery() {
           <Review review={review} />
         </GalleryState>
       ))}
-      <GalleryState
-        title="Where the result is"
-        code="platform=desk place=chat state=resolvedInFolder"
-      >
-        <Review
-          review={{ state: "accepted", when: "2m" }}
-          resultFolder="/Users/ada/.sigo-host/worktrees/shop-pay-click"
-        />
-      </GalleryState>
+      {(
+        [
+          ["resolvedOnBranch", RESULT_ON_BRANCH],
+          ["resolvedInFolder", RESULT_IN_FOLDER],
+        ] as const
+      ).map(([state, resultPlace]) => (
+        <GalleryState
+          key={state}
+          title="Where the result is"
+          code={`platform=desk place=chat state=${state}`}
+        >
+          <Review review={{ state: "accepted", when: "2m" }} resultPlace={resultPlace} />
+        </GalleryState>
+      ))}
       <GalleryState title="The Task was canceled">
         <Review review={{ state: "expired" }} />
       </GalleryState>

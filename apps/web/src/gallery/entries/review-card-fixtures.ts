@@ -6,6 +6,7 @@ import type {
   ReviewDiffLine,
   ReviewDiffView,
   ReviewStateView,
+  ResultPlace,
   ReviewView,
 } from "@sigo/bots/contract";
 
@@ -284,4 +285,13 @@ export function failure(
 export const LENT_CHANGES: ReviewView["changes"] = {
   ...CHANGES,
   note: "Counted from when you lent the terminal. Your own edits since then may be among them.",
+};
+
+export const RESULT_ON_BRANCH: ResultPlace = {
+  text: "The result is on branch sigo/fix-safari-pay-click",
+  copy: { what: "branch", value: "sigo/fix-safari-pay-click" },
+};
+export const RESULT_IN_FOLDER: ResultPlace = {
+  text: "The result is in /Users/ada/.sigo-host/worktrees/shop-pay-click. Sigo could not put the result on a branch. Git took too long.",
+  copy: { what: "path", value: "/Users/ada/.sigo-host/worktrees/shop-pay-click" },
 };

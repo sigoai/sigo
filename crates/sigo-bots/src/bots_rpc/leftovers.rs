@@ -126,7 +126,13 @@ impl LocalTaskWork {
             .await
             .map_err(trailer)?;
         if let Some(kept) = kept {
-            let discarded = discard(&self.attempts, state_dir, kept, &request.discard_token);
+            let discarded = discard(
+                &self.attempts,
+                state_dir,
+                &task,
+                kept,
+                &request.discard_token,
+            );
             match discarded.await.map_err(trailer)? {
                 Discarded::Yes => {}
                 Discarded::Changed => {

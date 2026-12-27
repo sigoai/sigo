@@ -16,8 +16,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::watch;
 
+mod branch;
 mod snapshot;
 
+pub use branch::{TreeState, is_on_a_branch, put_on_a_branch};
 pub use snapshot::{SnapshotError, SnapshotLimits, WorktreeSnapshot, snapshot_worktree};
 
 const GIT_HARDENING: &[&str] = &[
@@ -348,8 +350,8 @@ pub async fn run_scoped_readonly_git(
     .await
 }
 
-/// Runs `git worktree add` or `git worktree remove`. Besides [`snapshot_worktree`] these are the only
-/// commands that write (ADR-0008).
+/// Runs `git worktree add` or `git worktree remove`. Besides [`snapshot_worktree`] and
+/// [`put_on_a_branch`] these are the only commands that write (ADR-0008).
 /// `args` starts with the action. `git_dir` names the repository when `cwd` can be a bare one, which
 /// Git does not use on its own. No hook, filter or submodule of the repository runs. The user's
 /// system and global filters do, so `git-lfs` files are checked out with their content. Files that a

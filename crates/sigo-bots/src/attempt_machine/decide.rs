@@ -187,8 +187,14 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             start_over(work, terminal, attempt, directory)
         }
         OwnerCommand::Accept { revision } => {
-            open_review(work, revision)?.review = ReviewStatus::Accepted;
-            Ok(close(work, TaskOutcome::Accepted(revision)))
+            let reviewed = open_review(work, revision)?;
+            reviewed.review = ReviewStatus::Accepted;
+            let attempt = reviewed.attempt.clone();
+            // The result of a Lent terminal is in the owner's own place and stays there.
+            let keep = matches!(find(work, &attempt)?.terminal, AttemptTerminal::Bot(_))
+                .then_some(AttemptEffect::KeepResult { attempt });
+            let ended = close(work, TaskOutcome::Accepted(revision));
+            Ok(keep.into_iter().chain(ended).collect())
         }
         OwnerCommand::RequestChanges {
             revision,

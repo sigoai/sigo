@@ -125,8 +125,14 @@ export interface ReviewView {
   /** Empty when the agent left none; the card is complete without them. */
   readonly pictures: readonly ReviewPictureView[];
   readonly review: ReviewStateView;
-  /** The folder that holds exactly the accepted result, when no branch has it. */
-  readonly resultFolder?: string;
+  /** Where the accepted result is, when only Sigo can tell. */
+  readonly resultPlace?: ResultPlace;
+}
+
+export interface ResultPlace {
+  readonly text: string;
+  /** What the owner needs to go there. */
+  readonly copy?: { readonly what: "branch" | "path"; readonly value: string };
 }
 
 export const VERDICT_LABEL: Readonly<Record<ChecklistItemView["verdict"], string>> = {
@@ -244,9 +250,7 @@ export function noDiffText(changes: Exclude<ReviewChangesView, { kind: "files" }
     : NO_DIFF[changes.kind];
 }
 
-export function resultFolderText(folder: string): string {
-  return `The result is in ${folder}`;
-}
+export const COPY_RESULT_PLACE = { branch: "Copy name", path: "Copy path" } as const;
 
 /** The block of a card whose computer cannot be reached. `answer` is what waits, such as `accept it`. */
 export function offlineNotice(

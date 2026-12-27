@@ -3,7 +3,7 @@ import {
   agentRequestView,
   delegatedAnswerView,
   failedQuestionView,
-  holdsResult,
+  resultPlace,
   isOpenFailure,
   isOpenRequest,
   leftoverView,
@@ -215,7 +215,7 @@ export function taskCards(
       const screen = onScreen(key, REVIEW_ANSWERS);
       const open = revision.review === "open";
       // What was settled while nobody looked is history once the Task is over, but not where its result is.
-      if (!open && finished && !screen.wasOpen && !holdsResult(task, revision)) return [];
+      if (!open && finished && !screen.wasOpen && !resultPlace(task, revision)) return [];
       const captured = attempt.evidence?.changes;
       return [
         {

@@ -3,7 +3,7 @@
 # Component · ReviewCard review card (ReviewCard)
 
 - Source: [ReviewCard.dc.html](../ReviewCard.dc.html)
-- Source hash: `sha256:f1f3d39543fa0cd1`
+- Source hash: `sha256:d2250cd35fb6ec9b`
 - Page title: Component · Review card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
 | `place` | enum | chat / needsYou / home | "chat" |
-| `state` | enum | open / note / sending / notSent / offline / superseded / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed | "open" |
+| `state` | enum | open / note / sending / notSent / offline / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed | "open" |
 | `checks` | enum | met / unverified / notMet / many / none | "unverified" |
 | `repository` | boolean | true / false | true |
 | `lent` | boolean | true / false | false |
@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, place=chat, state=open, repository=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, lent=true / false | desktop | partial | 0 |
 | platform=desk, place=chat, state=open, pictures=true / false | desktop | partial | 0 |
-| platform=desk, place=chat, state=note / sending / notSent / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | desktop | partial | 0 |
+| platform=desk, place=chat, state=note / sending / notSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | desktop | partial | 0 |
 | platform=desk, place=chat, state=loading | desktop | partial | 0 |
 | platform=desk, place=chat, state=changes / changesLoading / changesFailed | desktop | partial | 0 |
 | platform=desk, place=chat, state=leftover / discard | desktop | partial | 0 |
@@ -47,7 +47,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, place=chat, state=open, repository=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, lent=true / false | ios | partial | 0 |
 | platform=ios, place=chat, state=open, pictures=true / false | ios | partial | 0 |
-| platform=ios, place=chat, state=note / sending / notSent / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | ios | partial | 0 |
+| platform=ios, place=chat, state=note / sending / notSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | ios | partial | 0 |
 | platform=ios, place=chat, state=changes / changesLoading / changesFailed | ios | partial | 0 |
 | platform=ios, place=chat, state=leftover / discard | ios | partial | 0 |
 | platform=ios, place=chat, state=loading | ios | partial | 0 |
@@ -56,7 +56,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, place=chat, state=open, repository=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, lent=true / false | android | partial | 0 |
 | platform=android, place=chat, state=open, pictures=true / false | android | partial | 0 |
-| platform=android, place=chat, state=note / sending / notSent / resolved / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | android | partial | 0 |
+| platform=android, place=chat, state=note / sending / notSent / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine | android | partial | 0 |
 | platform=android, place=chat, state=changes / changesLoading / changesFailed | android | partial | 0 |
 | platform=android, place=chat, state=leftover / discard | android | partial | 0 |
 | platform=android, place=chat, state=loading | android | partial | 0 |
@@ -105,6 +105,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=desk, place=chat, state=notSent | light | `ReviewCard/platform-desk__place-chat__state-notSent.light.png` |
 | platform=desk, place=chat, state=resolved | dark | `ReviewCard/platform-desk__place-chat__state-resolved.dark.png` |
 | platform=desk, place=chat, state=resolved | light | `ReviewCard/platform-desk__place-chat__state-resolved.light.png` |
+| platform=desk, place=chat, state=resolvedOnBranch | dark | `ReviewCard/platform-desk__place-chat__state-resolvedOnBranch.dark.png` |
+| platform=desk, place=chat, state=resolvedOnBranch | light | `ReviewCard/platform-desk__place-chat__state-resolvedOnBranch.light.png` |
 | platform=desk, place=chat, state=resolvedInFolder | dark | `ReviewCard/platform-desk__place-chat__state-resolvedInFolder.dark.png` |
 | platform=desk, place=chat, state=resolvedInFolder | light | `ReviewCard/platform-desk__place-chat__state-resolvedInFolder.light.png` |
 | platform=desk, place=chat, state=changesRequested | dark | `ReviewCard/platform-desk__place-chat__state-changesRequested.dark.png` |
@@ -173,6 +175,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=ios, place=chat, state=notSent | light | `ReviewCard/platform-ios__place-chat__state-notSent.light.png` |
 | platform=ios, place=chat, state=resolved | dark | `ReviewCard/platform-ios__place-chat__state-resolved.dark.png` |
 | platform=ios, place=chat, state=resolved | light | `ReviewCard/platform-ios__place-chat__state-resolved.light.png` |
+| platform=ios, place=chat, state=resolvedOnBranch | dark | `ReviewCard/platform-ios__place-chat__state-resolvedOnBranch.dark.png` |
+| platform=ios, place=chat, state=resolvedOnBranch | light | `ReviewCard/platform-ios__place-chat__state-resolvedOnBranch.light.png` |
 | platform=ios, place=chat, state=resolvedInFolder | dark | `ReviewCard/platform-ios__place-chat__state-resolvedInFolder.dark.png` |
 | platform=ios, place=chat, state=resolvedInFolder | light | `ReviewCard/platform-ios__place-chat__state-resolvedInFolder.light.png` |
 | platform=ios, place=chat, state=changesRequested | dark | `ReviewCard/platform-ios__place-chat__state-changesRequested.dark.png` |
@@ -233,6 +237,8 @@ State screenshots (run `pnpm design:render ReviewCard` into `docs/design/export/
 | platform=android, place=chat, state=notSent | light | `ReviewCard/platform-android__place-chat__state-notSent.light.png` |
 | platform=android, place=chat, state=resolved | dark | `ReviewCard/platform-android__place-chat__state-resolved.dark.png` |
 | platform=android, place=chat, state=resolved | light | `ReviewCard/platform-android__place-chat__state-resolved.light.png` |
+| platform=android, place=chat, state=resolvedOnBranch | dark | `ReviewCard/platform-android__place-chat__state-resolvedOnBranch.dark.png` |
+| platform=android, place=chat, state=resolvedOnBranch | light | `ReviewCard/platform-android__place-chat__state-resolvedOnBranch.light.png` |
 | platform=android, place=chat, state=resolvedInFolder | dark | `ReviewCard/platform-android__place-chat__state-resolvedInFolder.dark.png` |
 | platform=android, place=chat, state=resolvedInFolder | light | `ReviewCard/platform-android__place-chat__state-resolvedInFolder.light.png` |
 | platform=android, place=chat, state=changesRequested | dark | `ReviewCard/platform-android__place-chat__state-changesRequested.dark.png` |
@@ -274,10 +280,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{line.title}}”
       - “{{line.note}}”
       - svg
-    - if `{{folder}}`
+    - if `{{result}}`
       - p
-        - “The result is in {{folder}}”
-        - button type=“button” “Copy path”
+        - “{{result.text}}”
+        - button type=“button” “{{result.copy}}”
   - if `{{card}}`
     - header
       - if `{{away}}`
@@ -422,8 +428,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “The result is in {{folder}}”
-- “Copy path”
 - “Iris”
 - “18m”
 - “Close”
@@ -492,7 +496,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Show it”
 - “A picture. Its lines cannot be shown.”
 - “Tap to show it.”
-- “/Users/ada/.sigo-host/worktrees/shop-pay-click”
+- “The result is on branch sigo/fix-safari-pay-click”
+- “Copy name”
+- “The result is in /Users/ada/.sigo-host/worktrees/shop-pay-click. Sigo could not put the result on a branch. Git took too long.”
+- “Copy path”
 - “Review”
 - “Changes in r1”
 - “Changes after r1”

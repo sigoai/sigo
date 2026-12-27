@@ -3,6 +3,7 @@
 import type {
   FailedQuestionView,
   FailureCauseView,
+  ResultPlace,
   ReviewDiffView,
   ReviewStateView,
   ReviewView,
@@ -34,6 +35,15 @@ const OFFLINE = {
   computer: { kind: "cloud" },
   readAgo: "4 minutes",
 } as const;
+
+const RESULT_ON_BRANCH: ResultPlace = {
+  text: "The result is on branch sigo/fix-safari-pay-click",
+  copy: { what: "branch", value: "sigo/fix-safari-pay-click" },
+};
+const RESULT_IN_FOLDER: ResultPlace = {
+  text: "The result is in /Users/ada/.sigo-host/worktrees/shop-pay-click. Sigo could not put the result on a branch. Git took too long.",
+  copy: { what: "path", value: "/Users/ada/.sigo-host/worktrees/shop-pay-click" },
+};
 
 const MET: ReviewView["checklist"] = [
   {
@@ -250,9 +260,13 @@ export const reviewCardGalleryEntries: readonly GalleryEntry[] = [
       ...ANSWERS.map(([state, view]) =>
         review(`platform=ios, place=chat, state=${state}`, { review: view }),
       ),
+      review("platform=ios, place=chat, state=resolvedOnBranch", {
+        review: { state: "accepted", when: "2m" },
+        resultPlace: RESULT_ON_BRANCH,
+      }),
       review("platform=ios, place=chat, state=resolvedInFolder", {
         review: { state: "accepted", when: "2m" },
-        resultFolder: "/Users/ada/.sigo-host/worktrees/shop-pay-click",
+        resultPlace: RESULT_IN_FOLDER,
       }),
       review("platform=ios, place=home, state=offline", { review: OFFLINE }, HOME),
     ],

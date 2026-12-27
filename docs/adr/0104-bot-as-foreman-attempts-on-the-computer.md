@@ -50,6 +50,17 @@ A Bot is not a device and never takes control. It sends through the Host daemon'
 - Each checklist item reads met, not met, or not verified, with what shows it. The Bot never invents a result. After two send-backs a revision is presented with its unverified items marked.
 - Without a repository the card says `No repository: changes not captured`.
 
+### The branch of an accepted result
+
+Approved by the owner on 2026-12-27.
+
+- An accepted result must not exist only where nobody but Sigo looks. When a result from a Worktree that Sigo made is accepted and no local or remote-tracking branch has exactly that result, Sigo creates the local branch `sigo/<task>`, named after the title of the Task. It holds the accepted snapshot, not what the Worktree holds by then: uncommitted work becomes one commit on the commit it was made on, and work that is all committed gets no other commit.
+- Git gains one branch and nothing else. An existing branch is never moved: a taken name gets a number. Nothing is checked out, pushed or signed, no hook runs, and the owner's checkout and index stay untouched. The commit has the owner's Git identity, or `Sigo <sigo@localhost>` when Git has none.
+- The branch is made before a terminal is stopped, from a snapshot that no longer changes. A repeat after a crash finds the branch by its content.
+- With the result on a branch, the Worktree goes under the rule of [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md).
+- If Git cannot make the branch, Accept still succeeds. The Worktree stays, the Task says why, where the result is and which command makes the branch, and `Discard changes` refuses as long as the accepted result is on no branch. That is checked at the moment of discarding.
+- A result in a directory the owner named, or in a Lent terminal, is in the owner's own place already and gets no branch.
+
 ### Answering for the owner
 
 1. Sigo matches guardrails in code, on the exact command or change, before the Bot sees the request. A hit goes to the Bot's owner.
