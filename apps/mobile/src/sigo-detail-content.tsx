@@ -111,6 +111,7 @@ export function DetailContent(props: DetailContentProps) {
         environmentId={entry.ref.environmentId}
         botId={entry.ref.botId}
         initialOutside={entry.ref.outsideId}
+        decision={entry.decision}
         botName={entry.name}
         active={foregroundActive && entryVisible}
         tablet={split}

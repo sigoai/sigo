@@ -1,5 +1,5 @@
 import { isBotFirstMessageState, type BotDecisionCardView } from "@sigo/bots/contract";
-import { freshStartOf } from "@sigo/bots/headless";
+import { decisionTarget, freshStartOf } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { filterSlashSkills, slashSuggestionsForDraft } from "@sigo/skills/headless";
 import { useNavigate } from "@tanstack/react-router";
@@ -52,9 +52,10 @@ interface BotPageProps {
   /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
   readonly panelHost?: BotPanelHost | undefined;
   readonly request?: BotHomeRequest | undefined;
+  readonly decision?: string | undefined;
 }
 
-function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) {
+function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotPageProps) {
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
   const workbench = useEnvironmentContext();
@@ -127,6 +128,7 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
     home.show({ tab: "materials", page: { kind: "outside", id, fromList: false } });
   const openBotSettings = () => home.show({ tab: "settings" });
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
+  const linked = decisionTarget(decision, items, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({
     environmentId,
     botId,
@@ -298,13 +300,21 @@ function OneBotPage({ environmentId, botId, panelHost, request }: BotPageProps) 
           )
         }
       >
+        {linked?.notice && (
+          <p role="status" className="m-0 px-5 py-2 text-body text-fg-muted">
+            {linked.notice}
+          </p>
+        )}
         <BotChatTimeline
+          linkedItem={linked?.itemId}
+          linkedTask={linked?.taskKey}
           timelineRef={timelineRef}
           items={items}
           taskCards={
             <BotWorkCards
               bot={bot}
               tasks={localTasks}
+              linkedTask={linked?.taskKey}
               onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
               onOpenPreview={livePreview.open}
               onOpenOutside={openOutside}

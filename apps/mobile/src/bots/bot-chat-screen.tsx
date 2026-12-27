@@ -50,6 +50,7 @@ export interface BotChatScreenProps {
   readonly environmentName: string;
   /** The name a notification gave, until the Bot itself is read. */
   readonly botName?: string | undefined;
+  readonly decision?: string | undefined;
   readonly initialOutside?: string | undefined;
   readonly online?: boolean | undefined;
   readonly quotaExhausted?: boolean | undefined;
@@ -74,6 +75,7 @@ export function BotChatScreen({
   environmentName,
   botName,
   initialOutside,
+  decision,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
   resetTimeLabel,
@@ -188,23 +190,12 @@ export function BotChatScreen({
     }
   }
 
-  function openBotSettings() {
-    homeSheet.setHomeSettingsOpen(true);
-    if (tablet) {
-      homeSheet.setTabletHomeOpen(true);
-    } else {
-      void homeSheet.present();
-    }
+  function toggleHome(settings: boolean) {
+    homeSheet.setHomeSettingsOpen(settings);
+    if (tablet) homeSheet.setTabletHomeOpen((open) => settings || !open);
+    else void homeSheet.present();
   }
-
-  function toggleHome() {
-    homeSheet.setHomeSettingsOpen(false);
-    if (tablet) {
-      homeSheet.setTabletHomeOpen((open) => !open);
-    } else {
-      void homeSheet.present();
-    }
-  }
+  const openBotSettings = () => toggleHome(true);
 
   const isQuotaExhausted =
     quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
@@ -216,12 +207,10 @@ export function BotChatScreen({
       disabled={!bot}
       readiness={modelReadiness}
       expanded={tablet ? homeSheet.tabletHomeOpen : false}
-      onPress={toggleHome}
+      onPress={() => toggleHome(false)}
     />
   );
-  // Pinned native bar (IOSBotChat, decision 0126): the narrow stack (with the system back button) or the iPad detail
-  // column declares a visible standard bar from the first frame; this page adds the Bot name (also the next page's
-  // back title) and the capsule.
+  // The pinned native bar also supplies the next page's back title (decision 0126).
   const outside = useOutsidePage(conv, bot, now, initialOutside);
   const { barInset } = usePageHeader({
     ...(name !== undefined && { title: name }),
@@ -293,6 +282,7 @@ export function BotChatScreen({
             conversation={conv}
             view={{
               items: timelineItems,
+              decision,
               notice,
               freshNotice: freshNotice.notice,
               bot,

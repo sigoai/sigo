@@ -8,7 +8,7 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
-import type { LivePreviewTarget } from "@sigo/bots/headless";
+import { decisionTarget, type LivePreviewTarget } from "@sigo/bots/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { RefObject } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -27,7 +27,7 @@ import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
-import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
+import { useLinkedDecisionScroll, type useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
 export type BotTimelineItem =
   | BotConversationItem
@@ -36,9 +36,7 @@ export type BotTimelineItem =
 
 export const STARTER_ITEM: BotTimelineItem = { kind: "starters", id: "starters" };
 
-export function BotTimelineGap() {
-  return <View className="h-3" />;
-}
+const BotTimelineGap = () => <View className="h-3" />;
 
 export interface BotChatTimelineScroll {
   readonly list: RefObject<FlashListRef<BotTimelineItem> | null>;
@@ -49,6 +47,7 @@ export interface BotChatTimelineScroll {
 
 export interface BotChatTimelineView {
   readonly items: readonly BotTimelineItem[];
+  readonly decision?: string | undefined;
   readonly notice: string | null;
   /** Says that the Bot forgot what is above, until the next message. */
   readonly freshNotice: string | null;
@@ -99,6 +98,16 @@ export function BotChatTimeline({
     onShowLocalTask,
   } = actions;
 
+  const linked = decisionTarget(
+    conversation.readOnlySource === "snapshot" && place.live ? undefined : view.decision,
+    conversation.state.items,
+    cardsById,
+    conversation.localTasks,
+    !place.live,
+  );
+  const linkedItem = linked?.itemId;
+  useLinkedDecisionScroll(items, active, linkedItem, timeline);
+
   async function answerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {
     onNotice(null);
     try {
@@ -132,6 +141,7 @@ export function BotChatTimeline({
     <View className="flex-1">
       <FlashList
         ref={list}
+        onLoad={timeline.onLoad}
         data={items}
         keyExtractor={(item) => item.id}
         getItemType={(item) => item.kind}
@@ -189,6 +199,7 @@ export function BotChatTimeline({
                 ref={localTaskCards}
                 botName={bot.name}
                 tasks={conversation.localTasks}
+                linkedTask={linked?.taskKey}
                 onOpenTerminal={({ coreId, terminalId }, title) =>
                   onOpenTerminal({ environmentId: bot.environmentId, coreId, terminalId }, title)
                 }
@@ -299,7 +310,9 @@ export function BotChatTimeline({
                 onNotNow: () => void answerCard(card, { decision: "not_now" }),
               });
             return (
-              <View>
+              <View
+                className={linkedItem === item.id ? "rounded-panel border-2 border-accent" : ""}
+              >
                 <BotDecisionCard
                   key={card.id}
                   card={card}
@@ -336,6 +349,11 @@ export function BotChatTimeline({
         }}
       />
       {/* Outside the list, so a failed send or answer is on screen wherever the chat is scrolled. */}
+      {linked?.notice && (
+        <Text accessibilityLiveRegion="polite" className="px-4 pt-1.5 text-body text-fg-muted">
+          {linked.notice}
+        </Text>
+      )}
       {notice !== null && (
         <View className="px-3 pt-1.5">
           <Callout tone="warning" alert testID="bot-chat-notice">

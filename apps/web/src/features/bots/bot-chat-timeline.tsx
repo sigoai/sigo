@@ -22,6 +22,8 @@ import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 
 interface BotChatTimelineProps {
+  readonly linkedTask?: string | undefined;
+  readonly linkedItem?: string | undefined;
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
   /** What waits for the owner on the Local Tasks. */
@@ -53,6 +55,8 @@ interface BotChatTimelineProps {
  */
 export function BotChatTimeline({
   timelineRef,
+  linkedItem,
+  linkedTask,
   items,
   taskCards,
   activeTurn,
@@ -76,7 +80,7 @@ export function BotChatTimeline({
   onReply,
 }: BotChatTimelineProps) {
   return (
-    <BotTimeline ref={timelineRef}>
+    <BotTimeline ref={timelineRef} linked={linkedItem ?? linkedTask}>
       {hasEarlierMessages && (
         <div className="flex justify-center">
           <Button
@@ -153,21 +157,26 @@ export function BotChatTimeline({
               <AutomationCardBody details={card.payload.details} />
             ) : undefined;
           return (
-            <BotDecisionCard
+            <div
               key={item.id}
-              card={card}
-              currentDeviceLabel="This computer"
-              timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
-              pending={answerPending}
-              onAnswer={(answer) => onAnswer(card, answer)}
-              botName={bot.name}
-              onOpenModelSettings={onOpenBotSettings}
-              onOpenBotSettings={onOpenBotSettings}
-              onOpenOutside={onOpenOutside}
-              onStartReply={() => onStartReply(card)}
-              onReply={(text) => onReply(card.id, text)}
-              {...(settingContent !== undefined && { settingContent })}
-            />
+              data-linked-decision={linkedItem === item.id ? "" : undefined}
+              className={linkedItem === item.id ? "rounded-panel ring-2 ring-accent" : undefined}
+            >
+              <BotDecisionCard
+                card={card}
+                currentDeviceLabel="This computer"
+                timeLabel={card.status === "pending" ? `waiting ${relTime}` : relTime}
+                pending={answerPending}
+                onAnswer={(answer) => onAnswer(card, answer)}
+                botName={bot.name}
+                onOpenModelSettings={onOpenBotSettings}
+                onOpenBotSettings={onOpenBotSettings}
+                onOpenOutside={onOpenOutside}
+                onStartReply={() => onStartReply(card)}
+                onReply={(text) => onReply(card.id, text)}
+                {...(settingContent !== undefined && { settingContent })}
+              />
+            </div>
           );
         }
         if (item.kind === "user_message") {

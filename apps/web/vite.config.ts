@@ -12,6 +12,39 @@ import { externalizeShellScripts } from "./shell-csp-plugin.ts";
 // React Compiler uses native Oxc (oxc-transform-react), placed after tanstackStart(); fall back to
 // @rolldown/plugin-babel per ADR-0005 if behavior diverges from Babel.
 
+/** A build without the app-signing certificate advertises no Android association. */
+function androidAppLinks(): Plugin {
+  return {
+    name: "sigo-android-app-links",
+    applyToEnvironment: (environment) => environment.name === "client",
+    generateBundle() {
+      const fingerprint = process.env["VITE_SIGO_ANDROID_APP_SIGNING_SHA256"]?.toUpperCase();
+      if (fingerprint && !/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(fingerprint)) {
+        throw new Error(
+          "VITE_SIGO_ANDROID_APP_SIGNING_SHA256 must be a colon-separated SHA-256 fingerprint.",
+        );
+      }
+      const statements = fingerprint
+        ? [
+            {
+              relation: ["delegate_permission/common.handle_all_urls"],
+              target: {
+                namespace: "android_app",
+                package_name: "sh.sigo.app",
+                sha256_cert_fingerprints: [fingerprint],
+              },
+            },
+          ]
+        : [];
+      this.emitFile({
+        type: "asset",
+        fileName: ".well-known/assetlinks.json",
+        source: JSON.stringify(statements, null, 2) + "\n",
+      });
+    },
+  };
+}
+
 /** `/version.json` in the client output: the commit the release workflow deployed (`SIGO_RELEASE_SHA`, `dev` locally). */
 function releaseVersion(): Plugin {
   return {
@@ -48,6 +81,7 @@ export default defineConfig({
     react({ compiler: true }),
     externalizeShellScripts(),
     releaseVersion(),
+    androidAppLinks(),
   ],
   environments: {
     client: { build: { outDir: "dist" } },

@@ -348,6 +348,30 @@ afterEach(() => {
   botDrafts.clearAll();
 });
 
+it("opens only a decision on the selected Service's Web origin after sign-in", async () => {
+  mocks.signedIn = false;
+  vi.mocked(mocks.probeService).mockResolvedValue({
+    ok: true,
+    metadata: { web: "https://bots.example" },
+  });
+  const ref = { environmentId: "01234567-89ab-cdef-0123-456789abcdef", botId: "iris" };
+  const { renderer } = renderShell({
+    destination: { kind: "decision", origin: "https://bots.example", ref, decision: "first" },
+    fromLink: true,
+  });
+  expect(botChat(renderer)).toBeUndefined();
+  mocks.signedIn = true;
+  await act(async () => accountHome(renderer).props.onSignedIn(true));
+  await vi.waitFor(() => expect(botChat(renderer)?.props.decision).toBe("first"));
+  const receive = (url: string) =>
+    act(async () => mocks.urlListeners.forEach((listener) => listener({ url })));
+  const path = `/computers/${ref.environmentId}/bots/iris?decision=second`;
+  await receive("https://other.example" + path);
+  expect(botChat(renderer)?.props.decision).toBe("first");
+  await receive("https://bots.example" + path);
+  await vi.waitFor(() => expect(botChat(renderer)?.props.decision).toBe("second"));
+});
+
 describe("Workspace join link to another Service (SIGO-1262)", () => {
   const other = new URL("https://evil.example");
   const link = `sigo://join/inv_secret-1?service=${other.origin}`;

@@ -8,7 +8,7 @@ use http::{
 };
 use sha2::{Digest, Sha256};
 use sigo_types::BoxFuture;
-use sigo_types::id::{ArchivePageId, BotId, EnvironmentId, WebhookDeliveryId};
+use sigo_types::id::{ArchivePageId, BotId, DecisionCardId, EnvironmentId, WebhookDeliveryId};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
@@ -49,6 +49,36 @@ pub trait RuntimeRelay: Send + Sync {
         operation: RelayOperation,
         digest: [u8; 32],
     ) -> BoxFuture<'_, ServiceResult<SecretString>>;
+}
+
+/// Resolve the public Web destination for a decision on the currently linked computer.
+/// Never fall back to a different service, or authorize discovery with the Host key.
+pub async fn decision_link(
+    relay: &dyn RuntimeRelay,
+    bot: &BotId,
+    card: &DecisionCardId,
+) -> Option<String> {
+    let identity = relay.linked_identity().await.ok()??;
+    let environment = identity.environment_id.as_str();
+    if !crate::is_relay_id(environment) {
+        return None;
+    }
+    let client = ServiceClient::new(identity.service_origin.clone()).ok()?;
+    let web = client.discover().await.ok()?.web?;
+    let origin = ServiceOrigin::parse(&web).ok()?;
+    if origin.url().scheme() != "https" || (web != origin.as_str() && web != origin.url().as_str())
+    {
+        return None;
+    }
+    if relay.linked_identity().await.ok()?? != identity {
+        return None;
+    }
+    let mut link = origin
+        .join(&format!("/computers/{environment}/bots/{bot}"))
+        .ok()?;
+    link.query_pairs_mut()
+        .append_pair("decision", card.as_str());
+    Some(link.into())
 }
 
 impl RelayOperation {
@@ -156,6 +186,79 @@ impl<'a> RuntimeRelayClient<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Linked(Option<RelayIdentity>);
+
+    impl RuntimeRelay for Linked {
+        fn linked_identity(&self) -> BoxFuture<'_, ServiceResult<Option<RelayIdentity>>> {
+            Box::pin(async { Ok(self.0.clone()) })
+        }
+
+        fn authorize(
+            &self,
+            _: RelayIdentity,
+            _: RelayOperation,
+            _: [u8; 32],
+        ) -> BoxFuture<'_, ServiceResult<SecretString>> {
+            panic!("discovery is public")
+        }
+    }
+
+    #[tokio::test]
+    async fn decision_link_uses_only_the_linked_service_web_origin_and_ids() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let bot = BotId::from_static("iris");
+        let card = "task:t1:request:Q +&#/雪".parse().unwrap();
+        assert!(decision_link(&Linked(None), &bot, &card).await.is_none());
+        for web in [
+            "https://bots.example.org:8443",
+            "https://user@bots.example.org",
+            "https://bots.example.org/path",
+            "http://bots.example.org",
+            "",
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let origin =
+                ServiceOrigin::parse(&format!("http://{}", listener.local_addr().unwrap()))
+                    .unwrap();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buffer = [0; 1024];
+                let count = socket.read(&mut buffer).await.unwrap();
+                assert!(buffer[..count].starts_with(b"GET /.well-known/sigo HTTP/1.1"));
+                let body = serde_json::json!({
+                    "service": "sigo", "version": 2, "providers": [], "jwks": format!("http://{}/keys",listener.local_addr().unwrap()),
+                    "relay": "https://relay.example.org", "web": web
+                }).to_string();
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            });
+            let linked = Linked(Some(RelayIdentity {
+                environment_id: EnvironmentId::from_static("01234567-89ab-cdef-0123-456789abcdef"),
+                service_origin: origin,
+            }));
+            let link = decision_link(&linked, &bot, &card).await;
+            server.await.unwrap();
+            if web == "https://bots.example.org:8443" {
+                assert_eq!(
+                    link.as_deref(),
+                    Some(
+                        "https://bots.example.org:8443/computers/01234567-89ab-cdef-0123-456789abcdef/bots/iris?decision=task%3At1%3Arequest%3AQ+%2B%26%23%2F%E9%9B%AA"
+                    )
+                );
+            } else {
+                assert!(link.is_none());
+            }
+        }
+    }
 
     #[test]
     fn opaque_ids_cannot_change_the_signed_route() {

@@ -8,11 +8,13 @@ import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 export function BotWorkCards({
   bot,
   tasks,
+  linkedTask,
   onOpenTerminal,
   onOpenPreview,
   onOpenOutside,
 }: {
   readonly bot: BotSummary;
+  readonly linkedTask?: string | undefined;
   readonly tasks: ComponentProps<typeof BotLocalTaskCards>["tasks"] & {
     /** Where the Bot runs. */
     readonly place: Pick<
@@ -30,6 +32,7 @@ export function BotWorkCards({
       <BotLocalTaskCards
         botName={bot.name}
         tasks={tasks}
+        linkedTask={linkedTask}
         onOpenTerminal={onOpenTerminal}
         onOpenPreview={onOpenPreview}
         onOpenOutside={onOpenOutside}

@@ -3,6 +3,7 @@ import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-que
 import { useEffect, useEffectEvent, useState } from "react";
 import { Linking, Modal, useWindowDimensions } from "react-native";
 
+import { accountApi } from "./account/account-api.ts";
 import type { OpenedComputer } from "./account/account-home.tsx";
 import { PairScreen } from "./account/pair-screen.tsx";
 import { spacesPollingActive } from "./account/spaces-activity.ts";
@@ -21,9 +22,10 @@ import type { InboxVerification, InlineQuickReply } from "./inbox/inbox-screen.t
 import { useNow } from "./inbox/use-now.ts";
 import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
-import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
+import { readMobileLink, resolveMobileLaunch, type MobileDestination } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
+  openBotFromPush,
   openMobileExplainer,
   clearMobileNavigationService,
   hasMobileDetail,
@@ -105,6 +107,30 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   );
 
   const serviceOrigin = service?.origin;
+  const [pendingDecision, setPendingDecision] = useState<
+    Extract<MobileDestination, { kind: "decision" }> | undefined
+  >(destination?.kind === "decision" ? destination : undefined);
+  useEffect(() => {
+    if (!signedIn || !serviceOrigin || !pendingDecision) return;
+    const controller = new AbortController();
+    // A link cannot select a Service. Check its origin against the signed-in Service's discovery.
+    void accountApi(new URL(serviceOrigin))
+      .probe(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setPendingDecision(undefined);
+        if (!result.ok || result.metadata.web?.replace(/\/$/, "") !== pendingDecision.origin)
+          return;
+        setNav((current) => openBotFromPush(current, pendingDecision));
+        setInlineReply(undefined);
+        setVerification(undefined);
+      })
+      .catch(() => {
+        // The probe only rejects on cancellation or a failed network read.
+        if (!controller.signal.aborted) setPendingDecision(undefined);
+      });
+    return () => controller.abort();
+  }, [signedIn, serviceOrigin, pendingDecision]);
   useEffect(
     () =>
       mobileAccess.listen((scope) => {
@@ -170,7 +196,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
 
   const openIncoming = useEffectEvent((input: string) => {
     const next = readMobileLink(input, service);
-    if (next?.kind === "inbox") {
+    if (next?.kind === "decision") {
+      setPendingDecision(next);
+    } else if (next?.kind === "inbox") {
       goToInbox();
     } else if (next?.kind === "workspace_join") {
       join.openLink(next);

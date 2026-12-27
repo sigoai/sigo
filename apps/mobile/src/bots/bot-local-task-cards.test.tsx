@@ -152,7 +152,14 @@ function textOf(node: TestInstance): string {
 }
 
 /** A phone that has read `tasks`, whose computer never answers. */
-function showCards(tasks: readonly LocalTask[], { live = false, offline = false } = {}) {
+function showCards(
+  tasks: readonly LocalTask[],
+  {
+    live = false,
+    offline = false,
+    linkedTask,
+  }: { live?: boolean; offline?: boolean; linkedTask?: string } = {},
+) {
   const sent: unknown[] = [];
   const opened: CoreTerminalRef[] = [];
   const previews: LivePreviewTarget[] = [];
@@ -180,6 +187,7 @@ function showCards(tasks: readonly LocalTask[], { live = false, offline = false 
       <BotLocalTaskCards
         ref={handle}
         botName="Iris"
+        linkedTask={linkedTask}
         tasks={{ ...local, target, hasTerminal: ({ terminalId }) => terminalId === "term" }}
         onOpenTerminal={(terminal) => opened.push(terminal)}
         onOpenPreview={(target) => previews.push(target)}
@@ -263,6 +271,16 @@ it("opens the preview from a checklist item that nobody could verify", async () 
   const card = showCards([{ ...review, attempts: [{ ...delivered, evidence }] }]);
   await card.press("Open preview");
   expect(card.previews).toEqual([{ attemptId: "a1", preview }]);
+});
+
+it("reveals the linked revision once its layout is known", () => {
+  const card = showCards([review], { linkedTask: "t1:r1" });
+  const [all, one] = card.container.queryAll(({ props }) => props.onLayout !== undefined);
+  expect(card.shown).not.toHaveBeenCalled();
+  act(() => one?.props.onLayout({ nativeEvent: { layout: { y: 120 } } }));
+  act(() => all?.props.onLayout({ nativeEvent: { layout: { height: 500 } } }));
+  expect(card.shown).toHaveBeenCalledExactlyOnceWith(380);
+  expect(one?.props.className).toContain("border-accent");
 });
 
 it("scrolls to the card of a Task that Bot home names", () => {
