@@ -10,6 +10,8 @@ import {
 } from "../client.ts";
 import type { ChatAccount, PairingLink } from "../contract.ts";
 
+export { useTelegramSetup, type TelegramSetup } from "./telegram-setup.ts";
+
 export interface BotChatAccounts {
   accounts: UseQueryResult<ChatAccount[]>;
   submitToken(token: string): Promise<ChatAccount>;
@@ -21,21 +23,34 @@ export function useBotChatAccounts(
   key: string,
   rpc: DaemonRpcClient,
   botId: string,
+  enabled = true,
 ): BotChatAccounts {
   const cache = useQueryClient();
   const queryKey = queryKeys.environment(key, "chat-apps", botId);
   const accounts = useQuery({
     queryKey,
+    enabled,
     queryFn: ({ signal }) => listChatAccounts(rpc, botId, signal),
     refetchInterval: ({ state }) =>
-      state.data?.some((account) => account.status === "not_paired") ? 2_000 : false,
+      state.data?.some((account) => account.status === "not_paired") ? 2_000 : 10_000,
   });
-  const refresh = () => cache.invalidateQueries({ queryKey });
+  async function update(saved: ChatAccount[]) {
+    await cache.cancelQueries({ queryKey });
+    cache.setQueryData(queryKey, saved);
+    void cache.invalidateQueries({ queryKey });
+  }
   return {
     accounts,
     // Keep credentials and one-time links out of Query's caches.
-    submitToken: (token) => submitTelegramToken(rpc, botId, token).finally(refresh),
+    submitToken: async (token) => {
+      const account = await submitTelegramToken(rpc, botId, token);
+      await update([account]);
+      return account;
+    },
     pairingLink: (accountId) => getPairingLink(rpc, accountId),
-    remove: (accountId) => removeChatAccount(rpc, accountId).finally(refresh),
+    remove: async (accountId) => {
+      await removeChatAccount(rpc, accountId);
+      await update([]);
+    },
   };
 }
