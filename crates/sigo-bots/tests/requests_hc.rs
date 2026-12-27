@@ -841,10 +841,15 @@ fn an_answer_that_did_not_arrive_leaves_the_request_open() {
                 (office.task().await.state() == LocalTaskState::Working).then_some(())
             })
             .await;
-            assert_eq!(office.typed(), 2);
+            // The Task goes on once the owner has answered, and the answer is pressed just after.
+            eventually("the answer of the owner", async || {
+                (office.typed() == 2).then_some(())
+            })
+            .await;
             // Nobody is asked again for a dialog that is gone.
             tokio::time::sleep(Duration::from_secs(4)).await;
             assert_eq!(office.task().await.state(), LocalTaskState::Working);
+            assert_eq!(office.typed(), 2);
             office.stop().await;
         },
     );
