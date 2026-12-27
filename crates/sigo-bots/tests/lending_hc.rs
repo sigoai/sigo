@@ -20,9 +20,9 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentPermissionMode, AgentRequestState, AttemptReportOutcome, BotAvatar, BotsServiceClient,
     CancelLocalTaskRequest, CannotLendReason, CheckLendableRequest, CheckLendableResponse,
-    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, LendProposal,
-    LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
-    ListLocalTasksResponse, LocalTask, LocalTaskState, ReportAttemptRequest,
+    CreateBotRequest, DismissLendProposalRequest, EditLocalTaskRequest, GetBotInboxRequest,
+    LendProposal, LendProposalState, LendTerminalRequest, LentTerminalRef, ListLocalTasksRequest,
+    ListLocalTasksResponse, LocalTask, LocalTaskState, LocalTaskWait, ReportAttemptRequest,
     RequirementsGiving as Giving, SendBotMessageRequest, TakeBackTerminalRequest, TaskAttemptState,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
@@ -490,6 +490,16 @@ impl Office {
         sent.unwrap();
     }
 
+    /// What the owner is asked under `Needs you`, besides the terminals themselves.
+    async fn waiting(&self) -> Vec<LocalTaskWait> {
+        let inbox = self
+            .client
+            .get_bot_inbox(&GetBotInboxRequest::default(), options())
+            .await;
+        let tasks = inbox.unwrap().local_tasks.unwrap_or_default();
+        tasks.entries.iter().map(|it| it.waits_for()).collect()
+    }
+
     async fn stop(&self) {
         self.state.shutdown();
         self.state.close().await;
@@ -739,6 +749,9 @@ fn without_a_ready_model_the_task_keeps_plain_words() {
             })
             .await;
             assert!(office.state.terminal_loans().await.unwrap()[0].asks_person);
+            // The row of the terminal shows it, so the Task is not a second one.
+            assert_eq!(office.waiting().await, []);
+
             office.stop().await;
         },
     );

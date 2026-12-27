@@ -114,16 +114,32 @@ fn shown_loan(loan: &ShownLoan) -> RuntimeTerminalLoan {
 
 /// `None` for a Task whose IDs cannot be read.
 pub(super) fn shown_task(task: &LocalTask) -> Option<ShownTask> {
-    let decisions = task.open_decisions.iter();
+    let asks: Vec<_> = task
+        .open_decisions
+        .iter()
+        .filter_map(|open| open.decision.as_ref())
+        .filter(|decision| !shown_by_its_terminal(task, decision))
+        .filter_map(|decision| task_ask(task, decision))
+        .collect();
     Some(ShownTask {
         id: task.id.parse().ok()?,
         bot_id: task.bot_id.parse().ok()?,
         title: task.title.clone(),
         working: task.state() == LocalTaskState::Working,
-        needs_you: task.state() == LocalTaskState::NeedsYou,
-        asks: decisions
-            .filter_map(|open| task_ask(task, open.decision.as_ref()?))
-            .collect(),
+        needs_you: task.state() == LocalTaskState::NeedsYou && !asks.is_empty(),
+        asks,
+    })
+}
+
+/// What an agent asks in a Lent terminal is on the row of that terminal in `Agents`, with its push.
+fn shown_by_its_terminal(task: &LocalTask, decision: &Decision) -> bool {
+    let (Decision::QuestionRequestId(id) | Decision::GuardrailRequestId(id)) = decision else {
+        return false;
+    };
+    let request = task.agent_requests.iter().find(|it| it.id == *id);
+    request.is_some_and(|request| {
+        let mut attempts = task.attempts.iter();
+        attempts.any(|it| it.id == request.attempt_id && it.lent_terminal.is_some())
     })
 }
 
@@ -267,7 +283,7 @@ mod tests {
     };
     use sigo_protocol::bots::v1::{
         AgentRequestQuestion, AgentRequestState, AttemptRequest, BotAvatar, CreateBotRequest,
-        OpenTaskDecision,
+        LentTerminalRef, OpenTaskDecision, TaskAttempt,
     };
     use sigo_protocol::runtime_state::read_runtime_state;
     use sigo_rpc::generated::Message;
@@ -463,6 +479,50 @@ mod tests {
         assert_eq!(waiting(&cards), 2);
         task.open_decisions.clear();
         assert_eq!(alerts(&task, &iris(false)), []);
+    }
+
+    #[test]
+    fn a_question_in_a_lent_terminal_is_shown_by_that_terminal_only() {
+        let lent = |id: &str, lent_terminal| TaskAttempt {
+            id: id.to_owned(),
+            lent_terminal,
+            ..TaskAttempt::default()
+        };
+        let request = |id: &str| AttemptRequest {
+            id: id.to_owned(),
+            attempt_id: "a1".to_owned(),
+            ..AttemptRequest::default()
+        };
+        let open = |decision| OpenTaskDecision {
+            decision: Some(decision),
+        };
+        let mut task = LocalTask {
+            id: "t1".to_owned(),
+            bot_id: "iris".to_owned(),
+            state: LocalTaskState::NeedsYou.into(),
+            attempts: vec![lent("a1", Some(LentTerminalRef::default()))],
+            agent_requests: vec![request("q1"), request("p1")],
+            open_decisions: vec![
+                open(Decision::QuestionRequestId("q1".to_owned())),
+                open(Decision::GuardrailRequestId("p1".to_owned())),
+            ],
+            ..LocalTask::default()
+        };
+        let shown = shown_task(&task).unwrap();
+        assert!(shown.asks.is_empty());
+        assert!(!shown.needs_you && !shown.working);
+
+        // A failure has no other row.
+        task.open_decisions
+            .push(open(Decision::FailedAttemptId("a1".to_owned())));
+        let shown = shown_task(&task).unwrap();
+        assert!(shown.needs_you);
+        assert_eq!(shown.asks.len(), 1);
+        task.open_decisions.pop();
+
+        // The Bot started this agent itself, so its terminal is not in `Agents`.
+        task.attempts = vec![lent("a1", None)];
+        assert_eq!(shown_task(&task).unwrap().asks.len(), 2);
     }
 
     #[tokio::test]
