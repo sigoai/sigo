@@ -152,7 +152,8 @@ class MuxSession implements Session {
     this.authenticated = this.#ack.promise;
     // The consumer may attach a listener after a failure or only wait for closed.
     void this.authenticated.catch(() => {});
-    this.closed = inbox.closed;
+    // A peer may answer a call and close at once, so its last frames count before the end does.
+    this.closed = inbox.drained;
     void this.closed.then((error) => this.#finish(error));
     if (this.#sendAck || this.#pendingAuth) {
       this.#authTimer = setTimeout(
@@ -167,7 +168,8 @@ class MuxSession implements Session {
   }
 
   openStream(options: StreamOptions): Stream {
-    if (this.#failure) throw this.#failure;
+    const failure = this.#failure ?? this.#inbox.failure;
+    if (failure) throw failure;
     if (this.#streams.size >= MAX_STREAMS || this.#nextId > 0xffffffff)
       throw new Error("Session stream limit exceeded.");
     const payload = encodeOpen(options, this.#transport.frameSize);
@@ -230,9 +232,12 @@ class MuxSession implements Session {
   }
 
   #wake() {
-    if (this.#pumping || this.#failure) return;
+    if (this.#pumping || this.#failure || this.#inbox.failure) return;
     this.#pumping = true;
-    void this.#pump().catch((error) => this.#inbox.close(error));
+    void this.#pump().catch((error) => {
+      // A write that the closed peer refuses must not drop the frames it sent before.
+      if (!this.#inbox.failure) this.#inbox.close(error);
+    });
   }
 
   async #pump() {

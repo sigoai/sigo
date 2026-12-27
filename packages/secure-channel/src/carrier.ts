@@ -85,13 +85,17 @@ const MAX_QUEUED_FRAME_BYTES = 1024 * 1024;
 
 export class CarrierInbox {
   readonly limit: number;
+  /** The carrier ended. Frames that arrived before may still wait in `next`. */
   readonly closed: Promise<Error>;
+  /** The carrier ended and its reader is done with every frame that arrived before. */
+  readonly drained: Promise<Error>;
   #carrier: Carrier;
   #frames: Bytes[] = [];
   #queuedBytes = 0;
   #read: Deferred<Bytes> | undefined;
   #failure?: Error;
   #finish = deferred<Error>();
+  #drain = deferred<Error>();
   #unsubscribeMessage = () => {};
   #unsubscribeClose = () => {};
 
@@ -102,12 +106,18 @@ export class CarrierInbox {
     this.#carrier = carrier;
     this.limit = Math.min(MAX_SECURE_CHANNEL_FRAME, carrier.maxFrameSize);
     this.closed = this.#finish.promise;
+    this.drained = this.#drain.promise;
     this.#unsubscribeMessage = carrier.onMessage((bytes) => this.#receive(bytes));
     this.#unsubscribeClose = carrier.onClose((reason) => this.#finishClose(reason));
     if (this.#failure) {
       this.#unsubscribeMessage();
       this.#unsubscribeClose();
     }
+  }
+
+  /** Why nothing can be sent any more. */
+  get failure(): Error | undefined {
+    return this.#failure;
   }
 
   open(): Promise<void> {
@@ -125,21 +135,28 @@ export class CarrierInbox {
   }
 
   async next(): Promise<Bytes> {
-    if (this.#failure) throw this.#failure;
     const bytes = this.#frames.shift();
     if (bytes) {
       this.#queuedBytes -= bytes.length;
       return bytes;
+    }
+    if (this.#failure) {
+      this.#drain.resolve(this.#failure);
+      throw this.#failure;
     }
     if (this.#read) throw new Error("Concurrent carrier readers.");
     this.#read = deferred<Bytes>();
     return this.#read.promise;
   }
 
+  /** Ends the carrier from this side and drops the frames that nobody has read. */
   close(reason?: unknown): void {
-    if (this.#failure) return;
-    this.#finishClose(reason);
-    this.#carrier.close(this.#failure);
+    this.#frames = [];
+    if (!this.#failure) {
+      this.#finishClose(reason);
+      this.#carrier.close(this.#failure);
+    }
+    this.#drain.resolve(this.#failure!);
   }
 
   #receive(bytes: Bytes) {
@@ -169,9 +186,11 @@ export class CarrierInbox {
     this.#unsubscribeMessage();
     // A carrier may invoke onClose synchronously while the listener is being attached.
     this.#unsubscribeClose();
-    this.#frames = [];
-    this.#read?.reject(this.#failure);
-    this.#read = undefined;
+    if (this.#read) {
+      this.#read.reject(this.#failure);
+      this.#read = undefined;
+      this.#drain.resolve(this.#failure);
+    }
     this.#finish.resolve(this.#failure);
   }
 }
