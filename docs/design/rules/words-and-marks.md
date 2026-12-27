@@ -38,6 +38,21 @@ What a Bot may use outside Sigo is a **connector** ([0218](../decisions/0218-con
 
 What a Bot may do: `Read and write`, `Read only`, `Off`. `Turn on` and `Turn off` are for one Bot and can be undone. `Disconnect` ends the sign-in for every Bot and asks first.
 
+## Chat apps
+
+In Bot settings, **Chat apps** shows each account's state, including Connected ([0220](../decisions/0220-chat-apps.md)). The next step stands beside the state or under the row.
+
+| State                        | Next step                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| Connected                    | Send a message in the chat app.                                                                |
+| Connecting                   | Sigo retries. If it takes time, check the computer's connection.                               |
+| Not paired yet               | Open in Telegram                                                                               |
+| Token needed, Token rejected | Enter token                                                                                    |
+| Used elsewhere               | Use here for a webhook. Stop the other program or choose Enter token when it fetches messages. |
+| Computer offline             | Wake or turn on the computer, then try again.                                                  |
+
+An allowed group has **Answer only** or **Can read**. If the model cannot answer there, that group has **Change model**.
+
 ## Rules
 
 | #   | Rule                                                                                                                                                                                                                                                | Check         |

@@ -14354,6 +14354,120 @@
       },
       "fixture": "mobile-gallery:ReviewCard",
       "status": "partial"
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChatApps",
+      "state": {
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebBotChatApps",
+      "state": {
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "ios",
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "connected|empty|choose|token|checking|invalid|replace|offlineToken|pair|expired|paired|waiting"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "connecting|slow|unpaired|needed|rejected|webhook|useHere|polling|offline"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChatApps",
+      "state": {
+        "platform": "android",
+        "view": "access|canRead|answerOnly|model|remove|removed|long"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

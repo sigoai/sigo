@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web · Bot settings · Chat apps</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<dc-import name="DeskBotChatApps" theme="{{theme}}" platform="web" view="{{view}}" hint-size="1080px,900px"></dc-import>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["connected","empty","choose","token","checking","invalid","replace","offlineToken","pair","expired","paired","waiting","connecting","slow","unpaired","needed","rejected","webhook","useHere","polling","offline","access","canRead","answerOnly","model","remove","removed","long"],"default":"connected"},"$preview":{"width":1080,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark', view: this.props.view ?? 'connected' };
+  }
+}
+</script>
+</body>
+</html>
