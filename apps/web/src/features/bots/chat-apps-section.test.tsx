@@ -64,7 +64,7 @@ function open(status?: ChatAccountStatus) {
     },
     user: userEvent.setup(),
     setOffline: (offline: boolean) => view.rerender(show(offline)),
-    pair: (next = ChatAccountStatus.CONNECTED) => {
+    pair: (next: ChatAccountStatus = ChatAccountStatus.CONNECTED) => {
       current = next;
       return cache.refetchQueries();
     },
@@ -162,7 +162,7 @@ test("a webhook requires explicit confirmation before using Telegram here", asyn
   await user.click(await button("Use here"));
   expect(screen.getByText(/The other app will stop receiving/)).toBeVisible();
   expect(calls).toHaveBeenCalledTimes(1);
-  await user.click(screen.getByRole("button", { name: "Use here", exact: true }));
+  await user.click(await button("Use here"));
   expect(await screen.findByText("Connected")).toBeVisible();
   expect(calls.mock.calls.filter(([method]) => method === "UseHere")).toHaveLength(1);
 });
