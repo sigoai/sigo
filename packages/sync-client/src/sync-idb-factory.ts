@@ -83,6 +83,14 @@ function isWrappedDatabase(value: unknown): value is IDBPDatabase {
   );
 }
 
+function isUpgradeTransaction(value: unknown): value is UpgradeTransaction {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof Reflect.get(value, "objectStore") === "function"
+  );
+}
+
 function wrapDatabase(rawDb: unknown): IDBPDatabase {
   const wrapped: unknown = Reflect.apply(wrap, undefined, [rawDb]);
   if (!isWrappedDatabase(wrapped)) {
@@ -117,8 +125,8 @@ export function openWithFactory(
       return;
     }
     request.onupgradeneeded = () => {
-      // `wrap` gives the transaction the types of `idb`, which has no guard for them.
-      const transaction: UpgradeTransaction = Reflect.apply(wrap, undefined, [request.transaction]);
+      const transaction: unknown = Reflect.apply(wrap, undefined, [request.transaction]);
+      if (!isUpgradeTransaction(transaction)) throw new Error("Failed to upgrade the replica.");
       upgradeSyncDb(wrapDatabase(request.result), transaction);
     };
     request.onsuccess = () => {
