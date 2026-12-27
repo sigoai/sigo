@@ -825,6 +825,8 @@ exit 0
       FAKE_LOG: log,
       FAKE_MISSING: missing,
       FAKE_FAILING: failing,
+      // The notice about a missing core depends on the machine.
+      SIGO_TEST_HC: "/nonexistent/hc",
     },
   });
   return { ...result, commands: nonEmptyLines(readFileSync(log, "utf8")) };
