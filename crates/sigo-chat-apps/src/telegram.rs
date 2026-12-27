@@ -12,12 +12,26 @@ use std::time::Duration;
 pub struct Telegram {
     http: reqwest::Client,
     origin: String,
+    #[cfg(feature = "test-support")]
+    pub(crate) checkpoints: crate::test_support::Checkpoints,
 }
 
 #[derive(Deserialize)]
 struct Response<T> {
     ok: bool,
     result: T,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    ok: bool,
+    error_code: u16,
+    parameters: Option<Parameters>,
+}
+
+#[derive(Deserialize)]
+struct Parameters {
+    retry_after: u32,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +78,8 @@ impl Telegram {
         Ok(Self {
             http,
             origin: "https://api.telegram.org".to_owned(),
+            #[cfg(feature = "test-support")]
+            checkpoints: crate::test_support::Checkpoints::default(),
         })
     }
 
@@ -89,8 +105,9 @@ impl Telegram {
             .send()
             .await
             .map_err(|_| Error::Unavailable)?;
-        match response.status().as_u16() {
-            200 => {}
+        let status = response.status().as_u16();
+        match status {
+            200 | 429 => {}
             401 | 404 => return Err(Error::Rejected),
             _ => return Err(Error::Unavailable),
         }
@@ -100,6 +117,18 @@ impl Telegram {
                 return Err(Error::Unavailable);
             }
             bytes.extend_from_slice(&chunk);
+        }
+        if status == 429 {
+            let error: Refusal = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
+            if !error.ok
+                && error.error_code == 429
+                && let Some(parameters) = error.parameters
+            {
+                return Err(Error::RateLimited(Duration::from_secs(
+                    parameters.retry_after.into(),
+                )));
+            }
+            return Err(Error::Unavailable);
         }
         let reply: Response<T> = serde_json::from_slice(&bytes).map_err(|_| Error::Unavailable)?;
         if !reply.ok {
@@ -142,18 +171,29 @@ impl Telegram {
         Ok(bot)
     }
 
+    pub(crate) async fn typing(&self, token: &SecretString, recipient: i64) -> Result<()> {
+        let _: bool = self
+            .call(
+                token,
+                "sendChatAction",
+                json!({"chat_id": recipient, "action": "typing"}),
+            )
+            .await?;
+        Ok(())
+    }
+
     pub(crate) async fn send(
         &self,
         token: &SecretString,
         message: crate::messages::Outbound<'_>,
     ) -> Result<()> {
-        let _: SentMessage = self
-            .call(
-                token,
-                "sendMessage",
-                json!({"chat_id": message.recipient, "text": message.text}),
-            )
-            .await?;
+        let mut body = json!({"chat_id": message.recipient, "text": message.text});
+        if !message.entities.is_empty() {
+            body.as_object_mut()
+                .ok_or(Error::Storage)?
+                .insert("entities".to_owned(), json!(message.entities));
+        }
+        let _: SentMessage = self.call(token, "sendMessage", body).await?;
         Ok(())
     }
 

@@ -104,8 +104,8 @@ pub(super) async fn open(
     let (telegram, clock) = {
         let mut telegram = telegram;
         let mut clock = clock;
-        if let Some(address) = lifecycle.telegram {
-            telegram = Telegram::loopback(address).map_err(DomainError::from)?;
+        if let Some(client) = &lifecycle.telegram {
+            telegram = client.clone();
         }
         if let Some(fake) = &lifecycle.clock {
             let fake = Arc::clone(fake);
