@@ -18,12 +18,14 @@ export function useOutsideList(
   botId: string,
   initial: readonly OutsideConversation[],
   offline: boolean,
+  refreshOnMount = false,
 ): readonly OutsideConversation[] {
   const list = useQuery({
     queryKey: [...botQueryKeys.detail(target.environmentKey, botId), "outside", "summaries"],
     enabled: !offline,
     initialData: initial,
     staleTime: Infinity,
+    refetchOnMount: refreshOnMount ? "always" : true,
     retry: false,
     queryFn: async ({ signal }) => (await getBot(target.rpc, botId, signal)).outsideConversations,
   });

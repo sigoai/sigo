@@ -1,5 +1,7 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import { type BotConversationItem, type BotSummary } from "@sigo/bots/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   createElement,
@@ -16,6 +18,7 @@ import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { barItem, headerSubviews, pressMenuRow, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
+import { outsideTarget } from "../test/bot-outside.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
@@ -392,24 +395,28 @@ describe("BotChatScreen (IOSBotChat)", () => {
       cancel: vi.fn(async () => undefined),
     };
 
+    const queryClient = createTestQueryClient();
+    mockConvState.current = { ...mockConvState.current, outsideTarget: outsideTarget(bot) };
     const root = createRoot();
     const render = () =>
       act(() =>
         root.render(
-          <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
-            <BotChatScreen
-              service={new URL("https://relay.example")}
-              environmentId="env-cloud"
-              environmentName="Cloud"
-              online
-              botId="iris"
-              active
-              tablet
-              now={3000}
-              onOpenTerminal={vi.fn()}
-              voiceBackend={voiceBackend}
-            />
-          </PageStack>,
+          <QueryClientProvider client={queryClient}>
+            <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+              <BotChatScreen
+                service={new URL("https://relay.example")}
+                environmentId="env-cloud"
+                environmentName="Cloud"
+                online
+                botId="iris"
+                active
+                tablet
+                now={3000}
+                onOpenTerminal={vi.fn()}
+                voiceBackend={voiceBackend}
+              />
+            </PageStack>
+          </QueryClientProvider>,
         ),
       );
 
@@ -417,7 +424,15 @@ describe("BotChatScreen (IOSBotChat)", () => {
 
     const more = barItem(stackItemHeader(root.container, "bot-iris"), "More");
     act(() => pressMenuRow(more, "Outside conversations"));
-    expect(byTestId(root, "bot-outside-list")).toBeDefined();
+    await act(async () => {
+      await vi.waitFor(() =>
+        expect(
+          byTestId(root, "bot-outside-list").queryAll(
+            (node) => node.props.children === "Payout export",
+          ),
+        ).toHaveLength(1),
+      );
+    });
 
     const history = byTestId(root, "bot-msg-assistant-2");
     expect(
@@ -679,6 +694,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
 
   it("says that a computer is offline only when it is, and sends once it is connected", async () => {
     const sendMessage = vi.fn(async () => undefined);
+    const queryClient = createTestQueryClient();
     const render = (online: boolean, readOnlySource: "live" | "snapshot") => {
       mockConvState.current = {
         ...mockConvState.current,
@@ -701,18 +717,20 @@ describe("BotChatScreen (IOSBotChat)", () => {
       };
       act(() =>
         root.render(
-          <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
-            <BotChatScreen
-              service={new URL("https://relay.example")}
-              environmentId="env-mac"
-              environmentName="MacBook"
-              online={online}
-              botId="iris"
-              active
-              now={3000}
-              onOpenTerminal={vi.fn()}
-            />
-          </PageStack>,
+          <QueryClientProvider client={queryClient}>
+            <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+              <BotChatScreen
+                service={new URL("https://relay.example")}
+                environmentId="env-mac"
+                environmentName="MacBook"
+                online={online}
+                botId="iris"
+                active
+                now={3000}
+                onOpenTerminal={vi.fn()}
+              />
+            </PageStack>
+          </QueryClientProvider>,
         ),
       );
     };

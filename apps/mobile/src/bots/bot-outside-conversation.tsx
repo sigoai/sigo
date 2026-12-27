@@ -12,24 +12,15 @@ import {
   type OutsideWindow,
 } from "@sigo/bots/headless";
 import { useState } from "react";
-import { Text, Pressable, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
-import {
-  BotAvatar,
-  Button,
-  Sheet,
-  SheetHeader,
-  SheetScrollView,
-  StatusDot,
-  WorkingText,
-  useSheet,
-  type SheetController,
-} from "../ui/index.ts";
+import { BotAvatar, Button, WorkingText, useSheet } from "../ui/index.ts";
 import { FlashList } from "../ui/infra/flash-list/FlashList.ts";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
+import { BotOutsideSheet } from "./bot-outside-list.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
 export function useOutsidePage(
@@ -70,6 +61,8 @@ export function useOutsidePage(
       <>
         <BotOutsideSheet
           controller={sheet}
+          botId={bot.id}
+          target={conv.outsideTarget}
           botName={bot.name}
           conversations={conversations}
           offline={offline}
@@ -91,83 +84,6 @@ export function useOutsidePage(
       </>
     ),
   };
-}
-
-interface OutsideListProps {
-  readonly botName: string;
-  readonly conversations: readonly OutsideConversation[];
-  readonly offline: boolean;
-  readonly now: number;
-}
-
-export function BotOutsideSheet({
-  controller,
-  ...props
-}: OutsideListProps & { readonly controller: SheetController<string> }) {
-  return (
-    <Sheet controller={controller} size="two-detent">
-      <SheetHeader title="Outside conversations" />
-      <SheetScrollView>
-        <BotOutsideList {...props} onOpen={controller.confirm} />
-      </SheetScrollView>
-    </Sheet>
-  );
-}
-
-export function BotOutsideList({
-  botName,
-  conversations,
-  offline,
-  now,
-  onOpen,
-}: OutsideListProps & { readonly onOpen: (id: string) => void }) {
-  const rows = [...conversations].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
-  return (
-    <View testID="bot-outside-list" className="gap-3 px-4 pb-6">
-      {offline && (
-        <Text className="text-callout text-fg-muted">
-          Computer offline. These are the conversations this phone has.
-        </Text>
-      )}
-      {!rows.length && (
-        <Text className="text-callout text-fg-muted">
-          What people ask {botName} in a chat app shows up here.
-        </Text>
-      )}
-      <View className="overflow-hidden rounded-card bg-surface-card">
-        {rows.map(({ id, title, sourceLabel, ended, lastActivityAt, working }, index) => (
-          <Pressable
-            key={id}
-            accessibilityRole="button"
-            onPress={() => onOpen(id)}
-            className={`flex-row items-center gap-3 px-4 py-3 ${index > 0 ? "border-t border-line-hair" : ""}`}
-          >
-            <View className="min-w-0 flex-1">
-              <Text
-                className={offline ? "text-body text-fg-muted" : "text-body text-fg"}
-                numberOfLines={1}
-              >
-                {title}
-              </Text>
-              <Text className="text-label text-fg-muted" numberOfLines={1}>
-                {ended && "Ended · "}
-                {sourceLabel}
-              </Text>
-            </View>
-            {working && !offline && !ended ? (
-              <View accessibilityLabel="Working">
-                <StatusDot status="active" />
-              </View>
-            ) : (
-              <Text className="text-callout text-fg-muted">
-                {formatBotRelativeTime(lastActivityAt, now)}
-              </Text>
-            )}
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
 }
 
 interface OutsidePageProps {

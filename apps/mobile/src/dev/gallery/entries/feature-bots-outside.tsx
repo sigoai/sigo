@@ -2,7 +2,8 @@ import type { OutsideConversation, OutsideTranscript } from "@sigo/bots/contract
 import { View } from "react-native";
 
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
-import { BotOutsideConversation, BotOutsideList } from "../../../bots/bot-outside-conversation.tsx";
+import { BotOutsideConversation } from "../../../bots/bot-outside-conversation.tsx";
+import { BotOutsideList } from "../../../bots/bot-outside-list.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 
