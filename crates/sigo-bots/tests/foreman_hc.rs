@@ -342,10 +342,13 @@ fn an_agent_that_is_being_started_waits_for_no_place() {
         async |bench| {
             let office = Office::new(&bench).await;
             let go = bench.root().join("go");
-            let profile = bench.root().join("home/.profile");
-            let known = std::fs::read_to_string(&profile).unwrap();
+            // Which of these a login shell reads depends on the system.
             let slow = format!("while [ ! -e '{}' ]; do sleep 0.05; done\n", go.display());
-            std::fs::write(&profile, format!("{slow}{known}")).unwrap();
+            for profile in [".profile", ".bash_profile", ".zprofile"] {
+                let profile = bench.root().join("home").join(profile);
+                let known = std::fs::read_to_string(&profile).unwrap();
+                std::fs::write(&profile, format!("{slow}{known}")).unwrap();
+            }
             let agent = bench.next_agent([Step::Stop]);
             bench.brain_replies(&creates(&bench.repo("app")));
             let asked = bench.brain_replies(
