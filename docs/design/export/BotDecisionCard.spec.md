@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:a757083516b15c85`
+- Source hash: `sha256:000cda25700574d4`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -507,7 +507,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leave the plugin out for now and note it in the README.”
 - “Remove the old payment code”
 - “The agent’s terminal closed before it was done. Start again?”
-- “It happened twice. What it changed is still in the Worktree.”
+- “It happened twice. Anything it changed is still in the Worktree.”
 - “Start again”
 - “Start with the tests this time.”
 - “DeepSeek did not answer”

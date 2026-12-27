@@ -200,11 +200,14 @@ function failureCause(task: LocalTask, attempt: TaskAttempt): FailureCauseView {
   }
 }
 
-/** How often the same work was started, up to this Attempt. */
+/** How often the same work failed in the same way, up to this Attempt. */
 function triesUntil(task: LocalTask, attempt: TaskAttempt): number {
   let index = task.attempts.findIndex(({ id }) => id === attempt.id);
   let tries = 1;
-  while (index > 0 && task.attempts[index]?.origin === "restarted") {
+  while (
+    task.attempts[index]?.origin === "restarted" &&
+    task.attempts[index - 1]?.failure === attempt.failure
+  ) {
     tries += 1;
     index -= 1;
   }
@@ -252,12 +255,13 @@ export function agentRequestView(
     readonly replied?: { readonly reply: AgentRequestReply; readonly at: number };
   },
 ): AgentRequestView {
-  const { about, command, files, guardrail } = request;
+  const { about, agentNotSignedIn, command, files, guardrail } = request;
   return {
     taskTitle: task.title,
     waiting: formatBotRelativeTime(request.askedAt, context.now),
     ...(guardrail !== undefined && { guardrail }),
-    about,
+    // The card says it itself, better than the screen of the agent does.
+    about: agentNotSignedIn ? "" : about,
     command,
     files,
     ask: requestAsk(request),
@@ -284,7 +288,9 @@ function requestAsk({
   guardrail,
   canApprove,
   questions,
+  agentNotSignedIn,
 }: AgentRequest): AgentRequestAsk {
+  if (agentNotSignedIn) return { kind: "terminal", notSignedIn: true };
   const [first, ...others] = questions;
   if (cut || kind === "screen" || !first) return { kind: "terminal" };
   // A question has nothing to approve, so its options answer it also when a Guardrail stopped it.

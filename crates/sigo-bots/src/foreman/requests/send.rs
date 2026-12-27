@@ -287,9 +287,12 @@ async fn answer(
         }
         TerminalCallError::Unknown => {}
     }
-    let Ok(status) = look_well(terminals, &terminal, chat_id).await else {
+    let status = match look_well(terminals, &terminal, chat_id).await {
+        Ok(status) => status,
+        // An answer such as `No, exit` ends the agent and its terminal.
+        Err(TerminalCallError::Gone) if may_have_arrived(&refused) => return Pressed::Sent,
         // Another look tells later whether it arrived.
-        return Pressed::NotYet;
+        Err(_) => return Pressed::NotYet,
     };
     match look(&status, chat_id) {
         Look::Asks(_) => Pressed::Failed,

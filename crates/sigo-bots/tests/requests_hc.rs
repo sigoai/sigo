@@ -46,6 +46,8 @@ struct Desk {
     field: Mutex<Option<RefusalCode>>,
     /// Where Sigo dies in the next call that types.
     dies: Mutex<Option<Dies>>,
+    /// The answer ends the agent and its terminal.
+    exits_on_answer: Mutex<bool>,
     /// While this is so, reading the conversation takes for ever.
     reads_slowly: watch::Sender<bool>,
 }
@@ -67,6 +69,7 @@ impl Desk {
             glimpses: Mutex::default(),
             field: Mutex::default(),
             dies: Mutex::default(),
+            exits_on_answer: Mutex::default(),
             reads_slowly: watch::Sender::default(),
         })
     }
@@ -165,6 +168,9 @@ impl AttemptTerminalsPort for Desk {
     }
 
     fn look(&self, _: BotsTerminal) -> BoxFuture<'_, Result<AgentStatus, TerminalCallError>> {
+        if *self.exits_on_answer.lock().unwrap() && !self.answers.lock().unwrap().is_empty() {
+            return Box::pin(async { Err(TerminalCallError::Gone) });
+        }
         let glimpse = self.glimpses.lock().unwrap().pop_front();
         let seen = glimpse.map_or_else(|| self.status.borrow().clone(), status);
         Box::pin(async { Ok(seen) })
@@ -871,6 +877,66 @@ fn an_answer_that_did_not_arrive_goes_back_to_the_owner() {
                 (office.task().await.state() == LocalTaskState::Working).then_some(())
             })
             .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// `No, exit` ends the agent, so nothing is left that could confirm the answer.
+#[test]
+fn an_answer_that_ends_the_agent_is_an_answer() {
+    isolated(an_answer_that_ends_the_agent_is_an_answer, async |bench| {
+        let (office, _agent) = Office::at_work(&bench).await;
+        let mut trust = question("l1", "Trust this folder?", &["No, exit", "Yes"]);
+        trust.kind = ShownRequestKind::List;
+        office.desk.shows(trust);
+        let shown = office.request(AgentRequestState::WaitsForOwner).await;
+        *office.desk.exits_on_answer.lock().unwrap() = true;
+        office.desk.refuses(RefusalCode::NotConfirmed);
+        office.answer(&shown, &[0]).await;
+        eventually("the answer to count", async || {
+            let requests = office.task().await.agent_requests;
+            let sending = |it: &AttemptRequest| it.state() == AgentRequestState::Sending;
+            (office.typed() == 1 && !requests.iter().any(sending)).then_some(())
+        })
+        .await;
+        assert_eq!(office.typed(), 1);
+        office.stop().await;
+    });
+}
+
+/// Whoever reads the card learns why the agent does nothing, and not only what its screen shows.
+#[test]
+fn a_screen_of_an_agent_that_is_not_signed_in_says_so() {
+    isolated(
+        a_screen_of_an_agent_that_is_not_signed_in_says_so,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            let rule = "\u{2500}".repeat(40);
+            let shows = |id: &str, lines: &[&str]| {
+                office.desk.phase(AgentPhase::Panel(AgentPanel {
+                    panel: id.parse().unwrap(),
+                    lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+                }));
+            };
+            let request = async |id: &str| {
+                eventually("the panel", async || {
+                    let request = office.task().await.agent_requests.pop()?;
+                    request.id.starts_with(id).then_some(request)
+                })
+                .await
+            };
+            let said = "  \u{23bf}  Not logged in \u{b7} Please run /login";
+            shows("panel-1", &["Fix the tests", said, "", &rule, &rule]);
+            assert!(request("panel-1").await.agent_not_signed_in);
+
+            // The words in the work of the agent say nothing about the agent.
+            let work = "+ throw new Error('Not logged in');";
+            shows(
+                "panel-2",
+                &["Edit login.ts", work, said, "One", "Two", "Three", &rule],
+            );
+            assert!(!request("panel-2").await.agent_not_signed_in);
             office.stop().await;
         },
     );
