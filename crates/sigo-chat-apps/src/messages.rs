@@ -35,7 +35,8 @@ struct Message {
     chat: Chat,
     text: String,
     date: i64,
-    reply_to_message: Option<Value>,
+    #[serde(rename = "reply_to_message")]
+    quoted: Option<Value>,
 }
 
 impl Inbound {
@@ -61,11 +62,11 @@ impl Inbound {
         {
             return None;
         }
-        let reply_to = message.reply_to_message.and_then(|quoted| {
-            if quoted["chat"]["id"].as_i64() != Some(sender) {
+        let reply_to = message.quoted.and_then(|quoted| {
+            if quoted.get("chat")?.get("id")?.as_i64() != Some(sender) {
                 return None;
             }
-            quoted["message_id"].as_i64()
+            quoted.get("message_id")?.as_i64()
         });
         Some(Self {
             reply_to,

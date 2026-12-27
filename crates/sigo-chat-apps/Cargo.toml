@@ -30,7 +30,7 @@ rusqlite.workspace = true
 sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-store.workspace = true
-sigo-types.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
 
 [lints]
 workspace = true

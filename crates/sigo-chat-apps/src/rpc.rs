@@ -1,5 +1,5 @@
 use sigo_protocol::chat_apps::v1::{
-    ChatAccount, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
+    ChatAccount, ChatAccountStatus, ChatAppsService, GetPairingLinkRequest, GetPairingLinkResponse,
     ListChatAccountsRequest, ListChatAccountsResponse, RemoveChatAccountRequest,
     RemoveChatAccountResponse, SubmitTelegramTokenRequest, SubmitTelegramTokenResponse,
     UseHereRequest, UseHereResponse,
@@ -7,7 +7,7 @@ use sigo_protocol::chat_apps::v1::{
 use sigo_rpc::{RpcAuthorizer, Trailer};
 use sigo_types::{error::DomainError, id::BotId, secret::SecretString};
 
-use crate::{ChatApps, Error};
+use crate::{ChatApps, Error, Status};
 
 impl From<crate::Account> for ChatAccount {
     fn from(account: crate::Account) -> Self {
@@ -16,7 +16,16 @@ impl From<crate::Account> for ChatAccount {
             bot_id: account.bot.to_string(),
             name: account.name,
             username: account.username,
-            status: account.status.into(),
+            status: match account.status {
+                Status::NotPaired => ChatAccountStatus::NotPaired,
+                Status::Connected => ChatAccountStatus::Connected,
+                Status::Connecting => ChatAccountStatus::Connecting,
+                Status::TokenNeeded => ChatAccountStatus::TokenNeeded,
+                Status::TokenRejected => ChatAccountStatus::TokenRejected,
+                Status::UsedElsewhereWebhook => ChatAccountStatus::UsedElsewhereWebhook,
+                Status::UsedElsewherePolling => ChatAccountStatus::UsedElsewherePolling,
+            }
+            .into(),
             app: "telegram".into(),
         }
     }

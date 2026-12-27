@@ -1,11 +1,10 @@
 use std::path::Path;
 
-use crate::{Account, PairingLink, format::Part};
+use crate::{Account, PairingLink, Status, format::Part};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use sigo_protocol::chat_apps::v1::ChatAccountStatus;
 use sigo_store::{SqliteStore, envelope};
 use sigo_types::{
     id::{BotId, TurnId},
@@ -75,13 +74,13 @@ impl Store {
             Ok(query.query_map([bot.as_str()], |row| {
                 let paired = row.get::<_, Option<i64>>(3)?.is_some();
                 let status = match (row.get::<_, bool>(4)?, row.get::<_, String>(5)?.as_str()) {
-                    (true, _) => ChatAccountStatus::TokenNeeded,
-                    (_, "rejected") => ChatAccountStatus::TokenRejected,
-                    (_, "webhook") => ChatAccountStatus::UsedElsewhereWebhook,
-                    (_, "polling") => ChatAccountStatus::UsedElsewherePolling,
-                    _ if !paired => ChatAccountStatus::NotPaired,
-                    (_, "connected") => ChatAccountStatus::Connected,
-                    _ => ChatAccountStatus::Connecting,
+                    (true, _) => Status::TokenNeeded,
+                    (_, "rejected") => Status::TokenRejected,
+                    (_, "webhook") => Status::UsedElsewhereWebhook,
+                    (_, "polling") => Status::UsedElsewherePolling,
+                    _ if !paired => Status::NotPaired,
+                    (_, "connected") => Status::Connected,
+                    _ => Status::Connecting,
                 };
                 Ok(Account { id: row.get(0)?, bot: bot.clone(), name: row.get(1)?, username: row.get(2)?, paired, status })
             })?.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -115,9 +114,9 @@ impl Store {
             |row| Ok((row.get::<_, bool>(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?)).await?.ok_or(Error::Duplicate)?;
         let status = if paired {
-            ChatAccountStatus::Connecting
+            Status::Connecting
         } else {
-            ChatAccountStatus::NotPaired
+            Status::NotPaired
         };
         Ok((
             Account {

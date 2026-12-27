@@ -36,6 +36,14 @@ impl Checkpoints {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Conflict {
+    #[default]
+    None,
+    Polling,
+    Webhook,
+}
+
 #[derive(Default)]
 struct State {
     updates: Vec<Value>,
@@ -43,8 +51,7 @@ struct State {
     typing: Vec<Value>,
     fail_sends: bool,
     rotated: bool,
-    webhook: bool,
-    polling: bool,
+    conflict: Conflict,
     polls: Vec<tokio::time::Instant>,
     deletions: Vec<Value>,
     disconnect_at: Option<usize>,
@@ -124,10 +131,9 @@ impl FakeTelegram {
         self.api.state.lock().await.attempts.clone()
     }
 
-    pub async fn set_conflict(&self, webhook: bool, polling: bool) {
+    pub async fn set_conflict(&self, conflict: Conflict) {
         let mut state = self.api.state.lock().await;
-        state.webhook = webhook;
-        state.polling = polling;
+        state.conflict = conflict;
         state.polls.clear();
         self.api.arrived.notify_waiters();
     }
@@ -197,7 +203,7 @@ impl Api {
             }
             Some("getWebhookInfo") => {
                 let state = self.state.lock().await;
-                let url = if state.webhook {
+                let url = if state.conflict == Conflict::Webhook {
                     "https://example.test/hidden"
                 } else {
                     ""
@@ -206,7 +212,7 @@ impl Api {
             }
             Some("deleteWebhook") => {
                 let mut state = self.state.lock().await;
-                state.webhook = false;
+                state.conflict = Conflict::None;
                 state.deletions.push(input);
                 json!(true)
             }
@@ -214,7 +220,7 @@ impl Api {
                 let arrived = self.arrived.notified();
                 let mut state = self.state.lock().await;
                 state.polls.push(tokio::time::Instant::now());
-                if state.webhook || state.polling {
+                if state.conflict != Conflict::None {
                     let body = json!({"ok": false, "error_code": 409, "description": "Conflict"})
                         .to_string();
                     let response = format!(

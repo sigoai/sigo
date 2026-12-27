@@ -127,7 +127,7 @@ async fn a_reply_after_restart_answers_only_the_quoted_question() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
-    let runtime = Runtime::start(dir.clone(), &telegram, clock.clone(), None);
+    let runtime = Runtime::start(dir.clone(), &telegram, Arc::clone(&clock), None);
     let (bot, _, _) = pair(&runtime, &telegram).await;
     let first = open(
         &runtime,
@@ -193,7 +193,8 @@ async fn trusted_decisions_return_the_exact_link_without_settling() {
         let link = format!("https://bots.example.org/computers/01234567-89ab-cdef-0123-456789abcdef/bots/{bot}?decision={id}");
         wait_for_replies(&telegram, 2 * index + 1).await;
         assert_eq!(telegram.sent().await[2 * index], json!({"chat_id":9,"text":format!("{expected}\n{link}")}));
-        telegram.push(reply(701 + index as i64, 9, 1 + 2 * index as i64, "yes")).await;
+        let offset = i64::try_from(index).unwrap();
+        telegram.push(reply(701 + offset, 9, 1 + 2 * offset, "yes")).await;
         telegram.wait_for_ack().await;
         wait_for_replies(&telegram, 2 * index + 2).await;
         assert_eq!(telegram.sent().await[2 * index + 1], json!({"chat_id":9,"text":link}));
@@ -268,4 +269,51 @@ async fn mute_suppresses_pending_notices_and_unmute_resumes_without_repeating() 
     runtime.stop().await;
     discovery.abort();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn moving_keeps_confirmed_notices_and_deduplicates_quoted_replies() {
+    let telegram = FakeTelegram::start().await;
+    let source = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let destination = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
+    let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
+    let runtime = Runtime::start(source.clone(), &telegram, Arc::clone(&clock), None);
+    let (bot, _, _) = pair(&runtime, &telegram).await;
+    open(
+        &runtime,
+        &bot,
+        "question",
+        json!({"title":"Directory", "prompt":"Which directory?", "answerableOn":"trusted_device"}),
+    )
+    .await;
+    wait_for_replies(&telegram, 1).await;
+    telegram.push(reply(701, 9, 1, "yes")).await;
+    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 2).await;
+    let bundle = runtime.check_migration(&bot).await;
+    runtime.stop().await;
+    let runtime = Runtime::start_on(
+        destination.clone(),
+        &telegram,
+        clock,
+        None,
+        "env-destination",
+    );
+    sigo_protocol::bots::v1::BotSnapshotsServiceClient::new(runtime.rpc.clone())
+        .import_migration(&bundle, RpcCallOptions::default())
+        .await
+        .unwrap();
+    runtime.submit(&bot, TOKEN).await.unwrap();
+    telegram.push(reply(701, 9, 1, "yes")).await;
+    telegram.push(reply(702, 9, 1, "yes")).await;
+    telegram.wait_for_ack().await;
+    wait_for_replies(&telegram, 3).await;
+    assert_eq!(telegram.sent().await.len(), 3);
+    assert_eq!(
+        telegram.sent().await[2]["text"],
+        "Open Sigo to review this decision."
+    );
+    runtime.stop().await;
+    std::fs::remove_dir_all(source).unwrap();
+    std::fs::remove_dir_all(destination).unwrap();
 }

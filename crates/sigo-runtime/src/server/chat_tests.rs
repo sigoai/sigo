@@ -6,7 +6,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use sigo_bots::ModelAccessPort;
-use sigo_chat_apps::test_support::{Boundary, FakeTelegram, NEW_TOKEN, TOKEN};
+use sigo_chat_apps::test_support::{Boundary, Conflict, FakeTelegram, NEW_TOKEN, TOKEN};
 use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, SendBotMessageRequest,
@@ -1072,9 +1072,9 @@ async fn only_the_owner_can_remove_a_webhook_and_pending_messages_survive() {
     let (model, brain_task) = brain(None).await;
     let runtime = Runtime::start(dir.clone(), &telegram, clock, Some(model));
     let (bot, account, _) = pair(&runtime, &telegram).await;
-    telegram.set_conflict(true, false).await;
+    telegram.set_conflict(Conflict::Webhook).await;
     wait_status(&runtime, &bot, ChatAccountStatus::UsedElsewhereWebhook).await;
-    assert!(telegram.deletions().await.is_empty());
+    assert_eq!(telegram.deletions().await, Vec::<Value>::new());
     telegram.push(message(701, 9, "Waiting for a reply")).await;
     runtime
         .chats()
@@ -1104,7 +1104,7 @@ async fn polling_conflict_backs_off_then_recovers_without_deleting_a_webhook() {
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
     let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
     let (bot, account, _) = pair(&runtime, &telegram).await;
-    telegram.set_conflict(false, true).await;
+    telegram.set_conflict(Conflict::Polling).await;
     wait_status(&runtime, &bot, ChatAccountStatus::UsedElsewherePolling).await;
     assert!(
         runtime
@@ -1127,9 +1127,9 @@ async fn polling_conflict_backs_off_then_recovers_without_deleting_a_webhook() {
     .unwrap();
     let polls = telegram.polls().await;
     assert!(polls[2] - polls[1] > polls[1] - polls[0]);
-    telegram.set_conflict(false, false).await;
+    telegram.set_conflict(Conflict::None).await;
     wait_status(&runtime, &bot, ChatAccountStatus::Connected).await;
-    assert!(telegram.deletions().await.is_empty());
+    assert_eq!(telegram.deletions().await, Vec::<Value>::new());
     runtime.stop().await;
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1180,12 +1180,12 @@ async fn a_webhook_during_pairing_preserves_the_original_start_link() {
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
     let runtime = Runtime::start(dir.clone(), &telegram, clock, None);
     let bot = runtime.create_bot().await;
-    telegram.set_conflict(true, false).await;
+    telegram.set_conflict(Conflict::Webhook).await;
     let account = runtime.submit(&bot, TOKEN).await.unwrap();
     let start = runtime.pair_link(&account.id).await;
     wait_status(&runtime, &bot, ChatAccountStatus::UsedElsewhereWebhook).await;
     telegram.push(message(701, 9, &start)).await;
-    assert!(telegram.deletions().await.is_empty());
+    assert_eq!(telegram.deletions().await, Vec::<Value>::new());
     runtime
         .chats()
         .use_here(

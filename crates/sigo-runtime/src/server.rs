@@ -443,7 +443,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
                 activity.clone(),
                 bots_services.ready(),
                 state_publisher.clone(),
-                host.clone(),
+                Arc::<HostClient>::clone(&host),
             )
             .await
         })

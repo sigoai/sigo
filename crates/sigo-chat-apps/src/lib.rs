@@ -40,7 +40,18 @@ struct Account {
     name: String,
     username: String,
     paired: bool,
-    status: sigo_protocol::chat_apps::v1::ChatAccountStatus,
+    status: Status,
+}
+
+#[derive(Clone, Copy)]
+enum Status {
+    NotPaired,
+    Connected,
+    Connecting,
+    TokenNeeded,
+    TokenRejected,
+    UsedElsewhereWebhook,
+    UsedElsewherePolling,
 }
 
 struct PairingLink {
