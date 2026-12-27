@@ -525,6 +525,7 @@ async fn stopping_the_second_step_preserves_the_whole_visible_reply() {
         .state
         .turns
         .stop_turn(StopBotTurnRequest {
+            conversation_id: bench.bot_id.clone(),
             bot_id: bench.bot_id.clone(),
             turn_id: bench.turn_id.clone(),
         })
