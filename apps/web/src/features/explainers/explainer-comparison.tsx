@@ -58,7 +58,7 @@ export function ExplainerComparison({
             >
               <ChevronUp aria-hidden="true" />
             </Button>
-            <span role="status" className="text-body-sm text-fg-muted">
+            <span role="status" className="text-label text-fg-muted">
               {order} of {count}
             </span>
             <Button

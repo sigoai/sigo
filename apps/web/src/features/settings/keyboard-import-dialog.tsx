@@ -225,7 +225,7 @@ export function KeyboardImportDialog({
             />
           </SettingsField>
           {feedback?.reading && (
-            <p role="status" className="m-0 text-body-sm">
+            <p role="status" className="m-0 text-label leading-4.5">
               Reading configuration…
             </p>
           )}
@@ -249,7 +249,10 @@ export function KeyboardImportDialog({
             </Alert>
           )}
           {target && draft && preview && (
-            <section aria-label="Import preview" className="flex flex-col gap-2 text-body-sm">
+            <section
+              aria-label="Import preview"
+              className="flex flex-col gap-2 text-label leading-4.5"
+            >
               <p className="m-0">
                 Source {hostLabels[draft.backup.host]} · {platformLabels[draft.backup.platform]}
                 {" → "}

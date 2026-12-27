@@ -201,7 +201,7 @@ function UiPrimitivesFixture() {
             <Text class="select-none">Chat</Text>
           </Tab>
         </Tabs>
-        <Text class="text-(--text-body-sm) text-fg-muted" testID="active-tab-label">
+        <Text class="text-(--text-label) text-fg-muted" testID="active-tab-label">
           {`Active tab: ${activeTab()}`}
         </Text>
       </View>
@@ -233,7 +233,7 @@ function UiPrimitivesFixture() {
           onOpenChange={(e) => popoverOpen.set(e.open)}
           trigger={<Button size="sm" label="Toggle Popover" testID="toggle-popover-btn" />}
         >
-          <Text class="text-(--text-body-sm) text-fg-on-popover" testID="popover-body">
+          <Text class="text-(--text-label) text-fg-on-popover" testID="popover-body">
             Popover content ready
           </Text>
         </Popover>
@@ -283,7 +283,7 @@ function UiPrimitivesFixture() {
                 class="px-2 py-1 bg-surface-card rounded-(--radius-row) corner-squircle"
                 testID={item().id}
               >
-                <Text class="text-(--text-body-sm) text-fg">{item().title}</Text>
+                <Text class="text-(--text-label) text-fg">{item().title}</Text>
               </View>
             )}
           </Each>
@@ -300,7 +300,7 @@ function UiPrimitivesFixture() {
         {(item) => (
           <View class="h-[28px] flex-row items-center gap-2 px-2 rounded-(--radius-row)">
             <Icon name="terminal" size="sm" tone="muted" />
-            <Text class="text-(--text-body-sm) text-fg">{item().title}</Text>
+            <Text class="text-(--text-label) text-fg">{item().title}</Text>
           </View>
         )}
       </List>

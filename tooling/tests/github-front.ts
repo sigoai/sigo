@@ -19,9 +19,16 @@ function tryPort(port: number): Promise<number | undefined> {
   });
 }
 
-/** `preferred` when it is free, otherwise a port from the OS. */
+const PREFERRED_ATTEMPTS = 20;
+
+/** The first free port from `preferred` on, so that instances side by side keep their ports; without it one from the OS. */
 export async function freePort(preferred = 0): Promise<number> {
-  const port = (await tryPort(preferred)) ?? (await tryPort(0));
+  const attempts = preferred > 0 ? PREFERRED_ATTEMPTS : 0;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const port = await tryPort(preferred + attempt);
+    if (port) return port;
+  }
+  const port = await tryPort(0);
   if (!port) throw new Error("No free port.");
   return port;
 }

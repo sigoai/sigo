@@ -1,4 +1,6 @@
 import { expect } from "@playwright/test";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
 import { defineBrowserCommand, playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
@@ -43,7 +45,12 @@ const sharedInbox = defineBrowserCommand(async ({ context, page }) => {
 });
 
 export default defineConfig({
-  resolve: { conditions: ["@sigo/source", "module", "browser", "development|production"] },
+  // Components render as in the production build: with React Compiler and their real styles.
+  plugins: [tailwindcss(), react({ compiler: true })],
+  resolve: {
+    conditions: ["@sigo/source", "module", "browser", "development|production"],
+    dedupe: ["react", "react-dom", "@tanstack/react-query", "@tanstack/react-db"],
+  },
   ssr: {
     resolve: {
       conditions: ["@sigo/source", "module", "node", "development|production"],
@@ -66,7 +73,7 @@ export default defineConfig({
   worker: { format: "es" },
   test: {
     name: "web-browser",
-    include: ["test/**/*.browser.test.ts"],
+    include: ["test/**/*.browser.test.{ts,tsx}"],
     browser: {
       enabled: true,
       headless: true,

@@ -5,6 +5,8 @@ import {
   documentPaletteItems,
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
+import { taskViewsCollectionDescriptor } from "@sigo/tasks/client";
+import { canMutateTasks, taskViewPaletteItems, type TaskViewRow } from "@sigo/tasks/contract";
 import { projectsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   projectLinkReference,
@@ -16,11 +18,12 @@ import {
 import { useActiveWorkspaceTasksBridge, useCollectionRows } from "../tasks/index.ts";
 import { useCachedWorkspaceList } from "./workspaces-api.ts";
 
-// Command palette Workspace, Project, and Document items (ADR-0065, SIGO-739). Workspaces come from the cached
+// Command palette Workspace, View, Project, and Document items (ADR-0065, SIGO-739). Workspaces come from the cached
 // Workspace list; Projects and Document titles from the open Workspace's local replica. Nothing here fetches, and
 // another Workspace's Projects and Documents are not listed until it is opened.
 
 const EMPTY_PROJECTS: readonly WorkspaceProject[] = [];
+const EMPTY_VIEWS: readonly TaskViewRow[] = [];
 const EMPTY_DOCUMENTS: readonly WorkspaceDocumentListItem[] = [];
 
 export interface WorkspacePaletteSource {
@@ -47,6 +50,11 @@ export function useWorkspacePaletteSource(): WorkspacePaletteSource {
     (open) => open.getCollection(documentsCollectionDescriptor),
     EMPTY_DOCUMENTS,
   );
+  const views = useCollectionRows(
+    session,
+    (open) => open.getCollection(taskViewsCollectionDescriptor),
+    EMPTY_VIEWS,
+  );
   const listed = workspacePaletteItems(workspaces ?? []);
   const linkReference = (ref: ItemRef) => {
     if (ref.kind === "project") {
@@ -62,6 +70,11 @@ export function useWorkspacePaletteSource(): WorkspacePaletteSource {
   return {
     items: [
       ...listed,
+      ...taskViewPaletteItems({
+        ...snapshot,
+        views,
+        canOwnTasks: canMutateTasks(bridge.workspace.role),
+      }),
       ...projectPaletteItems({ ...snapshot, projects }),
       ...documentPaletteItems({ ...snapshot, documents }),
     ],

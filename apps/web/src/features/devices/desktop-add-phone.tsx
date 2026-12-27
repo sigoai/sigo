@@ -286,7 +286,7 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
           )}
         </div>
       </div>
-      <footer className="border-t border-line-hair px-6 pt-3 pb-4 text-body-sm text-fg-subtle">
+      <footer className="border-t border-line-hair px-6 pt-3 pb-4 text-label text-fg-subtle">
         Can't scan? Open Sigo on your phone and sign in with the same
         {provider ? ` ${provider}` : ""} account.
       </footer>

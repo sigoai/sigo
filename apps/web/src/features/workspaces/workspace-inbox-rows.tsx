@@ -140,8 +140,8 @@ export function WorkspaceInboxItemRow({
               {title}
             </span>
             <span className="sr-only">Unread</span>
-            <span className="flex-none text-caption leading-4.5 text-fg-subtle">{time}</span>
-            <span className="ml-0.5 flex-none text-caption leading-4.5 font-semibold text-status-attention">
+            <span className="flex-none text-label leading-4.5 text-fg-subtle">{time}</span>
+            <span className="ml-0.5 flex-none text-label leading-4.5 font-semibold text-status-attention">
               Transfer
             </span>
           </button>
@@ -171,7 +171,7 @@ export function WorkspaceInboxItemRow({
               {title}
             </span>
             <span className="sr-only">Unread</span>
-            <span className="flex-none text-caption leading-4.5 text-fg-subtle">{time}</span>
+            <span className="flex-none text-label leading-4.5 text-fg-subtle">{time}</span>
           </div>
           <div
             role="group"
@@ -233,7 +233,7 @@ export function WorkspaceInboxItemRow({
               {title}
             </span>
             <span className="sr-only">Unread</span>
-            <span className="flex-none text-caption leading-4.5 text-fg-subtle">{time}</span>
+            <span className="flex-none text-label leading-4.5 text-fg-subtle">{time}</span>
           </div>
           {item.message && (
             <p className="m-0 pr-2 pb-1.5 pl-8 text-label break-words text-fg-muted">
@@ -335,7 +335,7 @@ export function WorkspaceNotificationRow({
         <UnreadTitle data-slot="inbox-title" unread={true} className="min-w-0 flex-1 text-fg">
           {title}
         </UnreadTitle>
-        <span className="flex-none text-caption leading-4.5 text-fg-subtle">{time}</span>
+        <span className="flex-none text-label leading-4.5 text-fg-subtle">{time}</span>
         <StatusDot status="done" className="ml-0.5" />
       </button>
     </article>

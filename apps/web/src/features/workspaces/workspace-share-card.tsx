@@ -51,6 +51,8 @@ export function WorkspaceShareTopBarControls({
           className={cn(
             "inline-flex h-7.5 cursor-pointer items-center rounded-capsule border-0 pr-1.5 pl-1 outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
             open ? "bg-fill-selected" : "bg-transparent hover:bg-fill-regular",
+            // `Invite` opens the same card, so the people give way in a narrow bar.
+            canInvite && "@max-[46rem]/workspace-bar:hidden",
           )}
         >
           <span className="sr-only">People with access: {totalCount}</span>

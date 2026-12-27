@@ -82,7 +82,7 @@ body{margin:0}
       <sc-if value="{{showDeleted}}" hint-placeholder-val="{{ false }}">
         <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         <div role="group" aria-labelledby="recently-deleted-heading">
-          <div id="recently-deleted-heading" style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Recently deleted</div>
+          <div id="recently-deleted-heading" style="padding: 6px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">Recently deleted</div>
           <sc-for list="{{deletedMenu}}" as="d" hint-placeholder-count="2">
             <div aria-label="{{d.label}}" style="display: flex; align-items: center; gap: 8px; padding: 5px 4px 5px 8px; border-radius: var(--radius-inner)">
               <span aria-hidden="true" style="{{d.tile}}"></span>
@@ -104,7 +104,7 @@ body{margin:0}
   <!-- Members menu (ADR-0033): everyone with their role, then Invite people and Workspace settings; only Owners change roles -->
   <sc-if value="{{membersOpen}}" hint-placeholder-val="{{ false }}">
     <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 48px; {{membersPlace}} width: 248px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
-      <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{membersHeading}}</div>
+      <div style="padding: 6px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{membersHeading}}</div>
       <sc-for list="{{members}}" as="m" hint-placeholder-count="3">
         <div role="menuitem" style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px">
           <span aria-hidden="true" style="{{m.menuStyle}}">{{m.letter}}</span>

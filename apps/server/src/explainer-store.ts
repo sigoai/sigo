@@ -125,7 +125,7 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
           input,
         ),
       onBroadcastChanges: (changes) =>
-        this.sockets.broadcast(changes.map((change) => ({ type: "delta", change }))),
+        this.sockets.broadcast(() => changes.map((change) => ({ type: "delta", change }))),
     });
   }
 

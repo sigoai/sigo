@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { openTaskFilter } from "./task-toolbar.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -138,8 +139,7 @@ test("two offline members converge label creation, merge, deletion, and assignme
     }
 
     // The Guest can apply the same filter without exposing any mutation controls.
-    const filter = guest.getByRole("button", { name: "Labels", exact: true });
-    await filter.press("Enter");
+    await openTaskFilter(guest, "Labels");
     const field = guest.getByRole("combobox", { name: "Filter by label" });
     await field.fill("结算 ｐａｙ");
     const option = guest.getByRole("option", { name: "结算 Pay, 2 open Tasks" });
@@ -221,10 +221,8 @@ test("uses label surfaces by keyboard and preserves Chinese composition", async 
     await input.press("Escape");
     await expect(labelPicker(page)).toHaveCount(0);
 
-    const filterTrigger = page.getByRole("button", { name: "Labels", exact: true });
-    await filterTrigger.focus();
-    await expect(filterTrigger).toBeFocused();
-    await page.keyboard.press("Space");
+    const filterTrigger = page.getByRole("button", { name: "Filter", exact: true });
+    await openTaskFilter(page, "Labels");
     const filter = page.getByRole("dialog", { name: "Filter by label" });
     const filterField = filter.getByRole("combobox");
     await expect(filterField).toBeFocused();
@@ -234,6 +232,7 @@ test("uses label surfaces by keyboard and preserves Chinese composition", async 
     await expect(taskRow(page, "Review billing")).toHaveCount(0);
     await checkLabelAccessibility(filter, "Label filter");
     await filterField.press("Escape");
+    await expect(filterTrigger).toBeFocused();
     await page.getByRole("button", { name: "Clear the Labels filter" }).press("Enter");
 
     for (const title of ["Review checkout", "Review billing"]) {

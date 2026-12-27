@@ -166,7 +166,7 @@ export function TerminalExitCalibration({
         >
           <Kbd>{terminalExitLabel(key)}</Kbd>
         </div>
-        <p role="status" className="text-body-sm text-fg-muted">
+        <p role="status" className="text-label leading-4.5 text-fg-muted">
           {conflicts.length > 0
             ? `This combination conflicts with terminal bindings for ${conflicts.join(", ")}. Choose another combination or update the binding first.`
             : status}

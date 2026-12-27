@@ -95,6 +95,7 @@
     "sigo/no-function-style": "error",
     // A computed JSX spread in a shared Desktop control rebuilds its element props at every read.
     "sigo/plain-spread": "error",
+    "sigo/web-text-size": "error",
     // Forbid hand-written string literal unions duplicating @sigo/*/contract z.enum schemas (SIGO-560).
     "sigo/derive-from-schema": "error",
     // ADR-0057: production code never imports scripted models or names test-only switches (SIGO-640).

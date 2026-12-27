@@ -227,7 +227,7 @@ function KeyboardRestoreDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {snapshot?.stored.status === "invalid" && (
-          <p className="m-0 text-body-sm text-fg-muted">
+          <p className="m-0 text-label leading-4.5 text-fg-muted">
             This replaces the current unreadable configuration.
           </p>
         )}

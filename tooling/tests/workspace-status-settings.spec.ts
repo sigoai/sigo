@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Locator } from "@playwright/test";
 
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
+import { taskViewTab } from "./task-toolbar.ts";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -253,10 +254,7 @@ async function verifyStatusSettings(browser: Browser, platform: ProjectPlatform)
     await expect(countLink).toBeVisible();
     await countLink.click();
     await expect(settings).toHaveCount(0);
-    await expect(member.getByRole("radio", { name: "All tasks" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await expect(taskViewTab(member, "All tasks")).toHaveAttribute("aria-current", "page");
     await expect(member.getByRole("button", { name: "Status Staging QA" })).toBeVisible();
     await expect(member.getByRole("link", { name: /Staging card one/ })).toBeVisible();
     await expect(member.getByRole("link", { name: /Staging card two/ })).toBeVisible();

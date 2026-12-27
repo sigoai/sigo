@@ -52,7 +52,7 @@ function EmptyPage({
           ))}
         </svg>
       )}
-      <h2 className="m-0 text-[17px] leading-6 font-semibold tracking-[-0.01em] text-balance text-fg">
+      <h2 className="m-0 text-title-lg font-semibold tracking-[-0.01em] text-balance text-fg">
         {title}
       </h2>
       <p

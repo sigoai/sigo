@@ -11,9 +11,9 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{FakeActivity, open_state_with_brain, start_rpc};
+use common::{FakeActivity, open_state_with_brain, open_state_with_skills, start_rpc};
 use serde_json::{Value, json};
-use sigo_bots::BotsServiceState;
+use sigo_bots::{BotsServiceState, SkillsPort};
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AnswerDecisionCardRequest, AnswerTaskFailureRequest,
     AttemptReportOutcome, BotAvatar, BotsServiceClient, ChangedFileKind, CreateBotRequest,
@@ -23,7 +23,11 @@ use sigo_protocol::bots::v1::{
     UpdateBotRequest, delivery_evidence::Changes, local_task::Branch,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
+use sigo_skills::{ExecutedSkillTool, PreprocessedSkillMessage};
+use sigo_types::BoxFuture;
+use sigo_types::id::{BotId, TurnId};
 use test_bench::{Reply, Script, Step, TestBench, eventually, isolated};
+use tokio::sync::watch;
 
 const DONE: AttemptReportOutcome = AttemptReportOutcome::Done;
 const GAVE_UP: AttemptReportOutcome = AttemptReportOutcome::GaveUp;
@@ -35,7 +39,7 @@ struct Office {
     client: BotsServiceClient,
     bot: String,
     _session: sigo_channel::session::MuxSession,
-    _revocation: tokio::sync::watch::Sender<bool>,
+    _revocation: watch::Sender<bool>,
 }
 
 impl Office {
@@ -47,6 +51,10 @@ impl Office {
             common::SavedSocket(None),
         )
         .await;
+        Self::serve(state, bot)
+    }
+
+    fn serve(state: Arc<BotsServiceState>, bot: String) -> Self {
         let (client, session, revocation, _dispatch) = start_rpc(&state);
         Self {
             state,
@@ -58,7 +66,10 @@ impl Office {
     }
 
     async fn new(bench: &TestBench) -> Self {
-        let mut office = Self::open(bench, String::new()).await;
+        Self::open(bench, String::new()).await.with_bot().await
+    }
+
+    async fn with_bot(mut self) -> Self {
         let request = CreateBotRequest {
             name: "Iris".to_owned(),
             preset: "blank".to_owned(),
@@ -66,9 +77,9 @@ impl Office {
             agent_driver: "claude-code".to_owned(),
             ..CreateBotRequest::default()
         };
-        let created = office.client.create_bot(&request, options()).await;
-        office.bot = created.unwrap().bot.unwrap().id;
-        office
+        let created = self.client.create_bot(&request, options()).await;
+        self.bot = created.unwrap().bot.unwrap().id;
+        self
     }
 
     /// Ends this service and starts another one on the same state, as a restart does.
@@ -331,10 +342,13 @@ fn an_agent_that_is_being_started_waits_for_no_place() {
         async |bench| {
             let office = Office::new(&bench).await;
             let go = bench.root().join("go");
-            let profile = bench.root().join("home/.profile");
-            let known = std::fs::read_to_string(&profile).unwrap();
+            // Which of these a login shell reads depends on the system.
             let slow = format!("while [ ! -e '{}' ]; do sleep 0.05; done\n", go.display());
-            std::fs::write(&profile, format!("{slow}{known}")).unwrap();
+            for profile in [".profile", ".bash_profile", ".zprofile"] {
+                let profile = bench.root().join("home").join(profile);
+                let known = std::fs::read_to_string(&profile).unwrap();
+                std::fs::write(&profile, format!("{slow}{known}")).unwrap();
+            }
             let agent = bench.next_agent([Step::Stop]);
             bench.brain_replies(&creates(&bench.repo("app")));
             let asked = bench.brain_replies(
@@ -922,11 +936,61 @@ fn a_bot_is_woken_when_its_agent_does_not_start() {
             let prompt = prompt.as_str().unwrap();
             assert!(prompt.contains("`claude` was not found"), "{prompt}");
             let task = office
-                .task("the failed start", |task| {
-                    task.attempts[0].state() == TaskAttemptState::Lost
+                .task("the question for the owner", |task| {
+                    task.state() == LocalTaskState::NeedsYou
                 })
                 .await;
-            assert_eq!(task.state(), LocalTaskState::NobodyWorking);
+            assert_eq!(task.attempts[0].state(), TaskAttemptState::Lost);
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_failure_that_the_bot_only_talks_about_reaches_the_owner() {
+    isolated(
+        a_failure_that_the_bot_only_talks_about_reaches_the_owner,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            let gave_up = "its agent gave up";
+            bench.brain_replies(&Reply::when(gave_up).say("It has no access."));
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            office
+                .report(&agent, AttemptReportOutcome::GaveUp, "No access.")
+                .await;
+            let task = office
+                .task("the question for the owner", |task| {
+                    task.state() == LocalTaskState::NeedsYou
+                })
+                .await;
+            assert_eq!(task.open_decisions.len(), 1, "{task:?}");
+            office.until_said("It has no access.").await;
+            office.stop().await;
+        },
+    );
+}
+
+#[test]
+fn a_result_that_the_bot_only_talks_about_reaches_the_owner_unchecked() {
+    isolated(
+        a_result_that_the_bot_only_talks_about_reaches_the_owner_unchecked,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::edit("login.txt", "fixed\n"), Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            bench.brain_replies(&Reply::when("its agent reported it done").say("It is done."));
+            office.says("Fix the login page").await;
+            agent.event("stopped").await;
+            office.report(&agent, DONE, "Fixed it").await;
+            let task = office.task("r1", |task| !task.revisions.is_empty()).await;
+            assert_eq!(task.state(), LocalTaskState::NeedsYou);
+            // A client shows an item without a check as not verified.
+            let evidence = task.attempts[0].evidence.as_ref().unwrap();
+            assert_eq!(evidence.checks, []);
+            assert_eq!(office.accept(&task, 1).await.state(), LocalTaskState::Done);
             office.stop().await;
         },
     );
@@ -988,9 +1052,13 @@ fn a_bot_reads_and_stops_only_its_own_work() {
         assert!(call_error(&brain, 2).await.contains("no Task with the ID"));
         // Reading the Tasks tainted the turn, and the command still ran without an approval.
         office.until_said("Stopped.").await;
-        let task = office.task("the stop", |_| true).await;
+        // Nobody goes on by itself then, so the owner is asked how.
+        let task = office
+            .task("the question for the owner", |task| {
+                task.state() == LocalTaskState::NeedsYou
+            })
+            .await;
         assert_eq!(task.attempts[0].state(), TaskAttemptState::Canceled);
-        assert_eq!(task.state(), LocalTaskState::NobodyWorking);
         office.stop().await;
     });
 }
@@ -1467,6 +1535,110 @@ fn a_queued_agent_starts_by_itself_when_another_one_ends() {
                 (count(TaskAttemptState::Queued).await == 0).then_some(())
             })
             .await;
+            office.stop().await;
+        },
+    );
+}
+
+/// No Skills. The conversation is read right after them, so a test can hold that back.
+struct SlowSkills {
+    asked: watch::Sender<usize>,
+    /// How many of the questions are answered.
+    answered: watch::Sender<usize>,
+}
+
+impl SkillsPort for SlowSkills {
+    fn prompt_section_for_bot<'a>(&'a self, _: &'a BotId) -> BoxFuture<'a, Option<String>> {
+        let mut number = 0;
+        self.asked.send_modify(|asked| {
+            *asked += 1;
+            number = *asked;
+        });
+        let mut answered = self.answered.subscribe();
+        Box::pin(async move {
+            answered
+                .wait_for(|answered| *answered >= number)
+                .await
+                .unwrap();
+            None
+        })
+    }
+
+    fn preprocess_user_message<'a>(
+        &'a self,
+        _: &'a BotId,
+        _: &'a str,
+    ) -> BoxFuture<'a, Option<PreprocessedSkillMessage>> {
+        Box::pin(async { None })
+    }
+
+    fn bind_preset_official_skill<'a>(&'a self, _: &'a BotId, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn delete_bot_bindings<'a>(&'a self, _: &'a BotId) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn execute_read_skill<'a>(
+        &'a self,
+        _: &'a BotId,
+        _: &'a Value,
+    ) -> BoxFuture<'a, ExecutedSkillTool> {
+        unreachable!("no reply reads a Skill")
+    }
+
+    fn execute_save_skill<'a>(
+        &'a self,
+        _: &'a BotId,
+        _: &'a TurnId,
+        _: bool,
+        _: &'a Value,
+    ) -> BoxFuture<'a, ExecutedSkillTool> {
+        unreachable!("no reply saves a Skill")
+    }
+}
+
+/// The model goes on in its session, so it is told only what Sigo thinks it has not seen.
+#[test]
+fn a_message_that_comes_while_the_turn_before_it_is_noted_reaches_the_model() {
+    isolated(
+        a_message_that_comes_while_the_turn_before_it_is_noted_reaches_the_model,
+        async |bench| {
+            let skills = Arc::new(SlowSkills {
+                asked: watch::Sender::new(0),
+                answered: watch::Sender::new(1),
+            });
+            let activity = FakeActivity::new();
+            let state = open_state_with_skills(
+                &bench.state_dir(),
+                &activity,
+                bench.brain_program(),
+                Arc::<SlowSkills>::clone(&skills),
+            )
+            .await;
+            let office = Office::serve(state, String::new()).with_bot().await;
+            bench.brain_replies(&Reply::when("Good morning").say("Good morning to you."));
+            office.says("Good morning").await;
+            // The reply is stored, and what the session has seen is not.
+            let mut asked = skills.asked.subscribe();
+            asked.wait_for(|asked| *asked == 2).await.unwrap();
+            office.until_said("Good morning to you.").await;
+
+            let second = bench.brain_replies(&Reply::when("What is new?").say("Nothing."));
+            office.says("What is new?").await;
+            asked.wait_for(|asked| *asked == 3).await.unwrap();
+            skills.answered.send_replace(2);
+            eventually("the first turn to end", async || {
+                (activity.active_leases() == 1).then_some(())
+            })
+            .await;
+            skills.answered.send_replace(usize::MAX);
+
+            office.until_said("Nothing.").await;
+            let prompt = second.event("prompted").await["prompt"].clone();
+            let prompt = prompt.as_str().unwrap();
+            assert!(!prompt.contains("Good morning"), "said twice: {prompt}");
             office.stop().await;
         },
     );

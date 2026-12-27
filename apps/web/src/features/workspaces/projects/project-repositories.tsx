@@ -48,7 +48,7 @@ export function ProjectRepositories({
         {value.map((repo, index) => (
           <div
             key={repo}
-            className="inline-flex max-w-full items-center gap-1 rounded-capsule bg-fill-regular py-0.5 pl-2 text-caption"
+            className="inline-flex max-w-full items-center gap-1 rounded-capsule bg-fill-regular py-0.5 pl-2 text-label"
           >
             <span className="truncate font-mono" title={repo}>
               {repo}
@@ -84,7 +84,7 @@ export function ProjectRepositories({
         <input
           aria-label="Repository remote"
           aria-invalid={Boolean(error)}
-          className="min-w-36 flex-1 rounded-inner bg-transparent px-1 py-0.5 font-mono text-caption outline-none placeholder:text-fg-subtle focus-visible:ring-1 focus-visible:ring-line-focus"
+          className="min-w-36 flex-1 rounded-inner bg-transparent px-1 py-0.5 font-mono text-label outline-none placeholder:text-fg-subtle focus-visible:ring-1 focus-visible:ring-line-focus"
           placeholder={
             value.length === 0 ? "Paste a repository, like github.com/acme/pay" : "Add a repository"
           }

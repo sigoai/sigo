@@ -6,7 +6,7 @@ export function ExplainerPublicPreviewFooter({
   publishedAt: number;
 }) {
   return (
-    <footer className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line p-2 text-body-sm text-fg-muted">
+    <footer className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line p-2 text-label text-fg-muted">
       <span className="font-medium text-fg">Made with Sigo</span>
       {byline && (
         <span>

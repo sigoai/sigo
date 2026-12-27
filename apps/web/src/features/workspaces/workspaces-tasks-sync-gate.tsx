@@ -5,14 +5,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { WorkspaceMentionNavigationProvider } from "../documents/index.ts";
-import { WorkspaceTasksSyncProvider } from "../tasks/index.ts";
+import { WorkspaceTasksSyncProvider, type TaskViewLink } from "../tasks/index.ts";
 
 export function WorkspacesTasksSyncGate({
   workspace,
   members,
   taskCreationEnabled,
-  linkedLabelId,
-  linkedStatusId,
+  viewLink,
   api,
   queryClient,
   onRoleChanged,
@@ -22,8 +21,7 @@ export function WorkspacesTasksSyncGate({
   readonly workspace: Workspace | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly taskCreationEnabled: boolean;
-  readonly linkedLabelId: string | undefined;
-  readonly linkedStatusId: string | undefined;
+  readonly viewLink: TaskViewLink | undefined;
   readonly api: WorkspacesApi;
   readonly queryClient: QueryClient;
   readonly onManageLabels: () => void;
@@ -35,8 +33,7 @@ export function WorkspacesTasksSyncGate({
       workspace={workspace}
       members={members}
       taskCreationEnabled={taskCreationEnabled}
-      linkedLabelId={linkedLabelId}
-      linkedStatusId={linkedStatusId}
+      viewLink={viewLink}
       onRoleChanged={onRoleChanged}
       onManageLabels={onManageLabels}
       onAccessRevoked={() => {

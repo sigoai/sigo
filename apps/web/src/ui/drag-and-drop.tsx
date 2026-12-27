@@ -8,10 +8,11 @@ import {
   type DragMoveEvent,
 } from "@dnd-kit/react";
 import { MOTION_DURATION, MOTION_EASING } from "@sigo/design-tokens";
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { PureComponent, type ReactNode, type RefObject } from "react";
 
 import "./styles/drag-and-drop.css";
 
+const LAYOUT_ANIMATION = "drag-layout";
 const dragAnimation = {
   duration: MOTION_DURATION.fast.value,
   easing: "cubic-bezier(" + MOTION_EASING.standard.join(",") + ")",
@@ -103,36 +104,33 @@ export function useDropTarget(id: string) {
   return { ref, isDropTarget };
 }
 
-/** Animate changed layout positions, including rows restored by optimistic rollback. */
 interface DragLayoutItem {
   readonly bounds: DOMRect;
   readonly taskId: string | undefined;
 }
 
-function dragLayoutBounds(elements: NodeListOf<HTMLElement> | undefined, itemAttribute: string) {
-  const items = new Map<string, DragLayoutItem>();
-  for (const element of elements ?? []) {
+function dragLayoutItem(element: HTMLElement): DragLayoutItem {
+  return { bounds: element.getBoundingClientRect(), taskId: element.dataset.taskId };
+}
+
+function dragLayoutElements(root: HTMLElement | null, itemAttribute: string) {
+  const elements = new Map<string, HTMLElement>();
+  for (const element of root?.querySelectorAll<HTMLElement>(`[${itemAttribute}]`) ?? []) {
     const id = element.getAttribute(itemAttribute);
-    if (!id) continue;
-    items.set(id, {
-      bounds: element.getBoundingClientRect(),
-      taskId:
-        element.dataset.taskId ??
-        element.querySelector<HTMLElement>("[data-task-id]")?.dataset.taskId,
-    });
+    if (id) elements.set(id, element);
   }
-  return items;
+  return elements;
 }
 
 /** Match an occurrence that left one label group to the same Task in the restored group. */
-function movedOccurrenceBounds(
+function movedOccurrence(
   id: string,
   item: DragLayoutItem,
   before: ReadonlyMap<string, DragLayoutItem>,
   after: ReadonlyMap<string, DragLayoutItem>,
-): DOMRect | undefined {
+): DragLayoutItem | undefined {
   const exact = before.get(id);
-  if (exact) return exact.bounds;
+  if (exact) return exact;
   if (!item.taskId) return undefined;
   const removed = [...before].filter(
     ([oldId, old]) => !after.has(oldId) && old.taskId === item.taskId,
@@ -140,38 +138,69 @@ function movedOccurrenceBounds(
   const added = [...after].filter(
     ([newId, next]) => !before.has(newId) && next.taskId === item.taskId,
   );
-  return removed.length === 1 && added.length === 1 ? removed[0]?.[1].bounds : undefined;
+  return removed.length === 1 && added.length === 1 ? removed[0]?.[1] : undefined;
 }
 
-export function useDragLayoutTransition(
-  root: RefObject<HTMLElement | null>,
-  dragging: boolean,
-  itemAttribute: string,
-) {
-  const previous = useRef<{ bounds: Map<string, DragLayoutItem>; dragging: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const elements = root.current?.querySelectorAll<HTMLElement>(`[${itemAttribute}]`);
-    const bounds = dragLayoutBounds(elements, itemAttribute);
-    const last = previous.current;
-    const reduced =
-      typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    for (const element of elements ?? []) {
-      const id = element.getAttribute(itemAttribute);
-      if (!id) continue;
-      const item = bounds.get(id);
-      if (!item || !last) continue;
-      const next = item.bounds;
-      const old = movedOccurrenceBounds(id, item, last.bounds, bounds);
-      if (reduced || dragging || last?.dragging || !old) continue;
-      const x = old.left - next.left;
-      const y = old.top - next.top;
-      if ((x !== 0 || y !== 0) && typeof element.animate === "function") {
-        element.animate(
-          [{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }],
-          dragAnimation,
-        );
-      }
+interface DragLayoutTransitionProps {
+  readonly root: RefObject<HTMLElement | null>;
+  readonly itemAttribute: string;
+  readonly dragging: boolean;
+  /** Changes identity when items may have moved; other renders of the owner measure nothing. */
+  readonly layout: unknown;
+}
+
+type DragLayoutSnapshot = ReadonlyMap<string, DragLayoutItem> | null;
+
+/**
+ * Animates items that a new `layout` moves, including those restored by an optimistic rollback. It is a class because only
+ * `getSnapshotBeforeUpdate` can measure right before React changes the DOM: positions kept from an earlier render also
+ * differ after the user scrolls, and scrolling is not a move.
+ */
+export class DragLayoutTransition extends PureComponent<DragLayoutTransitionProps> {
+  override getSnapshotBeforeUpdate(previous: DragLayoutTransitionProps): DragLayoutSnapshot {
+    const { root, itemAttribute, dragging, layout } = this.props;
+    // While dragging, the drop animation of the overlay already shows where the item goes.
+    if (layout === previous.layout || dragging || previous.dragging) return null;
+    // jsdom has no Web Animations.
+    if (typeof Element.prototype.animate !== "function") return null;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+    return new Map(
+      [...dragLayoutElements(root.current, itemAttribute)].map(([id, element]) => [
+        id,
+        dragLayoutItem(element),
+      ]),
+    );
+  }
+
+  override componentDidUpdate(
+    _previous: DragLayoutTransitionProps,
+    _state: unknown,
+    before: DragLayoutSnapshot,
+  ) {
+    if (!before) return;
+    const { root, itemAttribute } = this.props;
+    const elements = dragLayoutElements(root.current, itemAttribute);
+    // A move that starts during another one continues from where the item is on screen.
+    for (const element of elements.values())
+      for (const animation of element.getAnimations())
+        if (animation.id === LAYOUT_ANIMATION) animation.cancel();
+    const after = new Map([...elements].map(([id, element]) => [id, dragLayoutItem(element)]));
+    for (const [id, item] of after) {
+      const old = movedOccurrence(id, item, before, after);
+      if (!old) continue;
+      const x = old.bounds.left - item.bounds.left;
+      const y = old.bounds.top - item.bounds.top;
+      if (x === 0 && y === 0) continue;
+      elements
+        .get(id)
+        ?.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], {
+          ...dragAnimation,
+          id: LAYOUT_ANIMATION,
+        });
     }
-    previous.current = { bounds, dragging };
-  });
+  }
+
+  override render() {
+    return null;
+  }
 }

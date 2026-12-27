@@ -36,13 +36,17 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
         }
         BotCommand::Answer { request, answer } => {
             let request = open_request(work, &request, AskedOf::Bot)?;
-            Ok(vec![match answer {
+            Ok(match answer {
                 BotAnswer::Reply(reply) => {
                     request.status = RequestStatus::Sending;
-                    send_reply(request, reply)
+                    vec![send_reply(request, reply)]
                 }
-                BotAnswer::PassToOwner => pass_to_owner(request),
-            }])
+                BotAnswer::PassToOwner => vec![pass_to_owner(request)],
+                BotAnswer::Wait => {
+                    request.status = RequestStatus::Gone;
+                    Vec::new()
+                }
+            })
         }
         BotCommand::SendBack {
             result,
@@ -63,18 +67,7 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
         }
         BotCommand::Present { result } => {
             undecided_result(work, &result)?;
-            let latest = work
-                .revisions
-                .last()
-                .map_or(0, |revision| revision.number.0);
-            let number = RevisionNumber(latest + 1);
-            close_reviews(work, ReviewStatus::Superseded { by: number });
-            work.revisions.push(DeliveryRevision {
-                number,
-                attempt: result,
-                review: ReviewStatus::Open,
-            });
-            Ok(vec![AttemptEffect::AskOwner(OwnerDecision::Review(number))])
+            Ok(vec![present(work, result)])
         }
         BotCommand::Restart { attempt, directory } => {
             no_unfinished(work)?;
@@ -92,7 +85,7 @@ fn decide_bot(work: &mut TaskWork, command: BotCommand) -> Decided {
             let terminal = AttemptTerminal::Bot(terminal);
             let stopped = cancel_attempt_in(work, &terminal).ok_or(AttemptRefused::TerminalIdle)?;
             let mut effects: Vec<_> = let_go(work, terminal).into_iter().collect();
-            effects.extend(ask_when_restart_used(work, &stopped));
+            effects.push(leave_to_bot(work, stopped));
             Ok(effects)
         }
     }
@@ -241,11 +234,11 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         }
         SystemEvent::WentQuiet { attempt } => {
             running(work, &attempt)?;
-            Ok(vec![if work.nudged.insert(attempt.clone()) {
-                AttemptEffect::Nudge { attempt }
-            } else {
-                AttemptEffect::WakeBot(BotWake::WentQuiet(attempt))
-            }])
+            let is_first = work.nudged.insert(attempt.clone());
+            Ok(is_first
+                .then_some(AttemptEffect::Nudge { attempt })
+                .into_iter()
+                .collect())
         }
         SystemEvent::StoodStill { attempt } => {
             running(work, &attempt)?;
@@ -254,6 +247,9 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent) -> Decided {
         SystemEvent::RanLong { attempt } => {
             running(work, &attempt)?;
             Ok(vec![AttemptEffect::WakeBot(BotWake::RanLong(attempt))])
+        }
+        SystemEvent::BotTurnOver { attempt } => {
+            Ok(ask_when_left(work, attempt).into_iter().collect())
         }
         // Neither the owner nor the Bot can do anything about a limit, so nobody is told.
         SystemEvent::LimitReached {
@@ -631,23 +627,59 @@ fn begin(work: &mut TaskWork, attempt: Attempt) -> Result<(), AttemptRefused> {
 
 fn end_and_wake(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) -> Vec<AttemptEffect> {
     end(work, id, how);
-    let mut effects = vec![AttemptEffect::WakeBot(BotWake::AttemptEnded(id.clone()))];
-    effects.extend(ask_when_restart_used(work, id));
-    effects
+    vec![
+        AttemptEffect::WakeBot(BotWake::AttemptEnded(id.clone())),
+        leave_to_bot(work, id.clone()),
+    ]
 }
 
-/// Asks the owner how to go on after `ended`, when the Bot may not start over again. Without a
-/// question nobody could move the Task on.
-fn ask_when_restart_used(work: &mut TaskWork, ended: &AttemptId) -> Option<AttemptEffect> {
-    if work.last_failed().is_none() || !work.restart_used() {
+/// Gives the Bot its turn to go on after `ended`. When it may not start over again the owner is asked
+/// at once: nobody else could move the Task on.
+fn leave_to_bot(work: &mut TaskWork, ended: AttemptId) -> AttemptEffect {
+    if work.last_failed().is_some() && work.restart_used() {
+        ask_about_failure(work, ended)
+    } else {
+        AttemptEffect::AfterBotTurn { attempt: ended }
+    }
+}
+
+/// Puts what the Bot left undone before the owner. Nothing is left when somebody works again or the
+/// owner was asked already.
+fn ask_when_left(work: &mut TaskWork, ended: AttemptId) -> Option<AttemptEffect> {
+    let is_last = work.attempts.last().is_some_and(|it| it.id == ended);
+    if !is_last {
         return None;
     }
+    if undecided_result(work, &ended).is_ok() {
+        // Nobody checked it, and the Review says so.
+        return Some(present(work, ended));
+    }
+    let was_asked = work.failure_questions.iter().any(|it| it.attempt == ended);
+    (work.last_failed().is_some() && !was_asked).then(|| ask_about_failure(work, ended))
+}
+
+fn ask_about_failure(work: &mut TaskWork, ended: AttemptId) -> AttemptEffect {
     work.failure_questions.push(FailureQuestion {
         attempt: ended.clone(),
         status: AnswerStatus::Open,
     });
-    let question = OwnerDecision::Failure(ended.clone());
-    Some(AttemptEffect::AskOwner(question))
+    AttemptEffect::AskOwner(OwnerDecision::Failure(ended))
+}
+
+/// Hands `result` in for a Review, in place of an earlier one.
+fn present(work: &mut TaskWork, result: AttemptId) -> AttemptEffect {
+    let latest = work
+        .revisions
+        .last()
+        .map_or(0, |revision| revision.number.0);
+    let number = RevisionNumber(latest + 1);
+    close_reviews(work, ReviewStatus::Superseded { by: number });
+    work.revisions.push(DeliveryRevision {
+        number,
+        attempt: result,
+        review: ReviewStatus::Open,
+    });
+    AttemptEffect::AskOwner(OwnerDecision::Review(number))
 }
 
 fn end(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) {

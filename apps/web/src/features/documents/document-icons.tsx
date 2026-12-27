@@ -139,7 +139,7 @@ export function DocumentIconTileControl({
         type="button"
         data-slot="document-add-icon-button"
         onClick={onOpenIconPicker}
-        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1.5 text-caption font-medium text-fg-subtle opacity-0 outline-none group-hover/icon-bar:opacity-100 hover:bg-fill-hover hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1.5 text-label font-medium text-fg-subtle opacity-0 outline-none group-hover/icon-bar:opacity-100 hover:bg-fill-hover hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         <Sparkles aria-hidden="true" className="size-3" strokeWidth={1.5} />
         <span>Add icon</span>
@@ -183,7 +183,7 @@ export function DocumentIconDialog({
                   onOpenChange(false);
                 }}
                 className={cn(
-                  "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-card border-0 px-2 py-2.5 text-caption outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+                  "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-card border-0 px-2 py-2.5 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                   selected
                     ? "bg-fill-selected font-medium text-fg ring-1 ring-accent ring-inset"
                     : "bg-fill-faint text-fg-muted hover:bg-fill-hover hover:text-fg",

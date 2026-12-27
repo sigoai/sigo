@@ -238,8 +238,14 @@ fn delivered(id: &str) -> Status {
     Status::Ended(End::Delivered(EvidenceId::new(format!("evidence-{id}"))))
 }
 
-fn ended(id: &str) -> Effect {
-    Effect::WakeBot(Wake::AttemptEnded(attempt(id)))
+/// The Bot has its turn, and what it leaves undone does not stay so.
+fn ended(id: &str) -> [Effect; 2] {
+    [
+        Effect::WakeBot(Wake::AttemptEnded(attempt(id))),
+        Effect::AfterBotTurn {
+            attempt: attempt(id),
+        },
+    ]
 }
 
 #[test]
@@ -264,7 +270,7 @@ fn a_dispatched_attempt_is_queued_until_its_terminal_started() {
 fn a_failed_start_loses_the_attempt_and_wakes_the_bot() {
     let mut driver = Driver::default();
     driver.bot(dispatch("a1"));
-    assert_eq!(driver.system(start_failed("a1")), [ended("a1")]);
+    assert_eq!(driver.system(start_failed("a1")), ended("a1"));
     assert_eq!(
         driver.status("a1"),
         &Status::Ended(End::Lost(LossReason::StartFailed(
@@ -289,7 +295,7 @@ fn each_way_a_running_attempt_ends_wakes_the_bot() {
         ),
     ] {
         let mut driver = Driver::dispatched();
-        assert_eq!(driver.system(event), [ended("a1")]);
+        assert_eq!(driver.system(event), ended("a1"));
         assert_eq!(driver.status("a1"), &status);
     }
 }
@@ -319,7 +325,7 @@ fn an_attempt_ends_once() {
 }
 
 #[test]
-fn a_quiet_agent_is_asked_once_before_the_bot_is_woken() {
+fn a_quiet_agent_is_asked_for_its_report_once() {
     let mut driver = Driver::dispatched();
     let quiet = |id: &str| System::WentQuiet {
         attempt: attempt(id),
@@ -328,13 +334,7 @@ fn a_quiet_agent_is_asked_once_before_the_bot_is_woken() {
         attempt: attempt(id),
     };
     assert_eq!(driver.system(quiet("a1")), [nudge("a1")]);
-    for _ in 0..2 {
-        assert_eq!(
-            driver.system(quiet("a1")),
-            [Effect::WakeBot(Wake::WentQuiet(attempt("a1")))]
-        );
-    }
-    assert_eq!(driver.work.open_decisions(), []);
+    assert_eq!(driver.system(quiet("a1")), []);
     assert_eq!(driver.status("a1"), &Status::Running);
 
     // Work that was sent back has its own report to give.
@@ -345,6 +345,94 @@ fn a_quiet_agent_is_asked_once_before_the_bot_is_woken() {
     driver.bot(send_back("a1", "a2"));
     driver.system(started("a2"));
     assert_eq!(driver.system(quiet("a2")), [nudge("a2")]);
+}
+
+#[test]
+fn the_bot_can_leave_a_stopped_agent_alone() {
+    let mut driver = Driver::dispatched();
+    driver.system(asked("q1", RequestClass::Judgeable, Judge::Bot));
+    let wait = Bot::Answer {
+        request: request("q1"),
+        answer: BotAnswer::Wait,
+    };
+    assert_eq!(driver.bot(wait), []);
+    assert_eq!(driver.work.requests[0].status, RequestStatus::Gone);
+    assert_eq!(driver.work.open_decisions(), []);
+}
+
+fn bot_turn_over(id: &str) -> System {
+    System::BotTurnOver {
+        attempt: attempt(id),
+    }
+}
+
+#[test]
+fn a_failure_that_the_bot_leaves_goes_to_the_owner() {
+    for event in [gave_up("a1"), lost("a1")] {
+        let mut driver = Driver::dispatched();
+        assert_eq!(driver.system(event), ended("a1"));
+        assert_eq!(driver.work.open_decisions(), []);
+        let question = Decision::Failure(attempt("a1"));
+        assert_eq!(
+            driver.system(bot_turn_over("a1")),
+            [Effect::AskOwner(question.clone())]
+        );
+        assert_eq!(driver.work.open_decisions(), [question]);
+        assert_eq!(driver.system(bot_turn_over("a1")), [], "asked once");
+
+        // The Bot may still use its restart, and then nobody has to answer.
+        driver.bot(restart("a2"));
+        assert_eq!(driver.work.open_decisions(), []);
+        assert_eq!(driver.system(bot_turn_over("a1")), []);
+    }
+}
+
+#[test]
+fn a_failure_that_the_bot_takes_care_of_does_not_reach_the_owner() {
+    let mut driver = Driver::dispatched();
+    driver.system(gave_up("a1"));
+    driver.bot(restart("a2"));
+    assert_eq!(driver.system(bot_turn_over("a1")), []);
+    assert_eq!(driver.work.open_decisions(), []);
+}
+
+#[test]
+fn an_agent_that_the_bot_stopped_is_not_left_without_a_successor() {
+    let mut driver = Driver::dispatched();
+    let terminal = driver.bot_terminal("a1");
+    assert_eq!(
+        driver.bot(Bot::Stop {
+            terminal: terminal.clone()
+        }),
+        [
+            Effect::StopTerminal(terminal),
+            Effect::AfterBotTurn {
+                attempt: attempt("a1")
+            }
+        ]
+    );
+    assert_eq!(
+        driver.system(bot_turn_over("a1")),
+        [Effect::AskOwner(Decision::Failure(attempt("a1")))]
+    );
+}
+
+#[test]
+fn a_result_that_the_bot_leaves_goes_to_the_owner_unchecked() {
+    let mut driver = Driver::dispatched();
+    driver.system(done("a1"));
+    let review = Decision::Review(RevisionNumber(1));
+    assert_eq!(
+        driver.system(bot_turn_over("a1")),
+        [Effect::AskOwner(review.clone())]
+    );
+    assert_eq!(driver.work.open_decisions(), [review]);
+    assert_eq!(driver.system(bot_turn_over("a1")), []);
+
+    let mut driver = Driver::dispatched();
+    driver.system(done("a1"));
+    driver.bot(send_back("a1", "a2"));
+    assert_eq!(driver.system(bot_turn_over("a1")), []);
 }
 
 #[test]
@@ -465,7 +553,7 @@ fn an_attempt_that_waits_for_its_limit_ends_like_a_running_one() {
     for event in [done("a1"), gave_up("a1"), lost("a1")] {
         let mut driver = Driver::dispatched();
         driver.system(limit_reached(5_000));
-        assert_eq!(driver.system(event), [ended("a1")]);
+        assert_eq!(driver.system(event), ended("a1"));
     }
     let mut driver = Driver::dispatched();
     driver.system(limit_reached(5_000));
@@ -493,7 +581,7 @@ fn an_agent_can_go_away_while_its_next_attempt_waits_for_a_place() {
     let mut driver = Driver::dispatched();
     driver.system(done("a1"));
     driver.bot(send_back("a1", "a2"));
-    assert_eq!(driver.system(lost("a2")), [ended("a2")]);
+    assert_eq!(driver.system(lost("a2")), ended("a2"));
 
     let mut driver = Driver::default();
     driver.bot(dispatch("a1"));
@@ -1138,7 +1226,7 @@ fn a_failed_attempt_restarts_once_in_a_new_terminal_then_the_owner_decides() {
         assert_eq!(
             driver.system(start_failed("a2")),
             [
-                ended("a2"),
+                Effect::WakeBot(Wake::AttemptEnded(attempt("a2"))),
                 Effect::AskOwner(Decision::Failure(attempt("a2")))
             ]
         );
@@ -1217,7 +1305,7 @@ fn the_bot_stops_its_own_terminal() {
     let stop = Bot::Stop {
         terminal: terminal.clone(),
     };
-    assert_eq!(driver.bot(stop.clone()), [Effect::StopTerminal(terminal)]);
+    assert_eq!(driver.bot(stop.clone())[0], Effect::StopTerminal(terminal));
     assert_eq!(driver.status("a1"), &Status::Ended(End::Canceled));
     assert_eq!(driver.refuse_bot(stop), Refused::TerminalIdle);
 }

@@ -138,6 +138,7 @@ describe("a failure", () => {
       "Cancel Task\u2026",
     ]);
     expect(steps({ kind: "lost", ...task })[0]).toBe("Start again");
+    expect(steps({ kind: "stopped", ...task })[0]).toBe("Start again");
     expect(steps({ kind: "model", model: "DeepSeek", canRetry: true })).toEqual([
       "Retry",
       "Use another model",

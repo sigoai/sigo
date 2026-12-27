@@ -50,7 +50,7 @@ function LocalTaskRow({
         className="flex-none"
       />
       <span className="min-w-0 flex-1 truncate font-medium text-fg">{title}</span>
-      <span className="max-w-20 flex-none truncate text-caption text-fg-subtle">{bot.name}</span>
+      <span className="max-w-20 flex-none truncate text-label text-fg-subtle">{bot.name}</span>
     </button>
   );
 }
@@ -165,7 +165,7 @@ export function useInboxSection(
           ))}
         </div>
       ) : (
-        <p role="status" className="m-0 px-2 py-1 text-caption text-fg-subtle">
+        <p role="status" className="m-0 px-2 py-1 text-label text-fg-subtle">
           {view.loading ? "Checking your computers…" : "All caught up"}
         </p>
       ),

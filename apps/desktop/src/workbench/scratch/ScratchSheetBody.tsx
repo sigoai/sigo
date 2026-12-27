@@ -70,7 +70,7 @@ export function ScratchSheetBody(props: ScratchSheetBodyProps) {
                 <View class="h-[8px] w-[54%] rounded-(--radius-capsule) bg-fill-regular" />
                 <View class="h-[8px] w-[62%] rounded-(--radius-capsule) bg-fill-regular" />
               </View>
-              <Text class="text-(--text-body-sm) text-fg-muted select-none">
+              <Text class="text-(--text-label) text-fg-muted select-none">
                 {props.statusCopy()}
               </Text>
             </View>
@@ -83,7 +83,7 @@ export function ScratchSheetBody(props: ScratchSheetBodyProps) {
             class="absolute inset-0 items-center justify-center gap-3 px-6"
             style={props.dimmed() ? { pointerEvents: "none" } : { pointerEvents: "auto" }}
           >
-            <Text class="text-center text-(--text-body-sm) text-fg-muted select-none">
+            <Text class="text-center text-(--text-label) text-fg-muted select-none">
               {props.statusCopy()}
             </Text>
             {() => {
@@ -113,7 +113,7 @@ export function ScratchSheetBody(props: ScratchSheetBodyProps) {
             class="absolute left-3 right-3 bottom-3 flex-row items-center gap-2 rounded-(--radius-row) bg-surface-modal border border-line-overlay px-3 py-2"
             style={{ pointerEvents: "auto" }}
           >
-            <Text class="flex-1 text-(--text-body-sm) text-fg-muted select-none">
+            <Text class="flex-1 text-(--text-label) text-fg-muted select-none">
               {current.error}
             </Text>
             {current.recoveryAction === "retry_open_as_pane" ? (

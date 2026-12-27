@@ -74,7 +74,7 @@ export function ExplainerReaderActions({
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 text-body-lg font-semibold">Source note</h2>
-          <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+          <span className="flex items-center gap-1.5 text-label text-fg-muted">
             <LockKeyhole className="size-3.25" aria-hidden="true" />
             Only you
           </span>

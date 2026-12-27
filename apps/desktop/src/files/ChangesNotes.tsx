@@ -40,7 +40,7 @@ export function ChangeNote(props: {
 }) {
   return (
     <View class="min-h-[40px] px-5 pb-3 flex-row items-center gap-3">
-      <Text class="text-(--text-body-sm) text-fg-muted select-none">{props.text}</Text>
+      <Text class="text-(--text-label) text-fg-muted select-none">{props.text}</Text>
       {props.action ? (
         <Button
           testID={props.action.testID}
@@ -66,7 +66,7 @@ export function ChangesClean(props: { readonly folder: string }) {
       <Text class="text-(--text-body) font-semibold text-fg select-none">
         Everything is committed
       </Text>
-      <Text class="mt-1 text-(--text-body-sm) text-fg-muted select-none">
+      <Text class="mt-1 text-(--text-label) text-fg-muted select-none">
         {`What you or an agent changes in ${props.folder || "this folder"} next is shown here.`}
       </Text>
     </View>

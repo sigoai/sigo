@@ -59,6 +59,11 @@ impl RequestId {
         Self(format!("{chat}@{now_ms}"))
     }
 
+    /// What the agent of `attempt` said when it stopped at `now_ms`.
+    pub(crate) fn of_stop(attempt: &AttemptId, now_ms: i64) -> Self {
+        Self(format!("stopped:{}@{now_ms}", attempt.as_str()))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -352,6 +357,8 @@ pub enum AgentReply {
 pub enum BotAnswer {
     Reply(AgentReply),
     PassToOwner,
+    /// The agent stopped and needs nothing: it waits for something that runs. Sigo looks again later.
+    Wait,
 }
 
 /// Everything a Bot can ask for. Accepting, approving a guardrail and lending are not here.
@@ -515,7 +522,8 @@ pub enum SystemEvent {
     RequestGone {
         request: RequestId,
     },
-    /// The agent ended its turn without a report. The second time in an Attempt the Bot looks.
+    /// The agent ended its turn without a report. When it does so again it is a Request, with its last
+    /// words, because it may ask something in plain text.
     WentQuiet {
         attempt: AttemptId,
     },
@@ -524,6 +532,10 @@ pub enum SystemEvent {
         attempt: AttemptId,
     },
     RanLong {
+        attempt: AttemptId,
+    },
+    /// The Bot had its turn after the Attempt ended or was stopped.
+    BotTurnOver {
         attempt: AttemptId,
     },
     /// The agent stopped because its own **Agent limit** is used up.
@@ -566,7 +578,6 @@ pub enum BotWake {
     /// A person lent the terminal of this Attempt, and nobody has written down its Task.
     Lent(AttemptId),
     Asked(RequestId),
-    WentQuiet(AttemptId),
     StoodStill(AttemptId),
     RanLong(AttemptId),
     /// The Attempt delivered, gave up or was lost.
@@ -622,6 +633,10 @@ pub enum AttemptEffect {
     },
     /// Ask the agent, which stopped without a report, to go on or to report. Once in an Attempt.
     Nudge {
+        attempt: AttemptId,
+    },
+    /// Look once the Bot's turn is over whether anybody goes on after this Attempt, which has ended.
+    AfterBotTurn {
         attempt: AttemptId,
     },
     /// Have the agent go on after its limit was reset at `since_ms`.

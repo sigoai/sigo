@@ -155,18 +155,18 @@ export function RecentlyDeletedExplainers({
               <li key={item.id} className="flex min-h-15 items-center gap-4 rounded-row">
                 <span
                   aria-hidden="true"
-                  className="flex h-11.5 w-19 shrink-0 items-end overflow-hidden rounded-inner bg-surface-ground p-1.5 text-body-sm font-semibold ring-1 ring-line"
+                  className="flex h-11.5 w-19 shrink-0 items-end overflow-hidden rounded-inner bg-surface-ground p-1.5 text-label font-semibold ring-1 ring-line"
                 >
                   <span className="truncate">{item.title}</span>
                 </span>
                 <span className="min-w-0 flex-1 truncate text-body-lg font-medium">
                   {item.title}
                 </span>
-                <span className="text-body-sm whitespace-nowrap text-fg-muted">
+                <span className="text-label whitespace-nowrap text-fg-muted">
                   {days} {days === 1 ? "day" : "days"} left
                 </span>
                 <time
-                  className="text-body-sm whitespace-nowrap text-fg-muted"
+                  className="text-label whitespace-nowrap text-fg-muted"
                   dateTime={new Date(deletedAt).toISOString()}
                 >
                   {new Date(deletedAt).toDateString() === new Date(now).toDateString()
@@ -189,7 +189,7 @@ export function RecentlyDeletedExplainers({
       ) : (
         <p className="text-body text-fg-muted">No recently deleted Explainers.</p>
       )}
-      <p className="mt-3 mb-0 text-body-sm text-fg-muted">
+      <p className="mt-3 mb-0 text-label leading-4.5 text-fg-muted">
         Deleted pages can be restored for 30 days.
       </p>
     </>

@@ -16,22 +16,25 @@ export interface TaskStatusFilterOptions {
   readonly onClear: () => void;
 }
 
-export function TaskStatusFilterButton({ options }: { readonly options: TaskStatusFilterOptions }) {
+export function TaskStatusFilterButton({
+  options,
+  restoreFocus,
+}: {
+  readonly options: TaskStatusFilterOptions;
+  readonly restoreFocus: () => boolean;
+}) {
   const { statuses, counts, value, open, onOpenChange, onChange, onClear } = options;
   const inputRef = useRef<HTMLInputElement>(null);
   const summary = summarizeTaskStatusFilter(value, statuses);
   const active = summary.length > 0;
+  if (!active && !open) return null;
   const title = active ? "Status " + summary.map((item) => item.name).join(", ") : "Status";
 
   return (
     <div
       className={cn(
         "min-w-0 items-center",
-        active
-          ? "flex rounded-capsule bg-fill-selected"
-          : open
-            ? "flex flex-none"
-            : "hidden flex-none @min-[56rem]:flex",
+        active ? "flex rounded-capsule bg-fill-selected" : "flex flex-none",
       )}
     >
       <Popover open={open} onOpenChange={onOpenChange}>
@@ -86,6 +89,9 @@ export function TaskStatusFilterButton({ options }: { readonly options: TaskStat
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             inputRef.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (restoreFocus()) event.preventDefault();
           }}
         >
           {open && (

@@ -5,6 +5,7 @@ import { createTasksWorkspaceModule } from "@sigo/tasks/server";
 import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import {
   createProjectsWorkspaceModule,
+  syncChangeFor,
   WorkspaceStoreKernel,
   type WorkspaceContentModule,
   type WorkspaceStorePort,
@@ -93,7 +94,8 @@ export function createWorkspaceStoreKernel(input: {
     alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
     onBroadcastChanges: (changes, excludeSocketId) => {
       sockets.broadcast(
-        changes.map((change) => ({ type: "delta", change })),
+        ({ accountId }) =>
+          changes.map((change) => ({ type: "delta", change: syncChangeFor(change, accountId) })),
         excludeSocketId,
       );
     },

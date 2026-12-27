@@ -390,33 +390,31 @@
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --spacing-shell-gap: 8px;
-  --spacing-pane-gap: 6px;
-  --spacing-pane-gap-dense: 4px;
-  --spacing-page-x: 24px;
-  --spacing-page-header-h: 48px;
-  --spacing-explainer-bar-h: 52px;
-  --spacing-explainer-grid-inset: 28px;
-  --spacing-explainer-grid-row-gap: 28px;
-  --spacing-explainer-preview-h: 212px;
-  --spacing-explainer-ready-w: 304px;
-  --spacing-explainer-ready-preview-h: 164px;
-  --spacing-section-gap: 24px;
-  --spacing-panel-p: 16px;
-  --spacing-row-dense: 28px;
-  --spacing-row: 36px;
-  --spacing-row-comfy: 44px;
-  --spacing-qr-code: 212px;
-  --spacing-pane-name-height: 24px;
-  --spacing-pane-name-padding: 5px;
-  --spacing-pane-name-min: 160px;
-  --spacing-pane-name-max: 420px;
+  --spacing-shell-gap: 0.5rem;
+  --spacing-pane-gap: 0.375rem;
+  --spacing-pane-gap-dense: 0.25rem;
+  --spacing-page-x: 1.5rem;
+  --spacing-page-header-h: 3rem;
+  --spacing-explainer-bar-h: 3.25rem;
+  --spacing-explainer-grid-inset: 1.75rem;
+  --spacing-explainer-grid-row-gap: 1.75rem;
+  --spacing-explainer-preview-h: 13.25rem;
+  --spacing-explainer-ready-w: 19rem;
+  --spacing-explainer-ready-preview-h: 10.25rem;
+  --spacing-section-gap: 1.5rem;
+  --spacing-panel-p: 1rem;
+  --spacing-row-dense: 1.75rem;
+  --spacing-row: 2.25rem;
+  --spacing-row-comfy: 2.75rem;
+  --spacing-qr-code: 13.25rem;
+  --spacing-pane-name-height: 1.5rem;
+  --spacing-pane-name-padding: 0.3125rem;
+  --spacing-pane-name-min: 10rem;
+  --spacing-pane-name-max: 26.25rem;
   --text-caption: 0.6875rem;
   --text-caption--line-height: 1rem;
   --text-label: 0.75rem;
   --text-label--line-height: 1rem;
-  --text-body-sm: 0.75rem;
-  --text-body-sm--line-height: 1.125rem;
   --text-body: 0.8125rem;
   --text-body--line-height: 1.125rem;
   --text-body-lg: 0.875rem;
@@ -435,9 +433,21 @@
   --text-display--line-height: 2.25rem;
   --text-display-lg: 2.25rem;
   --text-display-lg--line-height: 2.75rem;
+  --text-prose-code: 0.8125rem;
+  --text-prose-code--line-height: 1.25rem;
+  --text-prose: 0.9375rem;
+  --text-prose--line-height: 1.625rem;
+  --text-prose-h3: 1rem;
+  --text-prose-h3--line-height: 1.5rem;
+  --text-prose-h2: 1.25rem;
+  --text-prose-h2--line-height: 1.75rem;
+  --text-prose-h1: 1.5rem;
+  --text-prose-h1--line-height: 2rem;
+  --text-prose-title: 2rem;
+  --text-prose-title--line-height: 2.5rem;
 }
 
 [data-density="compact"] {
-  --spacing-row: 32px;
-  --spacing-row-dense: 24px;
+  --spacing-row: 2rem;
+  --spacing-row-dense: 1.5rem;
 }

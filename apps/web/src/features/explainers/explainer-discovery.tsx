@@ -122,7 +122,7 @@ export function ExplainerThumbnail({
       className={cn(
         "relative flex items-end overflow-hidden ring-1 ring-line",
         compact
-          ? "h-11.5 w-19 shrink-0 rounded-inner bg-surface-ground p-1.5 text-body-sm font-semibold"
+          ? "h-11.5 w-19 shrink-0 rounded-inner bg-surface-ground p-1.5 text-label font-semibold"
           : cn(
               ready ? "h-full p-3" : "h-explainer-preview-h p-page-x",
               "rounded-card bg-fill-faint group-hover:ring-line-focus",
@@ -242,7 +242,7 @@ export function ExplainerSearchResults({
               </div>
               <time
                 dateTime={new Date(hit.updatedAt).toISOString()}
-                className="shrink-0 text-body-sm text-fg-muted"
+                className="shrink-0 text-label text-fg-muted"
               >
                 {explainerShortDate(hit.updatedAt)}
               </time>

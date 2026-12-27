@@ -327,7 +327,7 @@ function CommandRow({
   const quiet = selected ? "text-fg-muted" : "text-fg-subtle";
   return (
     <>
-      <span className="max-w-3/5 min-w-49 flex-none truncate font-mono text-body-sm">
+      <span className="max-w-3/5 min-w-49 flex-none truncate font-mono text-label">
         {name}
         {hint && <span className={quiet}>{` ${hint}`}</span>}
       </span>{" "}

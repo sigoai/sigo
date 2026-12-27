@@ -366,13 +366,22 @@ fn a_quiet_agent_is_asked_once_and_then_the_bot_looks() {
             assert!(nudge.contains("you stopped without a report"), "{nudge}");
             assert_ne!(token_in(nudge), agent.report_token().await);
             looked.event("replied").await;
-            // An agent that only stopped has no result, so there is no card.
-            let waiting = task(&local, &bot, "the Task", |_| true).await;
-            assert_eq!(waiting.state(), LocalTaskState::Working);
+            // The Bot decided nothing, so the owner reads what the agent said last. An agent that only
+            // stopped has no result, so there is no Review.
+            let waiting = task(&local, &bot, "the last words", |task| {
+                task.state() == LocalTaskState::NeedsYou
+            })
+            .await;
+            let request = &waiting.agent_requests[0];
+            assert_eq!(
+                request.questions[0].text,
+                "The agent stopped without a report. How should it go on?"
+            );
+            assert_eq!(request.about, "I am still thinking.");
             assert_eq!(waiting.attempts[0].state(), TaskAttemptState::Running);
             assert_eq!(
-                (waiting.revisions.len(), waiting.open_decisions.len()),
-                (0, 0)
+                (waiting.revisions.len(), waiting.agent_requests.len()),
+                (0, 1)
             );
 
             bench.brain_replies(

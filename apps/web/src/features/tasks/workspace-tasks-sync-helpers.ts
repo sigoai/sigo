@@ -231,8 +231,7 @@ export interface WorkspaceTasksContextValue {
   readonly newTaskOpen: boolean;
   readonly newTaskInitialTitle: string | undefined;
   readonly newTaskInitialProjectId: string | undefined;
-  readonly taskProjectFilterId: string | undefined;
-  readonly setTaskProjectFilterId: (id: string | undefined) => void;
+  readonly viewLink?: import("./use-task-view.ts").TaskViewLink | undefined;
   readonly setNewTaskOpen: (open: boolean) => void;
   readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
   readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
@@ -258,7 +257,7 @@ export interface WorkspaceTasksContextValue {
     undo: () => void,
     detail?: string,
   ) => () => void;
-  readonly showInfoToast: (message: string) => void;
+  readonly showInfoToast: (message: string, detail?: string) => void;
   readonly dismissToast: () => void;
   readonly getAuthToken: () => Promise<string>;
   readonly setCollabRoomActive: (roomId: string, active: boolean) => void;
@@ -295,8 +294,7 @@ export function updateCollabPendingCounts(
 }
 
 export interface WorkspaceTasksSyncProviderProps {
-  readonly linkedLabelId?: string | undefined;
-  readonly linkedStatusId?: string | undefined;
+  readonly viewLink?: import("./use-task-view.ts").TaskViewLink | undefined;
   readonly onManageLabels?: (() => void) | undefined;
   readonly workspace: Workspace | undefined;
   readonly members: readonly WorkspaceMember[];
@@ -381,6 +379,11 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
       // oxlint-disable-next-line sigo/terminology -- existing Task Project rejection copy (Decision 0124)
       return "You no longer have permission to edit Projects in this Workspace.";
     return rejection.reason || "Could not save that Project change.";
+  }
+  if (rejection.type.startsWith("taskViews.")) {
+    return rejection.code === "GUEST_READ_ONLY"
+      ? "Guests can open Views but cannot change them."
+      : rejection.reason || "Could not save that View.";
   }
   if (rejection.code === "GUEST_READ_ONLY") {
     return "Guests can view Tasks but cannot edit them.";

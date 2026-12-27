@@ -9,6 +9,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { openTaskFilter, taskViewTab } from "./task-toolbar.ts";
 
 // Workspace Tasks v1 — Web Task list & New Task (SIGO-653, Decision 0124):
 // Drives the real built `sigo-server` (WorkspaceStore DO + D1) and built Web bundle via Playwright
@@ -233,7 +234,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await expect(page.getByText("Migrate receipts to PDF")).toHaveCount(0);
 
       // Switch to My tasks -> Mei's task disappears, Leen's stay.
-      await page.getByRole("radio", { name: "My tasks" }).click();
+      await taskViewTab(page, "My tasks").click();
       await expect(page.getByText("Safari checkout fixes")).toBeVisible();
       await expect(page.getByText("Remove legacy coupon table")).toHaveCount(0);
       await recordDesignShot(page, {
@@ -241,11 +242,11 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         state: { platform: "web", tab: "tasks", state: "mine" },
         theme: "light",
       });
-      await page.getByRole("radio", { name: "All tasks" }).click();
+      await taskViewTab(page, "All tasks").click();
       await expect(page.getByText("Remove legacy coupon table")).toBeVisible();
 
       // Filters: Priority -> Urgent.
-      await page.getByRole("button", { name: "Priority", exact: true }).click();
+      await openTaskFilter(page, "Priority");
       await page.getByRole("menuitem", { name: "Urgent" }).click();
       await page.keyboard.press("Escape");
       await expect(page.getByText("Fix Safari pay click")).toBeVisible();
@@ -306,7 +307,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await expect(guestPage.getByText("Fix Safari pay click")).toBeVisible();
       await expect(guestPage.getByRole("button", { name: "New Task" })).toHaveCount(0);
       await expect(guestPage.getByRole("button", { name: "Invite" })).toHaveCount(0);
-      await expect(guestPage.getByRole("radio", { name: "My tasks" })).toHaveCount(0);
+      await expect(taskViewTab(guestPage, "My tasks")).toHaveCount(0);
       await expect(guestPage.locator('[data-slot="task-row"] button')).toHaveCount(0);
       await guestPage.keyboard.press("c");
       await expect(guestPage.getByRole("dialog", { name: "New Task" })).toHaveCount(0);

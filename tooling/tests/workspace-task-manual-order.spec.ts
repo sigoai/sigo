@@ -329,7 +329,10 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
       await expect(toast).toContainText("Guests can view Tasks but cannot edit them.");
       await expect(planned).toContainText(first.title);
     }
+    // The list opens in the layout it was left in.
     await page.reload();
+    await expect(page.getByRole("region", { name: "Task Kanban" })).toBeVisible();
+    await page.getByRole("radio", { name: "List" }).click();
     await expect(page.getByRole("region", { name: "Task groups" })).toBeVisible();
     await expect
       .poll(() => listIds(page.getByRole("region", { name: "Task groups" })))

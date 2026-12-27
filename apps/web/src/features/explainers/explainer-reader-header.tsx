@@ -92,7 +92,7 @@ export function ReaderOfflineStatus({ saved }: { saved: boolean }) {
   return (
     <span
       role="status"
-      className="me-2 flex shrink-0 items-center gap-1.5 text-body-sm text-fg-muted"
+      className="me-2 flex shrink-0 items-center gap-1.5 text-label text-fg-muted"
     >
       <CloudOff className="size-3.5" aria-hidden="true" />
       Offline

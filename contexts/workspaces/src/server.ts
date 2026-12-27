@@ -119,3 +119,5 @@ export {
   startProjectForTask,
   writeProjectEvent,
 } from "./server/workspace-projects.ts";
+
+export { syncChangeFor } from "@sigo/sync-store";

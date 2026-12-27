@@ -68,6 +68,7 @@ export function itemOwner(ref: ItemRef): OwnerKey {
       return ownerKey({ kind: "environment", environmentId: ref.environmentId });
     case "task":
     case "label":
+    case "task-view":
     case "project":
     case "workspace":
     case "document":

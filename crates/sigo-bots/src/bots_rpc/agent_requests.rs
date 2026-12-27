@@ -41,7 +41,9 @@ impl LocalTaskWork {
         let request_id = id.clone();
         // A question that hit a Guardrail has nothing to approve. For any other request that did,
         // the machine refuses a plain answer.
-        let command = if asked_of == AskedOf::OwnerGuardrail && asked.kind == AskedKind::Question {
+        let command = if asked_of == AskedOf::OwnerGuardrail
+            && matches!(asked.kind, AskedKind::Question | AskedKind::Stopped)
+        {
             OwnerCommand::DecideGuardrail {
                 request: request_id,
                 decision: GuardrailDecision::Reply(reply),
@@ -187,10 +189,24 @@ pub(crate) fn show_requests(
                     RequestStatus::Answered | RequestStatus::Corrected
                 ),
             correction_waiting: corrects(&request.id),
-            ..show_record(record, state)
+            ..show_record(for_reader(record, by_bot), state)
         });
     }
     Ok(shown)
+}
+
+/// What an agent said when it stopped can be long, so on the card of the owner it stands below a
+/// short question. Beside an answer of the Bot it is the question.
+fn for_reader(mut record: Record, by_bot: bool) -> Record {
+    let asked = &mut record.asked;
+    if asked.kind == AskedKind::Stopped
+        && !by_bot
+        && let Some(question) = asked.questions.first_mut()
+    {
+        let title = format!("{} How should it go on?", asked.about);
+        asked.about = std::mem::replace(&mut question.text, title);
+    }
+    record
 }
 
 /// The option that allows it this one time. Nobody approves what Sigo could not show whole.
@@ -207,7 +223,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
     AttemptRequest {
         id: record.request.as_str().to_owned(),
         kind: match asked.kind {
-            AskedKind::Question => AgentRequestKind::Question,
+            AskedKind::Question | AskedKind::Stopped => AgentRequestKind::Question,
             AskedKind::Permission => AgentRequestKind::Permission,
             AskedKind::List => AgentRequestKind::List,
             AskedKind::Screen => AgentRequestKind::Screen,

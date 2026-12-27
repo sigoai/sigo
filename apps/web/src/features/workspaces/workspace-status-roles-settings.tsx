@@ -103,7 +103,7 @@ export function WorkspaceStatusRolesSettings({
                   )}
                 </PopoverContent>
               </Popover>
-              <span className="min-w-0 flex-1 truncate text-label text-fg-subtle">
+              <span className="min-w-0 flex-1 truncate text-label text-fg-subtle max-lg:hidden">
                 {TASK_STATUS_ROLE_ALLOWED_TEXT[role]}
               </span>
             </div>

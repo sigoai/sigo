@@ -10,7 +10,11 @@ import {
   type ReactNode,
 } from "react";
 
+import { useRem, useRemeasureOnRem } from "../../ui/hooks/use-rem.ts";
+
 const VIRTUAL_COLUMN_THRESHOLD = 50;
+/** About one card in rem, until it is measured. */
+const CARD_REM = 6.75;
 const GAP_KEY = "board-landing-gap";
 
 interface ColumnCardsProps {
@@ -61,6 +65,7 @@ function VirtualColumnCards({
 }: ColumnCardsProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const [focusedTaskId, setFocusedTaskId] = useState<string>();
+  const rem = useRem();
   const hasGap = renderGap !== undefined;
   // SIGO-1089 profiled 1,000 cards at 60fps with bounded mounted rows. TanStack Virtual's
   // incompatible-library hook opts out of React Compiler and caches measurements by these option identities.
@@ -74,8 +79,8 @@ function VirtualColumnCards({
   }, [tasks, hasGap, gapBeforeTaskId]);
   const getItemKey = useCallback((index: number) => items[index]?.id ?? GAP_KEY, [items]);
   const estimateSize = useCallback(
-    (index: number) => (items[index] === null ? (gapHeight ?? 108) : 108),
-    [items, gapHeight],
+    (index: number) => (items[index] === null ? (gapHeight ?? CARD_REM * rem) : CARD_REM * rem),
+    [items, gapHeight, rem],
   );
   const pinned = useMemo(
     () =>
@@ -97,8 +102,9 @@ function VirtualColumnCards({
     estimateSize,
     rangeExtractor,
     overscan: 5,
-    initialRect: { width: 200, height: 640 },
+    initialRect: { width: 320, height: 640 },
   });
+  useRemeasureOnRem(virtualizer, rem);
   useLayoutEffect(() => {
     if (!revealTaskId) return;
     const index = items.findIndex((task) => task?.id === revealTaskId);

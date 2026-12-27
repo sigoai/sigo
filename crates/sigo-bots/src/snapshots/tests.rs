@@ -935,7 +935,9 @@ async fn a_moved_bot_brings_its_local_tasks_and_leaves_its_agents_behind() {
     assert_eq!(interrupted.interrupted_task_ids, ["t1"]);
     let left = source.tasks(&bot).await.remove(0);
     assert_eq!(left.attempts[0].state(), TaskAttemptState::Canceled);
-    assert_eq!(left.state(), LocalTaskState::NobodyWorking);
+    // The question how to go on moves with the Bot.
+    assert_eq!(left.state(), LocalTaskState::NeedsYou);
+    assert_eq!(left.open_decisions.len(), 1);
 
     // A damaged row stops the whole move.
     let mut damaged = source.bundle(&bot).await;

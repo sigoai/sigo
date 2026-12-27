@@ -36,7 +36,7 @@ Detached floating terminal peek covering the panes with no scrim (`Decision 0083
 
 ## Tokens
 
-- `surface-modal`, `surface-card`, `surface-popover`, `fill-regular`, `fill-hover`, `fill-selected`, `accent`, `accent-dim`, `fg`, `fg-muted`, `fg-subtle`, `line-overlay`, `line-hair`, `radius-card`, `radius-capsule`, `radius-row`, `radius-inner`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
+- `surface-modal`, `surface-card`, `surface-popover`, `fill-regular`, `fill-hover`, `fill-selected`, `accent`, `accent-dim`, `fg`, `fg-muted`, `fg-subtle`, `line-overlay`, `line-hair`, `radius-card`, `radius-capsule`, `radius-row`, `radius-inner`, `text-body`, `text-label`, `text-label`, `text-caption`.
 
 ## Accessibility
 

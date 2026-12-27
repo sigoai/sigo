@@ -30,9 +30,9 @@ function DelegatedAnswerEntryRow({
         <span className="text-fg">
           Answered automatically: <span className="font-medium">{entry.answer}</span>
         </span>
-        <span className="text-caption text-fg-subtle">{entry.question}</span>
+        <span className="text-label text-fg-subtle">{entry.question}</span>
         {entry.corrected && entry.correctionText && (
-          <span className="inline-flex items-center gap-1 text-caption text-status-done">
+          <span className="inline-flex items-center gap-1 text-label text-status-done">
             <CheckCircle2 aria-hidden="true" className="size-3 flex-none" />
             <span>Corrected: {entry.correctionText}</span>
           </span>
@@ -85,7 +85,7 @@ export function ActivitySummaryRow({
       {expanded && entries.length > 0 && (
         <div
           data-slot="bot-activity-details"
-          className="flex w-full flex-col gap-2 rounded-card bg-fill-regular px-3.5 py-2.5 text-body-sm text-fg-muted"
+          className="flex w-full flex-col gap-2 rounded-card bg-fill-regular px-3.5 py-2.5 text-label leading-4.5 text-fg-muted"
         >
           {entries.map((entry) => {
             if (entry.kind === "delegated_answer") {
@@ -128,7 +128,7 @@ export function ActivitySummaryRow({
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-fg">{entry.summary}</span>
                   {entry.kind === "memory_receipt" && (
-                    <span className="font-mono text-caption text-fg-subtle">{entry.addedLine}</span>
+                    <span className="font-mono text-label text-fg-subtle">{entry.addedLine}</span>
                   )}
                 </div>
               </div>

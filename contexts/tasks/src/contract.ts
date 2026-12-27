@@ -6,6 +6,17 @@ export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";
 export * from "./contract/task-bulk.ts";
+export * from "./contract/task-views.ts";
+export {
+  ALL_TASKS_VIEW,
+  BUILT_IN_TASK_VIEWS,
+  DEFAULT_TASK_VIEW_DEFINITION,
+  sameTaskViewDefinition,
+  taskViewDefinitionSchema,
+  type BuiltInTaskView,
+  type TaskViewDefinition,
+  type TaskViewLayout,
+} from "./domain/task-view.ts";
 export { TASKS_SYNC_CONTRACT } from "./contract/task-sync-contract.ts";
 
 export {
@@ -117,15 +128,18 @@ export {
   type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
-  type TaskListScope,
+  TASK_OWNER_ME,
   type TaskSearchMatch,
 } from "./domain/query.ts";
+export { taskStatusFilterFrom, taskStatusFilterIds } from "./domain/task-status-filter.ts";
 export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 
 export { taskStatusRowSchema as taskStatusSchema } from "./domain/statuses.ts";
 
 export {
   OPEN_TASK_COMMAND,
+  OPEN_TASK_VIEW_COMMAND,
+  taskViewPaletteItems,
   taskPaletteItems,
   taskPaletteTitle,
   taskSearchPaletteItems,
@@ -199,6 +213,7 @@ export {
   buildTaskLabelIndex,
   countOpenTaskLabels,
   normalizeTaskLabelFilter,
+  requiresMissingTaskLabel,
   taskLabelMembership,
   taskLabelFilterOptionKey,
   type TaskLabelFilter,

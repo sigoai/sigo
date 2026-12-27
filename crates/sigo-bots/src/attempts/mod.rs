@@ -46,7 +46,7 @@ pub(crate) use self::loans::{AgentIs, Giving, HeldLoan, LEND_TERMINALS, Loan, Ne
 pub(crate) use self::message_waits::{MessageWait, NOTE_MESSAGE_WAITS};
 pub(crate) use self::places::MAX_PLACES;
 pub use self::port::TaskPort;
-pub(crate) use self::report::{Reporting, redact_report_tokens};
+pub(crate) use self::report::{OFFER_REPORT_TOKENS, ReportToken, Reporting, redact_report_tokens};
 pub(crate) use self::requests::RunningAttempt;
 pub(crate) use self::requirements::{
     CONTINUE_OPENING, FEEDBACK_OPENING, NUDGE_OPENING, continue_text, correction_text,
@@ -54,7 +54,7 @@ pub(crate) use self::requirements::{
 };
 pub(crate) use self::result_branch::{KEEP_RESULTS, ResultBranch};
 use self::rows::Rows;
-pub(crate) use self::rows::{CREATE_ATTEMPTS, LIMIT_ATTEMPTS, RECORD_REQUESTS};
+pub(crate) use self::rows::{CREATE_ATTEMPTS, DROP_QUIET_WAKES, LIMIT_ATTEMPTS, RECORD_REQUESTS};
 pub(crate) use self::runner::EffectRunner;
 pub(crate) use self::worktree::check_directory;
 use uuid::Uuid;
@@ -286,9 +286,10 @@ impl Attempts {
         &self,
         change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
-        let changed = self.store(change).await?;
-        self.changed.send_replace(());
-        Ok(changed)
+        self.commit(change, |this| {
+            this.changed.send_replace(());
+        })
+        .await
     }
 
     /// Sees every change from now on that can have added effects.
@@ -312,6 +313,16 @@ impl Attempts {
         &self,
         change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
     ) -> Result<T, AttemptsError> {
+        self.commit(change, |_| {}).await
+    }
+
+    /// Runs `change` and then `tell` where the commit is made: it stands even when nobody waits for
+    /// it any more. The very news of it can stop the one who asked for it.
+    async fn commit<T: Send + 'static>(
+        &self,
+        change: impl FnOnce(&Self, &Transaction<'_>, i64) -> Result<T, AttemptsError> + Send + 'static,
+        tell: impl FnOnce(&Self) + Send + 'static,
+    ) -> Result<T, AttemptsError> {
         let this = self.clone();
         self.sqlite
             .write_async(move |conn| {
@@ -320,7 +331,7 @@ impl Attempts {
                 let changed = change(&this, &tx, now_ms);
                 if changed.is_ok() {
                     tx.commit()?;
-                    // Told by the writer: the commit stands even when nobody waits for it any more.
+                    tell(&this);
                     this.stored.send_replace(());
                 }
                 Ok(changed)
@@ -591,7 +602,7 @@ impl Attempts {
             matches!(
                 effect,
                 AttemptEffect::WakeBot(
-                    BotWake::WentQuiet(it) | BotWake::StoodStill(it) | BotWake::RanLong(it)
+                    BotWake::StoodStill(it) | BotWake::RanLong(it)
                 ) if it == attempt
             )
         }))
@@ -721,7 +732,7 @@ impl Attempts {
             saw,
             Some(SystemEvent::StartFailed { .. } | SystemEvent::NoDirectory { .. })
         );
-        self.store(move |this, tx, now_ms| {
+        let settle = move |this: &Self, tx: &Transaction<'_>, now_ms: i64| {
             let rows = Rows {
                 conn: tx,
                 task: &task,
@@ -741,13 +752,14 @@ impl Attempts {
                 }
                 Err(error) => Err(error),
             }
+        };
+        self.commit(settle, move |this| {
+            if ends {
+                // Its place is free for an Attempt on another Task.
+                this.look_again();
+            }
         })
-        .await?;
-        if ends {
-            // Its place is free for an Attempt on another Task.
-            self.look_again();
-        }
-        Ok(())
+        .await
     }
 }
 
@@ -792,6 +804,11 @@ fn is_moot(effect: &AttemptEffect, work: &TaskWork) -> bool {
             !has_status(request, RequestStatus::Open)
         }
         AttemptEffect::WakeBot(BotWake::Lent(attempt)) => has_ended(attempt),
+        // Somebody went on after it, or the owner closed the Task.
+        AttemptEffect::AfterBotTurn { attempt } => {
+            work.outcome != TaskOutcome::Open
+                || work.attempts.last().is_none_or(|last| last.id != *attempt)
+        }
         AttemptEffect::SendReply { request, .. }
         | AttemptEffect::SendGuardrailDecision { request, .. }
             if !has_status(request, RequestStatus::Sending) =>

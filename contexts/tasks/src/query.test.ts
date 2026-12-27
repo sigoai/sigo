@@ -168,7 +168,10 @@ describe("Task local query engine", () => {
         makeTask({ id: "other", projectId: "q", labelIds: ["bug"] }),
       ],
       labelIndex: labels,
-      filters: { projectIds: ["p"], labels: { any: ["bugs"], all: ["deleted"], none: ["safari"] } },
+      filters: {
+        projectIds: ["p"],
+        labels: { any: ["bugs", "deleted"], all: [], none: ["safari"] },
+      },
     });
     expect(result.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual([
       "open",
@@ -247,7 +250,7 @@ describe("Task local query engine", () => {
     const mine = queryTasks({
       tasks,
       list: { subTasks: "nested" },
-      scope: "mine",
+      filters: { ownerIds: ["me"] },
       currentAccountId: "me",
     });
     expect(
@@ -624,7 +627,7 @@ describe("Task local query engine", () => {
     const mine = queryTasks({
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
-      scope: "mine",
+      filters: { ownerIds: ["me"] },
       currentAccountId: "acc-me",
       now,
     });
@@ -779,10 +782,10 @@ describe("Task local query engine", () => {
     const filteredOptions = {
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
-      scope: "mine" as const,
       list: { subTasks: "nested" as const },
       currentAccountId: "acc-1",
       filters: {
+        ownerIds: ["me"],
         priorities: ["urgent", "high", "medium", "low"] as const,
       },
       search: "webhook",

@@ -34,6 +34,21 @@ function makeProbes(overrides = {}) {
       detail: "Chromium installed (/tmp/chrome)",
       remedy: null,
     }),
+    webBuild: () => ({
+      available: true,
+      detail: "apps/web/dist built from this checkout",
+      remedy: null,
+    }),
+    workerBuild: () => ({
+      available: true,
+      detail: "apps/relay/dist, apps/server/dist built from this checkout",
+      remedy: null,
+    }),
+    sigoBinary: () => ({
+      available: true,
+      detail: "target/release/sigo built from this checkout",
+      remedy: null,
+    }),
     canvasSync: () => ({
       available: true,
       detail: "1 board file(s) pending publish since canvas version v-1",
@@ -82,6 +97,9 @@ test("status --json prints structured capability report and always exits 0", asy
     "devCore",
     "multica",
     "playwright",
+    "webBuild",
+    "workerBuild",
+    "sigoBinary",
     "canvasSync",
     "designRender",
     "rust",
@@ -279,6 +297,11 @@ function makeSystem(overrides = {}) {
     homedir: "/Users/tester",
     run: defaultRun,
     fileExists: () => true,
+    inspectArtifact: async (name) => ({
+      current: true,
+      detail: `${name} is current`,
+      remedy: null,
+    }),
     isSocketListening: async () => false,
     resolvePlaywrightChromium: async () => "/cache/chromium",
     ...overrides,
@@ -957,4 +980,22 @@ test("remoteCache probe reports full, partial, read-only warning, and unconfigur
   assert.equal(unconfigured.remoteCache.available, false);
   assert.match(unconfigured.remoteCache.detail, /not configured/i);
   assert.match(unconfigured.remoteCache.remedy, /docs\/agents\/remote-cache\.md/);
+});
+
+test("artifact probes report an old build with the command that rebuilds it", async () => {
+  const { webBuild, workerBuild, sigoBinary } = await runStatusJson({
+    system: makeSystem({
+      inspectArtifact: async (name) =>
+        name === "sigo"
+          ? { current: false, detail: "target/release/sigo is old", remedy: "pnpm build:cli" }
+          : { current: true, detail: `${name} is current`, remedy: null },
+    }),
+  });
+  assert.deepEqual(webBuild, { available: true, detail: "web is current", remedy: null });
+  assert.deepEqual(workerBuild, { available: true, detail: "workers is current", remedy: null });
+  assert.deepEqual(sigoBinary, {
+    available: false,
+    detail: "target/release/sigo is old",
+    remedy: "pnpm build:cli",
+  });
 });

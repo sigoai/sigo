@@ -61,7 +61,7 @@ const LOOKS: Readonly<
   [LINE.quiet]: { row: "", text: "text-fg-subtle", sign: "" },
 };
 const PLAIN_LOOK = { row: "", text: "text-fg", sign: "" };
-const MONO = "font-mono text-(--text-body-sm) leading-[19px]";
+const MONO = "font-mono text-(--text-label) leading-[19px]";
 
 /** Lines in monospace on a faint ground. They wrap, so nothing is cut off at the side. */
 export function ChatLines(props: {
