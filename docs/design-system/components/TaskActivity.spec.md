@@ -13,6 +13,7 @@ What happened to a Task and what people said about it, in one list, with the fie
 - Comment: an 18px mark, a 20px line with the name and the time, then the body at 14px on 22px. `via Codex`, `Former member` and `Conclusion` follow the name; `Edited` stands before the time.
 - Thread: the first comment, its replies 28px further in, and `Leave a reply…` at the end. One level only.
 - Field: one line high, `radius-row`, on `fill-faint`. With text or the focus it has a foot: attach at the start, the button at the end. The same field writes a comment, a reply, and an edit.
+- In code the field is [`CommentComposer`](../../../apps/web/src/features/comments/comment-composer.tsx) and the text is [`CommentBody`](../../../apps/web/src/features/comments/comment-body.tsx). They take a label and Markdown and know nothing of Tasks, so Documents and Explainers can use them too.
 - The tools of a comment, React and More, show under the pointer or the focus and stay reachable with the keyboard.
 
 ## Variants
@@ -57,6 +58,7 @@ What happened to a Task and what people said about it, in one list, with the fie
 ## Accessibility
 
 - A comment is an `article` named by its author. The field is a multiline `textbox`; people come up in a `listbox` that leaves the focus in the field.
+- A link in the part of a long text that is cut off unfolds the text when it gets the focus.
 - `⌘Enter` posts, Enter makes a new line, Esc closes the list first and then leaves the field with its text. An Enter that ends IME composition does nothing else.
 - A reaction is a toggle button whose name lists the people. Emoji are what people wrote, not icons.
 - `New` is a `separator` with a full name. New comments are announced politely and never move the focus.

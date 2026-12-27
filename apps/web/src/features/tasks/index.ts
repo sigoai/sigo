@@ -57,7 +57,6 @@ export {
   type TaskRichDescriptionInputProps,
 } from "./task-rich-description-input.tsx";
 export {
-  applySlashBlockItem,
   filterSlashBlockItems,
   findActiveSlashCommand,
   SLASH_BLOCK_ITEMS,

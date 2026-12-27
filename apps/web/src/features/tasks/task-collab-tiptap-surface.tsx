@@ -12,11 +12,11 @@ import {
   WorkspaceMentionPickerBridge,
   type EditorMentionHandle,
 } from "../documents/document-mention-menu.tsx";
+import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import {
   extractImageFiles,
   type CollabTiptapSurfaceProps,
-  measureSlashMenuPosition,
   sizeLimitWarningFor,
   taskDescriptionPlaceholder,
   textEncoder,
@@ -30,14 +30,7 @@ import {
   TaskDescriptionSelectionToolbar,
   useTaskDescriptionSelectionToolbar,
 } from "./task-description-selection-toolbar.tsx";
-import {
-  applySlashBlockItem,
-  filterSlashBlockItems,
-  findActiveSlashCommand,
-  TaskSlashMenu,
-  type ActiveSlashCommand,
-  type SlashBlockItem,
-} from "./task-slash-menu.tsx";
+import { findActiveSlashCommand, TaskSlashMenu } from "./task-slash-menu.tsx";
 
 export function CollabTiptapSurface({
   isBrief,
@@ -60,11 +53,6 @@ export function CollabTiptapSurface({
   const uploadIdRef = useRef(1);
   const editorRef = useRef<Editor | null>(null);
   const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
-  const slashStateRef = useRef<{
-    readonly command: ActiveSlashCommand;
-    readonly items: readonly SlashBlockItem[];
-    readonly selectedIndex: number;
-  } | null>(null);
 
   const selectionToolbar = useTaskDescriptionSelectionToolbar(containerRef, {
     isBrief,
@@ -76,15 +64,14 @@ export function CollabTiptapSurface({
     () => initialUploads ?? [],
   );
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [slashCommand, setSlashCommand] = useState<ActiveSlashCommand | null>(
-    initialSlashOpen ? { from: 0, to: 0, query: "" } : null,
-  );
-  const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
   const [inTable, setInTable] = useState(false);
-  const [slashPosition, setSlashPosition] = useState<{
-    readonly top: number;
-    readonly left: number;
-  }>({ top: 32, left: 0 });
+  const slash = useSlashMenu({
+    containerRef,
+    readOnly,
+    find: findActiveSlashCommand,
+    onPickImage: () => fileInputRef.current?.click(),
+    initialOpen: initialSlashOpen,
+  });
 
   function startImageUploads(files: readonly File[]) {
     if (readOnly || files.length === 0) return;
@@ -134,48 +121,11 @@ export function CollabTiptapSurface({
     }
   }
 
-  function handleSelectSlashItem(
-    editor: Editor,
-    command: ActiveSlashCommand,
-    item: SlashBlockItem,
-  ) {
-    setSlashCommand(null);
-    setSlashSelectedIndex(0);
-    slashStateRef.current = null;
-    applySlashBlockItem(editor, command, item.id, () => {
-      fileInputRef.current?.click();
-    });
-  }
-
   function syncSlashMenu(editor: Editor) {
     selectionToolbar.sync(editor);
     setInTable(!readOnly && editor.isActive("table"));
     mentionHandleRef.current?.sync(editor);
-    if (readOnly) {
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return;
-    }
-    const found = findActiveSlashCommand(editor);
-    if (!found) {
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return;
-    }
-    const items = filterSlashBlockItems(found.query);
-    if (items.length === 0) {
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return;
-    }
-    const nextIndex =
-      slashStateRef.current && slashStateRef.current.command.from === found.from
-        ? Math.min(slashStateRef.current.selectedIndex, items.length - 1)
-        : 0;
-    slashStateRef.current = { command: found, items, selectedIndex: nextIndex };
-    setSlashCommand(found);
-    setSlashSelectedIndex(nextIndex);
-    setSlashPosition(measureSlashMenuPosition(editor, containerRef.current, found.to));
+    slash.sync(editor);
   }
 
   function handleEditorKeyDown(event: KeyboardEvent): boolean {
@@ -183,38 +133,7 @@ export function CollabTiptapSurface({
     if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
       return true;
     }
-    const activeSlash = slashStateRef.current;
-    if (!activeSlash || readOnly) return false;
-    const { items, selectedIndex, command } = activeSlash;
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      const next = (selectedIndex + 1) % items.length;
-      slashStateRef.current = { command, items, selectedIndex: next };
-      setSlashSelectedIndex(next);
-      return true;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      const next = (selectedIndex - 1 + items.length) % items.length;
-      slashStateRef.current = { command, items, selectedIndex: next };
-      setSlashSelectedIndex(next);
-      return true;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      const chosen = items[selectedIndex];
-      if (chosen && editorRef.current) {
-        handleSelectSlashItem(editorRef.current, command, chosen);
-      }
-      return true;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setSlashCommand(null);
-      slashStateRef.current = null;
-      return true;
-    }
-    return false;
+    return slash.handleKeyDown(event);
   }
 
   function handleEditorTextInput(text: string): boolean {
@@ -339,13 +258,7 @@ export function CollabTiptapSurface({
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     editor.setEditable(!readOnly);
-    if (readOnly) {
-      slashStateRef.current = null;
-    }
   }, [editor, readOnly]);
-
-  const activeSlashCommand = readOnly ? null : slashCommand;
-  const slashItems = activeSlashCommand ? filterSlashBlockItems(activeSlashCommand.query) : [];
 
   return (
     <section
@@ -398,24 +311,7 @@ export function CollabTiptapSurface({
         <TaskAttachmentUploadCard key={upload.id} upload={upload} />
       ))}
 
-      {activeSlashCommand && slashItems.length > 0 && (
-        <TaskSlashMenu
-          items={slashItems}
-          selectedIndex={Math.min(slashSelectedIndex, slashItems.length - 1)}
-          position={slashPosition}
-          onSelectIndex={(index) => {
-            setSlashSelectedIndex(index);
-            if (slashStateRef.current) {
-              slashStateRef.current = { ...slashStateRef.current, selectedIndex: index };
-            }
-          }}
-          onSelectItem={(item) => {
-            if (editor) {
-              handleSelectSlashItem(editor, activeSlashCommand, item);
-            }
-          }}
-        />
-      )}
+      {slash.menuProps && <TaskSlashMenu {...slash.menuProps} />}
 
       <WorkspaceMentionPickerBridge
         includeExplainers

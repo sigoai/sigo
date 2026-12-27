@@ -276,12 +276,17 @@ export function applyDocumentSlashItem(
   }
 }
 
+/** Under the line of the `/`, or over it, no higher than the room there. */
+export type DocumentSlashMenuPosition =
+  | { readonly top: number; readonly left: number }
+  | { readonly bottom: number; readonly left: number; readonly maxHeight: number };
+
 export interface DocumentSlashMenuProps {
   readonly items: readonly DocumentSlashItem[];
   readonly selectedIndex: number;
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: DocumentSlashItem) => void;
-  readonly position?: { readonly top: number; readonly left: number } | undefined;
+  readonly position?: DocumentSlashMenuPosition | undefined;
   /** Each item's description under its name (Task detail, decision 0166) instead of one footer for the pointed item. */
   readonly describeItems?: boolean | undefined;
 }
@@ -306,7 +311,7 @@ export function DocumentSlashMenu({
       role="menu"
       aria-label="Insert block"
       data-slot="document-slash-menu"
-      style={position ? { top: position.top, left: position.left } : undefined}
+      style={position}
       className={cn(
         overlayContentVariants(),
         "thin-scroll sigo-doc-slash-menu absolute z-20 box-border w-70 overflow-y-auto",

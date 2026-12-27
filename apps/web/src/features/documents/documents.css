@@ -106,7 +106,7 @@
   ul[data-type="taskList"]
   li
   > label
-  > input[type="checkbox"]:checked {
-  border: 1.5px solid var(--accent);
+  > input[type="checkbox"]:checked::before {
+  border-color: var(--accent);
   background: var(--accent);
 }

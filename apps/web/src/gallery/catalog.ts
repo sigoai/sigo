@@ -50,6 +50,8 @@ export const GALLERY_ENTRIES = [
   { id: "collapsible", title: "Collapsible" },
   { id: "command", title: "Command" },
   { id: "command-dialog", title: "CommandDialog" },
+  { id: "comment-body", title: "CommentBody" },
+  { id: "comment-composer", title: "CommentComposer" },
   { id: "context-menu", title: "ContextMenu", open: "contextmenu" },
   { id: "date-picker", title: "DatePicker" },
   { id: "date-picker-open", title: "DatePicker Open", open: "click" },

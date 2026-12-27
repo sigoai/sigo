@@ -90,7 +90,8 @@ function unescapeMentionLabel(raw: string): string {
   return raw.replace(/\\([\\[\]])/g, "$1");
 }
 
-function displayTextForMention(kind: CollabMentionKind, label: string): string {
+/** What a mention reads as where its target cannot be looked up. */
+export function mentionDisplayText(kind: CollabMentionKind, label: string): string {
   if (kind === "explainer") return PRIVATE_EXPLAINER_LABEL;
   const trimmed = label.trim();
   if (kind === "member") {
@@ -213,7 +214,7 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
       mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
         "data-type": "mention-chip",
       }),
-      displayTextForMention(kind, label),
+      mentionDisplayText(kind, label),
     ];
   },
 
@@ -270,7 +271,7 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
     const kind = normalizeCollabMentionKind(node.attrs?.["kind"]);
     const targetId = typeof node.attrs?.["targetId"] === "string" ? node.attrs["targetId"] : "";
     const label = typeof node.attrs?.["label"] === "string" ? node.attrs["label"] : "";
-    const display = escapeMentionLabel(displayTextForMention(kind, label));
+    const display = escapeMentionLabel(mentionDisplayText(kind, label));
     return `[${display}](${formatCollabMentionUrl(kind, cleanMentionTargetId(kind, targetId))})`;
   },
 
@@ -301,7 +302,7 @@ function collectInlineText(node: JSONContent): string {
   if (node.type === "mentionChip") {
     const kind = normalizeCollabMentionKind(node.attrs?.["kind"]);
     const label = typeof node.attrs?.["label"] === "string" ? node.attrs["label"] : "";
-    return displayTextForMention(kind, label);
+    return mentionDisplayText(kind, label);
   }
   if (!Array.isArray(node.content)) return "";
   return node.content.map(collectInlineText).join("");

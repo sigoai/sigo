@@ -364,6 +364,7 @@ export {
   extractMentionReferencesFromDoc,
   extractMentionReferencesFromYDoc,
   formatCollabMentionUrl,
+  mentionDisplayText,
   normalizeCollabMentionKind,
   parseCollabMentionUrl,
   type CollabMentionAttrs,

@@ -9,6 +9,7 @@
 @import "./ui/code/code-view.css";
 @import "./features/tasks/task-collab-editor.css";
 @import "./features/documents/documents.css";
+@import "./features/comments/comments.css";
 
 /* Tailwind reads every file under apps/web for class names. Tests must not add to the CSS that ships. */
 @source not "./**/*.test.{ts,tsx}";
