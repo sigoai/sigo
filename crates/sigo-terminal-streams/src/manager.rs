@@ -83,7 +83,10 @@ async fn may_be_open(socket: &Path) -> bool {
     !connected.is_err_and(|error| {
         matches!(
             error.kind(),
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            std::io::ErrorKind::NotFound
+                | std::io::ErrorKind::ConnectionRefused
+                // The path is too long for a socket, so nothing can listen there either.
+                | std::io::ErrorKind::InvalidInput
         )
     })
 }
