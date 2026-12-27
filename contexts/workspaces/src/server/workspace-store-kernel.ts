@@ -28,7 +28,7 @@ import {
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
-  type WorkspaceMutationHandler,
+  type WorkspaceMutationDeclaration,
   type WorkspaceQueryHandler,
   type WorkspaceRoomRecord,
   type WorkspaceRoomRegistry,
@@ -55,7 +55,9 @@ export {
   type WorkspaceHookContext,
   type WorkspaceLifecycleHooks,
   type WorkspaceMutationContext,
+  type WorkspaceMutationDeclaration,
   type WorkspaceMutationHandler,
+  type WorkspaceMutationMinimumRole,
   type WorkspaceQueryContext,
   type WorkspaceQueryHandler,
   type WorkspaceRoomRecord,
@@ -69,7 +71,7 @@ export { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "./workspace-store-kernel-migr
 export class WorkspaceStoreKernel {
   private readonly store: SqliteStore;
   private readonly modules: readonly WorkspaceContentModule[];
-  private readonly mutationHandlers: Map<string, WorkspaceMutationHandler>;
+  private readonly mutations: Map<string, WorkspaceMutationDeclaration>;
   private readonly queryHandlers: Map<string, WorkspaceQueryHandler>;
   private readonly bodyAdapters: Map<string, WorkspaceEntityBodyAdapter>;
   private readonly now: () => number;
@@ -110,16 +112,21 @@ export class WorkspaceStoreKernel {
     this.onBroadcastRosterUpdated = options.onBroadcastRosterUpdated;
     this.onPurgeStorage = options.onPurgeStorage;
 
-    this.mutationHandlers = new Map();
+    this.mutations = new Map();
     this.queryHandlers = new Map();
     this.bodyAdapters = new Map();
     for (const mod of this.modules) {
       if (mod.mutations) {
-        for (const [type, handler] of Object.entries(mod.mutations)) {
-          if (this.mutationHandlers.has(type)) {
+        for (const [type, mutation] of Object.entries(mod.mutations)) {
+          if (this.mutations.has(type)) {
             throw new Error(`Duplicate WorkspaceStore mutation handler: ${type}`);
           }
-          this.mutationHandlers.set(type, handler);
+          this.mutations.set(
+            type,
+            typeof mutation === "function"
+              ? { minimumRole: "member", handler: mutation }
+              : mutation,
+          );
         }
       }
       if (mod.queries) {
@@ -149,7 +156,7 @@ export class WorkspaceStoreKernel {
     this.runtime = {
       store: this.store,
       modules: this.modules,
-      mutationHandlers: this.mutationHandlers,
+      mutations: this.mutations,
       queryHandlers: this.queryHandlers,
       now: this.now,
       sync: this.sync,
