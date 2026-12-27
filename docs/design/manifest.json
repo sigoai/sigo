@@ -5297,11 +5297,37 @@
       "state": {
         "platform": "ios",
         "kind": "reconnect|connect|turnOn",
-        "state": "open|resolved|resolvedElsewhere|stale"
+        "state": "open"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "ios",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|resolvedElsewhere|stale"
+          },
+          "what": "The line stands on a card and does not open again",
+          "reason": "It is the line of every settled card of a Bot"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -5311,19 +5337,48 @@
         "state": "signingIn|notSignedIn"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
       "state": {
         "platform": "android",
         "kind": "reconnect|connect|turnOn",
-        "state": "open|resolved|resolvedElsewhere|stale"
+        "state": "open"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "android",
+        "kind": "reconnect|connect|turnOn",
+        "state": "resolved|resolvedElsewhere|stale"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/bot-decision-card/BotDecisionCard.tsx#BotDecisionCard"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "resolved|resolvedElsewhere|stale"
+          },
+          "what": "The line stands on a card and does not open again",
+          "reason": "It is the line of every settled card of a Bot"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -5333,8 +5388,11 @@
         "state": "signingIn|notSignedIn"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
+      },
+      "fixture": "mobile-gallery:ConnectorCard",
+      "status": "partial"
     },
     {
       "board": "BotDecisionCard",
@@ -6823,7 +6881,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -6835,7 +6894,8 @@
       "target": {
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSConnectors",

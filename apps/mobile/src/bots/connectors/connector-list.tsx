@@ -16,6 +16,7 @@ import { useAfter } from "../../ui/patterns/chat-thread/useAfter.ts";
 import {
   Group,
   Help,
+  HOW_TO_ADD,
   PageActions,
   ROW_LINE,
   RowButton,
@@ -46,9 +47,6 @@ export interface ConnectorListProps {
 }
 
 const NONE: ReadonlySet<string> = new Set();
-
-/** The phone adds no service (rule T16). */
-const HOW_TO_ADD = "To connect a new service, open Sigo on your computer or on the web.";
 
 export function ConnectorList({
   place,

@@ -4,7 +4,6 @@
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
 import { isModelNotReady } from "@sigo/bots/client";
 import {
-  botReplyText,
   isBotFirstMessageState,
   localTaskHome,
   type BotDecisionCardView,
@@ -12,8 +11,8 @@ import {
 import { unreadTasks, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import { useRef, useState } from "react";
+import { View } from "react-native";
 
 import {
   mergeDictatedDraft,
@@ -33,6 +32,7 @@ import { botHomeActions, botHomeTaskLinks } from "./bot-home-actions.ts";
 import type { LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { BotModelSection, useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { ConnectorsRow } from "./connectors/connectors-sheet.tsx";
+import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotHomeSheet } from "./use-bot-home-sheet.ts";
@@ -41,6 +41,7 @@ import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 import { useMicHold } from "./use-mic-hold.ts";
+import { useReplyAnnouncements } from "./use-reply-announcements.ts";
 
 export interface BotChatScreenProps {
   readonly service: URL;
@@ -123,16 +124,15 @@ export function BotChatScreen({
   const freshNotice = useFreshStartNotice(bot);
   const listed = bot ?? conv.listedBot;
   const name = listed?.name ?? botName;
+  const readOnly = !online || conv.readOnlySource === "snapshot";
+  const connectorCards = useConnectorCards({
+    ...target,
+    bot: { id: botId, name: name ?? "The Bot" },
+    computerName: environmentName,
+    live: !readOnly,
+  });
   const liveTurnId = state.activeTurn?.turnId;
-  useEffect(() => {
-    if (!active) return;
-    return liveConversation.store.subscribe((next, previous) => {
-      const reply = next.completedReply;
-      if (!reply || reply.id === previous.completedReply?.id) return;
-      const text = botReplyText(reply.parts);
-      if (text) AccessibilityInfo.announceForAccessibility(text);
-    });
-  }, [active, liveConversation]);
+  useReplyAnnouncements(active, liveConversation);
   // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
   useDiscoveryRefreshOnForeground(service, environmentId);
   const codingPlanSignIn = useCodingPlanSignIn(
@@ -261,7 +261,6 @@ export function BotChatScreen({
       },
       openChanges: handleOpenChangesFromHome,
     });
-  const readOnly = !online || conv.readOnlySource === "snapshot";
   const localOffline = !isQuotaExhausted && listed?.runtime === "local" && !online;
   const connecting = !isQuotaExhausted && online && readOnly && Boolean(bot);
   const queuedEvents = conv.queuedEvents ?? 0;
@@ -315,6 +314,7 @@ export function BotChatScreen({
               now,
               cardsById,
               startersDisabled,
+              connectorCards,
             }}
             actions={{
               onSelectStarter: (starter) => void handleSelectStarter(starter),
@@ -418,6 +418,7 @@ export function BotChatScreen({
           onClose: livePreview.close,
         }}
       />
+      {connectorCards.sheet}
       {changes && (
         <LocalTaskChangesPage
           target={conv.localTasks.target}

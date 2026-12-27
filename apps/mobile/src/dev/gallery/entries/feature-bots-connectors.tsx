@@ -1,4 +1,5 @@
 // Feature Gallery entries for the pages of `IOSConnectors`: words and data are those of the board.
+import type { ConnectorDecisionPayload } from "@sigo/bots/contract";
 import { CONNECTOR_CATALOG, type McpFrozenTool } from "@sigo/connectors/contract";
 import type {
   BotConnectionRow,
@@ -11,6 +12,10 @@ import type { ComponentProps, ReactNode } from "react";
 import { View } from "react-native";
 
 import { ConnectionPage } from "../../../bots/connectors/connection-page.tsx";
+import {
+  ConnectorCard,
+  type ConnectorCardState,
+} from "../../../bots/connectors/connector-card.tsx";
 import { ConnectorList } from "../../../bots/connectors/connector-list.tsx";
 import { ConnectorsNoticeBar } from "../../../bots/connectors/notice-bar.tsx";
 import { ReviewPage } from "../../../bots/connectors/review-page.tsx";
@@ -333,5 +338,62 @@ export const botConnectorsGalleryEntry: GalleryEntry = {
     ...browserStates,
     ...codeStates,
     ...tokenStates,
+  ],
+};
+
+const RECONNECT: ConnectorDecisionPayload = {
+  title: "Linear needs you to sign in again",
+  ask: "reconnect",
+  connectorId: "linear",
+  service: "Linear",
+  connectionId: "linear",
+  account: "Payments",
+};
+const CONNECT: ConnectorDecisionPayload = {
+  title: "Connect Notion for Iris?",
+  ask: "connect",
+  connectorId: "notion",
+  service: "Notion",
+  why: "to read the page you linked",
+};
+const TURN_ON: ConnectorDecisionPayload = {
+  ...CONNECT,
+  title: "Turn on Notion for Iris?",
+  ask: "turn_on",
+  connectionId: "notion",
+  account: "Payments wiki",
+};
+
+const card = (
+  label: string,
+  payload: ConnectorDecisionPayload,
+  cardState: ConnectorCardState = { kind: "open" },
+): GalleryState => ({
+  label,
+  render: () => (
+    <ConnectorCard
+      payload={payload}
+      place={IRIS}
+      timeLabel="2m"
+      state={cardState}
+      onStart={noop}
+      onReopen={noop}
+      onCancel={noop}
+      onNotNow={noop}
+    />
+  ),
+});
+
+export const connectorCardGalleryEntry: GalleryEntry = {
+  component: "ConnectorCard",
+  states: [
+    card("kind=reconnect state=open", RECONNECT),
+    card("kind=reconnect state=signingIn", RECONNECT, { kind: "signingIn", starting: false }),
+    card("kind=reconnect state=notSignedIn", RECONNECT, {
+      kind: "open",
+      problem: "Not signed in. Nothing was changed.",
+    }),
+    card("kind=connect state=open", CONNECT),
+    card("kind=turnOn state=open", TURN_ON),
   ],
 };

@@ -15,10 +15,10 @@ import {
   type McpFrozenManifest,
 } from "@sigo/connectors/headless";
 import { DOMAIN_CODES, isDaemonRpcError, type DaemonRpcClient } from "@sigo/daemon-protocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
-import { closeServicePage, SYSTEM_BROWSER } from "./sign-in-browser.ts";
+import { closeServicePage, signInRequestOf, SYSTEM_BROWSER } from "./sign-in-browser.ts";
 
 /** Which page the sheet shows. */
 export type ConnectorsStep =
@@ -33,13 +33,17 @@ export type ConnectorsStep =
       readonly problem?: string | undefined;
     }
   /** Signing in again: on the page of the service, with a code for it, or with a token. */
-  | { readonly name: "browser" | "code"; readonly row: BotConnectionRow }
+  | { readonly name: "browser"; readonly row: BotConnectionRow }
+  | { readonly name: "code"; readonly row: BotConnectionRow }
   | {
       readonly name: "token";
       readonly row: BotConnectionRow;
       readonly pending?: boolean;
       readonly problem?: string | undefined;
     };
+
+/** The one thing that a card of the conversation opened the sheet for. */
+export type ConnectorsStart = Extract<ConnectorsStep, { name: "code" | "token" | "review" }>;
 
 /** What has just happened. It lies over the end of the sheet for a moment. */
 export interface ConnectorsNotice {
@@ -85,13 +89,18 @@ export function useConnectorsFlow({
   rpc,
   bot,
   computerName,
+  start,
+  onStarted,
 }: {
   readonly api: BotConnectors;
   readonly rpc: DaemonRpcClient;
   readonly bot: { readonly id: string; readonly name: string };
   readonly computerName: string;
+  readonly start?: ConnectorsStart | undefined;
+  /** Runs when what the sheet was opened for is done. */
+  readonly onStarted?: (() => void) | undefined;
 }): ConnectorsFlow {
-  const [step, setStep] = useState<ConnectorsStep>(LIST);
+  const [step, setStep] = useState<ConnectorsStep>(start ?? LIST);
   /** The levels that rows show until the computer has confirmed the change. */
   const [held, setHeld] = useState<ReadonlyMap<string, ConnectionGrantLevel>>(new Map());
   const [changing, setChanging] = useState<ReadonlySet<string>>(new Set());
@@ -194,7 +203,9 @@ export function useConnectorsFlow({
   async function arrive(connection: ConnectionView, current: () => boolean, text: string) {
     await api.refresh();
     if (!current()) return;
-    if (connection.status === "active") {
+    if (connection.status === "active" && start) {
+      onStarted?.();
+    } else if (connection.status === "active") {
       go(LIST);
       say(text);
     } else {
@@ -218,21 +229,13 @@ export function useConnectorsFlow({
 
   function reconnect(row: BotConnectionRow) {
     setNotice(undefined);
-    const { id: reconnectConnectionId, serverUrl } = row.connection;
-    const botId = bot.id;
-    if (!row.entry) {
-      if (serverUrl === undefined) return;
-      go({ name: "browser", row });
-      browser.start({ botId, serverUrl });
-      return;
-    }
-    const [method] = row.entry.signIn;
-    if (method !== "oauth") {
-      go({ name: method === "device_code" ? "code" : "token", row });
+    const request = signInRequestOf(row, bot.id);
+    if (!request) {
+      go({ name: row.entry?.signIn[0] === "device_code" ? "code" : "token", row });
       return;
     }
     go({ name: "browser", row });
-    browser.start({ botId, connectorId: row.entry.id, reconnectConnectionId });
+    browser.start(request);
   }
 
   async function connectToken(row: BotConnectionRow, token: string) {
@@ -286,6 +289,12 @@ export function useConnectorsFlow({
         problem,
       });
   }
+
+  // The card knows the connection, and only its server knows the tools.
+  const readStart = useEffectEvent(() => {
+    if (start?.name === "review") void read(start.connection);
+  });
+  useEffect(() => readStart(), []);
 
   async function allowTools() {
     if (step.name !== "review") return;

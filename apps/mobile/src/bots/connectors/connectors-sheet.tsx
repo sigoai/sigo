@@ -13,14 +13,14 @@ import { Pressable, Text, View } from "react-native";
 import { useNetworkReconnect } from "../../app-signals.ts";
 import { relayConnectionFor } from "../../environment/relay.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
-import { Icon, Sheet, SheetFooter, useSheet } from "../../ui/index.ts";
+import { Icon, Sheet, SheetFooter, useSheet, type SheetController } from "../../ui/index.ts";
 import { ConnectionPage } from "./connection-page.tsx";
 import { ConnectorList, type ConnectorsUnreachable } from "./connector-list.tsx";
 import { ConnectorsNoticeBar } from "./notice-bar.tsx";
 import { ReviewPage } from "./review-page.tsx";
 import type { ConnectorsPlace } from "./sheet-parts.tsx";
 import { BrowserPage, CodePage, TokenPage } from "./sign-in-pages.tsx";
-import { useConnectorsFlow } from "./use-connectors-flow.ts";
+import { useConnectorsFlow, type ConnectorsStart } from "./use-connectors-flow.ts";
 
 export interface ConnectorsTarget {
   readonly service: URL;
@@ -59,17 +59,34 @@ export function ConnectorsRow(target: ConnectorsTarget) {
         {on !== undefined && <Text className="text-body text-fg-muted">{on}</Text>}
         <Icon accessible={false} name="chevron-forward" size={14} color={colors.fgSubtle} />
       </Pressable>
-      <Sheet controller={sheet} testID="connectors-sheet">
-        <ConnectorsSheetContent
-          api={api}
-          relay={relay}
-          bot={target.bot}
-          computerName={target.computerName}
-          unreachable={unreachable}
-          onClose={() => sheet.cancel()}
-        />
-      </Sheet>
+      <ConnectorsSheet
+        controller={sheet}
+        api={api}
+        relay={relay}
+        bot={target.bot}
+        computerName={target.computerName}
+        unreachable={unreachable}
+      />
     </>
+  );
+}
+
+interface ConnectorsSheetProps {
+  readonly controller: SheetController<void>;
+  readonly api: BotConnectors;
+  readonly relay: ReturnType<typeof relayConnectionFor>;
+  readonly bot: ConnectorsTarget["bot"];
+  readonly computerName: string;
+  readonly unreachable?: ConnectorsUnreachable | undefined;
+  /** Opens for one thing, and closes by itself after it. */
+  readonly start?: ConnectorsStart | undefined;
+}
+
+export function ConnectorsSheet({ controller, ...content }: ConnectorsSheetProps) {
+  return (
+    <Sheet controller={controller} testID="connectors-sheet">
+      <ConnectorsSheetContent {...content} onClose={() => controller.cancel()} />
+    </Sheet>
   );
 }
 
@@ -79,16 +96,17 @@ function ConnectorsSheetContent({
   bot,
   computerName,
   unreachable,
+  start,
   onClose,
-}: {
-  readonly api: BotConnectors;
-  readonly relay: ReturnType<typeof relayConnectionFor>;
-  readonly bot: ConnectorsTarget["bot"];
-  readonly computerName: string;
-  readonly unreachable: ConnectorsUnreachable | undefined;
-  readonly onClose: () => void;
-}) {
-  const flow = useConnectorsFlow({ api, rpc: relay.rpc, bot, computerName });
+}: Omit<ConnectorsSheetProps, "controller"> & { readonly onClose: () => void }) {
+  const flow = useConnectorsFlow({
+    api,
+    rpc: relay.rpc,
+    bot,
+    computerName,
+    start,
+    onStarted: onClose,
+  });
   const place = { botName: bot.name, computerName };
   return (
     <View className="bg-surface-canvas">

@@ -6,6 +6,9 @@ import { useMobilePlatform } from "../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon, SheetScrollView } from "../../ui/index.ts";
 
+/** The phone adds no service (rule T16). */
+export const HOW_TO_ADD = "To connect a new service, open Sigo on your computer or on the web.";
+
 /** Who uses the connections, and the computer that keeps them. */
 export interface ConnectorsPlace {
   readonly botName: string;

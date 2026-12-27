@@ -1,7 +1,12 @@
 // The browser window of the system over the app (rule T16): it has the sign-ins of the browser and closes by itself.
 import { MOBILE_SCHEME } from "@sigo/accounts/contract";
 import { parseOAuthCallbackFragment } from "@sigo/connectors/client";
-import type { BrowserSignInRequest, SignInAnswer, SignInBrowser } from "@sigo/connectors/headless";
+import type {
+  BotConnectionRow,
+  BrowserSignInRequest,
+  SignInAnswer,
+  SignInBrowser,
+} from "@sigo/connectors/headless";
 import { dismissAuthSession, openAuthSessionAsync } from "expo-web-browser";
 import { Linking, Platform } from "react-native";
 
@@ -32,6 +37,19 @@ export async function openServicePage(url: string): Promise<void> {
 /** Closes the page once nothing is left to do there. Android has no way to; Sigo comes to the front. */
 export function closeServicePage(): void {
   if (Platform.OS === "ios") dismissAuthSession();
+}
+
+/** What the page of a service is asked for. Undefined where the first way in is a code or a token. */
+export function signInRequestOf(
+  { entry, connection }: BotConnectionRow,
+  botId: string,
+): BrowserSignInRequest | undefined {
+  if (entry)
+    return entry.signIn[0] === "oauth"
+      ? { botId, connectorId: entry.id, reconnectConnectionId: connection.id }
+      : undefined;
+  const { serverUrl } = connection;
+  return serverUrl === undefined ? undefined : { botId, serverUrl };
 }
 
 export const SYSTEM_BROWSER: SignInBrowser<BrowserSignInRequest> = {
