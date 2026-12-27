@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { TaskActivityView } from "../../features/tasks/task-activity-view.tsx";
+import type { TaskCommentActionsFor } from "../../features/tasks/use-task-comment-actions.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
@@ -100,6 +101,7 @@ function talk(unsentIds: readonly string[] = []): TaskDiscussionThread[] {
   ];
 }
 const TALK = talk();
+const ACTIONS: TaskCommentActionsFor = () => [[{ label: "Copy text", onSelect: noop }]];
 const WAITING = talk([`${ME}-${12 * MINUTE}`]);
 
 function Activity({
@@ -116,7 +118,14 @@ function Activity({
         history={{ events: [CREATED], retry: noop }}
         threads={threads}
         statuses={DEFAULT_TASK_STATUSES}
-        reader={{ accountId: ME, roster: ROSTER, isOffline: offline, canPost: true, now: NOW }}
+        reader={{
+          accountId: ME,
+          roster: ROSTER,
+          isOffline: offline,
+          canPost: true,
+          now: NOW,
+          actionsFor: ACTIONS,
+        }}
         loading={false}
         onPost={noop}
       />

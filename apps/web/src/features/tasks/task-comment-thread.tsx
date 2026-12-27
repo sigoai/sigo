@@ -4,6 +4,7 @@ import { useState } from "react";
 import { commentAuthor, type TaskActivityRoster } from "./task-activity-people.tsx";
 import { TaskCommentField } from "./task-comment-field.tsx";
 import { TaskCommentArticle } from "./task-comment.tsx";
+import type { TaskCommentActionsFor } from "./use-task-comment-actions.ts";
 
 const REPLY_LABEL = "Leave a reply\u2026";
 
@@ -14,6 +15,7 @@ export interface TaskCommentReader {
   readonly isOffline: boolean;
   readonly canPost: boolean;
   readonly now: number;
+  readonly actionsFor: TaskCommentActionsFor;
 }
 
 /** A first comment, its replies one step in, and the place for the next one. */
@@ -37,6 +39,7 @@ export function TaskCommentThread({
           isReply={comment.id !== thread.id}
           waits={reader.isOffline && thread.unsentIds.includes(comment.id)}
           now={reader.now}
+          actions={reader.actionsFor(comment, thread)}
         />
       ))}
       {replying ? (
