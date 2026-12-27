@@ -6,10 +6,12 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
+import { getProtoInbox } from "../../contexts/terminals/src/client/proto-inbox.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 import { sidebarOf } from "./web-shell-page.ts";
 
 // The account Inbox in the browser workbench (SIGO-1281): three computers with real isolated cores behind the local
@@ -85,6 +87,21 @@ test.afterAll(async () => {
   );
   cores = [];
   rmSync(root, { recursive: true, force: true });
+});
+
+/** What the core and the Host daemon knew when a test failed: a card shows only what both could read. */
+test.afterEach(async () => {
+  const { status, expectedStatus } = test.info();
+  if (status === expectedStatus) return;
+  const screen = await coreRpc(cores[1]!.socketPath, "terminal.read", {
+    terminal: addresses.get("delta"),
+    lines: 0,
+  });
+  const local = await connectProtoLocalDaemon(join(root, "attic", "state"));
+  const inbox = await getProtoInbox(local.rpc, AbortSignal.timeout(10_000));
+  local.close();
+  console.log(`delta's screen: ${JSON.stringify(screen.result ?? screen.error)}`);
+  console.log(`attic's Inbox: ${JSON.stringify(inbox.entries)}`);
 });
 
 const tell = (agent: string, command: string) =>
