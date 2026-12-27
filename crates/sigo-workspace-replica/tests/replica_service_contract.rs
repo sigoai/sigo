@@ -124,10 +124,7 @@ struct FakeCredentialPort {
 }
 
 impl ReplicaCredentialPort for FakeCredentialPort {
-    fn read<'a>(
-        &'a self,
-        service: &'a str,
-    ) -> sigo_types::BoxFuture<'a, Option<StoredReplicaCredential>> {
+    fn read<'a>(&'a self, service: &'a str) -> BoxFuture<'a, Option<StoredReplicaCredential>> {
         Box::pin(async move {
             self.reads.fetch_add(1, Ordering::SeqCst);
             (service == SERVICE).then(|| StoredReplicaCredential {
@@ -142,7 +139,7 @@ impl ReplicaCredentialPort for FakeCredentialPort {
 struct FakeAccountLinkPort;
 
 impl ActiveAccountLinkPort for FakeAccountLinkPort {
-    fn active_account_link(&self) -> sigo_types::BoxFuture<'_, Option<ActiveAccountLink>> {
+    fn active_account_link(&self) -> BoxFuture<'_, Option<ActiveAccountLink>> {
         Box::pin(async {
             Some(ActiveAccountLink {
                 service: SERVICE.to_owned(),
