@@ -26,6 +26,7 @@ export function TaskCommentField({
   readonly submitLabel: "Comment" | "Reply";
   /** False while this version of Sigo cannot sync: the text stays in the field. */
   readonly canPost: boolean;
+  /** Sends the text and empties the field. */
   readonly onPost: (markdown: string) => void;
   readonly autoFocus?: boolean | undefined;
   /** The focus went elsewhere and there is nothing to keep. */
@@ -49,9 +50,7 @@ export function TaskCommentField({
         value={text}
         onValueChange={(markdown) => drafts.write(target, taskId, markdown)}
         onSubmit={(markdown) => {
-          if (!canPost) return;
-          onPost(markdown);
-          drafts.write(target, taskId, "");
+          if (canPost) onPost(markdown);
         }}
         problem={
           text && !canPost

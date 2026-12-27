@@ -1,10 +1,9 @@
-import { postTaskCommentOptimistically } from "@sigo/tasks/client";
 import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { useTaskDiscussion } from "@sigo/tasks/headless";
 import { useRef } from "react";
 
 import { NewCommentsButton } from "./new-comments-button.tsx";
-import { COMMENT_NOT_SAVED_PROBLEM, isCommentLost } from "./refused-task-comments.ts";
+import { sendTaskComment } from "./send-task-comment.ts";
 import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityView } from "./task-activity-view.tsx";
 import { FloatOverTaskPage } from "./task-page-scroll.tsx";
@@ -70,24 +69,10 @@ export function TaskActivityTimeline({
 
   function post(body: string, threadId?: string) {
     if (currentAccountId === null) return;
-    const { id, confirmed } = postTaskCommentOptimistically(session, {
-      taskId: task.id,
-      threadId,
-      body,
-      authorId: currentAccountId,
-      authorName: roster.get(currentAccountId) ?? null,
-    });
-    void confirmed.catch((error: unknown) => {
-      // `useRefusedTaskComments` handles a refusal. Here the device could not even keep the comment.
-      if (!isCommentLost(error)) return;
-      commentDrafts.giveBack({
-        mutationId: id,
-        target: threadId === undefined ? `task:${task.id}` : `thread:${threadId}`,
-        taskId: task.id,
-        text: body,
-        problem: COMMENT_NOT_SAVED_PROBLEM,
-      });
-    });
+    const author = { id: currentAccountId, name: roster.get(currentAccountId) ?? null };
+    const target =
+      threadId === undefined ? (`task:${task.id}` as const) : (`thread:${threadId}` as const);
+    sendTaskComment(session, commentDrafts, author, commentDrafts.send(target, task.id, body));
   }
 
   return (

@@ -284,7 +284,9 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       if (options.outbox) {
         runtime.applyOptimisticOps(input.mutationId, input.optimistic ?? []);
         try {
-          const ack = await options.outbox.enqueue(input, (wire) => runtime.sendOverSocket(wire));
+          const queued = options.outbox.enqueue(input, (wire) => runtime.sendOverSocket(wire));
+          input.onQueued?.();
+          const ack = await queued;
           const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
           runtime.applyMutationAck(input.mutationId, changes);
           for (const change of changes) {

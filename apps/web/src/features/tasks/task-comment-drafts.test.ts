@@ -24,11 +24,12 @@ it("keeps a text for the Task, for each thread and for each edit", () => {
   drafts.write("comment:a", "pay-41", "A better wording");
   drafts.write("thread:a", "pay-41", "To thread a, longer");
 
+  const id = expect.any(String) as string;
   expect(drafts.getState()).toEqual({
-    "task:pay-41": { taskId: "pay-41", text: "On the Task" },
-    "thread:a": { taskId: "pay-41", text: "To thread a, longer" },
-    "thread:b": { taskId: "pay-41", text: "To thread b" },
-    "comment:a": { taskId: "pay-41", text: "A better wording" },
+    "task:pay-41": { id, taskId: "pay-41", text: "On the Task" },
+    "thread:a": { id, taskId: "pay-41", text: "To thread a, longer" },
+    "thread:b": { id, taskId: "pay-41", text: "To thread b" },
+    "comment:a": { id, taskId: "pay-41", text: "A better wording" },
   });
 });
 
@@ -111,7 +112,11 @@ it("forgets why a text came back once it is posted or emptied", () => {
   drafts.giveBack(returned("m-1", "Refused"));
   drafts.write("task:pay-41", "pay-41", "");
   drafts.write("task:pay-41", "pay-41", "New");
-  expect(drafts.getState()["task:pay-41"]).toEqual({ taskId: "pay-41", text: "New" });
+  expect(drafts.getState()["task:pay-41"]).toEqual({
+    id: expect.any(String) as string,
+    taskId: "pay-41",
+    text: "New",
+  });
 });
 
 it("does not claim to have kept a text that only this page has", () => {
@@ -121,4 +126,33 @@ it("does not claim to have kept a text that only this page has", () => {
   const drafts = taskCommentDrafts(scope);
   expect(drafts.giveBack(returned("m-1", "Refused"))).toBe(false);
   expect(textOf(drafts)).toBe("Refused");
+});
+
+it("keeps a text that left its field until the outbox has it, also after a restart", async () => {
+  const drafts = taskCommentDrafts(scope);
+  drafts.write("task:pay-41", "pay-41", "Posted ");
+  const name = drafts.getState()["task:pay-41"]?.id;
+  const comment = drafts.send("task:pay-41", "pay-41", "Posted");
+  // The draft knew before what the comment is called, so that a late copy of it can be told.
+  expect(comment).toEqual({ id: name, target: "task:pay-41", taskId: "pay-41", text: "Posted" });
+  expect(textOf(drafts)).toBeUndefined();
+  drafts.write("task:pay-41", "pay-41", "Next");
+  expect(drafts.getState()["task:pay-41"]?.id).not.toBe(name);
+
+  const reopened = (await afterRestart())(scope);
+  expect(reopened.sending()).toEqual([comment]);
+  expect(textOf(reopened)).toBe("Next");
+  reopened.write("task:pay-41", "pay-41", "");
+  expect(reopened.sending()).toEqual([comment]);
+  reopened.sent(comment.id);
+  expect(reopened.sending()).toEqual([]);
+  expect(localStorage.length).toBe(0);
+});
+
+it("has a text in one place when it comes back before the outbox had it", () => {
+  const drafts = taskCommentDrafts(scope);
+  const { id } = drafts.send("task:pay-41", "pay-41", "Refused");
+  drafts.giveBack(returned(id, "Refused"));
+  expect(textOf(drafts)).toBe("Refused");
+  expect(drafts.sending()).toEqual([]);
 });

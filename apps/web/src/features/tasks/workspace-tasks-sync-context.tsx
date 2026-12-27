@@ -13,6 +13,7 @@ import {
   setActiveWorkspaceTasksBridge,
 } from "./active-workspace-tasks-bridge.ts";
 import { useRefusedTaskComments } from "./refused-task-comments.ts";
+import { useUnfinishedTaskComments } from "./send-task-comment.ts";
 import { taskCommentDrafts } from "./task-comment-drafts.ts";
 import { addPendingNewTaskCollabId, removePendingNewTaskCollabId } from "./task-draft-storage.ts";
 import {
@@ -264,6 +265,7 @@ function ActiveWorkspaceTasksSyncProvider({
     accountId: currentAccountId ?? "",
   });
   useRefusedTaskComments(session, commentDrafts, showToast);
+  useUnfinishedTaskComments(session, commentDrafts, currentAccountId);
   const outdatedChangeRecovery = useOutdatedChangeRecovery(session);
   const descriptionConversion = useTaskDescriptionConversions(
     workspaceId && service && session && currentAccountId && canMutate

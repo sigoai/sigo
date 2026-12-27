@@ -184,9 +184,12 @@ function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
     subscribe: store.subscribe,
     write(target, taskId, text) {
       const { [target]: _before, ...others } = store.getState();
-      store.setState(text ? { ...others, [target]: { taskId, text } } : others, true);
+      store.setState(text ? { ...others, [target]: { id: target, taskId, text } } : others, true);
     },
     discard: noop,
+    send: (target, taskId, text) => ({ id: target, target, taskId, text }),
+    sent: noop,
+    sending: () => [],
     giveBack: () => false,
   };
 }
@@ -194,6 +197,7 @@ function draftsOf(initial: TaskCommentDrafts): TaskCommentDraftStore {
 const NOTHING_WRITTEN: TaskCommentDrafts = {};
 const REFUSED: TaskCommentDrafts = {
   [`task:${TASK.id}`]: {
+    id: "refused",
     taskId: TASK.id,
     text: "I will test it on an iPad this afternoon.",
     returned: {

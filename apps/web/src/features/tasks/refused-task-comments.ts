@@ -1,4 +1,3 @@
-import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import {
   parseDeletedTaskCommentConflict,
   parseDeletedTaskConflict,
@@ -69,11 +68,6 @@ function problemOf(rejection: WorkspaceMutationRejection, target: string): strin
   const reason = why();
   if (!reason) return isEdit ? EDIT_NOT_SAVED_PROBLEM : COMMENT_NOT_SAVED_PROBLEM;
   return `${isEdit ? "Not saved" : "Not posted"}. ${reason} ${STILL_HERE}`;
-}
-
-/** Whether the device could not even keep a change, so that no refusal will ever bring it back. */
-export function isCommentLost(error: unknown): boolean {
-  return error instanceof SyncMutationNotQueuedError || error instanceof SyncUpgradeRequiredError;
 }
 
 /** The text of a refused change and the field it came from, or null for every other change. */

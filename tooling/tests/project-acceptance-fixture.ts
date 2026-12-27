@@ -90,6 +90,15 @@ export async function startProjectAcceptance(
       else url.searchParams.delete("project");
       return url.href;
     };
+    async function signIn(context: BrowserContext, sessionToken: string) {
+      const page = await context.newPage();
+      await environment.signIn(page);
+      await signInAs(page, server, sessionToken);
+      const base = new URL(environment.href);
+      base.searchParams.set("service", server.origin.origin);
+      await page.goto(workspaceUrl(base.href));
+      return page;
+    }
     async function openWeb(sessionToken: string) {
       const context = await browser.newContext({
         viewport: projectViewport,
@@ -98,13 +107,7 @@ export async function startProjectAcceptance(
         deviceScaleFactor: process.env.SIGO_DESIGN_SHOTS ? 2 : 1,
       });
       contexts.push(context);
-      const page = await context.newPage();
-      await environment.signIn(page);
-      await signInAs(page, server, sessionToken);
-      const base = new URL(environment.href);
-      base.searchParams.set("service", server.origin.origin);
-      await page.goto(workspaceUrl(base.href));
-      return page;
+      return signIn(context, sessionToken);
     }
 
     async function openMember(): Promise<Page> {
@@ -117,6 +120,8 @@ export async function startProjectAcceptance(
       member,
       openMember,
       openOwner: () => openWeb(owner.sessionToken),
+      /** Opens the app as the Owner in a browser that the caller started. */
+      signInOwner: (context: BrowserContext) => signIn(context, owner.sessionToken),
       async openGuest() {
         const guest = await createTestAccount(db, { name: "Guest observer" });
         await addWorkspaceMember(db, workspace.id, guest, { role: "guest", invitedBy: owner });

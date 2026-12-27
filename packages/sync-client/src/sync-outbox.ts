@@ -64,6 +64,8 @@ export { syncPatchConditionSchema, type SyncPatchCondition };
 export interface SyncClientMutateInput extends SyncMutateInput {
   readonly resume?: boolean | undefined;
   readonly optimistic?: readonly SyncOptimisticOp[] | undefined;
+  /** Called once the outbox has the change on this device, so that a stop of the app cannot lose it. */
+  readonly onQueued?: (() => void) | undefined;
 }
 
 export const syncMutationRejectionSchema: z.ZodObject<{

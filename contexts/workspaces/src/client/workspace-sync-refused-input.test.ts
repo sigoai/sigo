@@ -98,6 +98,27 @@ it("does not discard a change that still waits to be sent", async () => {
   session.close();
 });
 
+it("says when a change is on this device, also when it was there before", async () => {
+  const { harness, open } = await start();
+  const session = open();
+  await session.ready;
+  harness.setOnline(false);
+  await expect.poll(() => session.getStatus()).toBe("disconnected");
+  const change = { mutationId: "m-1", type: "items.create", payload: { id: "a", title: "A" } };
+  const onQueued = vi.fn();
+  void session.mutate({ ...change, onQueued }).catch(() => undefined);
+  expect(onQueued).not.toHaveBeenCalled();
+  await expect.poll(() => onQueued.mock.calls.length).toBe(1);
+  session.close();
+
+  const reopened = open();
+  const again = vi.fn();
+  void reopened.mutate({ ...change, resume: true, onQueued: again }).catch(() => undefined);
+  await expect.poll(() => again.mock.calls.length).toBe(1);
+  expect(reopened.getPendingCount()).toBe(1);
+  reopened.close();
+});
+
 it("says when a change never reached the outbox", async () => {
   const { open } = await start();
   const session = open();

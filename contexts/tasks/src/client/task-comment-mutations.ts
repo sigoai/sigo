@@ -21,6 +21,11 @@ export interface PostTaskCommentOptimisticallyInput {
   readonly authorId: string;
   /** Null when it is not known on this device yet. The Service writes the real one. */
   readonly authorName: string | null;
+  /** Names the comment and its change. The same name again, after a restart, does not post twice. */
+  readonly id?: string | undefined;
+  /** Another start of the app may have queued it already. */
+  readonly resume?: boolean | undefined;
+  readonly onQueued?: (() => void) | undefined;
 }
 
 /** Shows a comment at once and sends it when the Service can be reached. */
@@ -28,9 +33,9 @@ export function postTaskCommentOptimistically(
   session: WorkspaceSyncSession,
   input: PostTaskCommentOptimisticallyInput,
 ): { readonly id: string; readonly confirmed: Promise<TaskComment> } {
-  const { taskId, body, authorId, authorName } = input;
+  const { taskId, body, authorId, authorName, resume, onQueued } = input;
   const now = Date.now();
-  const id = uuidv7(now);
+  const id = input.id ?? uuidv7(now);
   const threadId = input.threadId ?? id;
   // The last word stands last, also when the clock of this device runs behind the Service's.
   const latest = createTaskDiscussion(session, taskId)
@@ -54,7 +59,9 @@ export function postTaskCommentOptimistically(
 
   const confirmed = session
     .mutate({
-      mutationId: uuidv7(now),
+      mutationId: id,
+      resume,
+      onQueued,
       type: POST_TASK_COMMENT_MUTATION,
       payload,
       optimistic: [

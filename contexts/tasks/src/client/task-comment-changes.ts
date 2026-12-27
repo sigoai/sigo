@@ -23,14 +23,25 @@ export interface TaskCommentChange {
   readonly confirmed: Promise<unknown>;
 }
 
+/** How an edit is named and queued, so that it can be made again after a restart. */
+export interface TaskCommentEditOptions {
+  readonly mutationId?: string | undefined;
+  /** Another start of the app may have queued it already. */
+  readonly resume?: boolean | undefined;
+  readonly onQueued?: (() => void) | undefined;
+}
+
 function change(
   session: WorkspaceSyncSession,
   type: string,
   payload: EditTaskCommentInput | TaskCommentIdInput,
   optimistic: readonly WorkspaceOptimisticOp[],
+  { mutationId = uuidv7(), ...queueing }: TaskCommentEditOptions = {},
 ): TaskCommentChange {
-  const mutationId = uuidv7();
-  return { mutationId, confirmed: session.mutate({ mutationId, type, payload, optimistic }) };
+  return {
+    mutationId,
+    confirmed: session.mutate({ mutationId, type, payload, optimistic, ...queueing }),
+  };
 }
 
 const drop = (collection: string, id: string): WorkspaceOptimisticOp => ({
@@ -43,11 +54,16 @@ const drop = (collection: string, id: string): WorkspaceOptimisticOp => ({
 export function editTaskCommentOptimistically(
   session: WorkspaceSyncSession,
   { id, body }: EditTaskCommentInput,
+  options?: TaskCommentEditOptions,
 ): TaskCommentChange {
   const patch = { body, editedAt: Date.now() };
-  return change(session, EDIT_TASK_COMMENT_MUTATION, { id, body }, [
-    { collection: TASK_COMMENTS_COLLECTION, op: "patch", id, patch },
-  ]);
+  return change(
+    session,
+    EDIT_TASK_COMMENT_MUTATION,
+    { id, body },
+    [{ collection: TASK_COMMENTS_COLLECTION, op: "patch", id, patch }],
+    options,
+  );
 }
 
 /** Takes a comment away at once, and its thread with it when nothing else is said there. */

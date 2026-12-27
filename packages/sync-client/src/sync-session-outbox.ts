@@ -43,6 +43,7 @@ export async function enqueuePersistentMutation(
         throw new SyncMutationRejectedError(existing);
       }
       if (existing || runtime.mutationWaiters.get(input.mutationId) !== waiter) {
+        if (existing) input.onQueued?.();
         if (runtime.leader) void runtime.drainOutbox();
         return completion;
       }
@@ -50,6 +51,7 @@ export async function enqueuePersistentMutation(
     const inserted = await outboxStore.enqueue(input).catch((error: unknown) => {
       throw new SyncMutationNotQueuedError(error);
     });
+    input.onQueued?.();
     if (!inserted || runtime.mutationWaiters.get(input.mutationId) !== waiter) {
       if (runtime.leader) void runtime.drainOutbox();
       return completion;

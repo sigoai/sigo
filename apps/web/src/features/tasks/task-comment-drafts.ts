@@ -1,12 +1,14 @@
 import { createPersistedStore, type PersistedStore, type SyncKeyValueStorage } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
+import { uuidv7 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 // Comments that are being written on this device (decision 0215, ADR-0112). One value holds all drafts of one person in
 // one Workspace, so a new comment, every reply and every edit keep their own text, a deleted Task finds what belonged to
-// it, and leaving the Workspace removes one key. Other tabs and windows follow.
+// it, and leaving the Workspace removes one key. Other tabs and windows follow. A text that was just sent is in the same
+// value until the outbox has it, so there is no moment in which the device has neither.
 
 const TASK_COMMENT_DRAFTS_PREFIX = "sigo:task-comment-drafts:v1:";
 
@@ -14,6 +16,8 @@ const TASK_COMMENT_DRAFTS_PREFIX = "sigo:task-comment-drafts:v1:";
 export type TaskCommentDraftTarget = `${"task" | "thread" | "comment"}:${string}`;
 
 const draftSchema = z.object({
+  /** Names the change that the text becomes, and the comment when it is a new one. */
+  id: z.string().min(1),
   /** Null while nobody on this device knows the Task of a thread. */
   taskId: z.string().min(1).nullable(),
   text: z.string().min(1),
@@ -31,10 +35,23 @@ const draftSchema = z.object({
 });
 export type TaskCommentDraft = z.infer<typeof draftSchema>;
 
-const draftsSchema = z.record(z.string(), draftSchema);
+const sendingSchema = z.object({
+  id: z.string().min(1),
+  target: z.templateLiteral([z.enum(["task", "thread", "comment"]), ":", z.string()]),
+  taskId: z.string().min(1),
+  text: z.string().min(1),
+});
+/** A text that has left its field and is not known to be in the outbox yet. */
+export type SendingTaskComment = Readonly<z.infer<typeof sendingSchema>>;
+
+const storedSchema = z.object({
+  drafts: z.record(z.string(), draftSchema),
+  sending: z.array(sendingSchema),
+});
+type StoredTaskComments = z.infer<typeof storedSchema>;
 export type TaskCommentDrafts = Readonly<Record<string, TaskCommentDraft>>;
 
-const NO_DRAFTS: TaskCommentDrafts = {};
+const NOTHING: StoredTaskComments = { drafts: {}, sending: [] };
 
 export interface ReturnedTaskComment {
   readonly mutationId: string;
@@ -58,6 +75,12 @@ export interface TaskCommentDraftStore extends Pick<
   write(target: TaskCommentDraftTarget, taskId: string, text: string): void;
   /** Lets go of a draft, whatever field it had. */
   discard(target: string): void;
+  /** Empties a field in the same write that keeps its text until `sent`. */
+  send(target: TaskCommentDraftTarget, taskId: string, text: string): SendingTaskComment;
+  /** The outbox has the text now. */
+  sent(id: string): void;
+  /** What an earlier start of Sigo did not see reach the outbox, in the order it was written. */
+  sending(): readonly SendingTaskComment[];
   /**
    * Puts a text that was not posted back in its field, before what was typed since and after what came
    * back earlier. True once this device keeps it, so the caller may let go of its own copy.
@@ -77,21 +100,21 @@ const draftStorage: SyncKeyValueStorage = {
   },
 };
 
-const stores = new Map<string, PersistedStore<TaskCommentDrafts>>();
+const stores = new Map<string, PersistedStore<StoredTaskComments>>();
 
 function persistedDrafts(scope: TaskCommentDraftScope): {
   readonly name: string;
-  readonly store: PersistedStore<TaskCommentDrafts>;
+  readonly store: PersistedStore<StoredTaskComments>;
 } {
   // Inline template so the storage inventory can read the documented `sigo:task-comment-drafts:v1:*` prefix.
   const name = `sigo:task-comment-drafts:v1:${encodeURIComponent(scope.serviceOrigin)}:${encodeURIComponent(scope.workspaceId)}:${encodeURIComponent(scope.accountId)}`;
   const existing = stores.get(name);
   if (existing) return { name, store: existing };
-  const store = createPersistedStore<TaskCommentDrafts>({
+  const store = createPersistedStore<StoredTaskComments>({
     key: { name, medium: "localStorage", retention: "service" },
-    schema: draftsSchema,
+    schema: storedSchema,
     storage: draftStorage,
-    defaultValue: NO_DRAFTS,
+    defaultValue: NOTHING,
   });
   stores.set(name, store);
   return { name, store };
@@ -101,8 +124,8 @@ function persistedDrafts(scope: TaskCommentDraftScope): {
 function isStored(name: string, target: TaskCommentDraftTarget, mutationId: string): boolean {
   try {
     const raw = localStorage.getItem(name);
-    const stored = raw ? draftsSchema.safeParse(JSON.parse(raw)) : undefined;
-    return stored?.data?.[target]?.returned?.mutationIds.includes(mutationId) ?? false;
+    const stored = raw ? storedSchema.safeParse(JSON.parse(raw)) : undefined;
+    return stored?.data?.drafts[target]?.returned?.mutationIds.includes(mutationId) ?? false;
   } catch {
     // Storage is blocked.
     return false;
@@ -117,6 +140,7 @@ function withReturned(
   const typed = before?.text.slice(earlier.length).replace(/^\n+/, "") ?? "";
   const returned = earlier ? `${earlier}\n\n${text}` : text;
   return {
+    id: before?.id ?? uuidv7(),
     taskId: before?.taskId ?? taskId,
     text: typed ? `${returned}\n\n${typed}` : returned,
     returned: {
@@ -132,38 +156,64 @@ function withTyped(
   taskId: string,
   text: string,
 ): TaskCommentDraft {
-  if (!before?.returned) return { taskId, text };
+  const id = before?.id ?? uuidv7();
+  if (!before?.returned) return { id, taskId, text };
   const { returned } = before;
   const intact = text.startsWith(before.text.slice(0, returned.length));
-  return { taskId, text, returned: { ...returned, length: intact ? returned.length : 0 } };
+  return { id, taskId, text, returned: { ...returned, length: intact ? returned.length : 0 } };
+}
+
+function without(sending: readonly SendingTaskComment[], id: string): SendingTaskComment[] {
+  return sending.filter((comment) => comment.id !== id);
 }
 
 /** The drafts of one person in one Workspace. The same scope always gives the same drafts. */
 export function taskCommentDrafts(scope: TaskCommentDraftScope): TaskCommentDraftStore {
   const { name, store } = persistedDrafts(scope);
-  function discard(target: string): void {
-    const { [target]: before, ...others } = store.getState();
-    if (!before) return;
-    if (Object.keys(others).length > 0) store.setState(others);
+  function keep(next: StoredTaskComments): void {
+    if (Object.keys(next.drafts).length > 0 || next.sending.length > 0) store.setState(next);
     else store.clear();
   }
+  function discard(target: string): void {
+    const { drafts, sending } = store.getState();
+    const { [target]: before, ...others } = drafts;
+    if (before) keep({ drafts: others, sending });
+  }
   return {
-    getState: store.getState,
-    getInitialState: store.getInitialState,
-    subscribe: store.subscribe,
+    getState: () => store.getState().drafts,
+    getInitialState: () => store.getInitialState().drafts,
+    subscribe: (listener) =>
+      store.subscribe((state, before) => listener(state.drafts, before.drafts)),
     write(target, taskId, text) {
-      const { [target]: before, ...others } = store.getState();
+      const { drafts, sending } = store.getState();
+      const { [target]: before, ...others } = drafts;
       if ((before?.text ?? "") === text) return;
-      if (text) store.setState({ ...others, [target]: withTyped(before, taskId, text) });
+      if (text) keep({ drafts: { ...others, [target]: withTyped(before, taskId, text) }, sending });
       else discard(target);
     },
     discard,
+    send(target, taskId, text) {
+      const { drafts, sending } = store.getState();
+      const { [target]: before, ...others } = drafts;
+      const comment = { id: before?.id ?? uuidv7(), target, taskId, text };
+      keep({ drafts: others, sending: [...sending, comment] });
+      return comment;
+    },
+    sent(id) {
+      const { drafts, sending } = store.getState();
+      const waiting = without(sending, id);
+      if (waiting.length < sending.length) keep({ drafts, sending: waiting });
+    },
+    sending: () => store.getState().sending,
     giveBack(comment) {
       const { target, mutationId } = comment;
-      const drafts = store.getState();
+      const { drafts, sending } = store.getState();
       const before = drafts[target];
-      if (!before?.returned?.mutationIds.includes(mutationId))
-        store.setState({ ...drafts, [target]: withReturned(before, comment) });
+      const isBack = before?.returned?.mutationIds.includes(mutationId);
+      keep({
+        drafts: isBack ? drafts : { ...drafts, [target]: withReturned(before, comment) },
+        sending: without(sending, mutationId),
+      });
       return isStored(name, target, mutationId);
     },
   };

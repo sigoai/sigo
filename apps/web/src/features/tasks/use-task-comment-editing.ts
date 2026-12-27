@@ -1,9 +1,8 @@
 import { useShallow, useStore } from "@sigo/state/react";
-import { editTaskCommentOptimistically } from "@sigo/tasks/client";
 import type { TaskComment } from "@sigo/tasks/contract";
 import { useState } from "react";
 
-import { EDIT_NOT_SAVED_PROBLEM, isCommentLost } from "./refused-task-comments.ts";
+import { sendTaskComment } from "./send-task-comment.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 const DRAFT_OF_COMMENT = "comment:";
@@ -20,7 +19,7 @@ export interface TaskCommentEditing {
 
 /** An edit is open from the menu until it is saved or canceled, and again wherever its draft is. */
 export function useTaskCommentEditing(taskId: string): TaskCommentEditing {
-  const { session, commentDrafts: drafts } = useWorkspaceTasksSession();
+  const { session, commentDrafts: drafts, currentAccountId } = useWorkspaceTasksSession();
   const kept = useStore(
     drafts,
     useShallow((all) =>
@@ -45,21 +44,9 @@ export function useTaskCommentEditing(taskId: string): TaskCommentEditing {
     },
     save({ id, body }, markdown) {
       if (markdown === body) return;
-      const { mutationId, confirmed } = editTaskCommentOptimistically(session, {
-        id,
-        body: markdown,
-      });
-      void confirmed.catch((error: unknown) => {
-        // `useRefusedTaskComments` handles a refusal. Here the device could not even keep the edit.
-        if (!isCommentLost(error)) return;
-        drafts.giveBack({
-          mutationId,
-          target: `${DRAFT_OF_COMMENT}${id}`,
-          taskId,
-          text: markdown,
-          problem: EDIT_NOT_SAVED_PROBLEM,
-        });
-      });
+      if (currentAccountId === null) return;
+      const edit = drafts.send(`${DRAFT_OF_COMMENT}${id}`, taskId, markdown);
+      sendTaskComment(session, drafts, { id: currentAccountId, name: null }, edit);
     },
   };
 }
